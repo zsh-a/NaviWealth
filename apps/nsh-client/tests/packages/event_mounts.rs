@@ -311,7 +311,8 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
 }
 
 #[test]
-fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<(), String> {
+fn built_in_review_uses_measured_days_without_the_event_packages_health_grant() -> Result<(), String>
+{
     use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
@@ -391,16 +392,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.press_ready("label:Review")?;
-    app.wait_for("text:/^Allow reading the review summary/")?;
-    assert!(!app.shows("id:extension-action-open-events"));
-    drop(app);
-    db.execute(
-        "UPDATE ext_grants SET granted=1 WHERE ext='review-overview' AND permission='read-review'",
-        [],
-    )
-    .unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    // A stale flag cannot disable the built-in Review page.
     verify(&mut app)?;
     Ok(())
 }

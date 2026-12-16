@@ -53,6 +53,10 @@ pub fn set_enabled(enabled: bool) {
             host_call("paymentNotices.setEnabled", json!({ "enabled": enabled })).await
         {
             publish(&answer);
+            let state = untracked(status);
+            if enabled && state.available && state.enabled && !state.permission_granted {
+                open_settings();
+            }
         }
     });
 }

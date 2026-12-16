@@ -2,10 +2,7 @@
 //! handoff: it can pause the app, but no bytes cross to the script until the
 //! same invocation is current and the application has resumed.
 
-use std::{
-    cell::{Cell, RefCell},
-    rc::Rc,
-};
+use std::{cell::RefCell, rc::Rc};
 
 use futures::{
     channel::oneshot,
@@ -21,35 +18,13 @@ use nsh_core::{
 
 use crate::{features::extensions::extension_proposal::ExtensionReceipt, i18n::catalog::copy};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Phase {
-    Review,
-    Picking,
-    Returning,
-}
-
-#[derive(Clone)]
-pub(crate) struct Review {
-    pub ticket: u64,
-    pub source: ExtensionReceipt,
-    pub task: FileTask,
-    pub phase: Phase,
-}
-
-#[derive(Clone, Copy)]
-enum StopReason {
-    Cancelled,
-    Discarded,
-}
-
 #[derive(Clone)]
 struct Active {
-    review: Review,
+    ticket: u64,
+    returning: bool,
     current: Rc<dyn Fn() -> bool>,
-    choose: Rc<RefCell<Option<oneshot::Sender<()>>>>,
     resumed: Rc<RefCell<Option<oneshot::Sender<()>>>>,
     cancel: CancellationToken,
-    reason: Rc<Cell<Option<StopReason>>>,
 }
 
 #[derive(Clone, Default)]
@@ -64,82 +39,30 @@ fn state() -> Signal<State> {
 pub(crate) fn busy() -> bool {
     state().with(|s| s.active.is_some())
 }
-pub(crate) fn review() -> Option<Review> {
-    state().with(|s| s.active.as_ref().map(|a| a.review.clone()))
-}
-
 fn foreground() -> bool {
     lifecycle() == nsh_core::platform::Lifecycle::Active
 }
 
-fn stop(active: &Active, reason: StopReason) {
-    if active.reason.get().is_none() {
-        active.reason.set(Some(reason));
-        active.cancel.cancel();
-    }
-}
-
 pub(crate) fn watch() {
     effect(|| {
-        let active = state().with(|s| s.active.clone());
-        if let Some(active) = active
-            && active.reason.get().is_none()
+        let Some(active) = state().with(|s| s.active.clone()) else {
+            return;
+        };
+        if !(active.current)() {
+            active.cancel.cancel();
+        } else if active.returning
+            && foreground()
+            && let Some(sender) = active.resumed.borrow_mut().take()
         {
-            let foreground = foreground();
-            if !(active.current)() || (active.review.phase == Phase::Review && !foreground) {
-                untracked(|| stop(&active, StopReason::Discarded));
-            } else if active.review.phase == Phase::Returning
-                && foreground
-                && let Some(sender) = active.resumed.borrow_mut().take()
-            {
-                let _ = sender.send(());
-            }
-        }
-    });
-}
-
-pub(crate) fn cancel(ticket: u64) {
-    untracked(|| {
-        if let Some(active) = state().with_untracked(|s| s.active.clone())
-            && active.review.ticket == ticket
-        {
-            stop(&active, StopReason::Cancelled);
+            let _ = sender.send(());
         }
     });
 }
 
 pub(crate) fn discard() {
-    untracked(|| {
-        if let Some(active) = state().with_untracked(|s| s.active.clone()) {
-            stop(&active, StopReason::Discarded);
-        }
-    });
-}
-
-pub(crate) fn choose(ticket: u64) -> Result<(), String> {
-    untracked(|| {
-        let active = state()
-            .with_untracked(|s| s.active.clone())
-            .filter(|a| a.review.ticket == ticket && a.review.phase == Phase::Review)
-            .ok_or_else(stale)?;
-        if !foreground() || !(active.current)() {
-            stop(&active, StopReason::Discarded);
-            return Err(stale());
-        }
-        let sender = active.choose.borrow_mut().take().ok_or_else(stale)?;
-        phase(ticket, Phase::Picking);
-        sender.send(()).map_err(|_| stale())
-    })
-}
-
-fn phase(ticket: u64, phase: Phase) {
-    state().update(|s| {
-        if let Some(active) = s.active.as_mut()
-            && active.review.ticket == ticket
-        {
-            active.review.phase = phase;
-        }
-    });
+    if let Some(active) = state().with_untracked(|s| s.active.clone()) {
+        active.cancel.cancel();
+    }
 }
 
 fn stale() -> String {
@@ -155,13 +78,6 @@ pub(in crate::extension_host) enum Failure {
     Discarded,
     Failed(String),
 }
-fn stopped(active: &Active) -> Failure {
-    match active.reason.get() {
-        Some(StopReason::Cancelled) => Failure::Cancelled,
-        _ => Failure::Discarded,
-    }
-}
-
 pub(in crate::extension_host) async fn request(
     source: ExtensionReceipt,
     task: &FileTask,
@@ -180,39 +96,21 @@ pub(in crate::extension_host) async fn request(
         return Err(Failure::Discarded);
     }
     task.check().map_err(|_| Failure::Failed(stale()))?;
-    let (choose, chosen) = oneshot::channel();
     let (resumed, resume) = oneshot::channel();
     let signal = state();
     let ticket = signal.with_untracked(|s| s.next.wrapping_add(1));
     let active = Active {
-        review: Review {
-            ticket,
-            source: source.clone(),
-            task: task.clone(),
-            phase: Phase::Review,
-        },
+        ticket,
+        returning: false,
         current: Rc::new(guard),
-        choose: Rc::new(RefCell::new(Some(choose))),
         resumed: Rc::new(RefCell::new(Some(resumed))),
         cancel: CancellationToken::new(),
-        reason: Rc::new(Cell::new(None)),
     };
     signal.update(|s| {
         s.next = ticket;
         s.active = Some(active.clone());
     });
     let outcome = async {
-        match select(Box::pin(active.cancel.cancelled()), Box::pin(chosen)).await {
-            Either::Left(_) => return Err(stopped(&active)),
-            Either::Right((Err(_), _)) => return Err(Failure::Discarded),
-            Either::Right((Ok(()), _)) => {}
-        }
-        if active.reason.get().is_some() {
-            return Err(stopped(&active));
-        }
-        if !foreground() || !(active.current)() {
-            return Err(Failure::Discarded);
-        }
         crate::extension_host::audit(&source.id, "file-task-requested");
         let request = FilePickRequest::default()
             .max_size(u64::from(task.max_bytes))
@@ -223,8 +121,8 @@ pub(in crate::extension_host) async fn request(
         // A system picker has no portable cancel command. Keep the exclusive
         // task until its real callback, even if the receipt has gone stale.
         let files = pick_files(request).await;
-        if active.reason.get().is_some() {
-            return Err(stopped(&active));
+        if active.cancel.is_cancelled() {
+            return Err(Failure::Discarded);
         }
         if !(active.current)() {
             return Err(Failure::Discarded);
@@ -271,15 +169,19 @@ pub(in crate::extension_host) async fn request(
         // Android may report ActivityResult before the resumed lifecycle;
         // keep bytes local and wait for the app's actual foreground signal.
         if !foreground() {
-            phase(ticket, Phase::Returning);
+            signal.update(|s| {
+                if let Some(active) = s.active.as_mut().filter(|a| a.ticket == ticket) {
+                    active.returning = true;
+                }
+            });
             match select(Box::pin(active.cancel.cancelled()), Box::pin(resume)).await {
-                Either::Left(_) => return Err(stopped(&active)),
+                Either::Left(_) => return Err(Failure::Discarded),
                 Either::Right((Err(_), _)) => return Err(Failure::Discarded),
                 Either::Right((Ok(()), _)) => {}
             }
         }
-        if active.reason.get().is_some() {
-            return Err(stopped(&active));
+        if active.cancel.is_cancelled() {
+            return Err(Failure::Discarded);
         }
         if !foreground() || !(active.current)() {
             return Err(Failure::Discarded);
@@ -288,7 +190,7 @@ pub(in crate::extension_host) async fn request(
     }
     .await;
     signal.update(|s| {
-        if s.active.as_ref().is_some_and(|a| a.review.ticket == ticket) {
+        if s.active.as_ref().is_some_and(|a| a.ticket == ticket) {
             s.active = None;
         }
     });

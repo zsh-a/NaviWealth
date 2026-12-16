@@ -56,104 +56,77 @@ pub(super) fn detail_body(
             (kind.kind.name, value)
         })
         .collect();
-    let groups = capabilities(&manifest.permissions).collect::<Vec<_>>();
-    let mut has_scopes = !groups.is_empty();
     let scopes = disclosures.scopes;
-    let shortcuts = groups
-        .iter()
-        .copied()
-        .map(|group| {
-            let expected = ext.clone();
-            let on = group.enabled(&ext.granted);
-            let partial = !on && group.permissions.iter().any(|p| ext.granted.contains(p));
-            let label = if partial {
-                format!("{} · {}", group.label, copy("Partial access", "部分授权"))
+    let mut permissions = Vec::new();
+    let mut assistant = None;
+    let mut has_scopes = false;
+    for group in capabilities(&ext.choices()) {
+        // A narrowed update can keep part of a group. One tap must
+        // still revoke it without first granting the remaining scopes.
+        let on = group.permissions.iter().any(|p| ext.granted.contains(p));
+        let partial = on && !group.enabled(&ext.granted);
+        let label = if partial {
+            format!("{} · {}", group.label, copy("Partial access", "部分授权"))
+        } else {
+            group.label.to_owned()
+        };
+        let expected = ext.clone();
+        let access = group.access;
+        let control = bound_switch(
+            move || on,
+            move |on| {
+                if let Err(problem) = extensions::set_access(&expected, access, on) {
+                    error.set(Some(problem));
+                }
+            },
+            move || label.clone().into(),
+        );
+        if access == extensions::access::Access::Assistant {
+            let info = if manifest.model_tasks.iter().any(|t| !t.agent) {
+                copy(
+                    "Before a separate AI request, review its destination and the data to send.",
+                    "独立 AI 请求会先展示模型地址和待发送内容。",
+                )
+            } else if manifest.event_review.is_some() {
+                copy(
+                    "Use your model to review an event you select.",
+                    "仅在你选择事件复盘时使用模型。",
+                )
             } else {
-                group.label.to_owned()
+                copy(
+                    "When you ask, your model can use results from the data allowed here.",
+                    "对话时，模型可按需使用该扩展已获授权的数据。",
+                )
             };
-            view()
-                .child(hairline(0.0))
-                .child(bound_switch(
-                    move || on,
-                    move |on| {
-                        if let Err(e) = extensions::set_grants(&expected, group.permissions, on) {
-                            error.set(Some(e));
-                        }
-                    },
-                    move || label.clone().into(),
-                ))
-                .children((!on).then(|| {
-                    let summary = group.summary(manifest);
-                    when(
-                        move || !scopes.get(),
-                        move || {
-                            text(summary.clone())
-                                .typo(Type::Subhead)
-                                .text_color(color::muted())
-                                .pb_2()
-                        },
-                    )
-                }))
-        })
-        .collect::<Vec<_>>();
-    let permissions = manifest
-        .permissions
-        .iter()
-        .copied()
-        .map(|p| {
-            let read_id = id.clone();
-            let expected = ext.clone();
-            let grouped = groups.iter().any(|g| g.permissions.contains(&p));
-            let description = permission_description(manifest, p);
-            let detail = description
-                .split_once('\n')
-                .map(|(_, detail)| detail.to_owned());
-            // Only collapse already approved scope descriptions. Show the full scope
-            // before enabling, and keep network destinations and device access visible.
-            let collapsible = ext.granted.contains(&p)
-                && !matches!(
-                    p,
-                    Permission::RunIntegration
-                        | Permission::UseBle
-                        | Permission::SourceTasks
-                        | Permission::FileTasks
-                );
-            has_scopes |= collapsible && detail.is_some();
+            assistant = Some(
+                crate::ui::surface::group().child(control).child(
+                    text(info)
+                        .typo(Type::Subhead)
+                        .text_color(color::muted())
+                        .pb_3(),
+                ),
+            );
+            continue;
+        }
+        let summary = group.summary(manifest);
+        let detail = if group.permissions.len() == 1 {
+            summary.split_once('\n').map(|(_, body)| body.to_owned())
+        } else {
+            Some(summary)
+        };
+        has_scopes |= on && !partial && detail.is_some();
+        permissions.push(view().child(control).children(detail.map(|body| {
             when(
-                move || !grouped || scopes.get(),
+                move || !on || partial || scopes.get(),
                 move || {
-                    let read_id = read_id.clone();
-                    let expected = expected.clone();
-                    view()
-                        .gap_1()
-                        .child(hairline(0.0))
-                        .child(bound_switch(
-                            move || {
-                                extensions::get(&read_id).is_some_and(|e| e.granted.contains(&p))
-                            },
-                            move |on| {
-                                if let Err(e) = extensions::set_grants(&expected, &[p], on) {
-                                    error.set(Some(e));
-                                }
-                            },
-                            move || permission_label(p).into(),
-                        ))
-                        .children(detail.clone().map(|detail| {
-                            when(
-                                move || !collapsible || scopes.get(),
-                                move || {
-                                    text(detail.clone())
-                                        .typo(Type::Subhead)
-                                        .text_color(color::muted())
-                                        .pb_2()
-                                },
-                            )
-                        }))
-                        .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
+                    text(body.clone())
+                        .typo(Type::Subhead)
+                        .text_color(color::muted())
+                        .pb_2()
                 },
             )
-        })
-        .collect::<Vec<_>>();
+        })));
+    }
     // Keep the active extension UI mounted while query/action activity,
     // facts and audit history update; only those small sections refresh.
     let status_extension = ext.clone();
@@ -194,43 +167,14 @@ pub(super) fn detail_body(
     let data_id = id.clone();
     let has_kinds = !manifest.record_kinds.is_empty() || manifest.owner_defined_kinds;
     let summary_id = stored(id.clone());
+    let has_permissions = !permissions.is_empty() || pairs.with(|p| !p.is_empty());
     let permission_body = view()
-        .gap_3()
-        .child(
-            view()
-                .child(
-                    view()
-                        .min_h(px(48.0))
-                        .flex_row()
-                        .justify_between()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            text(copy("Private storage", "自有数据空间"))
-                                .typo(Type::Body)
-                                .text_color(color::ink())
-                                .flex_1()
-                                .min_w(px(0.0)),
-                        )
-                        .child(
-                            text(copy("Always on", "始终开启"))
-                                .typo(Type::Subhead)
-                                .text_color(color::muted()),
-                        ),
-                )
-                .children(shortcuts)
-                .child(has_scopes.then(|| {
-                    let granular = !groups.is_empty();
-                    crate::ui::surface::disclosure(scopes, move || {
-                        if granular {
-                            copy("Individual permissions", "逐项管理权限").into()
-                        } else {
-                            copy("Granted access details", "已授权范围").into()
-                        }
-                    })
-                }))
-                .children(permissions),
-        )
+        .children(permissions)
+        .children(has_scopes.then(|| {
+            crate::ui::surface::disclosure(scopes, || {
+                copy("Granted access details", "已授权范围").into()
+            })
+        }))
         .child(dynamic(move || {
             view().children(pair_section(pairs.get(), error))
         }));
@@ -488,39 +432,17 @@ pub(super) fn detail_body(
                     })
             }),
         )
-        .child(setting_details_row(
-            Icon::Lock,
-            || copy("Permissions", "权限"),
-            move || {
-                summary_id.with(|id| {
-                    extensions::get(id).map_or_else(String::new, |ext| {
-                        let (shared, shared_granted) = pairs.with(|rows| {
-                            (
-                                rows.len(),
-                                rows.iter().filter(|(_, pair)| pair.granted).count(),
-                            )
-                        });
-                        let total = ext.manifest().permissions.len() + shared;
-                        let granted = ext
-                            .manifest()
-                            .permissions
-                            .iter()
-                            .filter(|p| ext.granted.contains(p))
-                            .count()
-                            + shared_granted;
-                        if total == 0 {
-                            copy("No requested access", "无需授权").into()
-                        } else {
-                            format!("{granted}/{total} {}", copy("granted", "已授权"))
-                        }
-                    })
-                })
-            },
-            color::muted,
-            disclosures.permissions,
-            permission_body,
-        ))
-        .child(crate::features::settings::ui::kit::row_divider())
+        .children(has_permissions.then(|| {
+            setting_details_row(
+                Icon::Lock,
+                || copy("Permissions", "权限"),
+                || copy("Data and services", "数据与服务").into(),
+                color::muted,
+                disclosures.permissions,
+                permission_body,
+            )
+        }))
+        .children(has_permissions.then(crate::features::settings::ui::kit::row_divider))
         .child(setting_details_row(
             Icon::Archive,
             || copy("Package & versions", "扩展包与版本"),
@@ -567,7 +489,8 @@ pub(super) fn detail_body(
     // The extension's own controls come first. Keep launch and service
     // state together, separate from access, versions and stored data.
     body.child(status_panel)
-        .child(crate::ui::surface::group().child(management))
+        .child(assistant)
+        .child(detail_kit::group(copy("Advanced", "高级设置"), management))
         .into_element()
 }
 

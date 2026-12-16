@@ -332,19 +332,17 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.open_extension_manager()?;
     app.open_installed_extension("text:记录总览")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Read saved records and draft summaries/")?;
+    app.press_ready("Disable")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Records")?;
-    app.wait_for("text:/^Allow reading records/")?;
+    app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("Ledger item 09"));
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
     app.open_installed_extension("text:记录总览")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Read saved records and draft summaries/")?;
+    app.press_ready("Enable")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }

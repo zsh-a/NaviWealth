@@ -12,7 +12,6 @@ use image::{
     imageops::FilterType,
     metadata::Orientation,
 };
-use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub const UPLOAD_EDGE: u32 = 1280;
@@ -22,57 +21,6 @@ pub const CAPTURE_EDGE: u32 = 4096;
 pub const CAPTURE_PIXELS: u32 = 4 * 1024 * 1024;
 pub const MAX_INPUT_BYTES: usize = 48 * 1024 * 1024;
 pub const MAX_PHOTO_BYTES: usize = 2 * 1024 * 1024;
-pub const MAX_PHOTOS: usize = 4;
-pub const MAX_VIDEO_TIME_MS: u32 = 10_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum PhotoRole {
-    #[default]
-    Overview,
-    Side,
-    Detail,
-    Label,
-    AfterMeal,
-}
-
-impl PhotoRole {
-    pub fn is_meal_view(self) -> bool {
-        !matches!(self, Self::Label | Self::AfterMeal)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MealPhoto {
-    pub bytes: Vec<u8>,
-    #[serde(default)]
-    pub role: PhotoRole,
-    #[serde(default)]
-    pub timestamp_ms: Option<u32>,
-}
-
-impl MealPhoto {
-    pub fn new(bytes: Vec<u8>, role: PhotoRole, timestamp_ms: Option<u32>) -> Self {
-        Self {
-            bytes,
-            role,
-            timestamp_ms,
-        }
-    }
-
-    pub fn validate(&self) -> Result<(), PhotoError> {
-        if self.bytes.is_empty() || self.bytes.len() > MAX_PHOTO_BYTES {
-            return Err(PhotoError::Size);
-        }
-        if self
-            .timestamp_ms
-            .is_some_and(|time| time > MAX_VIDEO_TIME_MS)
-        {
-            return Err(PhotoError::Timestamp);
-        }
-        Ok(())
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum PhotoError {
@@ -82,20 +30,6 @@ pub enum PhotoError {
     Decode,
     #[error("The photo cannot be encoded")]
     Encode,
-    #[error("The video frame timestamp is outside the clip")]
-    Timestamp,
-    #[error("Expected one to four views including a view of the meal")]
-    Views,
-}
-
-pub fn validate_views(photos: &[MealPhoto]) -> Result<(), PhotoError> {
-    if photos.is_empty()
-        || photos.len() > MAX_PHOTOS
-        || !photos.iter().any(|photo| photo.role.is_meal_view())
-    {
-        return Err(PhotoError::Views);
-    }
-    photos.iter().try_for_each(MealPhoto::validate)
 }
 
 /// Returns upload and local-storage JPEGs. The source metadata is never copied.
@@ -361,14 +295,9 @@ mod tests {
     }
 
     #[test]
-    fn invalid_input_and_only_supporting_views_are_rejected() {
+    fn invalid_input_is_rejected() {
         assert_eq!(prepare(b"not an image"), Err(PhotoError::Decode));
         assert_eq!(prepare(&[]), Err(PhotoError::Size));
-        let mut photo = MealPhoto::new(vec![1], PhotoRole::Label, None);
-        assert_eq!(validate_views(&[photo.clone()]), Err(PhotoError::Views));
-        photo.role = PhotoRole::Overview;
-        photo.timestamp_ms = Some(10_001);
-        assert_eq!(validate_views(&[photo]), Err(PhotoError::Timestamp));
     }
 
     #[test]

@@ -255,9 +255,7 @@ export function snapshot(data: NativeData) {
   const history: Bill[] = [];
   for (const [key, value] of Object.entries(readPlans(data))) {
     if (key.startsWith("bill-") && validPlan(value)) {
-      if (value.payee === null || granted) {
-        plans.set(key, value);
-      }
+      plans.set(key, value);
     }
   }
   for (const [key, rows] of ledger) {
@@ -310,7 +308,12 @@ export function snapshot(data: NativeData) {
     if (account && current.account !== account) {
       continue;
     }
-    bills.push(reconcile(key, current, rows, data.today));
+    // Without ledger access we cannot infer that a scheduled debit was missed.
+    bills.push(
+      !granted && current.payee
+        ? { ...current, key, status: current.state }
+        : reconcile(key, current, rows, data.today),
+    );
   }
   const active = bills
     .filter((b) => b.status === "active")

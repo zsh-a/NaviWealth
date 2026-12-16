@@ -3,19 +3,19 @@
     "category": "health",
     "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
     "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
-    "min_app_version": "0.31.27"
+    "min_app_version": "0.31.71"
   },
   "events": {
     "category": "life",
     "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
     "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-    "min_app_version": "0.31.70"
+    "min_app_version": "0.31.71"
   },
   "garmin-health": {
     "category": "health",
     "description_en": "Sleep, recovery, activity trends and Garmin sync.",
     "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-    "min_app_version": "0.31.29"
+    "min_app_version": "0.31.71"
   },
   "subs": {
     "category": "finance",

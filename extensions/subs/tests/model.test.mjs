@@ -98,7 +98,7 @@ test("a price change requires confirmation; undo restores the prior due date", (
   );
 });
 
-test("paused and ignored plans stay suppressed; revoking finance hides linked plans only", () => {
+test("paused and ignored plans stay suppressed; revoking finance preserves confirmed plans without checking debits", () => {
   const [candidate] = detect(history);
   const plans = {
     [candidate.key]: savedPlan(candidate),
@@ -109,7 +109,14 @@ test("paused and ignored plans stay suppressed; revoking finance hides linked pl
       .monthly,
     1200n,
   );
-  assert.equal(report(history, plans, { permissions: [] }).monthly, 80017n);
+  const offline = report([...history, charge("2026-03-31", -1600)], plans, {
+    today: "2026-04-01",
+    permissions: [],
+  });
+  assert.equal(offline.monthly, 81217n);
+  assert.equal(offline.active.length, 2);
+  assert.deepEqual(offline.pending, []);
+  assert.equal(offline.active[0].minor, 1200);
   for (const state of ["paused", "ignored"]) {
     const result = report(history, {
       [candidate.key]: { ...savedPlan(candidate), state },

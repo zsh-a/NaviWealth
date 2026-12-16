@@ -35,11 +35,7 @@ import {
   trendPoints,
   valueLabel,
 } from "./observations";
-import { canRead, useGarminActions, useGarminStatus, useHealth } from "./runtime";
-
-function PermissionNotice() {
-  return <Note>{tr("请在扩展权限中允许读取 Garmin 健康记录。")}</Note>;
-}
+import { canConnect, canRead, useGarminActions, useGarminStatus, useHealth } from "./runtime";
 
 /** The NSH JSX spread evaluates its object once; keep measured values
  * and their units reactive while the row/component identity stays retained. */
@@ -203,7 +199,7 @@ function SettingsContribution(props: NativePageProps) {
   const actions = useGarminActions(props);
   return (
     <View style={{ gap: 16 }}>
-      <If when={canRead(props)} else={<PermissionNotice />}>
+      <If when={canConnect(props)}>
         <FocusBand>
           <Connection
             owner={props}
@@ -214,6 +210,8 @@ function SettingsContribution(props: NativePageProps) {
             backfill
           />
         </FocusBand>
+      </If>
+      <If when={canRead(props)}>
         <SettingsGroup>
           <ActionRow
             leading={<DesignIcon icon="calendar" tone="accent" size={19} />}
@@ -295,7 +293,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
           run={() => selected.set(shiftDay(selected(), 1))}
         />
       </View>
-      <If when={canRead(props)} else={<PermissionNotice />}>
+      <If when={canRead(props)}>
         <If when={clock.day() && !range()}>
           <Note>{tr("此日期超出扩展授权范围。")}</Note>
         </If>
@@ -423,7 +421,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
   }
   return (
     <View testID="native-garmin-dashboard" style={{ gap: 20 }}>
-      <If when={canRead(props)} else={<PermissionNotice />}>
+      <If when={canRead(props)}>
         <Section>
           <Tabs
             options={TREND_OPTIONS}

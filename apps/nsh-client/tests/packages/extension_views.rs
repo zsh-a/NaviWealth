@@ -111,13 +111,11 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
     assert_owned_setting(&db, "review-contributor", "review-overview");
     app.press_ready("label:Assets")?;
     app.wait_for_gone("text:Open contributor settings", GONE)?;
-    // Removing the parent grant prevents any of its period mounts.
+    // Disabling the parent leaves its independent child settings intact.
     open_extensions(&mut app)?;
     app.open_installed_extension("text:回顾总览")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Read selected period summaries/")?;
-    app.press_ready("Open extension page")?;
-    app.wait_for("text:Allow reading the review summary in extension permissions to see this period's records.")?;
+    app.press_ready("Disable")?;
+    assert!(!app.shows("Open extension page"));
     assert!(!app.shows("text:Open contributor settings"));
     assert_owned_setting(&db, "review-contributor", "review-overview");
     Ok(())

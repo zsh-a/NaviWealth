@@ -199,7 +199,9 @@ function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: 
           limit.set(12);
         }}
       />
-      {!report.granted && <Note>{tr("允许读取人民币交易后，可发现周期扣款并查看关联计划。")}</Note>}
+      {!report.granted && (
+        <Note>{tr("仅显示已保存的计划。允许读取交易后，可发现周期扣款并核对金额。")}</Note>
+      )}
       {(current() !== "active" || !items().length) && <Note>{note()}</Note>}
       <View>
         {items()
@@ -242,7 +244,7 @@ export function Page(props: NativePageProps) {
       return <Note error={!!resource.error()}>{resource.error() ?? tr("正在读取…")}</Note>;
     }
     const editing = draft();
-    if (editing && (!editing.bill?.payee || data.permissions.includes("read-finance"))) {
+    if (editing) {
       return (
         <Editor
           {...props}

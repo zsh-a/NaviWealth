@@ -1,45 +1,35 @@
 use super::*;
-pub(super) fn permission_choices(
+fn permission_choices(
+    installing: bool,
     manifest: &Manifest,
     added: Vec<Permission>,
     selected: Signal<Vec<Permission>>,
 ) -> AnyElement {
-    let groups = capabilities(&added).collect::<Vec<_>>();
-    let choices = groups
-        .iter()
-        .map(|group| {
-            (
-                format!("{}\n{}", group.label, group.description(manifest)),
-                group.permissions.to_vec(),
-            )
-        })
-        .chain(
-            added
-                .iter()
-                .filter(|p| !groups.iter().any(|g| g.permissions.contains(p)))
-                .map(|p| (permission_description(manifest, *p), vec![*p])),
-        )
-        .collect::<Vec<_>>();
+    let choices = capabilities(&added).into_iter().map(|group| {
+        let description = if group.permissions.len() == 1
+            && group.access != extensions::access::Access::Assistant
+        {
+            group.description(manifest)
+        } else {
+            format!("{}\n{}", group.label, group.description(manifest))
+        };
+        (description, group.permissions)
+    });
     detail_kit::group(
-        copy("New permissions", "新增权限"),
+        if installing {
+            copy("Permissions", "权限")
+        } else {
+            copy("New permissions", "新增权限")
+        },
         view()
             .gap_2()
-            .child(
-                text(copy(
-                    "New or expanded access is off by default. Turn on only the scope you want to grant.",
-                    "新增或扩大的访问范围默认关闭，只开启你愿意授予的范围。",
-                ))
-                .typo(Type::Subhead)
-                .text_color(color::muted())
-                .py_2(),
-            )
-            .children(choices.into_iter().map(move |(description, permissions)| {
+            .children(choices.map(move |(description, permissions)| {
                 let assistant = permissions.contains(&Permission::AssistantTools);
                 let checked = permissions.clone();
                 view()
                     .child(hairline(0.0))
                     .child(bound_switch(
-                        move || selected.with(|values| checked.iter().all(|p|values.contains(p))),
+                        move || selected.with(|values| checked.iter().all(|p| values.contains(p))),
                         move |on| {
                             selected.update(|values| {
                                 values.retain(|old| !permissions.contains(old));
@@ -58,30 +48,8 @@ pub(super) fn permission_choices(
 pub(super) fn assistant_tool_disclosure() -> impl IntoElement {
     text(copy("Your model can receive read-only results, context and approved Today facts in chat. Chat tasks can create local receipts but cannot change records or start another model request.","对话时，模型可能收到只读工具结果、上下文和已授权的今日数据。对话任务可生成本地凭证，不会另发模型请求或修改记录。")).typo(Type::Subhead).text_color(color::muted())
 }
-pub(super) fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
+fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>) -> AnyElement {
     let manifest = &p.package().manifest;
-    if p.mode() == ReviewMode::Install {
-        let (base, optional): (Vec<_>, Vec<_>) = p
-            .added_permissions()
-            .into_iter()
-            .partition(|p| extensions::default_install_grant(*p));
-        return view()
-            .gap_4()
-            .child(detail_kit::facts(
-                copy("Permissions to grant", "将授予的权限"),
-                base.into_iter()
-                    .map(|p| (permission_label(p).into(), copy("Allow", "允许").into()))
-                    .chain([(
-                        copy("Private storage", "自有数据空间").into(),
-                        copy("Always available", "始终开启").into(),
-                    )])
-                    .collect(),
-            ))
-            .children(
-                (!optional.is_empty()).then(|| permission_choices(manifest, optional, selected)),
-            )
-            .into_element();
-    }
     let retained = p.retained_permissions();
     let removed = p.removed_permissions();
     let added = p.added_permissions();
@@ -119,7 +87,9 @@ pub(super) fn permission_review(p: &Prepared, selected: Signal<Vec<Permission>>)
                     .collect(),
             )
         }))
-        .children((!added.is_empty()).then(|| permission_choices(manifest, added, selected)))
+        .children((!added.is_empty()).then(|| {
+            permission_choices(p.mode() == ReviewMode::Install, manifest, added, selected)
+        }))
         .into_element()
 }
 
@@ -283,11 +253,58 @@ pub(super) fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyEl
                 }
             )
         });
+    let code = view()
+        .child(
+            Btn::ghost()
+                .label(move || {
+                    if ui.code.get() {
+                        copy("Hide manifest and code", "收起清单与代码").into()
+                    } else {
+                        copy("View manifest and code", "查看清单与代码").into()
+                    }
+                })
+                .on_press(move || ui.code.update(|v| *v = !*v)),
+        )
+        .child(when(
+            move || ui.code.get(),
+            move || {
+                card()
+                    .p(px(space::CARD))
+                    .gap_3()
+                    .child(
+                        text(manifest_json.clone())
+                            .typo(Type::Caption)
+                            .text_color(color::body()),
+                    )
+                    .child(hairline(0.0))
+                    .child(
+                        text(script.clone())
+                            .typo(Type::Caption)
+                            .text_color(color::body()),
+                    )
+            },
+        ));
+    let identity = detail_kit::identity(
+        extension_icon(&manifest.id, ""),
+        manifest.name.clone(),
+        subtitle,
+    );
+    if p.simple_update() {
+        return view()
+            .gap_3()
+            .child(identity)
+            .child(note(copy(
+                "Same publisher. No new access requested.",
+                "发布者未变，无需新增授权。",
+            )))
+            .child(code)
+            .into_element();
+    }
     let permission_body = permission_review(&p, ui.selected);
     let pair_body = pair_review(&p, ui.selected_pairs);
     view().gap_4()
         .child(view().gap_2()
-        .child(detail_kit::identity(extension_icon(&manifest.id, ""), manifest.name.clone(), subtitle))
+        .child(identity)
         .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::muted())))
         .child(note(copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")))
         .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
@@ -302,8 +319,7 @@ pub(super) fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyEl
             detail_kit::facts(copy("Private tables", "自有数据表"),rows)
         }))
         .child(detail_kit::facts(copy("Compatibility and tests", "兼容与测试"), vec![(copy("Host API", "宿主 API").into(), format!("v{}", manifest.api)), (copy("Package manifest", "扩展清单").into(), copy("Passed", "通过").into()), (copy("Verified signing root", "已验证签名根密钥").into(), root)]))
-        .child(Btn::ghost().label(move || if ui.code.get() { copy("Hide manifest and code", "收起清单与代码").into() } else { copy("View manifest and code", "查看清单与代码").into() }).on_press(move || ui.code.update(|v| *v = !*v)))
-        .child(when(move || ui.code.get(), move || card().p(px(space::CARD)).gap_3().child(text(manifest_json.clone()).typo(Type::Caption).text_color(color::body())).child(hairline(0.0)).child(text(script.clone()).typo(Type::Caption).text_color(color::body()))))
+        .child(code)
         .into_element()
 }
 

@@ -127,25 +127,26 @@ export function Contribution(props){
     app.wait_for("id:extension-account-contributor")?;
     app.press_ready("text:Account contributor")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Read current portfolio (account balances and holdings)")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Read selected account details/")?;
+    app.press_ready("text:Accounts, holdings and valuations")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM ext_grants WHERE ext='account-contributor' AND granted=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
     app.press_ready("label:Back")?;
     choose_asset(&mut app)?;
     assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-account-details'",[],|r|r.get::<_,bool>(0)).unwrap());
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Read selected account details/")?;
+    app.press_ready("Disable")?;
     back_to_assets(&mut app)?;
-    app.wait_for("label:CNY 1,493.00")?;
-    action(&mut app, "account-0")?;
-    // A revoked scope cannot expose the old native details as a bypass.
     app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("id:extension-action-account-edit-account"));
-    app.press_ready("label:Back")?;
     manager(&mut app)?;
     choose_asset(&mut app)?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Read selected account details/")?;
+    app.press_ready("Enable")?;
     back_to_assets(&mut app)?;
     app.wait_for("Checking")?;
     action(&mut app, "account-0")?;

@@ -255,9 +255,6 @@ export function Connection(props: {
           </If>
         </If>
       </If>
-      <If when={!managed() && !props.compact}>
-        <Note>{tr("如需同步，请授权扩展连接服务并写入健康观测。")}</Note>
-      </If>
       <ResourceState resource={props.status} />
     </View>
   );

@@ -111,7 +111,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     update_review(&mut app, v2())?;
     app.wait_for("text:Keep revoked")?;
     app.wait_for("text:Removed permissions")?;
-    app.wait_for("text:New permissions")?;
+    assert!(!app.shows("text:New permissions"));
     assert!(!app.shows("text:Version two 7")); // candidate code remains inert until update
     assert_eq!(version(&db, "versioned"), "1.0.0");
     assert_eq!(storage(&db), r#"{"kept":7}"#);
@@ -121,7 +121,7 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     assert_eq!(version(&db, "versioned"), "2.0.0");
     assert_eq!(archive(&db), ["1.0.0"]);
     assert_eq!(granted(&db, "versioned", "read-finance"), Some(false));
-    assert_eq!(granted(&db, "versioned", "write-events"), Some(false));
+    assert_eq!(granted(&db, "versioned", "write-events"), Some(true));
     assert_eq!(granted(&db, "versioned", "publish-facts"), None);
     home(&mut app)?;
     app.wait_for("text:Version two 7")?;
@@ -146,13 +146,13 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
     app.open_extension_section("Package & versions")?;
     app.press_ready("label:Rollback to v2.0.0")?;
     app.wait_for("text:Review rollback")?;
-    app.press_ready("text:Add own event records (only when tapped)")?;
+    assert!(!app.shows("text:/^Add own event records/"));
     app.press_ready("Apply rollback")?;
     app.wait_for("text:v2.0.0 · Local package")?;
     assert_eq!(
         granted(&db, "versioned", "write-events"),
         Some(true),
-        "owner explicitly granted the new declaration"
+        "own events are available with the active extension"
     );
     home(&mut app)?;
     app.wait_for("text:Version two 7")?;
@@ -199,10 +199,24 @@ fn update_and_rollback_preserve_current_grants_data_and_revision_identity() -> R
             .unwrap_err()
             .contains("compiled module is required")
     );
-    pick(&mut app, v2());
+    let body: String = db
+        .query_row(
+            "SELECT body FROM ext_packages WHERE ext='versioned'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let active = navi_extensions::Package::decode(&body).unwrap();
+    let picks = app.picks().len();
+    pick_signed_extension(&mut app, "version.nshpkg", active.bytes(), active.root());
     app.open_extension_section("Package & versions")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:This version is already active")?;
+    assert_eq!(
+        app.picks().len(),
+        picks + 1,
+        "an installed publisher key needs no second picker"
+    );
     pick(&mut app, v1());
     app.open_extension_section("Package & versions")?;
     app.press_ready("Update from file")?;
@@ -374,11 +388,11 @@ fn newer_optional_events_requires_review_and_does_not_grant_health_implicitly() 
     app.press_ready("Update from file")?;
     app.wait_for("text:Review update")?;
     app.wait_for("text:Read health summary")?;
-    app.wait_for("text:Keep revoked")?;
+    assert!(!app.shows("text:/^Add own event records/"));
     assert_eq!(version(&db, "events"), "1.0.0");
     app.press_ready("Apply update")?;
     app.wait_for(&format!("text:v{new_version} · Local package"))?;
-    assert_eq!(granted(&db, "events", "write-events"), Some(false));
+    assert_eq!(granted(&db, "events", "write-events"), Some(true));
     assert_eq!(granted(&db, "events", "read-health"), Some(false));
     assert_eq!(granted(&db, "events", "model-calls"), Some(false));
     assert_eq!(

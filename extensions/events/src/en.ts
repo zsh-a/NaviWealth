@@ -75,8 +75,6 @@ export const en: Readonly<Record<string, string>> = {
   vrh2fz: "Show more",
   // 无法打开，请检查追踪项及权限。
   "12ab7su": "Could not open. Check the tracker and permissions.",
-  // 请在扩展权限中允许记录事件。
-  "1ihek39": "Allow event logging in extension permissions.",
   // 正在读取…
   "19m6zxj": "Loading…",
   // 追踪项不可用

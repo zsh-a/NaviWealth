@@ -234,6 +234,23 @@ fn disconnect_during_a_root_pull_does_not_restore_the_key_or_import_late_rows() 
 }
 
 #[test]
+fn garmin_sync_settings_do_not_require_reading_saved_history() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:Garmin 健康")?;
+    app.wait_for("id:extension-action-garmin-settings-day")?;
+    app.open_extension_section("Permissions")?;
+    app.press_ready("text:Read recent health series")?;
+    app.wait_for("text:Allow health history")?;
+    app.wait_for_gone("id:extension-action-garmin-settings-day", GONE)?;
+    app.press_ready("id:extension-action-garmin-settings")?;
+    app.wait_for("text:粘贴 Garmin 密钥")?;
+    Ok(())
+}
+
+#[test]
 fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);

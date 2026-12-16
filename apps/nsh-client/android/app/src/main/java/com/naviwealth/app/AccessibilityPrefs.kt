@@ -23,7 +23,7 @@ internal object AccessibilityPrefs {
 
     fun isNotifyEnabled(context: Context): Boolean =
         preferences(context)
-            .getBoolean(KEY_NOTIFY, true)
+            .getBoolean(KEY_NOTIFY, false)
 
     fun setConfig(context: Context, enabled: Boolean, notify: Boolean) {
         preferences(context)

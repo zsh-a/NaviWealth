@@ -15,16 +15,19 @@ pub fn provider_recovery(key: extensions::registry::providers::ProviderKey) -> A
                             .typo(Type::Headline)
                             .text_color(color::ink()),
                     )
-                    .child(note(if key.is_core() {
-                        copy(
-                            "Enable the built-in provider or review its permissions to continue.",
-                            "请启用内置提供者或检查权限后继续。",
-                        )
-                    } else {
-                        copy(
-                            "Enable the feature provider or review its permissions to continue.",
-                            "请启用功能提供者或检查权限后继续。",
-                        )
+                    .child(note(match &installed {
+                        None => copy(
+                            "Install the extension to use this feature.",
+                            "安装对应扩展后即可使用。",
+                        ),
+                        Some(ext) if ext.bundled() => copy(
+                            "Enable the built-in extension to continue.",
+                            "启用内置扩展后即可继续。",
+                        ),
+                        Some(_) => copy(
+                            "Check that the extension is enabled and has access.",
+                            "请检查扩展是否已启用并获得所需权限。",
+                        ),
                     }))
                     .child(
                         Btn::primary()

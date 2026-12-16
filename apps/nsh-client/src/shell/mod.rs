@@ -13,6 +13,7 @@ use crate::{
 };
 
 pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl IntoElement {
+    crate::extension_host::capabilities::file_tasks::watch();
     let finance = crate::features::finance::ui::transactions::host();
     let meals = crate::features::health::ui::meal_detail::host();
     let health = crate::shell::home::health_record_host();
@@ -143,7 +144,6 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
         .child(crate::shell::records_jump::host());
     root.child(crate::features::extensions::ui::extension_surfaces::event_host())
         .child(crate::features::extensions::ui::model_task_review::host())
-        .child(crate::features::extensions::ui::file_task_review::host())
         .child(crate::features::extensions::ui::source_task_review::host())
 }
 

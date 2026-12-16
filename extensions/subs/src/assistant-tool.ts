@@ -40,9 +40,6 @@ export function assistantTool(input: { id: string; data: NativeData }): NaviExte
   if (id !== "monthly-charges" || !data.permissions.includes("assistant-tools")) {
     throw new Error("Unknown or unavailable fixed expense tool");
   }
-  if (!data.permissions.includes("read-finance") || !data.transactions) {
-    return { text: tr("需要授权读取近期人民币交易。未查询固定支出。") };
-  }
   const { active, monthly, annual, pending } = snapshot(data);
   const facts: NaviExtension.Fact[] = [
     { id: "plan-count", label: tr("已确认计划"), value: active.length, unit: "count" },

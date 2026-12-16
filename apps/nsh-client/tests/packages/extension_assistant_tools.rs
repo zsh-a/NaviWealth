@@ -5,7 +5,7 @@ use common::{provider::*, *};
 use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
 
 const TOOL: &str = "ext_shared-event-probe_today-summary";
-const GRANT: &str = "/^Allow assistant extension capabilities/";
+const GRANT: &str = "/^Allow AI to use this extension/";
 const PAIR: &str = "Read from 日常追踪";
 const PROBE: &[u8] = include_bytes!("../fixtures/extensions/shared-event-probe.json");
 
@@ -143,7 +143,6 @@ fn shared_tool_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> R
     )?;
     assert!(!advertised(&model.requests()[0], TOOL));
     probe_detail(&mut app)?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(grant(&db));
     leave_detail(&mut app)?;
@@ -308,7 +307,6 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     for name in ["Garmin 健康", "固定支出管理", "资产概览"] {
         manager(&mut app)?;
         app.open_installed_extension(&format!("text:{name}"))?;
-        app.open_extension_section("Permissions")?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
     }
@@ -350,13 +348,12 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     for (name, selector) in [
         ("Garmin 健康", "text:/^Read recent health series/"),
         ("固定支出管理", "text:/^Read CNY transactions/"),
-        ("资产概览", "text:/^Read full estimated asset history/"),
+        ("资产概览", "text:Allow AI to use this extension"),
     ] {
         manager(&mut app)?;
         app.open_installed_extension(&format!("text:{name}"))?;
-        app.open_extension_section("Permissions")?;
-        if name == "资产概览" {
-            app.press_ready("text:Individual permissions")?;
+        if name != "资产概览" {
+            app.open_extension_section("Permissions")?;
         }
         app.press_ready(selector)?;
         leave_detail(&mut app)?;
@@ -372,15 +369,11 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     assert!(!advertised(&requests[6], BREAKDOWN));
     let denied: Value =
         serde_json::from_str(&result(&requests[7], "denied-subscriptions")).unwrap();
-    assert_eq!(
-        denied["text"],
-        "Needs permission to read recent CNY transactions. Fixed expenses were not checked."
-    );
-    assert!(denied["facts"].as_array().unwrap().is_empty());
-    for name in ["Garmin 健康", "固定支出管理", "资产概览"] {
+    assert_eq!(denied["facts"], subscriptions["facts"]);
+    assert!(!denied["text"].as_str().unwrap().contains("¥19.99"));
+    for name in ["Garmin 健康", "固定支出管理"] {
         manager(&mut app)?;
         app.open_installed_extension(&format!("text:{name}"))?;
-        app.open_extension_section("Permissions")?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
     }
@@ -421,8 +414,8 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
         "text:Shared event probe",
     )?;
     probe_detail(&mut app)?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
+    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{PAIR}").as_str())?;
     app.wait_for("id:extension-control-limit >> text:250 points")?;
     leave_detail(&mut app)?;
@@ -457,7 +450,6 @@ fn a_revoked_then_regranted_pair_invalidates_the_running_turn() -> Result<(), St
     );
     app.press_ready("label:Back")?;
     probe_detail(&mut app)?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     assert!(!grant(&db));
     leave_detail(&mut app)?;
@@ -509,7 +501,6 @@ export function assistantTool({id,data}) {
     assert!(!advertised(&model.requests()[0], "read_extension_facts"));
     manager(&mut app)?;
     app.press_ready("text:Scope fact fixture")?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(format!("text:{GRANT}").as_str())?;
     leave_detail(&mut app)?;
     app.press_ready("label:Review")?;
@@ -585,7 +576,6 @@ fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     app.press_ready("text:Fixture tool")?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(
@@ -603,7 +593,7 @@ fn ai_authored_native_tool_is_inert_until_install_and_separate_grant() -> Result
 }
 
 #[test]
-fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), String> {
+fn one_switch_enables_today_context_and_structured_tasks() -> Result<(), String> {
     const CONTEXT: &str = "extc_today-overview_day-summary";
     const TASK: &str = "extm_today-overview_day-reflection";
     let date = today().to_string();
@@ -640,7 +630,6 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     assert!(!advertised(&model.requests()[0], TASK));
     manager(&mut app)?;
     app.open_installed_extension("text:今日总览")?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(
@@ -650,17 +639,12 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     )?;
     let requests = model.requests();
     assert!(advertised(&requests[1], CONTEXT));
-    assert!(!advertised(&requests[1], TASK));
+    assert!(advertised(&requests[1], TASK));
     let context: Value = serde_json::from_str(&result(&requests[2], "day-context")).unwrap();
     assert_eq!(context["extension_id"], "today-overview");
     assert_eq!(context["scope"], "agent-context");
     assert_eq!(context["as_of"], date);
     assert!(context["data"].is_object());
-    manager(&mut app)?;
-    app.open_installed_extension("text:今日总览")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Run declared AI tasks/")?;
-    leave_detail(&mut app)?;
     ask(
         &mut app,
         "Write a structured reflection for today based on the summary.",
@@ -721,7 +705,6 @@ fn declared_today_context_and_structured_task_obey_both_grants() -> Result<(), S
     );
     manager(&mut app)?;
     app.open_installed_extension("text:今日总览")?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(

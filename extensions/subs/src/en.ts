@@ -3,8 +3,6 @@ export const en: Readonly<Record<string, string>> = {
   "1cnyh09": "Monthly average",
   // 年度固定支出
   rxcygu: "Annual cost",
-  // 需要授权读取近期人民币交易。未查询固定支出。
-  "1cap975": "Needs permission to read recent CNY transactions. Fixed expenses were not checked.",
   // 已确认计划
   "95sxjs": "Confirmed plans",
   // 已确认 %{n} 项，月均 %{month}，全年 %{year}。以下为预计扣款，不代表实际入账。
@@ -66,8 +64,9 @@ export const en: Readonly<Record<string, string>> = {
   "1wbifev": "Pending %{n}",
   // 已停用
   "1wv0i2h": "Inactive",
-  // 允许读取人民币交易后，可发现周期扣款并查看关联计划。
-  "1r4wecg": "Allow access to CNY transactions to discover charges and see linked plans.",
+  // 仅显示已保存的计划。允许读取交易后，可发现周期扣款并核对金额。
+  "1r2mcui":
+    "Showing saved plans only. Allow transaction access to find recurring charges and check amounts.",
   // 查看更多
   vrh2fz: "Show more",
   // 正在读取…

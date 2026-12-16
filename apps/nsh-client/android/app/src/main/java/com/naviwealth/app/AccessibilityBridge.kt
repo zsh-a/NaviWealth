@@ -41,7 +41,7 @@ internal class AccessibilityBridge(private val activity: Activity, private val n
             val enabled = data?.get("enabled") as? Boolean ?: AccessibilityPrefs.isEnabled(activity)
             val notify = data?.get("notify") as? Boolean ?: AccessibilityPrefs.isNotifyEnabled(activity)
             AccessibilityPrefs.setConfig(activity, enabled, notify)
-            if (enabled && notify) {
+            if (enabled && notify && isSystemServiceEnabled()) {
                 requestNotificationPermissionIfNeeded()
             }
             val status = statusPayload()

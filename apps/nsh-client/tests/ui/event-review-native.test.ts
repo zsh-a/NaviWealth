@@ -39,10 +39,10 @@ test("Native event review grants, consent and exact reading", async () => {
     await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
     await app.press("text:日常追踪");
+    await app.press("text:Allow AI to use this extension");
     await reveal(app, "text:Permissions", 520);
     await app.press("label:/^Permissions, /");
     await app.press("text:Read health summary");
-    await app.press("text:Review an event with your model (only when tapped)");
     await reveal(app, "text:Permissions", colorScheme === "light" ? 420 : 620);
     await snap("grants");
     await app.press("label:Back"); await app.press("label:Back"); await app.press("label:Back");

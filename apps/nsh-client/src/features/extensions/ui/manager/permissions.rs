@@ -1,103 +1,93 @@
 use super::*;
 
-/// A shortcut only covers scopes the owner is reviewing together. In particular,
-/// an update cannot re-enable a retained, previously revoked permission.
-#[derive(Clone, Copy)]
+use extensions::access::Access;
+
 pub(super) struct Capability {
+    pub access: Access,
     pub label: &'static str,
-    pub permissions: &'static [Permission],
+    pub permissions: Vec<Permission>,
 }
 
 impl Capability {
-    pub fn enabled(self, grants: &[Permission]) -> bool {
+    pub fn enabled(&self, grants: &[Permission]) -> bool {
         self.permissions.iter().all(|p| grants.contains(p))
     }
 
-    /// Keep a collapsed group short. Exact records, time windows and device
-    /// profiles remain available under Individual permissions.
-    pub fn summary(self, manifest: &Manifest) -> String {
-        if self.permissions == ProviderKey::Assets.default_grants() {
-            return copy(
-                "Includes transactions and notes for selected accounts, holding details, past valuations and net worth snapshots.",
-                "包括所选账户的交易与备注、持仓明细、历史估值和净值快照。",
-            ).into();
-        }
-        if self.permissions == SYNC
-            && let Some(spec) = &manifest.integration
-        {
-            let action = if spec.foreground {
-                copy(
-                    "Sync while the app is open and save health data from this service.",
-                    "应用打开时自动同步，保存来自以下服务的健康数据。",
-                )
-            } else {
-                copy(
-                    "Fetch and save health data from this service.",
-                    "获取并保存来自以下服务的健康数据。",
-                )
-            };
-            return format!("{action}\n{}", spec.origins.join("\n"));
-        }
-        if self.permissions == MEASURE
-            && let Some(ble) = &manifest.ble
-        {
-            let prefixes = ble
-                .profiles
-                .iter()
-                .flat_map(|profile| profile.name_prefixes.iter().cloned())
-                .collect::<Vec<_>>()
-                .join(", ");
-            return format!(
-                "{}: {prefixes}\n{}",
-                copy("Nearby devices", "附近设备"),
-                copy(
-                    "Connect while the extension is open. Review each measurement before saving.",
-                    "仅在扩展打开时连接，测量结果经你确认后保存。",
-                )
-            );
-        }
-        self.description(manifest)
-    }
-
-    pub fn description(self, manifest: &Manifest) -> String {
+    pub fn description(&self, manifest: &Manifest) -> String {
         self.permissions
             .iter()
             .map(|p| permission_description(manifest, *p))
             .collect::<Vec<_>>()
             .join("\n")
     }
+
+    pub fn summary(&self, manifest: &Manifest) -> String {
+        match self.access {
+            Access::Sync if self.permissions.len() == 2 => {
+                let Some(spec) = &manifest.integration else {
+                    return self.description(manifest);
+                };
+                let action = if spec.foreground {
+                    copy(
+                        "Sync while the app is open and save health data from this service.",
+                        "应用打开时自动同步，保存来自以下服务的健康数据。",
+                    )
+                } else {
+                    copy(
+                        "Fetch and save health data from this service.",
+                        "获取并保存来自以下服务的健康数据。",
+                    )
+                };
+                format!("{action}\n{}", spec.origins.join("\n"))
+            }
+            Access::Measure if self.permissions.len() == 2 => {
+                let Some(ble) = &manifest.ble else {
+                    return self.description(manifest);
+                };
+                let prefixes = ble
+                    .profiles
+                    .iter()
+                    .flat_map(|profile| profile.name_prefixes.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "{}: {prefixes}\n{}",
+                    copy("Nearby devices", "附近设备"),
+                    copy(
+                        "Connect while the extension is open. Review each measurement before saving.",
+                        "仅在扩展打开时连接，测量结果经你确认后保存。",
+                    )
+                )
+            }
+            _ => self.description(manifest),
+        }
+    }
 }
 
-const MEASURE: &[Permission] = &[Permission::UseBle, Permission::WriteMeasurementDrafts];
-const SYNC: &[Permission] = &[
-    Permission::RunIntegration,
-    Permission::WriteHealthObservations,
-];
-
-pub(super) fn capabilities(permissions: &[Permission]) -> impl Iterator<Item = Capability> {
-    [
-        Capability {
-            label: copy("Bluetooth measurements", "蓝牙测量"),
-            permissions: MEASURE,
-        },
-        Capability {
-            label: copy("Health sync", "健康同步"),
-            permissions: SYNC,
-        },
-        Capability {
-            label: copy(
-                "Balances, holdings and asset history",
-                "账户余额、持仓与资产历史",
-            ),
-            permissions: ProviderKey::Assets.default_grants(),
-        },
-        Capability {
-            label: copy("Today overview and records", "今日概览与记录"),
-            permissions: ProviderKey::Today.default_grants(),
-        },
-    ]
-    .into_iter()
-    .filter(move |c| c.enabled(permissions))
+pub(super) fn capabilities(permissions: &[Permission]) -> Vec<Capability> {
+    let mut rows: Vec<Capability> = Vec::new();
+    for &p in permissions {
+        let access = Access::of(p);
+        if rows.iter().any(|row| row.access == access) {
+            continue;
+        }
+        let scopes = access.scopes(permissions);
+        let label = match access {
+            Access::Assistant => copy("Allow AI to use this extension", "允许 AI 使用此扩展"),
+            _ if scopes.len() == 1 => permission_label(p),
+            Access::Assets => copy("Accounts, holdings and valuations", "账户、持仓与估值"),
+            Access::Health => copy("Health records", "健康记录"),
+            Access::Measure => copy("Bluetooth measurements", "蓝牙测量"),
+            Access::Sync => copy("Health sync", "健康同步"),
+            Access::Single(_) => permission_label(p),
+        };
+        rows.push(Capability {
+            access,
+            label,
+            permissions: scopes,
+        });
+    }
+    rows
 }
 
 /// Show device access where the owner starts using it. Reading saved health
@@ -108,52 +98,54 @@ pub(super) fn device_access(ext: &Extension, settings: bool) -> Option<AnyElemen
     }
     let manifest = ext.manifest();
     let mut prompts = Vec::new();
-    let mut request =
-        |label: &'static str, permissions: &'static [Permission], description: String| {
-            let expected = ext.clone();
-            prompts.push(
-                card()
-                    .p_4()
-                    .gap_3()
-                    .child(
-                        text(description)
-                            .typo(Type::Subhead)
-                            .text_color(color::body()),
-                    )
-                    .child(Btn::tonal().label(move || label.into()).on_press(move || {
-                        if extensions::set_grants(&expected, permissions, true).is_err() {
-                            crate::ui::toast::show_toast(
-                                copy(
-                                    "Could not grant access. Reopen the extension.",
-                                    "授权失败，请重新打开扩展。",
-                                ),
-                                None,
-                            );
-                        }
-                    })),
-            );
-        };
+    let mut request = |label: &'static str, permissions: Vec<Permission>, description: String| {
+        let expected = ext.clone();
+        prompts.push(
+            card()
+                .p_4()
+                .gap_3()
+                .child(
+                    text(description)
+                        .typo(Type::Subhead)
+                        .text_color(color::body()),
+                )
+                .child(Btn::tonal().label(move || label.into()).on_press(move || {
+                    if extensions::set_grants(&expected, &permissions, true).is_err() {
+                        crate::ui::toast::show_toast(
+                            copy(
+                                "Could not grant access. Reopen the extension.",
+                                "授权失败，请重新打开扩展。",
+                            ),
+                            None,
+                        );
+                    }
+                })),
+        );
+    };
     if manifest.integration.is_some()
         && manifest.permissions.contains(&Permission::ReadHealthSeries)
         && !ext.granted.contains(&Permission::ReadHealthSeries)
     {
         request(
             copy("Allow health history", "允许读取健康历史"),
-            &[Permission::ReadHealthSeries],
+            vec![Permission::ReadHealthSeries],
             permission_description(manifest, Permission::ReadHealthSeries),
         );
     }
-    for capability in capabilities(&manifest.permissions).filter(|c| !c.enabled(&ext.granted)) {
-        if capability.permissions == SYNC && settings {
+    for capability in capabilities(&manifest.permissions)
+        .into_iter()
+        .filter(|c| !c.enabled(&ext.granted))
+    {
+        if capability.access == Access::Sync && settings && capability.permissions.len() == 2 {
             request(
                 copy("Allow health sync", "允许同步健康数据"),
-                SYNC,
+                capability.permissions.clone(),
                 capability.summary(manifest),
             );
-        } else if capability.permissions == MEASURE {
+        } else if capability.access == Access::Measure && capability.permissions.len() == 2 {
             request(
                 copy("Allow Bluetooth measurements", "允许蓝牙测量"),
-                MEASURE,
+                capability.permissions.clone(),
                 capability.summary(manifest),
             );
         }
@@ -226,10 +218,7 @@ pub(crate) fn permission_label(p: Permission) -> &'static str {
             "Search public sources (confirmation required)",
             "搜索公开资料（须逐次确认）",
         ),
-        Permission::FileTasks => copy(
-            "Read text files you pick (confirmation required)",
-            "读取你选择的文本文件（须逐次确认）",
-        ),
+        Permission::FileTasks => copy("Read text files you pick", "读取你选择的文本文件"),
         Permission::ModelTasks => copy("Run declared AI tasks", "运行已声明的 AI 任务"),
         Permission::ModelCalls => copy(
             "Review an event with your model (only when tapped)",
@@ -660,8 +649,8 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
             "{}\n{}\n{}",
             permission_label(p),
             copy(
-                "Standalone tasks show their exact input and model before sending. Tasks marked for conversation can be completed within your requested assistant turn when both grants are enabled.",
-                "独立任务每次发送前均审核实际输入与模型。标为对话任务的能力，在两项授权开启后，可于你请求的对话中完成。"
+                "Standalone tasks show their exact input and model before sending. Tasks marked for conversation can be completed within your requested assistant turn.",
+                "独立任务发送前会展示输入与模型。对话任务可在当前对话中完成。"
             ),
             manifest
                 .model_tasks

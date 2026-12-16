@@ -1021,6 +1021,47 @@ fn sms_capture_permission_status_follows_host_and_requires_explicit_toggle() -> 
 }
 
 #[test]
+fn screen_capture_opens_settings_on_enable_and_only_then_offers_reminders() -> Result<(), String> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let config = mixed_config();
+    naviwealth_app::disable_live_market_data();
+    config.host.handle("accessibility.status", |call| {
+        call.resolve(json!({"available":true}))
+    });
+    config.host.handle("accessibility.setConfig", |call| {
+        assert_eq!(call.data(), &json!({"enabled":true,"notify":false}));
+        call.resolve(json!({"available":true,"enabled":true}));
+    });
+    let opens = Arc::new(AtomicUsize::new(0));
+    let calls = opens.clone();
+    config
+        .host
+        .handle("accessibility.openSettings", move |call| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            call.resolve(json!({"opened":true}));
+        });
+
+    let mut app = Headless::start(config).unwrap();
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Auto-capture receipts, Off/")?;
+    app.wait_for("Payment screens")?;
+    assert!(!app.shows("text:Screen capture reminders"));
+    assert_eq!(opens.load(Ordering::Relaxed), 0);
+    app.press_ready("label:Enable auto-capture")?;
+    app.wait_until("open accessibility settings", GONE, |_| {
+        opens.load(Ordering::Relaxed) == 1
+    })?;
+    assert!(!app.shows("text:Screen capture reminders"));
+    app.send_host_event(
+        "accessibility.statusChanged",
+        json!({"available":true,"enabled":true,"service_enabled":true,"connected":true}),
+    )?;
+    app.wait_for("text:Screen capture reminders")?;
+    Ok(())
+}
+
+#[test]
 fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result<(), String> {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -1064,10 +1105,15 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
     assert_eq!(opens.load(Ordering::Relaxed), 0);
     app.press_ready("label:Capture payment notifications")?;
     app.wait_for("Permission required")?;
-    app.press_ready("text:Notification access settings")?;
-    app.wait_until("open system notification access", GONE, |_| {
+    app.wait_until("open system notification access on enable", GONE, |_| {
         opens.load(Ordering::Relaxed) == 1
     })?;
+    app.press_ready("text:Notification access settings")?;
+    app.wait_until(
+        "manual retry after returning without permission",
+        GONE,
+        |_| opens.load(Ordering::Relaxed) == 2,
+    )?;
     granted.store(true, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
     app.wait_for("1/1 running")?;

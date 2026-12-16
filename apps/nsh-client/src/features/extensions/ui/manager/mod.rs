@@ -172,15 +172,10 @@ fn extension_icon(id: &str, category: &str) -> Icon {
 
 fn package_notice(ext: &Extension) -> Option<&'static str> {
     let id = &ext.manifest().id;
-    if !extensions::management_running(id) && (ext.enabled || is_core_extension(id)) {
+    if !extensions::management_running(id) && (ext.enabled || ext.bundled()) {
         Some(status(ext))
     } else if store::update_available(id) {
         Some(copy("Update available", "可更新"))
-    } else if ext.enabled
-        && extensions::registry::providers::core_default_grants(id)
-            .is_some_and(|required| required.iter().any(|p| !ext.granted.contains(p)))
-    {
-        Some(copy("Review permissions", "核对权限"))
     } else {
         None
     }
@@ -380,10 +375,16 @@ impl ReviewUi {
                 self.selected_pairs.try_set(Vec::new());
                 self.selected.try_set(
                     if review.mode() == ReviewMode::Install && !review.replacing_incompatible() {
-                        review
-                            .added_permissions()
+                        capabilities(&review.added_permissions())
                             .into_iter()
-                            .filter(|p| extensions::default_install_grant(*p))
+                            .filter(|group| {
+                                group
+                                    .permissions
+                                    .iter()
+                                    .copied()
+                                    .all(extensions::default_install_grant)
+                            })
+                            .flat_map(|group| group.permissions)
                             .collect()
                     } else {
                         Vec::new()
@@ -420,7 +421,7 @@ impl ReviewUi {
                 .into()));
                 return;
             }
-            let package = match navi_extensions::Package::parse(file.data.bytes()) {
+            let package = match extensions::parse_import(file.data.bytes()) {
                 Ok(package) => Ok(package),
                 Err(error) if file.data.bytes().starts_with(b"NSHP") => {
                     let request = nsh_core::picker::FilePickRequest::default()

@@ -6,7 +6,6 @@ use common::*;
 use nsh_core::{picker::Pick, platform::Lifecycle};
 
 const ACTION: &str = "id:extension-action-pick-file";
-const REVIEW: &str = "Review file request";
 const GRANT: &str = "text:/^Read text files you pick/";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
@@ -14,10 +13,8 @@ fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
 }
 
 fn open_picker(app: &mut Headless) -> Result<(), String> {
-    ready(app, ACTION)?;
-    app.wait_for(REVIEW)?;
     let count = app.screen().picks().len();
-    ready(app, "id:file-task-choose")?;
+    ready(app, ACTION)?;
     app.wait_until("native text picker", GONE, |screen| {
         screen.picks().len() > count
     })?;
@@ -53,17 +50,8 @@ fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Res
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     app.answer_picks_myself();
-    let count = app.screen().picks().len();
-    ready(&mut app, ACTION)?;
-    app.wait_for(REVIEW)?;
-    assert_eq!(app.screen().picks().len(), count);
-    ready(&mut app, "id:file-task-cancel")?;
-    app.wait_for_gone(REVIEW, GONE)?;
-    assert_eq!(app.screen().picks().len(), count);
-
     open_picker(&mut app)?;
     app.answer_pick(vec![])?;
-    app.wait_for_gone(REVIEW, GONE)?;
     assert!(!app.shows("Test file result"));
 
     for invalid in [
@@ -73,7 +61,6 @@ fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Res
     ] {
         open_picker(&mut app)?;
         app.answer_pick(vec![invalid])?;
-        app.wait_for_gone(REVIEW, GONE)?;
         app.wait_for("Could not complete the extension action.")?;
         assert!(!app.shows("Test file result"));
     }
@@ -98,7 +85,6 @@ fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Res
     open_picker(&mut app)?;
     db.execute("INSERT INTO ext_storage(ext,body) VALUES('file-task-probe','{\"changed\":true}') ON CONFLICT(ext) DO UPDATE SET body=excluded.body",[]).unwrap();
     app.answer_pick(vec![file("stale.txt", b"Never delivered".to_vec())])?;
-    app.wait_for_gone(REVIEW, GONE)?;
     assert!(!app.shows("Never delivered"));
     assert!(!app.shows("stale.txt"));
 
@@ -112,7 +98,6 @@ fn explicit_pick_rejects_invalid_files_and_waits_for_current_foreground() -> Res
     app.wait_for("text:Test file result")?;
     app.wait_for("text:kept.md")?;
     app.wait_for("text:Current text")?;
-    app.wait_for_gone(REVIEW, GONE)?;
     assert_eq!(notes(), 0);
     assert_eq!(drafts(), 0);
     let stored: String = db

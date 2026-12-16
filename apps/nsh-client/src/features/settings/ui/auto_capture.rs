@@ -411,20 +411,6 @@ pub fn auto_capture_page() -> NavPage {
                         .child(hairline(0.0))
                         .child(sms_channel()))
             }))
-            .child(when(|| accessibility::status().available, || {
-                settings_kit::section(|| copy("Reminders", "提醒"),
-                    view().gap_1()
-                        .child(bound_switch(
-                            || accessibility::status().notify,
-                            |notify| accessibility::set_config(untracked(accessibility::status).enabled, notify),
-                            || copy("Screen capture reminders", "支付页面采集提醒").into(),
-                        ))
-                        .child(note(|| if accessibility::status().enabled {
-                            copy("Requires Android notification permission. Payment notices and SMS do not send reminders.", "需系统通知权限；支付通知与短信采集不发送提醒。")
-                        } else {
-                            copy("Applies only when payment screen capture is enabled.", "开启支付页面采集后才会生效。")
-                        })))
-            }))
             .child(when(|| overview().available > 0, recent_receipts))
             .child(settings_kit::section(|| copy("Review & troubleshoot", "核对与排查"),
                 view().overflow_hidden()
@@ -459,22 +445,42 @@ fn screen_channel() -> impl IntoElement {
                 "仅微信支付、支付宝的支付成功与账单详情页面，不保存或上传原始屏幕内容。",
             )
         },
-        when(
-            || screen_state().needs_attention(),
-            || {
-                Btn::tonal()
-                    .size(Size::Small)
-                    .label(|| {
-                        if screen_state() == CaptureState::PermissionRequired {
-                            copy("Enable in Accessibility Settings", "前往开启无障碍服务").into()
-                        } else {
-                            copy("Open Accessibility Settings", "查看系统无障碍设置").into()
-                        }
-                    })
-                    .on_press(accessibility::open_settings)
-                    .self_start()
-            },
-        ),
+        view()
+            .gap_2()
+            .child(when(
+                || screen_state().needs_attention(),
+                || {
+                    Btn::tonal()
+                        .size(Size::Small)
+                        .label(|| {
+                            if screen_state() == CaptureState::PermissionRequired {
+                                copy("Enable in Accessibility Settings", "前往开启无障碍服务")
+                                    .into()
+                            } else {
+                                copy("Open Accessibility Settings", "查看系统无障碍设置").into()
+                            }
+                        })
+                        .on_press(accessibility::open_settings)
+                        .self_start()
+                },
+            ))
+            .child(when(
+                || screen_state() == CaptureState::Running,
+                || {
+                    view()
+                        .child(bound_switch(
+                            || accessibility::status().notify,
+                            |notify| accessibility::set_config(true, notify),
+                            || copy("Screen capture reminders", "支付页面采集提醒").into(),
+                        ))
+                        .child(note(|| {
+                            copy(
+                                "Requires Android notification permission.",
+                                "需系统通知权限。",
+                            )
+                        }))
+                },
+            )),
     )
 }
 

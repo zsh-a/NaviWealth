@@ -293,9 +293,6 @@ export function Page(props: NativePageProps) {
     <View style={{ gap: 8 }}>
       {error() && <Note error>{tr("无法打开，请检查追踪项及权限。")}</Note>}
       {() => {
-        if (!props.granted.includes("write-events")) {
-          return <Note>{tr("请在扩展权限中允许记录事件。")}</Note>;
-        }
         const data = source.data();
         if (!data) {
           return <Note error={!!source.error()}>{source.error() ?? tr("正在读取…")}</Note>;

@@ -6,7 +6,7 @@ Start with a [working package](../../extensions/README.md#quickstart-native-comp
 
 1. Choose a slot or handler, then declare the required capabilities in the manifest. Prefer a scoped query over a broader read. Use a proposal for business edits.
 2. Handle denial, revocation, a replaced package and an inactive page. Never keep using data after the owning scope has changed.
-3. Exercise the granted and denied paths in [native and mixed tests](testing.md). Authorize cross-package services separately from package permissions.
+3. Exercise both granted and denied paths for optional access in [native and mixed tests](testing.md). Declare `write-events` for your own trackers; it follows the extension’s enabled state. Authorize cross-package services separately from package permissions.
 
 ## Build a page
 
@@ -34,7 +34,7 @@ Declare a `tracker` route with one text parameter, `kind`, to open a tracker fro
 
 Use `openTrackingSheet(extension, props.scope, request)` to request a host action: `log` or `configure` by kind, `record` by visible record ID, or `create` with optional template defaults from the `new-tracker` route. The owner confirms changes in the host. A quantity or duration step is the quick action value, not a restriction on manual amounts.
 
-For `event_review`, the declared primary kind can include its named companions and authorized sleep context. With `other_kinds: true`, other kinds offer just the selected observation and its seven-day count up to that entry. Model calls require a separate grant and explicit confirmation.
+For `event_review`, the declared primary kind can include its named companions and authorized sleep context. With `other_kinds: true`, other kinds offer just the selected observation and its seven-day count up to that entry. Declare `model-calls` for event review. The extension’s AI switch covers this scope and any declared `assistant-tools` or `model-tasks`; the owner still confirms the event to send.
 
 ### Settings contributions
 
@@ -146,11 +146,11 @@ Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK c
 ## Adapt an existing package
 
 - [Subscription tracking](../../extensions/subs/) shows how to expose a read-only tool. A published service also requires a grant for the specific consumer and provider.
-- [Garmin Health](../../extensions/garmin-health/) declares HTTPS origins and credential fields. Request permission to run the integration separately from permission to publish observations.
+- [Garmin Health](../../extensions/garmin-health/) declares HTTPS origins and credential fields. Declare both sync scopes. Let the host offer the sync action; keep history usable independently.
 - [AFU-WL](../../extensions/afu-wl-scale/) uses `createBleSession` for a reviewed GATT profile and submits measurement evidence via `naviwealth-sdk/measurements`.
 - [Statement readers](../../extensions/statement-importers/) receive bounded decoded content and return typed candidates. Test unsupported input and duplicates with [redacted fixtures](../../extensions/statement-importers/tests/fixtures/README.md).
 
-Read private rows with `private-rows` and group edits in an owner-triggered `private-transaction`. Validate upgrades and incompatible downgrades. For an explicit model, file or public-source request use the corresponding `NativePages` consent task; never request a key or a file path from a page.
+Read private rows with `private-rows` and group edits in an owner-triggered `private-transaction`. Validate upgrades and incompatible downgrades. For an explicit model, file or public-source request use the corresponding `NativePages` task. The system picker is the file confirmation; never request a key or a file path from a page.
 
 ### Test a shared payment
 

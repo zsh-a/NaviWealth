@@ -213,7 +213,7 @@ export function Contribution(props: NativePageProps) {
     void action.catch(() => error.set(tr("无法打开，请检查追踪项及权限。")));
   }
   return () => {
-    if (props.scope.type !== "today" || !props.granted.includes("write-events")) {
+    if (props.scope.type !== "today") {
       return null;
     }
     const data = source.data();

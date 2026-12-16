@@ -356,7 +356,7 @@ export function readFacts(data) {
         })
         .count();
     common::review::press(&mut app, "id:extension-action-open-reading")?;
-    generate_reading(&mut app)?;
+    extension_action(&mut app, "generate-reading")?;
     app.wait_for(&format!("text:Scoped count: {expected}"))?;
     app.wait_for("id:extension-action-reading-fact-1 >> text:Scoped rows · Scoped test")?;
     app.wait_for(&format!(
@@ -464,7 +464,7 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
 }
 
 #[test]
-fn a_revoked_read_finance_grant_keeps_the_card_away_across_restarts() -> Result<(), String> {
+fn saved_costs_survive_revoked_ledger_access_across_restarts() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
@@ -482,11 +482,7 @@ fn a_revoked_read_finance_grant_keeps_the_card_away_across_restarts() -> Result<
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("label:Today")?;
-    app.wait(std::time::Duration::from_millis(500))?;
-    assert!(
-        !app.shows("text:¥246.00"),
-        "no snapshot of transactions without the grant, so no card"
-    );
+    app.wait_for("text:¥246.00")?;
     Ok(())
 }
 
@@ -533,7 +529,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.press_ready("id:extension-subs >> label:Enable 固定支出管理")?;
     app.press_ready("text:日常追踪")?;
     app.open_extension_section("Permissions")?;
-    app.wait_for("text:Add own event records (only when tapped)")?;
+    assert!(!app.shows("text:/^Add own event records/"));
     app.wait_for("text:Publish figures for the Review reading")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
@@ -541,7 +537,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.wait_for("text:7/8 running")?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:¥246.00", GONE)?;
-    // On again, but without reading transactions: it has nothing to show.
+    // Revoking ledger access must not hide costs the owner saved.
     app.open_extension_manager()?;
     app.press_ready("id:extension-subs >> label:Enable 固定支出管理")?;
     app.press_ready("text:固定支出管理")?;
@@ -551,8 +547,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
-    app.wait(std::time::Duration::from_millis(500))?;
-    assert!(!app.shows("text:¥246.00"));
+    app.wait_for("text:¥246.00")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let granted: bool = db
         .query_row(
@@ -598,7 +593,7 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     app.wait_for("text:¥246.00")?;
     app.press_ready("label:Review")?;
     extension_action(&mut app, "open-reading")?;
-    generate_reading(&mut app)?;
+    extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
     app.wait_for("id:extension-action-reading-fact-1 >> text:Monthly average · 固定支出管理")?;
     app.wait_for("id:extension-action-reading-fact-1 >> text:¥246.00")?;
@@ -608,18 +603,6 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
 fn extension_action(app: &mut Headless, action: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{action}");
     app.press_ready(&selector)
-}
-
-fn generate_reading(app: &mut Headless) -> Result<(), String> {
-    // The extension action finishes asynchronously. Answer the native
-    // consent only after the dialog actually opens.
-    app.answer_dialogs_myself();
-    let dialogs = app.screen().dialogs().len();
-    extension_action(app, "generate-reading")?;
-    app.wait_until("native Review confirmation", GONE, |screen| {
-        screen.dialogs().len() > dialogs
-    })?;
-    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))
 }
 
 fn open_extensions(app: &mut Headless) -> Result<(), String> {
@@ -821,6 +804,7 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Recovered counter 7")?;
+    // Only the replaced database contained these saved plans.
     assert!(!app.shows("text:¥246.00"));
     let db = rusqlite::Connection::open(database_in(target.path())).unwrap();
     assert_eq!(
@@ -889,12 +873,12 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     open_extensions(&mut app)?;
     app.press_ready("text:Water logging")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Add own event records (only when tapped)")?;
+    assert!(!app.shows("text:/^Add own event records/"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Water glass")?;
-    assert!(!app.shows("text:Water glass +2 glasses"));
+    app.wait_for("text:Water glass +2 glasses")?;
     assert_eq!(record_count(), 1);
 
     open_extensions(&mut app)?;

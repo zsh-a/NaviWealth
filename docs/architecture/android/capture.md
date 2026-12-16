@@ -17,7 +17,7 @@ A payment screen, notification and SMS can all describe the same purchase. The h
 
 ## Capture channels
 
-Every channel requires its own in-app switch and Android grant. A service must check both before reading content. Keep raw screen text, notifications and SMS out of storage, logs and network requests.
+Every channel requires its own in-app switch and Android grant. When a channel is enabled without its grant, open the corresponding Android permission prompt or settings screen. A service must check both before reading content. Screen capture reminders are optional and off by default. Keep raw screen text, notifications and SMS out of storage, logs and network requests.
 
 ### Payment screens
 

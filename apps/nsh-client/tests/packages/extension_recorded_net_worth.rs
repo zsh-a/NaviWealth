@@ -137,7 +137,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 }
 
 #[test]
-fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Result<(), String> {
+fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = seed(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -207,20 +207,8 @@ fn recorded_net_worth_keeps_immutable_details_and_independent_recovery() -> Resu
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready("text:/^Read recorded net worth/")?;
-    back_to_assets(&mut app)?;
-    action(&mut app, "hero-full-history")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
-    app.wait_for("text:Needs permission to read net worth snapshots")?;
-    assert!(!app.shows("id:extension-sparkline"));
-    app.press_ready("label:Back")?;
-    manager(&mut app)?;
-    provider(&mut app)?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready("text:/^Read recorded net worth/")?;
+    app.wait_for("text:Allow AI to use this extension")?;
+    assert!(!app.shows("label:/^Permissions, /"));
     back_to_assets(&mut app)?;
     action(&mut app, "hero-full-history")?;
     app.press_ready("label:History basis: Saved snapshots")?;

@@ -1,4 +1,5 @@
 //! Installed native packages, owner grants, lifecycle and capability registry.
+pub(crate) mod access;
 pub(crate) mod bridge;
 pub(crate) mod capabilities;
 mod effects;
@@ -86,6 +87,19 @@ pub struct Extension {
 }
 
 impl Extension {
+    pub fn choices(&self) -> Vec<Permission> {
+        self.manifest()
+            .permissions
+            .iter()
+            .copied()
+            .filter(|p| !access::inherent(&self.package, *p))
+            .collect()
+    }
+
+    pub fn bundled(&self) -> bool {
+        access::bundled(&self.package)
+    }
+
     pub fn manifest(&self) -> &Manifest {
         &self.package.manifest
     }
@@ -151,13 +165,11 @@ pub(crate) fn external_busy() -> bool {
         || crate::extension_host::capabilities::source_tasks::busy()
 }
 
-/// The install button covers only the scopes listed in the base review.
-/// All other capabilities require a separate choice.
+/// Preselect only whole groups of these scopes on first installation.
 pub fn default_install_grant(permission: Permission) -> bool {
     matches!(
         permission,
-        Permission::WriteEvents
-            | Permission::PublishFacts
+        Permission::PublishFacts
             | Permission::ImportFile
             | Permission::ReadFinance
             | Permission::ReadHealth
@@ -165,9 +177,18 @@ pub fn default_install_grant(permission: Permission) -> bool {
     )
 }
 
-fn initial_bundled_grant(id: &str, permission: Permission) -> bool {
-    crate::extension_host::registry::providers::core_default_grants(id)
-        .is_some_and(|grants| grants.contains(&permission))
+/// Manual updates may re-use only the installed key for the same extension.
+pub fn parse_import(bytes: &[u8]) -> Result<Package, String> {
+    Package::parse(bytes).or_else(|error| {
+        untracked(installed)
+            .into_iter()
+            .find_map(|ext| {
+                Package::parse_with_root(bytes, ext.package.root())
+                    .ok()
+                    .filter(|verified| verified.manifest.id == ext.manifest().id)
+            })
+            .ok_or(error)
+    })
 }
 
 fn extensions_from(
@@ -448,6 +469,14 @@ pub async fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
 }
 
 /// Grant a reviewed capability atomically, even if it spans several host checks.
+pub(crate) fn set_access(
+    expected: &Extension,
+    access: access::Access,
+    granted: bool,
+) -> Result<(), String> {
+    set_grants(expected, &access.scopes(&expected.choices()), granted)
+}
+
 pub fn set_grants(
     expected: &Extension,
     permissions: &[Permission],
@@ -461,11 +490,9 @@ pub fn set_grants(
     {
         return Err("extension changed".into());
     }
-    if !permissions
-        .iter()
-        .all(|p| ext.manifest().permissions.contains(p))
-    {
-        return Err("undeclared permission".into());
+    let choices = ext.choices();
+    if permissions.is_empty() || !permissions.iter().all(|p| choices.contains(p)) {
+        return Err("permission is not configurable".into());
     }
     if permissions
         .iter()

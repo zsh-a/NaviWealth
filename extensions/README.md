@@ -70,7 +70,7 @@ node tool/extension-dev.mjs preview extensions/garmin-health --seed garmin-healt
 
 - Uses the real NSH debug desktop host with an isolated Linux test database, fixture grants and network disabled.
 - Options: `--placement tab|page|today|review|settings`, `--scheme dark|light`, `--out <dir>`, `--replace-local`, `--watch`.
-- For manual device install: build with `node tool/build-native-extension.mjs <dir> <out>.nshpkg`, then import the `.nshpkg` and its companion `.pub` verification root under **Settings → Extensions → Import from file**.
+- For manual device install: build with `node tool/build-native-extension.mjs <dir> <out>.nshpkg`, then import the `.nshpkg` and its companion `.pub` verification root under **Settings → Extensions → Import from file**. Updates signed with the same key for the same extension reuse its installed root.
 
 ## Package inventory
 

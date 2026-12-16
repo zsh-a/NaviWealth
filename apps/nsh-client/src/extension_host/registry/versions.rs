@@ -3,7 +3,7 @@
 
 use crate::{
     extension_host::{
-        Extension, activity_changed, append_audit, clear, forget_inputs, get, registry,
+        Extension, access, activity_changed, append_audit, clear, forget_inputs, get, registry,
         registry::{
             pairs, registry_snapshot,
             registry_snapshot::{Index, RevisionIndex},
@@ -14,7 +14,7 @@ use crate::{
     },
     infrastructure::{clock, diagnostics::Operation},
 };
-use navi_extensions::{Dependency, Manifest, Package, Permission, examples};
+use navi_extensions::{Dependency, Manifest, Package, Permission};
 use nsh_core::prelude::*;
 use rusqlite::{OptionalExtension, params};
 use std::rc::Rc;
@@ -205,16 +205,32 @@ impl Prepared {
             .as_ref()
             .map(|p| p.package.manifest.version.as_str())
     }
+    pub fn simple_update(&self) -> bool {
+        self.mode == ReviewMode::Update
+            && self.previous.as_ref().is_some_and(|old| {
+                let prev = &old.package.manifest;
+                let next = &self.package.manifest;
+                old.package.root() == self.package.root()
+                    && prev.private_data == next.private_data
+                    && prev.record_kinds == next.record_kinds
+                    && prev.owner_defined_kinds == next.owner_defined_kinds
+                    && prev.dependencies == next.dependencies
+                    && prev.slots == next.slots
+                    && self.added_permissions().is_empty()
+            })
+    }
+
     pub fn added_permissions(&self) -> Vec<Permission> {
         self.package()
             .manifest
             .permissions
             .iter()
             .copied()
+            .filter(|p| !access::inherent(self.package(), *p))
             .filter(|p| {
-                self.previous.as_ref().is_none_or(|old| {
-                    !retains_grant(&old.package.manifest, &self.package().manifest, *p)
-                })
+                self.previous
+                    .as_ref()
+                    .is_none_or(|old| !access::retained(&old.package, self.package(), *p))
             })
             .collect()
     }
@@ -227,7 +243,10 @@ impl Prepared {
             .permissions
             .iter()
             .copied()
-            .filter(|p| retains_grant(&old.package.manifest, &self.package().manifest, *p))
+            .filter(|p| {
+                !access::inherent(self.package(), *p)
+                    && access::retained(&old.package, self.package(), *p)
+            })
             .map(|p| (p, old.granted.contains(&p)))
             .collect()
     }
@@ -240,6 +259,7 @@ impl Prepared {
             .permissions
             .iter()
             .copied()
+            .filter(|p| !access::inherent(&old.package, *p))
             .filter(|p| !self.package().manifest.permissions.contains(p))
             .collect()
     }
@@ -594,7 +614,11 @@ async fn commit_reviewed<T>(
         .permissions
         .iter()
         .copied()
-        .filter(|p| added_grants.contains(p) || retained.contains(&(*p, true)))
+        .filter(|p| {
+            access::inherent(&package, *p)
+                || added_grants.contains(p)
+                || retained.contains(&(*p, true))
+        })
         .collect();
     let enabled = prepared.previous.as_ref().is_none_or(|old| old.enabled);
     let body = package.encode()?;
@@ -635,7 +659,7 @@ async fn commit_reviewed<T>(
                     .manifest
                     .permissions
                     .iter()
-                    .any(|p| keys.iter().any(|k| k == p.key()) != old.granted.contains(p))
+                    .any(|p| (access::inherent(&old.package,*p) || keys.iter().any(|k| k == p.key())) != old.granted.contains(p))
             {
                 return Err(rusqlite::Error::InvalidQuery);
             }
@@ -687,7 +711,7 @@ async fn commit_reviewed<T>(
             )?;
         }
         tx.execute("INSERT INTO ext_packages VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",params![id,body])?;
-        if prepared.mode != ReviewMode::Rollback && examples::BUILT_INS.contains(&package.bytes()) {
+        if prepared.mode != ReviewMode::Rollback && access::bundled(&package) {
             tx.execute("INSERT OR REPLACE INTO ext_bundled(ext,root) VALUES(?1,?2)", params![id, package.root()])?;
         } else {
             tx.execute("DELETE FROM ext_bundled WHERE ext=?1", [&id])?;

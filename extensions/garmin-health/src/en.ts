@@ -95,10 +95,6 @@ export const en: Readonly<Record<string, string>> = {
   "180r88y": "Last 90 days",
   // 近一年
   "1u7n40": "Last year",
-  // 如需同步，请授权扩展连接服务并写入健康观测。
-  "1vztz9a": "To sync, allow the extension to connect and write health observations.",
-  // 请在扩展权限中允许读取 Garmin 健康记录。
-  sgjsqz: "Allow reading Garmin health records in extension permissions.",
   // Garmin 健康
   tflc9h: "Garmin Health",
   // 查看日记录与趋势

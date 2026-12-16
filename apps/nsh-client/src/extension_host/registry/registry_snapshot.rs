@@ -10,7 +10,7 @@ use navi_extensions::{Package, Permission, examples};
 use rusqlite::{Connection, params};
 
 use crate::extension_host::{
-    initial_bundled_grant,
+    access,
     registry::{providers, versions::VersionInfo},
     storage::private_data,
 };
@@ -157,7 +157,7 @@ fn seed(connection: &Connection) -> Result<(), String> {
             for p in &package.manifest.permissions {
                 tx.execute(
                     "INSERT OR IGNORE INTO ext_grants VALUES(?1,?2,?3)",
-                    params![id, p.key(), initial_bundled_grant(id, *p)],
+                    params![id, p.key(), access::inherent(package, *p)],
                 )?;
             }
             tx.execute("INSERT OR IGNORE INTO ext_state VALUES(?1,1)", [id])?;
@@ -210,7 +210,10 @@ fn read_loaded(connection: &Connection) -> rusqlite::Result<Loaded> {
             .permissions
             .iter()
             .copied()
-            .filter(|p| grants.get(&id).is_some_and(|keys| keys.contains(p.key())))
+            .filter(|p| {
+                access::inherent(&package, *p)
+                    || grants.get(&id).is_some_and(|keys| keys.contains(p.key()))
+            })
             .collect();
         let enabled = row.get(2)?;
         installed.push(Installed {

@@ -271,12 +271,17 @@ pub fn refresh_status() {
 /// Persists the in-app auto-capture toggle and local notification preference on
 /// the Android host so `PaymentAccessibilityService` honors them in background.
 pub fn set_config(enabled: bool, notify: bool) {
+    let turning_on = enabled && !untracked(status).enabled;
     tasks::spawn_app(async move {
         let payload = json!({ "enabled": enabled, "notify": notify });
         if let Ok(answer) = host_call("accessibility.setConfig", payload).await
             && let Ok(next) = serde_json::from_value::<Status>(answer)
         {
+            let link = turning_on && next.available && next.enabled && !next.service_enabled;
             global::<Status>().set(next);
+            if link {
+                open_settings();
+            }
         }
     });
 }

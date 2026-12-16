@@ -12,19 +12,10 @@ function authorized(props: NativePageProps) {
 function language() {
   return locale().toLowerCase().startsWith("zh") ? "zh" : "en";
 }
-function PermissionNotice() {
-  return (
-    <Note>
-      {language() === "zh"
-        ? "请在扩展权限中允许蓝牙与测量草稿。"
-        : "Allow Bluetooth and measurement drafts in extension permissions."}
-    </Note>
-  );
-}
 export function Page(props: NativePageProps) {
   const busy = signal(false);
   return (
-    <If when={authorized(props)} else={<PermissionNotice />}>
+    <If when={authorized(props)}>
       <ScalePanel
         extension={props.extension}
         scope={props.scope}
@@ -100,7 +91,7 @@ export function Contribution(props: NativePageProps) {
   );
   return (
     <View testID="scale-contribution" style={{ gap: 8 }}>
-      <If when={authorized(props)} else={<PermissionNotice />}>
+      <If when={authorized(props)}>
         <If when={props.scope.type === "settings"} else={link(false)}>
           <SettingsGroup>
             <LastMeasurement

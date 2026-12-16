@@ -47,9 +47,7 @@ impl ProviderKey {
         }
     }
 
-    /// The canonical provider's capability set. Only the core built-ins
-    /// receive these grants on a fresh install; Store and file imports
-    /// always go through the owner-reviewed permission boundary.
+    /// Required by the canonical provider; inherent only for exact core bundles.
     pub const fn default_grants(self) -> &'static [Permission] {
         use Permission::*;
         match self {
@@ -289,10 +287,6 @@ mod tests {
             assert_eq!(extension.manifest().permissions, declarations);
         }
         for permission in [Permission::AssistantTools, Permission::ModelTasks] {
-            assert!(!crate::extension_host::initial_bundled_grant(
-                "today-overview",
-                permission
-            ));
             assert!(
                 !crate::extension_host::with_db(|connection| connection.query_row(
                     "SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission=?1",
@@ -305,11 +299,6 @@ mod tests {
         assert!(!crate::extension_host::default_install_grant(
             Permission::ReadToday
         ));
-        assert!(!crate::extension_host::initial_bundled_grant(
-            "today-overview",
-            Permission::ModelCalls
-        ));
-
         crate::extension_host::registry().set(crate::extension_host::Registry(extensions));
         for key in ProviderKey::ALL {
             assert_eq!(selected(key).as_deref(), Some(key.default_id()));
@@ -360,26 +349,32 @@ mod tests {
             Some(ProviderKey::Assets.default_id())
         );
 
-        // Stored authorizations are final even for trusted defaults. Loading
-        // the registry a second time must not revive revoked scopes.
+        // Baseline access follows the shipped code, not a revocable user choice.
         let id = ProviderKey::Assets.default_id();
-        crate::extension_host::set_grants(
-            &crate::extension_host::get(id).unwrap(),
-            &[Permission::ReadAccountDetails],
-            false,
-        )
-        .unwrap();
-        assert_eq!(available_entry(EntryPointKind::AccountDetail), None);
+        let asset = crate::extension_host::get(id).unwrap();
+        assert!(
+            crate::extension_host::set_grants(&asset, &[Permission::ReadAccountDetails], false)
+                .is_err()
+        );
+        assert_eq!(
+            available_entry(EntryPointKind::AccountDetail).as_deref(),
+            Some(id)
+        );
+        db::with(|c| {
+            c.execute("UPDATE ext_grants SET granted=0 WHERE ext=?1", [id])
+                .unwrap()
+        });
         assert!(
             crate::extension_host::stored()
                 .unwrap()
                 .iter()
                 .find(|ext| ext.manifest().id == id)
-                .is_some_and(|ext| !ext.granted.contains(&Permission::ReadAccountDetails))
+                .unwrap()
+                .granted
+                .contains(&Permission::ReadAccountDetails)
         );
 
-        // Uninstall is durable, but default recovery still offers the actual
-        // bundled package for explicit review. No automatic regrant on review.
+        // Recovery restores the base feature, not optional AI access.
         let id = ProviderKey::Today.default_id();
         crate::extension_host::uninstall(id, true).unwrap();
         assert_eq!(available(ProviderKey::Today), None);
@@ -403,19 +398,14 @@ mod tests {
             assert!(prepared.retained_permissions().is_empty());
             assert_eq!(
                 prepared.added_permissions(),
-                [
-                    Permission::ReadToday,
-                    Permission::ReadRecords,
-                    Permission::AssistantTools,
-                    Permission::ModelTasks,
-                ]
+                [Permission::AssistantTools, Permission::ModelTasks,]
             );
-            crate::extension_host::commit_pairs(prepared, vec![Permission::ReadToday], Vec::new())
+            crate::extension_host::commit_pairs(prepared, Vec::new(), Vec::new())
                 .await
                 .unwrap();
             assert_eq!(
                 crate::extension_host::get(id).unwrap().granted,
-                [Permission::ReadToday]
+                [Permission::ReadToday, Permission::ReadRecords]
             );
             assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
             assert!(

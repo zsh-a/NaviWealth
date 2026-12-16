@@ -12,7 +12,9 @@ A bundled tab and an installed tool use the same [SDK contracts](../../extension
 4. The shell retains navigation, Back, safe areas and native overlays. A toolbar action goes to the mounted frame as revisioned input. A native editor borrows the invoking page's scope and releases it on dismissal.
 5. The [query queue](data.md#query-runtime) checks each caller's authority at entry and delivery. A visible owner interaction is required for a command. Revalidate the object, installed revision, lease and grants before acting.
 
-Permission shortcuts group declared scopes for Today, assets, health sync and Bluetooth measurements. The host commits each group in one transaction and invalidates stale results once. Individual scopes remain adjustable. Updates group only newly requested scopes; a shortcut on the update screen cannot re-enable a previously revoked grant. Reading saved health series stays independent of sync.
+The exact signed modules shipped in this APK have the access required for the four tabs, valuation maintenance and statement parsing. The owner can disable or replace them. A matching extension ID does not confer this access on replacement code. Each extension can store private data and offer owner-triggered actions for its own declared event kinds without an extra grant.
+
+The [host](../../apps/nsh-client/src/extension_host/access.rs) groups declared scopes by purpose: assets, health, AI, health sync and Bluetooth measurement. One switch commits a group atomically and invalidates stale results. The SDK still checks individual scopes. Installation choices are editable. Updates offer only new or expanded scopes, never silently restoring revoked access.
 
 An unavailable alternative falls back to an authorized canonical provider. If none is available, offer installation or permission review and resume the intended route after approval. The shell has a narrow inspector for dates outside the Records window, not a second copy of each business page.
 
@@ -26,7 +28,7 @@ An unavailable alternative falls back to an authorized canonical provider. If no
 | Keep private rows | Use a versioned declarative schema. Changes commit with the package update; reject incompatible downgrades. An owner action commits a bounded batch atomically. |
 | Share a fact | Match versioned service contracts and require a pair grant. Supply only a bounded provider projection. No raw tables, nested calls or cycles. |
 | React to an event | Deliver foreground occurrence metadata only. Handlers return inert suggestions. Never schedule background work or replay an event after restore. |
-| Use a file, model or search source | Native consent precedes the picker, single text call or allowlisted search. Return bounded text without handles, paths or keys. Active [Agent tools](agent/tools.md#web-and-extension-tools) have separate turn authority. |
+| Use a file, model or search source | The system picker authorizes one chosen file. Review the outgoing content before a standalone model request or allowlisted search. Return bounded text without handles, paths or keys. Active [Agent tools](agent/tools.md#web-and-extension-tools) have separate turn authority. |
 
 ### Import a statement
 
@@ -36,14 +38,14 @@ Persist the validated report. Resume and restore show it without running the par
 
 ### Connect a service or device
 
-[Garmin Health](../../extensions/garmin-health/) owns region discovery, pagination, backoff and parsing. The host injects credentials only for declared HTTPS origins under one live task lease, bounds requests and refuses redirects. Running an integration and publishing observations require separate default-off grants. Source-tagged readings survive disconnection and uninstall. Browsing a chart never initiates a connection.
+[Garmin Health](../../extensions/garmin-health/) owns region discovery, pagination, backoff and parsing. The host injects credentials only for declared HTTPS origins under one live task lease, bounds requests and refuses redirects. Health sync enables both the integration and saving its observations. Reading saved health history remains independent. Source-tagged readings survive disconnection and uninstall. Browsing a chart never initiates a connection.
 
-[AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Bluetooth access and measurement drafts are granted together in the measurement shortcut and checked separately at runtime. The host freezes the body profile, computes estimates and presents evidence for confirmation.
+[AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Bluetooth access and measurement drafts are granted together and checked separately at runtime. The host freezes the body profile, computes estimates and presents evidence for confirmation.
 
 ## Distribution and upgrades
 
-- **APK:** the [bundled updater](../../apps/nsh-client/src/infrastructure/database/bundled_defaults.rs) authenticates the installed revision against its saved root on startup and restore. Archive the previous revision and replace it atomically. Preserve disabled state and unchanged or narrower grants. Drop removed grants; new or expanded access starts off. Respect uninstalls, rollbacks and independent installs. Private schema, record kind or dependency changes require review.
+- **APK:** the [bundled updater](../../apps/nsh-client/src/infrastructure/database/bundled_defaults.rs) authenticates the installed revision against its saved root on startup and restore. Archive the previous revision and replace it atomically. Preserve disabled state and unchanged or narrower optional grants. Drop removed grants; new or expanded optional access starts off. Respect uninstalls, rollbacks and independent installs. Private schema, record kind or dependency changes require review.
 - **Store:** verify the Ed25519 catalog against the build's pinned key, then check package identity, compatibility, size, digest and signature before review. The offline catalog is for discovery only. Without a valid Store key, use file import.
-- **File or generated draft:** require the companion public root for a file. Sign a generated draft locally with an ephemeral root. Both still need installation review.
+- **File or generated draft:** check bundled roots and the installed public key for this same extension before asking for a companion public root. Same-key updates get a short review when mounts, dependencies, record definitions and schema are unchanged and no additional grants are requested. Sign a generated draft locally with an ephemeral root. Both still need installation review.
 
 [Build a package](../../extensions/README.md) · [SDK recipes](../development/extensions.md) · [Publish the Store](../development/release.md#extension-store-publishing)

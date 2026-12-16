@@ -10,9 +10,6 @@ use navi_finance::{
 };
 use nsh_core::platform::{Locale, LocaleSettings};
 
-const TODAY_GRANT: &str = "text:/^Read Today overview/";
-const RECORDS_GRANT: &str = "text:/^Read saved records and draft summaries/";
-
 fn manager(app: &mut Headless) -> Result<(), String> {
     app.open_extension_manager()
 }
@@ -39,7 +36,7 @@ fn ready(app: &mut Headless, action: &str) -> Result<(), String> {
 }
 
 #[test]
-fn generated_today_first_use_and_independent_read_grants() -> Result<(), String> {
+fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
@@ -55,16 +52,8 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
             .unwrap()
         );
     }
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Today overview and records")?;
-    app.press_ready("Open extension page")?;
-    app.wait_for(
-        "text:Allow reading today's summary. You can change this in extension permissions.",
-    )?;
-    app.press_ready("label:Back")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready(TODAY_GRANT)?;
+    app.wait_for("text:Allow AI to use this extension")?;
+    assert!(!app.shows("label:/^Permissions, /"));
     back_to_today(&mut app)?;
     app.wait_for("text:Start with your first record")?;
     app.wait_for("text:No meals yet")?;
@@ -287,9 +276,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!granted());
     app.press_ready("label:Back")?;
     today_detail(&mut app)?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready(RECORDS_GRANT)?;
+    assert!(!app.shows("label:/^Permissions, /"));
     back_to_today(&mut app)?;
     app.wait_for("label:2026-12-05")?;
     app.wait_for("text:500 kcal")?;
@@ -321,8 +308,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("Last week's reading is ready to generate")?;
     app.wait_for("text:Foreign Today · 2026-12-05 · denied")?;
     app.wait_for("label:咖啡 +1 杯")?;
-    app.wait_for("text:/^Allow reading today's records/")?;
-    assert!(!app.shows("Expense today-7"));
+    app.wait_for("id:extension-action-all-today-records")?;
     assert!(network.requests().is_empty(), "{:?}", network.requests());
     // The Records provider independently authorizes Today's spending route
     // and preserves the invoking page on Back.
@@ -334,17 +320,6 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.press_ready("label:Back")?;
     app.wait_for("text:¥74.04")?;
     app.wait_for("text:Expenses: 7")?;
-    app.press_ready("label:Settings")?;
-    app.wait_for("text:Personal Agent")?;
-    app.scroll("text:Personal Agent", Points(500.0))?;
-    app.press_ready("text:Extensions")?;
-    app.open_installed_extension("text:今日总览")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready(RECORDS_GRANT)?;
-    for _ in 0..3 {
-        app.press_ready("label:Back")?;
-    }
     // Today previews recent entries without repeating the current weight.
     app.wait_for("id:extension-action-all-today-records >> text:View all (10)")?;
     app.wait_for("id:extension-action-latest-record")?;

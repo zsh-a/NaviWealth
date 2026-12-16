@@ -174,30 +174,15 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     }
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app, "asset-overview", "资产概览")?;
-    // Revoking the bundled provider's portfolio grant removes its data.
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready("text:Read current portfolio (account balances and holdings)")?;
-    for _ in 0..3 {
-        app.press_ready("label:Back")?;
-    }
-    app.press_ready("label:Assets")?;
-    app.wait_for("text:/^Allow reading the asset overview/")?;
-    assert!(!app.shows("label:CNY 4,200.00"));
-    manager(&mut app, "asset-overview", "资产概览")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready("text:Read current portfolio (account balances and holdings)")?;
-    // Historical read is optional; the current ledger and maintenance still work.
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Read estimated portfolio history/")?;
+    app.wait_for("text:Allow AI to use this extension")?;
+    assert!(!app.shows("label:/^Permissions, /"));
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Assets")?;
     app.wait_for("text:Convertible net worth")?;
     app.wait_for("label:CNY 4,200.00")?;
-    assert!(!app.shows("id:extension-action-hero-week"));
+    app.wait_for("id:extension-action-hero-full-history")?;
     app.wait_for("text:/.*USD.*/")?;
     app.scroll("id:pane-assets", nsh_core::geometry::Points(260.0))?;
     press_asset_action(&mut app, "id:extension-action-account-0")?;
@@ -437,17 +422,13 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("text:USD → CNY")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,440.00")?;
-    // Revoking the current portfolio removes its object rows and all
-    // maintenance links; the independent history provider has its own grant.
     manager(&mut app, "asset-overview", "资产概览")?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready("text:Individual permissions")?;
-    app.press_ready("text:Read current portfolio (account balances and holdings)")?;
+    app.press_ready("Disable")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }
     app.press_ready("label:Assets")?;
-    app.wait_for("text:/^Allow reading the asset overview/")?;
+    app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("Paging account 01"));
     assert!(!app.shows("Prices & rates"));
     assert!(!app.shows("id:extension-action-hero-full-history"));

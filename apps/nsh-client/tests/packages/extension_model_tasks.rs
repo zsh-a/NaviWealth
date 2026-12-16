@@ -9,7 +9,7 @@ use nsh_testing::StubRoute;
 const INPUT: &str = "I wrote a reflection.";
 const VALID: &str = r#"{"title":"Fixture completed title","summary":"A short summary.","next-action":"Read again."}"#;
 const INVALID: &str = r#"{"title":"Unvalidated title","summary":"Missing required field."}"#;
-const GRANT: &str = "text:/^Run declared AI tasks/";
+const GRANT: &str = "text:/^Allow AI to use this extension/";
 const GENERATE: &str = "id:extension-action-generate";
 
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
@@ -34,7 +34,6 @@ fn setup(app: &mut Headless) -> Result<(), String> {
     app.press_ready("Install and enable")?;
     app.wait_for("id:extension-model-task-probe")?;
     app.press_ready("text:Model task probe")?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     source(app)
@@ -124,7 +123,6 @@ fn stopped_invalid_and_background_model_tasks_never_deliver_or_persist_late_outp
     assert!(!app.shows("Fixture completed title"));
 
     app.press_ready("label:Back")?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     app.wait_for("text:Model task not granted")?;
@@ -175,7 +173,6 @@ fn valid_model_receipt_survives_a_rejected_extension_continuation() -> Result<()
     app.press_ready("Install and enable")?;
     app.wait_for("id:extension-model-receipt-fixture")?;
     app.press_ready("text:Model receipt fixture")?;
-    app.open_extension_section("Permissions")?;
     app.press_ready(GRANT)?;
     app.press_ready("Open extension page")?;
     ready(&mut app, "Request fixture model")?;
