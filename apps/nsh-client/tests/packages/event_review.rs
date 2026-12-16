@@ -53,7 +53,7 @@ fn seeded(dir: &Path) -> rusqlite::Connection {
         let event = StoredEvent {
             id: format!("{i:032x}"),
             extension_id: "events".into(),
-            extension_name: "通用事件".into(),
+            extension_name: "日常追踪".into(),
             kind,
             day: day.to_string(),
             at_ms: at(hour),
@@ -110,6 +110,18 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
         !app.shows("text:AI review"),
         "sleep data grant separate from model grant"
     );
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("text:理发")?;
+    app.on_dialog(|dialog| {
+        let text = dialog.message.as_deref().unwrap_or_default();
+        assert!(text.contains("Logs over 7 days through this entry: 1"));
+        assert!(!text.contains("Sleep") && !text.contains("咖啡"));
+        nsh_testing::DialogAnswer::Press("Cancel".into())
+    });
+    app.press_ready("text:AI review")?;
+    app.wait_for_gone("text:Reviewing the event…", GONE)?;
+    assert!(model.requests().is_empty());
     drop(app);
     db.execute(
         "UPDATE ext_grants SET granted=1 WHERE ext='events' AND permission='read-health'",

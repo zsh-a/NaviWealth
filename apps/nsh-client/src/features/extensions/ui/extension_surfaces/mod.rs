@@ -17,7 +17,9 @@ use crate::{
 mod events;
 mod foreground;
 mod hooks;
-pub(crate) use events::request_event_delete;
+pub(crate) use events::{
+    TrackingRequest, open_library, request_event_delete, tracking_available, tracking_sheet,
+};
 pub use events::{event_detail, event_host, event_row, event_sheet_open, manage_event_kinds};
 pub(crate) use foreground::review_open as foreground_review_open;
 

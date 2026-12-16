@@ -228,7 +228,9 @@ test("bundled CMB reader retains settlement direction and year rollover", async 
 
 test("freshness checks verified module contents without resigning an immutable revision", () => {
   const manifest = JSON.parse(readFileSync(new URL("../../extensions/events/manifest.json", import.meta.url), "utf8"));
-  const candidate = { manifest, script: "" };
+  const fixture = JSON.parse(readFileSync(new URL("../../apps/nsh-client/tests/fixtures/events-package.json", import.meta.url), "utf8"));
+  const { script } = inspectPackage(Buffer.from(fixture.package, "base64"), fixture.root);
+  const candidate = { manifest, script };
   const { bytes, root } = signPackage(candidate);
   assert.equal(checkPackage(candidate, bytes, root, "events", true), true);
   assert.equal(checkPackage(candidate, bytes, root, "events", false), true);

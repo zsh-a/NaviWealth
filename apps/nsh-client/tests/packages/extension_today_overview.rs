@@ -180,7 +180,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
     let event = StoredEvent {
         id: "00000000000000000000000000000009".into(),
         extension_id: "events".into(),
-        extension_name: "通用事件".into(),
+        extension_name: "日常追踪".into(),
         kind: RecordKind {
             id: "coffee".into(),
             name: "咖啡".into(),
@@ -320,7 +320,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     );
     app.wait_for("Last week's reading is ready to generate")?;
     app.wait_for("text:Foreign Today · 2026-12-05 · denied")?;
-    app.wait_for("咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
     app.wait_for("text:/^Allow reading today's records/")?;
     assert!(!app.shows("Expense today-7"));
     assert!(network.requests().is_empty(), "{:?}", network.requests());

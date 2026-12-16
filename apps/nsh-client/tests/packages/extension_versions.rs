@@ -362,7 +362,7 @@ fn newer_optional_events_requires_review_and_does_not_grant_health_implicitly() 
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    app.press_ready("text:通用事件")?;
+    app.press_ready("text:日常追踪")?;
     app.open_extension_section("Package & versions")?;
     assert!(!app.shows("Review built-in update"));
     pick_bundled_extension(

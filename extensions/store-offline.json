@@ -34,18 +34,18 @@
     },
     {
       "id": "events",
-      "name": "通用事件",
+      "name": "日常追踪",
       "category": "life",
-      "description_en": "Log coffee, symptoms and other custom life events.",
-      "description_zh": "记录咖啡、症状及其他自定义生活事件。",
-      "version": "2.0.2",
+      "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
+      "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
+      "version": "3.0.1",
       "api": "3",
-      "min_app_version": "0.31.24",
+      "min_app_version": "0.31.68",
       "dependencies": [],
-      "package": "events-2.0.2-e1ec284c03e9402be43602117b6b63c750549ed9f25b9bc89b9a90b8a655ff30.nshpkg",
-      "root": "abcd5jOe/ycPoK5aSuk/+WHTe3HXMVOSAMf5WWDabLc=",
-      "bytes": 1418,
-      "sha256": "e1ec284c03e9402be43602117b6b63c750549ed9f25b9bc89b9a90b8a655ff30"
+      "package": "events-3.0.1-a7c83e18e9db6120bd324a8c5429f3399fa8bad5f6665a0936aac630abf7008f.nshpkg",
+      "root": "9O0WzpGrbIpBN8FCm62xLvR5uM73e2brT9SDefjssec=",
+      "bytes": 24006,
+      "sha256": "a7c83e18e9db6120bd324a8c5429f3399fa8bad5f6665a0936aac630abf7008f"
     },
     {
       "id": "garmin-health",

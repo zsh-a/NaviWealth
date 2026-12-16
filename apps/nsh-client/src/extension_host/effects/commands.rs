@@ -72,6 +72,9 @@ pub(in crate::extension_host) fn command(
                 }
                 RecordUtility::StatementImport => nav::push(Route::StatementImport),
                 RecordUtility::ReviewReceipts => nav::push(Route::ReceiptReview),
+                RecordUtility::Tracking => {
+                    crate::features::extensions::ui::extension_surfaces::open_library()
+                }
                 RecordUtility::AllDays => nav::all_records(),
                 RecordUtility::ChooseDay { day, filter } => {
                     crate::shell::records_jump::open(

@@ -4,6 +4,12 @@
 
 use std::rc::Rc;
 
+mod entry;
+mod quick;
+use entry::{entry_form, log};
+pub use quick::quick_log;
+pub(crate) use quick::{open_library, tracking_available};
+
 use navi_extensions::{EventValue, ValueSpec};
 use nsh_core::prelude::*;
 
@@ -27,12 +33,16 @@ use crate::{
 #[derive(Clone, PartialEq)]
 enum Panel {
     Kinds,
+    Libraries,
     Scale(MountedKind),
     Detail(EventRecord),
     Manage(String),
+    Entry(MountedKind, Option<Box<EventRecord>>),
     EditKind {
         extension: String,
         kind: Option<MountedKind>,
+        from_page: bool,
+        template: Option<navi_extensions::RecordKind>,
     },
 }
 
@@ -64,38 +74,6 @@ fn event_icon(value: EventValue) -> Icon {
         EventValue::Occurrence => Icon::Calendar,
     }
 }
-fn log(kind: &MountedKind, value: EventValue) {
-    match extensions::log_event(&kind.extension_id, &kind.kind.id, value) {
-        Ok(record) => {
-            let value = if matches!(
-                record.value,
-                EventValue::Quantity(_) | EventValue::Duration(_)
-            ) {
-                format!("+{}", record.value_label())
-            } else {
-                record.value_label()
-            };
-            let message = format!(
-                "{} · {}{}{}",
-                copy("Logged", "已记录"),
-                record.name,
-                if value.is_empty() { "" } else { " " },
-                value
-            );
-            show_toast(
-                message,
-                Some((
-                    s().undo.into(),
-                    Rc::new(move || match extensions::remove_event(&record) {
-                        Ok(_) => show_toast(copy("Undone", "已撤销"), None),
-                        Err(e) => crate::ui::feedback::storage_error(e),
-                    }),
-                )),
-            );
-        }
-        Err(e) => crate::ui::feedback::storage_error(e),
-    }
-}
 fn choose(kind: MountedKind) {
     match &kind.kind.value {
         ValueSpec::Occurrence => {
@@ -121,42 +99,6 @@ fn quick_label(kind: &MountedKind) -> String {
         }
         _ => kind.kind.name.clone(),
     }
-}
-
-pub fn quick_log() -> AnyElement {
-    // Activation of an unrelated feature package must not replace a visible
-    // quick-log button between pointer down and up.
-    let kinds = computed(extensions::writable_kinds);
-    dynamic(move || {
-        let kinds = kinds.get();
-        if kinds.is_empty() {
-            return view().into_element();
-        }
-        let more = kinds.iter().any(|kind| !kind.kind.pinned);
-        view()
-            .test_id("today-quick-log")
-            .flex_row()
-            .flex_wrap()
-            .gap_2()
-            .children(kinds.into_iter().filter(|k| k.kind.pinned).map(|kind| {
-                let glyph = kind_icon(&kind.kind.value);
-                let label = quick_label(&kind);
-                Btn::tonal()
-                    .size(crate::ui::Size::Small)
-                    .icon(glyph)
-                    .label(move || label.clone().into())
-                    .on_press(move || choose(kind.clone()))
-            }))
-            .child(more.then(|| {
-                Btn::ghost()
-                    .size(crate::ui::Size::Small)
-                    .icon(Icon::Plus)
-                    .label(|| copy("All events", "全部事件").into())
-                    .on_press(|| active().set(Active(Some(Panel::Kinds))))
-            }))
-            .into_element()
-    })
-    .into_element()
 }
 
 pub fn event_row(event: EventRecord) -> AnyElement {
@@ -214,7 +156,12 @@ pub fn manage_event_kinds(extension: String) {
 }
 
 fn edit_kind(extension: String, kind: Option<MountedKind>) {
-    active().set(Active(Some(Panel::EditKind { extension, kind })));
+    active().set(Active(Some(Panel::EditKind {
+        extension,
+        kind,
+        template: None,
+        from_page: false,
+    })));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -295,28 +242,46 @@ fn manager(extension: String) -> AnyElement {
     )
 }
 
-fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
-    let name = signal(
-        existing
-            .as_ref()
-            .map(|k| k.kind.name.clone())
-            .unwrap_or_default(),
-    );
+fn kind_form(
+    extension: String,
+    existing: Option<MountedKind>,
+    template: Option<navi_extensions::RecordKind>,
+    from_page: bool,
+) -> AnyElement {
+    let seed = existing.as_ref().map(|k| &k.kind).or(template.as_ref());
+    let name = signal(seed.map(|k| k.name.clone()).unwrap_or_default());
     let kind_type = signal(
-        existing
-            .as_ref()
-            .map(|k| KindType::from(&k.kind.value))
+        seed.map(|k| KindType::from(&k.value))
             .unwrap_or(KindType::Occurrence),
     );
-    let unit = signal(String::new());
-    let step = signal("1".to_owned());
-    let pinned = signal(existing.as_ref().is_none_or(|k| k.kind.pinned));
+    let (initial_unit, initial_step) = match seed.map(|k| &k.value) {
+        Some(ValueSpec::Quantity { unit, step }) => (unit.clone(), *step),
+        Some(ValueSpec::Duration { step_minutes }) => (String::new(), *step_minutes),
+        _ => (String::new(), 1),
+    };
+    let unit = signal(initial_unit);
+    let step = signal(initial_step.to_string());
+    let room = || {
+        !from_page
+            || extensions::managed_kinds(&extension)
+                .iter()
+                .filter(|k| k.kind.pinned)
+                .count()
+                < 3
+    };
+    let pinned = signal(existing.as_ref().map_or_else(room, |k| k.kind.pinned));
     let archived = signal(existing.as_ref().is_some_and(|k| k.archived));
     let error = signal(None::<String>);
     let existing_spec = existing.as_ref().map(|k| k.kind.value.clone());
     let name_editable = existing.as_ref().is_none_or(|k| k.custom);
     let cancel_to = extension.clone();
-    let back = move || manage_event_kinds(cancel_to.clone());
+    let back = move || {
+        if from_page {
+            close()
+        } else {
+            manage_event_kinds(cancel_to.clone())
+        }
+    };
     let save_to = extension.clone();
     let original = existing.clone();
     let submit = move || {
@@ -326,6 +291,25 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
                 copy(
                     "Enter a name of 1–40 characters.",
                     "请输入 1–40 个字符的名称。",
+                )
+                .into(),
+            ));
+            return;
+        }
+        if from_page
+            && pinned.get_untracked()
+            && !archived.get_untracked()
+            && !original.as_ref().is_some_and(|k| k.kind.pinned)
+            && extensions::managed_kinds(&save_to)
+                .iter()
+                .filter(|k| k.kind.pinned)
+                .count()
+                >= 3
+        {
+            error.set(Some(
+                copy(
+                    "Unpin a tracker first. Today has three shortcuts.",
+                    "今天最多固定三项，请先取消固定一项。",
                 )
                 .into(),
             ));
@@ -356,8 +340,8 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
             let Some(value) = value else {
                 error.set(Some(
                     copy(
-                        "Enter a valid positive whole-number step.",
-                        "请输入有效的正整数步长。",
+                        "Enter a valid whole number per tap.",
+                        "请输入有效的快捷记录值。",
                     )
                     .into(),
                 ));
@@ -380,28 +364,35 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
             extensions::add_owner_kind(&save_to, label, value, pinned.get_untracked())
         };
         match result {
+            Ok(()) if from_page => {
+                close();
+                if original.is_none() {
+                    crate::shell::nav::pop();
+                }
+                show_toast(copy("Tracker saved", "已保存追踪项"), None);
+            }
             Ok(()) => manage_event_kinds(save_to.clone()),
             Err(e) => error.set(Some(match e.as_str() {
                 "an event kind already uses this name" => {
-                    copy("A kind already uses this name.", "已有同名事件类型。").into()
+                    copy("A kind already uses this name.", "已有同名追踪项。").into()
                 }
                 "event kind limit reached" => copy(
                     "Event kind limit reached (12 custom kinds).",
-                    "已达事件类型上限（12 个自定义类型）。",
+                    "最多可创建 12 个自定义追踪项。",
                 )
                 .into(),
                 _ => copy(
                     "Could not save the event kind. Reopen the editor and try again.",
-                    "无法保存事件类型，请重新打开编辑器后重试。",
+                    "无法保存追踪项，请重新打开编辑器后重试。",
                 )
                 .into(),
             })),
         }
     };
     let title = if existing.is_some() {
-        copy("Edit event kind", "编辑事件类型")
+        copy("Edit tracker", "编辑追踪")
     } else {
-        copy("New event kind", "新增事件类型")
+        copy("New tracker", "新建追踪")
     };
     let body =
         view()
@@ -410,7 +401,7 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
                 field(
                     copy("Name", "名称"),
                     text_input(name)
-                        .label(|| copy("Event kind name", "事件类型名称"))
+                        .label(|| copy("Tracker name", "追踪名称"))
                         .max_length(40),
                 )
                 .into_element()
@@ -418,7 +409,7 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
                 detail_kit::identity(
                     kind_icon(existing_spec.as_ref().unwrap()),
                     name.get_untracked(),
-                    copy("Package-defined kind", "扩展定义的类型").into(),
+                    copy("Preset tracker", "预设追踪").into(),
                 )
                 .into_element()
             })
@@ -479,7 +470,7 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
                         move || matches!(kind_type.get(), KindType::Quantity | KindType::Duration),
                         move || {
                             field(
-                                copy("Amount per tap", "每次记录数量"),
+                                copy("Amount per tap", "快捷记录值"),
                                 number_input(
                                     step,
                                     move || -> SharedString {
@@ -498,19 +489,19 @@ fn kind_form(extension: String, existing: Option<MountedKind>) -> AnyElement {
             })
             .child(when(
                 move || !archived.get(),
-                move || switch_row(pinned, || copy("Pin to Today", "固定到今日").into()),
+                move || switch_row(pinned, || copy("Pin to Today", "固定到今天").into()),
             ))
             .child(
                 existing
                     .is_some()
-                    .then(|| switch_row(archived, || copy("Archive kind", "归档类型").into())),
+                    .then(|| switch_row(archived, || copy("Archive tracker", "归档追踪").into())),
             )
             .child(note(move || error.get().map(Into::into), || true));
     let actions = view()
         .gap_2()
         .child(
             Btn::primary()
-                .label(|| copy("Save event kind", "保存事件类型").into())
+                .label(|| copy("Save tracker", "保存追踪").into())
                 .on_press(submit)
                 .w_full(),
         )
@@ -628,27 +619,39 @@ pub fn event_host() -> impl IntoElement {
         || active().get().0,
         |panel| match panel {
             Panel::Manage(extension) => manager(extension),
-            Panel::EditKind { extension, kind } => kind_form(extension, kind),
+            Panel::EditKind {
+                extension,
+                kind,
+                template,
+                from_page,
+            } => kind_form(extension, kind, template, from_page),
+            Panel::Entry(kind, original) => entry_form(kind, original.map(|row| *row)),
+            Panel::Libraries => quick::picker(),
             Panel::Kinds => {
                 let kinds = untracked(extensions::writable_kinds);
                 sheet(
                     SheetMode::Compact,
                     copy("Choose event", "选择事件").into(),
-                    view().gap_2().children(kinds.into_iter().map(|kind| {
-                        let title = quick_label(&kind);
-                        let icon_ = kind_icon(&kind.kind.value);
-                        row_button(move || choose(kind.clone()))
-                            .gap_3()
-                            .min_h(px(48.0))
-                            .child(icon(icon_, 18.0, color::ink()))
-                            .child(
-                                text(title)
-                                    .typo(Type::Body)
-                                    .text_color(color::ink())
-                                    .flex_1(),
-                            )
-                            .child(icon(Icon::ChevronRight, 14.0, color::muted()))
-                    })),
+                    view().gap_2().children(
+                        kinds
+                            .into_iter()
+                            .filter(|kind| !quick::is_tracker(kind))
+                            .map(|kind| {
+                                let title = quick_label(&kind);
+                                let icon_ = kind_icon(&kind.kind.value);
+                                row_button(move || choose(kind.clone()))
+                                    .gap_3()
+                                    .min_h(px(48.0))
+                                    .child(icon(icon_, 18.0, color::ink()))
+                                    .child(
+                                        text(title)
+                                            .typo(Type::Body)
+                                            .text_color(color::ink())
+                                            .flex_1(),
+                                    )
+                                    .child(icon(Icon::ChevronRight, 14.0, color::muted()))
+                            }),
+                    ),
                     view(),
                 )
             }
@@ -679,12 +682,12 @@ pub fn event_host() -> impl IntoElement {
                                 .flex_row()
                                 .justify_between()
                                 .child(
-                                    text(copy("Mild", "轻微"))
+                                    text(copy("Low", "低"))
                                         .typo(Type::Caption)
                                         .text_color(color::muted()),
                                 )
                                 .child(
-                                    text(copy("Severe", "剧烈"))
+                                    text(copy("High", "高"))
                                         .typo(Type::Caption)
                                         .text_color(color::muted()),
                                 ),
@@ -733,6 +736,27 @@ pub fn event_host() -> impl IntoElement {
                                 (copy("Source", "来源").into(), event.extension_name.clone()),
                             ],
                         ))
+                        .child(
+                            untracked(extensions::writable_kinds)
+                                .into_iter()
+                                .find(|k| {
+                                    k.extension_id == event.extension_id
+                                        && k.kind.id == event.kind_id
+                                })
+                                .map(|kind| {
+                                    let original = event.clone();
+                                    Btn::secondary()
+                                        .icon(Icon::Pencil)
+                                        .label(|| copy("Edit record", "编辑记录").into())
+                                        .on_press(move || {
+                                            active().set(Active(Some(Panel::Entry(
+                                                kind.clone(),
+                                                Some(Box::new(original.clone())),
+                                            ))))
+                                        })
+                                        .w_full()
+                                }),
+                        )
                         .child(event_review_action(event.clone()))
                         .child(record_extensions(&event))
                         .child(crate::ui::surface::hairline(0.0))
@@ -808,4 +832,63 @@ async fn delete_record(record: EventRecord, close_detail: bool) {
 
 pub(crate) fn request_event_delete(record: EventRecord) {
     crate::shell::record_actions::confirm_delete(delete_record(record, false));
+}
+
+/// The package supplies defaults, never a committed kind or record.
+#[derive(serde::Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) enum TrackingRequest {
+    Create {
+        template: Option<navi_extensions::RecordKind>,
+    },
+    Configure {
+        kind: String,
+    },
+    Log {
+        kind: String,
+    },
+    Record {
+        id: String,
+    },
+}
+
+pub(crate) fn tracking_sheet(extension: String, request: TrackingRequest) -> Result<(), String> {
+    let lookup = |id: &str| {
+        extensions::managed_kinds(&extension)
+            .into_iter()
+            .find(|k| k.kind.id == id)
+            .ok_or("Tracker unavailable")
+    };
+    let panel = match request {
+        TrackingRequest::Create { template } => {
+            if let Some(seed) = &template {
+                seed.check()?;
+            }
+            Panel::EditKind {
+                extension,
+                kind: None,
+                template,
+                from_page: true,
+            }
+        }
+        TrackingRequest::Configure { kind } => {
+            let selected = lookup(&kind)?;
+            Panel::EditKind {
+                extension,
+                kind: Some(selected),
+                template: None,
+                from_page: true,
+            }
+        }
+        TrackingRequest::Log { kind } => {
+            let selected = lookup(&kind)?;
+            if selected.archived {
+                return Err("Tracker archived".into());
+            }
+            Panel::Entry(selected, None)
+        }
+        TrackingRequest::Record { .. } => return Err("Expected an editor request".into()),
+    };
+    active().set(Active(Some(panel)));
+    Ok(())
 }

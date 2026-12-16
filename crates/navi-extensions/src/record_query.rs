@@ -315,6 +315,7 @@ pub enum RecordUtility {
     NewEntryOn { day: String },
     StatementImport,
     ReviewReceipts,
+    Tracking,
     AllDays,
     ChooseDay { day: String, filter: RecordFocus },
     ChooseTimelineDay { day: String, filter: RecordFocus },
@@ -533,6 +534,9 @@ impl RecordUtility {
                     || !filter.kinds().iter().all(|kind| spec.kinds.contains(kind)) =>
             {
                 Err("date picker needs a valid day and declared record kinds".into())
+            }
+            Self::Tracking if !spec.kinds.contains(&RecordType::Event) => {
+                Err("tracking needs event records".into())
             }
             Self::StatementImport | Self::ReviewReceipts
                 if !spec.kinds.contains(&RecordType::Transaction) =>
@@ -1380,6 +1384,9 @@ pub(crate) mod tests {
         assert!(!valid(row));
         let mut row = event();
         row["summary"]["value"]["value"] = json!(499);
+        assert!(valid(row));
+        let mut row = event();
+        row["summary"]["value"]["value"] = json!(0);
         assert!(!valid(row));
         let mut row = draft();
         row["summary"]["record_count"] = json!(11);

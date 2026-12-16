@@ -26,6 +26,14 @@ Pass exact strings to `Metric`, including sign and currency. Use `scale="report"
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
 
+### Track an activity
+
+[Daily tracking](../../extensions/events/src/page.tsx) uses an `extension-page`, `owner_defined_kinds`, `write-events` and `inputs.events_days: 29`. The window includes today and the preceding 29 days. Call `useOwnEvents(extension, () => props.scope)` for reactive definitions and that package’s dated records, newest first. Use the stable kind ID rather than the editable name.
+
+Declare a `tracker` route with one text parameter, `kind`, to open a pinned tracker from Today. Use `openTrackingSheet(extension, props.scope, request)` to request a host action: `log` or `configure` by kind, `record` by visible record ID, or `create` with optional template defaults from the `new-tracker` route. The owner confirms changes in the host. A quantity or duration step is the quick action value, not a restriction on manual amounts.
+
+For `event_review`, the declared primary kind can include its named companions and authorized sleep context. With `other_kinds: true`, other kinds offer just the selected observation and its seven-day count up to that entry. Model calls require a separate grant and explicit confirmation.
+
 ### Settings contributions
 
 The host supplies the extension title, page margins, package controls and permissions. Use `SettingsGroup` from `naviwealth-sdk/ui` for related controls in the `settings` slot. Each group draws its own surface within the page gutter. Separate rows with `Hairline` rather than nesting another surface. Lead with connection status or a useful measurement. For a module with an `extension-page`, include a named `ActionRow` to open it. When a settings contribution is present, the generic open action moves into Package & versions.

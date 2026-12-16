@@ -82,6 +82,16 @@ fn signed_network() -> Arc<StubNetwork> {
     );
     let mut catalog: Value =
         serde_json::from_str(include_str!("../../../extensions/store-offline.json")).unwrap();
+    // The signed dependency fixture targets the host compiled from this checkout,
+    // which has the tracking bridge before its release version is assigned.
+    // The Store planner tests the shipping version requirement separately.
+    let tracking = catalog["entries"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|e| e["id"] == "events")
+        .unwrap();
+    tracking["min_app_version"] = json!(env!("CARGO_PKG_VERSION"));
     catalog["issued_at"] = json!(1);
     // A test-only reader exercises dependency review without distributing it.
     let probe = navi_extensions::Package::from_source_json(include_bytes!(
@@ -178,9 +188,9 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     app.press_ready("id:store-shared-event-probe >> text:Install")?;
     app.wait_for("text:Installation plan")
         .map_err(|error| format!("{error}; network requests: {:?}", network.requests()))?;
-    app.wait_for("text:通用事件")?;
+    app.wait_for("text:日常追踪")?;
     app.wait_for("text:Shared event probe")?;
-    app.press_ready("text:Review 通用事件")?;
+    app.press_ready("text:Review 日常追踪")?;
     app.wait_for("text:Review extension")?;
     app.press_ready("text:Install and enable")?;
     app.wait_for("text:Review Shared event probe")?;
@@ -200,7 +210,7 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     app.press_ready("id:store-shared-event-probe >> text:Install")?;
     app.press_ready("text:Review Shared event probe")?;
     app.wait_for("text:New shared access")?;
-    app.wait_for("text:Read from 通用事件")?;
+    app.wait_for("text:Read from 日常追踪")?;
     app.press_ready("text:Install and enable")?;
     app.wait_for("id:store-shared-event-probe")?;
     app.press_ready("text:Installed")?;
@@ -217,7 +227,7 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     app.press_ready("text:Shared event probe")?;
     app.wait_for("text:Waiting for dependency")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Read from 通用事件")?;
+    app.press_ready("text:Read from 日常追踪")?;
     assert!(
         db.query_row(
             "SELECT granted FROM ext_pair_grants WHERE reader='shared-event-probe' AND provider='events'",

@@ -1,4 +1,4 @@
-//! The General events package contributes to the existing four tabs. No
+//! The Daily tracking package contributes to the existing four tabs. No
 //! extension-only timeline or alternate source of record truth is involved.
 use crate::common;
 use common::*;
@@ -22,10 +22,10 @@ fn immediate_scale_picker_does_not_cover_its_choices_with_the_previous_undo() ->
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:咖啡 +1 杯")?;
-    tab::press(&mut app, "pane-today", "text:咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
+    tab::press(&mut app, "pane-today", "label:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
-    tab::press(&mut app, "pane-today", "text:头疼")?;
+    tab::press(&mut app, "pane-today", "label:头疼")?;
     app.wait_for("task-sheet >> text:3")?;
     app.wait_for("task-sheet >> text:Undo")?;
     app.press_ready("task-sheet >> text:3")?;
@@ -49,8 +49,8 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:咖啡 +1 杯")?;
-    tab::press(&mut app, "pane-today", "text:咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
+    tab::press(&mut app, "pane-today", "label:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
     app.wait_for("text:咖啡")?;
     event_records(&mut app)?;
@@ -128,7 +128,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     db.execute("UPDATE ext_state SET enabled=1 WHERE ext='events'", [])
         .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
     event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     Ok(())
@@ -136,22 +136,20 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
 
 fn manage_kinds(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    app.open_extension_manager()?;
-    app.press_ready("text:通用事件")?;
-    app.press_ready("text:Manage event kinds")?;
-    app.wait_for("text:Event kinds")?;
+    tab::press(app, "pane-today", "text:All trackers")?;
+    app.wait_for("id:extension-action-add-tracker")?;
     Ok(())
 }
 
-fn close_kinds_to_today(app: &mut Headless, kind: &str) -> Result<(), String> {
-    app.press_ready("task-sheet >> label:Close")?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    app.open_extension_section("Data & activity")?;
-    app.wait_for(&format!("text:{kind}"))?;
-    for _ in 0..3 {
-        app.press_ready("label:Back")?;
-    }
-    app.wait_for("label:Today")?;
+#[test]
+fn tracker_library_opens_from_extension_settings() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.open_extension_manager()?;
+    app.press_ready("text:日常追踪")?;
+    app.press_ready("text:Open extension page")?;
+    app.wait_for("id:extension-action-add-tracker")?;
     Ok(())
 }
 
@@ -160,42 +158,45 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
     manage_kinds(&mut app)?;
-    app.press_ready("text:Add event kind")?;
-    app.wait_for("label:Event kind name")?;
+    action(&mut app, "add-tracker")?;
+    action(&mut app, "custom")?;
+    app.wait_for("label:Tracker name")?;
     app.press_ready("text:Quantity")?;
-    app.type_ready("label:Event kind name", "Water")?;
+    app.type_ready("label:Tracker name", "Water")?;
     app.type_ready("label:Quantity unit", "ml")?;
     app.clear_ready("label:Amount per tap")?;
     app.type_ready("label:Amount per tap", "250")?;
-    app.press_ready("text:Save event kind")?;
-    app.wait_for("text:Quantity · +250 ml · Quick log")?;
-    close_kinds_to_today(&mut app, "Water")?;
-    ready(&mut app, "text:Water +250 ml")?;
+    app.press_ready("text:Save tracker")?;
+    app.wait_for("text:+250 ml")?;
+    app.press_ready("label:Back")?;
+    ready(&mut app, "label:Water +250 ml")?;
     app.wait_for("text:Logged · Water +250 ml")?;
     drop(app);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Water +250 ml")?;
+    app.wait_for("label:Water +250 ml")?;
     manage_kinds(&mut app)?;
     app.press_ready("text:Water")?;
-    app.wait_for("text:Edit event kind")?;
-    app.clear_ready("label:Event kind name")?;
-    app.type_ready("label:Event kind name", "Water intake")?;
-    app.press_ready("text:Archive kind")?;
-    app.press_ready("text:Save event kind")?;
-    app.wait_for("text:Quantity · +250 ml · Archived")?;
-    close_kinds_to_today(&mut app, "Water intake")?;
-    assert!(!app.shows("text:Water intake +250 ml"));
+    action(&mut app, "configure")?;
+    app.wait_for("text:Edit tracker")?;
+    app.clear_ready("label:Tracker name")?;
+    app.type_ready("label:Tracker name", "Water intake")?;
+    app.press_ready("text:Archive tracker")?;
+    app.press_ready("text:Save tracker")?;
+    app.wait_for("text:Archived. Restore to resume logging.")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    assert!(!app.shows("label:Water intake +250 ml"));
     event_records(&mut app)?;
     app.wait_for("text:Water")?;
     app.wait_for("text:250 ml")?;
     app.press_ready("label:Review")?;
     common::review::choose(&mut app, "This week")?;
     review::press(&mut app, "id:extension-action-open-events")?;
-    app.wait_for("label:Water intake · 通用事件")?;
-    app.press_ready("label:Water intake · 通用事件")?;
+    app.wait_for("label:Water intake · 日常追踪")?;
+    app.press_ready("label:Water intake · 日常追踪")?;
     app.wait_for("text:Water intake")?;
     app.wait_for("text:250 ml")?;
     drop(app);
@@ -226,13 +227,16 @@ fn custom_event_kind_persists_and_archive_preserves_its_history() -> Result<(), 
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manage_kinds(&mut app)?;
+    action(&mut app, "show-archive")?;
     app.press_ready("text:Water intake")?;
-    app.press_ready("text:Archive kind")?;
+    action(&mut app, "configure")?;
+    app.press_ready("text:Archive tracker")?;
     app.press_ready("text:Pin to Today")?;
-    app.press_ready("text:Save event kind")?;
-    app.wait_for("text:Quantity · +250 ml · Quick log")?;
-    close_kinds_to_today(&mut app, "Water intake")?;
-    app.wait_for("text:Water intake +250 ml")?;
+    app.press_ready("text:Save tracker")?;
+    app.wait_for("id:extension-action-log")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("label:Water intake +250 ml")?;
     Ok(())
 }
 
@@ -242,7 +246,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
     drop(app);
     let today = today();
     let offset = (today.0.weekday().to_monday_zero_offset() + 1) % 7;
@@ -263,7 +267,7 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
             let event = StoredEvent {
                 id: id.clone(),
                 extension_id: "events".into(),
-                extension_name: "通用事件".into(),
+                extension_name: "日常追踪".into(),
                 kind: RecordKind {
                     id: "headache".into(),
                     name: "头疼".into(),
@@ -297,10 +301,10 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     // separate health grant remains off, including for AI review (event_review.rs).
     let verify = |app: &mut Headless| -> Result<(), String> {
         app.press_ready("label:Review")?;
-        app.wait_for("text:/.*头疼 2 days.*/")?;
+        app.wait_for("text:/.*头疼 2 times.*/")?;
         review::press(app, "id:extension-action-open-events")?;
-        ready(app, "label:/^(Selected · )?头疼 · 通用事件$/")?;
-        app.wait_for("label:Selected · 头疼 · 通用事件")?;
+        ready(app, "label:/^(Selected · )?头疼 · 日常追踪$/")?;
+        app.wait_for("label:Selected · 头疼 · 日常追踪")?;
         action(app, "open-event-association")?;
         app.wait_for("text:头疼 and sleep")?;
         app.wait_for("text:6h 30m")?;
@@ -328,5 +332,55 @@ fn review_sleep_association_requires_review_grant_and_measured_days() -> Result<
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     verify(&mut app)?;
+    Ok(())
+}
+
+#[test]
+fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:All trackers")?;
+    tab::press(&mut app, "pane-today", "text:All trackers")?;
+    action(&mut app, "add-tracker")?;
+    action(&mut app, "template-reading")?;
+    app.wait_for("label:Tracker name")?;
+    app.press_ready("text:Save tracker")?;
+    app.wait_for("text:Reading")?;
+    app.press_ready("text:Reading")?;
+    action(&mut app, "log")?;
+    app.clear_ready("label:Value")?;
+    app.type_ready("label:Value", "23")?;
+    app.press_ready("task-sheet >> label:Date")?;
+    app.press_ready("task-body-scroll >> text:Yesterday")?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
+    app.press_ready("text:Save record")?;
+    app.wait_for("text:23 min")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    event_records(&mut app)?;
+    app.wait_for("text:Manage trackers")?;
+    app.press_ready("text:Reading")?;
+    app.press_ready("text:Edit record")?;
+    app.clear_ready("label:Value")?;
+    app.type_ready("label:Value", "27")?;
+    app.press_ready("text:Save changes")?;
+    app.wait_for("text:27 min")?;
+    action(&mut app, "manage-tracking")?;
+    app.wait_for("text:Yesterday")?;
+    app.press_ready("text:Reading")?;
+    app.wait_for("text:27 min")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let (n, body): (i64, String) = db
+        .query_row(
+            "SELECT count(*), body FROM ext_events WHERE ext='events'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+    let row: navi_extensions::StoredEvent = serde_json::from_str(&body).unwrap();
+    assert_eq!(row.value, navi_extensions::EventValue::Duration(27));
+    assert_eq!(row.day, today().plus_days(-1).to_string());
     Ok(())
 }

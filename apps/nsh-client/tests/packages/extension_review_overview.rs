@@ -188,7 +188,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
     let event = StoredEvent {
         id: "00000000000000000000000000000001".into(),
         extension_id: "events".into(),
-        extension_name: "通用事件".into(),
+        extension_name: "日常追踪".into(),
         kind: RecordKind {
             id: "coffee".into(),
             name: "咖啡".into(),
@@ -705,8 +705,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:Events")?;
     app.wait_for(DEFAULT_WEEK)?;
-    ready(&mut app, "label:/^(Selected · )?咖啡 · 通用事件$/")?;
-    app.wait_for("text:/^通用事件 ·/")?;
+    ready(&mut app, "label:/^(Selected · )?咖啡 · 日常追踪$/")?;
+    app.wait_for("text:/^日常追踪 ·/")?;
     app.wait_for("text:Nov 24, 2026")?;
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("id:extension-action-open-native"));

@@ -21,6 +21,25 @@ pub(crate) fn own_events(
     scope: &Scope,
     today: Day,
 ) -> Option<Vec<EventInput>> {
+    Some(
+        own_event_rows(manifest, scope, today)?
+            .into_iter()
+            .map(|event| EventInput {
+                extension_id: event.extension_id,
+                kind_id: event.kind_id,
+                day: event.day.to_string(),
+                at_ms: event.at_ms,
+                value: event.value,
+            })
+            .collect(),
+    )
+}
+
+pub(super) fn own_event_rows(
+    manifest: &Manifest,
+    scope: &Scope,
+    today: Day,
+) -> Option<Vec<extensions::EventRecord>> {
     let days = manifest.inputs.events_days?;
     if matches!(
         scope,
@@ -29,27 +48,21 @@ pub(crate) fn own_events(
     {
         return None;
     }
+    let floor = today.plus_days(-i32::from(days));
     let (first, last) = match scope {
         Scope::Review { from, to } => (
-            from.parse::<Day>().unwrap_or(today),
+            from.parse::<Day>().unwrap_or(today).max(floor),
             to.parse::<Day>().unwrap_or(today).min(today),
         ),
-        _ => (today.plus_days(-i32::from(days)), today),
+        _ => (floor, today),
     };
-    let first = first.max(today.plus_days(-i32::from(days)));
     Some(
-        crate::extension_host::events()
-            .into_iter()
+        extensions::storage::events::visible_snapshot()
+            .iter()
             .filter(|event| {
-                event.extension_id == manifest.id && event.day >= first && event.day <= last
+                event.extension_id == manifest.id && (first..=last).contains(&event.day)
             })
-            .map(|event| EventInput {
-                extension_id: event.extension_id,
-                kind_id: event.kind_id,
-                day: event.day.to_string(),
-                at_ms: event.at_ms,
-                value: event.value,
-            })
+            .cloned()
             .collect(),
     )
 }

@@ -472,7 +472,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.press_ready("label:Back")?;
     // Off: its card leaves at once; the unrelated event extension stays granted.
     app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
-    app.press_ready("text:通用事件")?;
+    app.press_ready("text:日常追踪")?;
     app.open_extension_section("Permissions")?;
     app.wait_for("text:Add own event records (only when tapped)")?;
     app.wait_for("text:Publish figures for the Review reading")?;

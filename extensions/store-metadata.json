@@ -13,9 +13,9 @@
   },
   "events": {
     "category": "life",
-    "description_en": "Log coffee, symptoms and other custom life events.",
-    "description_zh": "记录咖啡、症状及其他自定义生活事件。",
-    "min_app_version": "0.31.24"
+    "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
+    "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
+    "min_app_version": "0.31.68"
   },
   "garmin-health": {
     "category": "health",

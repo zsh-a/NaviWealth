@@ -89,6 +89,18 @@ function Timeline(props: {
       search.set(value);
     }, 180);
   }
+  const tracking = signal<Accessor<boolean> | null>(null);
+  let alive = true;
+  cleanup(() => {
+    alive = false;
+  });
+  if (!focus) {
+    void NativePages.trackingAvailable(ID).then((available) => {
+      if (alive) {
+        tracking.set(available);
+      }
+    });
+  }
   const filterOpen = signal(false);
   const rangeOpen = signal(false);
   const typing = signal(false);
@@ -434,6 +446,17 @@ function Timeline(props: {
           onChange={(value) => select(value as Kind)}
         />
       </View>
+      {kind() === "event" && tracking()?.() && (
+        <View style={{ alignItems: "flex-end" }}>
+          <Action
+            id="manage-tracking"
+            label={tr("管理追踪")}
+            variant="quiet"
+            leading={<DesignIcon icon="settings" tone="accent" size={16} />}
+            run={() => utility({ type: "tracking" })}
+          />
+        </View>
+      )}
       {!filterOpen() && activeFilters().length > 0 && (
         <Row>
           <View style={{ flex: 1 }}>

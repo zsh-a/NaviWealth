@@ -91,6 +91,7 @@ export interface Manifest {
   }[];
   event_review?: {
     kind_id: string;
+    other_kinds?: boolean;
     same_day_kinds?: string[];
     sleep_days?: number;
   };

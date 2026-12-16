@@ -55,8 +55,8 @@ pub use crate::extension_host::{
     storage::{
         events::{
             EventRecord, MountedKind, add_owner_kind, can_manage_kinds, event_facts, events,
-            events_on, log_event, managed_kinds, package_kinds, record_count, remove_event,
-            restore_event, update_owner_kind, writable_kinds,
+            events_on, managed_kinds, package_kinds, record_count, remove_event, restore_event,
+            save_event, update_owner_kind, writable_kinds,
         },
         publications::{
             dismiss_suggestion, facts, facts_for_period, request_slot, review_pending, suggestions,

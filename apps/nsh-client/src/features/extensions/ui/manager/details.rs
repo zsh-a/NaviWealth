@@ -419,19 +419,21 @@ pub(super) fn detail_body(
                 .filter_map(|entry| extensions::registry::providers::selectable_entry(entry.kind))
                 .map(|key| entry_choice(key, id.clone(), error)),
         )
-        .children(manifest.owner_defined_kinds.then(|| {
-            Btn::ghost()
-                .label(|| copy("Manage event kinds", "管理事件类型").into())
-                .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
-                .on_press({
-                    let id = id.clone();
-                    move || {
-                        crate::features::extensions::ui::extension_surfaces::manage_event_kinds(
-                            id.clone(),
-                        )
-                    }
-                })
-        }))
+        .children(
+            (manifest.owner_defined_kinds && !manifest.has_tracker_page()).then(|| {
+                Btn::ghost()
+                    .label(|| copy("Manage event kinds", "管理事件类型").into())
+                    .disabled(move || busy.get() || !extensions::can_manage_kinds(&manage_id))
+                    .on_press({
+                        let id = id.clone();
+                        move || {
+                            crate::features::extensions::ui::extension_surfaces::manage_event_kinds(
+                                id.clone(),
+                            )
+                        }
+                    })
+            }),
+        )
         .child(setting_details_row(
             Icon::Lock,
             || copy("Permissions", "权限"),
@@ -604,6 +606,7 @@ pub(super) fn audit_label(event: &str) -> &'static str {
         "installed" => copy("Installed", "已安装"),
         "uninstalled" => copy("Uninstalled", "已卸载"),
         "event-recorded" => copy("Event recorded", "记录事件"),
+        "event-updated" => copy("Event edited", "修改追踪记录"),
         "event-removed" => copy("Event removed", "删除事件"),
         "event-restored" => copy("Event restored", "恢复事件"),
         "updated" => copy("Version updated", "版本更新"),

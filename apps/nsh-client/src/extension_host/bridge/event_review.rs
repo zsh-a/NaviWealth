@@ -70,8 +70,10 @@ pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapsh
     }
     let manifest = extension.manifest();
     let spec = manifest.event_review.as_ref()?;
-    if selected.kind_id != spec.kind_id
-        || spec.sleep_days.is_some() && !extension.granted.contains(&Permission::ReadHealth)
+    let primary = selected.kind_id == spec.kind_id;
+    let sleep_days = spec.sleep_days.filter(|_| primary);
+    if (!primary && !spec.other_kinds)
+        || sleep_days.is_some() && !extension.granted.contains(&Permission::ReadHealth)
     {
         return None;
     }
@@ -94,7 +96,28 @@ pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapsh
         },
     );
     let kinds = package_kinds(&manifest.id);
-    for id in &spec.same_day_kinds {
+    if !primary {
+        let cutoff = selected.day.plus_days(-6);
+        let count = events
+            .iter()
+            .filter(|e| {
+                e.extension_id == selected.extension_id
+                    && e.kind_id == selected.kind_id
+                    && (cutoff..=selected.day).contains(&e.day)
+                    && e.at_ms <= selected.at_ms
+            })
+            .count();
+        fact(
+            "recent-count".into(),
+            copy(
+                "Logs over 7 days through this entry",
+                "截至本次的近 7 天记录次数",
+            )
+            .into(),
+            count.to_string(),
+        );
+    }
+    for id in spec.same_day_kinds.iter().filter(|_| primary) {
         let kind = kinds.iter().find(|kind| kind.kind.id == *id)?;
         let total = events
             .iter()
@@ -121,7 +144,7 @@ pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapsh
             format!("{total} {units}"),
         );
     }
-    if let Some(days) = spec.sleep_days {
+    if let Some(days) = sleep_days {
         let first = clock::today().plus_days(1 - i32::from(days));
         let observations = wearable::snapshot();
         let sleep = (selected.day >= first)

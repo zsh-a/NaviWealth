@@ -508,7 +508,11 @@ pub(crate) fn selected_event(owner: &str, id: &str) -> Option<EventRecord> {
 }
 
 pub fn events_on(day: Day) -> Vec<EventRecord> {
-    events().into_iter().filter(|e| e.day == day).collect()
+    visible_snapshot()
+        .iter()
+        .filter(|e| e.day == day)
+        .cloned()
+        .collect()
 }
 
 /// A reinstall may rename/pin a kind, but never reinterpret retained values.
@@ -540,50 +544,110 @@ pub(in crate::extension_host) fn compatible(
     }
 }
 
-pub fn log_event(
-    extension_id: &str,
-    kind_id: &str,
+/// Insert a confirmed observation or replace exactly the revision shown by the editor.
+/// Only new rows use the current label: edits keep the original provenance.
+pub fn save_event(
+    mounted: &MountedKind,
     value: EventValue,
+    at_ms: i64,
+    original: Option<&EventRecord>,
 ) -> Result<EventRecord, String> {
-    let mounted = untracked(writable_kinds)
-        .into_iter()
-        .find(|k| k.extension_id == extension_id && k.kind.id == kind_id)
-        .ok_or("event kind is unavailable or write permission is off")?;
-    if !mounted.kind.value.accepts(value) {
-        return Err("invalid event value".into());
+    if !untracked(writable_kinds).contains(mounted) {
+        return Err("event kind is unavailable or write permission is off".into());
     }
-    let mut random = [0_u8; 16];
-    getrandom::fill(&mut random).map_err(|_| "could not identify event")?;
-    let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let at_ms = clock::now_ms();
-    let stored = StoredEvent {
-        id,
-        extension_id: extension_id.into(),
-        extension_name: mounted.extension_name,
-        kind: mounted.kind,
-        day: clock::day_of(at_ms).to_string(),
-        at_ms,
-        value,
+    if !mounted.kind.value.accepts(value) || !(0..=clock::now_ms()).contains(&at_ms) {
+        return Err("invalid event value or time".into());
+    }
+    let mut stored = if let Some(prior) = original {
+        check_receipt(prior)?;
+        if prior.extension_id != mounted.extension_id
+            || prior.kind_id != mounted.kind.id
+            || prior.kind.value != mounted.kind.value
+        {
+            return Err("event kind changed".into());
+        }
+        prior.stored()
+    } else {
+        let mut random = [0_u8; 16];
+        getrandom::fill(&mut random).map_err(|_| "could not identify event")?;
+        StoredEvent {
+            id: random.iter().map(|b| format!("{b:02x}")).collect(),
+            extension_id: mounted.extension_id.clone(),
+            extension_name: mounted.extension_name.clone(),
+            kind: mounted.kind.clone(),
+            day: clock::day_of(at_ms).to_string(),
+            at_ms,
+            value,
+        }
     };
-    let record = EventRecord::from_stored(stored.clone())?;
+    if stored.at_ms != at_ms {
+        stored.day = clock::day_of(at_ms).to_string();
+        stored.at_ms = at_ms;
+    }
+    stored.value = value;
     let body = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
-    with_db(|c| {
+    let record = EventRecord::from_stored(stored)?;
+    let saved = with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        tx.execute(
-            "INSERT INTO ext_events(id,ext,body) VALUES(?1,?2,?3)",
-            params![stored.id, stored.extension_id, body],
+        if let Some(prior) = original {
+            if !matches_stored(&tx, prior)? {
+                return Ok(false);
+            }
+            tx.execute(
+                "UPDATE ext_events SET body=?3 WHERE id=?1 AND ext=?2",
+                params![record.id, record.extension_id, body],
+            )?;
+        } else {
+            tx.execute(
+                "INSERT INTO ext_events(id,ext,body) VALUES(?1,?2,?3)",
+                params![record.id, record.extension_id, body],
+            )?;
+        }
+        append_audit(
+            &tx,
+            &record.extension_id,
+            if original.is_some() {
+                "event-updated"
+            } else {
+                "event-recorded"
+            },
         )?;
-        append_audit(&tx, extension_id, "event-recorded")?;
-        tx.commit()
+        tx.commit()?;
+        Ok(true)
     })?;
-    rows().update(|r| Arc::make_mut(&mut r.0).insert(0, record.clone()));
-    activity_changed();
-    let expected = record.clone();
-    crate::extension_host::runtime::emissions::record(
-        navi_extensions::ConfirmedRecordKind::Event,
-        move || events_on(expected.day).contains(&expected),
-    );
+    if !saved {
+        return Err("event has changed".into());
+    }
+    publish_row(&record);
+    if original.is_none() {
+        let expected = record.clone();
+        crate::extension_host::runtime::emissions::record(
+            navi_extensions::ConfirmedRecordKind::Event,
+            move || events_on(expected.day).contains(&expected),
+        );
+    }
     Ok(record)
+}
+
+fn publish_row(record: &EventRecord) {
+    rows().update(|r| {
+        let rows = Arc::make_mut(&mut r.0);
+        rows.retain(|e| e.id != record.id);
+        let index = rows.partition_point(|e| {
+            e.at_ms > record.at_ms || (e.at_ms == record.at_ms && e.id < record.id)
+        });
+        rows.insert(index, record.clone());
+    });
+    activity_changed();
+}
+
+fn matches_stored(tx: &rusqlite::Transaction<'_>, record: &EventRecord) -> rusqlite::Result<bool> {
+    let body: String = tx.query_row(
+        "SELECT body FROM ext_events WHERE id=?1 AND ext=?2",
+        params![record.id, record.extension_id],
+        |r| r.get(0),
+    )?;
+    Ok(serde_json::from_str::<StoredEvent>(&body).is_ok_and(|event| event == record.stored()))
 }
 
 /// An Undo or detail delete is bound to the exact row and the current restore
@@ -602,17 +666,9 @@ fn check_receipt(record: &EventRecord) -> Result<(), String> {
 
 pub fn remove_event(record: &EventRecord) -> Result<DeletedEvent, String> {
     check_receipt(record)?;
-    let expected = record.stored();
     let removed = with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        let body: String = tx.query_row(
-            "SELECT body FROM ext_events WHERE id=?1 AND ext=?2",
-            params![record.id, record.extension_id],
-            |r| r.get(0),
-        )?;
-        let matches =
-            serde_json::from_str::<StoredEvent>(&body).is_ok_and(|event| event == expected);
-        if !matches {
+        if !matches_stored(&tx, record)? {
             return Ok(false);
         }
         tx.execute(
@@ -657,12 +713,7 @@ pub fn restore_event(receipt: &DeletedEvent) -> Result<(), String> {
         append_audit(&tx, &record.extension_id, "event-restored")?;
         tx.commit()
     })?;
-    rows().update(|r| {
-        let rows = Arc::make_mut(&mut r.0);
-        rows.push(record.clone());
-        rows.sort_by_key(|event| (std::cmp::Reverse(event.at_ms), event.id.clone()));
-    });
-    activity_changed();
+    publish_row(record);
     Ok(())
 }
 pub(in crate::extension_host) fn forget(extension_id: &str) {
@@ -699,7 +750,6 @@ pub struct EventStat {
     pub mounted: MountedKind,
     pub current: i64,
     pub previous: i64,
-    pub weekly: bool,
     /// One count per selected date, oldest first. Future dates in the current
     /// incomplete week are absent rather than fictitious zero observations.
     pub daily: Vec<Option<i64>>,
@@ -724,30 +774,16 @@ impl EventStat {
         match &self.mounted.kind.value {
             ValueSpec::Quantity { unit, .. } => unit.clone(),
             ValueSpec::Duration { .. } => copy("min", "分").into(),
-            _ if self.weekly => copy(if self.current == 1 { "day" } else { "days" }, "天").into(),
             _ => copy(if self.current == 1 { "time" } else { "times" }, "次").into(),
         }
     }
 }
 
-fn count_records(
-    records: &[&EventRecord],
-    spec: &ValueSpec,
-    start: Day,
-    end: Day,
-    weekly: bool,
-) -> i64 {
+fn count_records(records: &[&EventRecord], spec: &ValueSpec, start: Day, end: Day) -> i64 {
     let selected = records
         .iter()
         .filter(|event| event.day >= start && event.day <= end);
-    if weekly && matches!(spec, ValueSpec::Occurrence | ValueSpec::Scale) {
-        selected
-            .map(|event| event.day)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len() as i64
-    } else {
-        selected.map(|event| spec.count(event.value)).sum()
-    }
+    selected.map(|event| spec.count(event.value)).sum()
 }
 
 fn review_stats(
@@ -825,9 +861,7 @@ impl ReviewSnapshot {
                     .iter()
                     .filter(|e| e.extension_id == mounted.extension_id && e.kind_id == kind.id)
                     .collect();
-                // Weekly occurrence/scale review reports days with an
-                // event; monthly review reports individual occurrences.
-                let count = |start, end| count_records(&relevant, &kind.value, start, end, weekly);
+                let count = |start, end| count_records(&relevant, &kind.value, start, end);
                 let day_count = if weekly { 7 } else { to.days_since(from) + 1 };
                 let daily = (0..day_count)
                     .map(|offset| {
@@ -840,7 +874,6 @@ impl ReviewSnapshot {
                     mounted,
                     current,
                     previous,
-                    weekly,
                     daily,
                 }
             })
@@ -917,7 +950,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn weekly_occurrences_count_distinct_days_and_monthly_counts_records() {
+    fn weekly_and_monthly_count_each_observation() {
         let event = |day: &str, suffix: &str| {
             EventRecord::from_stored(StoredEvent {
                 id: suffix.repeat(32),
@@ -941,8 +974,7 @@ mod tests {
         let rows = [&a, &b, &c];
         let from = a.day;
         let to = c.day;
-        assert_eq!(count_records(&rows, &ValueSpec::Scale, from, to, true), 2);
-        assert_eq!(count_records(&rows, &ValueSpec::Scale, from, to, false), 3);
+        assert_eq!(count_records(&rows, &ValueSpec::Scale, from, to), 3);
         let snapshot = ReviewSnapshot {
             kinds: vec![MountedKind {
                 extension_id: "events".into(),
@@ -956,7 +988,7 @@ mod tests {
         let week = snapshot.stats(from, to, from, to, true);
         assert_eq!(
             week[0].daily,
-            vec![Some(1), Some(1), None, None, None, None, None]
+            vec![Some(2), Some(1), None, None, None, None, None]
         );
         let month = snapshot.stats(from, to, from, to, false);
         assert_eq!(month[0].daily, vec![Some(2), Some(1)]);

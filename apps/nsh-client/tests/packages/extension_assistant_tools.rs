@@ -6,7 +6,7 @@ use navi_extensions::{EventValue, RecordKind, StoredEvent, ValueSpec};
 
 const TOOL: &str = "ext_shared-event-probe_today-summary";
 const GRANT: &str = "/^Allow assistant extension capabilities/";
-const PAIR: &str = "Read from 通用事件";
+const PAIR: &str = "Read from 日常追踪";
 const PROBE: &[u8] = include_bytes!("../fixtures/extensions/shared-event-probe.json");
 
 const PROBE_VERSION: &str = "1.0.0";
@@ -87,7 +87,7 @@ fn seed_other_day(db: &rusqlite::Connection) {
     let previous = StoredEvent {
         id: "00000000000000000000000000000001".into(),
         extension_id: "events".into(),
-        extension_name: "通用事件".into(),
+        extension_name: "日常追踪".into(),
         kind: RecordKind {
             id: "coffee".into(),
             name: "咖啡".into(),
@@ -126,10 +126,10 @@ fn shared_tool_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> R
     let db = prepared_db(dir.path());
     seed_other_day(&db);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
-    app.wait_for("text:咖啡 +1 杯")?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
+    app.press_ready("label:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    app.press_ready("label:咖啡 +1 杯")?;
     install(
         &mut app,
         &navi_extensions::Package::from_source_json(PROBE).unwrap(),

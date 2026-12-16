@@ -1,9 +1,11 @@
 {
   "id": "events",
-  "name": "通用事件",
-  "version": "2.0.2",
+  "name": "日常追踪",
+  "version": "3.0.1",
   "api": "3",
-  "slots": [],
+  "slots": [
+    "extension-page"
+  ],
   "permissions": [
     "write-events",
     "publish-facts",
@@ -12,6 +14,7 @@
   ],
   "event_review": {
     "kind_id": "headache",
+    "other_kinds": true,
     "same_day_kinds": [
       "coffee"
     ],
@@ -43,6 +46,25 @@
       "value": {
         "type": "occurrence"
       }
+    }
+  ],
+  "inputs": {
+    "events_days": 29
+  },
+  "routes": [
+    {
+      "id": "tracker",
+      "title": "追踪详情",
+      "title_en": "Tracker",
+      "params": {
+        "kind": "text"
+      }
+    },
+    {
+      "id": "new-tracker",
+      "title": "新建追踪",
+      "title_en": "New tracker",
+      "params": {}
     }
   ]
 }

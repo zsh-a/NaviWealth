@@ -148,8 +148,6 @@ export const en: Readonly<Record<string, string>> = {
   zxlls9: "Archived · history still viewable",
   // 已固定
   "8hmz51": "Pinned",
-  // 本期 · 前期 %{v}
-  "1p646w": "This period · previous %{v}",
   // 每日事件计数
   hr4o7l: "Daily event count",
   // 次数
@@ -564,4 +562,6 @@ export const en: Readonly<Record<string, string>> = {
   b0o6zc: "No income or spending in this currency",
   //  分钟
   u9c5ws: " min",
+  // 记录 %{n} 天 · 前期 %{v}
+  "1lbn6no": "Logged on %{n} days · Previous %{v}",
 };

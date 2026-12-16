@@ -572,23 +572,20 @@ fn review_event_kind_rows_preserve_exact_counts_and_defs() {
     weekly.event.daily = vec!["0".into(); 7];
     weekly.event.daily[6] = "1".into();
     weekly.event.previous = "7".into();
-    let selection = ReviewSelection {
-        period: ReviewPeriod::Week,
-        ..detail.selection
-    };
-    assert!(weekly.check(selection, 7, 7).is_ok());
+    assert!(weekly.check(7).is_ok());
+    // Two occurrences on the same day remain two in every period.
     weekly.event.daily[6] = "2".into();
     weekly.event.current = "2".into();
-    assert!(weekly.check(selection, 7, 7).is_err());
+    assert!(weekly.check(7).is_ok());
     weekly.value = ValueSpec::Quantity {
         unit: "ml".into(),
         step: 2,
     };
     weekly.event.unit = "ml".into();
     weekly.event.previous = "4".into();
-    assert!(weekly.check(selection, 7, 7).is_ok());
+    assert!(weekly.check(7).is_ok());
     weekly.event.previous = "3".into();
-    assert!(weekly.check(selection, 7, 7).is_err());
+    assert!(weekly.check(7).is_ok());
 }
 
 #[test]

@@ -5,7 +5,7 @@
 #[cfg(any(test, not(target_os = "android")))]
 pub const SUBSCRIPTIONS: &[u8] = include_bytes!("../examples/subs.nshpkg");
 
-/// General events: manifest-only record kinds, quick logging and review.
+/// Daily tracking: a native tracker library, quick logging and review.
 #[cfg(any(test, not(target_os = "android")))]
 pub const GENERAL_EVENTS: &[u8] = include_bytes!("../examples/events.nshpkg");
 
@@ -167,6 +167,7 @@ mod tests {
     #[test]
     fn every_published_page_provider_is_a_native_module() {
         for bytes in [
+            super::GENERAL_EVENTS,
             super::TODAY_OVERVIEW,
             super::RECORDS_OVERVIEW,
             super::ASSET_OVERVIEW,

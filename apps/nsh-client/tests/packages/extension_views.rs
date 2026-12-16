@@ -197,7 +197,7 @@ fn installed_native_contribution_reacts_to_own_events() -> Result<(), String> {
     app.wait_for("text:0 / 2")?;
     tab::press(&mut app, "pane-today", "text:Check A")?;
     app.wait_for("text:1 / 2")?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    app.press_ready("label:咖啡 +1 杯")?;
     app.wait_for("text:1 / 2")?;
     tab::press(&mut app, "pane-today", "text:Check B")?;
     app.wait_for("text:2 / 2")?;

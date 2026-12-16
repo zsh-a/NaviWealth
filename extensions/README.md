@@ -4,7 +4,7 @@ Create a page outside `extensions/` to try the SDK without changing the distribu
 
 ## Quickstart: Native Component Package
 
-Each package lives in its own directory with `manifest.json` and a TypeScript entry under `src/` (`src/page.tsx` exporting `Page`, `src/contribution.tsx` exporting `Contribution`, and/or `src/handlers.ts` exporting named functions; metadata-only packages such as `events` need no script).
+Each package lives in its own directory with `manifest.json` and a TypeScript entry under `src/` (`src/page.tsx` exporting `Page`, `src/contribution.tsx` exporting `Contribution`, and/or `src/handlers.ts` exporting named functions; metadata-only packages need no script).
 
 Create `counter/manifest.json`:
 
@@ -91,7 +91,7 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 
 | Source directory | Role |
 |---|---|
-| `events` | Declarative custom life event kinds, quick logging and sleep co-occurrence review (metadata-only) |
+| `events` | [Daily tracking](events/src/page.tsx): templates, custom trackers, 7/30-day summaries and host-confirmed journal edits |
 | `subs` | Recurring charge detection, renewal reminders, account deductions and post-import hook |
 | `ccb-import` | China Construction Bank UTF-8 CSV statement parser (manifest ID `ccb`) |
 | `garmin-health` | Garmin Personal API sync, recovery/sleep/activity dashboard, dated detail and contributions |

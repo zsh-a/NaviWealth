@@ -36,7 +36,7 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
     let earlier = StoredEvent {
         id: "00000000000000000000000000000001".into(),
         extension_id: "events".into(),
-        extension_name: "通用事件".into(),
+        extension_name: "日常追踪".into(),
         kind: RecordKind {
             id: "coffee".into(),
             name: "咖啡".into(),
@@ -61,10 +61,10 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
     )
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:咖啡 +1 杯")?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    app.wait_for("label:咖啡 +1 杯")?;
+    app.press_ready("label:咖啡 +1 杯")?;
     app.wait_for("text:Logged · 咖啡 +1 杯")?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    app.press_ready("label:咖啡 +1 杯")?;
     assert_eq!(event_count(&db), 3);
     pick(&mut app, PROBE);
     extensions(&mut app)?;
@@ -86,7 +86,7 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
     assert!(!app.shows("label:Increase Fixture limit"));
     assert_eq!(private(&db, "shared-event-probe"), json!({}));
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Read from 通用事件")?;
+    app.press_ready("text:Read from 日常追踪")?;
     app.wait_for("id:extension-control-limit >> text:250 points")?;
     app.wait_for("id:extension-control-weight >> text:95 points")?;
     app.press_ready("label:Increase Fixture limit")?;
@@ -126,13 +126,13 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
     app.press_ready("label:Back")?;
     app.wait_for("id:extension-control-limit >> text:300 points")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Read from 通用事件")?;
+    app.press_ready("text:Read from 日常追踪")?;
     app.wait_for_gone("id:extension-control-limit", GONE)?;
     assert!(app.press("label:Increase Fixture limit").is_err());
     assert_eq!(private(&db, "shared-event-probe")["limit"], 300);
     app.wait_for("text:Waiting for dependency")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Read from 通用事件")?;
+    app.press_ready("text:Read from 日常追踪")?;
     app.wait_for("id:extension-control-limit >> text:300 points")?;
     let audit: i64 = db
         .query_row(
@@ -159,7 +159,7 @@ fn shared_settings_change_exact_values_and_pair_revocation_removes_controls() ->
     }
     app.wait_for("text:210 points")?;
     app.wait_for("text:210 / 300")?;
-    app.press_ready("text:咖啡 +1 杯")?;
+    app.press_ready("label:咖啡 +1 杯")?;
     app.wait_for("text:315 points")?;
     app.wait_for("text:315 / 300")?;
     app.wait_for("text:Fixture limit exceeded")?;

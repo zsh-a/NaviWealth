@@ -944,12 +944,71 @@ impl NativePages {
         }
         Ok(computed(move || {
             let day = clock::today();
-            let events = visual_extension(&extension, &scope)
-                .ok()
-                .and_then(|owner| ext_inputs::own_events(owner.manifest(), &scope, day))
-                .unwrap_or_default();
-            json!({"today":day.to_string(),"events":events})
+            let Some(owner) = visual_extension(&extension, &scope).ok() else {
+                return json!({"today":day.to_string(),"events":[],"kinds":[]});
+            };
+            let events = ext_inputs::own_event_rows(owner.manifest(), &scope, day)
+                .unwrap_or_default().into_iter().map(|row| json!({
+                    "id":row.id, "extension_id":row.extension_id, "kind_id":row.kind_id,
+                    "day":row.day.to_string(),"at_ms":row.at_ms,"time":clock::time_label(row.at_ms),
+                    "value":row.value
+                })).collect::<Vec<_>>();
+            let kinds = crate::extension_host::package_kinds(&extension)
+                .into_iter()
+                .map(|k| json!({"kind":k.kind,"archived":k.archived,"custom":k.custom}))
+                .collect::<Vec<_>>();
+            json!({"today":day.to_string(),"events":events,"kinds":kinds})
         }))
+    }
+
+    /// Availability only, scoped to the selected journal provider.
+    pub fn tracking_available(extension: String, _cx: &mut ModuleCx) -> Memo<bool> {
+        computed(move || {
+            providers::available(providers::ProviderKey::tab(PageTab::Records)).as_deref()
+                == Some(&extension)
+                && crate::features::extensions::ui::extension_surfaces::tracking_available()
+        })
+    }
+
+    /// A tracking page may request a native editor, never issue a write.
+    pub fn tracking_sheet(
+        extension: String,
+        scope: Value,
+        request: Value,
+        _cx: &mut ModuleCx,
+    ) -> Result<(), String> {
+        use crate::features::extensions::ui::extension_surfaces::{
+            TrackingRequest, tracking_sheet,
+        };
+        let scope: Scope = parse(scope)?;
+        let owner = page_extension(&extension, &scope)?;
+        if !active(&extension, &scope)
+            || crate::shell::record_actions::overlay_open()
+            || !owner.manifest().owner_defined_kinds
+            || owner.manifest().inputs.events_days.is_none()
+            || !owner.granted.contains(&Permission::WriteEvents)
+            || !crate::extension_host::dependencies_available(&extension)
+        {
+            return Err("Tracking is unavailable".into());
+        }
+        let request: TrackingRequest = parse(request)?;
+        if matches!(request, TrackingRequest::Create { .. })
+            && !matches!(&scope, Scope::Feature{route,..} if route=="new-tracker")
+        {
+            return Err("A creation sheet requires a new-tracker route".into());
+        }
+        if let TrackingRequest::Record { id } = &request {
+            let row = crate::extension_host::storage::events::selected_event(&extension, id)
+                .ok_or("Record unavailable")?;
+            let today = clock::today();
+            let window = owner.manifest().inputs.events_days.unwrap_or_default();
+            if !(today.plus_days(-i32::from(window))..=today).contains(&row.day) {
+                return Err("Record outside the requested period".into());
+            }
+            crate::features::extensions::ui::extension_surfaces::event_detail(row);
+            return Ok(());
+        }
+        tracking_sheet(extension, request)
     }
 
     /// Request an owner-reviewed structured model result.

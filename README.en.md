@@ -40,7 +40,7 @@ For ARM64 phones running Android 8.0 or later. No signup. Import statements, rec
 
 ## Add what you need
 
-Use the [Extension Store](docs/guides/extensions.md) for CCB imports, subscription tracking, custom events, Garmin Health or the AFU-WL scale. You can also describe a feature and ask the assistant to draft an extension. You decide what to install and which permissions to grant.
+Use the [Extension Store](docs/guides/extensions.md) for CCB imports, subscription tracking, daily tracking, Garmin Health or the AFU-WL scale. You can also describe a feature and ask the assistant to draft an extension. You decide what to install and which permissions to grant.
 
 ## Data and privacy
 

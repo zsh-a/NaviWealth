@@ -102,12 +102,7 @@ fn check_event_value_spec(
 }
 
 impl ReviewEventKindRow {
-    pub(super) fn check(
-        &self,
-        selection: ReviewSelection,
-        days: u32,
-        previous_days: u32,
-    ) -> Result<(), String> {
+    pub(super) fn check(&self, days: u32) -> Result<(), String> {
         self.event.check(days)?;
         check_event_value_spec(
             &ReviewEventRef {
@@ -121,38 +116,10 @@ impl ReviewEventKindRow {
         if self.pinned && self.archived {
             return Err("archived Review event kind cannot be pinned".into());
         }
-        if selection.period == ReviewPeriod::Week
-            && matches!(self.value, ValueSpec::Occurrence | ValueSpec::Scale)
-            && (amount(&self.event.previous)? > i128::from(previous_days)
-                || self
-                    .event
-                    .daily
-                    .iter()
-                    .any(|day| !matches!(day.as_str(), "0" | "1")))
+        if let ValueSpec::Quantity { unit, .. } = &self.value
+            && &self.event.unit != unit
         {
-            return Err("weekly event occurrence/scale counts recorded days".into());
-        }
-        let step = match &self.value {
-            ValueSpec::Quantity { unit, step } => {
-                if &self.event.unit != unit {
-                    return Err("Review event quantity unit differs from its definition".into());
-                }
-                Some(*step)
-            }
-            ValueSpec::Duration { step_minutes } => Some(*step_minutes),
-            _ => None,
-        };
-        if let Some(step) = step {
-            let divisor = i128::from(step);
-            if amount(&self.event.previous)? % divisor != 0
-                || self
-                    .event
-                    .daily
-                    .iter()
-                    .any(|day| amount(day).is_ok_and(|n| n % divisor != 0))
-            {
-                return Err("Review event counts disagree with declared amount steps".into());
-            }
+            return Err("Review event quantity unit differs from its definition".into());
         }
         Ok(())
     }
@@ -206,7 +173,7 @@ impl ReviewEventDetail {
             .ok_or("missing Review input spec")?;
         spec.check_event_details()?;
         spec.check_selection(&self.selection)?;
-        let (from, to, previous_days) = check_spans(
+        let (from, to, _) = check_spans(
             self.selection,
             &self.current,
             &self.previous,
@@ -219,7 +186,7 @@ impl ReviewEventDetail {
                 page.check()?;
                 let mut ids = BTreeSet::new();
                 for row in &page.items {
-                    row.check(self.selection, days, previous_days)?;
+                    row.check(days)?;
                     if !ids.insert((&row.event.owner, &row.event.kind)) {
                         return Err("duplicate Review event kind identity".into());
                     }

@@ -450,6 +450,17 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    /// A tracking library exposes a root list and an addressable detail per kind.
+    pub fn has_tracker_page(&self) -> bool {
+        self.owner_defined_kinds
+            && self.inputs.events_days.is_some()
+            && self.routes.iter().any(|route| {
+                route.id == "tracker"
+                    && route.params.len() == 1
+                    && route.params.get("kind") == Some(&RouteParamKind::Text)
+            })
+    }
+
     pub fn entry_point(&self, kind: EntryPointKind) -> Option<&str> {
         self.entry_points
             .iter()
@@ -1431,13 +1442,13 @@ mod tests {
     }
 
     #[test]
-    fn declarative_event_only_manifest_requires_the_owner_write_grant() {
+    fn tracking_page_and_declarative_kinds_require_the_owner_write_grant() {
         let manifest = crate::Package::parse(crate::examples::GENERAL_EVENTS)
             .unwrap()
             .manifest;
         let raw = serde_json::to_string_pretty(&manifest).unwrap();
         assert_eq!(manifest.record_kinds.len(), 3);
-        assert!(manifest.slots.is_empty());
+        assert_eq!(manifest.slots, [Slot::ExtensionPage]);
         assert!(Manifest::parse(&raw.replace("\"write-events\",", "")).is_err());
         assert!(
             Manifest::parse(&raw.replace("\"id\": \"headache\"", "\"id\": \"coffee\"")).is_err()

@@ -38,7 +38,7 @@ test("Native event review grants, consent and exact reading", async () => {
     await app.press("label:Settings");
     await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
-    await app.press("text:通用事件");
+    await app.press("text:日常追踪");
     await reveal(app, "text:Permissions", 520);
     await app.press("label:/^Permissions, /");
     await app.press("text:Read health summary");
@@ -46,10 +46,10 @@ test("Native event review grants, consent and exact reading", async () => {
     await reveal(app, "text:Permissions", colorScheme === "light" ? 420 : 620);
     await snap("grants");
     await app.press("label:Back"); await app.press("label:Back"); await app.press("label:Back");
-    await app.waitFor("text:咖啡 +1 杯");
-    await app.press("text:咖啡 +1 杯");
-    await app.press("text:咖啡 +1 杯");
-    await app.press("text:头疼");
+    await app.waitFor("label:咖啡 +1 杯");
+    await app.press("label:咖啡 +1 杯");
+    await app.press("label:咖啡 +1 杯");
+    await app.press("label:头疼");
     await app.waitFor("task-sheet >> text:3");
     await snap("scale");
     await app.press("text:3");

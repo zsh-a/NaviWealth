@@ -6,12 +6,15 @@ use serde::{Deserialize, Serialize};
 use crate::valid_extension_id;
 
 /// One owner-invoked, host-mediated model review from a declared event kind.
-/// Only the selected record, its declared same-day companion kinds (up to the
-/// selected time) and optional recent sleep summaries can become facts.
+/// A primary record may include earlier same-day companions and recent sleep.
+/// Other records can include only the seven-day count of their own kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventReviewSpec {
     pub kind_id: String,
+    /// Other kinds can use their own recent history, never the primary kind's companions.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_kinds: bool,
     #[serde(default)]
     pub same_day_kinds: Vec<String>,
     #[serde(default)]
@@ -140,15 +143,16 @@ impl RecordKind {
 }
 
 impl ValueSpec {
+    /// The shortcut step is a preference, not a divisibility constraint on manual entries.
     pub fn accepts(&self, value: EventValue) -> bool {
         match (self, value) {
             (Self::Occurrence, EventValue::Occurrence) => true,
             (Self::Quantity { step, .. }, EventValue::Quantity(n)) => {
-                (1..=1_000_000).contains(&n) && *step != 0 && n.is_multiple_of(*step)
+                (1..=1_000_000).contains(&n) && *step != 0
             }
             (Self::Scale, EventValue::Scale(n)) => (1..=5).contains(&n),
             (Self::Duration { step_minutes }, EventValue::Duration(n)) => {
-                (1..=1440).contains(&n) && *step_minutes != 0 && n.is_multiple_of(*step_minutes)
+                (1..=1440).contains(&n) && *step_minutes != 0
             }
             _ => false,
         }
@@ -208,7 +212,9 @@ mod tests {
             step: 2,
         };
         assert!(q.accepts(EventValue::Quantity(2)));
-        assert!(!q.accepts(EventValue::Quantity(1)));
+        assert!(q.accepts(EventValue::Quantity(1)));
+        assert!(!q.accepts(EventValue::Quantity(0)));
+        assert!(ValueSpec::Duration { step_minutes: 15 }.accepts(EventValue::Duration(23)));
         assert!(!q.accepts(EventValue::Occurrence));
         assert!(ValueSpec::Scale.accepts(EventValue::Scale(5)));
         assert!(!ValueSpec::Scale.accepts(EventValue::Scale(6)));

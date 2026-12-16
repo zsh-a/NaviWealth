@@ -192,6 +192,7 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
                         | "installed"
                         | "uninstalled"
                         | "event-recorded"
+                        | "event-updated"
                         | "event-removed"
                         | "event-restored"
                         | "updated"

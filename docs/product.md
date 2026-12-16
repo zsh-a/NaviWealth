@@ -24,7 +24,7 @@ Keep the tabs fixed. Filters and chart choices change the current view; they do 
 
 The phone holds the authoritative data. Import, local receipt recognition and ordinary review work without a model. The owner chooses whether to send selected context to a model, install an extension or export an encrypted backup. See [what can leave the phone](architecture/privacy.md#what-can-leave-the-phone).
 
-A feature must answer a daily or weekly question. Add a record kind only if it replaces another or has a written justification. General events, for example, give recurring activities such as reading a duration without pretending they are meals or payments. A comparison with sleep describes an association, not a cause.
+A feature must answer a daily or weekly question. Add a record kind only if it replaces another or has a written justification. Daily tracking, for example, answers “How long did I read this week?” using a duration rather than a meal or payment. It shares the journal and Review with other records. A comparison with sleep describes an association, not a cause.
 
 Build a new experience as a [signed extension](architecture/extensions.md) unless it needs a shared host capability. Keep permissions, confirmation and recovery consistent across providers.
 

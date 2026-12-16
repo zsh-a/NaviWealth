@@ -64,7 +64,10 @@ function EventSeries(props: {
       <Metric
         scale="lead"
         value={eventAmount(item().current, item().unit)}
-        caption={tr("本期 · 前期 %{v}", { v: eventAmount(item().previous, item().unit) })}
+        caption={tr("记录 %{n} 天 · 前期 %{v}", {
+          n: observed().length,
+          v: eventAmount(item().previous, item().unit),
+        })}
       />
       <If when={!monthly()}>
         <Trend

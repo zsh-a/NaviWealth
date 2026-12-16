@@ -102,4 +102,6 @@ export const en: Readonly<Record<string, string>> = {
   "1l5q693": "Days with a weigh-in",
   // 只看体重记录
   "1c5rev5": "Weight records only",
+  // 管理追踪
+  k33ya1: "Manage trackers",
 };

@@ -285,7 +285,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     let event = StoredEvent {
         id: "00000000000000000000000000000001".into(),
         extension_id: "events".into(),
-        extension_name: "通用事件".into(),
+        extension_name: "日常追踪".into(),
         kind: RecordKind {
             id: "coffee".into(),
             name: "咖啡".into(),

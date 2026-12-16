@@ -470,9 +470,23 @@ export function useDay() {
   return { day: () => source()?.() ?? "", error };
 }
 
+export type TrackingSheet =
+  | { type: "create"; template?: NaviExtension.RecordKind }
+  | { type: "configure" | "log"; kind: string }
+  | { type: "record"; id: string };
+
+/** Only opens a host sheet; writing requires an explicit action there. */
+export function openTrackingSheet(extension: string, scope: PageScope, request: TrackingSheet) {
+  return NativePages.trackingSheet(extension, scope, request);
+}
+
 /** A reactive view of the installed package's own declared record kinds. */
 export function useOwnEvents(extension: string, scope: () => PageScope) {
-  type Observation = { today: string; events: NaviExtension.Event[] };
+  type Observation = {
+    today: string;
+    events: (NaviExtension.Event & { id: string; time: string })[];
+    kinds: { kind: NaviExtension.RecordKind; archived: boolean; custom: boolean }[];
+  };
   const source = signal<Accessor<Observation> | null>(null);
   const error = signal<string | null>(null);
   let generation = 0;
