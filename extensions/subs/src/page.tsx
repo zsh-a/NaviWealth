@@ -2,6 +2,7 @@ import { NativePages } from "naviwealth/native";
 import {
   type NativeData,
   type NativePageProps,
+  section,
   setPreference,
   useExtensionData,
 } from "naviwealth-sdk/runtime";
@@ -22,7 +23,7 @@ import {
   Tabs,
   useLoadingHint,
 } from "naviwealth-sdk/ui";
-import { Loading, type Signal, signal, View } from "nsh";
+import { computed, Loading, type Signal, signal, View } from "nsh";
 import { accountName, cadence, type Draft, Editor } from "./editor";
 import { tr } from "./i18n";
 import { type Bill, dayNumber, hash, snapshot, yuan } from "./model";
@@ -144,16 +145,22 @@ function detail(b: Bill) {
 type Filter = "active" | "pending" | "inactive";
 type Props = NativePageProps & { data: NativeData };
 function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: Draft) => void }) {
-  const report = snapshot(props.data);
-  const initial = report.active.length
-    ? "active"
-    : report.pending.length
-      ? "pending"
-      : report.inactive.length
-        ? "inactive"
-        : "active";
-  const current = (): Filter => props.filter() ?? initial;
-  const items = () => report[current()];
+  const report = computed(() => snapshot(props.data));
+  const current = computed<Filter>(() => {
+    const selected = props.filter();
+    if (selected) {
+      return selected;
+    }
+    const { active, pending, inactive } = report();
+    return active.length
+      ? "active"
+      : pending.length
+        ? "pending"
+        : inactive.length
+          ? "inactive"
+          : "active";
+  });
+  const items = section(() => report()[current()]);
   const note = () =>
     current() === "pending"
       ? tr("只列出候选、变价和已过期的计划。确认前不计入合计。")
@@ -167,11 +174,11 @@ function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: 
       <FocusBand gap={12}>
         <Metric
           label={tr("月均固定支出")}
-          value={yuan(report.monthly)}
+          value={yuan(report().monthly)}
           scale="lead"
           caption={tr("全年 %{v} · %{n} 项生效", {
-            v: yuan(report.annual),
-            n: report.active.length,
+            v: yuan(report().annual),
+            n: report().active.length,
           })}
         />
       </FocusBand>
@@ -192,7 +199,7 @@ function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: 
         selected={current()}
         options={[
           { value: "active", label: tr("生效中") },
-          { value: "pending", label: tr("待确认 %{n}", { n: report.pending.length }) },
+          { value: "pending", label: tr("待确认 %{n}", { n: report().pending.length }) },
           { value: "inactive", label: tr("已停用") },
         ]}
         onChange={(v) => {
@@ -200,34 +207,38 @@ function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: 
           limit.set(12);
         }}
       />
-      {!report.granted && (
+      {!report().granted && (
         <Note>{tr("仅显示已保存的计划。允许读取交易后，可发现周期扣款并核对金额。")}</Note>
       )}
       {(current() !== "active" || !items().length) && <Note>{note()}</Note>}
       <View>
-        {items()
-          .slice(0, limit())
-          .map((b, i) => (
+        <Each of={items().slice(0, limit())} key={(bill) => bill.key}>
+          {(bill, index) => (
             <View>
-              {i > 0 && <Hairline />}
+              <If when={index() > 0}>
+                <Hairline />
+              </If>
               <ActionRow
-                id={`plan-${b.key}`}
-                label={b.name}
-                subtitle={detail(b)}
-                value={yuan(b.minor)}
-                valueDetail={b.status === "paused" || b.status === "ignored" ? undefined : b.due}
-                run={() => open(b)}
+                id={`plan-${bill().key}`}
+                label={bill().name}
+                subtitle={detail(bill())}
+                value={yuan(bill().minor)}
+                valueDetail={
+                  bill().status === "paused" || bill().status === "ignored" ? undefined : bill().due
+                }
+                run={() => open(bill())}
               />
             </View>
-          ))}
-        {items().length > limit() && (
+          )}
+        </Each>
+        <If when={items().length > limit()}>
           <Action
             id="more"
             variant="quiet"
             label={tr("查看更多")}
             run={() => limit.set(limit() + 12)}
           />
-        )}
+        </If>
       </View>
       <Hairline />
       <LeadControl {...props} />
@@ -256,77 +267,95 @@ function Plans(props: NativePageProps) {
   const resource = useExtensionData(props.extension, () => props.scope);
   const filter = signal<Filter | null>(null);
   const draft = signal<Draft | null>(null);
-  return () => {
-    const data = resource.data();
-    if (!data) {
-      return resource.error() ? <Note error>{resource.error()}</Note> : null;
-    }
-    const editing = draft();
-    if (editing) {
-      return (
-        <Editor
-          {...props}
-          draft={editing}
-          close={() => {
-            draft.set(null);
-            filter.set(null);
-          }}
+  return (
+    <If when={resource.data()} else={resource.error() && <Note error>{resource.error()}</Note>}>
+      {(data) => (
+        <If
+          when={draft()}
+          else={<Overview {...props} data={data()} filter={filter} edit={draft.set} />}
+        >
+          {(editing) => (
+            <Editor
+              {...props}
+              draft={editing()}
+              close={() => {
+                draft.set(null);
+                filter.set(null);
+              }}
+            />
+          )}
+        </If>
+      )}
+    </If>
+  );
+}
+
+function Summary(props: Props) {
+  const report = computed(() => snapshot(props.data));
+  if (props.scope.type === "today") {
+    const next = computed(() => report().active[0]?.due);
+    const pending = computed(() => report().pending.length);
+    return (
+      <If when={!!next() || pending() > 0}>
+        <OpenPlans
+          extension={props.extension}
+          label={next() ? tr("月均固定支出") : tr("固定支出")}
+          subtitle={
+            pending()
+              ? tr("%{n} 项待确认", { n: pending() })
+              : tr("下次扣款 %{date}", { date: next() ?? "" })
+          }
+          value={next() ? yuan(report().monthly) : undefined}
         />
-      );
-    }
-    return <Overview {...props} data={data} filter={filter} edit={draft.set} />;
-  };
+      </If>
+    );
+  }
+  if (props.scope.type === "account") {
+    const bills = computed(() => [...report().active, ...report().pending, ...report().history]);
+    return (
+      <If when={bills().length > 0}>
+        <Section title={tr("固定支出")}>
+          <If when={report().active.length > 0}>
+            <Note>{tr("月均 %{v}", { v: yuan(report().monthly) })}</Note>
+          </If>
+          <Each of={bills()} key={(bill) => bill.key}>
+            {(bill) => (
+              <InfoRow
+                label={bill().name}
+                subtitle={report().history.includes(bill()) ? tr("此前扣款") : detail(bill())}
+                value={yuan(bill().minor)}
+              />
+            )}
+          </Each>
+          <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
+        </Section>
+      </If>
+    );
+  }
+  return null;
 }
 
 export function Contribution(props: NativePageProps) {
   const resource = useExtensionData(props.extension, () => props.scope);
-  return () => {
-    const data = resource.data();
-    if (!data) {
-      return props.scope.type === "settings" ? (
-        <Note error={!!resource.error()}>{resource.error() ?? tr("正在读取…")}</Note>
-      ) : null;
-    }
-    if (props.scope.type === "settings") {
-      return (
-        <SettingsGroup title={tr("固定支出设置")}>
-          <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
-          <Hairline />
-          <LeadControl {...props} data={data} />
-        </SettingsGroup>
-      );
-    }
-    const { active, pending, history, monthly } = snapshot(data);
-    if (props.scope.type === "today" && (active.length || pending.length)) {
-      const label = active.length ? tr("月均固定支出") : tr("固定支出");
-      return (
-        <OpenPlans
-          extension={props.extension}
-          label={label}
-          subtitle={
-            pending.length
-              ? tr("%{n} 项待确认", { n: pending.length })
-              : tr("下次扣款 %{date}", { date: active[0].due })
-          }
-          value={active.length ? yuan(monthly) : undefined}
-        />
-      );
-    }
-    if (props.scope.type === "account" && (active.length || pending.length || history.length)) {
-      return (
-        <Section title={tr("固定支出")}>
-          {active.length > 0 && <Note>{tr("月均 %{v}", { v: yuan(monthly) })}</Note>}
-          {[...active, ...pending, ...history].map((b) => (
-            <InfoRow
-              label={b.name}
-              subtitle={history.includes(b) ? tr("此前扣款") : detail(b)}
-              value={yuan(b.minor)}
-            />
-          ))}
-          <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
-        </Section>
-      );
-    }
-    return null;
-  };
+  const settings = props.scope.type === "settings";
+  return (
+    <If
+      when={resource.data()}
+      else={
+        settings && <Note error={!!resource.error()}>{resource.error() ?? tr("正在读取…")}</Note>
+      }
+    >
+      {(data) =>
+        settings ? (
+          <SettingsGroup title={tr("固定支出设置")}>
+            <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
+            <Hairline />
+            <LeadControl {...props} data={data()} />
+          </SettingsGroup>
+        ) : (
+          <Summary {...props} data={data()} />
+        )
+      }
+    </If>
+  );
 }

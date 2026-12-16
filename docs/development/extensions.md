@@ -61,6 +61,17 @@ Put a `Loading` boundary around the component that creates a resource, as
 in [Fixed expenses](../../extensions/subs/src/page.tsx). Keep independent
 reads outside it: a report should not wait for its optional interpretation.
 
+A tab change or sheet only changes `active`. Keep the same module and scope
+mounted. Use `<If when={resource.data()}>` with an accessor child for the
+ready state and `<Each>` keyed by stable IDs for rows. Read the accessor
+inside the action so a recycled cell opens the current record.
+
+When a fresh response repeats an unchanged part of the page, use
+`section(() => value().selection)` from `naviwealth-sdk/runtime` to keep that
+projection stable. Compare only small immutable values or individual rows,
+not the entire query. See the [review summary](../../extensions/review-overview/src/overview.tsx)
+and [record timeline](../../extensions/records-overview/src/timeline.ts).
+
 Use `useQuery` for host-computed domain reads. Results deduplicate and cache by committed source revision, exact scope and authorized projection, and cancel stale tickets on parameter/visibility changes. Pass a 5th `subject` argument when switching presentation variants (period, pagination) of the **same authorized object** so `display()` retains the prior view while `previous()` indicates that the displayed parameters differ from the request:
 
 ```tsx

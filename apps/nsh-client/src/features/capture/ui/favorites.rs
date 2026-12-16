@@ -76,26 +76,29 @@ fn favorites_row(
                             ),
                     ),
             )
-            .child(dynamic(move || {
-                let list = favorites::all();
-                let day = day();
-                untracked(move || {
-                    scroll()
-                        .horizontal()
-                        .scrollbar(false)
-                        .test_id("favorites")
-                        .mx(px(-space::GUTTER))
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap(px(10.0))
-                                .px(px(space::GUTTER))
-                                .children(
-                                    list.into_iter().map(move |f| tile(f, day, close, editing)),
-                                ),
-                        )
-                })
-            }))
+            .child(
+                scroll()
+                    .horizontal()
+                    .scrollbar(false)
+                    .test_id("favorites")
+                    .mx(px(-space::GUTTER))
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap(px(10.0))
+                            .px(px(space::GUTTER))
+                            .child(each(
+                                favorites::all,
+                                |favorite| favorite.id.clone(),
+                                move |favorite, _| {
+                                    dynamic(move || {
+                                        let current = favorite.get();
+                                        untracked(|| tile(current, day, close, editing))
+                                    })
+                                },
+                            )),
+                    ),
+            )
     })
 }
 
@@ -146,7 +149,7 @@ pub(crate) fn favorite_sheet(closed: impl Fn() + 'static) -> impl IntoElement {
 
 fn tile(
     favorite: Favorite,
-    day: Option<Day>,
+    day: impl Fn() -> Option<Day> + Copy + 'static,
     close: impl Fn() + Copy + 'static,
     editing: Signal<bool>,
 ) -> impl IntoElement {
@@ -168,7 +171,7 @@ fn tile(
         .on_press(move || {
             if editing.get_untracked() {
                 remove(&id);
-            } else if log(&id, day) {
+            } else if log(&id, day()) {
                 close();
             }
         })

@@ -160,6 +160,48 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
         "id:extension-action-subscription-page",
     )?;
     app.wait_for("Subscription 27")?;
+    let plans = |app: &Headless| {
+        app.screen()
+            .layout_nodes()
+            .iter()
+            .filter(|node| {
+                node.test_id
+                    .as_deref()
+                    .is_some_and(|id| id.starts_with("extension-action-plan-bill-"))
+            })
+            .map(|node| node.id)
+            .collect::<Vec<_>>()
+    };
+    let initial = plans(&app);
+    assert_eq!(initial.len(), 12);
+    let more = "id:extension-action-more";
+    for _ in 0..6 {
+        if app.screen().press_target(more)?.is_some() {
+            break;
+        }
+        app.scroll("text:Plans", Points(380.0))?;
+    }
+    app.press_ready(more)?;
+    app.wait_for("Subscription 05")?;
+    let expanded = plans(&app);
+    assert_eq!(expanded.len(), 24);
+    assert!(expanded.starts_with(&initial));
+
+    let reminder = "id:extension-action-d7";
+    let y = app.screen().layout(reminder)?.unwrap().bounds.origin.y.0;
+    app.scroll(reminder, Points(y - 570.0))?;
+    app.press_ready(reminder)?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    app.wait_until("saved reminder", GONE, |_| {
+        db.query_row(
+            "SELECT json_extract(body, '$.leadDays') FROM ext_storage WHERE ext='subs'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .is_ok_and(|value| value == "d7")
+    })?;
+    app.wait(Duration::from_millis(400))?;
+    assert_eq!(plans(&app), expanded);
     // The lowest-priced rows become visible when scrolling, not only in the count.
     assert!(!app.screen().matches("text:/显示前 24 项/")?);
     for _ in 0..16 {
@@ -906,5 +948,62 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 0);
+    Ok(())
+}
+
+#[test]
+fn today_contributions_keep_their_mounts_across_tabs_and_meal_details() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(
+        dir.path(),
+        &[OptionalFixture::Events, OptionalFixture::Subscriptions],
+    );
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    confirmed_plans(
+        &db,
+        &[
+            (
+                "Scoped renewal",
+                "资产:Renewal card",
+                3200,
+                today().plus_days(2).to_string(),
+            ),
+            (
+                "Later renewal",
+                "资产:Other card",
+                1800,
+                today().plus_days(3).to_string(),
+            ),
+        ],
+    );
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    let notice = "text:Scoped renewal due in 2 days";
+    let trackers = "id:today-trackers";
+    let expenses = "id:extension-action-subscription-page";
+    app.wait_for(notice)?;
+    app.wait_for(trackers)?;
+    app.wait_for(expenses)?;
+    let mounted = |app: &Headless| [trackers, expenses].map(|id| app.screen().id(id).unwrap());
+    let before = mounted(&app);
+    app.press_ready("label:Records")?;
+    app.wait_for("id:records-timeline")?;
+    app.press_ready("label:Today")?;
+    app.wait_for(notice)?;
+    app.wait(Duration::from_millis(400))?;
+    assert_eq!(mounted(&app), before);
+    tab::press(&mut app, "pane-today", "text:Tomato pasta")?;
+    app.wait_for("text:Nutrition")?;
+    assert_eq!(mounted(&app), before);
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for(notice)?;
+    assert_eq!(mounted(&app), before);
+    let later = "text:Later renewal due in 3 days";
+    app.wait_for(later)?;
+    let retained = app.screen().id(later)?;
+    tab::press(&mut app, "pane-today", "Dismiss >> nth=0")?;
+    app.wait_for_gone(notice, GONE)?;
+    assert_eq!(app.screen().id(later)?, retained);
+    assert_eq!(mounted(&app), before);
     Ok(())
 }

@@ -1,5 +1,5 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { computed, View } from "nsh";
+import { computed, untracked, View } from "nsh";
 import type { Accessor } from "nsh";
 import { NativePages } from "naviwealth/native";
 import type { FeatureInput, PageScope } from "naviwealth-sdk/runtime";
@@ -67,17 +67,20 @@ export function FeaturePage(props: { depth: number; nav: NavigationSource }) {
     <View style={{ minWidth: 0 }}>
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
       <Each of={feature() ? [feature()!] : []} key={(item) => JSON.stringify(item)}>
-        {(item) =>
-          item().page && (
-            <RenderModule
-              exportName="Page"
-              module={item().page!}
-              scope={item().scope}
-              input={input()}
-              active={!!nav.value()?.feature && nav.value()?.features.length === props.depth + 1}
-            />
-          )
-        }
+        {(item) => {
+          const { page, scope } = untracked(item);
+          return (
+            page && (
+              <RenderModule
+                exportName="Page"
+                module={page}
+                scope={scope}
+                input={input()}
+                active={!!nav.value()?.feature && nav.value()?.features.length === props.depth + 1}
+              />
+            )
+          );
+        }}
       </Each>
     </View>
   );

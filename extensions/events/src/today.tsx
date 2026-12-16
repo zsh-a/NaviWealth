@@ -230,7 +230,10 @@ export function Contribution(props: NativePageProps) {
     void action.catch(() => error.set(tr("无法打开，请检查追踪项及权限。")));
   }
   return (
-    <If when={ready() && source.data()} else={problem() && <Note error>{problem()}</Note>}>
+    <If
+      when={ready() ? source.data() : undefined}
+      else={problem() && <Note error>{problem()}</Note>}
+    >
       {(data) => (
         <View testID="today-trackers">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>

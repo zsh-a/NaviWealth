@@ -266,14 +266,14 @@ export function TimelineRow(props: {
       inset
       run={props.run}
     >
-      {props.row.summary.type === "meal" && props.row.summary.has_photo && (
+      <If when={props.row.summary.type === "meal" && props.row.summary.has_photo}>
         <RecordPhoto
           extension={ID}
           scope={JSON.stringify(props.scope)}
           record={JSON.stringify(props.row.record)}
           height={124}
         />
-      )}
+      </If>
     </JournalRow>
   );
 }

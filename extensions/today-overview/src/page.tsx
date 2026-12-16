@@ -3,7 +3,7 @@ import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/asse
 import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
 import { civilDate } from "naviwealth-sdk/format";
 import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
-import { command, type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
+import { command, type NativePageProps, section, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -42,12 +42,6 @@ function wideMetrics() {
 
 type TodayActions = { action: (target: NaviExtension.TodayAction) => void };
 type SpendingSummary = Pick<Summary, "ledger_present" | "spending" | "spending_count" | "budget">;
-
-// Each query response is fresh JSON. Compare only a small, bounded section
-// of the daily brief, never a page of records or another query's data.
-function section<T>(read: () => T) {
-  return computed(read, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-}
 
 function grouped(value: number) {
   return Math.round(value)

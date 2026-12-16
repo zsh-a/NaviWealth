@@ -2,7 +2,7 @@ import { NativeContribution, NativePages } from "naviwealth/native";
 import { type Accessor, cleanup, computed } from "nsh";
 import type { NaviExtension } from "./index";
 import { type ModuleRef, Recovery, RenderModule } from "./modules";
-import type { PageScope } from "./runtime";
+import { type PageScope, section } from "./runtime";
 
 interface Placement {
   active: boolean;
@@ -18,8 +18,14 @@ export function Contribution(props: {
   selection?: NaviExtension.ReviewSelection;
   nativePlacement?: "all" | "quick-log" | "suggestions" | "none";
 }) {
+  const target = section(() => ({
+    extension: props.extension,
+    scope: props.scope,
+    kind: props.kind,
+    selection: props.selection,
+  }));
   const source = computed(async ({ signal }) => {
-    const { extension, scope, kind, selection } = props;
+    const { extension, scope, kind, selection } = target();
     let mount: number | undefined;
     cleanup(() => {
       if (mount !== undefined) {

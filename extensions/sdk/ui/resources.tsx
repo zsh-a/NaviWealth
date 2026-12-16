@@ -135,6 +135,16 @@ export function ContinuousList<T>(props: {
   const id = (suffix: string) => (props.testID ? `${props.testID}-${suffix}` : undefined);
   // A filter error at the end of a long retained list would be invisible.
   const atTop = () => !props.items.length || resource()?.previous();
+  const footer = () => {
+    const state = resource();
+    if (state?.previous() || state?.error() || state?.loading()) {
+      return atTop() ? null : feedback();
+    }
+    if (!props.items.length) {
+      return props.empty;
+    }
+    return props.endContent ?? (props.endLabel ? <Footnote>{props.endLabel}</Footnote> : null);
+  };
   const feedback = () => {
     const state = resource();
     if (!state || (state === owner && (atTop() || state.error()))) {
@@ -181,28 +191,22 @@ export function ContinuousList<T>(props: {
           </List>
         )}
       </Each>
-      {() => {
-        const state = resource();
-        if (state?.previous() || state?.error() || state?.loading()) {
-          return atTop() ? null : feedback();
-        }
-        if (!props.items.length) {
-          return props.empty;
-        }
-        if (state?.hasMore()) {
-          return (
-            <View style={{ alignItems: "center" }}>
-              <Action
-                label={props.moreLabel ?? tr("加载更多")}
-                id={id("more")}
-                size="compact"
-                run={state.loadMore}
-              />
-            </View>
-          );
-        }
-        return props.endContent ?? (props.endLabel ? <Footnote>{props.endLabel}</Footnote> : null);
-      }}
+      <If
+        when={props.items.length > 0 && !resource()?.error() && resource()?.hasMore()}
+        else={footer()}
+      >
+        <View style={{ alignItems: "center" }}>
+          <Action
+            label={
+              hint() ? (props.loadingLabel ?? tr("正在加载…")) : (props.moreLabel ?? tr("加载更多"))
+            }
+            id={id("more")}
+            size="compact"
+            disabled={resource()?.loading()}
+            run={() => resource()?.loadMore()}
+          />
+        </View>
+      </If>
     </View>
   );
 }

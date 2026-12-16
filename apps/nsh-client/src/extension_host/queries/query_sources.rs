@@ -232,6 +232,8 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
         let goal = (set & GOAL != 0).then(|| computed(settings::goal));
         let weight_goal = (set & WEIGHT_GOAL != 0).then(|| computed(settings::goal_kg));
         let budget = (set & BUDGET != 0).then(|| computed(settings::monthly_budget));
+        let favorites =
+            (set & FAVORITES != 0).then(|| computed(crate::features::health::favorites::any));
         let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
         let facts =
             (set & EVENT_FACTS != 0).then(|| computed(crate::extension_host::reading_fact_state));
@@ -320,8 +322,8 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             if let Some(model) = model {
                 model.get();
             }
-            if has(FAVORITES) {
-                crate::features::health::favorites::any();
+            if let Some(favorites) = favorites {
+                favorites.get();
             }
             if has(DRAFTS) {
                 capture::observe_changes();

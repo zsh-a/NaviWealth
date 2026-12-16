@@ -162,10 +162,12 @@ pub(crate) fn foreground_cards() -> AnyElement {
 }
 
 fn suggestion_cards() -> AnyElement {
-    dynamic(|| {
-        extensions::suggestions()
-            .into_iter()
-            .map(|(id, name, item)| {
+    each(
+        extensions::suggestions,
+        |(owner, _, item)| (owner.clone(), item.key.clone()),
+        |entry, _| {
+            dynamic(move || {
+                let (id, name, item) = entry.get();
                 let key = item.key.clone();
                 let page = (extensions::get(&id)
                     .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
@@ -237,12 +239,9 @@ fn suggestion_cards() -> AnyElement {
                                     })
                             })),
                     )
-                    .into_element()
             })
-            .chain(hooks::cards())
-            .collect::<Vec<_>>()
-    })
-    .into_element()
+        },
+    )
 }
 
 /// Native system UI within a provider's contribution surface.
@@ -291,12 +290,12 @@ pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
                 })
             },
             move || {
+                let suggestions = placement == "all" || placement == "suggestions";
                 view()
                     .gap_3()
                     .child((placement == "all" || placement == "quick-log").then(events::quick_log))
-                    .child(
-                        (placement == "all" || placement == "suggestions").then(suggestion_cards),
-                    )
+                    .child(suggestions.then(suggestion_cards))
+                    .child(suggestions.then(hooks::cards))
             },
         )
         .into_element()

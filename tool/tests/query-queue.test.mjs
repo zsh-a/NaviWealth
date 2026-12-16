@@ -2,6 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readingForPeriod } from "../../extensions/review-overview/src/projection.ts";
 import { LatestRead } from "../../extensions/sdk/query-queue.ts";
+import { sameSnapshot } from "../../extensions/sdk/query-state.ts";
+
+test("fresh snapshots preserve only equal sections and ordered rows", () => {
+  const row = { id: "one", items: [null, { value: "2" }, 3] };
+  assert.ok(sameSnapshot(row, { items: [null, { value: "2" }, 3], id: "one" }));
+  assert.ok(!sameSnapshot(row, { ...row, items: [null, { value: 2 }, 3] }));
+  assert.ok(!sameSnapshot([1, 2], [2, 1]));
+  assert.ok(!sameSnapshot([], {}));
+  assert.ok(!sameSnapshot({ x: undefined }, { y: undefined }));
+  assert.ok(!sameSnapshot(row, { ...row, extra: null }));
+});
 
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 

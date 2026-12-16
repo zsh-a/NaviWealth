@@ -23,14 +23,14 @@
       "category": "life",
       "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
       "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-      "version": "3.1.5",
+      "version": "3.1.6",
       "api": "3",
       "min_app_version": "0.31.71",
       "dependencies": [],
-      "package": "events-3.1.5-2329556ecd228797f6bd8ea5d8993d557c40f99e7fe9585a22bc255a22c07156.nshpkg",
-      "root": "3qRxvuX/1Z6n1+O4Ehw9ZLrU3lhV+7u84xCb4FEMm6k=",
-      "bytes": 31392,
-      "sha256": "2329556ecd228797f6bd8ea5d8993d557c40f99e7fe9585a22bc255a22c07156"
+      "package": "events-3.1.6-10f1f40af822d0e72d43c28234ce11f9b985849c93e1446e76a9e5bdfcba49f0.nshpkg",
+      "root": "ip+n+SIRDZFSI/e7tm66UbS28l+USdOAQJHN/NGi3Hg=",
+      "bytes": 31404,
+      "sha256": "10f1f40af822d0e72d43c28234ce11f9b985849c93e1446e76a9e5bdfcba49f0"
     },
     {
       "id": "garmin-health",
@@ -53,14 +53,14 @@
       "category": "finance",
       "description_en": "Confirm recurring payments, plan monthly, quarterly or annual costs and see upcoming charges.",
       "description_zh": "识别并确认固定支出，管理月付、季付和年付计划，查看年度成本和扣款提醒。",
-      "version": "3.0.4",
+      "version": "3.0.5",
       "api": "3",
       "min_app_version": "0.31.67",
       "dependencies": [],
-      "package": "subs-3.0.4-1311e45968beda26794f1d3744159a1accbdadcbf632f827fa854f00da6142a1.nshpkg",
-      "root": "ztGMbHvSLqwVmrNJA5IU/FuZtDHR2/qxP+oF9wvAoNg=",
-      "bytes": 37530,
-      "sha256": "1311e45968beda26794f1d3744159a1accbdadcbf632f827fa854f00da6142a1"
+      "package": "subs-3.0.5-e81906140508224325d81227155f31eb4eae8bd51cacf500b2b5989144d44f0d.nshpkg",
+      "root": "7qs10LGGPZSgjibLbPleDdVG4sGWEVCk/VEcncBJ5eM=",
+      "bytes": 38448,
+      "sha256": "e81906140508224325d81227155f31eb4eae8bd51cacf500b2b5989144d44f0d"
     }
   ]
 }

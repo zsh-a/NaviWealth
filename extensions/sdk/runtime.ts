@@ -18,7 +18,15 @@ import {
   type QueryResult,
   queryAuthority,
   requestMore,
+  sameSnapshot,
 } from "./query-state";
+
+export { sameSnapshot };
+
+/** Keep an unchanged section stable across fresh JSON responses. */
+export function section<T>(read: () => T): Accessor<T> {
+  return computed(read, { equals: sameSnapshot });
+}
 
 export type PageScope = NaviExtension.Scope;
 export type PageQuery = NaviExtension.Query;
@@ -523,8 +531,8 @@ export function useExtensionData(extension: string, scope: () => PageScope) {
       >,
   );
   return {
-    data: () => source.data()?.data,
-    error: () => source.error() ?? source.data()?.error ?? null,
+    data: computed(() => source.data()?.data),
+    error: computed(() => source.error() ?? source.data()?.error ?? null),
   };
 }
 

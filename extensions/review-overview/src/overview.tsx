@@ -1,6 +1,6 @@
 import { displayAmount } from "naviwealth-sdk/assets/money";
 import { civilDate } from "naviwealth-sdk/format";
-import { useQuery } from "naviwealth-sdk/runtime";
+import { section, useQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ActionRow,
@@ -16,7 +16,7 @@ import {
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { computed, signal, View } from "nsh";
+import { type Accessor, computed, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { DailyPlot, dayIndex, type Observation } from "./daily";
 
@@ -30,6 +30,7 @@ import { ReadingOverview, useOverviewReading } from "./reading";
 import { MoreLink, PageStack, Panel, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
+type MetricSummary = Pick<Summary, "current" | "selection" | "health" | "finance">;
 type Open = (route: string, params?: Record<string, NaviExtension.Json>) => void;
 
 const kcal = (value: number) => Math.round(value).toLocaleString("en-US");
@@ -66,7 +67,7 @@ function comparison(value: number | null, unit: string, versus: string) {
       : tr("%{versus}少 %{amount}", { versus, amount });
 }
 
-function cards({ finance, health, selection }: Summary): Card[] {
+function cards({ finance, health, selection }: MetricSummary): Card[] {
   const items: Card[] = [];
   const versus = selection.period === "week" ? tr("较前一周") : tr("较前一月");
   if (finance) {
@@ -180,7 +181,12 @@ function cards({ finance, health, selection }: Summary): Card[] {
   return items;
 }
 
-function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] }) {
+function Metrics(props: {
+  summary: MetricSummary;
+  hasJournal: boolean;
+  open: Open;
+  run: PageProps["run"];
+}) {
   const choice = signal("");
   const expanded = signal(false);
   const all = computed(() => cards(props.summary));
@@ -207,24 +213,24 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
         : { type: "open-review-day", selection, day },
     );
   };
-  const row = (c: Card) => (
-    <View testID={`review-metric-${c.id}`} style={{ marginHorizontal: 4 }}>
+  const row = (c: Accessor<Card>) => (
+    <View testID={`review-metric-${c().id}`} style={{ marginHorizontal: 4 }}>
       <ActionRow
-        id={c.action}
-        label={c.label}
-        value={c.value ?? tr("未记录")}
-        valueTone={c.value ? c.tone : "muted"}
-        subtitle={c.value ? c.coverage : undefined}
-        accessibilityLabel={[c.label, c.value ?? tr("本期无记录"), c.value && c.note]
+        id={c().action}
+        label={c().label}
+        value={c().value ?? tr("未记录")}
+        valueTone={c().value ? c().tone : "muted"}
+        subtitle={c().value ? c().coverage : undefined}
+        accessibilityLabel={[c().label, c().value ?? tr("本期无记录"), c().value && c().note]
           .filter(Boolean)
           .join(" · ")}
-        run={() => props.open(c.route)}
+        run={() => props.open(c().route)}
       />
     </View>
   );
   return (
     <View>
-      {!singleDay() && series().length > 1 && (
+      <If when={!singleDay() && series().length > 1}>
         <View style={{ marginBottom: 12 }}>
           <Tabs
             label={tr("逐日对比")}
@@ -233,7 +239,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
             onChange={(v) => choice.set(v)}
           />
         </View>
-      )}
+      </If>
       <If when={!!lead()}>
         <FocusBand gap={4}>
           <Button
@@ -279,24 +285,30 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
           />
         </FocusBand>
       </If>
-      {() =>
-        all()
-          .filter((c) => c.value && c !== lead())
-          .map(row)
-      }
+      <Each of={all().filter((c) => c.value && c !== lead())} key={(c) => c.id}>
+        {row}
+      </Each>
       <Highlights summary={props.summary} open={props.open} featured={!lead()} />
-      {() => inactive().length === 1 && row(inactive()[0])}
-      {inactive().length > 1 && (
+      <If when={inactive().length === 1 ? inactive()[0] : undefined}>{(card) => row(card)}</If>
+      <If when={inactive().length > 1}>
         <View>
           {inactive().length === all().length &&
-            !props.summary.notes?.items.length &&
-            !props.summary.events?.items.some((e) => Number(e.current) !== 0) &&
+            !props.hasJournal &&
             !props.summary.finance?.income.current_records &&
             !props.summary.health?.current.recovery.measured_days &&
             !props.summary.health?.current.recovery.burned_days && (
               <DesignText variant="title">{tr("本期暂无可比较的指标")}</DesignText>
             )}
-          <Reveal open={expanded()} content={<View>{() => inactive().map(row)}</View>}>
+          <Reveal
+            open={expanded()}
+            content={
+              <View>
+                <Each of={inactive()} key={(c) => c.id}>
+                  {row}
+                </Each>
+              </View>
+            }
+          >
             <Button
               accessibilityState={{ expanded: expanded() }}
               testID="extension-action-toggle-unrecorded"
@@ -320,7 +332,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
             </Button>
           </Reveal>
         </View>
-      )}
+      </If>
     </View>
   );
 }
@@ -328,7 +340,7 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
 type Highlight = { id: string; label: string; sub?: string; value: string; onPress: () => void };
 
 /** Exact facts computed from the period's own numbers; never prose. */
-function highlights(summary: Summary, open: Open): Highlight[] {
+function highlights(summary: MetricSummary, open: Open): Highlight[] {
   const items: Highlight[] = [];
   const { finance, health, selection } = summary;
   const currency = selection.currency;
@@ -397,7 +409,7 @@ function highlights(summary: Summary, open: Open): Highlight[] {
   return items;
 }
 
-function Highlights(props: { summary: Summary; open: Open; featured: boolean }) {
+function Highlights(props: { summary: MetricSummary; open: Open; featured: boolean }) {
   const items = computed(() => highlights(props.summary, props.open));
   return () => {
     if (!items().length) {
@@ -429,12 +441,13 @@ function Highlights(props: { summary: Summary; open: Open; featured: boolean }) 
 }
 
 function Journal(props: { summary: Summary; open: Open }) {
-  const note = () => props.summary.notes?.items.at(-1);
-  const events = () => props.summary.events?.items ?? [];
+  const notes = section(() => props.summary.notes?.items ?? []);
+  const events = section(() => props.summary.events?.items ?? []);
+  const recorded = computed(() => events().filter((item) => Number(item.current) !== 0));
   return (
     <>
-      {() =>
-        props.summary.notes && note() ? (
+      <If when={notes().at(-1)}>
+        {(note) => (
           <Panel
             first
             title={tr("笔记")}
@@ -442,47 +455,41 @@ function Journal(props: { summary: Summary; open: Open }) {
               <MoreLink
                 id="open-notes"
                 label={tr("全部笔记")}
-                text={props.summary.notes.items.length > 1 ? tr("全部") : tr("查看笔记")}
+                text={notes().length > 1 ? tr("全部") : tr("查看笔记")}
                 onPress={() => props.open("notes")}
               />
             }
           >
             <View style={{ gap: 4 }}>
-              <DesignText variant="body">{short(note()?.text ?? "", 120)}</DesignText>
+              <DesignText variant="body">{short(note().text, 120)}</DesignText>
               <DesignText variant="caption" tone="muted">
-                {civilDate(note()?.day ?? "")}
+                {civilDate(note().day)}
               </DesignText>
             </View>
           </Panel>
-        ) : null
-      }
-      {() => {
-        if (!events().length) {
-          return null;
-        }
-        const recorded = events().filter((item) => Number(item.current) !== 0);
-        return (
-          <ActionRow
-            id="open-events"
-            label={tr("事件")}
-            accessibilityLabel={tr("全部事件")}
-            subtitle={
-              recorded.length
-                ? short(
-                    recorded
-                      .slice(0, 3)
-                      .map((item) => `${item.name} ${eventAmount(item.current, item.unit)}`)
-                      .join(" · "),
-                    150,
-                  )
-                : undefined
-            }
-            value={recorded.length ? undefined : tr("未记录")}
-            valueTone="muted"
-            run={() => props.open("events")}
-          />
-        );
-      }}
+        )}
+      </If>
+      <If when={events().length > 0}>
+        <ActionRow
+          id="open-events"
+          label={tr("事件")}
+          accessibilityLabel={tr("全部事件")}
+          subtitle={
+            recorded().length
+              ? short(
+                  recorded()
+                    .slice(0, 3)
+                    .map((item) => `${item.name} ${eventAmount(item.current, item.unit)}`)
+                    .join(" · "),
+                  150,
+                )
+              : undefined
+          }
+          value={recorded().length ? undefined : tr("未记录")}
+          valueTone="muted"
+          run={() => props.open("events")}
+        />
+      </If>
     </>
   );
 }
@@ -525,6 +532,12 @@ export function Overview(
       <QueryContent
         query={summary}
         render={(value) => {
+          const metrics = section(() => {
+            const { current, selection, health, finance } = value();
+            return { current, selection, health, finance };
+          });
+          const selection = section(() => value().selection);
+          const canWrite = computed(() => value().notes?.items.length === 0);
           const open: Open = (route, params) =>
             openPage(
               props.run,
@@ -534,15 +547,23 @@ export function Overview(
             );
           return (
             <PageStack>
-              <Metrics summary={value()} open={open} run={props.run} />
+              <Metrics
+                summary={metrics()}
+                open={open}
+                run={props.run}
+                hasJournal={
+                  !!value().notes?.items.length ||
+                  !!value().events?.items.some((e) => Number(e.current) !== 0)
+                }
+              />
               <Journal summary={value()} open={open} />
               <ReadingOverview
                 {...props}
                 reading={preview}
-                selection={value().selection}
-                writeNote={value().notes?.items.length === 0 ? () => open("notes") : undefined}
+                selection={selection()}
+                writeNote={canWrite() ? () => open("notes") : undefined}
               />
-              {props.contributions?.(value().selection)}
+              {props.contributions?.(selection())}
             </PageStack>
           );
         }}

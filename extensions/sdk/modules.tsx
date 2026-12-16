@@ -81,14 +81,16 @@ export function RenderModule(props: {
   input?: NativePageProps["input"];
   exportName: ExportName;
 }) {
-  const ref = untracked(() => props.module);
+  // The parent keys each mount by module and scope. Fresh navigation snapshots
+  // can change activity or input, but never the identity of this subscription.
+  const { module: ref, scope } = untracked(() => ({ module: props.module, scope: props.scope }));
   // An action for the previous page at this depth must not replay on mount.
   const initialInput = untracked(() => props.input?.revision);
   // Start once, on first activation. A late import warms the code but must
   // not mount a hidden tab. Once mounted it retains its scroll and local state.
   const started = computed((last?: boolean): boolean => last || props.active);
   const loaded = resource(started, async () => {
-    const exports = await loadModule(ref.extension, ref.module, props.scope);
+    const exports = await loadModule(ref.extension, ref.module, scope);
     const view = exports[props.exportName];
     if (typeof view !== "function") {
       throw new Error(tr("扩展模块未导出 %{exportName} 组件", { exportName: props.exportName }));
@@ -104,7 +106,7 @@ export function RenderModule(props: {
         <ComponentView
           extension={ref.extension}
           granted={ref.granted}
-          scope={props.scope}
+          scope={scope}
           active={props.active}
           input={props.input?.revision !== initialInput ? props.input : undefined}
         />
@@ -113,12 +115,12 @@ export function RenderModule(props: {
     if (loaded.state() === "errored") {
       return <Recovery error={loaded.error()} retry={() => loaded.refetch()} />;
     }
-    if (props.scope.type !== "tab" && !hint()) {
+    if (scope.type !== "tab" && !hint()) {
       return null;
     }
     return (
       <DesignPending
-        tab={props.scope.type === "tab" ? props.scope.tab : ""}
+        tab={scope.type === "tab" ? scope.tab : ""}
         label={hint() ? tr("正在加载扩展…") : ""}
       />
     );

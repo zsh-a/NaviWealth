@@ -653,35 +653,56 @@ function Timeline(props: {
             )
           }
         >
-          {(read) => () => {
-            const item = read();
-            return item.type === "day" ? (
-              item.detail ? (
-                <DateBand
-                  day={item.detail}
-                  kind={shown().kind}
-                  filtered={shown().filtered}
-                  current={current()}
-                />
-              ) : (
-                <View
-                  style={{
-                    paddingHorizontal: p().gutter,
-                    paddingVertical: 8,
-                    backgroundColor: p().canvas,
-                  }}
-                >
-                  <DesignText variant="headline">{dateLabel(item.day, current()).date}</DesignText>
-                </View>
-              )
-            ) : (
-              <TimelineRow
-                row={item.row}
-                scope={props.scope}
-                index={item.index}
-                last={item.last}
-                run={() => openRecord(item.row)}
-              />
+          {(read) => {
+            const record = () => {
+              const item = read();
+              return item.type === "record" ? item : null;
+            };
+            const detail = () => {
+              const item = read();
+              return item.type === "day" ? item.detail : undefined;
+            };
+            return (
+              <If
+                when={record()}
+                else={
+                  <If
+                    when={detail()}
+                    else={
+                      <View
+                        style={{
+                          paddingHorizontal: p().gutter,
+                          paddingVertical: 8,
+                          backgroundColor: p().canvas,
+                        }}
+                      >
+                        <DesignText variant="headline">
+                          {dateLabel(read().day, current()).date}
+                        </DesignText>
+                      </View>
+                    }
+                  >
+                    {(day) => (
+                      <DateBand
+                        day={day()}
+                        kind={shown().kind}
+                        filtered={shown().filtered}
+                        current={current()}
+                      />
+                    )}
+                  </If>
+                }
+              >
+                {(item) => (
+                  <TimelineRow
+                    row={item().row}
+                    scope={props.scope}
+                    index={item().index}
+                    last={item().last}
+                    run={() => openRecord(item().row)}
+                  />
+                )}
+              </If>
             );
           }}
         </ContinuousList>

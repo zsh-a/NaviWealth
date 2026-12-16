@@ -324,16 +324,22 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("label:CNY 4,440.00")?;
     app.wait_for("Paging account 01")?;
     assert!(!app.shows("Paging account 34"));
+    let more = "id:extension-action-accounts-more";
+    let button = app.screen().id(more)?;
     for page in 1..=4 {
-        press_asset_action(&mut app, "id:extension-action-accounts-more")?;
+        assert_eq!(app.screen().id(more)?, button);
+        press_asset_action(&mut app, more)?;
         app.wait_for(&format!("Paging account {:02}", page * 8))?;
         app.wait_for("label:CNY 4,440.00")?;
     }
     app.wait_for("Paging account 34")?;
     app.wait_for("label:CNY 4,440.00")?;
     app.wait_for("Paging holding 01")?;
+    let more = "id:extension-action-holdings-more";
+    let button = app.screen().id(more)?;
     for page in 1..=4 {
-        press_asset_action(&mut app, "id:extension-action-holdings-more")?;
+        assert_eq!(app.screen().id(more)?, button);
+        press_asset_action(&mut app, more)?;
         app.wait_for(&format!("Paging holding {:02}", page * 8 + 1))?;
         app.wait_for("label:CNY 4,440.00")?;
     }

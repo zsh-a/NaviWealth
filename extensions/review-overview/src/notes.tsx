@@ -71,7 +71,7 @@ export function NotesPage(props: PageProps) {
                 </View>
               </Panel>
               <Panel title={tr("本期笔记")}>
-                {items().length ? (
+                <If when={items().length > 0} else={<Label muted>{tr("本期还没有笔记。")}</Label>}>
                   <Stack gap={8}>
                     <Footnote>{tr("共 %{length} 条笔记", { length: items().length })}</Footnote>
                     <ContinuousList
@@ -95,9 +95,7 @@ export function NotesPage(props: PageProps) {
                       )}
                     </ContinuousList>
                   </Stack>
-                ) : (
-                  <Label muted>{tr("本期还没有笔记。")}</Label>
-                )}
+                </If>
               </Panel>
             </PageStack>
           );

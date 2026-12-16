@@ -195,3 +195,42 @@ fn logging_a_favorite_rolls_back_the_meal_when_last_use_cannot_commit() -> Resul
     assert_eq!(stored_meals(dir.path()).len(), 2);
     Ok(())
 }
+
+#[test]
+fn removing_a_favorite_preserves_the_scrolled_strip_and_neighboring_tiles() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    for n in 0..11 {
+        let meal = food_meal(&format!("Rice{n}"), 250., Nutrients::new(130., 0., 0., 0.));
+        let favorite =
+            navi_health::favorite::Favorite::from_meal(&meal, format!("f{n}"), None, 1000 + n);
+        navi_health::store::save_favorite(&db, &favorite).unwrap();
+    }
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    app.press_ready("id:extension-action-favorite-meals")?;
+    app.wait_for("id:favorites")?;
+    app.press_ready("text:Edit")?;
+    app.wait_for("text:Done")?;
+    app.scroll("id:favorites", nsh_core::geometry::Points(460.0))?;
+    app.wait(Duration::from_millis(500))?;
+    let tile = |n| format!("id:favorites >> label:Remove from favorites, Rice{n}");
+    let x = |app: &Headless, n| {
+        app.screen()
+            .layout(&tile(n))
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .x
+    };
+    let first = x(&app, 10);
+    let removed = x(&app, 6);
+    let neighbor = app.screen().id(&tile(5))?;
+    app.press_ready(&tile(6))?;
+    app.wait_for("Removed from favorites")?;
+    app.wait_for_gone(&tile(6), GONE)?;
+    assert_eq!(app.screen().id(&tile(5))?, neighbor);
+    assert_eq!(x(&app, 10), first);
+    assert_eq!(x(&app, 5), removed);
+    Ok(())
+}

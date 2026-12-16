@@ -531,3 +531,33 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     assert_eq!(row.day, today().plus_days(-1).to_string());
     Ok(())
 }
+
+#[test]
+fn pinning_a_tracker_keeps_expanded_review_metrics_mounted() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    app.press_ready("label:Review")?;
+    review::choose(&mut app, "This week")?;
+    review::press(&mut app, "id:extension-action-toggle-unrecorded")?;
+    app.wait_for("id:review-metric-weight")?;
+    let mounted = |app: &Headless| {
+        [
+            "id:review-metric-weight",
+            "id:review-metric-spending",
+            "id:extension-action-toggle-unrecorded",
+            "id:extension-action-open-notes",
+        ]
+        .map(|id| app.screen().id(id).unwrap())
+    };
+    let before = mounted(&app);
+    app.press_ready("label:Today")?;
+    tab::press(&mut app, "pane-today", "id:extension-action-sort-trackers")?;
+    tab::press(&mut app, "pane-today", "label:Pin · 理发")?;
+    app.wait_for("label:Unpin · 理发")?;
+    app.press_ready("label:Review")?;
+    app.wait_for("id:extension-action-open-events")?;
+    app.wait(Duration::from_millis(500))?;
+    assert_eq!(mounted(&app), before);
+    Ok(())
+}

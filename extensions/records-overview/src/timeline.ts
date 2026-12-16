@@ -1,3 +1,4 @@
+import { sameSnapshot } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 
 export type TimelineItem =
@@ -14,7 +15,7 @@ export type TimelineProjection = { items: TimelineItem[]; headers: number[] };
 
 /** Flatten the ordered pages into individual native list cells. The day header
  * appears once, even when its rows straddle two or more pages. Preserve cell
- * data identity on append so existing rows (especially photos) stay mounted. */
+ * data identity on append and refresh so existing rows (especially photos) stay mounted. */
 export function timelineItems(
   pages: readonly NaviExtension.RecordsResult[],
   previous?: TimelineProjection,
@@ -42,17 +43,18 @@ export function timelineItems(
       const prior = old.get(key);
       headers.push(items.length);
       items.push(
-        prior?.type === "day" && prior.detail === detail
+        prior?.type === "day" && sameSnapshot(prior.detail, detail)
           ? prior
           : { type: "day", key, day, detail },
       );
     }
     const key = `record:${row.record.kind}:${row.record.id}`;
     const prior = old.get(key);
+    const stable = prior?.type === "record" && sameSnapshot(prior.row, row) ? prior : undefined;
     items.push(
-      prior?.type === "record" && prior.row === row && prior.index === index && prior.last === last
-        ? prior
-        : { type: "record", key, day, row, index, last },
+      stable && stable.index === index && stable.last === last
+        ? stable
+        : { type: "record", key, day, row: stable?.row ?? row, index, last },
     );
   }
   return { items, headers };

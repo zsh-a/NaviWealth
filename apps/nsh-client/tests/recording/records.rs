@@ -408,3 +408,39 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
     }
     Ok(())
 }
+
+#[test]
+fn deleting_and_restoring_a_meal_preserves_the_other_timeline_cells() -> Result<(), String> {
+    let mut meals = Vec::new();
+    for index in 0..4 {
+        let mut meal = food_meal(
+            &format!("Rice{index}"),
+            250.,
+            Nutrients::new(130., 0., 0., 0.),
+        );
+        meal.logged_at_ms -= 60_000 * index;
+        meals.push(meal);
+    }
+    let (mut app, _) = start(meal_entries(&meals), None);
+    app.press_ready("label:Records")?;
+    let last = "id:records-timeline >> text:Rice3";
+    app.wait_for(last)?;
+    let remaining = |app: &Headless| {
+        [0, 1, 2].map(|n| {
+            app.screen()
+                .id(&format!("id:records-timeline >> text:Rice{n}"))
+                .unwrap()
+        })
+    };
+    let before = remaining(&app);
+    tab::press(&mut app, "pane-records", last)?;
+    app.wait_for("text:Nutrition")?;
+    app.press_sheet_action("label:Delete meal")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for_gone(last, GONE)?;
+    assert_eq!(remaining(&app), before);
+    app.press_ready("Undo")?;
+    app.wait_for(last)?;
+    assert_eq!(remaining(&app), before);
+    Ok(())
+}
