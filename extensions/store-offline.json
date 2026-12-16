@@ -25,7 +25,7 @@
       "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
       "version": "3.1.0",
       "api": "3",
-      "min_app_version": "0.31.69",
+      "min_app_version": "0.31.70",
       "dependencies": [],
       "package": "events-3.1.0-782316b100aa8de15cc6ef82f732be88598196287bafa631cb0a870dc600a2d3.nshpkg",
       "root": "SWQ2YLcYQvYUXssKbaW9XJgk1EV6xws8SfYUl7qc6mY=",

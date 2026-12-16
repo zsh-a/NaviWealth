@@ -1448,7 +1448,7 @@ mod tests {
             .manifest;
         let raw = serde_json::to_string_pretty(&manifest).unwrap();
         assert_eq!(manifest.record_kinds.len(), 3);
-        assert_eq!(manifest.slots, [Slot::ExtensionPage]);
+        assert_eq!(manifest.slots, [Slot::TodayCards, Slot::ExtensionPage]);
         assert!(Manifest::parse(&raw.replace("\"write-events\",", "")).is_err());
         assert!(
             Manifest::parse(&raw.replace("\"id\": \"headache\"", "\"id\": \"coffee\"")).is_err()
