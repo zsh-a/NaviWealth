@@ -8,7 +8,7 @@ import {
   FocusBand,
   Metric,
   QueryContent,
-  resetOnChange,
+  seriesSelection,
   Tabs,
   useSwitchHint,
 } from "naviwealth-sdk/ui";
@@ -188,10 +188,6 @@ function Intake(props: {
 }
 
 export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string }) {
-  const day = signal(props.day);
-  const inspection = signal<Inspection | null>(
-    props.day && props.weightFirst ? { day: props.day } : null,
-  );
   const selection = signal(props.selection);
   const query = useQuery<NaviExtension.ReviewBodyDetail>(
     ID,
@@ -200,12 +196,12 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
     () => props.active !== false,
     () => "review-body",
   );
-  resetOnChange(
-    () => JSON.stringify(query.display()?.selection),
-    () => {
-      day.set(undefined);
-      inspection.set(null);
-    },
+  const period = computed(() => JSON.stringify(query.display()?.selection));
+  const day = seriesSelection<string | undefined>(period, undefined, props.day);
+  const inspection = seriesSelection<Inspection | null>(
+    period,
+    null,
+    props.day && props.weightFirst ? { day: props.day } : null,
   );
   const utility = (target: BodyTarget) => {
     const result = query.display();

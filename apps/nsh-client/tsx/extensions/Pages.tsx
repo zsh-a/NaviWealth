@@ -1,5 +1,5 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { cleanup, signal, View } from "nsh";
+import { computed, View } from "nsh";
 import type { Accessor } from "nsh";
 import { NativePages } from "naviwealth/native";
 import type { FeatureInput, PageScope } from "naviwealth-sdk/runtime";
@@ -20,26 +20,17 @@ interface Navigation {
   settings: ModuleRef | null;
 }
 
+function observe<T>(connect: () => Promise<Accessor<T>>) {
+  const source = computed(async () => connect());
+  return {
+    value: () => source()?.(),
+    error: () => (source.state() === "errored" ? String(source.error()) : null),
+    retry: () => source.refetch(),
+  };
+}
+
 export function watchNavigation() {
-  const source = signal<Accessor<Navigation> | null>(null);
-  const error = signal<string | null>(null);
-  let live = true;
-  cleanup(() => {
-    live = false;
-  });
-  function connect() {
-    error.set(null);
-    void NativePages.navigation().then(
-      (value) => {
-        if (live) source.set(value as Accessor<Navigation>);
-      },
-      (problem) => {
-        if (live) error.set(String(problem));
-      },
-    );
-  }
-  connect();
-  return { value: () => source()?.(), error, retry: connect };
+  return observe(() => NativePages.navigation() as Promise<Accessor<Navigation>>);
 }
 
 type NavigationSource = ReturnType<typeof watchNavigation>;
@@ -120,35 +111,16 @@ export function ContextualPage() {
     scope: PageScope;
     modules: ModuleRef[];
   }
-  const source = signal<Accessor<Placement | null> | null>(null);
-  const error = signal<string | null>(null);
-  let live = true;
-  cleanup(() => {
-    live = false;
-  });
-  function connect() {
-    error.set(null);
-    void NativePages.contextualContributions().then(
-      (value) => {
-        if (live) {
-          source.set(value as Accessor<Placement | null>);
-        }
-      },
-      (problem: unknown) => {
-        if (live) {
-          error.set(String(problem));
-        }
-      },
-    );
-  }
-  connect();
+  const placement = observe(
+    () => NativePages.contextualContributions() as Promise<Accessor<Placement | null>>,
+  );
   const entries = () => {
-    const placement = source()?.();
-    return placement?.modules.map((module) => ({ module, scope: placement.scope })) ?? [];
+    const current = placement.value();
+    return current?.modules.map((module) => ({ module, scope: current.scope })) ?? [];
   };
   return (
     <View style={{ minWidth: 0 }}>
-      {error() && <Recovery error={error()} retry={connect} />}
+      {placement.error() && <Recovery error={placement.error()} retry={placement.retry} />}
       <Each of={entries()} key={(item) => JSON.stringify(item)}>
         {(item) => (
           <RenderModule

@@ -24,6 +24,7 @@ import {
   FocusBand,
   Hairline,
   QueryContent,
+  seriesSelection,
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { signal, untracked, View } from "nsh";
@@ -422,12 +423,6 @@ export function NetWorthHistoryScreen(
 
   const period = signal<HistoryPeriod>(comparison ? "comparison" : "all");
   const snapshotPeriod = signal<SnapshotPeriod>("all");
-  const inspection = signal<Inspection | null>(
-    scope.type === "feature" && typeof scope.params.day === "string"
-      ? { day: scope.params.day, key: "all" }
-      : null,
-  );
-  const savedInspection = signal<Inspection | null>(null);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
   // The first envelope owns the chart, period and main list. Secondary
@@ -468,6 +463,17 @@ export function NetWorthHistoryScreen(
     PAGE_SIZE,
     (value: NaviExtension.SnapshotHistoryResult) => value.page,
     () => "snapshots",
+  );
+  const inspection = seriesSelection<Inspection | null>(
+    () => points.display()?.period,
+    null,
+    scope.type === "feature" && typeof scope.params.day === "string"
+      ? { day: scope.params.day, key: "all" }
+      : null,
+  );
+  const savedInspection = seriesSelection<Inspection | null>(
+    () => snapshots.display()?.period,
+    null,
   );
   const snapshotGaps = useInfiniteQuery(
     EXT,

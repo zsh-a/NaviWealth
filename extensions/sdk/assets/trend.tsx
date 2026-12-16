@@ -1,11 +1,11 @@
-import { computed, locale, type Signal, signal, View } from "nsh";
+import { computed, locale, type Signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
 import { Action, DesignIcon, DesignText, palette } from "../ui";
 import { pressed } from "../ui/motion";
-import { resetOnChange, selectionHaptic } from "../ui/selection";
+import { selectionHaptic, seriesSelection } from "../ui/selection";
 import { displayMoneyLabel } from "./money";
 
 /** Numeric values are chart coordinates only; the caller owns each exact label. */
@@ -285,11 +285,8 @@ export function InspectionLayer(props: { testID: string; onInspect: (fraction: n
 export function InteractiveTrend(props: InspectionProps) {
   const p = palette();
   const model = usePlotModel(props);
-  const selection = props.headline ?? signal<Inspection | null>(null);
-  resetOnChange(
-    () => props.selectionKey,
-    () => selection.set(null),
-  );
+  const selection =
+    props.headline ?? seriesSelection<Inspection | null>(() => props.selectionKey, null);
   const latest = () => (props.latestObserved && model().observed.at(-1)) || model().rows.at(-1);
   const selected = computed(() => {
     const current = selection();

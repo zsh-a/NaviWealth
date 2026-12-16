@@ -20,8 +20,9 @@ import {
   Section,
   SettingsGroup,
   Tabs,
+  useLoadingHint,
 } from "naviwealth-sdk/ui";
-import { type Signal, signal, View } from "nsh";
+import { Loading, type Signal, signal, View } from "nsh";
 import { accountName, cadence, type Draft, Editor } from "./editor";
 import { tr } from "./i18n";
 import { type Bill, dayNumber, hash, snapshot, yuan } from "./model";
@@ -234,14 +235,31 @@ function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: 
   );
 }
 
+function Pending() {
+  const show = useLoadingHint(() => true);
+  return (
+    <If when={show()}>
+      <Note>{tr("正在读取…")}</Note>
+    </If>
+  );
+}
+
 export function Page(props: NativePageProps) {
+  return (
+    <Loading fallback={() => <Pending />}>
+      <Plans {...props} />
+    </Loading>
+  );
+}
+
+function Plans(props: NativePageProps) {
   const resource = useExtensionData(props.extension, () => props.scope);
   const filter = signal<Filter | null>(null);
   const draft = signal<Draft | null>(null);
   return () => {
     const data = resource.data();
     if (!data) {
-      return <Note error={!!resource.error()}>{resource.error() ?? tr("正在读取…")}</Note>;
+      return resource.error() ? <Note error>{resource.error()}</Note> : null;
     }
     const editing = draft();
     if (editing) {

@@ -48,3 +48,24 @@ test("continuous resource preserves chart instance and plot geometry through pen
   await app.waitFor("text:Mount 2");
   await app.waitFor("label:CNY 35.00");
 });
+
+test("a chart keeps its cursor on refresh but does not restore it across periods", async () => {
+  const app = await open("../fixtures/resource-view.tsx", { locale: "zh-CN", reducedMotion: true });
+  const read = (amount: string) =>
+    app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.label === amount);
+  await read("CNY 20.00");
+  const chart = app.layout("id:trend-inspector")!;
+  await app.press("id:trend-inspector", {
+    position: { x: chart.width * 0.05, y: chart.height / 2 },
+  });
+  await read("CNY 10.00");
+  await app.press("Short");
+  await read("CNY 10.00");
+  await app.press("Request");
+  await app.press("Fail");
+  await read("CNY 10.00");
+  await app.press("Publish");
+  await read("CNY 35.00");
+  await app.press("Short");
+  await read("CNY 20.00");
+});

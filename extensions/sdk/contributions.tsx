@@ -1,5 +1,5 @@
 import { NativeContribution, NativePages } from "naviwealth/native";
-import { type Accessor, cleanup, effect, signal } from "nsh";
+import { type Accessor, cleanup, computed } from "nsh";
 import type { NaviExtension } from "./index";
 import { type ModuleRef, Recovery, RenderModule } from "./modules";
 import type { PageScope } from "./runtime";
@@ -18,51 +18,25 @@ export function Contribution(props: {
   selection?: NaviExtension.ReviewSelection;
   nativePlacement?: "all" | "quick-log" | "suggestions" | "none";
 }) {
-  const source = signal<Accessor<Placement> | null>(null);
-  const error = signal<string | null>(null);
-  const retry = signal(0);
-  let generation = 0;
-  let mount: number | undefined;
-  function release() {
-    if (mount !== undefined) {
-      void NativePages.unmountContribution(mount);
-      mount = undefined;
+  const source = computed(async ({ signal }) => {
+    const { extension, scope, kind, selection } = props;
+    let mount: number | undefined;
+    cleanup(() => {
+      if (mount !== undefined) {
+        void NativePages.unmountContribution(mount);
+      }
+    });
+    const id = await NativePages.mountContribution(extension, scope, kind, selection);
+    if (signal.aborted) {
+      await NativePages.unmountContribution(id);
+      return;
     }
-  }
-  cleanup(() => {
-    generation++;
-    release();
+    mount = id;
+    return NativePages.contributions(extension, scope, kind, selection) as Promise<
+      Accessor<Placement>
+    >;
   });
-  effect(() => {
-    retry();
-    const ticket = ++generation;
-    release();
-    source.set(null);
-    error.set(null);
-    void NativePages.mountContribution(props.extension, props.scope, props.kind, props.selection)
-      .then(async (placement) => {
-        if (ticket !== generation) {
-          await NativePages.unmountContribution(placement);
-          return;
-        }
-        mount = placement;
-        const value = await NativePages.contributions(
-          props.extension,
-          props.scope,
-          props.kind,
-          props.selection,
-        );
-        if (ticket === generation) {
-          source.set(value as Accessor<Placement>);
-        }
-      })
-      .catch((problem: unknown) => {
-        if (ticket === generation) {
-          error.set(String(problem));
-        }
-      });
-  });
-  const placement = () => source()?.();
+  const placement = () => (source.state() === "ready" ? source()?.() : undefined);
   const entries = () => {
     const value = placement();
     const scope = value?.scope;
@@ -77,7 +51,9 @@ export function Contribution(props: {
         selection={props.selection === undefined ? undefined : JSON.stringify(props.selection)}
         placement={props.nativePlacement}
       />
-      {error() && <Recovery error={error()} retry={() => retry.update((value) => value + 1)} />}
+      {source.state() === "errored" && (
+        <Recovery error={source.error()} retry={() => source.refetch()} />
+      )}
       <Each of={entries()} key={(item) => JSON.stringify(item)}>
         {(item) => (
           <RenderModule

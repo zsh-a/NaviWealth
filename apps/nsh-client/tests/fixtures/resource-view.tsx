@@ -101,6 +101,9 @@ function Fixture() {
         >
           <Text>Empty</Text>
         </Button>
+        <Button onPress={() => display.set({ ...short })}>
+          <Text>Short</Text>
+        </Button>
         <Button
           onPress={() =>
             display.set({

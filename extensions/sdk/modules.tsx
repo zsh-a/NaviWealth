@@ -1,6 +1,6 @@
 import { DesignPending, NativePages } from "naviwealth/native";
 import type { Component } from "nsh";
-import { cleanup, ErrorBoundary, effect, signal, untracked, View } from "nsh";
+import { computed, ErrorBoundary, resource, untracked, View } from "nsh";
 import { tr } from "./copy";
 import type { NaviExtension } from "./index";
 import type { NativePageProps, PageScope } from "./runtime";
@@ -84,57 +84,19 @@ export function RenderModule(props: {
   const ref = untracked(() => props.module);
   // An action for the previous page at this depth must not replay on mount.
   const initialInput = untracked(() => props.input?.revision);
-  const loaded = signal<{ view: Component<NativePageProps> } | null>(null);
-  const mounted = signal(false);
-  const error = signal<string | null>(null);
-  const attempt = signal(0);
-  let live = true;
-  let pending = false;
-  cleanup(() => {
-    live = false;
-  });
-  effect(() => {
-    attempt();
-    if (!props.active || pending || untracked(loaded)) {
-      return;
+  // Start once, on first activation. A late import warms the code but must
+  // not mount a hidden tab. Once mounted it retains its scroll and local state.
+  const started = computed((last?: boolean): boolean => last || props.active);
+  const loaded = resource(started, async () => {
+    const exports = await loadModule(ref.extension, ref.module, props.scope);
+    const view = exports[props.exportName];
+    if (typeof view !== "function") {
+      throw new Error(tr("扩展模块未导出 %{exportName} 组件", { exportName: props.exportName }));
     }
-    pending = true;
-    error.set(null);
-    void loadModule(
-      ref.extension,
-      ref.module,
-      untracked(() => props.scope),
-    ).then(
-      (exports) => {
-        pending = false;
-        if (!live) {
-          return;
-        }
-        const view = exports[props.exportName];
-        if (typeof view === "function") {
-          loaded.set({ view });
-        } else {
-          error.set(tr("扩展模块未导出 %{exportName} 组件", { exportName: props.exportName }));
-        }
-      },
-      (problem) => {
-        pending = false;
-        if (live) {
-          error.set(String(problem));
-        }
-      },
-    );
+    return { view };
   });
-  // An import may complete after the owner rapidly changes tabs. Keep the
-  // linked code warm, but don't create off-screen component state or start
-  // its effects until the owner actually returns. A previously mounted
-  // component is retained so local state and scroll do not reset.
-  effect(() => {
-    if (props.active && loaded() && !untracked(mounted)) {
-      mounted.set(true);
-    }
-  });
-  const hint = useLoadingHint(() => props.active && !loaded() && !error());
+  const mounted = computed((last?: boolean): boolean => last || (props.active && !!loaded()));
+  const hint = useLoadingHint(() => props.active && loaded.loading());
   function render() {
     const ComponentView = mounted() ? loaded()?.view : null;
     if (ComponentView) {
@@ -148,9 +110,8 @@ export function RenderModule(props: {
         />
       );
     }
-    const problem = error();
-    if (problem) {
-      return <Recovery error={problem} retry={() => attempt.set(untracked(attempt) + 1)} />;
+    if (loaded.state() === "errored") {
+      return <Recovery error={loaded.error()} retry={() => loaded.refetch()} />;
     }
     if (props.scope.type !== "tab" && !hint()) {
       return null;

@@ -151,7 +151,30 @@ pub(super) fn feature_toolbar(id: &str, scope: navi_extensions::Scope) -> Option
     Some(view().flex_row().gap_2().children(buttons).into_element())
 }
 
-pub(super) fn content_page_for(
+// The native title mounts with the pushed page, before the asynchronous detail.
+fn asset_title_key(owner: &str, scope: &navi_extensions::Scope) -> Option<std::sync::Arc<str>> {
+    use navi_extensions::{EntryPointKind as Kind, RouteParam, Scope};
+    let Scope::Feature { route, params } = scope else {
+        return None;
+    };
+    let ext = extensions::get(owner)?;
+    let matches = |kind| ext.manifest().entry_point(kind) == Some(route.as_str());
+    if matches(Kind::AssetHistory) || matches(Kind::AssetHistoryAt) {
+        return Some("asset:history".into());
+    }
+    let RouteParam::Text(id) = params.get("id")? else {
+        return None;
+    };
+    if matches(Kind::AccountDetail) {
+        Some(format!("asset:account:{id}").into())
+    } else if matches(Kind::HoldingDetail) {
+        Some(format!("asset:holding:{id}").into())
+    } else {
+        None
+    }
+}
+
+fn content_page_for(
     id: String,
     scope: navi_extensions::Scope,
     index: Option<usize>,
@@ -163,6 +186,13 @@ pub(super) fn content_page_for(
     } else {
         note(copy("Native component unavailable", "原生组件不可用")).into_element()
     };
+    let shared_title = untracked(|| {
+        if index == Some(0) && nav::tab() == nav::Tab::Assets && !reduce_motion() {
+            asset_title_key(&id, &scope)
+        } else {
+            None
+        }
+    });
     let page_owner = id.clone();
     let initial = scope.clone();
     let scope = computed(move || feature_scope(&page_owner, &initial, index));
@@ -264,5 +294,6 @@ pub(super) fn content_page_for(
             }))
             .child(content),
         trailing,
+        shared_title,
     )
 }

@@ -12,7 +12,7 @@ import {
   Metric,
   palette,
   QueryContent,
-  resetOnChange,
+  seriesSelection,
 } from "naviwealth-sdk/ui";
 import { computed, signal, View } from "nsh";
 import { DayLink } from "./daily";
@@ -326,7 +326,6 @@ function CashFlow(props: {
   onSelection: (selection: Selection) => void;
   breakdown: (kind: FinanceKind) => void;
 }) {
-  const focus = signal<string | null>(null);
   const summary = () => props.summary;
   const flow = () => summary().finance?.cash_flow ?? null;
   const currency = () => summary().selection.currency;
@@ -334,10 +333,7 @@ function CashFlow(props: {
   const complete = () => flow()?.status === "complete";
   // Focus is local to a period. A changed period must not accidentally
   // inspect another category at the same index.
-  resetOnChange(
-    () => JSON.stringify(summary().selection),
-    () => focus.set(null),
-  );
+  const focus = seriesSelection<string | null>(() => JSON.stringify(summary().selection), null);
   const model = computed(() => {
     const flow = summary().finance?.cash_flow;
     if (flow?.status !== "complete") {

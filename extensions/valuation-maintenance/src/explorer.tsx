@@ -13,10 +13,10 @@ import {
   Metric,
   PillSwitch,
   QueryContent,
-  resetOnChange,
+  seriesSelection,
   Tabs,
 } from "naviwealth-sdk/ui";
-import { batch, computed, fontScale, type Signal, signal, View, windowSize } from "nsh";
+import { computed, fontScale, type Signal, signal, View, windowSize } from "nsh";
 import { formatObservedTime, marketLabel, sourceLabel, statusNotice } from "./common";
 import { tr } from "./i18n";
 import { PricePlot } from "./price-plot";
@@ -122,11 +122,7 @@ function Detail(
   },
 ) {
   const data = () => props.data;
-  const inspection = signal<string | null>(null);
-  resetOnChange(
-    () => props.seriesKey,
-    () => inspection.set(null),
-  );
+  const inspection = seriesSelection<string | null>(() => props.seriesKey, null);
   const calendar = signal(false);
   const point = computed(() => {
     const day = inspection() ?? data().selected;
@@ -142,10 +138,18 @@ function Detail(
     return p && first() && p !== first() ? change(first().price_scaled, p.price_scaled) : null;
   };
   function request(changes: Partial<PriceWindow>) {
-    batch(() => {
+    calendar.set(false);
+    props.set({ ...props.request, mode: mode(), ...changes });
+  }
+  function reset() {
+    // Inspecting a sampled point need not change the requested window.
+    // In that case no replacement series will arrive to clear the cursor.
+    if (props.request.cursor === null && props.request.span === 0) {
       calendar.set(false);
-      props.set({ ...props.request, mode: mode(), ...changes });
-    });
+      inspection.set(null);
+    } else {
+      request({ cursor: null, span: 0 });
+    }
   }
   function pick(p: Sample) {
     if (!props.pending) {
@@ -399,7 +403,7 @@ function Detail(
               id="price-reset"
               label={point()?.next ? tr("回到最新") : tr("重置范围")}
               variant="quiet"
-              run={() => request({ cursor: null, span: 0 })}
+              run={reset}
             />
           ) : null}
           {data().total > 2 && (

@@ -27,9 +27,15 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
+import {
+  ContinuousList,
+  DesignText,
+  FocusBand,
+  Hairline,
+  seriesSelection,
+} from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, fontScale, signal, View } from "nsh";
+import { computed, fontScale, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
 import { tr } from "./i18n";
@@ -306,7 +312,7 @@ function PriceReadout(props: { data: Detail; inspection: Inspection | null }) {
 
 export function HoldingPage(props: { data: Detail; trades: AssetPages<Trade> }): JSX.Element {
   const data = () => props.data;
-  const inspection = signal<Inspection | null>(null);
+  const inspection = seriesSelection<Inspection | null>(() => data().period, null);
   return (
     <Stack testID="native-assets-holding" gap={20}>
       <FocusBand gap={10}>

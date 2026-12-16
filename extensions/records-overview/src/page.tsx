@@ -90,18 +90,7 @@ function Timeline(props: {
       search.set(value);
     }, 180);
   }
-  const tracking = signal<Accessor<boolean> | null>(null);
-  let alive = true;
-  cleanup(() => {
-    alive = false;
-  });
-  if (!focus) {
-    void NativePages.trackingAvailable(ID).then((available) => {
-      if (alive) {
-        tracking.set(available);
-      }
-    });
-  }
+  const tracking = focus ? undefined : computed(async () => NativePages.trackingAvailable(ID));
   const filterOpen = signal(false);
   const rangeOpen = signal(false);
   const typing = signal(false);
@@ -158,30 +147,18 @@ function Timeline(props: {
     end.set(undefined);
     top?.reveal({ vertical: "start", animated: false });
   }
-  const anchorError = signal<string | null>(null);
-  let anchorRevision = 0;
-  if (!focus) {
-    type Anchor = { revision: number; extension: string } & (
-      | { day: string; filter: Kind }
-      | { day: null }
-    );
-    const navigation = signal<Accessor<{ records_anchor?: Anchor }> | null>(null);
-    let live = true;
-    cleanup(() => {
-      live = false;
-    });
-    void NativePages.navigation().then(
-      (value) => {
-        if (live) {
-          navigation.set(value as Accessor<{ records_anchor?: Anchor }>);
-        }
-      },
-      (problem) => {
-        if (live) {
-          anchorError.set(String(problem));
-        }
-      },
-    );
+  type Anchor = { revision: number; extension: string } & (
+    | { day: string; filter: Kind }
+    | { day: null }
+  );
+  const navigation = focus
+    ? undefined
+    : computed(
+        async () => NativePages.navigation() as Promise<Accessor<{ records_anchor?: Anchor }>>,
+      );
+  const anchorError = () => navigation?.state() === "errored";
+  if (navigation) {
+    let anchorRevision = 0;
     effect(() => {
       const anchor = navigation()?.()?.records_anchor;
       if (anchor && anchor.extension === ID && anchor.revision !== anchorRevision) {
@@ -209,27 +186,23 @@ function Timeline(props: {
       weightsOnly() && kind() === "body" ? tr("只看有称重的日子") : null,
     ].filter(Boolean);
   function resetFilters() {
-    batch(() => {
-      changeSearch("");
-      search.set("");
-      period.set(HISTORY_DAYS);
-      rangeOpen.set(false);
-      weightsOnly.set(false);
-      if (kind() === "weight" || kind() === "garmin") {
-        kind.set("body");
-      }
-      if (!focus) {
-        end.set(undefined);
-      }
-    });
+    changeSearch("");
+    search.set("");
+    period.set(HISTORY_DAYS);
+    rangeOpen.set(false);
+    weightsOnly.set(false);
+    if (kind() === "weight" || kind() === "garmin") {
+      kind.set("body");
+    }
+    if (!focus) {
+      end.set(undefined);
+    }
   }
   // Warm tabs retain their scroll view and the List anchors its first visible
   // key across append and source revision changes.
   function select(value: Kind) {
-    batch(() => {
-      weightsOnly.set(false);
-      kind.set(value);
-    });
+    weightsOnly.set(false);
+    kind.set(value);
   }
   function move(day?: string | null) {
     if (day) {
@@ -455,7 +428,7 @@ function Timeline(props: {
           onChange={(value) => select(value as Kind)}
         />
       </View>
-      {kind() === "event" && tracking()?.() && (
+      {kind() === "event" && tracking?.()?.() && (
         <View style={{ alignItems: "flex-end" }}>
           <Action
             id="manage-tracking"

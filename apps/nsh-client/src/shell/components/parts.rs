@@ -8,12 +8,6 @@ use crate::{
     ui::{Icon, Type, Typo, color, space, toolbar::ToolbarIcon},
 };
 
-/// The height a [`bottom_bar`]'s controls take above the safe area.
-pub const BOTTOM_BAR: f32 = 56.0 + 14.0;
-
-/// The fade over the content just above a [`bottom_bar`]'s controls.
-const FADE: f32 = 40.0;
-
 /// A pushed page's top bar: Back, a leading-aligned title, and an optional
 /// trailing control. The page's system header is hidden, so this is what
 /// every platform shows; the system back gesture and button still pop the page.
@@ -22,7 +16,7 @@ pub fn top_bar(
     back: impl Fn() + 'static,
     trailing: Option<AnyElement>,
 ) -> View {
-    reading_bar(title, back, trailing, None)
+    reading_bar(title, back, trailing, None, None)
 }
 
 /// A hub or detail title contracts in place. Action hit areas never move.
@@ -31,6 +25,7 @@ pub fn reading_bar(
     back: impl Fn() + 'static,
     trailing: Option<AnyElement>,
     compact: Option<Signal<bool>>,
+    shared_title: Option<std::sync::Arc<str>>,
 ) -> View {
     let heading = text(title)
         .test_id("page-title")
@@ -74,27 +69,18 @@ pub fn reading_bar(
         .style_with(crate::ui::material::page_header_face)
         .z_index(1)
         .child(ToolbarIcon::new(Icon::ChevronLeft, || s().back.into()).on_press(back))
-        .child(heading)
+        .child(if let Some(key) = shared_title {
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex_row()
+                .shared_bounds(Some(key))
+                .child(heading)
+                .into_element()
+        } else {
+            heading.into_element()
+        })
         .child(trailing)
-}
-
-/// A bar pinned to the bottom of a page, fading the content that scrolls
-/// under it into the canvas.
-pub fn bottom_bar(content: impl IntoElement) -> View {
-    view()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .pointer_events(PointerEvents::BoxNone)
-        .pt(px(FADE))
-        .px(px(space::GUTTER))
-        .pb_safe_area_plus(px(14.0))
-        .bg_linear_to_t()
-        .gradient_from(color::canvas())
-        .gradient_via(color::canvas().opacity(0.92))
-        .gradient_to(color::canvas().opacity(0.0))
-        .child(content)
 }
 
 /// An in-flow, safe-area-aware footer for a full-page decision. The scroll
@@ -157,10 +143,4 @@ pub fn status_bar() -> StatusBarSetting {
     } else {
         StatusBarStyle::Dark
     })
-}
-
-/// The space a page's scrolling content leaves under its last item so it
-/// clears the [`bottom_bar`].
-pub fn bottom_clearance() -> f32 {
-    BOTTOM_BAR + FADE + safe_area().bottom.0 + 4.0
 }

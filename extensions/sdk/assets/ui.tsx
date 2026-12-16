@@ -200,6 +200,7 @@ export function ActionButton(
 }
 export function ActionRow(
   props: ActionProps & {
+    sharedTitle?: string;
     subtitle?: string;
     time?: string;
     value?: string;
@@ -214,6 +215,7 @@ export function ActionRow(
   const action = AssetActions();
   return (
     <DesignRow
+      sharedTitle={props.sharedTitle}
       id={props.action}
       label={props.label}
       disabled={props.disabled}

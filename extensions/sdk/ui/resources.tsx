@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, context, effect, List, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, context, effect, List, linkedSignal, View } from "nsh";
 import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
 import type { InfiniteQueryResource, QueryResource } from "../runtime";
@@ -9,12 +9,14 @@ import { palette } from "./primitives";
 /** Delay only the visual hint, never the read, disabled state or result. */
 export function useLoadingHint(pending: Accessor<boolean>) {
   const active = computed(pending);
-  const visible = signal(false);
+  const visible = linkedSignal(() => {
+    active();
+    return false;
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
   effect(() => {
     clearTimeout(timer);
-    visible.set(false);
     if (active()) {
       timer = setTimeout(() => visible.set(true), 160);
     }

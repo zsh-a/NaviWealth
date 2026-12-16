@@ -70,6 +70,7 @@ pub(crate) fn hub(
                     nav::pop,
                     None,
                     Some(compact),
+                    None,
                 ))
                 .child(scrolling(body, false, Some(compact))),
         )

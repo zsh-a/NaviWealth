@@ -52,6 +52,13 @@ For example, [Garmin Health](../../extensions/garmin-health/src/page.tsx) puts c
 
 ### Keep the current view while a query loads
 
+For a local clock or an extension's own data, use `useDay`, `useOwnEvents`
+or `useExtensionData`. These subscribe through NSH's async `computed`. Scope
+changes hide the previous subscription until the replacement is ready.
+Put a `Loading` boundary around the component that creates a resource, as
+in [Fixed expenses](../../extensions/subs/src/page.tsx). Keep independent
+reads outside it: a report should not wait for its optional interpretation.
+
 Use `useQuery` for host-computed domain reads. Results deduplicate and cache by committed source revision, exact scope and authorized projection, and cancel stale tickets on parameter/visibility changes. Pass a 5th `subject` argument when switching presentation variants (period, pagination) of the **same authorized object** so `display()` retains the prior view while `previous()` indicates that the displayed parameters differ from the request:
 
 ```tsx
@@ -80,8 +87,10 @@ For expandable details, put the trigger inside `Reveal` and pass the details as
 `content`. Bind `open`, the trigger's `accessibilityState.expanded` and
 `DisclosureChevron.expanded` to one signal. The native region clips content
 through the closing animation and honors reduced motion. Use `pressed` for
-press feedback and `resetOnChange` with the displayed series key for chart
-inspection, so a pending or failed request does not discard the selected day.
+press feedback. Bind a chart cursor to the displayed period with
+`seriesSelection<string | null>(() => history.display()?.period, null, initialDay)`.
+The optional initial day applies only to the first series. Refreshing it or
+requesting another period keeps the cursor until the new series is displayed.
 
 ### Continuous lists
 

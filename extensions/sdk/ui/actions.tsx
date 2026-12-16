@@ -217,6 +217,7 @@ function stackValue(value?: string, detail?: string, measured?: number) {
 /** Shared compact list anatomy: one touch target, optional identity, description and trailing evidence. */
 export function ActionRow(props: {
   label: string;
+  sharedTitle?: string;
   subtitle?: string;
   value?: string;
   valueDetail?: string;
@@ -259,9 +260,11 @@ export function ActionRow(props: {
         }}
       >
         <View style={{ flex: large() ? undefined : 1, minWidth: 0, gap: 2 }}>
-          <DesignText variant="body" tone={props.disabled ? "muted" : "ink"}>
-            {props.label}
-          </DesignText>
+          <View sharedBounds={props.sharedTitle}>
+            <DesignText variant="body" tone={props.disabled ? "muted" : "ink"}>
+              {props.label}
+            </DesignText>
+          </View>
           {props.subtitle && (
             <DesignText variant="caption" tone="muted">
               {props.subtitle}

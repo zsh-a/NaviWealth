@@ -214,9 +214,11 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                   backgroundColor: "transparent",
                 }}
               >
-                <DesignText variant="subhead" tone="muted">
-                  {tr("净资产历史")}
-                </DesignText>
+                <View sharedBounds="asset:history">
+                  <DesignText variant="subhead" tone="muted">
+                    {tr("净资产历史")}
+                  </DesignText>
+                </View>
                 <DesignIcon icon="chevron" size={15} tone="muted" />
               </Button>
             </View>
@@ -264,7 +266,11 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           />
         </If>
         {data().has_values && !known() && (
-          <ActionRow label={tr("查看净资产历史")} action="hero-full-history" />
+          <ActionRow
+            sharedTitle="asset:history"
+            label={tr("查看净资产历史")}
+            action="hero-full-history"
+          />
         )}
         {() => {
           const value = comparison();
@@ -453,6 +459,7 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
     return (
       <ActionRow
         label={row.name}
+        sharedTitle={`asset:account:${row.id}`}
         subtitle={details}
         value={
           row.balance_minor === null
@@ -513,6 +520,7 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
         }
         badge={badge}
         icon="chart"
+        sharedTitle={`asset:holding:${row.id}`}
         action={`holding-${index}`}
         payload={{ id: row.id }}
       />

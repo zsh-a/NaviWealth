@@ -12,7 +12,7 @@ import {
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { QueryContent, Screen } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { batch, computed, effect, signal, untracked } from "nsh";
+import { computed, effect, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
 import { ArchivePage } from "./archive";
@@ -377,10 +377,8 @@ function Allocation(props: AssetPageProps & { scope: Feature }) {
   function action(name: string, payload?: NaviExtension.Json) {
     const data = object(payload);
     if (name === "allocation-type" || name === "allocation-currency") {
-      batch(() => {
-        dimension.set(name === "allocation-type" ? "type" : "currency");
-        key.set(null);
-      });
+      dimension.set(name === "allocation-type" ? "type" : "currency");
+      key.set(null);
     } else if (!query.data()) {
       return;
     } else if (name === "allocation-all") {

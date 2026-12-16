@@ -22,10 +22,7 @@ use self::{
 use crate::{
     features::health::{meals, ui::today::slot_name},
     i18n::{format, s},
-    shell::{
-        components::parts::{bottom_bar, bottom_clearance, status_bar},
-        nav,
-    },
+    shell::{components::parts::status_bar, nav},
     ui::{
         Btn, Icon, IconBtn, Size, Type, Typo, Variant, color, motion, radius,
         segmented::{Segment, segmented},
@@ -110,6 +107,10 @@ fn page(draft: Draft) -> NavPage {
                 .child(
                     crate::ui::surface::form_scroll()
                         .flex_1()
+                        .fading_edge_length(|| nsh_core::FadingEdge {
+                            start: px(0.0),
+                            end: px(24.0),
+                        })
                         .scroll_value(&scroll_y)
                         .on_scroll(move |event: &ScrollEvent| {
                             let past = event.offset.y.0 > untracked(edge);
@@ -126,14 +127,21 @@ fn page(draft: Draft) -> NavPage {
                         ),
                 )
                 .child(when(immersive, move || chrome(frost, past_photo, back)))
-                .child(bottom_bar(
-                    Btn::primary()
-                        .size(Size::Large)
-                        .icon(Icon::Check)
-                        .label(move || save_label(draft))
-                        .disabled(move || !draft.can_save())
-                        .on_press(move || draft.save()),
-                ))
+                .child(
+                    view()
+                        .flex_shrink_0()
+                        .px(px(space::GUTTER))
+                        .pt_2()
+                        .pb_safe_area_plus(px(14.0))
+                        .child(
+                            Btn::primary()
+                                .size(Size::Large)
+                                .icon(Icon::Check)
+                                .label(move || save_label(draft))
+                                .disabled(move || !draft.can_save())
+                                .on_press(move || draft.save()),
+                        ),
+                )
                 .child(day_sheet(draft))
                 .child(food_editor::food_editor_sheet(draft)),
         )
@@ -148,7 +156,7 @@ fn content(draft: Draft, immersive: impl Fn() -> bool + Copy + 'static) -> impl 
         .bg(color::canvas())
         .px(px(space::GUTTER))
         .pt(move || px(if immersive() { 22.0 } else { 6.0 }))
-        .pb(move || px(bottom_clearance()))
+        .pb(px(24.0))
         .gap_3()
         .child(day_row(draft))
         .child(segmented(

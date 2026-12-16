@@ -2,7 +2,7 @@
 use crate::{
     i18n::catalog::copy,
     shell::{
-        components::parts::{status_bar, task_footer, top_bar},
+        components::parts::{reading_bar, status_bar, task_footer},
         nav,
     },
     ui::{Type, Typo, color, space},
@@ -37,23 +37,35 @@ fn page_with_action(
     back: impl Fn() + 'static,
     body: impl IntoElement,
     trailing: Option<AnyElement>,
+    shared_title: Option<std::sync::Arc<str>>,
 ) -> NavPage {
+    let animation = match shared_title {
+        None => nsh_core::ScreenAnimation::Default,
+        Some(_) => nsh_core::ScreenAnimation::Shared,
+    };
     nav_page()
+        .animation(animation)
         .title(title.clone())
         .header_visible(false)
         .status_bar(status_bar)
         .child(
             crate::ui::surface::viewport()
-                .child(top_bar(title, back, trailing))
+                .child(reading_bar(title, back, trailing, None, shared_title))
                 .child(
-                    crate::ui::surface::form_scroll().flex_1().child(
-                        view()
-                            .px(px(space::GUTTER))
-                            .pt_3()
-                            .pb(move || px(safe_area().bottom.0 + 32.0))
-                            .gap_4()
-                            .child(body),
-                    ),
+                    crate::ui::surface::form_scroll()
+                        .flex_1()
+                        .fading_edge_length(|| nsh_core::FadingEdge {
+                            start: px(0.0),
+                            end: px(16.0),
+                        })
+                        .child(
+                            view()
+                                .px(px(space::GUTTER))
+                                .pt_3()
+                                .pb(move || px(safe_area().bottom.0 + 32.0))
+                                .gap_4()
+                                .child(body),
+                        ),
                 )
                 // A pushed native navigation surface does not share home's
                 // overlay. Mirror the same timed Undo here while no task

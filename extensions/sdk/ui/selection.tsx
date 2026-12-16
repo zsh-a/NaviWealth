@@ -1,5 +1,5 @@
 import { DesignSegments } from "naviwealth/native";
-import { computed, effect } from "nsh";
+import { computed, linkedSignal } from "nsh";
 import { Haptics } from "nsh/mobile";
 
 type TabOption<T extends string> = {
@@ -71,16 +71,15 @@ export function selectionHaptic() {
   }
 }
 
-/** Reset local inspection only when the displayed series changes. Keep
- * deep-linked initial selections and same-series refreshes intact. */
-export function resetOnChange(key: () => string | undefined, reset: () => void) {
-  const current = computed(key);
-  let previous: string | undefined;
-  effect(() => {
-    const value = current();
-    if (previous !== undefined && value !== previous) {
-      reset();
+/** Keep a local cursor across refreshes of the same displayed series. A deep
+ * link seeds only the first series, even if the data arrives after mount. */
+export function seriesSelection<T>(key: () => string | undefined, reset: T, initial = reset) {
+  const series = computed(key);
+  return linkedSignal(() => {
+    const value = initial;
+    if (series() !== undefined) {
+      initial = reset;
     }
-    previous = value;
+    return value;
   });
 }

@@ -12,7 +12,7 @@ import {
   pressed,
   QueryContent,
   Reveal,
-  resetOnChange,
+  seriesSelection,
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
@@ -181,7 +181,6 @@ function cards({ finance, health, selection }: Summary): Card[] {
 }
 
 function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] }) {
-  const day = signal("");
   const choice = signal("");
   const expanded = signal(false);
   const all = computed(() => cards(props.summary));
@@ -190,13 +189,10 @@ function Metrics(props: { summary: Summary; open: Open; run: PageProps["run"] })
   const lead = computed(() => series().find((c) => c.id === choice()) ?? series()[0]);
   // The day is shared by metrics on the same calendar, including days
   // without a measurement. A different period starts at its latest observation.
-  resetOnChange(
-    () => {
-      const { current, selection } = props.summary;
-      return JSON.stringify([current.from, current.to, selection.period, selection.currency]);
-    },
-    () => day.set(""),
-  );
+  const day = seriesSelection(() => {
+    const { current, selection } = props.summary;
+    return JSON.stringify([current.from, current.to, selection.period, selection.currency]);
+  }, "");
   const inactive = computed(() => all().filter((c) => !c.value));
   const inspected = computed(() => lead()?.points?.find((point) => point.day === day()));
   const openLead = () => {

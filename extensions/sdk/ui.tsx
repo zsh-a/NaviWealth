@@ -40,4 +40,4 @@ export {
   useLoadingHint,
   useSwitchHint,
 } from "./ui/resources";
-export { PillSwitch, resetOnChange, selectionHaptic, Tabs } from "./ui/selection";
+export { PillSwitch, selectionHaptic, seriesSelection, Tabs } from "./ui/selection";

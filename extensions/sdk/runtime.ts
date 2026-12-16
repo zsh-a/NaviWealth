@@ -1,6 +1,6 @@
 import { NativePages } from "naviwealth/native";
 import type { Accessor } from "nsh";
-import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, linkedSignal, resource, signal, untracked } from "nsh";
 import { tr } from "./copy";
 import type { NaviExtension } from "./index";
 import { LatestRead } from "./query-queue";
@@ -109,21 +109,31 @@ function useQueryResource<T>(
       subject: continuity ? JSON.stringify([source, continuity()]) : key,
     };
   });
-  const result = signal<QueryResult<T>>();
-  const loading = signal(false);
-  const failure = signal<{ key: string; message: string } | null>(null);
-  const connectionError = signal<{ source: string; message: string } | null>(null);
+  // Dates and offsets share the same authorization subscription. A resource
+  // keeps its last value on reload, so only expose a ready, matching source.
   const retry = signal(0);
-  const source = signal<{ key: string; revision: Accessor<string> } | null>(null);
+  const dependency = computed(request, { equals: (a, b) => a?.source === b?.source });
+  const source = resource(dependency, async (current) => {
+    const revision = await NativePages.queryRevision(extension, current.scope, current.query);
+    return { key: current.source, revision };
+  });
   const subscriptionRevision = computed(() => {
-    const current = request();
     const subscribed = source();
-    return current && subscribed?.key === current.source ? subscribed.revision : undefined;
+    return source.state() === "ready" && subscribed && subscribed.key === request()?.source
+      ? subscribed.revision
+      : undefined;
   });
   const observedRevision = computed(() => subscriptionRevision()?.());
   const authority = computed(() => {
     const revision = observedRevision();
     return revision === undefined ? undefined : queryAuthority(revision);
+  });
+  const subject = computed(() => request()?.subject);
+  // Revoke even a covered page's cursor as soon as its authority or object changes.
+  const result = linkedSignal<QueryResult<T> | undefined>(() => {
+    subject();
+    authority();
+    return undefined;
   });
   const shown = computed(() => presentedResult(result(), request(), authority()));
   // Separate accessors suppress irrelevant changes: a new desired range does
@@ -139,16 +149,37 @@ function useQueryResource<T>(
   });
   // Unlike display/data, this value must come from the currently observed
   // source revision. Incremental offset queries can only combine such reads.
+  const identity = computed(() => JSON.stringify([request()?.key, observedRevision(), retry()]));
   const exact = computed(() => {
     const value = shown();
-    const identity = JSON.stringify([request()?.key, observedRevision(), retry()]);
-    return value?.identity === identity ? value.value : undefined;
+    return value?.identity === identity() ? value.value : undefined;
   });
+  const failure = linkedSignal<string | null>(() => {
+    identity();
+    enabled();
+    return null;
+  });
+  const error = computed(() => {
+    if (!request()) {
+      return null;
+    }
+    if (source.state() === "errored") {
+      return String(source.error());
+    }
+    if (observedRevision()?.startsWith("unavailable:")) {
+      return tr("当前查询不可用");
+    }
+    return failure();
+  });
+  const loading = computed(
+    () =>
+      enabled() &&
+      !!request() &&
+      !error() &&
+      (observedRevision() === undefined || (!!authority() && shown()?.identity !== identity())),
+  );
   const queue = new LatestRead();
   let disposed = false;
-  let subscription = 0;
-  let pendingSource: string | undefined;
-  let subscribedRetry = 0;
   let forcedRetry = 0;
   let scheduled: string | undefined;
   let ticket: string | undefined;
@@ -167,90 +198,24 @@ function useQueryResource<T>(
 
   cleanup(() => {
     disposed = true;
-    subscription++;
     cancelRead();
-  });
-
-  // Acquire one dependency accessor per shape. A period/pagination change
-  // only changes the exact read key, not the authorization subscription.
-  effect(() => {
-    const current = request();
-    const retryCount = retry();
-    if (!current) {
-      subscription++;
-      pendingSource = undefined;
-      source.set(null);
-      connectionError.set(null);
-      return;
-    }
-    if (
-      untracked(source)?.key === current.source ||
-      (pendingSource === current.source && retryCount === subscribedRetry)
-    ) {
-      return;
-    }
-    pendingSource = current.source;
-    subscribedRetry = retryCount;
-    const generation = ++subscription;
-    batch(() => {
-      source.set(null);
-      connectionError.set(null);
-    });
-    void NativePages.queryRevision(extension, current.scope, current.query).then(
-      (revision) => {
-        if (!disposed && generation === subscription) {
-          pendingSource = undefined;
-          source.set({ key: current.source, revision });
-        }
-      },
-      (problem: unknown) => {
-        if (!disposed && generation === subscription) {
-          // Keep the failed shape marked until an explicit retry or a new
-          // source. Parameter edits must not repeatedly request the same grant.
-          batch(() => {
-            connectionError.set({ source: current.source, message: String(problem) });
-            loading.set(false);
-          });
-        }
-      },
-    );
   });
 
   effect(() => {
     const current = request();
     const revision = observedRevision();
     const auth = authority();
-    const visible = enabled();
     const retryCount = retry();
-    const old = untracked(result);
-    // Drop detached or revoked results, including while the page is covered.
-    if (old && !presentedResult(old, current, auth)) {
-      result.set(undefined);
-    }
-    if (!visible || !current || !revision || !auth) {
+    const id = identity();
+    if (!enabled() || !current || !revision || !auth || id === untracked(result)?.identity) {
       cancelRead();
-      loading.set(visible && !!current && revision === undefined && !untracked(connectionError));
       return;
     }
-
-    const identity = JSON.stringify([current.key, revision, retryCount]);
-    if (identity === untracked(result)?.identity) {
-      cancelRead();
-      batch(() => {
-        failure.set(null);
-        loading.set(false);
-      });
+    if (id === scheduled) {
       return;
     }
-    if (identity === scheduled) {
-      return;
-    }
-    scheduled = identity;
+    scheduled = id;
     cancelNative();
-    batch(() => {
-      failure.set(null);
-      loading.set(true);
-    });
 
     const stillCurrent = () =>
       !disposed &&
@@ -282,26 +247,19 @@ function useQueryResource<T>(
           return;
         }
         scheduled = undefined;
-        batch(() => {
-          result.set({
-            key: current.key,
-            subject: current.subject,
-            authority: auth,
-            identity,
-            value: value as T,
-          });
-          loading.set(false);
+        result.set({
+          key: current.key,
+          subject: current.subject,
+          authority: auth,
+          identity: id,
+          value: value as T,
         });
       },
       (problem: unknown) => {
-        if (!stillCurrent()) {
-          return;
+        if (stillCurrent()) {
+          scheduled = undefined;
+          failure.set(String(problem));
         }
-        scheduled = undefined;
-        batch(() => {
-          failure.set({ key: current.key, message: String(problem) });
-          loading.set(false);
-        });
       },
     );
   });
@@ -314,19 +272,13 @@ function useQueryResource<T>(
     revision: observedRevision,
     subscriptionRevision,
     loading,
-    error: computed(() => {
-      const current = request();
-      const connection = connectionError();
-      const error = failure();
-      if (connection?.source === current?.source) {
-        return connection?.message ?? null;
+    error,
+    retry: () => {
+      if (source.state() === "errored") {
+        source.refetch();
       }
-      if (observedRevision()?.startsWith("unavailable:")) {
-        return tr("当前查询不可用");
-      }
-      return error?.key === current?.key ? (error?.message ?? null) : null;
-    }),
-    retry: () => retry.set(untracked(retry) + 1),
+      retry.update((value) => value + 1);
+    },
   };
 }
 
@@ -506,25 +458,32 @@ export function today(): Promise<string> {
 }
 
 export function useDay() {
-  const source = signal<Accessor<string> | null>(null);
-  const error = signal<string | null>(null);
-  let live = true;
-  cleanup(() => {
-    live = false;
+  const clock = computed(async () => NativePages.currentDay());
+  return {
+    day: () => clock()?.() ?? "",
+    error: () => (clock.state() === "errored" ? String(clock.error()) : null),
+  };
+}
+
+/** Never expose the old scope's data while NSH retains it during a reload. */
+function observeScope<T>(
+  scope: () => PageScope,
+  connect: (current: PageScope) => Promise<Accessor<T>>,
+) {
+  const activeScope = computed(scope);
+  const source = computed(async () => {
+    const current = activeScope();
+    return { scope: current, read: await connect(current) };
   });
-  void NativePages.currentDay().then(
-    (value) => {
-      if (live) {
-        source.set(value);
-      }
+  return {
+    data: () => {
+      const value = source();
+      return source.state() === "ready" && value && value.scope === activeScope()
+        ? value.read()
+        : undefined;
     },
-    (problem: unknown) => {
-      if (live) {
-        error.set(String(problem));
-      }
-    },
-  );
-  return { day: () => source()?.() ?? "", error };
+    error: () => (source.state() === "errored" ? String(source.error()) : null),
+  };
 }
 
 export type TrackingSheet =
@@ -544,28 +503,10 @@ export function useOwnEvents(extension: string, scope: () => PageScope) {
     events: (NaviExtension.Event & { id: string; time: string })[];
     kinds: { kind: NaviExtension.RecordKind; archived: boolean; custom: boolean }[];
   };
-  const source = signal<Accessor<Observation> | null>(null);
-  const error = signal<string | null>(null);
-  let generation = 0;
-  cleanup(() => generation++);
-  effect(() => {
-    const ticket = ++generation;
-    source.set(null);
-    error.set(null);
-    void NativePages.ownEvents(extension, scope()).then(
-      (value) => {
-        if (generation === ticket) {
-          source.set(value as Accessor<Observation>);
-        }
-      },
-      (problem: unknown) => {
-        if (generation === ticket) {
-          error.set(String(problem));
-        }
-      },
-    );
-  });
-  return { data: () => source()?.(), error };
+  return observeScope(
+    scope,
+    (current) => NativePages.ownEvents(extension, current) as Promise<Accessor<Observation>>,
+  );
 }
 
 export type NativeData = NaviExtension.Inputs & {
@@ -574,30 +515,16 @@ export type NativeData = NaviExtension.Inputs & {
 };
 
 export function useExtensionData(extension: string, scope: () => PageScope) {
-  const source = signal<Accessor<{ data?: NativeData; error?: string }> | null>(null);
-  const connectionError = signal<string | null>(null);
-  let generation = 0;
-  cleanup(() => generation++);
-  effect(() => {
-    const ticket = ++generation;
-    source.set(null);
-    connectionError.set(null);
-    void NativePages.data(extension, scope()).then(
-      (value) => {
-        if (ticket === generation) {
-          source.set(value as Accessor<{ data?: NativeData; error?: string }>);
-        }
-      },
-      (problem: unknown) => {
-        if (ticket === generation) {
-          connectionError.set(String(problem));
-        }
-      },
-    );
-  });
+  const source = observeScope(
+    scope,
+    (current) =>
+      NativePages.data(extension, current) as Promise<
+        Accessor<{ data?: NativeData; error?: string }>
+      >,
+  );
   return {
-    data: () => source()?.().data,
-    error: () => connectionError() ?? source()?.().error ?? null,
+    data: () => source.data()?.data,
+    error: () => source.error() ?? source.data()?.error ?? null,
   };
 }
 
