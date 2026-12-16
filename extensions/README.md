@@ -91,7 +91,7 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 
 | Source directory | Role |
 |---|---|
-| `events` | [Daily tracking](events/src/page.tsx): templates, custom trackers, 7/30-day summaries and host-confirmed journal edits |
+| `events` | [Daily tracking](events/src/page.tsx): reorderable Today shortcuts, custom trackers, 7/30-day summaries and host-confirmed journal edits |
 | `subs` | Fixed expenses: confirm recurring payments, schedule monthly, quarterly or annual charges and review costs and account changes |
 | `garmin-health` | Garmin Personal API sync, recovery/sleep/activity dashboard, dated detail and contributions |
 | `afu-wl-scale` | AFU-WL Bluetooth scale protocol, foreground measurement workflow and estimation settings |

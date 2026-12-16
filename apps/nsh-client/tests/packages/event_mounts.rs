@@ -136,8 +136,78 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
 
 fn manage_kinds(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    tab::press(app, "pane-today", "text:All trackers")?;
+    tab::press(app, "pane-today", "id:extension-action-manage-trackers")?;
     app.wait_for("id:extension-action-add-tracker")?;
+    Ok(())
+}
+
+#[test]
+fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
+-> Result<(), String> {
+    use nsh_core::geometry::{Points, point};
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    for (suffix, name) in [('a', "Water"), ('b', "Reading")] {
+        let id = format!("owner-{}", suffix.to_string().repeat(24));
+        let body = json!({"custom":true,"archived":false,"kind":{
+            "id":id,"name":name,"value":{"type":"occurrence"},"pinned":false
+        }});
+        db.execute(
+            "INSERT INTO ext_event_kinds VALUES('events',?1,?2)",
+            rusqlite::params![id, body.to_string()],
+        )
+        .unwrap();
+    }
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let more = "id:extension-action-expand-trackers";
+    let sort = "id:extension-action-sort-trackers";
+    app.wait_for(more)?;
+    assert!(!app.shows("label:理发"));
+    tab::press(&mut app, "pane-today", sort)?;
+    let handle = "id:tracker-drag-coffee";
+    app.wait_for(handle)?;
+    app.drag(handle, point(Points(0.), Points(53.)), Default::default())?;
+    app.wait_until("saved order", GONE, |_| {
+        db.query_row(
+            "SELECT body FROM ext_storage WHERE ext='events'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .is_ok_and(|body| {
+            serde_json::from_str::<Value>(&body).unwrap()["trackerOrder"][0] == "headache"
+        })
+    })?;
+    for name in ["理发", "Water"] {
+        tab::press(&mut app, "pane-today", &format!("label:Pin · {name}"))?;
+        app.wait_for(&format!("label:Unpin · {name}"))?;
+    }
+    tab::press(&mut app, "pane-today", sort)?;
+    app.wait_for("label:Water")?;
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM ext_events", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    drop(app);
+
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("label:Water")?;
+    let y = |id: &str| app.screen().layout(id).unwrap().unwrap().bounds.origin.y.0;
+    assert!(y("id:tracker-open-headache") < y("id:tracker-open-coffee"));
+    app.wait_for("text:Show 1 more")?;
+    tab::press(&mut app, "pane-today", more)?;
+    tab::press(&mut app, "pane-today", "label:Reading")?;
+    app.wait_for("text:Logged · Reading")?;
+    app.wait_for("text:Show less")?;
+    app.wait_for("label:Reading")?;
+    app.press_ready("Undo")?;
+    app.wait_for("text:Undone")?;
+    tab::press(&mut app, "pane-today", more)?;
+    app.wait_for_gone("label:Reading", GONE)?;
+    tab::press(&mut app, "pane-today", "id:tracker-open-coffee")?;
+    app.wait_for("id:extension-action-log")?;
     Ok(())
 }
 
@@ -340,8 +410,12 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:All trackers")?;
-    tab::press(&mut app, "pane-today", "text:All trackers")?;
+    app.wait_for("id:extension-action-manage-trackers")?;
+    tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-manage-trackers",
+    )?;
     action(&mut app, "add-tracker")?;
     action(&mut app, "template-reading")?;
     app.wait_for("label:Tracker name")?;

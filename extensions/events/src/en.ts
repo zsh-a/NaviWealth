@@ -43,8 +43,6 @@ export const en: Readonly<Record<string, string>> = {
   "1u3xecy": "Pinned to Today",
   // 新建追踪
   "1kcpixg": "New tracker",
-  // 最多可在今天展示三项快捷记录。
-  hdjn7p: "Pin up to three shortcuts to Today.",
   // 其他追踪
   "1g6n7wu": "Other trackers",
   // 收起已归档
@@ -83,4 +81,32 @@ export const en: Readonly<Record<string, string>> = {
   "19m6zxj": "Loading…",
   // 追踪项不可用
   "1hvu9an": "Tracker unavailable",
+  // 在「今天 → 排序」中点书签固定常用项目。
+  "488lsl": "Tap a bookmark in Today → Reorder to pin a tracker.",
+  // 拖动右侧手柄排序。点左侧书签，让项目在收起时也显示。
+  na2au9: "Drag the handles to reorder. Bookmark trackers to keep them visible when collapsed.",
+  // 调整%{name}的顺序
+  qann9v: "Reorder %{name}",
+  // 上移
+  phdo7m: "Move up",
+  // 下移
+  n9bhk3: "Move down",
+  // 追踪
+  "195r9ra": "Tracker",
+  // 未记录
+  japs06: "Not logged",
+  // 未能保存顺序，请重新拖动。
+  "1yy1abq": "Order not saved. Drag again to retry.",
+  // 日常追踪
+  "10gq2fz": "Daily tracking",
+  // 完成
+  "8cfjmp": "Done",
+  // 排序
+  dqvmz2: "Reorder",
+  // 管理
+  pzy8ri: "Manage",
+  // 收起
+  gk08uy: "Show less",
+  // 展开其他 %{n} 项
+  "7sxqi": "Show %{n} more",
 };

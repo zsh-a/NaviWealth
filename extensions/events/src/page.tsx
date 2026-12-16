@@ -3,6 +3,7 @@ import {
   type NativePageProps,
   openTrackingSheet,
   type TrackingSheet,
+  useExtensionData,
   useOwnEvents,
 } from "naviwealth-sdk/runtime";
 import {
@@ -31,15 +32,26 @@ import {
   templates,
 } from "./model";
 
+import { orderedTrackers } from "./order";
+
+export { Contribution } from "./today";
+
+// Review already receives the host's period-scoped facts for every tracker.
+export function readFacts() {
+  return [];
+}
+
 type Actions = {
   sheet: (request: TrackingSheet) => void;
   open: (route: string, params?: Record<string, string>) => void;
 };
-function Library(props: Actions & { data: Snapshot }) {
+function Library(props: Actions & NativePageProps & { data: Snapshot }) {
+  const settings = useExtensionData(props.extension, () => props.scope);
   const archived = signal(false);
   const groups = () => {
-    const pinned = props.data.kinds.filter((k) => !k.archived && k.kind.pinned).slice(0, 3);
-    const rest = props.data.kinds.filter((k) => !k.archived && !pinned.includes(k));
+    const kinds = orderedTrackers(props.data.kinds, settings.data()?.storage.trackerOrder);
+    const pinned = kinds.filter((k) => !k.archived && k.kind.pinned);
+    const rest = kinds.filter((k) => !k.archived && !k.kind.pinned);
     const hidden = props.data.kinds.filter((k) => k.archived);
     return { pinned, rest, hidden };
   };
@@ -80,7 +92,7 @@ function Library(props: Actions & { data: Snapshot }) {
       {groups().pinned.length > 0 ? (
         <FocusBand gap={2}>{groups().pinned.map(row)}</FocusBand>
       ) : (
-        <Note>{tr("最多可在今天展示三项快捷记录。")}</Note>
+        <Note>{tr("在「今天 → 排序」中点书签固定常用项目。")}</Note>
       )}
       {groups().rest.length > 0 && (
         <Section title={tr("其他追踪")}>
@@ -290,7 +302,7 @@ export function Page(props: NativePageProps) {
         }
         const scope = props.scope;
         if (scope.type !== "feature") {
-          return <Library data={data} {...actions} />;
+          return <Library {...props} data={data} {...actions} />;
         }
         if (scope.route === "new-tracker") {
           return <Templates data={data} {...actions} />;

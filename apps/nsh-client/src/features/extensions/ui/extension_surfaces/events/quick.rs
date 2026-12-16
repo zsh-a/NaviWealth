@@ -1,4 +1,4 @@
-//! A single Today surface across all installed record-kind providers.
+//! Owner-operated actions for tracking contributions and standalone event kinds.
 use super::*;
 use crate::shell::nav;
 
@@ -56,30 +56,74 @@ pub(super) fn picker() -> AnyElement {
     )
 }
 
-fn status(kind: &MountedKind, today: &[EventRecord]) -> String {
-    let mut rows = today
-        .iter()
-        .filter(|row| row.extension_id == kind.extension_id && row.kind_id == kind.kind.id);
-    let Some(first) = rows.next() else {
-        return copy("Not logged", "未记录").into();
-    };
-    let spec = &kind.kind.value;
-    let total = std::iter::once(first)
-        .chain(rows)
-        .map(|r| spec.count(r.value))
-        .sum::<i64>();
-    match spec {
-        ValueSpec::Scale => first.value_label(),
-        ValueSpec::Quantity { unit, .. } => format!("{total} {unit}"),
-        ValueSpec::Duration { .. } => format!("{total} {}", copy("min", "分钟")),
-        ValueSpec::Occurrence => format!(
-            "{total} {}",
-            copy(if total == 1 { "time" } else { "times" }, "次")
-        ),
-    }
+/// A package chooses the placement and order. Only a native press can log
+/// the displayed step or change a pin, never a module invocation.
+#[derive(Clone, PartialEq, Props)]
+pub struct EventActionProps {
+    /// Declared owner of the tracker.
+    pub extension: Prop<String>,
+    /// ID within this owner's active kinds.
+    pub kind: Prop<String>,
+    /// Show the pin control instead of the quick-log button.
+    pub pin: Prop<bool>,
 }
 
-fn row(kind: MountedKind, today: &[EventRecord]) -> AnyElement {
+fn available(id: &str) -> bool {
+    extensions::bridge::native_pages::active(id, &navi_extensions::Scope::Today)
+        && !crate::shell::record_actions::overlay_open()
+        && extensions::dependencies_available(id)
+}
+
+#[component]
+pub fn EventAction(props: EventActionProps) -> impl IntoElement {
+    dynamic(move || {
+        let id = props.extension.get();
+        let key = props.kind.get();
+        if !available(&id) {
+            return None;
+        }
+        let kind = extensions::writable_kinds()
+            .into_iter()
+            .find(|item| item.extension_id == id && item.kind.id == key && is_tracker(item))?;
+        Some(if props.pin.get() {
+            pin_button(kind)
+        } else {
+            log_button(kind)
+        })
+    })
+}
+
+fn pin_button(kind: MountedKind) -> AnyElement {
+    let pinned = kind.kind.pinned;
+    let label = if pinned {
+        copy("Unpin", "取消固定")
+    } else {
+        copy("Pin", "固定")
+    };
+    nsh_base::button()
+        .accessibility_label(Some(format!("{label} · {}", kind.kind.name).into()))
+        .on_press(move || {
+            if !available(&kind.extension_id) || !extensions::writable_kinds().contains(&kind) {
+                return;
+            }
+            match extensions::update_owner_kind(&kind, kind.kind.name.clone(), !pinned, false) {
+                Ok(()) => haptic(nsh_core::Haptic::Selection),
+                Err(e) => crate::ui::feedback::storage_error(e),
+            }
+        })
+        .size(px(48.0))
+        .items_center()
+        .justify_center()
+        .child(if pinned {
+            icon(Icon::BookmarkFilled, 19.0, color::accent_ink())
+        } else {
+            icon(Icon::Bookmark, 19.0, color::muted())
+        })
+        .into_element()
+}
+
+fn log_button(kind: MountedKind) -> AnyElement {
+    let edit = kind.clone();
     let label = quick_label(&kind);
     let action = match &kind.kind.value {
         ValueSpec::Quantity { unit, step } => format!("+{step} {unit}"),
@@ -87,89 +131,60 @@ fn row(kind: MountedKind, today: &[EventRecord]) -> AnyElement {
         ValueSpec::Scale => copy("Level", "选程度").into(),
         ValueSpec::Occurrence => copy("Log", "记一次").into(),
     };
-    let current = status(&kind, today);
-    let selected = kind.clone();
-    let name = kind.kind.name.clone();
-    let open = format!("{} · {name}", copy("Tracker", "追踪"));
     view()
-        .flex_row()
+        .role(AccessibilityRole::Button)
+        .label(label)
+        .on_long_press(move || {
+            if available(&edit.extension_id) && extensions::writable_kinds().contains(&edit) {
+                haptic(nsh_core::Haptic::Selection);
+                active().set(Active(Some(Panel::Entry(edit.clone(), None))));
+            }
+        })
+        .on_press(move || {
+            if available(&kind.extension_id)
+                && !event_sheet_open()
+                && extensions::writable_kinds().contains(&kind)
+            {
+                haptic(nsh_core::Haptic::Selection);
+                choose(kind.clone());
+            }
+        })
+        .min_h(px(48.0))
+        .min_w(px(72.0))
+        .justify_center()
         .items_center()
-        .gap_2()
+        .active(|s| s.opacity(0.65))
         .child(
-            row_button(move || {
-                let params = std::collections::BTreeMap::from([(
-                    "kind".into(),
-                    navi_extensions::RouteParam::Text(selected.kind.id.clone()),
-                )]);
-                if nav::extension_feature_available(&selected.extension_id, "tracker", &params) {
-                    if let Err(e) =
-                        nav::open_extension_page(&selected.extension_id, "tracker", &params)
-                    {
-                        show_toast(e, None);
-                    }
-                } else {
-                    active().set(Active(Some(Panel::Entry(selected.clone(), None))));
-                }
-            })
-            .accessibility_label(Some(format!("{open} · {current}").into()))
-            .flex_1()
-            .min_w(px(0.0))
-            .min_h(px(48.0))
-            .gap_2()
-            .child(icon(kind_icon(&kind.kind.value), 17.0, color::muted()))
-            .child(
-                text(name)
-                    .typo(Type::Body)
-                    .text_color(color::ink())
-                    .flex_1()
-                    .min_w(px(0.0)),
-            )
-            .child(
-                text(current)
-                    .typo(Type::Callout)
-                    .tabular_nums()
-                    .text_color(color::muted())
-                    .flex_shrink(1.0),
-            ),
-        )
-        .child(
-            nsh_base::button()
-                .accessibility_label(Some(label.into()))
-                .on_press(move || choose(kind.clone()))
-                .min_h(px(48.0))
-                .min_w(px(72.0))
-                .max_w(relative(0.42))
-                .justify_center()
-                .items_center()
-                .active(|s| s.opacity(0.65))
+            view()
+                .bg(color::accent_soft())
+                .rounded_full()
+                .px_3()
+                .py_1()
                 .child(
-                    view()
-                        .bg(color::accent_soft())
-                        .rounded_full()
-                        .px_3()
-                        .py_1()
-                        .child(
-                            text(action)
-                                .typo(Type::Label)
-                                .text_color(color::accent_ink()),
-                        ),
+                    text(action)
+                        .typo(Type::Label)
+                        .text_color(color::accent_ink()),
                 ),
         )
         .into_element()
 }
 
 pub(super) fn is_tracker(kind: &MountedKind) -> bool {
-    extensions::get(&kind.extension_id).is_some_and(|ext| ext.manifest().has_tracker_page())
+    extensions::get(&kind.extension_id).is_some_and(|ext| {
+        ext.manifest().has_tracker_page()
+            && ext
+                .manifest()
+                .slots
+                .contains(&navi_extensions::Slot::TodayCards)
+    })
 }
 
 pub fn quick_log() -> AnyElement {
     let kinds = computed(extensions::writable_kinds);
     dynamic(move || {
-        let providers = libraries();
-        let (tracked, other): (Vec<_>, Vec<_>) = kinds.get().into_iter().partition(is_tracker);
+        let other: Vec<_> = kinds.get().into_iter().filter(|k| !is_tracker(k)).collect();
         let more = other.iter().any(|k| !k.kind.pinned);
         let mut content = view().test_id("today-quick-log");
-        // Packages contributing individual actions do not consume a library's pin slots.
         if !other.is_empty() {
             content = content.child(
                 view()
@@ -191,42 +206,6 @@ pub fn quick_log() -> AnyElement {
                             .on_press(|| active().set(Active(Some(Panel::Kinds))))
                     })),
             );
-        }
-        if providers.is_empty() {
-            return content.into_element();
-        }
-        let today = extensions::events_on(clock::today());
-        let mut content = content.child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    text(copy("Daily tracking", "日常追踪"))
-                        .typo(Type::Headline)
-                        .text_color(color::ink()),
-                )
-                .child(
-                    Btn::ghost()
-                        .size(crate::ui::Size::Small)
-                        .label(|| copy("All trackers", "全部追踪").into())
-                        .on_press(open_library)
-                        .min_h(px(48.0)),
-                ),
-        );
-        for provider in &providers {
-            let pins = tracked
-                .iter()
-                .filter(|k| k.extension_id == provider.manifest().id && k.kind.pinned)
-                .take(3);
-            if providers.len() > 1 && pins.clone().next().is_some() {
-                content = content.child(
-                    text(provider.manifest().name.clone())
-                        .typo(Type::Caption)
-                        .text_color(color::muted()),
-                );
-            }
-            content = content.children(pins.cloned().map(|k| row(k, &today)));
         }
         content.into_element()
     })

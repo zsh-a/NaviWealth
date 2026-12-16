@@ -28,6 +28,7 @@
     "../../extensions/asset-overview/src/**/*",
     "../../extensions/review-overview/src/**/*",
     "../../extensions/valuation-maintenance/src/**/*",
+    "../../extensions/events/src/**/*",
     "../../extensions/subs/src/**/*",
     "../../extensions/garmin-health/src/**/*",
     "../../extensions/afu-wl-scale/src/**/*",

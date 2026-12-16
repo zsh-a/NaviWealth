@@ -823,37 +823,33 @@ export function Page(props: NativePageProps) {
                 }}
               </View>
             )}
-            <View style={{ gap: 6 }}>
-              <TodaySuggestions extension={ID} scope={props.scope} />
-              {s.has_favorites && (
-                <View style={{ alignItems: "flex-start" }}>
-                  <Action
-                    label={tr("收藏餐食")}
-                    id="favorite-meals"
-                    size="compact"
-                    leading={<DesignIcon icon="meal" size={15} tone="accent" />}
-                    run={() => action("favorite-meals")}
-                  />
-                </View>
-              )}
-              <Contribution
-                kind="today"
-                extension={ID}
-                scope={props.scope}
-                nativePlacement="quick-log"
-              />
-              {s.review_ready && !s.first_use && (
-                <ActionRow
-                  label={tr("可生成上周解读")}
-                  leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
-                  id="review"
-                  run={() => action("review")}
-                />
-              )}
-            </View>
           </>
         );
       }}
+      {/* Keep contributions mounted while Today refreshes after a log or preference change. */}
+      <View style={{ gap: 6 }}>
+        <TodaySuggestions extension={ID} scope={props.scope} />
+        {data.data()?.has_favorites && (
+          <View style={{ alignItems: "flex-start" }}>
+            <Action
+              label={tr("收藏餐食")}
+              id="favorite-meals"
+              size="compact"
+              leading={<DesignIcon icon="meal" size={15} tone="accent" />}
+              run={() => action("favorite-meals")}
+            />
+          </View>
+        )}
+        <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
+        {data.data()?.review_ready && !data.data()?.first_use && (
+          <ActionRow
+            label={tr("可生成上周解读")}
+            leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
+            id="review"
+            run={() => action("review")}
+          />
+        )}
+      </View>
     </View>
   );
   return props.scope.type === "tab" ? (

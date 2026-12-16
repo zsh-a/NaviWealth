@@ -7,7 +7,7 @@ use std::rc::Rc;
 mod entry;
 mod quick;
 use entry::{entry_form, log};
-pub use quick::quick_log;
+pub use quick::{EventAction, quick_log};
 pub(crate) use quick::{open_library, tracking_available};
 
 use navi_extensions::{EventValue, ValueSpec};
@@ -261,15 +261,7 @@ fn kind_form(
     };
     let unit = signal(initial_unit);
     let step = signal(initial_step.to_string());
-    let room = || {
-        !from_page
-            || extensions::managed_kinds(&extension)
-                .iter()
-                .filter(|k| k.kind.pinned)
-                .count()
-                < 3
-    };
-    let pinned = signal(existing.as_ref().map_or_else(room, |k| k.kind.pinned));
+    let pinned = signal(existing.as_ref().map_or(!from_page, |k| k.kind.pinned));
     let archived = signal(existing.as_ref().is_some_and(|k| k.archived));
     let error = signal(None::<String>);
     let existing_spec = existing.as_ref().map(|k| k.kind.value.clone());
@@ -291,25 +283,6 @@ fn kind_form(
                 copy(
                     "Enter a name of 1–40 characters.",
                     "请输入 1–40 个字符的名称。",
-                )
-                .into(),
-            ));
-            return;
-        }
-        if from_page
-            && pinned.get_untracked()
-            && !archived.get_untracked()
-            && !original.as_ref().is_some_and(|k| k.kind.pinned)
-            && extensions::managed_kinds(&save_to)
-                .iter()
-                .filter(|k| k.kind.pinned)
-                .count()
-                >= 3
-        {
-            error.set(Some(
-                copy(
-                    "Unpin a tracker first. Today has three shortcuts.",
-                    "今天最多固定三项，请先取消固定一项。",
                 )
                 .into(),
             ));

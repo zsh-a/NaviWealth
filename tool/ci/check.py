@@ -49,6 +49,8 @@ class Checks:
         elif path == "tests/ui/design-system-native.test.ts":
             self.app("env", "NW_PREVIEW=account,meals,finance,assets,holdings,goal,weights,event-review",
                      "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/events-native.test.ts":
+            self.app("env", "NW_PREVIEW=events", "nsh", "test", "--target", "linux", path)
         elif path == "tests/ui/extension-import-native.test.ts":
             self.app("env", "NW_PREVIEW=ccb-statement", "NW_PREVIEW_ROUTE=statement-import",
                      "nsh", "test", "--target", "linux", path)
