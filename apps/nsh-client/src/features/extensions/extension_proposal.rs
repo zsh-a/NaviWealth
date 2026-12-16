@@ -57,10 +57,7 @@ mod tests {
 
     #[test]
     fn persisted_native_proposal_is_reviewed_metadata_not_executed_code() {
-        let package = Package::parse(include_bytes!(
-            "../../../../../crates/navi-extensions/examples/ccb-import.nshpkg"
-        ))
-        .unwrap();
+        let package = Package::parse(navi_extensions::examples::STATEMENT_IMPORTERS).unwrap();
         let mut draft = ExtensionDraft {
             summary: "Parse statements".into(),
             package,

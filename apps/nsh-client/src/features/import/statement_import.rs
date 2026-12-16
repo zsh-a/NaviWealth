@@ -23,6 +23,7 @@ pub enum Reader {
     Alipay,
     Wechat,
     Cmb,
+    Ccb,
     Extension {
         id: String,
         name: String,
@@ -35,7 +36,7 @@ impl Reader {
     pub fn suffixes(&self) -> Vec<String> {
         let formats = match self {
             Self::Automatic => &["csv", "xlsx", "txt"][..],
-            Self::Alipay => &["csv"],
+            Self::Alipay | Self::Ccb => &["csv"],
             Self::Wechat => &["xlsx", "csv"],
             Self::Cmb => &["txt"],
             Self::Extension { suffixes, .. } => return suffixes.clone(),
@@ -56,6 +57,7 @@ impl Reader {
         match self {
             Self::Alipay => Some(ImportSource::Alipay),
             Self::Wechat => Some(ImportSource::Wechat),
+            Self::Ccb => Some(ImportSource::Ccb),
             Self::Cmb => Some(ImportSource::CmbCredit),
             _ => None,
         }
@@ -77,6 +79,7 @@ pub fn readers() -> Vec<Reader> {
             Reader::Alipay,
             Reader::Wechat,
             Reader::Cmb,
+            Reader::Ccb,
         ]
     } else {
         Vec::new()
@@ -753,6 +756,7 @@ fn external_report(
             match source {
                 ImportSource::Alipay => CanonicalSource::Alipay,
                 ImportSource::Wechat => CanonicalSource::Wechat,
+                ImportSource::Ccb => CanonicalSource::Ccb,
                 ImportSource::CmbCredit => CanonicalSource::CmbCredit,
                 ImportSource::BankSms => CanonicalSource::BankSms,
                 ImportSource::Generic => CanonicalSource::Generic,

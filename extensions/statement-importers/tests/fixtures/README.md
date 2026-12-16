@@ -6,4 +6,4 @@ only from a confirmed demand or a carefully redacted sample; never commit an
 original statement. `../review-corpus.json` captures exact review reports,
 including unresolved refunds and transfers, from the former native reader.
 The signed TypeScript handler is tested against this corpus by the tooling
-suite. Optional parsers such as [CCB](../../../ccb-import/) keep separate fixtures and use the same host review.
+suite. The [CCB sample](../ccb-sample.json) additionally checks split date/time, card suffix and transaction reference.

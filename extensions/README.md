@@ -85,14 +85,13 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 | `asset-overview` | Default Assets tab provider (portfolio, allocation, account/holding details, archives, unified estimated history & immutable snapshots) |
 | `review-overview` | Default Review tab provider (period summaries, finance/body/events/notes drill-downs, AI reading) |
 | `valuation-maintenance` | Default Prices & Rates provider (price lines, daily/weekly/monthly candles, OHLC revisions, FX rates and audit archive) |
-| `statement-importers` | Offline bundled Alipay, WeChat Pay, CMB credit-card and generic statement parser |
+| `statement-importers` | Offline bundled Alipay, WeChat Pay, CMB credit-card, CCB debit-card CSV and generic statement parser |
 
 ### Optional Store packages
 
 | Source directory | Role |
 |---|---|
 | `events` | [Daily tracking](events/src/page.tsx): templates, custom trackers, 7/30-day summaries and host-confirmed journal edits |
-| `subs` | Recurring charge detection, renewal reminders, account deductions and post-import hook |
-| `ccb-import` | China Construction Bank UTF-8 CSV statement parser (manifest ID `ccb`) |
+| `subs` | Fixed expenses: confirm recurring payments, schedule monthly, quarterly or annual charges and review costs and account changes |
 | `garmin-health` | Garmin Personal API sync, recovery/sleep/activity dashboard, dated detail and contributions |
 | `afu-wl-scale` | AFU-WL Bluetooth scale protocol, foreground measurement workflow and estimation settings |

@@ -517,10 +517,6 @@ pub(in crate::extension_host) fn archive(
 
 /// Commit only the exact reviewed package. Added permissions are selections
 /// on this review, never copied from a superseded version's past grants.
-pub async fn commit(prepared: Prepared, added_grants: Vec<Permission>) -> Result<(), String> {
-    commit_with(prepared, added_grants, |_| Ok(()), |_| {}).await
-}
-
 pub async fn commit_pairs(
     prepared: Prepared,
     added_grants: Vec<Permission>,
@@ -531,14 +527,6 @@ pub async fn commit_pairs(
 
 /// The conversation's exact pending package can be settled in the same
 /// transaction as the installation. Other callers supply no completion.
-pub async fn commit_with<T>(
-    prepared: Prepared,
-    added_grants: Vec<Permission>,
-    finish: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>,
-    publish: impl FnOnce(T),
-) -> Result<(), String> {
-    commit_with_pairs(prepared, added_grants, Vec::new(), finish, publish).await
-}
 pub async fn commit_with_pairs<T>(
     prepared: Prepared,
     added_grants: Vec<Permission>,

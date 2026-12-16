@@ -602,6 +602,7 @@ fn provider_title(provider: &Provider) -> String {
     match provider.key() {
         "alipay" => tr::copy("Alipay statement", "支付宝账单"),
         "wechat" => tr::copy("WeChat Pay statement", "微信支付账单"),
+        "ccb" => tr::copy("CCB debit card statement", "建行储蓄卡账单"),
         "cmb-credit" => tr::copy("CMB credit card statement", "招行信用卡账单"),
         "bank-sms" => tr::copy("Bank SMS receipts", "银行短信凭证"),
         "generic" => tr::title(),

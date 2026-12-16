@@ -1,7 +1,7 @@
 {
   "id": "subs",
-  "name": "订阅追踪",
-  "version": "2.0.28",
+  "name": "固定支出管理",
+  "version": "3.0.1",
   "api": "3",
   "slots": [
     "today-cards",
@@ -11,7 +11,7 @@
     "extension-page"
   ],
   "inputs": {
-    "transactions_days": 90
+    "transactions_days": 366
   },
   "permissions": [
     "read-finance",
@@ -19,6 +19,6 @@
     "import-hook",
     "assistant-tools"
   ],
-  "tools": [{"id": "monthly-charges", "label": "订阅支出与续费", "description": "根据近90日人民币实际扣款识别月度订阅，返回预计每月合计和近期预计续费，非已确认续费。不修改记录。"}],
+  "tools": [{"id": "monthly-charges", "label": "固定支出与扣款日", "description": "列出已确认的固定支出计划、月均和年度成本、近期预计扣款。待确认项不计入合计。不修改记录。"}],
   "import_committed": true
 }

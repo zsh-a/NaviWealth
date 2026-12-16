@@ -1,7 +1,7 @@
 //! Core built-ins consume the same generated installers as file import.
 //! Optional samples are available to desktop preview and test code, not Android release builds.
 
-/// 订阅追踪: recurring charges, Today suggestions and the import hook.
+/// 固定支出管理: recurring charges, Today suggestions and the import hook.
 #[cfg(any(test, not(target_os = "android")))]
 pub const SUBSCRIPTIONS: &[u8] = include_bytes!("../examples/subs.nshpkg");
 
@@ -32,7 +32,7 @@ pub const AFU_WL_SCALE: &[u8] = include_bytes!("../examples/afu-wl-scale.nshpkg"
 #[cfg(any(test, not(target_os = "android")))]
 pub const GARMIN_HEALTH: &[u8] = include_bytes!("../examples/garmin-health.nshpkg");
 
-/// 基础账单导入: bundled Alipay, WeChat, CMB and generic statement mapping.
+/// 基础账单导入: bundled Alipay, WeChat, CMB, CCB and generic statement mapping.
 pub const STATEMENT_IMPORTERS: &[u8] = include_bytes!("../examples/statement-importers.nshpkg");
 
 /// Only the offline baseline is packaged by the client and installed automatically.
@@ -48,7 +48,7 @@ pub const BUILT_INS: [&[u8]; 6] = [
 
 #[cfg(test)]
 mod tests {
-    const GENERATED: [&[u8]; 11] = [
+    const GENERATED: [&[u8]; 10] = [
         super::SUBSCRIPTIONS,
         super::GENERAL_EVENTS,
         super::ASSET_OVERVIEW,
@@ -59,7 +59,6 @@ mod tests {
         super::GARMIN_HEALTH,
         super::AFU_WL_SCALE,
         super::STATEMENT_IMPORTERS,
-        include_bytes!("../examples/ccb-import.nshpkg"),
     ];
 
     #[test]

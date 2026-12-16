@@ -681,26 +681,10 @@ pub fn apply() {
                 nav::push(Route::StatementImport);
                 return;
             }
-            if has("ccb-import") {
-                // Desktop-only visual fixture: install/check the real sample
-                // package and parse the separate representative CSV through
-                // the same selected-reader boundary as the owner's picker.
+            if has("ccb-statement") {
                 crate::infrastructure::tasks::spawn_app(async {
-                    use crate::{extension_host as extensions, features::import::statement_import};
-                    if extensions::get("ccb").is_none() {
-                        let package = navi_extensions::Package::parse(include_bytes!(
-                            "../../../../crates/navi-extensions/examples/ccb-import.nshpkg"
-                        ))
-                        .expect("preview signed CCB package");
-                        let prepared = extensions::prepare_package(package)
-                            .await
-                            .expect("preview CCB contract");
-                        let grants = prepared.added_permissions();
-                        extensions::commit(prepared, grants)
-                            .await
-                            .expect("preview CCB install");
-                    }
-                    let reader = statement_import::readers().into_iter().find(|reader| matches!(reader, statement_import::Reader::Extension { id, .. } if id == "ccb")).expect("preview CCB reader");
+                    use crate::features::import::statement_import;
+                    let reader = statement_import::Reader::Automatic;
                     if !statement_import::has_draft() {
                         statement_import::open_reader(
                             reader,

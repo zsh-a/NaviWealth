@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
-// Use an extension-enabled development build and the actual checked sample package:
-// NW_PREVIEW=ccb-import NW_PREVIEW_ROUTE=statement-import nsh test --target linux tests/ui/extension-import-native.test.ts
-// The Rust integration test covers explicit owner package/file selection, revoke, restart and restore.
-test("V5 native CCB extension import review", async () => {
+// Exercise the bundled reader with the representative CCB file:
+// NW_PREVIEW=ccb-statement NW_PREVIEW_ROUTE=statement-import nsh test --target linux tests/ui/extension-import-native.test.ts
+// The Rust integration test covers share, explicit file selection, deduplication and restore.
+test("Bundled CCB statement review", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -15,7 +15,7 @@ test("V5 native CCB extension import review", async () => {
       host: { params: { testMode: true } },
     });
     const snap = (name: string) => app.screenshot(`.nsh/v5-ccb-${colorScheme}-${name}.png`);
-    await app.waitFor("text:/^Parsed locally by extension 建设银行导入 · /");
+    await app.waitFor("text:/.*CCB debit card statement.*/");
     await snap("review");
     await app.press("label:Map 建设银行储蓄卡(0457)");
     await app.waitFor("task-sheet >> label:Account name");
@@ -34,7 +34,7 @@ test("V5 native CCB extension import review", async () => {
     await app.press("Undo import");
     await app.press("Import statement");
     await app.press("id:choose-reader");
-    await app.waitFor("label:Choose 建设银行导入");
+    await app.waitFor("label:Choose CCB debit card statement");
     if (colorScheme === "dark") await app.scroll("text:Choose a statement reader", 260);
     await snap("reader");
   }

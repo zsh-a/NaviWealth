@@ -82,23 +82,27 @@ function classifyKind(payee: string, amount: bigint): NaviExtension.ImportKind {
   return amount > 0n ? "income" : "expense";
 }
 
-export function parseStatement(file: NaviExtension.ImportFile): NaviExtension.ImportReport {
-  const lines = file.text.split(/\r?\n/);
-  const header = csv(lines[0]);
-  const expected = [
-    "交易日期",
-    "交易时间",
-    "摘要",
-    "支出金额",
-    "收入金额",
-    "币种",
-    "卡号后四位",
-    "交易流水号",
-    "交易状态",
-  ];
-  if (!header || header.join("|") !== expected.join("|")) {
-    throw new Error("Unsupported CSV columns");
-  }
+const header = [
+  "交易日期",
+  "交易时间",
+  "摘要",
+  "支出金额",
+  "收入金额",
+  "币种",
+  "卡号后四位",
+  "交易流水号",
+  "交易状态",
+];
+
+export function isCcbStatement(text: string): boolean {
+  const cells = csv(text.split(/\r?\n/, 1)[0]);
+  return (
+    cells !== null && cells.length === header.length && header.every((key, i) => cells[i] === key)
+  );
+}
+
+export function parseCcb(text: string): NaviExtension.ImportReport {
+  const lines = text.split(/\r?\n/);
   const rows: NaviExtension.ImportRow[] = [];
   const issues: NaviExtension.ImportReport["issues"] = [];
   for (let i = 1; i < lines.length; i++) {
@@ -108,7 +112,7 @@ export function parseStatement(file: NaviExtension.ImportFile): NaviExtension.Im
     const line = i + 1;
     const issue = (code: NaviExtension.IssueCode) => issues.push({ line, code });
     const fields = csv(lines[i]);
-    if (!fields || fields.length !== expected.length) {
+    if (!fields || fields.length !== header.length) {
       issue("malformed-row");
       continue;
     }
@@ -151,6 +155,7 @@ export function parseStatement(file: NaviExtension.ImportFile): NaviExtension.Im
       amount_minor: amount.toString(),
       currency,
       payee,
+      description: payee,
       payment_method: `建设银行储蓄卡(${last4})`,
     };
     if (reference) {
@@ -170,5 +175,5 @@ export function parseStatement(file: NaviExtension.ImportFile): NaviExtension.Im
     }
     rows.push(row);
   }
-  return { rows, issues, candidate_count: rows.length + issues.length };
+  return { source: "ccb", rows, issues, candidate_count: rows.length + issues.length };
 }

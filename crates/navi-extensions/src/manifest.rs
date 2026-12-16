@@ -1177,7 +1177,7 @@ impl Manifest {
 mod tests {
     use super::*;
 
-    const OK: &str = r#"{"id":"subs","name":"订阅追踪","version":"1.0.0","api":"3","slots":["today-cards"],
+    const OK: &str = r#"{"id":"subs","name":"固定支出管理","version":"1.0.0","api":"3","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
 
     #[test]

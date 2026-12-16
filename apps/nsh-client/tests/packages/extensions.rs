@@ -1,4 +1,4 @@
-//! Native extensions on NSH: the installed 订阅追踪 runs over a grant-filtered
+//! Native extensions on NSH: the installed 固定支出管理 runs over a grant-filtered
 //! ledger projection and contributes a Today card; a revoked grant
 //! (persisted) keeps it away.
 use crate::common;
@@ -9,8 +9,23 @@ use navi_finance::{
     journal, repository,
 };
 
-/// Four monthly subscriptions (30 days apart) and one-off spending, in the last 90 days.
-fn seed_subscriptions(dir: &std::path::Path) {
+fn confirmed_plans(db: &rusqlite::Connection, items: &[(&str, &str, i64, String)]) {
+    let mut plans = json!({});
+    for (i, (name, account, minor, due)) in items.iter().enumerate() {
+        plans[format!("bill-{i}")] = json!({
+            "name": name, "payee": name, "account": account, "minor": minor,
+            "cycle": 1, "due": due, "anchor": due[8..].parse::<u8>().unwrap(), "state": "active",
+        });
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO ext_storage(ext,body) VALUES('subs',?1)",
+        [json!({"plans":plans}).to_string()],
+    )
+    .unwrap();
+}
+
+/// Four recurring payments, one-off spending and a foreign-currency control.
+fn seed_subscriptions(dir: &std::path::Path, confirmed: bool) {
     install_optional_fixtures(dir, &[OptionalFixture::Subscriptions]);
     let db = rusqlite::Connection::open(database_in(dir)).unwrap();
     let card = Account::parse("资产:Checking").unwrap();
@@ -30,19 +45,31 @@ fn seed_subscriptions(dir: &std::path::Path) {
         )
         .unwrap();
     };
-    for (payee, minor) in [
+    let charges = [
         ("健身房月卡", 19900),
         ("Apple Music", 1100),
         ("iCloud+ 200GB", 2100),
         ("网易云音乐", 1500),
-    ] {
+    ];
+    if confirmed {
+        let plans = charges.map(|(name, minor)| {
+            (
+                name,
+                "资产:Checking",
+                minor,
+                today().plus_days(10).to_string(),
+            )
+        });
+        confirmed_plans(&db, &plans);
+    }
+    for (payee, minor) in charges {
         spend(61, payee, minor);
         spend(31, payee, minor);
     }
     spend(1, "健身房月卡", 19900);
     spend(20, "盒马鲜生", 15630);
     spend(12, "盒马鲜生", 8820);
-    // API v2's minor units are CNY. Repeated USD expenses must not
+    // The extension reads CNY only. Repeated USD expenses must not
     // become fictitious yuan subscription charges.
     for days in [61, 31] {
         let entry = journal::Entry {
@@ -71,18 +98,31 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
-    seed_subscriptions(dir.path());
+    seed_subscriptions(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Subscriptions")?;
-    app.wait_for("text:¥246.00")?;
-    app.wait_for("text:Subscriptions: 4 · per month")?;
+    app.wait_for("text:Fixed expenses")?;
+    app.wait_for("text:Pending: 4")?;
+    assert!(!app.shows("text:¥246.00"));
     common::tab::press(
         &mut app,
         "pane-today",
         "id:extension-action-subscription-page",
     )?;
-    app.wait_for("text:Subscription details")?;
-    app.wait_for("text:健身房月卡")?;
+    app.wait_for("text:Plans")?;
+    app.wait_for("text:¥0.00")?;
+    app.press_ready("text:健身房月卡")?;
+    app.press_ready("id:extension-action-save-plan")?;
+    app.wait_for("text:¥199.00")?;
+    app.wait_for("text:¥2388.00 per year · 1 active")?;
+    app.press_ready("text:健身房月卡")?;
+    app.press_ready("id:extension-action-pause")?;
+    app.wait_for("text:¥0.00")?;
+    app.press_ready("id:extension-action-plans-inactive")?;
+    app.press_ready("text:健身房月卡")?;
+    app.press_ready("id:extension-action-save-plan")?;
+    app.wait_for("text:¥199.00")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:¥199.00")?;
     Ok(())
 }
 
@@ -113,7 +153,7 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
     }
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Subscriptions: 27 · per month")?;
+    app.wait_for("text:Pending: 27")?;
     common::tab::press(
         &mut app,
         "pane-today",
@@ -125,12 +165,19 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
     for _ in 0..16 {
         if app
             .screen()
+            .press_target("id:extension-action-more")?
+            .is_some()
+        {
+            app.press_ready("id:extension-action-more")?;
+        }
+        if app
+            .screen()
             .layout("Subscription 01")?
             .is_some_and(|row| !row.clipped)
         {
             break;
         }
-        if app.scroll("Subscription details", Points(380.0)).is_err() {
+        if app.scroll("text:Plans", Points(380.0)).is_err() {
             break;
         }
     }
@@ -180,10 +227,22 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
             .unwrap();
         }
     }
+    confirmed_plans(
+        &db,
+        &[
+            ("Scoped renewal", "资产:Renewal card", 3200, due.to_string()),
+            (
+                "Other subscription",
+                "资产:Other card",
+                1200,
+                today().plus_days(8).to_string(),
+            ),
+        ],
+    );
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
-    app.wait_for("text:Scoped renewal likely renews in 2 days")?;
+    app.wait_for("text:Scoped renewal due in 2 days")?;
     common::tab::press(&mut app, "pane-today", "Dismiss")?;
     // Dismissal persists in a host-owned table.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -196,30 +255,30 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
         .unwrap(),
         1
     );
-    assert!(!app.shows("text:Scoped renewal likely renews in 2 days"));
+    assert!(!app.shows("text:Scoped renewal due in 2 days"));
     app.wait_for("text:¥44.00")?;
     common::tab::press(
         &mut app,
         "pane-today",
         "id:extension-action-subscription-page",
     )?;
-    app.wait_for("text:Subscription details")?;
+    app.wait_for("text:Plans")?;
     assert!(!app.shows("id:extension-action-subscription-page"));
     app.press_ready("label:Back")?;
     app.press_ready("label:Assets")?;
     common::tab::press(&mut app, "pane-assets", "text:Renewal card")?;
-    app.wait_for("text:Subscription charges")?;
-    app.wait_for("text:About ¥32.00 a month")?;
+    app.wait_for("text:Fixed expenses")?;
+    app.wait_for("text:Monthly average: ¥32.00")?;
     assert!(!app.shows("text:Other subscription"));
     app.press_ready("label:Back")?;
     app.wait_for("text:Other card")?;
     app.press_ready("text:Other card")?;
-    app.wait_for("text:About ¥12.00 a month")?;
+    app.wait_for("text:Monthly average: ¥12.00")?;
     assert!(!app.shows("text:Scoped renewal"));
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
-    assert!(!app.shows("text:Scoped renewal likely renews in 2 days"));
+    assert!(!app.shows("text:Scoped renewal due in 2 days"));
     Ok(())
 }
 
@@ -229,7 +288,7 @@ fn multi_slot_native_reads_preserve_private_storage_and_review_uses_selected_per
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
-    seed_subscriptions(dir.path());
+    seed_subscriptions(dir.path(), true);
     let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{"type":"tool_use","id":"scoped-reading","name":"emit_result","input":{"reading":[{"text":"Scoped count: ","fact":null},{"text":null,"fact":"ext:scoped-test.selected"}],"highlights":[],"questions":[]}}]});
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network(200, reply)));
     let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"3","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
@@ -409,7 +468,7 @@ fn a_revoked_read_finance_grant_keeps_the_card_away_across_restarts() -> Result<
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
-    seed_subscriptions(dir.path());
+    seed_subscriptions(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     drop(app);
@@ -446,7 +505,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
-    seed_subscriptions(dir.path());
+    seed_subscriptions(dir.path(), true);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     app.press_ready("label:Settings")?;
@@ -465,13 +524,13 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     assert!(!app.shows("text:Data flow"));
     app.press_ready("text:Extensions")?;
     app.wait_for("id:extension-subs")?;
-    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:固定支出管理")?;
     app.open_extension_section("Permissions")?;
     app.wait_for("text:Read CNY transactions (recent days only)")?;
     app.wait_for("text:Publish figures for the Review reading")?;
     app.press_ready("label:Back")?;
     // Off: its card leaves at once; the unrelated event extension stays granted.
-    app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
+    app.press_ready("id:extension-subs >> label:Enable 固定支出管理")?;
     app.press_ready("text:日常追踪")?;
     app.open_extension_section("Permissions")?;
     app.wait_for("text:Add own event records (only when tapped)")?;
@@ -484,8 +543,8 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.wait_for_gone("text:¥246.00", GONE)?;
     // On again, but without reading transactions: it has nothing to show.
     app.open_extension_manager()?;
-    app.press_ready("id:extension-subs >> label:Enable 订阅追踪")?;
-    app.press_ready("text:订阅追踪")?;
+    app.press_ready("id:extension-subs >> label:Enable 固定支出管理")?;
+    app.press_ready("text:固定支出管理")?;
     app.wait_for("text:Permissions")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
@@ -513,7 +572,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     assert!(facts, "unrelated grant remains enabled");
     drop(db);
     open_extensions(&mut app)?;
-    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:固定支出管理")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
     app.press_ready("label:Back")?;
@@ -528,7 +587,7 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
-    seed_subscriptions(dir.path());
+    seed_subscriptions(dir.path(), true);
     let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{
         "type":"tool_use","id":"reading-ext","name":"emit_result",
         "input":{"reading":[{"text":"Subscriptions come to ","fact":null},
@@ -541,7 +600,7 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     extension_action(&mut app, "open-reading")?;
     generate_reading(&mut app)?;
     app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
-    app.wait_for("id:extension-action-reading-fact-1 >> text:Subscriptions per month · 订阅追踪")?;
+    app.wait_for("id:extension-action-reading-fact-1 >> text:Monthly average · 固定支出管理")?;
     app.wait_for("id:extension-action-reading-fact-1 >> text:¥246.00")?;
     Ok(())
 }
@@ -740,7 +799,7 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     let target = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(target.path()), Vec::new(), None);
     drop(app);
-    seed_subscriptions(target.path());
+    seed_subscriptions(target.path(), true);
     let (mut app, _) = start_in(Some(target.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     app.press_ready("label:Settings")?;

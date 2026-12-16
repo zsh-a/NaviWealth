@@ -122,13 +122,13 @@ test('follows reachable section indexes once and rebases links from each directo
 
 test('inventory follows source directories and distribution, not Store IDs or counts', (t) => {
   const {write, check} = repository(t);
-  write('extensions/ccb-import/manifest.json', '{"id":"ccb"}');
+  write('extensions/sample-bank/manifest.json', '{"id":"sample"}');
   write('extensions/today/manifest.json', '{"id":"today"}');
-  write('extensions/store-metadata.json', '{"ccb-import":{}}');
+  write('extensions/store-metadata.json', '{"sample-bank":{}}');
   const inventory = '### Bundled with the APK\n| `today` | Home |\n' +
-    '### Optional Store packages\n| `ccb-import` | Bank |\n';
+    '### Optional Store packages\n| `sample-bank` | Bank |\n';
   write('extensions/README.md', inventory);
   assert.deepEqual(check(), []);
-  write('extensions/README.md', inventory.replace('ccb-import', 'ccb'));
-  assert.deepEqual(check(), ['extensions/README.md: Optional Store packages must list ccb-import']);
+  write('extensions/README.md', inventory.replace('sample-bank', 'sample'));
+  assert.deepEqual(check(), ['extensions/README.md: Optional Store packages must list sample-bank']);
 });

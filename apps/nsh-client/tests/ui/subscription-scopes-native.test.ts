@@ -17,17 +17,35 @@ test("Subscription contributions and owner dismissal", async () => {
       locale: "en-US",
       width: colorScheme === "light" ? 390 : 360,
       height: colorScheme === "light" ? 844 : 640,
-      colorScheme, reducedMotion: true, network: {}, host: {params:{testMode:true}},
+      colorScheme,
+      reducedMotion: true,
+      network: {},
+      host: { params: { testMode: true } },
     });
     const snap = (name: string) => app.screenshot(`.nsh/v5-scoped-${colorScheme}-${name}.png`);
+    await app.waitFor("text:Pending: 2");
+    await reveal(app, "text:Fixed expenses", colorScheme === "light" ? 380 : 620);
+    await app.press("id:extension-action-subscription-page");
+    await app.waitFor("text:Plans");
+    await snap("pending");
+    await app.press("text:Renewal service");
+    await app.waitFor("id:extension-action-save-plan");
+    await snap("confirm");
+    await reveal(app, "id:extension-action-save-plan", 440);
+    await app.press("id:extension-action-save-plan");
+    await app.waitFor("text:¥32.00");
+    await app.press("id:extension-action-plans-pending");
+    await app.press("text:Other subscription");
+    await reveal(app, "id:extension-action-save-plan", 440);
+    await app.press("id:extension-action-save-plan");
     await app.waitFor("text:¥44.00");
-    await app.waitFor("text:Renewal service likely renews in 2 days");
-    await reveal(app,"text:Subscriptions",colorScheme === "light" ? 380 : 620);
+    await app.back();
+    await app.waitFor("text:Renewal service due in 2 days");
     await snap("suggestion");
     await app.press("text:Dismiss");
-    await app.waitFor("text:Renewal service likely renews in 2 days", {state:"gone"});
+    await app.waitFor("text:Renewal service due in 2 days", { state: "gone" });
     await app.press("id:extension-action-subscription-page");
-    await app.waitFor("text:Subscription details");
+    await app.waitFor("text:Plans");
     await snap("page");
     expect(app.shows("id:extension-action-subscription-page")).toBe(false);
     await app.waitFor("text:Renewal service");
@@ -36,19 +54,19 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.press("label:Back");
     await app.press("label:Assets");
     await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
-    await reveal(app,"id:extension-action-account-1",500);
+    await reveal(app, "id:extension-action-account-1", 500);
     await app.press("id:extension-action-account-1");
-    await app.waitFor("text:Subscription charges");
-    await reveal(app,"text:Subscription charges",360);
+    await app.waitFor("text:Fixed expenses");
+    await reveal(app, "text:Fixed expenses", 360);
     await snap("account");
     await app.press("label:Back");
     await app.press("label:Today");
     await app.press("label:Settings");
-    await reveal(app,"text:Personal Agent",530);
+    await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
-    await app.press("text:订阅追踪");
-    await app.waitFor("text:Subscription settings");
-    await reveal(app,"text:Subscription settings",colorScheme === "light" ? 630 : 930);
+    await app.press("text:固定支出管理");
+    await app.waitFor("text:Fixed expense settings");
+    await reveal(app, "text:Fixed expense settings", colorScheme === "light" ? 630 : 930);
     await snap("settings");
   }
 }, 180000);

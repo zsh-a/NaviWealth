@@ -157,7 +157,7 @@ fn extension_icon(id: &str, category: &str) -> Icon {
         "review-overview" => Icon::TabReview,
         "valuation-maintenance" | "asset-history" | "recorded-net-worth" => Icon::Chart,
         "events" | "subs" => Icon::Calendar,
-        "ccb-import" | "statement-importers" => Icon::Receipt,
+        "statement-importers" => Icon::Receipt,
         "afu-wl-scale" => Icon::Scale,
         "garmin-health" => Icon::Watch,
         _ => match category {

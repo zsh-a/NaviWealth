@@ -50,7 +50,12 @@ class Checks:
             self.app("env", "NW_PREVIEW=account,meals,finance,assets,holdings,goal,weights,event-review",
                      "nsh", "test", "--target", "linux", path)
         elif path == "tests/ui/extension-import-native.test.ts":
-            self.app("env", "NW_PREVIEW=ccb-import", "NW_PREVIEW_ROUTE=statement-import",
+            self.app("env", "NW_PREVIEW=ccb-statement", "NW_PREVIEW_ROUTE=statement-import",
+                     "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/subscription-scopes-native.test.ts":
+            self.app("env", "NW_PREVIEW=subscription-scopes", "nsh", "test", "--target", "linux", path)
+        elif path == "tests/ui/subscription-hook-native.test.ts":
+            self.app("env", "NW_PREVIEW=subscription-hook", "NW_PREVIEW_ROUTE=statement-import",
                      "nsh", "test", "--target", "linux", path)
         elif path == "tests/ui/garmin-health-native.test.ts":
             self.app("env", "NW_PREVIEW=garmin-health", "nsh", "test", "--target", "linux", path)

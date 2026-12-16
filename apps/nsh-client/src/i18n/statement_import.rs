@@ -62,6 +62,7 @@ pub fn provider_name(provider_key: &str) -> String {
     match provider_key {
         "alipay" => copy("Alipay", "支付宝").into(),
         "wechat" => copy("WeChat Pay", "微信支付").into(),
+        "ccb" => copy("CCB debit card", "建行储蓄卡").into(),
         "cmb-credit" => copy("CMB credit card", "招行信用卡").into(),
         "bank-sms" => copy("Bank SMS", "银行短信").into(),
         "generic" => copy("Statement", "账单").into(),

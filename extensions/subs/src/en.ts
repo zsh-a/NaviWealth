@@ -1,74 +1,147 @@
-/** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
-  // 需要授权读取近期人民币交易。未查询订阅。
-  "1ga2fwh": "Needs permission to read recent CNY transactions. Subscriptions were not checked.",
-  // 识别的月度订阅数
-  "1fwti5r": "Monthly subscriptions found",
-  // 预计每月订阅合计
-  arbasn: "Estimated monthly subscription total",
-  // %{v} %{v1}，预计 %{next} 续费
-  w12u63: "%{v} %{v1}, renews around %{next}",
-  // 按近90日人民币实际扣款识别：%{length} 暂定月度订阅，预计每月 %{v}。未验证取消或续费状态。
-  "17wl311":
-    "From actual CNY charges in the last 90 days: tentative monthly subscriptions: %{length}, about %{v} a month. Cancellation or renewal status isn't verified.",
-  // 预计未过期续费 %{length} 项，列出 %{length1} 项：
-  vvv0ss: "Upcoming renewals: %{length}; listing %{length1}:",
+  // 月均固定支出
+  "1cnyh09": "Monthly average",
+  // 年度固定支出
+  rxcygu: "Annual cost",
+  // 需要授权读取近期人民币交易。未查询固定支出。
+  "1cap975": "Needs permission to read recent CNY transactions. Fixed expenses were not checked.",
+  // 已确认计划
+  "95sxjs": "Confirmed plans",
+  // 已确认 %{n} 项，月均 %{month}，全年 %{year}。以下为预计扣款，不代表实际入账。
+  "1qzfv77":
+    "Confirmed: %{n}. Monthly average: %{month}. Annual cost: %{year}. These are expected charges, not postings.",
+  // 待确认 %{n} 项，未计入合计。
+  "1a2js3f": "Pending: %{n}, excluded from totals.",
   // %{name} 换了扣款账户？
   "16ajaqq": "Did %{name} change its payment account?",
   // 账单使用「%{v}」，之前连续扣款在「%{v1}」
   f2g8mu: "The statement uses “%{v}”; earlier charges were on “%{v1}”",
-  // 账户未知
-  t2tqbj: "Unknown account",
   // 1 天
   zjl947: "1 day",
   // 3 天
   hbeunx: "3 days",
   // 7 天
   zydcpd: "7 days",
-  // 订阅每月合计
-  "1y5xnd8": "Subscriptions per month",
-  // %{name} 预计今日续费
-  "1559klj": "%{name} likely renews today",
-  // %{name} 预计 %{days} 天后续费
-  "18agnyz": "%{name} likely renews in %{days} days",
-  // 此前扣款
-  "1m1fnz3": "Earlier charges",
-  // 预计下次 %{next}
-  "1ew256q": "Next around %{next}",
-  // 预计 %{next}
-  "325p1a": "Around %{next}",
+  // %{name} 预计今天扣款
+  "4omal0": "%{name} due today",
+  // %{name} 预计 %{days} 天后扣款
+  "1tqgx6k": "%{name} due in %{days} days",
   // 提前提醒
   "4hvbn4": "Remind ahead",
   // 保存的提前提醒设置无效，请重新选择。
-  iuy2vj: "The saved reminder setting is invalid; choose again.",
-  // 在打开应用时显示即将续费的提醒。
-  "10wl6gx": "Show upcoming renewals when the app opens.",
-  // 查看订阅明细
-  yybjqg: "Subscription details",
-  // 订阅
-  "1k0gq5c": "Subscriptions",
-  // %{length} 个订阅 · 每月
-  h24rbh: "Subscriptions: %{length} · per month",
-  // 订阅扣款
-  "1wteoat": "Subscription charges",
-  // 预计每月合计 %{v}
-  "1ohjgcb": "About %{v} a month",
-  // 历史扣款 · 已确认过账户变更
-  "1re5yah": "Past charges · account change confirmed",
-  // 全部订阅
-  "7bk8y0": "All subscriptions",
-  // 请在扩展设置中允许读取近期人民币交易。
-  v2zfa6: "Allow reading recent CNY transactions in extension settings.",
-  // 暂无可识别的月度订阅。按近期实际扣款自动识别。
-  "1be6utk": "No monthly subscriptions found. They're detected from recent actual charges.",
-  // 预计每月
-  "1qfn1l5": "Per month (est.)",
-  // %{length} 个订阅 · 按实际扣款识别
-  "1pk454u": "Subscriptions: %{length} · detected from actual charges",
-  // 订阅明细
-  "1o9xx1g": "Subscription details",
-  // 按金额排序 · 色条表示月度金额占比
-  "1wn8mgn": "Sorted by amount · bars show each one's share of the monthly total",
+  iuy2vj: "Select a valid reminder interval.",
+  // 打开应用时提醒即将到期的扣款。
+  "2tph3f": "See upcoming charges when you open the app.",
+  // 查看固定支出
+  "1xgv3mo": "View fixed expenses",
+  // 待确认
+  vlu9xm: "Pending",
+  // 已过期
+  "1g217or": "Overdue",
+  // 金额变化
+  rd9vol: "Price change",
+  // 已暂停
+  lsqcej: "Paused",
+  // 已忽略
+  "1s1zmcn": "Ignored",
+  // 只列出候选、变价和已过期的计划。确认前不计入合计。
+  "1pq93p8": "New, changed and overdue plans stay out of totals until confirmed.",
+  // 暂停和忽略的项目不会提醒或计入合计。
+  "1qb3610": "Paused and ignored items are excluded from reminders and totals.",
+  // 还没有生效的计划，可手动添加房租、保险或会员费。
+  "1fsacji": "No active plans. Add rent, insurance or a membership.",
+  // 全年 %{v} · %{n} 项生效
+  "7rwnjo": "%{v} per year · %{n} active",
+  // 下次扣款 %{date}
+  m3sevb: "Next charge %{date}",
+  // 支出计划
+  "19sbl33": "Plans",
+  // 新增
+  "159s6ub": "Add",
+  // 计划状态
+  "1dc9xen": "Plan status",
+  // 生效中
+  t20ka5: "Active",
+  // 待确认 %{n}
+  "1wbifev": "Pending %{n}",
+  // 已停用
+  "1wv0i2h": "Inactive",
+  // 允许读取人民币交易后，可发现周期扣款并查看关联计划。
+  "1r4wecg": "Allow access to CNY transactions to discover charges and see linked plans.",
+  // 查看更多
+  vrh2fz: "Show more",
   // 正在读取…
-  "19m6zxj": "Reading…",
+  "19m6zxj": "Loading…",
+  // 固定支出设置
+  "1e8jofs": "Fixed expense settings",
+  // 管理固定支出
+  qqccev: "Manage fixed expenses",
+  // 固定支出
+  "1jbf5ng": "Fixed expenses",
+  // %{n} 项待确认
+  "16b0q2w": "Pending: %{n}",
+  // 月均 %{v}
+  "1dm7prt": "Monthly average: %{v}",
+  // 此前扣款
+  "1m1fnz3": "Earlier charges",
+  // 每月
+  "9g1toi": "Monthly",
+  // 每季度
+  "1m0z4ur": "Quarterly",
+  // 每年
+  exfmym: "Yearly",
+  // 新增固定支出
+  "12cp28a": "Add expense plan",
+  // 确认固定支出
+  "2sa8e": "Confirm expense plan",
+  // 编辑计划
+  "19rwssb": "Edit plan",
+  // 未能保存，请返回列表重新打开。
+  "15p1yib": "Could not save. Reopen the plan and try again.",
+  // 请填写名称，最多 80 个字符。
+  "1369l5w": "Use a name of up to 80 characters.",
+  // 请输入大于零的人民币金额，最多两位小数。
+  "15koqf5": "Enter a positive CNY amount with up to two decimals.",
+  // 请选择今天或之后的扣款日。
+  x3phtq: "Choose today or a later date.",
+  // 已有同名计划，请修改名称。
+  "1v2wlip": "Choose a different plan name.",
+  // 取消
+  "1589w37": "Cancel",
+  // 最近扣款 %{date} · %{amount}
+  nt3rh6: "Last charge %{date} · %{amount}",
+  // 原金额 %{v}，请核对新金额。
+  "1dokje7": "Previously %{v}. Check the new amount.",
+  // 名称
+  hzx914: "Name",
+  // 支出名称
+  "1jo2bax": "Expense name",
+  // 例如房租、视频会员
+  "17ils36": "Rent, streaming, insurance…",
+  // 每次金额（元）
+  wwrkrp: "Charge amount (CNY)",
+  // 每次金额
+  pd0n57: "Charge amount",
+  // 扣款周期
+  "1xd4ltt": "Billing cycle",
+  // 下次扣款日
+  "6hurtz": "Next charge",
+  // 顺延至下期
+  "1gw5k": "Move to next cycle",
+  // 只管理计划和提醒，不会自动记账。
+  "1ptmii2": "Plans and reminders do not post transactions.",
+  // 确认加入
+  cm7pe0: "Confirm plan",
+  // 恢复计划
+  "1r4gju3": "Resume plan",
+  // 保存计划
+  "9kphqb": "Save plan",
+  // 忽略此商户的建议
+  qt78c6: "Ignore suggestions for this merchant",
+  // 暂停计划
+  "11g3fh0": "Pause plan",
+  // 确认移除，不影响账本
+  uiyixn: "Confirm removal · keep ledger entries",
+  // 移除计划
+  "9szcg9": "Remove plan",
 };

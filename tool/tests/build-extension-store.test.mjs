@@ -14,11 +14,11 @@ function keyPair() {
   };
 }
 
-test("official listing is generated from the five curated optional manifests and pins exact installer bytes", () => {
+test("official listing is generated from the four curated optional manifests and pins exact installer bytes", () => {
   const { catalog, packages } = buildCatalog();
-  assert.deepEqual(catalog.entries.map((entry) => entry.id).sort(), ["afu-wl-scale", "ccb", "events", "garmin-health", "subs"]);
+  assert.deepEqual(catalog.entries.map((entry) => entry.id).sort(), ["afu-wl-scale", "events", "garmin-health", "subs"]);
   assert.ok(catalog.entries.every((entry) => entry.dependencies.length === 0));
-  assert.equal(packages.size, 5);
+  assert.equal(packages.size, 4);
   assert.equal(catalog.format, 2);
   for (const entry of catalog.entries) {
     const bytes = packages.get(entry.package);

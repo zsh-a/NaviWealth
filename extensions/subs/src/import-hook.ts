@@ -1,20 +1,12 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { tr } from "./i18n";
-import {
-  accountName,
-  dayNumber,
-  detect,
-  hash,
-  metadata,
-  metadataKey,
-  type Subscription,
-} from "./model";
+import { type Bill, dayNumber, detect, hash, metadata, metadataKey } from "./model";
 
 // A hook sees only the just-committed CNY rows and the bounded *prior* ledger.
 // It cannot write storage. The owner must separately confirm the proposed move.
 export function importCommitted(input: NaviExtension.HookInput): NaviExtension.HookOutput {
-  const prior = detect(input.transactions).filter((s): s is Subscription & { account: string } =>
-    Boolean(s.account),
+  const prior = detect(input.transactions).filter(
+    (s): s is Bill & { account: string; last: string } => Boolean(s.account && s.last),
   );
   const candidates = new Map<string, NaviExtension.HookSuggestion[]>();
   for (const row of input.rows) {
@@ -26,8 +18,7 @@ export function importCommitted(input: NaviExtension.HookInput): NaviExtension.H
         s.name === row.payee &&
         s.minor === -row.minor &&
         s.account !== row.account &&
-        dayNumber(row.day) - dayNumber(s.last) >= 27 &&
-        dayNumber(row.day) - dayNumber(s.last) <= 32,
+        Math.abs(dayNumber(row.day) - dayNumber(s.due)) <= 3,
     );
     if (possible.length !== 1) {
       continue;
@@ -61,8 +52,8 @@ export function importCommitted(input: NaviExtension.HookInput): NaviExtension.H
       key: `account-change-${hash([old.name, old.minor, old.account, row.account, row.id])}`,
       title: tr("%{name} 换了扣款账户？", { name: old.name }),
       subtitle: tr("账单使用「%{v}」，之前连续扣款在「%{v1}」", {
-        v: accountName(row.account),
-        v1: accountName(old.account),
+        v: row.account.slice(row.account.indexOf(":") + 1),
+        v1: old.account.slice(old.account.indexOf(":") + 1),
       }),
       patch: [{ key, expected: previous, value }],
     };

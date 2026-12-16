@@ -30,6 +30,7 @@ pub enum CanonicalSource {
     Alipay,
     Wechat,
     CmbCredit,
+    Ccb,
     BankSms,
     Generic,
 }
@@ -40,6 +41,7 @@ impl CanonicalSource {
             Self::Alipay => "alipay",
             Self::Wechat => "wechat",
             Self::CmbCredit => "cmb-credit",
+            Self::Ccb => "ccb",
             Self::BankSms => "bank-sms",
             Self::Generic => "generic",
         }

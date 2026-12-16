@@ -405,7 +405,7 @@ mod tests {
                     Permission::ModelTasks,
                 ]
             );
-            crate::extension_host::commit(prepared, vec![Permission::ReadToday])
+            crate::extension_host::commit_pairs(prepared, vec![Permission::ReadToday], Vec::new())
                 .await
                 .unwrap();
             assert_eq!(
@@ -426,9 +426,13 @@ mod tests {
             let prepared = crate::extension_host::prepare_package(package)
                 .await
                 .unwrap();
-            crate::extension_host::commit(prepared, vec![Permission::ReadHealthSeries])
-                .await
-                .unwrap();
+            crate::extension_host::commit_pairs(
+                prepared,
+                vec![Permission::ReadHealthSeries],
+                Vec::new(),
+            )
+            .await
+            .unwrap();
             assert_eq!(available(optional).as_deref(), Some(id));
             crate::extension_host::set_granted(id, Permission::ReadHealthSeries, false).unwrap();
             db::with(|connection| {

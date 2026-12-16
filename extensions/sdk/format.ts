@@ -104,6 +104,8 @@ export function sourceName(source: NaviExtension.RecordOrigin): string {
           return tr("支付宝");
         case "wechat":
           return tr("微信支付");
+        case "ccb":
+          return chinese() ? "建行储蓄卡" : "CCB debit card";
         case "cmb-credit":
           return tr("招行信用卡");
         case "bank-sms":

@@ -30,7 +30,7 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
     assert!(network.requests().is_empty());
     let configured =
         option_env!("NW_EXTENSION_STORE_PUBLIC_KEY").is_some_and(|key| !key.is_empty());
-    for id in ["afu-wl-scale", "ccb", "events", "garmin-health", "subs"] {
+    for id in ["afu-wl-scale", "events", "garmin-health", "subs"] {
         app.type_ready("id:extension-store-search", id)?;
         app.wait_for(&format!("id:store-{id}"))?;
         if id != "garmin-health" {
@@ -41,6 +41,7 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
     for retired in [
         "asset-history",
         "budget-spending",
+        "ccb",
         "caffeine",
         "recorded-net-worth",
         "supplement-tracker",

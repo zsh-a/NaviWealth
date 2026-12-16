@@ -255,7 +255,8 @@ fn state() -> Signal<State> {
 
 // Retired official listings must not reappear from an older signed directory.
 fn curated(catalog: &Catalog) -> Vec<StoreEntry> {
-    let mut unavailable = BTreeSet::from(["budget-spending", "caffeine", "supplement-tracker"]);
+    let mut unavailable =
+        BTreeSet::from(["budget-spending", "caffeine", "supplement-tracker", "ccb"]);
     loop {
         let before = unavailable.len();
         for entry in &catalog.entries {
@@ -555,7 +556,7 @@ mod tests {
     #[test]
     fn offline_inventory_contains_only_optional_metadata_and_matches_core_partition() {
         let catalog = offline();
-        assert_eq!(catalog.entries.len(), 5);
+        assert_eq!(catalog.entries.len(), 4);
         assert_eq!(catalog.issued_at, 0);
         let core: BTreeSet<_> = navi_extensions::examples::BUILT_INS
             .iter()
@@ -578,7 +579,7 @@ mod tests {
                 .iter()
                 .map(|entry| entry.id.as_str())
                 .collect::<BTreeSet<_>>(),
-            BTreeSet::from(["afu-wl-scale", "ccb", "events", "garmin-health", "subs"])
+            BTreeSet::from(["afu-wl-scale", "events", "garmin-health", "subs"])
         );
         let data: Value = serde_json::from_str(OFFLINE).unwrap();
         assert!(
@@ -712,7 +713,7 @@ mod tests {
         );
         installed.insert("subs".into(), version("subs"));
         assert!(plan(&catalog.entries, "subs", &installed, true).is_err());
-        installed.insert("subs".into(), "3.0.0".into());
+        installed.insert("subs".into(), "4.0.0".into());
         assert!(plan(&catalog.entries, "subs", &installed, true).is_err());
         let mut invalid = catalog.entries.clone();
         invalid
@@ -735,9 +736,9 @@ mod tests {
         let mut value = public_catalog();
         let entries = value["entries"].as_array_mut().unwrap();
         let mut retired = entries[0].clone();
-        retired["id"] = json!("caffeine");
+        retired["id"] = json!("ccb");
         retired["package"] = json!(filename(
-            "caffeine",
+            "ccb",
             retired["version"].as_str().unwrap(),
             retired["sha256"].as_str().unwrap()
         ));
@@ -749,7 +750,7 @@ mod tests {
             dependent["version"].as_str().unwrap(),
             dependent["sha256"].as_str().unwrap()
         ));
-        dependent["dependencies"] = json!(["caffeine"]);
+        dependent["dependencies"] = json!(["ccb"]);
         entries.push(dependent);
         let verified = verify_catalog(
             &signed(&serde_json::to_vec(&value).unwrap(), &key),

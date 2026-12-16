@@ -1,8 +1,0 @@
-{
-  "name": "@naviwealth/extension-ccb",
-  "private": true,
-  "scripts": {
-    "check": "nsh check",
-    "build": "node ../../tool/build-extensions.mjs ccb-import"
-  }
-}

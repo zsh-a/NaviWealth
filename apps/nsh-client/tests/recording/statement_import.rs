@@ -378,7 +378,7 @@ fn persisted_external_report_remains_reviewable_without_its_parser() -> Result<(
     // An already validated report from a prior installation: no script, raw
     // file or grant for the removed parser is needed to resume it.
     let provider = Provider::Extension(
-        ExtensionProvider::new("ccb", "建设银行导入".into(), "1.0.0".into()).unwrap(),
+        ExtensionProvider::new("payroll", "Payroll reader".into(), "1.0.0".into()).unwrap(),
     );
     let report = Report {
         provider: provider.clone(),
@@ -392,7 +392,7 @@ fn persisted_external_report_remains_reviewable_without_its_parser() -> Result<(
             payee: Some("工资".into()),
             item: None,
             provider_type: None,
-            payment_method: Some("建设银行储蓄卡(0457)".into()),
+            payment_method: Some("Payroll account".into()),
             amount: 1200000,
             currency: "CNY".into(),
             kind: Kind::Income,
@@ -400,21 +400,21 @@ fn persisted_external_report_remains_reviewable_without_its_parser() -> Result<(
             reference: Some("b1".into()),
         }],
     };
-    let own = Account::parse("资产:CCB checking").unwrap();
+    let own = Account::parse("资产:Payroll checking").unwrap();
     let mut rules = Rules::default();
-    rules.remember_method(provider, "建设银行储蓄卡(0457)", own.clone());
+    rules.remember_method(provider, "Payroll account", own.clone());
     repository::save_rules(&db, &rules).unwrap();
-    let mut prepared = store::read_parsed("ccb-statement.csv", report, rules, Vec::new()).unwrap();
+    let mut prepared = store::read_parsed("payroll.csv", report, rules, Vec::new()).unwrap();
     store::keep_prepared(&db, &mut prepared).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     enter(&mut app)?;
-    app.wait_for("text:Parsed locally by extension 建设银行导入 · 1.0.0")?;
+    app.wait_for("text:Parsed locally by extension Payroll reader · 1.0.0")?;
     app.wait_for("id:import-summary >> text:Income ¥12,000.00")?;
     app.press_ready("id:import-summary >> text:Import 1")?;
     app.press_ready("task-sheet >> text:Confirm import")?;
     app.wait_for("1 record saved")?;
     let entries = repository::transactions(&db).unwrap();
-    assert_eq!(entries[0].id, "ext:ccb:b1");
+    assert_eq!(entries[0].id, "ext:payroll:b1");
     assert_eq!(entries[0].amount_in(&own), 1200000);
     app.press_ready("Undo import")?;
     app.wait_for("label:Records")?;

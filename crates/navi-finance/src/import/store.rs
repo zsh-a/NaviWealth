@@ -1025,7 +1025,8 @@ mod tests {
     fn parsed_report(id: &str, version: &str) -> statement::Report {
         statement::Report {
             provider: Provider::Extension(
-                statement::ExtensionProvider::new(id, "CCB reader".into(), version.into()).unwrap(),
+                statement::ExtensionProvider::new(id, "Sample reader".into(), version.into())
+                    .unwrap(),
             ),
             rows: vec![statement::Row {
                 line: Some(2),
@@ -1035,12 +1036,12 @@ mod tests {
                 payee: Some("Lunch".into()),
                 item: None,
                 provider_type: None,
-                payment_method: Some("CCB card".into()),
+                payment_method: Some("Sample card".into()),
                 amount: -1234,
                 currency: "CNY".into(),
                 kind: Kind::Expense,
                 category_hint: Some("dining".into()),
-                reference: Some("ccb-1".into()),
+                reference: Some("row-1".into()),
             }],
             issues: vec![statement::Issue {
                 line: 3,
@@ -1054,13 +1055,13 @@ mod tests {
     fn external_report_resumes_without_a_reader_and_keeps_namespace_across_versions() {
         let db = db();
         let bank = Account::parse("资产:建设银行").unwrap();
-        let report = parsed_report("ccb-import", "1.0");
+        let report = parsed_report("sample-bank", "1.0");
         let mut prepared =
             read_parsed("bank.csv", report.clone(), Rules::default(), Vec::new()).unwrap();
         prepared
             .draft
             .rules
-            .remember_method(report.provider.clone(), "CCB card", bank.clone());
+            .remember_method(report.provider.clone(), "Sample card", bank.clone());
         keep_prepared(&db, &mut prepared).unwrap();
         let resumed = active(&db).unwrap().unwrap();
         assert!(
@@ -1073,13 +1074,13 @@ mod tests {
         assert_eq!(resumed.review()[0].status, Status::New);
         let receipt = confirm(&db, &resumed).unwrap().unwrap();
         let journal = repository::transactions(&db).unwrap();
-        assert_eq!(journal[0].id, "ext:ccb-import:ccb-1");
+        assert_eq!(journal[0].id, "ext:sample-bank:row-1");
         assert_eq!(journal[0].amount_in(&bank), -1234);
         let rules = repository::rules(&db).unwrap();
-        assert_eq!(rules.methods["ext:ccb-import"]["CCB card"], bank);
+        assert_eq!(rules.methods["ext:sample-bank"]["Sample card"], bank);
         let new_version = read_parsed(
             "new.csv",
-            parsed_report("ccb-import", "2.0"),
+            parsed_report("sample-bank", "2.0"),
             rules.clone(),
             journal.clone(),
         )
@@ -1100,12 +1101,12 @@ mod tests {
     #[test]
     fn malformed_external_report_cannot_be_persisted_or_restored() {
         let db = db();
-        let mut report = parsed_report("ccb-import", "1.0");
+        let mut report = parsed_report("sample-bank", "1.0");
         report.rows[0].line = Some(3);
         assert!(read_parsed("bad.csv", report, Rules::default(), Vec::new()).is_err());
         let mut prepared = read_parsed(
             "bank.csv",
-            parsed_report("ccb-import", "1.0"),
+            parsed_report("sample-bank", "1.0"),
             Rules::default(),
             Vec::new(),
         )

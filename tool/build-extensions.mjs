@@ -32,18 +32,20 @@ function main(args) {
       installers.set(name, signPackage(expected));
     }
   }
+  const files = readdirSync(destination).filter(file => file.endsWith(".nshpkg"));
+  for (const file of files) {
+    if (!packages.includes(file.slice(0, -7))) throw new Error(`Installer has no source package: ${file}`);
+  }
+  // A full rebuild drops obsolete public roots after the installer and its
+  // sources have both been retired. Checks and partial builds stay strict.
+  for (const name of Object.keys(roots)) {
+    if ((check || requested.length) && !packages.includes(name)) throw new Error(`Public root has no source package: ${name}`);
+  }
   for (const [name, signed] of installers) {
     const filename = join(destination, `${name}.nshpkg`);
     writeFileSync(filename, signed.bytes);
     roots[name] = signed.root;
     console.log(`Built ${name} → ${filename.slice(repo.length + 1)}`);
-  }
-  const files = readdirSync(destination).filter(file => file.endsWith(".nshpkg"));
-  for (const file of files) {
-    if (!packages.includes(file.slice(0, -7))) throw new Error(`Installer has no source package: ${file}`);
-  }
-  for (const name of Object.keys(roots)) {
-    if (!packages.includes(name)) throw new Error(`Public root has no source package: ${name}`);
   }
   const orderedRoots = Object.fromEntries(packages.map(name => {
     if (!roots[name]) throw new Error(`Missing public root for ${name}`);

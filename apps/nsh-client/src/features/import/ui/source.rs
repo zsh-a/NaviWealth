@@ -115,6 +115,11 @@ pub(super) fn entry_body(
                 formats,
                 Icon::Conversation,
             ),
+            data::Reader::Ccb => (
+                tr::copy("CCB debit card statement", "建行储蓄卡账单").into(),
+                formats,
+                Icon::CreditCard,
+            ),
             data::Reader::Cmb => (
                 tr::copy("CMB credit card statement", "招行信用卡账单").into(),
                 formats,

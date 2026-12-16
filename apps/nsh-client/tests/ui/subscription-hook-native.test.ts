@@ -14,7 +14,8 @@ test("V5 subscription account-move proposal", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/v5-subscription-hook-${colorScheme}-${name}.png`);
+    const snap = (name: string) =>
+      app.screenshot(`.nsh/v5-subscription-hook-${colorScheme}-${name}.png`);
     await app.waitFor("id:import-summary >> text:Selected 1");
     await app.press("id:import-summary >> text:Import 1");
     await app.waitFor("task-sheet >> text:Confirm import");
@@ -23,7 +24,7 @@ test("V5 subscription account-move proposal", async () => {
     if (colorScheme === "dark") {
       await app.press("Undo import");
       await app.press("label:Today");
-      await app.waitFor("text:Subscriptions");
+      await app.waitFor("text:Fixed expenses");
       expect(app.shows("text:Did Apple Music change its payment account?")).toBe(false);
       return;
     }
@@ -33,10 +34,10 @@ test("V5 subscription account-move proposal", async () => {
     await app.scroll("text:Did Apple Music change its payment account?", 350);
     await snap("suggestion");
     await app.press("text:Update");
-    await app.waitFor("text:Did Apple Music change its payment account?", {state:"gone"});
+    await app.waitFor("text:Did Apple Music change its payment account?", { state: "gone" });
     await app.press("id:extension-action-subscription-page");
-    await app.waitFor("text:Subscription details");
-    await app.waitFor("text:New wallet");
+    await app.waitFor("text:Plans");
+    await app.waitFor("text:/.*New wallet.*/");
     await snap("updated");
   }
 }, 150000);

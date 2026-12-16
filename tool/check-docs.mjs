@@ -102,8 +102,7 @@ function* targets(source) {
 }
 
 function checkPackages(root, source, failures) {
-  // Table keys and Store metadata use source directories, not manifest IDs
-  // (for instance, ccb-import is published as ccb).
+  // Table keys and Store metadata use source directories, not manifest IDs.
   const directory = path.join(root, 'extensions');
   const metadata = path.join(directory, 'store-metadata.json');
   if (!fs.existsSync(metadata)) {

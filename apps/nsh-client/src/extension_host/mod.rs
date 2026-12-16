@@ -46,7 +46,7 @@ pub use crate::extension_host::{
             outgoing as outgoing_pairs, set_pair_granted,
         },
         versions::{
-            Prepared, ReviewMode, bundled_update, commit, commit_pairs, commit_with_pairs, history,
+            Prepared, ReviewMode, bundled_update, commit_pairs, commit_with_pairs, history,
             prepare_bundled, prepare_bundled_recovery, prepare_package, prepare_rollback,
             recoverable_packages,
         },

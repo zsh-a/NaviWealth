@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  detect,
+  nextDate,
+  parseMinor,
+  savedPlan,
+  snapshot,
+} from "../src/model.ts";
+
+const charge = (day, minor = -1200, account = "资产:Wallet") => ({
+  day,
+  payee: "Music",
+  minor,
+  account,
+});
+const history = [charge("2026-01-31"), charge("2026-02-28")];
+const manual = {
+  name: "Rent",
+  minor: 240050,
+  cycle: 3,
+  due: "2026-04-01",
+  anchor: 1,
+  account: null,
+  payee: null,
+  state: "active",
+};
+function report(transactions, plans = {}, options = {}) {
+  return snapshot({
+    today: "2026-03-01",
+    scope: { type: "today" },
+    permissions: ["read-finance"],
+    transactions,
+    storage: { plans },
+    ...options,
+  });
+}
+
+test("only recent recurring expenses on the same account are suggested, never counted", () => {
+  const { active, pending, monthly } = report(history);
+  assert.equal(active.length, 0);
+  assert.equal(monthly, 0n);
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].due, "2026-03-31");
+  assert.equal(report(history, {}, { today: "2026-05-01" }).pending.length, 0);
+  for (const extra of [
+    charge("2026-02-28", 1200),
+    charge("2026-02-28", -1200, "资产:Other"),
+    charge("2026-02-02"),
+  ]) {
+    assert.deepEqual(detect([history[0], extra]), []);
+  }
+  assert.deepEqual(detect([...history, charge("2026-02-05")]), []);
+});
+
+test("calendar anchors handle short months, early payments, quarters and leap years", () => {
+  assert.equal(nextDate("2028-02-29", 12), "2029-02-28");
+  assert.equal(nextDate("2029-02-28", 3, 31), "2029-05-31");
+  assert.equal(
+    detect([charge("2026-01-01"), charge("2026-01-31")])[0].due,
+    "2026-03-01",
+  );
+  assert.equal(
+    detect([charge("2026-01-31"), charge("2026-03-01")])[0].due,
+    "2026-03-31",
+  );
+  assert.equal(
+    detect([charge("2025-12-12"), charge("2026-03-12")])[0].cycle,
+    3,
+  );
+  assert.equal(
+    detect([charge("2025-03-12"), charge("2026-03-12")])[0].cycle,
+    12,
+  );
+});
+
+test("a price change requires confirmation; undo restores the prior due date", () => {
+  const [candidate] = detect(history);
+  const plans = { [candidate.key]: savedPlan(candidate) };
+  const changed = report([...history, charge("2026-03-31", -1400)], plans, {
+    today: "2026-04-01",
+  });
+  assert.equal(changed.annual, 0n);
+  assert.equal(changed.pending.length, 1);
+  const [item] = changed.pending;
+  assert.equal(item.status, "changed");
+  assert.equal(item.previous, 1200);
+  assert.equal(item.minor, 1400);
+  assert.equal(item.due, "2026-04-30");
+  assert.equal(report(history, plans).active[0].due, "2026-03-31");
+  const original = report(history, plans, { today: "2026-04-01" });
+  assert.equal(original.pending[0].status, "overdue");
+  assert.equal(original.monthly, 0n);
+  assert.equal(
+    report([charge("2027-04-30")], plans, { today: "2027-05-01" }).active[0]
+      .due,
+    "2027-05-31",
+  );
+});
+
+test("paused and ignored plans stay suppressed; revoking finance hides linked plans only", () => {
+  const [candidate] = detect(history);
+  const plans = {
+    [candidate.key]: savedPlan(candidate),
+    "bill-manual": manual,
+  };
+  assert.equal(
+    report(history, plans, { scope: { type: "account", id: "资产:Wallet" } })
+      .monthly,
+    1200n,
+  );
+  assert.equal(report(history, plans, { permissions: [] }).monthly, 80017n);
+  for (const state of ["paused", "ignored"]) {
+    const result = report(history, {
+      [candidate.key]: { ...savedPlan(candidate), state },
+    });
+    assert.equal(result.inactive.length, 1);
+    assert.equal(result.pending.length, 0);
+    assert.equal(result.annual, 0n);
+  }
+});
+
+test("manual amounts use integer cents and round the monthly average once", () => {
+  assert.equal(parseMinor("2400.50"), 240050);
+  assert.equal(parseMinor("0.1"), 10);
+  for (const invalid of ["0", "1.001", "1e4", "-4", "0.00", ""]) {
+    assert.equal(parseMinor(invalid), null);
+  }
+  const result = report([], {
+    "bill-a": manual,
+    "bill-b": { ...manual, name: "Insurance", cycle: 12, minor: 10003 },
+  });
+  assert.equal(result.annual, 970203n);
+  assert.equal(result.monthly, 80850n);
+});

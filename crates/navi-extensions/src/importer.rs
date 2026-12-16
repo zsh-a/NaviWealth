@@ -24,6 +24,7 @@ pub enum ImportSource {
     Alipay,
     Wechat,
     CmbCredit,
+    Ccb,
     BankSms,
     Generic,
 }

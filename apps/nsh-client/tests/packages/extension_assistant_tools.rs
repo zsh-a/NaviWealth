@@ -305,7 +305,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         all.iter()
             .all(|name| !advertised(&model.requests()[0], name))
     );
-    for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
+    for name in ["Garmin 健康", "固定支出管理", "资产概览"] {
         manager(&mut app)?;
         app.open_installed_extension(&format!("text:{name}"))?;
         app.open_extension_section("Permissions")?;
@@ -332,7 +332,11 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
             .is_some_and(|text| text.contains("¥19.99")),
         "{subscriptions}"
     );
-    assert_eq!(subscriptions["facts"][1]["value"], 1999, "{subscriptions}");
+    assert_eq!(subscriptions["facts"][0]["value"], 0, "{subscriptions}");
+    assert_eq!(
+        subscriptions["facts"][1]["value"], 0,
+        "unconfirmed items are not costs"
+    );
     let history: Value = serde_json::from_str(&result(&requests[4], "history")).unwrap();
     assert_eq!(history["data"]["latest"]["net_minor"], "96002", "{history}");
     assert_eq!(history["data"]["points"]["limit"], 4);
@@ -345,7 +349,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     assert_eq!(grant_rows("assistant-tools"), 3);
     for (name, selector) in [
         ("Garmin 健康", "text:/^Read recent health series/"),
-        ("订阅追踪", "text:/^Read CNY transactions/"),
+        ("固定支出管理", "text:/^Read CNY transactions/"),
         ("资产概览", "text:/^Read full estimated asset history/"),
     ] {
         manager(&mut app)?;
@@ -367,10 +371,10 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         serde_json::from_str(&result(&requests[7], "denied-subscriptions")).unwrap();
     assert_eq!(
         denied["text"],
-        "Needs permission to read recent CNY transactions. Subscriptions were not checked."
+        "Needs permission to read recent CNY transactions. Fixed expenses were not checked."
     );
     assert!(denied["facts"].as_array().unwrap().is_empty());
-    for name in ["Garmin 健康", "订阅追踪", "资产概览"] {
+    for name in ["Garmin 健康", "固定支出管理", "资产概览"] {
         manager(&mut app)?;
         app.open_installed_extension(&format!("text:{name}"))?;
         app.open_extension_section("Permissions")?;

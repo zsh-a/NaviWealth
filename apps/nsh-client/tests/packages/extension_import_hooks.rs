@@ -105,7 +105,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     let db = prepared_db(dir.path());
     seed(&db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Subscriptions")?;
+    app.wait_for("text:Fixed expenses")?;
     assert!(
         !db.query_row(
             "SELECT granted FROM ext_grants WHERE ext='subs' AND permission='import-hook'",
@@ -115,7 +115,7 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
         .unwrap()
     );
     extensions(&mut app)?;
-    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:固定支出管理")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
@@ -172,8 +172,8 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
     assert_eq!(patch["to"], "资产:New wallet");
     assert_eq!(repository::transactions(&db).unwrap(), entries);
     app.press_ready("id:extension-action-subscription-page")?;
-    app.wait_for("text:Subscription details")?;
-    app.wait_for("text:New wallet")?;
+    app.wait_for("text:Plans")?;
+    app.wait_for("text:/.*New wallet.*/")?;
     Ok(())
 }
 
@@ -186,7 +186,7 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
     seed(&db);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     extensions(&mut app)?;
-    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:固定支出管理")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Check committed statement imports")?;
     for _ in 0..3 {
@@ -199,7 +199,7 @@ fn revoked_import_hook_removes_pending_proposal_and_regrant_does_not_replay() ->
     app.wait_for("text:Did Apple Music change its payment account?")?;
     assert_eq!(pending(&db), 1);
     extensions(&mut app)?;
-    app.press_ready("text:订阅追踪")?;
+    app.press_ready("text:固定支出管理")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Check committed statement imports")?;
     assert_eq!(pending(&db), 0);

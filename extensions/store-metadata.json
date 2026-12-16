@@ -5,12 +5,6 @@
     "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
     "min_app_version": "0.31.27"
   },
-  "ccb-import": {
-    "category": "import",
-    "description_en": "Review drafts from China Construction Bank statements.",
-    "description_zh": "导入建设银行账单草稿，检查后确认。",
-    "min_app_version": "0.31.24"
-  },
   "events": {
     "category": "life",
     "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
@@ -25,8 +19,8 @@
   },
   "subs": {
     "category": "finance",
-    "description_en": "Track recurring charges and upcoming renewals.",
-    "description_zh": "跟踪周期性扣款和即将续费的订阅。",
-    "min_app_version": "0.31.24"
+    "description_en": "Confirm recurring payments, plan monthly, quarterly or annual costs and see upcoming charges.",
+    "description_zh": "识别并确认固定支出，管理月付、季付和年付计划，查看年度成本和扣款提醒。",
+    "min_app_version": "0.31.67"
   }
 }

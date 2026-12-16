@@ -1,4 +1,5 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { isCcbStatement, parseCcb } from "./ccb";
 import { isCmbStatement, parseCmb } from "./cmb";
 import { parseDelimited } from "./delimited";
 import { parseReceipt } from "./receipt";
@@ -51,6 +52,9 @@ export function parseStatement(file: NaviExtension.ImportFile): NaviExtension.Im
   const receipt = parseReceipt(file.text);
   if (receipt) {
     return receipt;
+  }
+  if (isCcbStatement(file.text)) {
+    return parseCcb(file.text);
   }
   const source = detect(file.text);
   let report: Pick<NaviExtension.ImportReport, "rows" | "issues" | "candidate_count">;

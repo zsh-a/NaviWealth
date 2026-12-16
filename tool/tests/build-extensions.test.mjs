@@ -28,8 +28,8 @@ async function nativeHandler(name) {
 }
 
 test("native statement parser retains exact CSV decoding and independent sample", async () => {
-  const { module, read } = await nativeHandler("ccb-import");
-  const sample = JSON.parse(read("extensions/ccb-import/tests/sample.json"));
+  const { module, read } = await nativeHandler("statement-importers");
+  const sample = JSON.parse(read("extensions/statement-importers/tests/ccb-sample.json"));
   assert.deepEqual(module.parseStatement(sample.file), sample.expected);
   const report = module.parseStatement({
     name: "ccb-statement.csv",
@@ -40,7 +40,12 @@ test("native statement parser retains exact CSV decoding and independent sample"
   assert.deepEqual(report.issues, [{ line: 7, code: "ignored-status" }]);
   assert.equal(report.rows.reduce((sum, row) => sum + BigInt(row.amount_minor), 0n), 1119672n);
   assert.equal(report.rows[0].reference, "b1");
-  assert.throws(() => module.parseStatement({ name: "other.csv", text: "other,columns\n1,2" }));
+  assert.equal(report.source, "ccb");
+  const parse = (text) => module.parseStatement({name:"statement.csv", text});
+  assert.equal(parse("交易日期,摘要,支出金额\n2026-12-01,普通消费,2.00").source, "generic");
+  assert.equal(parse(sample.file.text.replace("42.13", "42.001")).issues[0].code, "invalid-amount");
+  assert.equal(parse(sample.file.text.replace("工资", "转账")).rows[0].kind, "transfer-in");
+  assert.equal(parse(sample.file.text.replace("工资", "退款")).rows[0].kind, "refund");
 });
 
 test("bundled statement handler matches the original native review corpus", async () => {
