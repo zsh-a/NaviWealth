@@ -91,11 +91,11 @@ fn open_event(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
-fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<(), String> {
+fn event_review_works_without_sleep_access_and_adds_it_only_when_granted() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = seeded(dir.path());
     let model = network(200, reply("Logged severity: "));
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     open_event(&mut app)?;
     assert!(!app.shows("text:AI review"));
     drop(app);
@@ -104,12 +104,17 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
         [],
     )
     .unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     open_event(&mut app)?;
-    assert!(
-        !app.shows("text:AI review"),
-        "sleep data grant separate from model grant"
-    );
+    app.on_dialog(|dialog| {
+        let text = dialog.message.as_deref().unwrap_or_default();
+        assert!(
+            text.contains("2 杯") && !text.contains("7 h 05 min") && !text.contains("7 h 30 min")
+        );
+        nsh_testing::DialogAnswer::Press("Cancel".into())
+    });
+    app.press_ready("text:AI review")?;
+    app.wait_for_gone("text:Reviewing the event…", GONE)?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("text:理发")?;
@@ -128,7 +133,7 @@ fn model_review_needs_both_grants_and_consent_and_keeps_exact_facts() -> Result<
         [],
     )
     .unwrap();
-    let (mut app, storage) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, storage) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     open_event(&mut app)?;
     app.wait_for("text:AI review")?;
     app.on_dialog(|dialog| {
@@ -218,7 +223,7 @@ fn stopped_or_unusable_reply_never_creates_a_conversation() -> Result<(), String
     let model = Arc::new(StubNetwork::new([(MESSAGES.to_owned(), delayed)]));
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
     open_event(&mut app)?;
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send review".into()));
+    app.on_dialog(|d| panic!("unexpected prompt: {d:?}"));
     app.press_ready("text:AI review")?;
     app.wait_for("text:Stop review")?;
     app.wait(Duration::from_millis(80))?;
@@ -234,7 +239,7 @@ fn stopped_or_unusable_reply_never_creates_a_conversation() -> Result<(), String
     let liar = network(200, reply("I invented severity 8: "));
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(liar.clone()));
     open_event(&mut app)?;
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Send review".into()));
+    app.on_dialog(|d| panic!("unexpected prompt: {d:?}"));
     app.press_ready("text:AI review")?;
     app.wait_for("text:The reading did not cite the supplied event facts.")?;
     assert_eq!(liar.requests().len(), 1);

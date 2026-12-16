@@ -36,7 +36,7 @@ pub fn live() -> Option<(u64, String)> {
 
 fn check_target(session: &Session) -> bool {
     settings::ready_account()
-        .is_some_and(|a| session.model_target.as_ref() == Some(&a.fingerprint()))
+        .is_some_and(|a| session.model_target.as_ref() == Some(&access::target(&a)))
         && consented()
 }
 

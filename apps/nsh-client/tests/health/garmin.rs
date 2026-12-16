@@ -103,6 +103,18 @@ fn write_grant_revocation_pauses_transport_but_allows_disconnect() -> Result<(),
         network.requests().is_empty(),
         "withdrawing observation writes must pause polling"
     );
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Allow health sync")?;
+    let grants: i64 = db
+        .query_row(
+            "SELECT count(*) FROM ext_grants WHERE ext='garmin-health' AND granted=1
+            AND permission IN ('run-integration','write-health-observations')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(grants, 2);
+    assert!(network.requests().is_empty());
     Ok(())
 }
 
@@ -143,8 +155,9 @@ fn revoking_management_discards_inflight_sync_and_disabling_hides_settings() -> 
     app.press_ready("label:Garmin 健康")?;
     app.wait_for("id:extension-action-garmin-settings")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:/^Run external integration/")?;
+    app.press_ready("text:Health sync")?;
     app.wait_for_gone("id:extension-action-garmin-settings", GONE)?;
+    app.wait_for("text:Allow health sync")?;
     reply.send(raw(
         200,
         &json!({"data":[{"calendarDate":day,"movement":{"steps":{"value":8888}}}]}).to_string(),

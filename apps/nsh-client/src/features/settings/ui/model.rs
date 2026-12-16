@@ -20,7 +20,7 @@ use crate::{
             ui::{
                 connections::{secure_field, status},
                 kit as settings_kit,
-                overview::{row_divider, setting_details_row},
+                overview::row_divider,
             },
         },
     },
@@ -773,36 +773,11 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                 || copy("Connection", "连接配置"),
                 form,
             ))
-            .child(when(
-                move || saved().is_some(),
-                move || {
-                    settings_kit::section(
-                        || copy("Conversation", "对话"),
-                        view().overflow_hidden().child(setting_details_row(
-                            Icon::Lock,
-                            || copy("Conversation context", "对话上下文"),
-                            move || {
-                                if saved().is_some_and(|p| {
-                                    settings::capture_options(&p.account).recent_context
-                                }) {
-                                    copy("Enabled", "已启用").into()
-                                } else {
-                                    copy("Off", "未启用").into()
-                                }
-                            },
-                            color::muted,
-                            signal(false),
-                            dynamic(move || {
-                                saved().map(|profile| {
-                                    untracked(|| {
-                                        capture_preferences(profile.account).into_element()
-                                    })
-                                })
-                            }),
-                        )),
-                    )
-                },
-            ))
+            .child(dynamic(move || {
+                saved()
+                    .filter(|profile| profile.account.service_key() == draft().service_key())
+                    .map(|profile| untracked(|| service_access(profile.account).into_element()))
+            }))
             .child(remove),
         footer,
     )
@@ -877,31 +852,71 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
         }))
 }
 
-fn capture_preferences(account: ModelAccount) -> impl IntoElement {
-    let account = stored(account);
-    let options = move || account.with(|a| settings::capture_options(a));
-    view().gap_4()
-        .child(view().gap_1()
-            .child(text(move || account.with(|a| format!("{} · {}", provider_label(a.provider), a.model)))
-                .typo(Type::Headline).text_color(color::ink()))
-            .child(text(move || account.with(|a| a.normalized_base_url())).typo(Type::Subhead).text_color(color::muted())))
-        .child(text(|| copy(
-            "Unsent messages and photos stay on this device. They are sent only when you press Send.",
-            "未发送的消息和照片保留在本机，只有点击发送才会发送给模型。",
-        )).typo(Type::Body).text_color(color::body()))
-        .child(text(|| copy(
-            "Submitted text and photos, account context, records read by tools and approved memories may be sent to this saved model. Generating a Review reading sends the selected period’s summary figures.",
-            "已发送的文字、图片、账户上下文、按需读取的记录及已批准的记忆可发送至此已保存的模型；生成回顾解读会发送该期汇总数字。",
-        )).typo(Type::Subhead).text_color(color::muted()))
-        .child(view().gap_2()
-            .child(crate::ui::toggle::bound_switch(
-                move || options().recent_context,
-                move |on| {
-                    if !account.with(|a| settings::save_capture_options(a, |o| o.recent_context = on)) {
-                        crate::ui::feedback::storage_error("Could not keep capture settings");
-                    }
-                },
-                || crate::i18n::capture_options::copy().context.into(),
-            ))
-            .child(text(|| crate::i18n::capture_options::copy().context_note).typo(Type::Subhead).text_color(color::muted())))
+fn service_access(account: ModelAccount) -> impl IntoElement {
+    use crate::features::assistant::access::{self, Access};
+    const OPTIONS: [Access; 4] = [Access::Ask, Access::Reviews, Access::Chat, Access::Shared];
+    let title = |access| match access {
+        Access::Ask => copy("Ask on first use", "首次使用时询问"),
+        Access::Reviews => copy("Reviews only", "仅复盘"),
+        Access::Chat => copy("Chat and reviews", "对话与复盘"),
+        Access::Shared => copy("Include other services’ history", "允许带入其他服务的历史"),
+    };
+    let endpoint = format!(
+        "{} · {}",
+        provider_label(account.provider),
+        account.normalized_base_url()
+    );
+    let service = account.clone();
+    let current = computed(move || access::get(&service));
+    let label = || copy("Model access", "模型授权");
+    let picker = select_input(move || title(current.get()).to_owned())
+        .accessibility_label(move || Some(label().into()))
+        .items(move || {
+            OPTIONS
+                .into_iter()
+                .enumerate()
+                .map(|(index, access)| SelectItem::new(index.to_string(), title(access)))
+                .collect::<Vec<_>>()
+        })
+        .value(move || {
+            OPTIONS
+                .iter()
+                .position(|a| *a == current.get())
+                .map(|i| SharedString::from(i.to_string()))
+        })
+        .on_change(move |selected: &Option<SharedString>| {
+            let Some(next) = selected
+                .as_deref()
+                .and_then(|v| v.parse::<usize>().ok())
+                .and_then(|i| OPTIONS.get(i))
+            else {
+                return;
+            };
+            if settings::model_switch_blocked() {
+                crate::ui::toast::show_toast(
+                    copy("Finish the current task first.", "请先结束当前任务。"),
+                    None,
+                );
+            } else if access::set(&account, *next).is_err() {
+                crate::ui::feedback::storage_error("Could not save model access");
+            }
+        });
+    let help = || {
+        copy(
+            "Models at this address share access. Reviews send selected figures and events. Chat adds messages, photos, memories and records. History sharing stays within each thread. Choose Ask to revoke.",
+            "同一协议和地址下的模型共用授权。复盘发送所选汇总或事件；对话还可发送消息、照片、相关记忆和记录。跨服务历史仅限同一主题。选择「首次使用时询问」可撤销授权。",
+        )
+    };
+    settings_kit::form_section(
+        label,
+        view()
+            .gap_2()
+            .child(picker)
+            .child(
+                text(endpoint)
+                    .typo(Type::Subhead)
+                    .text_color(color::muted()),
+            )
+            .child(text(help).typo(Type::Subhead).text_color(color::muted())),
+    )
 }

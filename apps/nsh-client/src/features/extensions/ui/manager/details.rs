@@ -56,15 +56,54 @@ pub(super) fn detail_body(
             (kind.kind.name, value)
         })
         .collect();
-    let mut has_scopes = false;
+    let groups = capabilities(&manifest.permissions).collect::<Vec<_>>();
+    let mut has_scopes = !groups.is_empty();
     let scopes = disclosures.scopes;
+    let shortcuts = groups
+        .iter()
+        .copied()
+        .map(|group| {
+            let expected = ext.clone();
+            let on = group.enabled(&ext.granted);
+            let partial = !on && group.permissions.iter().any(|p| ext.granted.contains(p));
+            let label = if partial {
+                format!("{} · {}", group.label, copy("Partial access", "部分授权"))
+            } else {
+                group.label.to_owned()
+            };
+            view()
+                .child(hairline(0.0))
+                .child(bound_switch(
+                    move || on,
+                    move |on| {
+                        if let Err(e) = extensions::set_grants(&expected, group.permissions, on) {
+                            error.set(Some(e));
+                        }
+                    },
+                    move || label.clone().into(),
+                ))
+                .children((!on).then(|| {
+                    let summary = group.summary(manifest);
+                    when(
+                        move || !scopes.get(),
+                        move || {
+                            text(summary.clone())
+                                .typo(Type::Subhead)
+                                .text_color(color::muted())
+                                .pb_2()
+                        },
+                    )
+                }))
+        })
+        .collect::<Vec<_>>();
     let permissions = manifest
         .permissions
         .iter()
         .copied()
         .map(|p| {
             let read_id = id.clone();
-            let write_id = id.clone();
+            let expected = ext.clone();
+            let grouped = groups.iter().any(|g| g.permissions.contains(&p));
             let description = permission_description(manifest, p);
             let detail = description
                 .split_once('\n')
@@ -80,30 +119,39 @@ pub(super) fn detail_body(
                         | Permission::FileTasks
                 );
             has_scopes |= collapsible && detail.is_some();
-            view()
-                .gap_1()
-                .child(hairline(0.0))
-                .child(bound_switch(
-                    move || extensions::get(&read_id).is_some_and(|e| e.granted.contains(&p)),
-                    move |on| {
-                        if let Err(e) = extensions::set_granted(&write_id, p, on) {
-                            error.set(Some(e));
-                        }
-                    },
-                    move || permission_label(p).into(),
-                ))
-                .children(detail.map(|detail| {
-                    when(
-                        move || !collapsible || scopes.get(),
-                        move || {
-                            text(detail.clone())
-                                .typo(Type::Subhead)
-                                .text_color(color::muted())
-                                .pb_2()
-                        },
-                    )
-                }))
-                .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
+            when(
+                move || !grouped || scopes.get(),
+                move || {
+                    let read_id = read_id.clone();
+                    let expected = expected.clone();
+                    view()
+                        .gap_1()
+                        .child(hairline(0.0))
+                        .child(bound_switch(
+                            move || {
+                                extensions::get(&read_id).is_some_and(|e| e.granted.contains(&p))
+                            },
+                            move |on| {
+                                if let Err(e) = extensions::set_grants(&expected, &[p], on) {
+                                    error.set(Some(e));
+                                }
+                            },
+                            move || permission_label(p).into(),
+                        ))
+                        .children(detail.clone().map(|detail| {
+                            when(
+                                move || !collapsible || scopes.get(),
+                                move || {
+                                    text(detail.clone())
+                                        .typo(Type::Subhead)
+                                        .text_color(color::muted())
+                                        .pb_2()
+                                },
+                            )
+                        }))
+                        .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
+                },
+            )
         })
         .collect::<Vec<_>>();
     // Keep the active extension UI mounted while query/action activity,
@@ -170,9 +218,15 @@ pub(super) fn detail_body(
                                 .text_color(color::muted()),
                         ),
                 )
+                .children(shortcuts)
                 .child(has_scopes.then(|| {
-                    crate::ui::surface::disclosure(scopes, || {
-                        copy("Granted access details", "已授权范围").into()
+                    let granular = !groups.is_empty();
+                    crate::ui::surface::disclosure(scopes, move || {
+                        if granular {
+                            copy("Individual permissions", "逐项管理权限").into()
+                        } else {
+                            copy("Granted access details", "已授权范围").into()
+                        }
                     })
                 }))
                 .children(permissions),
@@ -504,7 +558,9 @@ pub(super) fn detail_body(
             disclosures.data,
             data_body,
         ));
-    let mut body = view().gap(px(space::SECTION));
+    let mut body = view()
+        .gap(px(space::SECTION))
+        .children(device_access(&ext, true));
     if let Some(slot) = settings.filter(|_| enabled) {
         body = body.child(slot.element());
     }

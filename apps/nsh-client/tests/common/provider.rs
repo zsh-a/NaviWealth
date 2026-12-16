@@ -184,27 +184,25 @@ impl Provider {
         }
     }
 
-    pub fn fingerprint(&self) -> String {
+    pub fn service_key(&self) -> String {
         json!([
             if self.responses {
                 "openai_responses"
             } else {
                 "openai"
             },
-            self.base,
-            "assistant-fixture"
+            self.base
         ])
         .to_string()
     }
 
     pub fn account(&self) -> Vec<(String, String)> {
-        let fingerprint = self.fingerprint();
         vec![
             ("settings.v1".into(), json!({"account": {
                 "provider":if self.responses {"open_ai_responses"} else {"open_ai_compatible"}, "base_url":self.base, "model":"assistant-fixture"
             }}).to_string()),
             ("secret.model-key.v1".into(), "synthetic-owner-key".into()),
-            ("assistant.consent.v3".into(), json!([fingerprint]).to_string()),
+            ("assistant.access.v1".into(), json!({(self.service_key()):"chat"}).to_string()),
         ]
     }
 

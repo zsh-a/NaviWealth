@@ -264,26 +264,26 @@ fn start_root(
     (app, storage)
 }
 
-pub fn account(trusted: bool) -> Vec<(String, String)> {
-    let fingerprint = json!([
-        "anthropic",
-        "https://api.anthropic.com/v1",
-        "claude-opus-5-5"
-    ])
-    .to_string();
+pub fn account(reviews: bool) -> Vec<(String, String)> {
     let settings = json!({
         "account": {
             "provider": "anthropic",
             "base_url": "https://api.anthropic.com/v1",
             "model": "claude-opus-5-5"
         },
-        "trusted": if trusted { vec![fingerprint.clone()] } else { vec![] },
-        "trusted_capture": if trusted { vec![fingerprint] } else { vec![] },
     });
-    vec![
+    let mut values = vec![
         ("settings.v1".to_owned(), settings.to_string()),
         ("secret.model-key.v1".to_owned(), "sk-test-key".to_owned()),
-    ]
+    ];
+    if reviews {
+        let service = json!(["anthropic", "https://api.anthropic.com/v1"]).to_string();
+        values.push((
+            "assistant.access.v1".into(),
+            json!({(service):"reviews"}).to_string(),
+        ));
+    }
+    values
 }
 
 pub fn response(status: u16, body: Value) -> StubResponse {

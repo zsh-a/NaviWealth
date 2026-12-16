@@ -6,14 +6,14 @@ The visible timeline spans the whole thread. A model request uses a bounded segm
 
 Main is permanent. A topic materializes at the first draft change. Pinning, folding and archiving affect local presentation; archiving does not remove pending proposals. Earlier display messages page from SQLite. A search or action resolves the original segment.
 
-A segment holds at most 4 MiB; local history holds up to 256 MiB and 4,096 segments. On a new submission near the limit or after a destination change, move the composer atomically into a fresh segment of the same thread. Keep provider tool IDs and attempts in the old segment. The owner can still browse the full timeline. Automatic excerpts, summary carry-over and the model’s history search stop at the most recent change of protocol, endpoint or model, even after switching back. The owner may explicitly quote an older message.
+A segment holds at most 4 MiB; local history holds up to 256 MiB and 4,096 segments. On a new submission near the limit or after a destination change, move the composer atomically into a fresh segment of the same thread. Keep provider tool IDs and attempts in the old segment. The owner can still browse the full timeline. Automatic excerpts, summary carry-over and history search continue across model changes at the same service. By default they stop at a different service or a segment that used shared history. A receiving service with explicit cross-service access may draw from earlier segments of this thread only. Changing this setting rotates the segment; native tool history and unfinished compaction never cross that boundary or a model change. The owner may explicitly quote an older message.
 
 ## Selecting evidence
 
 An empty composer can inherit a page, selected report or record. The owner can remove it, choose one period or report and attach up to four references. Message excerpts exclude images and folded content. Save selection at Send. Late results cannot add evidence to a submitted request.
 
 - **Date:** starting from Records carries the selected day into the message and any retry. Keep unrelated drafts separate. If the model proposes a different day, resolve it per row before confirmation.
-- **Memory:** match locally after typing pauses. Preselect at most three strong matches. Removing a memory disables additional lookup for the turn and retries. Recheck the [exact revision](memory.md) on retry; never silently substitute a revision.
+- **Memory:** match locally after typing pauses. Preselect at most three strong matches. Removing a memory excludes its revision from subsequent lookup on this turn and retries. Conflicting suggestions still disable extra lookup. Recheck the [exact revision](memory.md) on retry; never silently substitute a revision.
 - **Local findings:** offer up to three relevant dated snapshots, initially unchecked. Selecting one does not create a memory.
 - **History:** budget supplemental excerpts by prompt size and image presence. Select newest first, then restore chronological order. Do not duplicate the active transcript when native history exists.
 

@@ -470,6 +470,11 @@ fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
 -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let provider = Provider::new(vec![
+        Reply::Tool(
+            "check-exclusion",
+            "memory_search",
+            json!({"query":"coffee budget"}),
+        ),
         Reply::Text("First answer."),
         Reply::Text("Second answer."),
     ]);
@@ -506,14 +511,18 @@ fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
     app.press_ready("id:turn-context")?;
     app.wait_for("text:My monthly coffee budget is 250.")?;
     app.press_ready("id:turn-source-0")?;
-    app.wait_for("text:/No additional memory lookup/")?;
     app.press_ready("id:turn-context-done")?;
     app.press_ready("label:Send message")?;
     app.wait_for("text:First answer.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let first = &provider.requests()[0];
     assert!(!first.to_string().contains("coffee budget is 250"));
-    assert!(!first["tools"].to_string().contains("memory_search"));
+    assert!(first["tools"].to_string().contains("memory_search"));
+    assert!(
+        !provider.requests()[1]
+            .to_string()
+            .contains("coffee budget is 250")
+    );
     app.type_ready("label:Message", "coffee budget and calorie intake")?;
     app.wait_for("text:Included with this message · 1")?;
     app.press_ready("id:turn-context")?;
@@ -521,11 +530,11 @@ fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
     app.press_ready("id:turn-source-1")?;
     app.press_ready("id:turn-context-done")?;
     app.wait_for("text:Included with this message · 2")?;
-    assert_eq!(provider.requests().len(), 1);
+    assert_eq!(provider.requests().len(), 2);
     app.press_ready("label:Send message")?;
     app.wait_for("text:Second answer.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    let second = provider.requests()[1]["messages"].to_string();
+    let second = provider.requests()[2]["messages"].to_string();
     assert!(second.contains("coffee budget is 250"));
     assert!(second.contains("576 kcal"));
     assert!(!second.contains("18.0 g"));

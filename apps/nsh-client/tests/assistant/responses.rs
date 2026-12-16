@@ -3,16 +3,9 @@ use crate::common;
 use common::{provider::*, *};
 
 fn responses_account() -> Vec<(String, String)> {
-    let fingerprint = json!([
-        "openai_responses",
-        "https://api.openai.com/v1",
-        "responses-test"
-    ])
-    .to_string();
     vec![
         ("settings.v1".into(), json!({
             "account": {"provider":"open_ai_responses", "base_url":"https://api.openai.com/v1", "model":"responses-test"},
-            "trusted_capture":[fingerprint],
         }).to_string()),
         ("secret.model-key.v1".into(), "sk-synthetic".into()),
     ]
@@ -348,12 +341,11 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
 }
 
 #[test]
-fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test()
--> Result<(), String> {
+fn changing_model_keeps_service_access_and_invalidates_in_flight_test() -> Result<(), String> {
     let mut entries = responses_account();
-    let mut settings: Value = serde_json::from_str(&entries[0].1).unwrap();
-    settings["send_check_off"] = json!(["old-conversation"]);
-    entries[0].1 = settings.to_string();
+    let service = json!(["openai_responses", "https://api.openai.com/v1"]).to_string();
+    let grants = json!({(service):"chat"}).to_string();
+    entries.push(("assistant.access.v1".into(), grants.clone()));
     let mut reply = response(200, check_response(Some("responses-test")));
     reply.delay = Duration::from_millis(600);
     let stub = Arc::new(StubNetwork::new([(
@@ -376,7 +368,7 @@ fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test(
         active_profile(&saved)["account"]["model"],
         "replacement-model"
     );
-    assert!(saved["send_check_off"].is_null());
+    assert_eq!(storage.entries()["assistant.access.v1"], grants);
     assert_eq!(
         storage.entries()[&credential_slot(active_profile(&saved))],
         "sk-synthetic"
@@ -388,15 +380,10 @@ fn changing_model_clears_session_send_exemptions_and_invalidates_in_flight_test(
 fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention()
 -> Result<(), String> {
     let mut entries = responses_account();
-    let fingerprint = json!([
-        "openai_responses",
-        "https://api.openai.com/v1",
-        "responses-test"
-    ])
-    .to_string();
+    let service = json!(["openai_responses", "https://api.openai.com/v1"]).to_string();
     entries.push((
-        "assistant.consent.v3".into(),
-        json!([fingerprint, "another-target"]).to_string(),
+        "assistant.access.v1".into(),
+        json!({(service):"chat", "another-target":"reviews"}).to_string(),
     ));
     let (mut app, storage) = start(entries, None);
     app.press_ready("label:Settings")?;
@@ -413,7 +400,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert!(saved["models"].as_array().is_none_or(Vec::is_empty));
     assert!(saved["active_model"].is_null());
-    let consent: Value = serde_json::from_str(&storage.entries()["assistant.consent.v3"]).unwrap();
-    assert_eq!(consent, json!(["another-target"]));
+    let consent: Value = serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    assert_eq!(consent, json!({"another-target":"reviews"}));
     Ok(())
 }

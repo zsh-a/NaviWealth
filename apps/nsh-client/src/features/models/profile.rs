@@ -127,9 +127,7 @@ impl ModelAccount {
         self.validate().is_empty()
     }
 
-    /// What consent to send photos is tied to: changing the provider, the
-    /// server or the model asks again.
-    pub fn fingerprint(&self) -> String {
+    fn service(&self) -> (&'static str, String) {
         let provider = match self.provider {
             Provider::Anthropic => "anthropic",
             Provider::OpenAiCompatible => "openai",
@@ -149,10 +147,18 @@ impl ModelAccount {
         } else {
             base
         };
-        // Structured encoding prevents delimiter characters in a gateway
-        // path or model identifier from colliding with another target.
-        serde_json::to_string(&(provider, destination, self.model.trim()))
-            .expect("a tuple of strings is serializable")
+        (provider, destination)
+    }
+
+    /// A grant covers models at one protocol and exact gateway path.
+    pub fn service_key(&self) -> String {
+        serde_json::to_string(&self.service()).expect("service identity")
+    }
+
+    /// Native transcripts, pending actions and retries still belong to one model.
+    pub fn fingerprint(&self) -> String {
+        let (provider, destination) = self.service();
+        serde_json::to_string(&(provider, destination, self.model.trim())).expect("model identity")
     }
 }
 

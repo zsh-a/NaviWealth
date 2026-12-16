@@ -90,7 +90,7 @@ fn send_turn(
     let runtime = online.then(runtime).transpose()?;
     ensure_current()?;
     let mut session = current().ok_or("session_missing")?;
-    let fingerprint = account.fingerprint();
+    let fingerprint = access::target(&account);
     let changing_model = session
         .model_target
         .as_ref()
@@ -295,7 +295,7 @@ fn send_turn(
     } else {
         Status::Failed
     };
-    session.model_target = Some(account.fingerprint());
+    session.model_target = Some(fingerprint.clone());
     session.updated_at_ms = clock::now_ms();
     let session_id = session.id.clone();
     let activity_message = session
@@ -440,7 +440,7 @@ fn send_turn(
             }
         })
     });
-    let model_identity = (account.model.clone(), account.fingerprint());
+    let model_identity = (account.model.clone(), fingerprint);
     let mut config = account.assistant_config(system_prompt, Limits::default(), context_summary);
     config.earlier_context = earlier_context;
     let mut tools = assistant_tools::specs_for(allow_revise);
@@ -654,7 +654,7 @@ async fn drive(
                             s.generation == generation && s.running.as_deref() == Some(&session_id)
                         })
                         || settings::ready_account()
-                            .is_none_or(|a| a.fingerprint() != model_identity.1)
+                            .is_none_or(|a| access::target(&a) != model_identity.1)
                     {
                         Err("assistant_cancelled".into())
                     } else {

@@ -255,10 +255,6 @@ pub fn save_model_profile(
         .as_ref()
         .is_some_and(|p| next.active_model.as_ref() == Some(&p.id));
     let will_select = next.active_model.is_none();
-    let active_account_changed = active_edit
-        && previous
-            .as_ref()
-            .is_some_and(|p| p.account != account || !p.is_ready());
     if previous
         .as_ref()
         .is_some_and(|p| p.account == account && p.name == name && p.is_ready())
@@ -303,21 +299,16 @@ pub fn save_model_profile(
     if let Some(key) = candidate_key.as_ref() {
         Storage::set_item(key, &profile.account.api_key).map_err(|_| storage_error())?;
     }
-    // The old and new targets must not inherit stale grants after a profile
-    // is replaced. Switching already-saved destinations does not revoke them.
-    let mut obsolete = Vec::new();
-    if target_changed {
-        if let Some(previous) = previous.as_ref() {
-            obsolete.push(previous.account.fingerprint());
-        }
-        obsolete.push(target);
-        for target in &obsolete {
-            next.capture_options.remove(target);
-        }
-    }
-    if active_account_changed || will_select {
-        next.send_check_off.clear();
-    }
+    let obsolete = previous
+        .as_ref()
+        .map(|p| p.account.service_key())
+        .filter(|old| {
+            *old != profile.account.service_key()
+                && !next
+                    .models
+                    .iter()
+                    .any(|p| p.id != profile.id && p.account.service_key() == *old)
+        });
     if will_select {
         next.active_model = Some(id.clone());
     }
@@ -330,8 +321,9 @@ pub fn save_model_profile(
     // Revoke before publication; if metadata fails the old target remains
     // configured but will ask consent again. Never publish a changed target
     // with stale authorization.
-    if let Err(error) =
-        assistant::forget_model_consents(&obsolete).and_then(|()| write_metadata(&next))
+    if let Err(error) = obsolete
+        .map_or(Ok(()), |key| assistant::access::forget(&key))
+        .and_then(|()| write_metadata(&next))
     {
         if let Some(key) = candidate_key {
             Storage::remove_item(&key);
@@ -362,7 +354,6 @@ pub fn select_model(id: &str) -> Result<(), String> {
         return Err(blocked_error());
     }
     next.active_model = Some(id.into());
-    next.send_check_off.clear();
     write_metadata(&next)?;
     settings().set(next);
     Ok(())
@@ -386,11 +377,15 @@ pub fn remove_model(id: &str) -> Result<(), String> {
             .iter()
             .find(|p| p.is_ready())
             .map(|p| p.id.clone());
-        next.send_check_off.clear();
     }
-    let target = removed.account.fingerprint();
-    next.capture_options.remove(&target);
-    assistant::forget_model_consents(&[target])?;
+    let service = removed.account.service_key();
+    if !next
+        .models
+        .iter()
+        .any(|p| p.account.service_key() == service)
+    {
+        assistant::access::forget(&service)?;
+    }
     write_metadata(&next)?;
     settings().set(next);
     if let Some(key) = removed.secret_key() {
@@ -444,9 +439,7 @@ mod tests {
         );
         assert!(Storage::get_item(ORPHAN_KEY).is_none());
         assert_eq!(super::super::height_cm(), Some(170));
-        super::super::stop_asking_in("thread");
         save_model_profile(Some(LEGACY_ID), "Renamed", before.clone()).unwrap();
-        assert_eq!(raw_metadata()["send_check_off"], json!(["thread"]));
         assert_eq!(
             model_profile(LEGACY_ID).unwrap().secret_key().as_deref(),
             Some(LEGACY_SECRET)
@@ -472,7 +465,6 @@ mod tests {
             Some("replacement-synthetic-key")
         );
         assert_eq!(migrated.account.base_url, "https://new.example.test/v1");
-        assert!(raw_metadata().get("send_check_off").is_none());
 
         // Keyless profiles and keyed profiles remain independent, even when
         // edited or selected after restart.
@@ -499,9 +491,6 @@ mod tests {
         );
         select_model(&second).unwrap();
         assert_eq!(ready_account().unwrap(), local);
-        super::super::save_capture_options(&migrated.account, |o| o.recent_context = true);
-        assert!(super::super::capture_options(&migrated.account).recent_context);
-        assert!(!super::super::capture_options(&local).recent_context);
         super::super::load();
         assert_eq!(active_model_id().as_deref(), Some(second.as_str()));
         assert_eq!(ready_account().unwrap().api_key, "");
@@ -520,7 +509,6 @@ mod tests {
         remove_model(LEGACY_ID).unwrap();
         assert!(active_model_id().is_none() && ready_account().is_none());
         assert!(Storage::get_item(&new_key).is_none());
-        assert!(!super::super::capture_options(&migrated.account).recent_context);
         text("Model migration and secret slots verified")
     }
 

@@ -56,15 +56,14 @@ fn generated_today_first_use_and_independent_read_grants() -> Result<(), String>
         );
     }
     app.open_extension_section("Permissions")?;
-    app.press_ready(TODAY_GRANT)?;
-    app.open_extension_section("Permissions")?;
-    app.press_ready(RECORDS_GRANT)?;
+    app.press_ready("text:Today overview and records")?;
     app.press_ready("Open extension page")?;
     app.wait_for(
         "text:Allow reading today's summary. You can change this in extension permissions.",
     )?;
     app.press_ready("label:Back")?;
     app.open_extension_section("Permissions")?;
+    app.press_ready("text:Individual permissions")?;
     app.press_ready(TODAY_GRANT)?;
     back_to_today(&mut app)?;
     app.wait_for("text:Start with your first record")?;
@@ -289,6 +288,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.press_ready("label:Back")?;
     today_detail(&mut app)?;
     app.open_extension_section("Permissions")?;
+    app.press_ready("text:Individual permissions")?;
     app.press_ready(RECORDS_GRANT)?;
     back_to_today(&mut app)?;
     app.wait_for("label:2026-12-05")?;
@@ -340,6 +340,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.press_ready("text:Extensions")?;
     app.open_installed_extension("text:今日总览")?;
     app.open_extension_section("Permissions")?;
+    app.press_ready("text:Individual permissions")?;
     app.press_ready(RECORDS_GRANT)?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

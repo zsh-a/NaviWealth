@@ -151,37 +151,17 @@ pub(crate) fn external_busy() -> bool {
         || crate::extension_host::capabilities::source_tasks::busy()
 }
 
-/// These capabilities reach a new owner-selected boundary, so even a fresh
-/// package review requires an individual switch before granting access.
+/// The install button covers only the scopes listed in the base review.
+/// All other capabilities require a separate choice.
 pub fn default_install_grant(permission: Permission) -> bool {
-    !matches!(
+    matches!(
         permission,
-        Permission::AssistantTools
-            | Permission::ImportHook
-            | Permission::EnrichStatement
-            | Permission::ReadHealthSeries
-            | Permission::RunIntegration
-            | Permission::WriteHealthObservations
-            | Permission::UseBle
-            | Permission::WriteMeasurementDrafts
-            | Permission::ReadHealthRecords
-            | Permission::ProposeRecords
-            | Permission::ReadPortfolio
-            | Permission::ReadAccountDetails
-            | Permission::ReadHoldingDetails
-            | Permission::ReadValuationRecords
-            | Permission::ReadValuationSnapshots
-            | Permission::ReadAssetHistory
-            | Permission::ReadPortfolioHistory
-            | Permission::ReadRecords
-            | Permission::ReadReview
-            | Permission::ReadToday
-            | Permission::ObserveEvents
-            | Permission::PublishServices
-            | Permission::ModelTasks
-            | Permission::FileTasks
-            | Permission::SourceTasks
-            | Permission::ModelCalls
+        Permission::WriteEvents
+            | Permission::PublishFacts
+            | Permission::ImportFile
+            | Permission::ReadFinance
+            | Permission::ReadHealth
+            | Permission::ReadHoldings
     )
 }
 
@@ -467,18 +447,42 @@ pub async fn set_enabled(id: &str, enabled: bool) -> Result<(), String> {
     Ok(())
 }
 
-pub fn set_granted(id: &str, permission: Permission, granted: bool) -> Result<(), String> {
+/// Grant a reviewed capability atomically, even if it spans several host checks.
+pub fn set_grants(
+    expected: &Extension,
+    permissions: &[Permission],
+    granted: bool,
+) -> Result<(), String> {
+    let id = expected.manifest().id.as_str();
     let ext = untracked(|| get(id)).ok_or("extension not installed")?;
-    if !ext.manifest().permissions.contains(&permission) {
+    if !Rc::ptr_eq(&ext.package, &expected.package)
+        || ext.granted != expected.granted
+        || ext.enabled != expected.enabled
+    {
+        return Err("extension changed".into());
+    }
+    if !permissions
+        .iter()
+        .all(|p| ext.manifest().permissions.contains(p))
+    {
         return Err("undeclared permission".into());
     }
-    if ext.granted.contains(&permission) == granted {
+    if permissions
+        .iter()
+        .all(|p| ext.granted.contains(p) == granted)
+    {
         return Ok(());
     }
     with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        tx.execute("INSERT INTO ext_grants VALUES(?1,?2,?3) ON CONFLICT(ext,permission) DO UPDATE SET granted=excluded.granted", params![id, permission.key(), granted])?;
-        if !granted && matches!(permission, Permission::ImportHook | Permission::ReadFinance) {
+        for permission in permissions {
+            tx.execute("INSERT INTO ext_grants VALUES(?1,?2,?3) ON CONFLICT(ext,permission) DO UPDATE SET granted=excluded.granted", params![id, permission.key(), granted])?;
+        }
+        if !granted
+            && permissions
+                .iter()
+                .any(|p| matches!(p, Permission::ImportHook | Permission::ReadFinance))
+        {
             tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
         }
         tx.commit()
@@ -489,9 +493,9 @@ pub fn set_granted(id: &str, permission: Permission, granted: bool) -> Result<()
     clear(id);
     registry().update(|r| {
         if let Some(ext) = r.0.iter_mut().find(|e| e.manifest().id == id) {
-            ext.granted.retain(|p| *p != permission);
+            ext.granted.retain(|p| !permissions.contains(p));
             if granted {
-                ext.granted.push(permission);
+                ext.granted.extend_from_slice(permissions);
             }
         }
     });

@@ -10,7 +10,7 @@ pub(super) fn bar(preview: Signal<Preview>) -> impl IntoElement {
     let close = move || opened.set(false);
     let entry = dynamic(move || {
         let data = preview.get();
-        if data.items.is_empty() && !data.search_off() {
+        if data.items.is_empty() && !data.has_exclusions() {
             return None;
         }
         let count = data.selected().count();
@@ -21,8 +21,8 @@ pub(super) fn bar(preview: Signal<Preview>) -> impl IntoElement {
                 "{} · {count}",
                 copy("Included with this message", "随消息发送")
             )
-        } else if data.search_off() {
-            copy("Memory off for this message", "本次不检索记忆").into()
+        } else if data.has_exclusions() {
+            copy("Memories excluded", "本次已排除部分记忆").into()
         } else {
             copy("Add local context", "附上相关数据").into()
         };
@@ -129,16 +129,16 @@ fn choices(preview: Signal<Preview>) -> impl IntoElement {
                         .child(mark),
                 );
         }
-        if data.search_off() {
+        if data.has_exclusions() {
             let note = copy(
-                "No additional memory lookup on this turn. Earlier messages still apply.",
-                "本次不会再检索其他记忆。对话历史仍会保留。",
+                "Excluded memories won’t be looked up for this message.",
+                "本次不会再检索已移除的记忆。",
             );
             list = list.child(text(note).typo(Type::Subhead).text_color(color::muted()));
             if data.items.is_empty() {
                 list = list.child(
                     Btn::ghost()
-                        .label(|| copy("Allow memory lookup", "允许检索记忆").into())
+                        .label(|| copy("Include again", "重新附上").into())
                         .on_press(move || preview.update(Preview::restore_memories)),
                 );
             }

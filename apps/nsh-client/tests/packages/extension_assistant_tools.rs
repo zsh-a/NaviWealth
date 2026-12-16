@@ -355,6 +355,9 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         manager(&mut app)?;
         app.open_installed_extension(&format!("text:{name}"))?;
         app.open_extension_section("Permissions")?;
+        if name == "资产概览" {
+            app.press_ready("text:Individual permissions")?;
+        }
         app.press_ready(selector)?;
         leave_detail(&mut app)?;
     }

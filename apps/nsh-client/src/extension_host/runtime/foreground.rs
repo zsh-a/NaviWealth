@@ -649,9 +649,9 @@ mod tests {
             emit(payload(), || true);
             settled().await;
             let ticket = cards().pop().unwrap().ticket;
-            crate::extension_host::set_granted(
-                "foreground-probe",
-                Permission::ObserveEvents,
+            crate::extension_host::set_grants(
+                &crate::extension_host::get("foreground-probe").unwrap(),
+                &[Permission::ObserveEvents],
                 false,
             )
             .unwrap();

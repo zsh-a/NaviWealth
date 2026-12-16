@@ -58,14 +58,19 @@ pub(crate) fn start_guarded(
         review_reading::generate(key, label, facts);
         return Ok(());
     };
+    use crate::features::assistant::access::{self, Access};
+    if access::get(&account) != Access::Ask {
+        review_reading::generate(key, label, facts);
+        return Ok(());
+    }
     let target = format!("{} · {}", account.normalized_base_url(), account.model);
     let answer = alert_dialog()
         .title(copy("Send this period's summary to your model?", "将本期汇总发送给你的模型？"))
         .description(format!(
             "{target}\n\n{}",
             copy(
-                "Sends: this period's summary figures and their labels. Not included: individual records, notes or photos. The reading is kept on this device.",
-                "发送内容：本期汇总数字及其名称。不包含：逐条记录、备注或照片。解读保存在本机。",
+                "Allow reviews at this service. This request sends only period figures and labels. Future reviews may also include events you select. Change access in model settings.",
+                "本次只发送本期汇总数字及名称。此后向该服务发送汇总或所选事件复盘时不再询问，可在模型设置中撤销。",
             )
         ))
         .cancel("cancel", s().cancel)
@@ -89,6 +94,10 @@ pub(crate) fn start_guarded(
                 ),
                 None,
             );
+            return;
+        }
+        if access::set(&account, Access::Reviews).is_err() {
+            crate::ui::feedback::storage_error("Could not save model access");
             return;
         }
         review_reading::generate(key, label, facts);

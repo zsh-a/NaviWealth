@@ -6,6 +6,8 @@ The phone owns the thread, its pending work and the journal. The selected model 
 
 A profile binds protocol, normalized endpoint and model. Adding a profile does not switch the default. The host resolves the selected profile for new requests, keeps credentials outside backups and checks destination consent before sending any [context](context.md). Opening a thread or editing a draft sends nothing.
 
+[Service access](../../../apps/nsh-client/src/features/assistant/access.rs) is device-local and keyed by protocol and normalized endpoint, including the case-sensitive path. The first approved reading allows selected event and period reviews. Chat also covers reviews, with cross-service history as a separate opt-in for the receiving service. Revoking a grant or removing the last profile for the service restores first-use confirmation. Recent records, favorites and holdings are available on demand through read tools.
+
 The [Rust runtime](../../../crates/navi-assistant/README.md) uses pinned pi-rust with the app's no-redirect transport, no inherited credentials or ambient proxy, and a destination check. It supports Anthropic Messages, OpenAI Chat Completions and stateless Responses (`store: false`). Keyless Chat omits authorization; Responses sends an empty header to prevent key fallback. Gateways rejecting that header need an explicit key.
 
 ## From Send to receipt

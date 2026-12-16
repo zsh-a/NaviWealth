@@ -5,110 +5,6 @@ mod delivery;
 mod palette;
 mod sources;
 
-/// With asking before sending on (V5), shows exactly what this message sends — its text, how many
-/// photos, the local context the assistant may add, and where it goes — and offers to stop asking
-/// for the rest of this conversation. Nothing is sent before an answer.
-fn check_then_send(
-    thread_scroll: ThreadScroll,
-    input: Signal<String>,
-    error: Signal<Option<String>>,
-    asking: Signal<bool>,
-    preview: Signal<Preview>,
-    chosen: Preview,
-) {
-    let selection = chosen.selection();
-    let Some(id) = assistant::selected_thread() else {
-        send(thread_scroll, input, error, selection);
-        return;
-    };
-    if !crate::features::settings::preferences::asks_before_send_in(&id) {
-        send(thread_scroll, input, error, selection);
-        return;
-    }
-    let destination = crate::features::settings::preferences::ready_account();
-    let typed = input.get_untracked();
-    let excerpt: String = typed.trim().chars().take(140).collect();
-    let more = if typed.trim().chars().count() > 140 {
-        "…"
-    } else {
-        ""
-    };
-    let photos = assistant::attachments().len();
-    let day = assistant::composer_day();
-    let mut lines = vec![
-        format!("{} “{excerpt}{more}”", copy("Text:", "文字：")),
-        format!("{} {photos}", copy("Photos:", "照片：")),
-        copy(
-            "Local context: account and category names, bounded earlier messages from this thread; recent records, favorites and approved memories when needed",
-            "本地上下文：账户与分类名称、同一主题中的部分历史消息；任务需要时附带近期记录、常吃餐食及已确认记忆",
-        )
-        .to_owned(),
-        format!("{} {}", copy("To:", "发送到："), assistant::target()),
-    ];
-    if let Some(day) = day {
-        lines.insert(0, record_date_label(day));
-    }
-    let workspace = work::workspace();
-    if let Some(lens) = &workspace.lens {
-        lines.insert(0, lens.title());
-    }
-    for lens in &workspace.references {
-        lines.push(lens.title());
-    }
-    for item in chosen.selected() {
-        lines.push(format!("{} · {}", item.label, item.text));
-    }
-    if workspace.pause_memory || chosen.search_off() {
-        lines.push(
-            copy(
-                "Saved memory search off; thread history remains.",
-                "已暂停检索记忆，仍会使用本主题的对话历史。",
-            )
-            .into(),
-        );
-    }
-    asking.set(true);
-    let answer = alert_dialog()
-        .title(copy("Send this message?", "发送这条消息？"))
-        .description(lines.join("\n"))
-        .cancel("cancel", s().cancel)
-        .action(
-            "quiet",
-            copy("Send, stop asking here", "发送，此对话不再询问"),
-        )
-        .action("send", copy("Send", "发送"))
-        .show();
-    spawn(async move {
-        let choice = answer.await.ok().and_then(|a| a.action);
-        asking.set(false);
-        if matches!(choice.as_deref(), Some("quiet" | "send"))
-            && (crate::features::settings::preferences::ready_account() != destination
-                || assistant::selected_thread().as_ref() != Some(&id)
-                || work::workspace() != workspace
-                || preview.get_untracked().selection() != selection
-                || assistant::composer_day() != day
-                || input.get_untracked() != typed)
-        {
-            error.set(Some(
-                copy(
-                    "Model or conversation changed. Review and send again.",
-                    "模型或对话已切换，请重新确认发送。",
-                )
-                .into(),
-            ));
-            return;
-        }
-        match choice.as_deref() {
-            Some("quiet") => {
-                crate::features::settings::preferences::stop_asking_in(&id);
-                send(thread_scroll, input, error, selection);
-            }
-            Some("send") => send(thread_scroll, input, error, selection),
-            _ => {}
-        }
-    });
-}
-
 fn record_date(error: Signal<Option<String>>) -> impl IntoElement {
     use crate::ui::date_picker::{Limits, Picker, sheet};
     let open = signal(false);
@@ -257,51 +153,92 @@ pub(super) fn composer(
         }
         let chosen = preview.get_untracked();
         if assistant::consented() {
-            check_then_send(thread_scroll, input, error, asking, preview, chosen);
+            send(thread_scroll, input, error, chosen.selection());
             return;
         }
-        let destination = crate::features::settings::preferences::ready_account();
+        use assistant::access::{self, Access};
+        let Some(account) = crate::features::settings::preferences::ready_account() else {
+            return;
+        };
         let thread = assistant::selected_thread();
         let original = input.get_untracked();
+        let photos = assistant::attachments();
+        let workspace = work::workspace();
+        let day = assistant::composer_day();
         asking.set(true);
-        let target = assistant::target();
-        let answer = alert_dialog()
-            .title(copy("Send to your configured model?", "将内容发送给这个模型？"))
-            .description(format!("{target}\n\n{}", copy(
-                "Your messages, attached photos, and local account and category names go to the model account shown above. Depending on your settings and request, it may also receive bounded earlier messages from this thread, recent records, favorites, approved memories, observations you select and tool query results. Search queries go to Brave Search; opened pages are fetched directly. Records and proposed memories are saved only after your confirmation. This choice is remembered for this model account.",
-                "消息、附加照片以及本地账户和分类名称会发送给上方你配置的模型账户。按你的设置或任务需要，还可能附带同一主题中的部分历史消息、近期记录、常吃餐食、已确认的记忆、你勾选的洞察及工具查询结果。搜索词会发送给 Brave Search，网页会直接访问。记录和建议的记忆需经你确认后保存。此选择仅对当前模型账户生效。"
-            )))
-            .cancel("cancel", s().cancel)
+        let offer_history = assistant::with_current(|s| {
+            s.and_then(|session| session.model_target.as_deref())
+                .is_some_and(|source| !access::can_read(&account.fingerprint(), source))
+        });
+        let info = copy(
+            "Models at this address can receive messages, photos, account names, thread history, requested records, memories and reviews. Search uses Brave and opens pages directly. Change access in model settings.",
+            "同一服务的模型可接收消息、照片、账户名称、对话历史、按需查询的记录、记忆和复盘数据。联网时会访问 Brave 或目标网页。可在模型设置中撤销授权。",
+        );
+        let history_note = if offer_history {
+            copy(
+                "\n\nIncluding other services’ history allows this service to use earlier messages within each thread on future sends.",
+                "\n\n若允许带入其他服务的历史，此服务今后也可在各主题内使用该主题此前的消息。",
+            )
+        } else {
+            ""
+        };
+        let mut dialog = alert_dialog()
+            .title(copy(
+                "Send to your configured model?",
+                "允许向此服务发送消息？",
+            ))
+            .description(format!(
+                "{} · {}\n\n{info}{history_note}",
+                account.model,
+                account.normalized_base_url()
+            ))
+            .cancel("cancel", s().cancel);
+        if offer_history {
+            dialog = dialog.action(
+                "shared",
+                copy(
+                    "Send with other services’ history",
+                    "允许带入其他服务的历史并发送",
+                ),
+            );
+        }
+        let answer = dialog
             .action("send", copy("Agree and send", "同意并发送"))
             .show();
         spawn(async move {
-            let accepted = answer
-                .await
-                .is_ok_and(|a| a.action.as_deref() == Some("send"));
+            let answer = answer.await.ok().and_then(|a| a.action);
             asking.set(false);
-            if accepted {
-                if crate::features::settings::preferences::ready_account() != destination
-                    || assistant::selected_thread() != thread
-                    || input.get_untracked() != original
-                {
-                    error.set(Some(
-                        copy(
-                            "Model or conversation changed. Review and send again.",
-                            "模型或对话已切换，请重新确认发送。",
-                        )
-                        .into(),
-                    ));
-                    return;
-                }
-                match assistant::grant_consent() {
-                    Ok(()) => {
-                        let mut reviewed = preview.get_untracked();
-                        reviewed.items.retain(|item| chosen.items.contains(item));
-                        check_then_send(thread_scroll, input, error, asking, preview, reviewed);
-                    }
-                    Err(problem) => error.set(Some(problem)),
-                }
+            let grant = match answer.as_deref() {
+                Some("send") => Access::Chat,
+                Some("shared") => Access::Shared,
+                _ => return,
+            };
+            if crate::features::settings::preferences::ready_account().as_ref() != Some(&account)
+                || assistant::selected_thread() != thread
+                || input.get_untracked() != original
+                || assistant::attachments() != photos
+                || work::workspace() != workspace
+                || assistant::composer_day() != day
+            {
+                error.set(Some(
+                    copy(
+                        "Model or conversation changed. Review and send again.",
+                        "模型或对话已切换，请重新确认发送。",
+                    )
+                    .into(),
+                ));
+                return;
             }
+            if access::set(&account, grant).is_err() {
+                error.set(Some(
+                    copy("Could not save model access.", "无法保存模型授权。").into(),
+                ));
+                return;
+            }
+            // Late suggestions cannot widen a submission while the dialog is open.
+            let mut reviewed = preview.get_untracked();
+            reviewed.items.retain(|item| chosen.items.contains(item));
+            send(thread_scroll, input, error, reviewed.selection());
         });
     };
     view()

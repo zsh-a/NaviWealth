@@ -176,6 +176,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     manager(&mut app, "asset-overview", "资产概览")?;
     // Revoking the bundled provider's portfolio grant removes its data.
     app.open_extension_section("Permissions")?;
+    app.press_ready("text:Individual permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -185,6 +186,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     assert!(!app.shows("label:CNY 4,200.00"));
     manager(&mut app, "asset-overview", "资产概览")?;
     app.open_extension_section("Permissions")?;
+    app.press_ready("text:Individual permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     // Historical read is optional; the current ledger and maintenance still work.
     app.open_extension_section("Permissions")?;
@@ -439,6 +441,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     // maintenance links; the independent history provider has its own grant.
     manager(&mut app, "asset-overview", "资产概览")?;
     app.open_extension_section("Permissions")?;
+    app.press_ready("text:Individual permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;

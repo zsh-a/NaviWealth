@@ -15,7 +15,6 @@ use crate::{
     ui::{
         Icon, Type, Typo, color, compact, icon,
         segmented::{Segment, segmented},
-        toggle::compact_switch,
     },
 };
 
@@ -125,10 +124,6 @@ fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signa
                     || nav::push(Route::SavedMemories),
                 )
                 .into_element(),
-            ),
-            (
-                copy("Ask before sending messages", "发送消息前询问"),
-                consent_controls().into_element(),
             ),
         ],
     );
@@ -456,26 +451,4 @@ fn extensions_row() -> impl IntoElement {
         color::muted,
         || nav::push(Route::Extensions),
     )
-}
-
-fn consent_controls() -> impl IntoElement {
-    let label = || copy("Ask before sending messages", "发送消息前询问");
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(compact::GAP))
-        .min_h(px(compact::ROW))
-        .child(compact::glyph(Icon::Lock))
-        .child(
-            text(label)
-                .typo(Type::Body)
-                .text_color(color::ink())
-                .flex_1()
-                .min_w(px(0.0)),
-        )
-        .child(compact_switch(
-            settings::ask_before_send,
-            settings::save_ask_before_send,
-            move || label().into(),
-        ))
 }

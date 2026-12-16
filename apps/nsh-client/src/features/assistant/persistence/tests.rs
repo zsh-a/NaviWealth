@@ -304,6 +304,39 @@ fn summarized_chat() -> Session {
 }
 
 #[test]
+fn service_switches_carry_only_authorized_context() {
+    let db = navi_storage::memory(CHAT_SCHEMA).unwrap();
+    let first_target = r#"["openai","https://example.test/A","one"]"#;
+    let same_service = r#"["openai","https://example.test/A","two"]"#;
+    let other = r#"["openai","https://example.test/a","one"]"#;
+    let shared = format!("shared:{other}");
+    let mut first = summarized_chat();
+    first.model_target = Some(first_target.into());
+    create_session(&db, &first).unwrap();
+    let mut next = chat();
+    next.id = "chat-2".into();
+    next.model_target = Some(shared.clone());
+    append_segment(&db, MAIN_THREAD_ID, &next).unwrap();
+    let context =
+        |id: &str, target: &str| earlier_context(&db, MAIN_THREAD_ID, id, target).unwrap();
+    for target in [same_service, shared.as_str()] {
+        let allowed = context(&next.id, target);
+        assert!(allowed.summary.is_some());
+        assert!(allowed.history.is_empty());
+    }
+    assert!(context(&next.id, other).summary.is_none());
+    next.id = "chat-3".into();
+    next.model_target = Some(other.into());
+    append_segment(&db, MAIN_THREAD_ID, &next).unwrap();
+    assert!(context(&next.id, other).summary.is_none());
+    assert!(
+        recent_transcript(&db, MAIN_THREAD_ID, &next.id, other, 12)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
 fn previous_summary_stays_with_the_topic_and_destination() {
     let db = navi_storage::memory(CHAT_SCHEMA).unwrap();
     let mut first = summarized_chat();

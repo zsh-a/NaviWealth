@@ -71,10 +71,10 @@ pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapsh
     let manifest = extension.manifest();
     let spec = manifest.event_review.as_ref()?;
     let primary = selected.kind_id == spec.kind_id;
-    let sleep_days = spec.sleep_days.filter(|_| primary);
-    if (!primary && !spec.other_kinds)
-        || sleep_days.is_some() && !extension.granted.contains(&Permission::ReadHealth)
-    {
+    let sleep_days = spec
+        .sleep_days
+        .filter(|_| primary && extension.granted.contains(&Permission::ReadHealth));
+    if !primary && !spec.other_kinds {
         return None;
     }
     let events = events();

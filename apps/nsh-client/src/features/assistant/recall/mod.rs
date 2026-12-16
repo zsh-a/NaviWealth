@@ -375,12 +375,30 @@ pub async fn search(
         return Err("assistant_cancelled".into());
     }
     let thread = local(|c| store::thread_for_session(c, session))?.ok_or("thread_missing")?;
+    // The owner can open a different thread while the original turn is running.
+    let (owner, excluded) = state()
+        .with_untracked(|s| {
+            let running = s.sessions.iter().find(|item| item.id == session)?;
+            let message = running
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.id == s.request_id)?;
+            let excluded = message
+                .turn_context
+                .as_ref()
+                .map(|turn| turn.excluded.clone())
+                .unwrap_or_default();
+            Some((message.id.clone(), excluded))
+        })
+        .ok_or("owner_message_missing")?;
     let day = clock::today();
     let snapshot = memory_state().get_untracked();
     let version = snapshot.1.clone();
     let stop = cancel.clone();
     let (value, ids) = blocking(move || -> Result<_, String> {
-        let hits = rank(&snapshot, &query, &thread, day, &stop)?;
+        let mut hits = rank(&snapshot, &query, &thread, day, &stop)?;
+        hits.retain(|m| !excluded.iter().any(|id| id == m.receipt_id()));
         let total = hits.len();
         let mut used = 0;
         let items: Vec<_> = hits
@@ -412,7 +430,7 @@ pub async fn search(
         return Err("assistant_cancelled".into());
     }
     mutate_session(session, |s| {
-        if let Some(m) = s.messages.iter_mut().rev().find(|m| m.role == Role::User) {
+        if let Some(m) = s.messages.iter_mut().rev().find(|m| m.id == owner) {
             for id in ids {
                 if !m.recalled.contains(&id) && m.recalled.len() < 40 {
                     m.recalled.push(id);

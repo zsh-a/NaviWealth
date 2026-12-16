@@ -15,7 +15,7 @@ The live SQLite database is **not encrypted by the app**. It relies on Android's
 | Operation | Local work | Recipient and payload |
 |---|---|---|
 | Conversation | Thread storage, context selection, tool execution, memory retrieval and confirmation | The [selected model endpoint](agent/overview.md#destination-and-consent) can receive submitted text/images, bounded history, account context, recalled memories and relevant tool results after destination consent. This includes model-assisted summarization. |
-| Review reading | Period calculations and figure insertion | The selected model receives summary facts after consent, not raw entries, notes or photos. |
+| Review reading | Period calculations and figure insertion | The authorized service receives period summary facts or the selected event and its permitted companion facts. Period readings exclude raw entries, notes and photos. |
 | Receipt capture | Offline OCR on an explicitly shared image; local parsers for supported payments | Automatic capture makes no model or network request. An unsent image or text draft can later be sent by the owner. |
 | Public research | Validate and bound requests | Optional Brave Search receives queries using the owner's key. Fetching a public page contacts its publisher. |
 | Markets and distribution | Offline catalog search, package verification | Tencent and Frankfurter serve market requests. GitHub serves catalog, update and Store assets. Update checks can run daily; installation is manual. |
@@ -23,7 +23,7 @@ The live SQLite database is **not encrypted by the app**. It relies on Android's
 
 ## Enforced boundaries
 
-- Only owner-configured models are eligible. No background agent, shell/file tooling or dynamic pi-rust plugin loading. Restart and restore never replay tools. Saving a proposed memory or record requires explicit confirmation.
+- Only owner-configured models are eligible. Device-local service grants distinguish reviews, chat with reviews, and optional cross-service history within each thread. No background agent, shell/file tooling or dynamic pi-rust plugin loading. Restart and restore never replay tools. Saving a proposed memory or record requires explicit confirmation.
 - [Signed packages](extensions.md) share the NSH runtime. They contain a manifest and optional module source, not native binaries. Trust the publisher before installing. The Store is a signed static catalog, not a backend.
 - `source-tasks` use allowlisted adapters with per-call consent. Integration origins are exact, credentials host-isolated, redirects disabled and leases single-flight. `run-integration` defaults off; writing source-tagged observations additionally requires `write-health-observations`.
 - `use-ble` requires a reviewed GATT profile. Android handles permissions and foreground transport. `write-measurement-drafts` lets the host validate evidence for review, not silently save it.

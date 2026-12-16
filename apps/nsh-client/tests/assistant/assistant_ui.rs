@@ -115,7 +115,7 @@ fn saved_memories_survive_restart_and_deletion_requires_confirmation() -> Result
 }
 
 #[test]
-fn capture_consent_does_not_authorize_assistant_and_cancel_keeps_input() -> Result<(), String> {
+fn review_access_does_not_authorize_assistant_and_cancel_keeps_input() -> Result<(), String> {
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, storage) = start(account(true), Some(network.clone()));
     app.press_ready("label:Personal Agent")?;
@@ -131,11 +131,10 @@ fn capture_consent_does_not_authorize_assistant_and_cancel_keeps_input() -> Resu
         app.screen().input_text("label:Message")?,
         Some("Review my recent spending")
     );
-    assert!(
-        !storage
-            .entries()
-            .iter()
-            .any(|(key, value)| key.contains("assistant") && value.contains("anthropic"))
+    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    assert_eq!(
+        grants.as_object().unwrap().values().next(),
+        Some(&json!("reviews"))
     );
     Ok(())
 }
@@ -433,18 +432,29 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
 }
 
 #[test]
-fn conversation_settings_keep_unsent_input_local_and_hide_typing_previews() -> Result<(), String> {
-    let (mut app, _) = start(account(true), None);
+fn model_access_can_be_granted_and_revoked_without_sending() -> Result<(), String> {
+    let (mut app, storage) = start(account(false), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("label:/^Edit model /")?;
-    app.press_ready("label:/^Conversation context, /")?;
-    app.wait_for("Use recent records and favorites")?;
-    assert!(!app.shows("Preview as I type"));
-    assert!(!app.shows("Preview model (optional)"));
-    app.wait_for(
-        "Unsent messages and photos stay on this device. They are sent only when you press Send.",
-    )?;
+    for (option, expected) in [
+        ("Chat and reviews", Some("chat")),
+        ("Ask on first use", None),
+    ] {
+        app.press_ready("label:Model access")?;
+        app.press_ready(&format!("role:option[{option}]"))?;
+        let grants: Value =
+            serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+        assert_eq!(
+            grants
+                .as_object()
+                .unwrap()
+                .values()
+                .next()
+                .and_then(Value::as_str),
+            expected
+        );
+    }
     Ok(())
 }
 

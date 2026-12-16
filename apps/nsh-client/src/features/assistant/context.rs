@@ -9,6 +9,8 @@ use studio::insights::{self, Kind, Overview};
 pub struct Selection {
     memories: Vec<String>,
     skip_search: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) excluded: Vec<String>,
     pub notes: Vec<String>,
 }
 
@@ -22,6 +24,8 @@ impl Selection {
     pub fn valid(&self) -> bool {
         self.memories.len() <= 3
             && self.memories.iter().all(|id| store::valid_id(id))
+            && self.excluded.len() <= 40
+            && self.excluded.iter().all(|id| store::valid_id(id))
             && self.notes.len() <= 3
             && self.notes.iter().all(|v| !v.is_empty() && v.len() <= 1024)
     }
@@ -79,14 +83,16 @@ impl Preview {
     pub fn has_conflict(&self) -> bool {
         self.items.iter().any(|v| v.conflict)
     }
-    pub fn search_off(&self) -> bool {
-        !self.excluded.is_empty() || self.has_conflict()
+    pub fn has_exclusions(&self) -> bool {
+        !self.excluded.is_empty()
     }
     pub fn selection(&self) -> Selection {
         let mut selection = Selection {
-            skip_search: self.search_off(),
+            excluded: self.excluded.clone(),
+            skip_search: self.has_conflict() || self.excluded.len() > 40,
             ..Default::default()
         };
+        selection.excluded.truncate(40);
         for item in self.selected() {
             if let Some(id) = &item.memory {
                 selection.memories.push(id.clone())

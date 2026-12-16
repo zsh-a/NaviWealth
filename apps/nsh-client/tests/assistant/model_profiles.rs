@@ -45,10 +45,6 @@ fn credential_slot(profile: &Value) -> String {
     }
 }
 
-fn fingerprint(account: &Value) -> String {
-    json!(["openai", account["base_url"], account["model"]]).to_string()
-}
-
 fn open_model_manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
@@ -93,16 +89,9 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
         .trim_start_matches("http://")
         .trim_end_matches("/v1")
         .to_owned();
-    let mut prefs = first.account();
-    let mut kept: Value = serde_json::from_str(&prefs[0].1).unwrap();
-    kept["ask_before_send"] = json!(true);
-    prefs[0].1 = kept.to_string();
-    let (mut app, storage) = start_in(Some(dir.path()), prefs, None);
+    let (mut app, storage) = start_in(Some(dir.path()), first.account(), None);
     app.press_ready("label:Personal Agent")?;
-    app.on_dialog(|dialog| {
-        assert!(format!("{dialog:?}").contains("Send this message?"));
-        DialogAnswer::Press("Send, stop asking here".into())
-    });
+    app.on_dialog(|dialog| panic!("unexpected prompt: {dialog:?}"));
     send(&mut app, "Remember my walking plan.")?;
     app.wait_for("The first profile remembers the walking plan.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -111,10 +100,6 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
         [Some(format!("Bearer {FIRST_KEY}"))]
     );
     let original = records(dir.path(), "assistant_sessions").remove(0);
-    assert_eq!(
-        settings(&storage)["send_check_off"],
-        json!(["assistant:main"])
-    );
     app.press_ready("label:/^Switch model, /")?;
     app.press_ready("text:Manage models")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -146,23 +131,17 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     assert!(!saved.to_string().contains(SECOND_KEY));
     assert_eq!(first.requests().len(), 1);
     assert!(second.requests().is_empty());
-    // Editing sharing for this inactive profile does not enable it for the default.
-    app.press_ready("label:/^Conversation context, /")?;
-    app.press_ready("Use recent records and favorites")?;
-    let scoped = settings(&storage);
-    let second_scope = fingerprint(&second_destination);
-    assert_eq!(
-        scoped["capture_options"][&second_scope]["recent_context"],
-        true
-    );
-    assert!(scoped["capture_options"][first.fingerprint()].is_null());
-    assert_eq!(scoped["active_model"], "legacy");
+    app.press_ready("label:Model access")?;
+    app.press_ready("role:option[Reviews only]")?;
+    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    assert_eq!(grants[first.service_key()], "chat");
+    assert_eq!(grants[second.service_key()], "reviews");
+    assert_eq!(settings(&storage)["active_model"], "legacy");
     app.press_ready("label:Back")?; // Editor → manager.
     app.press_ready("label:Back")?; // Manage models opened from the Agent.
     app.wait_for("label:Message")?;
     choose_model(&mut app, SECOND_NAME)?;
     assert_eq!(settings(&storage)["active_model"], second_id);
-    assert!(settings(&storage)["send_check_off"].is_null());
     app.wait_for("The first profile remembers the walking plan.")?;
     assert!(
         second.requests().is_empty(),
@@ -185,15 +164,8 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     app.on_dialog(move |dialog| {
         let description = format!("{dialog:?}");
         assert!(description.contains(&second_host));
-        if description.contains("Send to your configured model?") {
-            DialogAnswer::Press("Agree and send".into())
-        } else {
-            assert!(
-                description.contains("Send this message?"),
-                "the prior model's quiet choice did not carry over"
-            );
-            DialogAnswer::Press("Send".into())
-        }
+        assert!(description.contains("Send to your configured model?"));
+        DialogAnswer::Press("Send with other services’ history".into())
     });
     app.press_ready("label:Send message")?;
     app.wait_for("The second profile sees the same thread.")?;
@@ -211,19 +183,9 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     );
     assert_eq!(first.requests().len(), 1);
     let stored_consent: Value =
-        serde_json::from_str(&storage.entries()["assistant.consent.v3"]).unwrap();
-    assert!(
-        stored_consent
-            .as_array()
-            .unwrap()
-            .contains(&json!(first.fingerprint()))
-    );
-    assert!(
-        stored_consent
-            .as_array()
-            .unwrap()
-            .contains(&json!(fingerprint(&second_destination)))
-    );
+        serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    assert_eq!(stored_consent[first.service_key()], "chat");
+    assert_eq!(stored_consent[second.service_key()], "shared");
     let contexts = records(dir.path(), "assistant_sessions");
     let archived = contexts
         .iter()
@@ -249,17 +211,13 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     assert_eq!(saved["active_model"], "legacy");
     assert_eq!(storage.entries()[&first_slot], FIRST_KEY);
     assert!(!storage.entries().contains_key(&second_slot));
-    assert!(saved["capture_options"][&second_scope].is_null());
     let stored_consent: Value =
-        serde_json::from_str(&storage.entries()["assistant.consent.v3"]).unwrap();
-    assert_eq!(stored_consent, json!([first.fingerprint()]));
+        serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    assert_eq!(stored_consent, json!({(first.service_key()):"chat"}));
     app.press_ready("label:Back")?; // Manager → Settings.
     app.press_ready("label:Back")?; // Settings → home.
     app.press_ready("label:Personal Agent")?;
-    app.on_dialog(|dialog| {
-        assert!(format!("{dialog:?}").contains("Send this message?"));
-        DialogAnswer::Press("Send".into())
-    });
+    app.on_dialog(|dialog| panic!("unexpected prompt: {dialog:?}"));
     send(&mut app, "Which profile is active now?")?;
     app.wait_for("The first profile is active again.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -303,8 +261,8 @@ fn running_model_request_prevents_manual_switch_until_stopped() -> Result<(), St
                 SECOND_KEY.into(),
             ),
             (
-                "assistant.consent.v3".into(),
-                json!([first.fingerprint()]).to_string(),
+                "assistant.access.v1".into(),
+                json!({(first.service_key()):"chat"}).to_string(),
             ),
         ],
         None,

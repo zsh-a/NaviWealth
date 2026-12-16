@@ -1,6 +1,7 @@
 //! App-owned assistant lifecycle. Model work and the derived memory index run
 //! off the UI thread; the owner publishes results. A cancelled/restored run loses
 //! its generation before any late callback can change the current database.
+pub(crate) mod access;
 pub(crate) mod context;
 pub(crate) mod conversation;
 pub(crate) mod model;
@@ -52,7 +53,7 @@ pub(crate) use store::{
     PendingItem, PendingKind, SearchHit, TaskArtifact, TaskStatus, TaskSummary, ThreadSummary,
 };
 
-const CONSENT: &str = "assistant.consent.v3";
+const CONSENT: &str = "assistant.access.v1";
 const SEARCH_KEY: &str = "secret.assistant-search-key.v1";
 static IDS: AtomicU64 = AtomicU64::new(0);
 
@@ -71,7 +72,7 @@ struct State {
     generation: u64,
     error: Option<String>,
     activity: String,
-    consent: Vec<String>,
+    consent: std::collections::BTreeMap<String, access::Access>,
     search_key: String,
     active_images: Vec<String>,
     draft_snapshots: std::collections::HashMap<String, crate::features::capture::model::Draft>,
@@ -539,38 +540,7 @@ pub fn target() -> String {
         .unwrap_or_default()
 }
 pub fn consented() -> bool {
-    settings::ready_account()
-        .is_some_and(|a| state().with(|s| s.consent.contains(&a.fingerprint())))
-}
-pub fn grant_consent() -> Result<(), String> {
-    let account =
-        settings::ready_account().ok_or_else(|| copy("Configure a model first", "请先配置模型"))?;
-    let mut consent = state().with_untracked(|s| s.consent.clone());
-    if !consent.contains(&account.fingerprint()) {
-        consent.push(account.fingerprint());
-    }
-    Storage::set_item(
-        CONSENT,
-        serde_json::to_string(&consent).map_err(|_| "consent_storage")?,
-    )
-    .map_err(|_| "consent_storage")?;
-    state().update(|s| s.consent = consent);
-    Ok(())
-}
-pub fn forget_model_consents(fingerprints: &[String]) -> Result<(), String> {
-    let mut consent = state().with_untracked(|s| s.consent.clone());
-    let previous_len = consent.len();
-    consent.retain(|target| !fingerprints.contains(target));
-    if consent.len() == previous_len {
-        return Ok(());
-    }
-    Storage::set_item(
-        CONSENT,
-        serde_json::to_string(&consent).map_err(|_| "consent_storage")?,
-    )
-    .map_err(|_| "consent_storage")?;
-    state().update(|s| s.consent = consent);
-    Ok(())
+    settings::ready_account().is_some_and(|account| access::get(&account).chat())
 }
 pub fn search_key() -> String {
     state().with(|s| s.search_key.clone())

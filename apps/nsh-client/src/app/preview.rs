@@ -928,8 +928,12 @@ fn seed_subscription_statement() {
     }
     // The optional hook uses an explicitly granted desktop ledger fixture.
     // The hook still runs only after the real import confirmation.
-    extensions::set_granted("subs", navi_extensions::Permission::ImportHook, true)
-        .expect("preview hook grant");
+    extensions::set_grants(
+        &extensions::get("subs").expect("preview subs installed"),
+        &[navi_extensions::Permission::ImportHook],
+        true,
+    )
+    .expect("preview hook grant");
     tasks::spawn_app(async move {
         if !statement_import::has_draft() {
             let source = format!(

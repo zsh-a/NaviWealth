@@ -64,7 +64,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     let model = Provider::new(vec![propose(vec![meal])]);
     let dir = tempfile::tempdir().unwrap();
     let mut settings = model.account();
-    settings.retain(|(key, _)| key != "assistant.consent.v3");
+    settings.retain(|(key, _)| key != "assistant.access.v1");
     let (mut app, _) = start_in(Some(dir.path()), settings, None);
     app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
@@ -123,7 +123,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
 fn declining_consent_sends_nothing() -> Result<(), String> {
     let model = Provider::new(Vec::new());
     let mut settings = model.account();
-    settings.retain(|(key, _)| key != "assistant.consent.v3");
+    settings.retain(|(key, _)| key != "assistant.access.v1");
     let (mut app, _) = start(settings, None);
     app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;

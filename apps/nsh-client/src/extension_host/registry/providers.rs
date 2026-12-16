@@ -363,7 +363,12 @@ mod tests {
         // Stored authorizations are final even for trusted defaults. Loading
         // the registry a second time must not revive revoked scopes.
         let id = ProviderKey::Assets.default_id();
-        crate::extension_host::set_granted(id, Permission::ReadAccountDetails, false).unwrap();
+        crate::extension_host::set_grants(
+            &crate::extension_host::get(id).unwrap(),
+            &[Permission::ReadAccountDetails],
+            false,
+        )
+        .unwrap();
         assert_eq!(available_entry(EntryPointKind::AccountDetail), None);
         assert!(
             crate::extension_host::stored()
@@ -434,7 +439,12 @@ mod tests {
             .await
             .unwrap();
             assert_eq!(available(optional).as_deref(), Some(id));
-            crate::extension_host::set_granted(id, Permission::ReadHealthSeries, false).unwrap();
+            crate::extension_host::set_grants(
+                &crate::extension_host::get(id).unwrap(),
+                &[Permission::ReadHealthSeries],
+                false,
+            )
+            .unwrap();
             db::with(|connection| {
                 connection
                     .execute("INSERT INTO ext_storage VALUES(?1,'{\"owner\":42}')", [id])

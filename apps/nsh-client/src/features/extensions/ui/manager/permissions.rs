@@ -1,4 +1,166 @@
 use super::*;
+
+/// A shortcut only covers scopes the owner is reviewing together. In particular,
+/// an update cannot re-enable a retained, previously revoked permission.
+#[derive(Clone, Copy)]
+pub(super) struct Capability {
+    pub label: &'static str,
+    pub permissions: &'static [Permission],
+}
+
+impl Capability {
+    pub fn enabled(self, grants: &[Permission]) -> bool {
+        self.permissions.iter().all(|p| grants.contains(p))
+    }
+
+    /// Keep a collapsed group short. Exact records, time windows and device
+    /// profiles remain available under Individual permissions.
+    pub fn summary(self, manifest: &Manifest) -> String {
+        if self.permissions == ProviderKey::Assets.default_grants() {
+            return copy(
+                "Includes transactions and notes for selected accounts, holding details, past valuations and net worth snapshots.",
+                "包括所选账户的交易与备注、持仓明细、历史估值和净值快照。",
+            ).into();
+        }
+        if self.permissions == SYNC
+            && let Some(spec) = &manifest.integration
+        {
+            let action = if spec.foreground {
+                copy(
+                    "Sync while the app is open and save health data from this service.",
+                    "应用打开时自动同步，保存来自以下服务的健康数据。",
+                )
+            } else {
+                copy(
+                    "Fetch and save health data from this service.",
+                    "获取并保存来自以下服务的健康数据。",
+                )
+            };
+            return format!("{action}\n{}", spec.origins.join("\n"));
+        }
+        if self.permissions == MEASURE
+            && let Some(ble) = &manifest.ble
+        {
+            let prefixes = ble
+                .profiles
+                .iter()
+                .flat_map(|profile| profile.name_prefixes.iter().cloned())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return format!(
+                "{}: {prefixes}\n{}",
+                copy("Nearby devices", "附近设备"),
+                copy(
+                    "Connect while the extension is open. Review each measurement before saving.",
+                    "仅在扩展打开时连接，测量结果经你确认后保存。",
+                )
+            );
+        }
+        self.description(manifest)
+    }
+
+    pub fn description(self, manifest: &Manifest) -> String {
+        self.permissions
+            .iter()
+            .map(|p| permission_description(manifest, *p))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+const MEASURE: &[Permission] = &[Permission::UseBle, Permission::WriteMeasurementDrafts];
+const SYNC: &[Permission] = &[
+    Permission::RunIntegration,
+    Permission::WriteHealthObservations,
+];
+
+pub(super) fn capabilities(permissions: &[Permission]) -> impl Iterator<Item = Capability> {
+    [
+        Capability {
+            label: copy("Bluetooth measurements", "蓝牙测量"),
+            permissions: MEASURE,
+        },
+        Capability {
+            label: copy("Health sync", "健康同步"),
+            permissions: SYNC,
+        },
+        Capability {
+            label: copy(
+                "Balances, holdings and asset history",
+                "账户余额、持仓与资产历史",
+            ),
+            permissions: ProviderKey::Assets.default_grants(),
+        },
+        Capability {
+            label: copy("Today overview and records", "今日概览与记录"),
+            permissions: ProviderKey::Today.default_grants(),
+        },
+    ]
+    .into_iter()
+    .filter(move |c| c.enabled(permissions))
+}
+
+/// Show device access where the owner starts using it. Reading saved health
+/// history remains independent of network sync.
+pub(super) fn device_access(ext: &Extension, settings: bool) -> Option<AnyElement> {
+    if !ext.enabled {
+        return None;
+    }
+    let manifest = ext.manifest();
+    let mut prompts = Vec::new();
+    let mut request =
+        |label: &'static str, permissions: &'static [Permission], description: String| {
+            let expected = ext.clone();
+            prompts.push(
+                card()
+                    .p_4()
+                    .gap_3()
+                    .child(
+                        text(description)
+                            .typo(Type::Subhead)
+                            .text_color(color::body()),
+                    )
+                    .child(Btn::tonal().label(move || label.into()).on_press(move || {
+                        if extensions::set_grants(&expected, permissions, true).is_err() {
+                            crate::ui::toast::show_toast(
+                                copy(
+                                    "Could not grant access. Reopen the extension.",
+                                    "授权失败，请重新打开扩展。",
+                                ),
+                                None,
+                            );
+                        }
+                    })),
+            );
+        };
+    if manifest.integration.is_some()
+        && manifest.permissions.contains(&Permission::ReadHealthSeries)
+        && !ext.granted.contains(&Permission::ReadHealthSeries)
+    {
+        request(
+            copy("Allow health history", "允许读取健康历史"),
+            &[Permission::ReadHealthSeries],
+            permission_description(manifest, Permission::ReadHealthSeries),
+        );
+    }
+    for capability in capabilities(&manifest.permissions).filter(|c| !c.enabled(&ext.granted)) {
+        if capability.permissions == SYNC && settings {
+            request(
+                copy("Allow health sync", "允许同步健康数据"),
+                SYNC,
+                capability.summary(manifest),
+            );
+        } else if capability.permissions == MEASURE {
+            request(
+                copy("Allow Bluetooth measurements", "允许蓝牙测量"),
+                MEASURE,
+                capability.summary(manifest),
+            );
+        }
+    }
+    (!prompts.is_empty()).then(|| view().gap_3().pb_3().children(prompts).into_element())
+}
+
 pub(crate) fn permission_label(p: Permission) -> &'static str {
     match p {
         Permission::ReadPortfolio => copy(

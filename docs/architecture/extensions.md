@@ -12,6 +12,8 @@ A bundled tab and an installed tool use the same [SDK contracts](../../extension
 4. The shell retains navigation, Back, safe areas and native overlays. A toolbar action goes to the mounted frame as revisioned input. A native editor borrows the invoking page's scope and releases it on dismissal.
 5. The [query queue](data.md#query-runtime) checks each caller's authority at entry and delivery. A visible owner interaction is required for a command. Revalidate the object, installed revision, lease and grants before acting.
 
+Permission shortcuts group declared scopes for Today, assets, health sync and Bluetooth measurements. The host commits each group in one transaction and invalidates stale results once. Individual scopes remain adjustable. Updates group only newly requested scopes; a shortcut on the update screen cannot re-enable a previously revoked grant. Reading saved health series stays independent of sync.
+
 An unavailable alternative falls back to an authorized canonical provider. If none is available, offer installation or permission review and resume the intended route after approval. The shell has a narrow inspector for dates outside the Records window, not a second copy of each business page.
 
 ## Choosing a capability
@@ -36,7 +38,7 @@ Persist the validated report. Resume and restore show it without running the par
 
 [Garmin Health](../../extensions/garmin-health/) owns region discovery, pagination, backoff and parsing. The host injects credentials only for declared HTTPS origins under one live task lease, bounds requests and refuses redirects. Running an integration and publishing observations require separate default-off grants. Source-tagged readings survive disconnection and uninstall. Browsing a chart never initiates a connection.
 
-[AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Submitting measurement drafts needs separate permission. The host freezes the body profile, computes estimates and presents evidence for confirmation.
+[AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Bluetooth access and measurement drafts are granted together in the measurement shortcut and checked separately at runtime. The host freezes the body profile, computes estimates and presents evidence for confirmation.
 
 ## Distribution and upgrades
 

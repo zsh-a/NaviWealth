@@ -215,6 +215,12 @@ fn optional_hardware_provider_owns_its_today_and_settings_entries() -> Result<()
     enabled.press_ready("label:Settings")?;
     enabled.press_ready("label:AFU-WL 体脂秤")?;
     enabled.wait_for("id:extension-action-scale")?;
+    enabled.open_extension_section("Permissions")?;
+    enabled.press_ready("text:Bluetooth measurements")?;
+    enabled.wait_for_gone("id:extension-action-scale", GONE)?;
+    enabled.press_ready("text:Allow Bluetooth measurements")?;
+    enabled.wait_for("id:extension-action-scale")?;
+    enabled.wait_for_gone("text:Allow Bluetooth measurements", GONE)?;
     drop(enabled);
 
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

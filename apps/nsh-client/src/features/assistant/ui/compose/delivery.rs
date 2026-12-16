@@ -11,11 +11,6 @@ fn mode(choice: &str) -> Option<Delivery> {
     }
 }
 
-fn confirm_each_time() -> bool {
-    assistant::selected_thread()
-        .is_some_and(|id| crate::features::settings::preferences::asks_before_send_in(&id))
-}
-
 pub(super) fn send_button(
     choosing: Signal<bool>,
     explained: Signal<Option<(String, String)>>,
@@ -35,9 +30,7 @@ pub(super) fn send_button(
             || !assistant::attachments().is_empty()
             || assistant::composer_day().is_some()
     };
-    let ask = move || {
-        explained.with(|key| key.is_none() || *key != destination_key()) || confirm_each_time()
-    };
+    let ask = move || explained.with(|key| key.is_none() || *key != destination_key());
     view()
         .size(px(48.))
         .rounded_full()
@@ -139,12 +132,10 @@ pub(super) fn options(
                         .text_color(color::ink()),
                 )
                 .child(
-                    text(if confirm_each_time(){
-                        copy("Choose how to send this message. Follow-ups skip memory search.", "请选择发送方式。另发消息不会额外检索记忆。")
-                    }else{copy(
+                    text(copy(
                         "Tap Send to queue next time, or hold for options. Follow-ups include local context without extra memory search.",
                         "下次轻点发送即可排队，长按可更改方式。另发消息沿用本地上下文，不额外检索记忆。",
-                    )})
+                    ))
                     .typo(Type::Caption)
                     .text_color(color::muted()),
                 )

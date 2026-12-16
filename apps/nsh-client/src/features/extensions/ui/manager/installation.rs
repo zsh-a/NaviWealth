@@ -4,6 +4,22 @@ pub(super) fn permission_choices(
     added: Vec<Permission>,
     selected: Signal<Vec<Permission>>,
 ) -> AnyElement {
+    let groups = capabilities(&added).collect::<Vec<_>>();
+    let choices = groups
+        .iter()
+        .map(|group| {
+            (
+                format!("{}\n{}", group.label, group.description(manifest)),
+                group.permissions.to_vec(),
+            )
+        })
+        .chain(
+            added
+                .iter()
+                .filter(|p| !groups.iter().any(|g| g.permissions.contains(p)))
+                .map(|p| (permission_description(manifest, *p), vec![*p])),
+        )
+        .collect::<Vec<_>>();
     detail_kit::group(
         copy("New permissions", "新增权限"),
         view()
@@ -17,23 +33,24 @@ pub(super) fn permission_choices(
                 .text_color(color::muted())
                 .py_2(),
             )
-            .children(added.into_iter().map(move |p| {
-                let description = permission_description(manifest, p);
+            .children(choices.into_iter().map(move |(description, permissions)| {
+                let assistant = permissions.contains(&Permission::AssistantTools);
+                let checked = permissions.clone();
                 view()
                     .child(hairline(0.0))
                     .child(bound_switch(
-                        move || selected.with(|values| values.contains(&p)),
+                        move || selected.with(|values| checked.iter().all(|p|values.contains(p))),
                         move |on| {
                             selected.update(|values| {
-                                values.retain(|old| *old != p);
+                                values.retain(|old| !permissions.contains(old));
                                 if on {
-                                    values.push(p);
+                                    values.extend_from_slice(&permissions);
                                 }
                             })
                         },
                         move || description.clone().into(),
                     ))
-                    .children((p == Permission::AssistantTools).then(assistant_tool_disclosure))
+                    .children(assistant.then(assistant_tool_disclosure))
             })),
     )
     .into_element()

@@ -543,16 +543,27 @@ fn event_review_action(event: EventRecord) -> AnyElement {
         error.set(None);
         running.set(true);
         task.replace(Some(owner.run(|| spawn(async move {
-            let lines = snapshot.facts.iter().map(|f| format!("{}: {}", f.label, f.value)).collect::<Vec<_>>().join("\n");
-            let answer = nsh_base::alert_dialog()
-                .title(copy("Send event review?", "发送事件复盘？"))
-                .description(format!("{}\n{} · {}\n\n{} · v{}\n{} {} {}\n{lines}\n\n{}", copy("One model request to:", "一次模型请求发送至："), account.normalized_base_url(), account.model, snapshot.source.name, snapshot.source.version, snapshot.event_name, snapshot.day, snapshot.time, copy("Only this extension identity, event name/time and listed figures are sent. No other records or photos.", "只发送此扩展身份、事件名称与时间及所列数字，不发送其他记录或图片。")))
-                .cancel("cancel", s().cancel)
-                .action("send", copy("Send review", "发送复盘"))
-                .show().await;
+            use assistant::access::{self,Access};
             let still_requested = || untracked(|| running.get() && matches!(active().get().0, Some(Panel::Detail(ref current)) if current == &selected));
-            if !answer.is_ok_and(|answer| answer.action.as_deref() == Some("send")) || !still_requested() {
-                running.try_set(false); return;
+            if untracked(||access::get(&account))==Access::Ask {
+                let lines=snapshot.facts.iter().map(|f|format!("{}: {}",f.label,f.value)).collect::<Vec<_>>().join("\n");
+                let answer=nsh_base::alert_dialog()
+                    .title(copy("Send event review?","发送事件复盘？"))
+                    .description(format!("{} · {}\n{} · v{}\n{} {} {}\n{lines}\n\n{}",account.normalized_base_url(),account.model,snapshot.source.name,snapshot.source.version,snapshot.event_name,snapshot.day,snapshot.time,copy(
+                        "Allow this service to review selected events and period summaries. Change access in model settings.",
+                        "允许此服务复盘所选事件及周期汇总，以后不再询问。可在模型设置中撤销。")))
+                    .cancel("cancel",s().cancel)
+                    .action("send",copy("Send review","发送复盘")).show().await;
+                if !answer.is_ok_and(|answer|answer.action.as_deref()==Some("send")) || !still_requested()
+                    || settings::ready_account().as_ref()!=Some(&account)
+                    || untracked(||extensions::event_review_snapshot(&selected)).as_ref()!=Some(&snapshot){
+                    running.try_set(false);return;
+                }
+                if access::set(&account,Access::Reviews).is_err(){
+                    running.try_set(false);
+                    error.try_set(Some(copy("Could not save model access.","无法保存模型授权。").into()));
+                    return;
+                }
             }
             match extensions::review_event(&selected, snapshot, account, still_requested).await {
                 Ok(()) => {

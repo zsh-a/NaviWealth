@@ -271,8 +271,8 @@ fn cohort(group: &str, count: usize) {
                     .to_string(),
             ),
             (
-                "assistant.consent.v3".into(),
-                json!([json!(["openai", base, model]).to_string()]).to_string(),
+                "assistant.access.v1".into(),
+                json!({(json!(["openai", base]).to_string()):"chat"}).to_string(),
             ),
         ]
     });

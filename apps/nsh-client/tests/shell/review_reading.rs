@@ -93,7 +93,7 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     .unwrap();
 
     let model = network(200, reading_reply("Last week you spent "));
-    let (mut app, storage) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, storage) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     app.press_ready("label:Review")?;
     app.wait_for("id:extension-action-open-reading")?;
     assert!(
@@ -106,7 +106,7 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     extension_dialog(&mut app, "id:extension-action-generate-reading")?;
     assert!(
         model.requests().is_empty(),
-        "native consent precedes every request"
+        "the first request needs authorization"
     );
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Cancel".into()))?;
     assert!(model.requests().is_empty(), "cancelled reading never sends");
@@ -209,7 +209,7 @@ fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), Str
             }
         })),
     )]));
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     app.press_ready("label:Review")?;
     extension_action(&mut app, "open-reading")?;
     app.wait_for("text:AI reading")?;
@@ -242,12 +242,10 @@ fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), Str
             0
         );
     }
-    extension_dialog(&mut app, "id:extension-action-generate-reading")?;
-    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
+    extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:/.*READING-NUMBER.*/")?;
     assert!(!app.screen().matches("text:You spent 120 yuan ¥120.00.")?);
-    extension_dialog(&mut app, "id:extension-action-generate-reading")?;
-    app.answer_dialog(nsh_testing::DialogAnswer::Press("Send".into()))?;
+    extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:Last week you spent ¥120.00.")?;
     use nsh_core::geometry::Points;
     app.wait_for("id:reading-list")?;
@@ -346,7 +344,7 @@ fn a_gateway_failure_returns_only_the_safe_status_without_retry() -> Result<(), 
         401,
         json!({"error":{"message":"private fixture credential contents"}}),
     );
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
     generate(&mut app)?;
@@ -404,7 +402,7 @@ fn overview_ask_entry_opens_an_unsent_scoped_question() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     seeded(dir.path());
     let network = network(200, reading_reply("Last week you spent "));
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(network.clone()));
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
     // One quiet entry replaces the overview's composer and suggestion chips.
@@ -461,7 +459,7 @@ fn historical_weight_strip_and_reading_use_the_same_seven_day_means() -> Result<
         .unwrap();
     }
     let model = network(200, weight_reply());
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     app.press_ready("label:Review")?;
     choose_previous_month(&mut app)?;
     app.wait_for("id:review-metric-weight >> text:/^−8.3 kg/")?;
@@ -647,7 +645,7 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
     let dir = tempfile::tempdir().unwrap();
     seeded(dir.path());
     let model = network(200, reading_reply("Last week you spent "));
-    let (mut app, _) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(model.clone()));
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
     app.wait_for("id:review-presented-period")?;

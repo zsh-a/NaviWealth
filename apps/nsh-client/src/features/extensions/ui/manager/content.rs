@@ -256,7 +256,7 @@ pub(super) fn content_page_for(
                     Some(ext) if matches!(&scope.get(), Scope::Feature { route, params } if ext.manifest().route(route, params).is_err()) => {
                         Some(copy("This feature page is no longer available.", "此功能页面已不可用。"))
                     }
-                    _ => None,
+                    Some(ext) => return device_access(&ext,false).unwrap_or_else(||view().into_element()),
                 };
                 problem
                     .map(|message| view().pb_3().child(note(message)).into_element())

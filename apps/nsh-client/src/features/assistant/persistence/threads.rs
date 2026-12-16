@@ -343,8 +343,8 @@ pub fn search_messages(connection: &Connection, query: &str) -> Result<Vec<Searc
     search(connection, None, query)
 }
 
-/// The owner can always browse the entire timeline. A provider sees only
-/// the uninterrupted run of this destination up to the submitted segment.
+/// The owner can browse the full timeline. A service sees only the continuous
+/// span authorized for the receiving segment.
 struct Span<'a> {
     thread: &'a str,
     first: i64,
@@ -357,24 +357,41 @@ fn destination_span<'a>(
     segment: &str,
     target: &str,
 ) -> Result<Span<'a>, String> {
-    db.query_row(
-        "SELECT COALESCE((
-            SELECT MAX(m.ordinal)+1 FROM assistant_thread_segments m
+    let current: i64 = db
+        .query_row(
+            "SELECT ordinal FROM assistant_thread_segments WHERE thread_id=?1 AND session_id=?2",
+            params![thread, segment],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let mut first = current;
+    if current > 0 {
+        let mut query=db.prepare(
+            "SELECT m.ordinal,json_extract(r.body,'$.model_target') FROM assistant_thread_segments m
             JOIN assistant_runs r ON r.session_id=m.session_id
-            WHERE m.thread_id=here.thread_id AND m.ordinal < here.ordinal
-              AND json_extract(r.body,'$.model_target') IS NOT ?3
-        ),0),here.ordinal FROM assistant_thread_segments here
-        WHERE here.thread_id=?1 AND here.session_id=?2",
-        params![thread, segment, target],
-        |row| {
-            Ok(Span {
-                thread,
-                first: row.get(0)?,
-                current: row.get(1)?,
+            WHERE m.thread_id=?1 AND m.ordinal<?2 ORDER BY m.ordinal DESC"
+        ).map_err(|e|e.to_string())?;
+        let rows = query
+            .query_map(params![thread, current], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?))
             })
-        },
-    )
-    .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (ordinal, source) = row.map_err(|e| e.to_string())?;
+            if !source
+                .as_deref()
+                .is_some_and(|src| crate::features::assistant::access::can_read(target, src))
+            {
+                break;
+            }
+            first = ordinal;
+        }
+    }
+    Ok(Span {
+        thread,
+        first,
+        current,
+    })
 }
 
 pub fn search_thread_messages(
@@ -382,11 +399,11 @@ pub fn search_thread_messages(
     segment: &str,
     query: &str,
 ) -> Result<Vec<SearchHit>, String> {
-    let (thread,target):(String,Option<String>)=connection.query_row(
+    let (thread, target): (String, Option<String>) = connection.query_row(
         "SELECT m.thread_id,json_extract(r.body,'$.model_target') FROM assistant_thread_segments m
         JOIN assistant_runs r ON m.session_id=r.session_id WHERE m.session_id=?1",
-        [segment],|r|Ok((r.get(0)?,r.get(1)?))
-    ).map_err(|e|e.to_string())?;
+        [segment], |r| Ok((r.get(0)?, r.get(1)?))
+    ).map_err(|e| e.to_string())?;
     let Some(target) = target else {
         return Ok(Vec::new());
     };
@@ -470,26 +487,32 @@ pub fn earlier_context(
         .prepare(
             "SELECT m.session_id,json_extract(r.body,'$.context_summary.text'),
                 COALESCE(json_extract(r.body,'$.context_summary.covered_messages'),0),
-                (SELECT count(*) FROM assistant_history h WHERE h.session_id=m.session_id)
+                CASE WHEN json_extract(r.body,'$.model_target')=?4 THEN
+                    (SELECT count(*) FROM assistant_history h WHERE h.session_id=m.session_id)
+                END
          FROM assistant_thread_segments m JOIN assistant_runs r ON r.session_id=m.session_id
          WHERE m.thread_id=?1 AND m.ordinal >= ?2 AND m.ordinal < ?3
          ORDER BY m.ordinal DESC",
         )
         .map_err(|e| e.to_string())?;
     let mut pending = None;
+    let mut native = true;
     let rows = query
-        .query_map(params![thread, span.first, span.current], |row| {
+        .query_map(params![thread, span.first, span.current, target], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, Option<String>>(1)?,
                 row.get::<_, u32>(2)?,
-                row.get::<_, u32>(3)?,
+                row.get::<_, Option<u32>>(3)?,
             ))
         })
         .map_err(|e| e.to_string())?;
     for row in rows {
         let (id, summary, covered, total) = row.map_err(|e| e.to_string())?;
-        if total > covered {
+        // Only contiguous turns of this exact model can enter native compaction.
+        // Other allowed destinations contribute inert summaries and excerpts.
+        native &= total.is_some();
+        if native && total.is_some_and(|count| count > covered) {
             pending = Some((id, covered));
         }
         if summary.is_some() {
