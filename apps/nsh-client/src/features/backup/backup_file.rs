@@ -23,11 +23,7 @@ use nsh_extra::share::{self, ShareAction, ShareRequest};
 
 use crate::{
     features::backup::{workflow as backup, workflow::Failure},
-    infrastructure::{
-        backup::{bundle::Bundle, format as sealed},
-        clock, database as db,
-        diagnostics::Operation,
-    },
+    infrastructure::{backup::format as sealed, clock, database as db, diagnostics::Operation},
 };
 
 /// Desktop handoff folder.
@@ -41,6 +37,7 @@ const SHARE_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
 pub struct Export {
     pub name: String,
     pub path: PathBuf,
+    pub missing: usize,
 }
 
 /// How handing a backup file over ended.
@@ -79,23 +76,17 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
     let diagnostic = Operation::start("backup", "backup.export");
     let result = async {
         let folder = export_dir().await?;
-        let bundle = backup::export_snapshot(with_photos).await?;
-        let now = clock::now_ms();
-        let name = sealed::file_name(&clock::today().to_string(), now, !bundle.photos.is_empty());
-        let path = folder.join(&name);
-        let target = path.clone();
+        let snapshot = backup::seal_snapshot(passphrase, with_photos, clock::now_ms()).await?;
         background(async move {
             #[cfg(target_os = "android")]
             expire_exports(&folder, SystemTime::now());
-            let bytes = sealed::seal(&bundle, &passphrase, db::SCHEMA, now)?;
-            write_export(&folder, &target, &bytes).map_err(|_| Failure::Storage)?;
+            let file = write_snapshot(&folder, snapshot)?;
             #[cfg(not(target_os = "android"))]
-            remove_exports(&folder, |path, _| path != target);
-            Ok::<_, Failure>(())
+            remove_exports(&folder, |path, _| path != file.path);
+            Ok(file)
         })
         .await
-        .map_err(|_| Failure::Storage)??;
-        Ok(Export { name, path })
+        .map_err(|_| Failure::Storage)?
     }
     .await;
     backup::release(previous);
@@ -104,14 +95,25 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
 }
 
 /// A complete export appears only after its encrypted bytes have been written.
-fn write_export(folder: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    fs::create_dir_all(folder)?;
+fn write_snapshot(folder: &Path, snapshot: backup::SealedSnapshot) -> Result<Export, Failure> {
+    let backup::SealedSnapshot {
+        name,
+        bytes,
+        missing,
+    } = snapshot;
+    let path = folder.join(&name);
+    fs::create_dir_all(folder).map_err(|_| Failure::Storage)?;
     let partial = path.with_extension("partial");
-    let result = fs::write(&partial, bytes).and_then(|()| fs::rename(&partial, path));
+    let result = fs::write(&partial, bytes).and_then(|()| fs::rename(&partial, &path));
     if result.is_err() {
         let _ = fs::remove_file(partial);
     }
-    result
+    result.map_err(|_| Failure::Storage)?;
+    Ok(Export {
+        name,
+        path,
+        missing,
+    })
 }
 
 fn is_export_name(name: &str) -> bool {
@@ -226,29 +228,52 @@ pub async fn deliver(export: Export) -> Result<Delivered, Failure> {
     Ok(delivered)
 }
 
-/// Restores the backup `file` (its bytes, as picked). It is decrypted and
-/// checked before anything on the device changes.
-/// Seals the current database (no photos) into the app's private safety folder, keeping only
-/// this latest copy, before a restore replaces the data.
-pub(crate) async fn safety_copy(passphrase: String) -> Result<String, Failure> {
-    let database = db::snapshot().await.map_err(|_| Failure::Storage)?;
-    let now = clock::now_ms();
-    let name = sealed::file_name(&clock::today().to_string(), now, false);
+pub(crate) fn latest_safety() -> Option<String> {
+    fs::read_dir(db::safety_dir())
+        .ok()?
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| is_export_name(name) && name.ends_with(".nwbk"))
+        .max_by_key(|name| sealed::created_ms(name))
+}
+
+/// Keep the previous recovery point until the live transaction commits.
+pub(crate) struct SafetyCopy(Option<Export>);
+
+impl Drop for SafetyCopy {
+    fn drop(&mut self) {
+        if let Some(file) = self.0.take() {
+            let _ = fs::remove_file(file.path);
+        }
+    }
+}
+
+impl SafetyCopy {
+    pub(super) fn commit(mut self) -> usize {
+        let file = self.0.take().expect("uncommitted safety copy");
+        remove_exports(&db::safety_dir(), |path, _| path != file.path);
+        file.missing
+    }
+}
+
+pub(super) async fn safety_copy(passphrase: String) -> Result<SafetyCopy, Failure> {
     let folder = db::safety_dir();
-    let target = folder.join(&name);
-    background(async move {
-        let bundle = Bundle {
-            database,
-            photos: Vec::new(),
-        };
-        let bytes = sealed::seal(&bundle, &passphrase, db::SCHEMA, now)?;
-        write_export(&folder, &target, &bytes).map_err(|_| Failure::Storage)?;
-        remove_exports(&folder, |path, _| path != target);
-        Ok::<_, Failure>(())
-    })
-    .await
-    .map_err(|_| Failure::Storage)??;
-    Ok(name)
+    let last = latest_safety()
+        .as_deref()
+        .and_then(sealed::created_ms)
+        .unwrap_or_default();
+    let snapshot = backup::seal_snapshot(passphrase, true, clock::now_ms().max(last + 1)).await?;
+    background(async move { write_snapshot(&folder, snapshot).map(|file| SafetyCopy(Some(file))) })
+        .await
+        .map_err(|_| Failure::Storage)?
+}
+
+pub(super) async fn read_safety(name: String) -> Result<Vec<u8>, Failure> {
+    let path = db::safety_dir().join(name);
+    background(async move { fs::read(path) })
+        .await
+        .map_err(|_| Failure::Storage)?
+        .map_err(|_| Failure::Storage)
 }
 
 /// Stage one of restoring a backup file: open it with the typed (or kept) passphrase and

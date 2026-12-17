@@ -4,25 +4,32 @@ use super::*;
 pub(super) fn remap_photos(
     connection: &Connection,
     names: &std::collections::HashMap<String, String>,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     // An absent incoming image must not accidentally resolve to an unrelated
     // file already on this device. Keep its slot but use a fresh unavailable ref.
-    let mut conversation_names = names.clone();
-    for name in crate::features::assistant::persistence::photo_names(connection)? {
-        if let std::collections::hash_map::Entry::Vacant(entry) = conversation_names.entry(name) {
+    let mut mapping = std::collections::HashMap::new();
+    let mut missing = 0;
+    for name in snapshot_photo_names(connection)? {
+        if let Some(replacement) = names.get(&name) {
+            if &name != replacement {
+                mapping.insert(name, replacement.clone());
+            }
+        } else {
             use base64::Engine as _;
             let mut random = [0u8; 16];
             getrandom::fill(&mut random).map_err(|e| e.to_string())?;
-            entry.insert(format!(
-                "unavailable-{}.jpg",
-                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random)
-            ));
+            let id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random);
+            mapping.insert(name, format!("unavailable-{id}.jpg"));
+            missing += 1;
         }
     }
-    crate::features::assistant::persistence::remap_photos(connection, &conversation_names)?;
+    if mapping.is_empty() {
+        return Ok(0);
+    }
+    crate::features::assistant::persistence::remap_photos(connection, &mapping)?;
     for table in ["meals", "saved_meals"] {
         let mut statement = connection
-            .prepare(&format!("SELECT id, body FROM {table}"))
+            .prepare(&format!("SELECT id, json_extract(body, '$.photo') FROM {table} WHERE json_extract(body, '$.photo') IS NOT NULL"))
             .map_err(|e| e.to_string())?;
         let rows = statement
             .query_map([], |row| {
@@ -30,19 +37,18 @@ pub(super) fn remap_photos(
             })
             .map_err(|e| e.to_string())?;
         for row in rows {
-            let (id, body) = row.map_err(|e| e.to_string())?;
-            let mut body: serde_json::Value =
-                serde_json::from_str(&body).map_err(|e| e.to_string())?;
-            if let Some(name) = body["photo"].as_str().and_then(|name| names.get(name)) {
-                body["photo"] = name.clone().into();
+            let (id, photo) = row.map_err(|e| e.to_string())?;
+            if let Some(name) = mapping.get(&photo) {
                 connection
                     .execute(
-                        &format!("UPDATE {table} SET body=?1 WHERE id=?2"),
-                        rusqlite::params![body.to_string(), id],
+                        &format!(
+                            "UPDATE {table} SET body=json_set(body, '$.photo', ?1) WHERE id=?2"
+                        ),
+                        rusqlite::params![name, id],
                     )
                     .map_err(|e| e.to_string())?;
             }
         }
     }
-    Ok(())
+    Ok(missing)
 }

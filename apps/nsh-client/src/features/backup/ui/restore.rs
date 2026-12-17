@@ -8,7 +8,7 @@ use crate::{
     features::{
         backup::{
             backup_file,
-            ui::overview::{Note, failure_copy},
+            ui::overview::{Note, failure_copy, missing_photos},
             workflow as backup,
             workflow::Preview,
         },
@@ -17,7 +17,7 @@ use crate::{
     i18n::{catalog::copy, s},
     infrastructure::{backup::format::MIN_PASSPHRASE, database::Contents, tasks},
     ui::{
-        Btn, Icon, Type, Typo, Variant, color, icon,
+        Btn, Type, Typo, Variant, color,
         sheet::{SheetMode, retained_after_close, sheet_header, task_sheet},
         toggle::checkbox_row,
     },
@@ -26,18 +26,21 @@ use crate::{
 #[derive(Clone, PartialEq)]
 enum Source {
     Remote(String),
+    Safety(String),
     Local { name: String, bytes: Rc<Vec<u8>> },
 }
 impl Source {
     fn name(&self) -> &str {
         match self {
             Self::Remote(name) | Self::Local { name, .. } => name,
+            Self::Safety(_) => copy("Previous state on this phone", "本机上一次恢复前的状态"),
         }
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct RestoreFlow {
+    safety: Signal<Option<String>>,
     source: Signal<Option<Source>>,
     phrase: Signal<String>,
     preview: Signal<Option<Preview>>,
@@ -53,6 +56,7 @@ pub(crate) struct RestoreFlow {
 impl RestoreFlow {
     pub(crate) fn new(message: Signal<Option<Note>>) -> Self {
         Self {
+            safety: signal(backup_file::latest_safety()),
             source: signal(None),
             phrase: signal(String::new()),
             preview: signal(None),
@@ -79,6 +83,16 @@ impl RestoreFlow {
         self.error.set(None);
         self.message.set(None);
         self.source.set(Some(source));
+    }
+
+    pub(super) fn has_safety(self) -> bool {
+        self.safety.with(Option::is_some)
+    }
+
+    pub(super) fn previous(self) {
+        if let Some(name) = self.safety.get_untracked() {
+            self.open(Source::Safety(name));
+        }
     }
 
     pub(crate) fn remote(self, name: String) {
@@ -141,6 +155,10 @@ impl RestoreFlow {
         tasks::spawn_app(async move {
             let result = match source {
                 Source::Remote(name) => backup::preview(name, typed).await,
+                Source::Safety(name) => match backup_file::read_safety(name).await {
+                    Ok(file) => backup_file::preview(file, typed).await,
+                    Err(error) => Err(error),
+                },
                 Source::Local { bytes, .. } => backup_file::preview((*bytes).clone(), typed).await,
             };
             self.checking.try_set(false);
@@ -173,19 +191,25 @@ impl RestoreFlow {
             let result = backup::restore_previewed(preview).await;
             self.restoring.try_set(false);
             match result {
-                Ok(safety) => {
-                    let text = format!(
-                        "{} {} {safety}",
-                        s().restored,
-                        copy(
-                            "The previous data was kept as a safety copy on this phone:",
-                            "恢复前的数据已作为安全副本保存在本机："
+                Ok(missing) => {
+                    self.safety.try_set(backup_file::latest_safety());
+                    let text = if missing == 0 {
+                        s().restored.to_owned()
+                    } else {
+                        format!(
+                            "{} · {} {}",
+                            s().restored,
+                            copy("Safety copy ·", "安全副本 ·"),
+                            missing_photos(missing)
                         )
-                    );
+                    };
                     // The underlying page becomes actionable only after the
                     // native Close event, not when the exit starts. Keep
                     // the reviewed contents visible during the animation.
-                    self.completed.try_set(Some(Note { text, ok: true }));
+                    self.completed.try_set(Some(Note {
+                        text,
+                        ok: missing == 0,
+                    }));
                     self.closing.try_set(true);
                     self.source.try_set(None);
                 }
@@ -227,8 +251,8 @@ impl RestoreFlow {
                     Some(preview) => untracked(|| review(preview, self.understood).into_element()),
                     None => view().gap_3()
                         .child(text(copy(
-                            "Restore replaces the covered records. The backup's exact contents are available only after decryption and verification.",
-                            "恢复会替换备份涵盖的记录。备份的确切内容需解密并校验后才能读取。"
+                            "Verify the backup to compare it with this phone before replacing any records.",
+                            "先校验备份，对比本机记录后再决定是否替换。"
                         )).typo(Type::Body).text_color(color::body()))
                         .child(secure_field(|| copy("Restore passphrase", "恢复口令"), self.phrase, show_key,
                             || if backup::has_passphrase() {
@@ -236,8 +260,8 @@ impl RestoreFlow {
                                 } else { String::new() },
                             || false))
                         .child(text(copy(
-                            "For older backups, enter the passphrase used when that backup was created. This never changes your saved passphrase.",
-                            "旧备份需要创建它时的口令。这不会更改已保存的口令。"
+                            "Enter the passphrase used to create this backup. Your saved passphrase won’t change.",
+                            "请输入创建备份时的口令，不会更改已保存的口令。"
                         )).typo(Type::Caption).text_color(color::muted()))
                         .child(when(move || self.checking.get(), || {
                             text(copy("Opening and checking the backup…", "正在解密并校验备份…")).typo(Type::Subhead).text_color(color::muted())
@@ -304,7 +328,7 @@ fn impact(backup: Contents, current: Contents) -> impl IntoElement {
                 .gap_2()
                 .child(view().flex_1())
                 .child(
-                    text(copy("After restore", "恢复后"))
+                    text(copy("Backup", "恢复后"))
                         .typo(Type::Label)
                         .text_color(color::muted())
                         .w(px(72.0))
@@ -339,29 +363,38 @@ fn impact(backup: Contents, current: Contents) -> impl IntoElement {
             backup.conversations,
             current.conversations,
         ))
+        .child(row(
+            copy("Saved memories", "已存记忆"),
+            backup.memories,
+            current.memories,
+        ))
+        .child(row(
+            copy("Tracking entries", "追踪记录"),
+            backup.events,
+            current.events,
+        ))
+        .child(row(
+            copy("Installed packages", "已安装扩展包"),
+            backup.packages,
+            current.packages,
+        ))
 }
 
 fn review(preview: Preview, understood: Signal<bool>) -> impl IntoElement {
+    let missing = preview.missing;
+    let photos = format!(
+        "{} {}",
+        copy("Photos included:", "包含照片："),
+        preview.photos
+    );
     view().test_id("restore-review").gap_3()
         .child(text(copy("Check before restoring", "恢复前确认")).typo(Type::Headline).text_color(color::ink()))
         .child(impact(preview.backup, preview.current))
-        // These rows are rendered only after the actual authenticated
-        // decryption + integrity + migration/validation dry-run has succeeded.
-        .child(view().gap_2().children([
-            copy("Decrypt backup", "解密备份"),
-            copy("Check integrity", "校验完整性"),
-            copy("Check version compatibility", "检查版本兼容"),
-            copy("Dry run · no writes", "预演恢复 · 不写入"),
-        ].into_iter().map(|label| {
-            view().flex_row().items_center().gap_2()
-                .child(view().size(px(22.0)).rounded_full().bg(color::positive_soft())
-                    .items_center().justify_center().child(icon(Icon::Check, 15.0, color::positive())))
-                .child(text(label).typo(Type::Subhead).text_color(color::ink()).flex_1())
-                .child(text(copy("Passed", "通过")).typo(Type::Caption).text_color(color::positive()))
-        })))
+        .child(text(photos).typo(Type::Subhead).text_color(color::body()))
+        .child(when(move || missing > 0, move || text(missing_photos(missing)).typo(Type::Subhead).text_color(color::caution())))
         .child(text(copy(
-            "Before replacing, a safety copy of the current data is kept on this phone. Older backups may cover only some data.",
-            "替换前，会在本机保留一份当前数据的安全副本。旧版备份可能仅涵盖部分数据。"
+            "This phone keeps one encrypted copy of your records and available photos from before the last restore.",
+            "本机会保留最近一次恢复前的加密副本，包含当时的记录和可用照片。"
         )).typo(Type::Caption).text_color(color::muted()))
         .child(view().p_3().child(checkbox_row(understood, || copy(
             "I understand the data on this phone will be replaced", "我了解本机数据将被替换"

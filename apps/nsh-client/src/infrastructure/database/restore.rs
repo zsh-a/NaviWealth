@@ -31,49 +31,64 @@ pub struct Contents {
     pub meals: i64,
     pub weights: i64,
     pub conversations: i64,
+    pub events: i64,
+    pub memories: i64,
+    pub packages: i64,
 }
 
-pub(super) fn contents_of(c: &Connection) -> rusqlite::Result<Contents> {
-    let count = |table: &str| -> rusqlite::Result<i64> {
+pub(super) fn contents_of(c: &Connection) -> Result<Contents, RestoreError> {
+    // Income, expense and equity accounts are ledger categories, not money held or owed.
+    let accounts = navi_finance::repository::accounts(c)
+        .map_err(|_| RestoreError::Storage)?
+        .iter()
+        .filter(|account| account.kind().is_own())
+        .count() as i64;
+    let count = |table: &str| -> Result<i64, RestoreError> {
         c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .map_err(|_| RestoreError::Storage)
     };
-    let conversations = c.query_row(
-        "SELECT COUNT(DISTINCT thread_id) FROM assistant_thread_segments",
-        [],
-        |r| r.get(0),
-    )?;
+    let conversations = c
+        .query_row(
+            "SELECT COUNT(DISTINCT thread_id) FROM assistant_thread_segments",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(|_| RestoreError::Storage)?;
     Ok(Contents {
-        accounts: count("finance_accounts")?,
+        accounts,
         transactions: count("finance_transactions")?,
         meals: count("meals")?,
         weights: count("weights")?,
         conversations,
+        events: count("ext_events")?,
+        memories: count("assistant_memories")?,
+        packages: count("ext_packages")?,
     })
-}
-
-/// What the device holds now.
-pub fn current_contents() -> Option<Contents> {
-    with(|c| contents_of(c).ok()).flatten()
 }
 
 /// Dry run the actual replacement on a disposable SQLite copy of the current
 /// database. This exercises migration, integrity, version, merges and destination
 /// constraints without attaching or writing the incoming backup to live data.
-pub async fn inspect(file: Vec<u8>) -> Result<(Vec<u8>, Contents), RestoreError> {
+pub async fn inspect(
+    file: Vec<u8>,
+    photos: std::collections::HashMap<String, String>,
+) -> Result<(Vec<u8>, Contents, Contents, usize), RestoreError> {
     let dir = scratch_dir();
     read_task(move |current| {
-        let contents = inspect_on(current, &dir, &file)?;
-        Ok((file, contents))
+        let before = contents_of(current)?;
+        let (after, missing) = inspect_on(current, &dir, &file, &photos)?;
+        Ok((file, before, after, missing))
     })
     .await
     .map_err(|_| RestoreError::Storage)?
 }
 
-pub(super) fn inspect_on(
+fn inspect_on(
     current: &Connection,
     dir: &Path,
     file: &[u8],
-) -> Result<Contents, RestoreError> {
+    photos: &std::collections::HashMap<String, String>,
+) -> Result<(Contents, usize), RestoreError> {
     let source = Scratch::new(dir, "restore").map_err(|_| RestoreError::Storage)?;
     fs::write(&source.path, file).map_err(|_| RestoreError::Storage)?;
     // The paired scratch uses the same process/file lock. Both names are
@@ -92,8 +107,8 @@ pub(super) fn inspect_on(
         .execute("VACUUM INTO ?1", [candidate.path.to_string_lossy()])
         .map_err(|_| RestoreError::Storage)?;
     let destination = Connection::open(&candidate.path).map_err(|_| RestoreError::Storage)?;
-    restore_file_with_photos(&destination, &source.path, &Default::default())?;
-    contents_of(&destination).map_err(|_| RestoreError::Storage)
+    let missing = restore_file_with_photos(&destination, &source.path, photos)?;
+    Ok((contents_of(&destination)?, missing))
 }
 
 /// Where the safety copy taken before a restore is kept: the app's private storage.
@@ -105,22 +120,23 @@ pub fn safety_dir() -> PathBuf {
 
 #[cfg(test)]
 pub(super) fn restore_file(connection: &Connection, path: &Path) -> Result<(), RestoreError> {
-    restore_file_with_photos(connection, path, &Default::default())
+    restore_file_with_photos(connection, path, &Default::default()).map(drop)
 }
 
 pub(super) fn restore_file_with_photos(
     connection: &Connection,
     path: &Path,
     photos: &std::collections::HashMap<String, String>,
-) -> Result<(), RestoreError> {
-    prepare_source(path, photos)?;
-    replace_tables(connection, path)
+) -> Result<usize, RestoreError> {
+    let missing = prepare_source(path, photos)?;
+    replace_tables(connection, path)?;
+    Ok(missing)
 }
 
 fn prepare_source(
     path: &Path,
     photos: &std::collections::HashMap<String, String>,
-) -> Result<(), RestoreError> {
+) -> Result<usize, RestoreError> {
     let mut restored = Connection::open(path).map_err(|_| RestoreError::Unreadable)?;
     restored
         .pragma_update(None, "trusted_schema", false)
@@ -141,7 +157,7 @@ fn prepare_source(
     crate::features::assistant::persistence::prune_unlinked_drafts(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
     validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
-    remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
+    let missing = remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
     // Scale review drafts are never imported. Clearing the source first lets the
     // normal table replacement invalidate current drafts in the same transaction.
     restored
@@ -152,8 +168,7 @@ fn prepare_source(
     // remains atomic with all business records.
     crate::features::assistant::persistence::recover(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
-    drop(restored);
-    Ok(())
+    Ok(missing)
 }
 
 fn replace_tables(connection: &Connection, path: &Path) -> Result<(), RestoreError> {

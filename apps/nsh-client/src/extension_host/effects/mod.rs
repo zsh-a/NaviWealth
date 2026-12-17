@@ -318,7 +318,7 @@ pub(super) async fn query(
         | Query::Record { .. }
         | Query::RecordDays { .. }
         | Query::PendingDrafts { .. } => {
-            let snapshot = records::snapshot_for(manifest, &inputs.scope, Some(request))
+            let snapshot = records::snapshot_for(manifest, &inputs.scope, request)
                 .ok_or("record snapshot not available")?;
             records::native_query(snapshot, request.clone(), cancellation).await
         }

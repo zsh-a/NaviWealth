@@ -168,23 +168,29 @@ pub fn bytes(name: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// The photos referenced by the exported database snapshot, read off the
-/// engine thread. Missing files are left out.
-pub async fn read_for_backup(names: HashSet<String>) -> Vec<(String, Vec<u8>)> {
-    let mut names: Vec<String> = names.into_iter().collect();
-    names.sort();
-    let paths: Vec<(String, PathBuf)> = names
-        .into_iter()
-        .filter_map(|name| path_of(&name).map(|path| (name, path)))
-        .collect();
+/// Records-only backups can leave references without originals.
+/// Any other read failure must stop the backup.
+pub async fn read_for_backup(names: HashSet<String>) -> io::Result<Vec<(String, Vec<u8>)>> {
+    let dir = folder().ok_or_else(|| io::Error::other("photo storage is unavailable"))?;
     blocking(move || {
-        paths
-            .into_iter()
-            .filter_map(|(name, path)| std::fs::read(path).ok().map(|bytes| (name, bytes)))
-            .collect()
+        let mut names: Vec<_> = names.into_iter().collect();
+        names.sort_unstable();
+        let mut photos = Vec::with_capacity(names.len());
+        for name in names {
+            if !crate::infrastructure::backup::bundle::is_photo_name(&name) {
+                return Err(io::Error::other("invalid photo name"));
+            }
+            match std::fs::read(dir.join(&name)) {
+                Ok(bytes) if bytes.is_empty() => return Err(io::Error::other("empty photo")),
+                Ok(bytes) => photos.push((name, bytes)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(photos)
     })
     .await
-    .unwrap_or_default()
+    .map_err(|_| io::Error::other("photo backup interrupted"))?
 }
 
 /// New photo files prepared before the database commits. Existing files are

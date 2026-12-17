@@ -1,14 +1,5 @@
-//! Backups to the user's own WebDAV folder: once a day when the app starts
-//! or comes back, or when asked, the database is copied, encrypted with
-//! the user's passphrase off the engine thread, and put as
-//! `naviwealth-<day>-<timestamp>.nwbk`. The snapshot carries no market
-//! caches: provider quotes and daily bars are re-fetched on demand, so a
-//! restored install rebuilds them from each holding's first trade. A backup made by hand also carries
-//! the meal photos (`…-photos.nwbk`); the daily one does not, so it stays
-//! small. Restoring gets one, decrypts it, replaces meals, favorites,
-//! notes, weights, Garmin days and the ledger in one transaction and writes back the
-//! photos it carries (photos already on the device stay). Keys, passwords and the passphrase never enter a backup;
-//! the password and passphrase are kept under their own storage entries.
+//! Manual files, WebDAV and local recovery share one encrypted snapshot and
+//! one verified restore. Daily uploads deliberately omit photo files.
 
 use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
@@ -45,6 +36,7 @@ pub enum Failure {
     Older,
     Newer,
     Storage,
+    PhotoRead,
     /// A backup file needs a passphrase of at least 8 characters, typed or kept.
     NoPassphrase,
     PassphraseMismatch,
@@ -62,7 +54,7 @@ pub(crate) fn record_result<T>(diagnostic: Operation, result: &Result<T, Failure
         Failure::Network => "backup.network",
         Failure::Unauthorized => "backup.authentication",
         Failure::Server(_) => "backup.server",
-        Failure::Storage => "backup.storage",
+        Failure::Storage | Failure::PhotoRead => "backup.storage",
         Failure::NotABackup | Failure::Older | Failure::Newer => "backup.invalid_backup",
         Failure::WrongPassphrase | Failure::NoPassphrase | Failure::PassphraseMismatch => {
             "backup.password"
@@ -109,6 +101,7 @@ pub enum Status {
 struct Kept {
     folder: Folder,
     last_backup_ms: Option<i64>,
+    missing_photos: Option<usize>,
     last_backup_day: Option<String>,
     #[serde(default)]
     automatic_paused: bool,
@@ -180,6 +173,10 @@ pub fn status() -> Status {
 /// When the last backup was put (tracked).
 pub fn last_backup_ms() -> Option<i64> {
     state().with(|s| s.kept.last_backup_ms)
+}
+
+pub fn missing_photos() -> usize {
+    state().with(|s| s.kept.missing_photos.unwrap_or_default())
 }
 
 /// When a backup file was last exported (tracked).
@@ -281,6 +278,8 @@ pub fn configure(folder: Folder) -> Result<(), Failure> {
     let old_password = next.kept.folder.password.clone();
     if next.kept.folder != folder {
         next.kept.last_backup_day = None;
+        next.kept.last_backup_ms = None;
+        next.kept.missing_photos = None;
         next.retry = tasks::RetryBackoff::default();
     }
     next.kept.folder = folder;
@@ -310,6 +309,8 @@ pub fn clear_folder() {
     state().update(|s| {
         s.kept.folder = Folder::default();
         s.kept.last_backup_day = None;
+        s.kept.last_backup_ms = None;
+        s.kept.missing_photos = None;
         s.retry = tasks::RetryBackoff::default();
         s.status = Status::Idle;
         persist(&s.kept);
@@ -345,18 +346,40 @@ fn finish(result: Result<(), Failure>) -> Result<(), Failure> {
     result
 }
 
-/// Both ordinary export paths remove unusable installations from the copy before
-/// encryption. The private safety copy has a separate raw snapshot path.
-pub(crate) async fn export_snapshot(include_photos: bool) -> Result<Bundle, Failure> {
+pub(crate) struct SealedSnapshot {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub missing: usize,
+}
+
+pub(crate) async fn seal_snapshot(
+    passphrase: String,
+    include_photos: bool,
+    now: i64,
+) -> Result<SealedSnapshot, Failure> {
     let (database, names) = db::export_snapshot(include_photos)
         .await
         .map_err(|_| Failure::Storage)?;
-    let photos = if include_photos {
-        photos::read_for_backup(names).await
-    } else {
+    let expected = names.len();
+    let photos = if names.is_empty() {
         Vec::new()
+    } else {
+        photos::read_for_backup(names)
+            .await
+            .map_err(|_| Failure::PhotoRead)?
     };
-    Ok(Bundle { database, photos })
+    let missing = expected - photos.len();
+    let name = backup::file_name(&clock::day_of(now).to_string(), now, !photos.is_empty());
+    background(async move {
+        let bytes = backup::seal(&Bundle { database, photos }, &passphrase, db::SCHEMA, now)?;
+        Ok(SealedSnapshot {
+            name,
+            bytes,
+            missing,
+        })
+    })
+    .await
+    .map_err(|_| Failure::Storage)?
 }
 
 /// Backs up when configured: always when `force`, else once a day.
@@ -399,18 +422,12 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     let diagnostic = Operation::start("backup", "backup.webdav");
     state().update(|s| s.status = Status::Running);
     let result = async {
-        let bundle = export_snapshot(force).await?;
-        let with_photos = !bundle.photos.is_empty();
-        let now = clock::now_ms();
-        let sealed = background(async move { backup::seal(&bundle, &passphrase, db::SCHEMA, now) })
-            .await
-            .map_err(|_| Failure::Storage)??;
-        folder
-            .put(&backup::file_name(&today, now, with_photos), sealed)
-            .await?;
+        let snapshot = seal_snapshot(passphrase, force, clock::now_ms()).await?;
+        folder.put(&snapshot.name, snapshot.bytes).await?;
         state().update(|s| {
             s.kept.last_backup_ms = Some(clock::now_ms());
             s.kept.last_backup_day = Some(today.clone());
+            s.kept.missing_photos = Some(snapshot.missing);
             persist(&s.kept);
         });
         Ok(())
@@ -435,6 +452,8 @@ pub async fn list() -> Result<Vec<String>, Failure> {
 pub struct Preview {
     pub backup: db::Contents,
     pub current: db::Contents,
+    pub photos: usize,
+    pub missing: usize,
     bundle: std::rc::Rc<Bundle>,
     revision: (u64, i64),
     /// The passphrase that opened it; safety copy uses the current key if saved.
@@ -475,18 +494,20 @@ pub(crate) async fn open_preview(file: Vec<u8>, passphrase: String) -> Result<Pr
     // Capture the exact current revision and inventory before exercising the
     // replacement on a disposable copy.
     let revision = revision()?;
-    let current = db::current_contents().ok_or(Failure::Storage)?;
-    let (database, backup) = db::inspect(bundle.database)
+    let names = bundle
+        .photos
+        .iter()
+        .map(|(name, _)| (name.clone(), name.clone()))
+        .collect();
+    let (database, current, backup, missing) = db::inspect(bundle.database, names)
         .await
-        .map_err(|error| match error {
-            db::RestoreError::Newer => Failure::Newer,
-            db::RestoreError::Unreadable => Failure::NotABackup,
-            db::RestoreError::Storage => Failure::Storage,
-        })?;
+        .map_err(restore_failure)?;
     check_revision(revision)?;
     Ok(Preview {
         backup,
         current,
+        missing,
+        photos: bundle.photos.len(),
         bundle: std::rc::Rc::new(Bundle {
             database,
             photos: bundle.photos,
@@ -516,9 +537,8 @@ fn check_revision(expected: (u64, i64)) -> Result<(), Failure> {
     }
 }
 
-/// The last stage: a safety copy of the device's data, then the atomic replacement. Returns the
-/// safety copy's file name.
-pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
+/// Returns the number of unavailable originals in the recovery copy.
+pub async fn restore_previewed(preview: Preview) -> Result<usize, Failure> {
     let previous = claim().ok_or(Failure::Busy)?;
     let diagnostic = Operation::start("backup", "backup.restore");
     let result = async {
@@ -527,8 +547,7 @@ pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
         let safety = crate::features::backup::backup_file::safety_copy(key).await?;
         check_revision(preview.revision)?;
         let bundle = std::rc::Rc::try_unwrap(preview.bundle).unwrap_or_else(|rc| (*rc).clone());
-        apply(bundle, preview.revision).await?;
-        Ok(safety)
+        apply(bundle, preview.revision, safety).await
     }
     .await;
     release(previous);
@@ -539,7 +558,11 @@ pub async fn restore_previewed(preview: Preview) -> Result<String, Failure> {
 /// Puts an opened backup in place: its photos are prepared, the records
 /// replaced in one transaction, then every in-memory view reloads. A
 /// failure before the replacement leaves the device as it was.
-async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
+async fn apply(
+    bundle: Bundle,
+    expected: (u64, i64),
+    safety: super::backup_file::SafetyCopy,
+) -> Result<usize, Failure> {
     let photos = photos::prepare_restore(bundle.photos)
         .await
         .map_err(|_| Failure::Storage)?;
@@ -550,6 +573,7 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
     check_revision(expected)?;
     crate::features::assistant::stop_for_restore();
     db::replace_prepared(prepared).map_err(restore_failure)?;
+    let missing = safety.commit();
     crate::features::import::statement_import::automatic::reset_after_restore();
     crate::extension_host::suspend_for_restore();
     photos.commit();
@@ -574,7 +598,7 @@ async fn apply(bundle: Bundle, expected: (u64, i64)) -> Result<(), Failure> {
         s.kept.last_backup_day = Some(clock::today().to_string());
         persist(&s.kept);
     });
-    Ok(())
+    Ok(missing)
 }
 
 fn restore_failure(error: db::RestoreError) -> Failure {

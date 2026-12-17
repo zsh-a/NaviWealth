@@ -12,7 +12,7 @@ From a clean `main` branch, after committing the intended product changes:
 ./tool/release.sh --version 1.0.0 --notes "Release highlights"
 ```
 
-For the first API 4 release, specify `--version 1.0.0`. Tell owners to export and [convert](../guides/backup-restore.md) **before upgrading**. The new catalog requires host 1.0.0. Publish it separately after the APK is available; leave the previous catalog and its assets intact.
+For the first API 4 release, specify `--version 1.0.0`. Tell owners to export and [convert](../guides/backup-restore.md) **before upgrading**. The release command and CI reject versions below the highest minimum host version in the committed offline catalog (currently 1.0.0). Publish it separately after the APK is available; leave the previous catalog and its assets intact.
 
 The command checks remote history, increments the patch version (unless
 specified) and Android build number, synchronizes `nsh.json`, `Cargo.toml` and

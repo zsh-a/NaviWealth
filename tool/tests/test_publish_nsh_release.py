@@ -29,6 +29,9 @@ class PublicationTests(unittest.TestCase):
         (self.repo / "tool").mkdir()
         for name in ("release.py", "publish-nsh-release.sh"):
             shutil.copyfile(TOOL / name, self.repo / "tool" / name)
+        catalog = self.repo / "extensions/store-offline.json"
+        catalog.parent.mkdir()
+        catalog.write_text('{"entries":[{"min_app_version":"0.31.49"}]}')
         self.app = self.repo / "apps/nsh-client"
         self.app.mkdir(parents=True)
         self.metadata("0.31.49", 102)

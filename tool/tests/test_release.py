@@ -47,6 +47,7 @@ if (process.argv.includes("--check")) {
 }
 """,
         )
+        self.write("extensions/store-offline.json", '{"entries":[{"min_app_version":"1.0.0"}]}')
         self.write_metadata("1.2.3", 7)
         self.write(f"{APP}/tests/fixtures/mixed-app.json", self.metadata_text())
         self.commit("Initial release")
@@ -170,6 +171,22 @@ if (process.argv.includes("--check")) {
         self.write_metadata("1.2.3", True)
         self.commit("Prepare\n\nNaviWealth-Release: nsh-v1.2.3")
         self.assertNotEqual(self.intent().returncode, 0)
+
+    def test_release_requires_a_host_that_can_run_the_catalog(self):
+        self.write("extensions/store-offline.json", json.dumps({
+            "entries": [{"min_app_version": "1.2.9"}, {"min_app_version": "1.2.10"}]
+        }))
+        self.commit("Update catalog")
+        original = self.git("rev-parse", "HEAD")
+        for args in [(), ("--version", "1.2.9")]:
+            result = self.release(*args, "--notes", "Release highlights")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--version 1.2.10", result.stderr)
+            self.assert_clean()
+            self.assertEqual(self.git("rev-parse", "HEAD"), original)
+            self.assertEqual(self.remote_head(), self.base)
+        self.assert_success(self.release("--version", "1.2.10", "--notes", "Release highlights"))
+        self.assert_release("1.2.10", 8)
 
     def test_default_patch_pushes_main_only_and_retry_reuses_commit(self):
         # Even user-configured automatic annotated-tag pushes are disabled.

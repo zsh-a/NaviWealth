@@ -235,7 +235,7 @@ fn corrupt_override_keeps_its_private_rows_but_never_activates_the_apk_fallback(
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("export.sqlite");
-    let copy = snapshot::snapshot_copy(&db, &path, snapshot::SnapshotKind::Export).unwrap();
+    let copy = snapshot::snapshot_copy(&db, &path).unwrap();
     drop(copy);
     let dest = navi_storage::memory(MIGRATIONS).unwrap();
     restore_file(&dest, &path).unwrap();
@@ -1792,6 +1792,9 @@ fn restore_converted_03172() {
         [spending("backup", 4150)]
     );
     let contents = contents_of(&dest).unwrap();
+    assert_eq!(contents.accounts, 1);
+    navi_finance::repository::ensure_defaults(&dest).unwrap();
+    assert_eq!(contents_of(&dest).unwrap(), contents);
     assert_eq!(contents.weights, 2);
     assert_eq!(contents.conversations, 1);
     assert_eq!(

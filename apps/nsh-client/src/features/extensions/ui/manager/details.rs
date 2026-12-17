@@ -242,8 +242,12 @@ pub(super) fn detail_body(
         ))
         .children((!ext.bundled()).then(||detail_kit::delete_action(|| copy("Uninstall extension", "卸载扩展").into(), move || busy.get(), move || {
             let id = uninstall_id.clone();
+            let description = match crate::extension_host::registry::registry_snapshot::builtin(&id) {
+                Some(package) => format!("{} v{}{}", copy("You can enable the built-in version", "卸载后可在「需要处理」中启用内置版本"), package.manifest.version, copy(" under Needs attention. It won’t run automatically.", "，不会自动启用。")),
+                None => copy("Its contributions will disappear. You can keep its private data for a future installation.", "卸载后挂载的内容会消失；可以保留数据供重新安装时使用。").to_owned(),
+            };
             let dialog = nsh_base::alert_dialog().title(copy("Uninstall extension?", "卸载扩展？"))
-                .description(copy("Its contributions will disappear. You can keep its private data for a future installation.", "卸载后挂载的内容会消失；可以保留数据供重新安装时使用。"))
+                .description(description)
                 .cancel("cancel", copy("Cancel", "取消"))
                 .action("export", copy("Export first", "先导出"))
                 .action("keep", copy("Uninstall and keep data", "卸载并保留数据"))

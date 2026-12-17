@@ -110,7 +110,7 @@ pub fn seal(
         .encrypt(
             &XNonce::from(nonce),
             Payload {
-                msg: &backup_bundle::pack(bundle),
+                msg: &backup_bundle::pack(bundle)?,
                 aad: &associated(VERSION, &header_bytes),
             },
         )

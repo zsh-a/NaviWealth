@@ -98,6 +98,19 @@ def read_metadata(ref=None):
     return version, build
 
 
+def check_catalog(version, ref):
+    catalog = json.loads(read_blob(Path("extensions/store-offline.json"), ref))
+    minimum = max(
+        (entry["min_app_version"] for entry in catalog["entries"]),
+        key=version_tuple, default=None,
+    )
+    if minimum and version_tuple(version) < version_tuple(minimum):
+        raise ReleaseError(
+            f"The bundled catalog requires host {minimum} or later; "
+            f"{version} is too old. Specify --version {minimum} or higher."
+        )
+
+
 def intent(ref="HEAD"):
     """Read committed trailers and validate the release metadata at that ref."""
     message = git("show", "-s", "--format=%B", ref)
@@ -116,6 +129,7 @@ def intent(ref="HEAD"):
     version, _ = read_metadata(ref)
     if expected_version != version:
         raise ReleaseError(f"{TRAILER} version does not match release metadata")
+    check_catalog(version, ref)
     return tag
 
 
@@ -254,6 +268,7 @@ def prepare(requested_version=None, notes=None):
 
     major, minor, patch = version_tuple(current)
     version = requested_version or f"{major}.{minor}.{patch + 1}"
+    check_catalog(version, original)
     tag = f"nsh-v{version}"
     if version_tuple(version) <= version_tuple(current) or tag in tags:
         raise ReleaseError(f"Release version must be newer than {current} and existing tags")

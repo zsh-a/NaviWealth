@@ -830,6 +830,12 @@ fn failed_photo_preparation_preserves_database_and_existing_photos() -> Result<(
     );
     let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", true);
     let before = stored_meals(dir.path());
+    let previous =
+        dir.path()
+            .join("safety-v1")
+            .join(backup::file_name("2026-11-10", 1_793_000_000_000, true));
+    std::fs::create_dir_all(previous.parent().unwrap()).unwrap();
+    std::fs::write(&previous, b"previous recovery point").unwrap();
     std::fs::create_dir_all(photo_dir(dir.path()).join("blocked.jpg")).unwrap();
     std::fs::write(photo_dir(dir.path()).join("kept.jpg"), b"kept").unwrap();
     restore_latest(&mut app, &dav)?;
@@ -840,6 +846,16 @@ fn failed_photo_preparation_preserves_database_and_existing_photos() -> Result<(
         b"kept"
     );
     assert!(!photo_dir(dir.path()).join("new.jpg").exists());
+    assert_eq!(
+        std::fs::read(&previous).unwrap(),
+        b"previous recovery point"
+    );
+    assert_eq!(
+        std::fs::read_dir(previous.parent().unwrap())
+            .unwrap()
+            .count(),
+        1
+    );
     Ok(())
 }
 
@@ -875,6 +891,91 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let favorite = navi_health::store::favorites(&db).unwrap();
     assert_eq!(favorite[0].photo.as_deref(), Some(name));
+    drop(db);
+    drop(app);
+    // Simulate startup reclamation of a photo no longer referenced by the restored DB.
+    std::fs::remove_file(photos.join("m1.jpg")).unwrap();
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        vec![(
+            "nw.1.secret.backup-passphrase".into(),
+            "correct horse battery".into(),
+        )],
+        None,
+    );
+    open_backup(&mut app)?;
+    app.press_ready("text:Restore previous state")?;
+    confirm_staged(&mut app)?;
+    wait_for_restore(&mut app, "text:/^Backup restored/")?;
+    assert_eq!(stored_meals(dir.path())[0]["photo"], "m1.jpg");
+    assert_eq!(
+        std::fs::read(photos.join("m1.jpg")).unwrap(),
+        b"local photo"
+    );
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("safety-v1"))
+            .unwrap()
+            .count(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_meal_originals_never_resolve_to_local_files() -> Result<(), String> {
+    let dav = Dav::new();
+    backup_with_photo(&dav, vec![]);
+    let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", true);
+    check_latest(&mut app, &dav)?;
+    wait_for_restore(&mut app, "id:restore-review")?;
+    for label in [
+        "Photos included: 0",
+        "Photos unavailable: 1",
+        "Tracking entries",
+        "Saved memories",
+        "Installed packages",
+    ] {
+        app.wait_for(&format!("text:{label}"))?;
+    }
+    let photos = photo_dir(dir.path());
+    std::fs::create_dir_all(&photos).unwrap();
+    std::fs::write(photos.join("m1.jpg"), b"unrelated").unwrap();
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
+    wait_for_restore(&mut app, "text:/^Backup restored/")?;
+    let meals = stored_meals(dir.path());
+    let name = meals[0]["photo"].as_str().unwrap();
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        navi_health::store::favorites(&db).unwrap()[0]
+            .photo
+            .as_deref(),
+        Some(name)
+    );
+    assert!(!photos.join(name).exists());
+    assert_eq!(std::fs::read(photos.join("m1.jpg")).unwrap(), b"unrelated");
+    app.press_ready("Back up now")?;
+    wait_for_restore(&mut app, "text:/Photos unavailable: 1/")?;
+    Ok(())
+}
+
+#[test]
+fn unreadable_photo_aborts_manual_backup_before_upload() -> Result<(), String> {
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
+    let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
+    meals["meals"][0]["photo"] = json!("blocked.jpg");
+    entries.push(("fixture.meals".into(), meals.to_string()));
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
+    open_backup(&mut app)?;
+    std::fs::create_dir_all(photo_dir(dir.path()).join("blocked.jpg")).unwrap();
+    app.press_ready("Back up now")?;
+    wait_for_restore(
+        &mut app,
+        "text:/Could not read a photo. No backup was created/",
+    )?;
+    assert!(dav.files().is_empty());
     Ok(())
 }
 

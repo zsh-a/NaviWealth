@@ -30,13 +30,21 @@ pub fn is_photo_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-/// `bundle` as bytes; photos with names that are not the app's are left out.
-pub fn pack(bundle: &Bundle) -> Vec<u8> {
-    let photos: Vec<_> = bundle
-        .photos
+fn validate_photos(photos: &[(String, Vec<u8>)]) -> Result<(), BackupError> {
+    let mut seen = std::collections::HashSet::new();
+    if photos
         .iter()
-        .filter(|(name, _)| is_photo_name(name))
-        .collect();
+        .any(|(name, bytes)| !is_photo_name(name) || bytes.is_empty() || !seen.insert(name))
+    {
+        return Err(BackupError::NotABackup);
+    }
+    Ok(())
+}
+
+/// Never produce a partial backup by filtering out an invalid original.
+pub fn pack(bundle: &Bundle) -> Result<Vec<u8>, BackupError> {
+    let photos = &bundle.photos;
+    validate_photos(photos)?;
     let size = 12
         + bundle.database.len()
         + photos
@@ -54,7 +62,7 @@ pub fn pack(bundle: &Bundle) -> Vec<u8> {
         out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
         out.extend_from_slice(bytes);
     }
-    out
+    Ok(out)
 }
 
 /// The bundle in `bytes`; anything truncated, oversized or named unlike the
@@ -80,15 +88,13 @@ pub fn unpack(bytes: &[u8]) -> Result<Bundle, BackupError> {
         let name = std::str::from_utf8(take(name_len)?)
             .map_err(|_| BackupError::NotABackup)?
             .to_owned();
-        if !is_photo_name(&name) {
-            return Err(BackupError::NotABackup);
-        }
         let len = u32_of(take(4)?);
         photos.push((name, take(len)?.to_vec()));
     }
     if take(1).is_ok() {
         return Err(BackupError::NotABackup);
     }
+    validate_photos(&photos)?;
     Ok(Bundle { database, photos })
 }
 
@@ -108,20 +114,20 @@ mod tests {
 
     #[test]
     fn a_bundle_round_trips() {
-        assert_eq!(unpack(&pack(&bundle())), Ok(bundle()));
+        assert_eq!(unpack(&pack(&bundle()).unwrap()), Ok(bundle()));
         let empty = Bundle {
             database: b"db".to_vec(),
             photos: Vec::new(),
         };
-        assert_eq!(unpack(&pack(&empty)), Ok(empty));
+        assert_eq!(unpack(&pack(&empty).unwrap()), Ok(empty));
     }
 
     #[test]
     fn foreign_names_and_damaged_bytes_are_refused() {
         let mut odd = bundle();
         odd.photos.push(("../escape.jpg".into(), vec![1]));
-        assert_eq!(unpack(&pack(&odd)), Ok(bundle()), "never packed");
-        let packed = pack(&bundle());
+        assert_eq!(pack(&odd), Err(BackupError::NotABackup));
+        let packed = pack(&bundle()).unwrap();
         assert_eq!(
             unpack(&packed[..packed.len() - 1]),
             Err(BackupError::NotABackup)

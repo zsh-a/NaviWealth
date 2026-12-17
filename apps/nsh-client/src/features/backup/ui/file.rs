@@ -10,7 +10,7 @@ use crate::{
         backup_file,
         backup_file::Delivered,
         ui::{
-            overview::{Note, failure_copy},
+            overview::{Note, failure_copy, missing_photos},
             restore::RestoreFlow,
         },
         workflow as backup,
@@ -58,13 +58,23 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
         let with_photos = photos.get_untracked();
         tasks::spawn_app(async move {
             let result = match backup_file::export(with_photos).await {
-                Ok(file) => backup_file::deliver(file).await,
+                Ok(file) => {
+                    let missing = file.missing;
+                    backup_file::deliver(file)
+                        .await
+                        .map(|outcome| (outcome, missing))
+                }
                 Err(failure) => Err(failure),
             };
             busy.try_set(false);
             match result {
-                Ok(Delivered::Dismissed) => {}
-                Ok(_) => say(message, s().backup_exported(), true),
+                Ok((Delivered::Dismissed, _)) => {}
+                Ok((_, 0)) => say(message, s().backup_exported(), true),
+                Ok((_, n)) => say(
+                    message,
+                    &format!("{} {}", s().backup_exported(), missing_photos(n)),
+                    false,
+                ),
                 Err(failure) => say(message, &failure_copy(failure), false),
             }
         });
@@ -91,29 +101,25 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
         .gap_3()
         .child(text(last_export).typo(Type::Subhead).text_color(color::muted()))
         .child(switch_row(photos, || s().backup_include_photos().into()))
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .style_when(|| font_scale() > 1.15 || window().width.0 < 400.0, |s| s.flex_col())
-                .child(
-                    dynamic(move || {
-                        let action = if backup::configured() { Btn::secondary() } else { Btn::primary() };
-                        action.label(|| s().backup_export().into())
-                            .busy(move || busy.get())
-                            .disabled(blocked)
-                            .on_press(export)
-                            .flex_1()
-                    }),
-                )
-                .child(
-                    Btn::secondary()
-                        .label(|| s().backup_restore_file().into())
-                        .disabled(blocked)
-                        .on_press(restore)
-                        .flex_1(),
-                ),
-        )
+        .child(dynamic(move || {
+            let action = if backup::configured() { Btn::secondary() } else { Btn::primary() };
+            action.label(|| s().backup_export().into())
+                .busy(move || busy.get())
+                .disabled(blocked)
+                .on_press(export)
+        }))
+        .child(Btn::secondary()
+            .label(|| s().backup_restore_file().into())
+            .disabled(blocked)
+            .on_press(restore))
+        .child(when(move || flow.has_safety(), move || {
+            Btn::ghost().label(|| copy("Restore previous state", "恢复到上一次的状态").into())
+                .disabled(blocked)
+                .on_press(move || {
+                    message.set(None);
+                    flow.previous();
+                })
+        }))
         .child(when(|| !backup::has_passphrase(), || {
             text(|| copy("Export requires an encryption passphrase. You can still restore an existing file with its original passphrase.", "导出需设置加密口令。仍可使用原口令恢复已有文件。"))
                 .typo(Type::Subhead).text_color(color::muted())
@@ -129,7 +135,4 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
                     })
             },
         ))
-        .child(when(backup::has_passphrase, || {
-            text(|| s().backup_file_note()).typo(Type::Caption).text_color(color::muted())
-        }))
 }

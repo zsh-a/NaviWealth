@@ -53,6 +53,7 @@ pub fn failure_copy(failure: Failure) -> String {
         ).into(),
         Failure::Newer => s().backup_newer.to_owned(),
         Failure::Storage => s().backup_storage.to_owned(),
+        Failure::PhotoRead => copy("Could not read a photo. No backup was created.", "有照片无法读取，未创建备份。").to_owned(),
         Failure::NoPassphrase => s().backup_no_passphrase().to_owned(),
         Failure::PassphraseMismatch => {
             copy("The passphrases do not match.", "两次输入的口令不一致。").to_owned()
@@ -109,6 +110,10 @@ fn latest_summary() -> String {
     }
 }
 
+pub(super) fn missing_photos(count: usize) -> String {
+    format!("{} {count}", copy("Photos unavailable:", "缺失照片："))
+}
+
 fn cloud_summary() -> String {
     let automatic = if backup::automatic_enabled() {
         s().backup_auto_enabled
@@ -119,7 +124,12 @@ fn cloud_summary() -> String {
         (Status::Idle, Some(ms)) => s().backup_last(&s().short_date(clock::day_of(ms))),
         _ => status_line(),
     };
-    format!("{automatic} · {outcome}")
+    let missing = backup::missing_photos();
+    if backup::status() == Status::Idle && missing > 0 {
+        format!("{automatic} · {outcome}\n{}", missing_photos(missing))
+    } else {
+        format!("{automatic} · {outcome}")
+    }
 }
 
 fn tint() -> AdaptiveColor {
@@ -215,6 +225,7 @@ pub fn backup_page() -> NavPage {
                 else { copy("Backup passphrase required", "需要备份口令").into() }
             }).typo(Type::Subhead).text_color(|| match backup::status() {
                 Status::Failed(_) => color::danger(),
+                Status::Idle if backup::missing_photos() > 0 => color::caution(),
                 Status::Idle if backup::last_backup_ms().is_some() => color::positive(),
                 Status::Idle if backup::configured() => color::caution(),
                 _ => color::muted(),

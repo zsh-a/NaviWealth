@@ -436,15 +436,10 @@ pub(crate) fn record_photo(
 
 /// One declared date window; the kernel independently checks every requested
 /// range, kind, and command. No ungranted category is loaded into this index.
-#[cfg(test)]
-fn snapshot(manifest: &Manifest, scope: &Scope) -> Option<RecordSnapshot> {
-    snapshot_for(manifest, scope, None)
-}
-
 pub(super) fn snapshot_for(
     manifest: &Manifest,
     scope: &Scope,
-    query: Option<&navi_extensions::Query>,
+    query: &navi_extensions::Query,
 ) -> Option<RecordSnapshot> {
     use navi_extensions::Query;
     let spec = manifest.inputs.records.as_ref()?;
@@ -452,10 +447,10 @@ pub(super) fn snapshot_for(
     let today = clock::today();
     let (first, last) = authorized_window(manifest, scope, today)?;
     let requested = match query {
-        Some(Query::Records { kinds, .. } | Query::RecordDays { kinds, .. }) => kinds.as_slice(),
-        Some(Query::Record { record }) => std::slice::from_ref(&record.kind),
-        Some(Query::PendingDrafts { .. }) => &[RecordType::Draft],
-        _ => spec.kinds.as_slice(),
+        Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => kinds.as_slice(),
+        Query::Record { record } => std::slice::from_ref(&record.kind),
+        Query::PendingDrafts { .. } => &[RecordType::Draft],
+        _ => return None,
     };
     let has = |kind| spec.kinds.contains(&kind) && requested.contains(&kind);
     let sources = RecordSources {
@@ -1111,24 +1106,33 @@ mod tests {
         draft("draft-outside", today.plus_days(-120));
 
         let manifest = reader(true);
-        let snap = snapshot(&manifest, &Scope::Page).unwrap();
-        let drafts_only = snapshot_for(
-            &manifest,
-            &Scope::Page,
-            Some(&navi_extensions::Query::PendingDrafts {
-                page: PageRequest {
-                    offset: 0,
-                    limit: 2,
-                },
-            }),
-        )
-        .unwrap();
+        let kinds = [Kind::Transaction, Kind::Meal, Kind::Weight, Kind::Garmin];
+        let query = navi_extensions::Query::Records {
+            from: focus.to_string(),
+            to: focus.to_string(),
+            kinds: kinds.to_vec(),
+            search: None,
+            weights_only: false,
+            page: PageRequest {
+                offset: 0,
+                limit: 2,
+            },
+        };
+        let pending = navi_extensions::Query::PendingDrafts {
+            page: PageRequest {
+                offset: 0,
+                limit: 2,
+            },
+        };
+        let snap = snapshot_for(&manifest, &Scope::Page, &query).unwrap();
+        assert!(snap.sources.drafts.is_empty());
+        let drafts_only = snapshot_for(&manifest, &Scope::Page, &pending).unwrap();
         assert!(drafts_only.sources.transactions.is_none());
         assert!(drafts_only.sources.meals.is_none());
         assert!(drafts_only.sources.weights.is_none());
         assert!(drafts_only.sources.garmin.is_none());
         assert_eq!(drafts_only.sources.drafts.len(), 2);
-        let repeated = snapshot(&manifest, &Scope::Page).unwrap();
+        let repeated = snapshot_for(&manifest, &Scope::Page, &query).unwrap();
         assert!(Arc::ptr_eq(
             snap.sources.transactions.as_ref().unwrap(),
             repeated.sources.transactions.as_ref().unwrap()
@@ -1141,7 +1145,6 @@ mod tests {
             snap.sources.garmin.as_ref().unwrap(),
             repeated.sources.garmin.as_ref().unwrap()
         ));
-        let kinds = [Kind::Transaction, Kind::Meal, Kind::Weight, Kind::Garmin];
         let focused = focus.to_string();
         let result = snap
             .query(
@@ -1303,9 +1306,9 @@ mod tests {
             snap.days(&first.to_string(), &today.to_string(), &body, None, false)
                 .is_err()
         );
-        let legacy = snapshot(&reader(false), &Scope::Page).unwrap();
+        let without_index = snapshot_for(&reader(false), &Scope::Page, &query).unwrap();
         assert!(
-            legacy
+            without_index
                 .query(
                     &focused,
                     &focused,
@@ -1321,9 +1324,13 @@ mod tests {
                 .index
                 .is_none()
         );
-        assert!(legacy.days(&start, &end, &body, None, false).is_err());
         assert!(
-            legacy
+            without_index
+                .days(&start, &end, &body, None, false)
+                .is_err()
+        );
+        assert!(
+            without_index
                 .pending_drafts(&PageRequest {
                     offset: 0,
                     limit: 2
@@ -1331,7 +1338,7 @@ mod tests {
                 .is_err()
         );
 
-        let drafts = snap
+        let drafts = drafts_only
             .pending_drafts(&PageRequest {
                 offset: 0,
                 limit: 1,
@@ -1340,7 +1347,7 @@ mod tests {
         drafts.check().unwrap();
         assert_eq!(drafts.page.total, 2);
         assert_eq!(drafts.page.items[0].record.id, "draft-recent");
-        let old = snap
+        let old = drafts_only
             .pending_drafts(&PageRequest {
                 offset: 1,
                 limit: 1,
@@ -1351,7 +1358,7 @@ mod tests {
         assert!(
             !wire.contains("Unsent private fixture input") && !wire.contains("Private correction")
         );
-        let mixed = snap
+        let mixed = drafts_only
             .query(
                 &focused,
                 &focused,
@@ -1366,7 +1373,7 @@ mod tests {
             .unwrap();
         assert!(mixed.index.is_none());
         assert_eq!(
-            snap.detail(&old.page.items[0].record).unwrap(),
+            drafts_only.detail(&old.page.items[0].record).unwrap(),
             old.page.items[0]
         );
 
@@ -1374,9 +1381,10 @@ mod tests {
             from: today.plus_days(-4).to_string(),
             to: today.plus_days(-2).to_string(),
         };
-        let scoped = snapshot(&manifest, &scope).unwrap();
+        let scoped = snapshot_for(&manifest, &scope, &query).unwrap();
+        let scoped_drafts = snapshot_for(&manifest, &scope, &pending).unwrap();
         assert_eq!(
-            scoped
+            scoped_drafts
                 .pending_drafts(&PageRequest {
                     offset: 0,
                     limit: 16
@@ -1406,14 +1414,14 @@ mod tests {
             .unwrap();
         assert_eq!(exact.index.previous, None);
         assert_eq!(exact.index.next, None);
-        assert!(scoped.detail(&old.page.items[0].record).is_err());
+        assert!(scoped_drafts.detail(&old.page.items[0].record).is_err());
         // Parked integration coverage remains available with historical data;
         // a provider that is not installed has no live connection status.
         Storage::set_item(
             "nw.1.integration.state.garmin-health",
             json!({"state":{},"coverage":[{"from":today.plus_days(-20).to_string(),"to":today.to_string()}],"last_success_ms":clock::now_ms()}).to_string(),
         ).unwrap();
-        let refreshed = snapshot(&manifest, &Scope::Page).unwrap();
+        let refreshed = snapshot_for(&manifest, &Scope::Page, &query).unwrap();
         assert!(snap != refreshed);
         let loaded = refreshed
             .days(&focused, &focused, &body, None, false)
