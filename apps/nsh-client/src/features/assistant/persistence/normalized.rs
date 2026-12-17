@@ -724,24 +724,60 @@ pub(crate) fn linked_capture_ids_indexed(
         .collect()
 }
 
+pub(crate) struct PhotoReference {
+    pub name: String,
+    pub session: String,
+    pub title: String,
+    pub at_ms: i64,
+    pub unsent: bool,
+}
+
+/// One inventory for backup, orphan collection and storage management.
+/// A request can reuse the same image across several messages.
+const PHOTO_LINKS: &str = "WITH links(name,session_id,at_ms,unsent) AS (
+            SELECT j.value,c.session_id,NULL,1 FROM assistant_composers c,json_each(c.body,'$.attachments') j
+            UNION ALL SELECT j.value,m.session_id,json_extract(m.body,'$.created_at_ms'),0 FROM assistant_messages m,json_each(m.body,'$.images') j
+            UNION ALL SELECT j.value,m.session_id,json_extract(m.body,'$.created_at_ms'),0 FROM assistant_messages m,json_each(m.body,'$.request_images') j
+        )";
+
+fn photo_name(row: &rusqlite::Row<'_>) -> rusqlite::Result<String> {
+    let name: String = row.get(0)?;
+    if !is_photo_name(&name) {
+        return Err(rusqlite::Error::InvalidQuery);
+    }
+    Ok(name)
+}
+
+pub(crate) fn photo_links(connection: &Connection) -> Result<Vec<PhotoReference>, String> {
+    let mut q = connection
+        .prepare(&format!(
+            "{PHOTO_LINKS}
+          SELECT name, session_id, s.title, MAX(coalesce(at_ms,s.updated_at_ms)), MAX(unsent)
+          FROM links JOIN assistant_sessions s ON s.id=links.session_id GROUP BY name,session_id"
+        ))
+        .map_err(|e| e.to_string())?;
+    q.query_map([], |r| {
+        Ok(PhotoReference {
+            name: photo_name(r)?,
+            session: r.get(1)?,
+            title: r.get(2)?,
+            at_ms: r.get(3)?,
+            unsent: r.get(4)?,
+        })
+    })
+    .map_err(|e| e.to_string())?
+    .collect::<rusqlite::Result<_>>()
+    .map_err(|e| e.to_string())
+}
+
 pub(crate) fn photo_references(connection: &Connection) -> Result<HashSet<String>, String> {
     let mut q = connection
-        .prepare(
-            "SELECT j.value FROM assistant_composers c,json_each(c.body,'$.attachments') j
-         UNION SELECT j.value FROM assistant_messages m,json_each(m.body,'$.images') j
-         UNION SELECT j.value FROM assistant_messages m,json_each(m.body,'$.request_images') j",
-        )
+        .prepare(&format!("{PHOTO_LINKS} SELECT DISTINCT name FROM links"))
         .map_err(|e| e.to_string())?;
-    q.query_map([], |r| r.get::<_, String>(0))
+    q.query_map([], photo_name)
         .map_err(|e| e.to_string())?
-        .map(|name| {
-            let name = name.map_err(|e| e.to_string())?;
-            if !is_photo_name(&name) {
-                return Err("Invalid assistant photo reference".into());
-            }
-            Ok(name)
-        })
-        .collect()
+        .collect::<rusqlite::Result<_>>()
+        .map_err(|e| e.to_string())
 }
 
 /// Validate byte metadata and reject unknown/extra child rows before accepting

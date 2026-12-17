@@ -41,6 +41,9 @@ pub enum Route {
     BackupEncryption,
     BackupWebDav,
     ManageStorage,
+    PhotoLibrary {
+        archived: bool,
+    },
     /// Local Android Accessibility auto-capture, from Settings.
     AutoCaptureSettings,
     /// Local, payload-free operational diagnostics and individual traces.

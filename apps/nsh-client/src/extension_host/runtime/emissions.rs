@@ -91,6 +91,7 @@ fn current_page() -> (String, ForegroundPage) {
             | Route::BackupEncryption
             | Route::BackupWebDav
             | Route::ManageStorage
+            | Route::PhotoLibrary { .. }
             | Route::AutoCaptureSettings
             | Route::Diagnostics(_)
             | Route::DiagnosticTrace(_) => ForegroundPage::Settings,

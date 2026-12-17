@@ -9,3 +9,4 @@ pub(crate) mod models;
 pub(crate) mod records;
 pub(crate) mod review;
 pub(crate) mod settings;
+pub(crate) mod storage;

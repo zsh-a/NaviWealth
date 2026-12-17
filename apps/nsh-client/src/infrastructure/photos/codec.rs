@@ -73,14 +73,26 @@ pub fn compact(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
 /// and savings below 10% are deliberately left alone.
 pub(crate) fn reduced(bytes: &[u8], preview: bool) -> Option<Vec<u8>> {
     let image = decode(bytes).ok()?;
+    reduce(&image, bytes.len(), preview)
+}
+
+/// Decode once for both estimates. Only the byte counts are cached.
+pub(crate) fn savings(bytes: &[u8]) -> Result<[u64; 2], PhotoError> {
+    let image = decode(bytes)?;
+    Ok([false, true].map(|preview| {
+        reduce(&image, bytes.len(), preview).map_or(0, |out| (bytes.len() - out.len()) as u64)
+    }))
+}
+
+fn reduce(image: &DynamicImage, len: usize, preview: bool) -> Option<Vec<u8>> {
     if !preview
         && (image.width().max(image.height()) <= KEEP_EDGE || !photographic(&image.to_rgb8()))
     {
         return None;
     }
     let (edge, quality) = if preview { (480, 76) } else { (KEEP_EDGE, 82) };
-    let encoded = encode(&fit(&image, edge), quality).ok()?;
-    (encoded.len() * 10 < bytes.len() * 9).then_some(encoded)
+    let encoded = encode(&fit(image, edge), quality).ok()?;
+    (encoded.len() * 10 < len * 9).then_some(encoded)
 }
 
 pub fn capture(bytes: &[u8], detailed: bool) -> Result<Vec<u8>, PhotoError> {

@@ -11,7 +11,7 @@ use chacha20poly1305::{
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-pub(super) struct Vault {
+pub(crate) struct Vault {
     pub client: Client,
     ids: Hmac<Sha256>,
     cipher: XChaCha20Poly1305,

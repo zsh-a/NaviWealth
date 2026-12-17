@@ -462,7 +462,7 @@ fn finish(result: Result<(), Failure>) -> Result<(), Failure> {
     result
 }
 
-pub(super) fn archive_config() -> Option<(Folder, [u8; 16])> {
+pub(crate) fn archive_config() -> Option<(Folder, [u8; 16])> {
     state().with_untracked(|s| s.kept.vault.map(|id| (s.kept.folder.clone(), id)))
 }
 
@@ -619,7 +619,7 @@ async fn open_preview(source: Source, passphrase: String) -> Result<Preview, Fai
 
 // Count all writes on the owner connection and commits by other connections.
 // This also catches same-count edits between acknowledgement and replacement.
-fn revision() -> Result<(u64, i64), Failure> {
+pub(crate) fn revision() -> Result<(u64, i64), Failure> {
     db::with(|c| {
         let external = c
             .pragma_query_value(None, "data_version", |row| row.get::<_, i64>(0))

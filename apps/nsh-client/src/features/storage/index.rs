@@ -1,0 +1,305 @@
+//! A logical name can be used by multiple records. All operations and sizes
+//! refer to the physical object, never to a row or its position on screen.
+use super::*;
+use crate::features::{
+    assistant::persistence,
+    capture,
+    health::{favorites, meal_labels::meal_title, meals},
+};
+use crate::infrastructure::{clock, database as db, photos::Asset};
+use navi_health::meal::Day;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Link {
+    Meal(String, String),
+    Conversation(String, String),
+    Favorite,
+    Draft,
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct Item {
+    pub asset: Asset,
+    pub day: Option<Day>,
+    pub links: Vec<Link>,
+    pub savings: Option<[u64; 2]>,
+}
+
+impl Item {
+    pub fn id(&self) -> &str {
+        &self.asset.names[0]
+    }
+    pub fn local(&self) -> bool {
+        self.asset.archive.is_none()
+    }
+    pub fn candidate(&self) -> bool {
+        self.local() && !self.links.is_empty() && !self.links.contains(&Link::Draft)
+    }
+    pub fn compactable(&self) -> bool {
+        self.candidate()
+            && self
+                .links
+                .iter()
+                .all(|link| matches!(link, Link::Meal(..) | Link::Favorite))
+    }
+    pub fn eligible(&self, action: Action) -> bool {
+        let [compact, archive] = self.savings.unwrap_or_default();
+        match action {
+            Action::Compact => self.compactable() && compact > 0,
+            Action::Archive => self.candidate() && archive > 0,
+            Action::Download => !self.local(),
+        }
+    }
+    pub fn amount(&self, action: Action) -> Option<u64> {
+        match action {
+            Action::Download => self
+                .asset
+                .original_bytes()
+                .map(|b| b.saturating_sub(self.asset.bytes)),
+            Action::Archive => self.savings.map(|s| s[1]),
+            Action::Compact => self.savings.map(|s| s[0]),
+        }
+    }
+    pub fn old_enough(&self, today: Day, days: i32) -> bool {
+        self.day.is_some_and(|day| today.days_since(day) >= days)
+    }
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Usage {
+    pub images: u64,
+    pub database: u64,
+    pub safety: u64,
+    pub items: Vec<Arc<Item>>,
+    pub revision: (u64, i64),
+}
+
+impl Usage {
+    pub fn total(&self) -> u64 {
+        self.images + self.database + self.safety
+    }
+    pub fn originals(&self) -> impl Iterator<Item = &Arc<Item>> {
+        self.items.iter().filter(|i| !i.local())
+    }
+
+    // Only the touched names are restatted. Rejoin aliases if two outputs
+    // deduplicate, including a newly downloaded original already on disk.
+    pub fn update(&mut self, changed: Vec<Asset>) {
+        if changed.is_empty() {
+            return;
+        }
+        let mut by_name = HashMap::new();
+        let mut targets = HashMap::new();
+        for (i, item) in self.items.iter().enumerate() {
+            for name in &item.asset.names {
+                by_name.insert(name.clone(), i);
+            }
+            targets.insert(item.asset.key().to_owned(), i);
+        }
+        let mut removed = HashSet::new();
+        for asset in changed {
+            let mut sources: HashSet<_> = asset
+                .names
+                .iter()
+                .filter_map(|name| by_name.get(name).copied())
+                .collect();
+            if let Some(i) = targets.get(asset.key()) {
+                sources.insert(*i);
+            }
+            let mut next = Item {
+                asset,
+                day: None,
+                links: vec![],
+                savings: None,
+            };
+            for i in sources {
+                let old = &self.items[i];
+                removed.insert(i);
+                if old.asset.key() == next.asset.key() {
+                    next.asset.names.extend(old.asset.names.iter().cloned());
+                    next.savings = old.savings;
+                }
+                next.day = next.day.max(old.day);
+                for link in &old.links {
+                    if !next.links.contains(link) {
+                        next.links.push(link.clone());
+                    }
+                }
+            }
+            next.asset.names.sort_unstable();
+            next.asset.names.dedup();
+            self.items.push(Arc::new(next));
+        }
+        self.items = std::mem::take(&mut self.items)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, item)| (!removed.contains(&i)).then_some(item))
+            .collect();
+        self.images = self.items.iter().map(|i| i.asset.bytes).sum();
+    }
+}
+
+// A disposable local index, never exported. Changing the encoder policy
+// changes the cache name. No thumbnails, record titles or remote keys.
+const CACHE: &str = "photo-estimates-v1.json";
+type Estimates = BTreeMap<PathBuf, (u64, SystemTime, [u64; 2])>;
+
+pub(super) fn save_estimates(dir: &Path, usage: &Usage) -> std::io::Result<()> {
+    let values: Estimates = usage
+        .items
+        .iter()
+        .filter_map(|item| {
+            Some((
+                item.asset.key().to_owned(),
+                (item.asset.bytes, item.asset.modified(), item.savings?),
+            ))
+        })
+        .collect();
+    let dir = dir.parent().unwrap();
+    let temp = dir.join(".estimates.tmp");
+    fs::write(&temp, serde_json::to_vec(&values)?)?;
+    fs::rename(temp, dir.join(CACHE))
+}
+
+pub(super) fn sizes(dir: &Path, safety: &Path) -> std::io::Result<(u64, u64)> {
+    let database = db::disk_size(dir.parent().unwrap())?;
+    let mut bytes = 0;
+    if safety.try_exists()? {
+        for file in fs::read_dir(safety)? {
+            let file = file?;
+            if file.path().extension().is_some_and(|ext| ext == "nwbk") {
+                bytes += file.metadata()?.len();
+            }
+        }
+    }
+    Ok((database, bytes))
+}
+
+// A photo write always replaces a link in the library directory. A warm
+// snapshot avoids statting thousands of immutable blobs again when drilling
+// down from Backup, reopening the page, or retrying a partial analysis.
+#[derive(Clone, Default, PartialEq)]
+struct Directory {
+    modified: Option<SystemTime>,
+    assets: Arc<Vec<Asset>>,
+}
+
+pub(super) async fn inventory(dir: PathBuf) -> Result<Arc<Vec<Asset>>, Failure> {
+    let snapshot = global::<Directory>();
+    let cached = snapshot.get_untracked();
+    let (current, changed) = blocking(move || {
+        let modified = if dir.try_exists()? {
+            Some(fs::metadata(&dir)?.modified()?)
+        } else {
+            None
+        };
+        if cached.modified == modified {
+            return Ok((cached, false));
+        }
+        let assets = Arc::new(photos::inventory(&dir)?);
+        Ok::<_, std::io::Error>((Directory { modified, assets }, true))
+    })
+    .await
+    .map_err(|_| Failure::Storage)?
+    .map_err(|_| Failure::Storage)?;
+    if changed {
+        snapshot.set(current.clone());
+    }
+    Ok(current.assets)
+}
+
+pub(super) async fn scan() -> Result<Usage, Failure> {
+    let Some(dir) = photos::folder() else {
+        return Ok(Usage::default());
+    };
+    let revision = workflow::revision()?;
+    let safety = db::safety_dir();
+    let assets = inventory(dir.clone()).await?;
+    let meals = meals::snapshot();
+    let favorites = favorites::all();
+    let drafts = capture::workflow::photo_names();
+    let zone = clock::zone();
+    let chat = db::read(persistence::photo_links)
+        .await
+        .map_err(|_| Failure::Storage)?;
+    blocking(move || {
+        let (database, safety) = sizes(&dir, &safety)?;
+        let date = |ms| {
+            Day(jiff::Timestamp::from_millisecond(ms)
+                .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+                .to_zoned_datetime(zone.clone())
+                .date())
+        };
+        let mut refs = HashMap::<String, Vec<(Option<Day>, Link)>>::new();
+        for meal in meals.iter() {
+            if let Some(name) = &meal.photo {
+                refs.entry(name.clone()).or_default().push((
+                    Some(meal.day),
+                    Link::Meal(meal.id.clone(), meal_title(meal)),
+                ));
+            }
+        }
+        for favorite in favorites {
+            if let Some(name) = favorite.photo {
+                refs.entry(name)
+                    .or_default()
+                    .push((Some(date(favorite.used_at_ms)), Link::Favorite));
+            }
+        }
+        for link in chat {
+            let entries = refs.entry(link.name).or_default();
+            if link.unsent {
+                entries.push((None, Link::Draft));
+            }
+            entries.push((
+                Some(date(link.at_ms)),
+                Link::Conversation(link.session, link.title),
+            ));
+        }
+        for name in drafts {
+            refs.entry(name).or_default().push((None, Link::Draft));
+        }
+        let cache: Estimates = fs::read(dir.parent().unwrap().join(CACHE))
+            .ok()
+            .and_then(|raw| serde_json::from_slice(&raw).ok())
+            .unwrap_or_default();
+        let mut usage = Usage {
+            revision,
+            database,
+            safety,
+            ..Default::default()
+        };
+        for asset in assets.iter() {
+            usage.images += asset.bytes;
+            let savings = cache.get(asset.key()).and_then(|(len, modified, values)| {
+                (*len == asset.bytes && *modified == asset.modified()).then_some(*values)
+            });
+            let mut day = None;
+            let mut links = vec![];
+            for name in &asset.names {
+                for (at, link) in refs.remove(name).unwrap_or_default() {
+                    day = day.max(at);
+                    if !links.contains(&link) {
+                        links.push(link);
+                    }
+                }
+            }
+            usage.items.push(Arc::new(Item {
+                asset: asset.clone(),
+                day,
+                links,
+                savings,
+            }));
+        }
+        Ok::<_, std::io::Error>(usage)
+    })
+    .await
+    .map_err(|_| Failure::Storage)?
+    .map_err(|_| Failure::Storage)
+}

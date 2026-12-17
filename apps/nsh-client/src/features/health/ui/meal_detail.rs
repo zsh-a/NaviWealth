@@ -122,9 +122,9 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                 }
             })
         }))
-        .child(crate::features::backup::ui::storage::original_control(
-            move || photo.clone(),
-        ))
+        .child(crate::features::storage::ui::original_control(move || {
+            photo.clone()
+        }))
         .child(detail_kit::identity(
             Icon::Utensils,
             meal_title(&meal),

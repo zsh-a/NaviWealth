@@ -1081,8 +1081,12 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
     );
     open_backup(&mut app)?;
     app.press_ready("text:Manage storage")?;
-    app.wait_for("text:Preserve more detail")?;
-    app.press_ready("text:/.*Tomato pasta/")?;
+    app.wait_for_within("label:/^All photos, /", Duration::from_secs(15))?;
+    app.wait_for_gone("text:/^Analyzing photos/", Duration::from_secs(15))?;
+    assert!(!app.shows("text:Archive photos unused for"));
+    app.press_ready("label:/^All photos, /")?;
+    app.press_ready("id:storage-thumbnail")?;
+    app.wait_for("text:Tomato pasta")?;
     app.answer_dialogs_myself();
     app.press_ready("text:Archive to WebDAV")?;
     app.wait_until("review estimated savings", Duration::from_secs(15), |s| {
@@ -1091,7 +1095,9 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
     assert!(dav.files().is_empty());
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     app.answer_dialog(nsh_testing::DialogAnswer::Press("Archive".into()))?;
-    app.wait_for_within("text:Download all originals", Duration::from_secs(30))?;
+    app.wait_for_within("text:/^Archived 1 photo/", Duration::from_secs(30))?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Download all originals")?;
     assert!(std::fs::metadata(&path).unwrap().len() < bytes.len() as u64);
     let objects = dav.files();
     let name = objects.keys().find(|n| n.ends_with(".nwimg")).unwrap();
@@ -1121,10 +1127,81 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
     )?;
     assert_eq!(std::fs::read(&path).unwrap(), preview);
     dav.put(name, objects[name].clone());
-    app.press_ready("text:Download all originals")?;
+    app.press_ready("text:Retry")?;
     app.wait_until("rehydrated photo", Duration::from_secs(30), |_| {
         std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64)
     })?;
     assert_eq!(std::fs::read(path).unwrap(), bytes);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn archive_respects_latest_reference_and_retries_only_corrupt_downloads() -> Result<(), String> {
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
+    let mut fixture: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
+    let base = fixture["meals"][0].clone();
+    let meals = (0..4)
+        .map(|i| {
+            let mut m = base.clone();
+            m["id"] = json!(format!("m{i}"));
+            m["day"] = json!(today().plus_days(if i == 3 { -3 } else { -100 }));
+            m["photo"] = json!(format!("{}.png", i.min(2)));
+            m
+        })
+        .collect::<Vec<_>>();
+    fixture["meals"] = json!(meals);
+    entries.push(("fixture.meals".into(), fixture.to_string()));
+    let (app, storage) = start_in(Some(dir.path()), entries, None);
+    drop(app);
+    let folder = photo_dir(dir.path());
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut originals = vec![];
+    for i in 0..3 {
+        let pixels = image::RgbImage::from_fn(600, 500, |x, y| {
+            image::Rgb([(x * y + i) as u8, (x + y) as u8, (x ^ y) as u8])
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        pixels.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        originals.push(png.into_inner());
+        std::fs::write(folder.join(format!("{i}.png")), originals.last().unwrap()).unwrap();
+    }
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    open_backup(&mut app)?;
+    app.press_ready("text:Manage storage")?;
+    app.wait_for_within("text:/^2 photos · Save about/", Duration::from_secs(25))?;
+    app.answer_dialogs_myself();
+    app.press_ready("text:Archive older photos")?;
+    app.wait_until("confirm archive", Duration::from_secs(5), |s| {
+        !s.dialogs().is_empty()
+    })?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Archive".into()))?;
+    app.wait_for_within("text:/^Archived 2 photos/", Duration::from_secs(45))?;
+    assert_eq!(std::fs::read(folder.join("2.png")).unwrap(), originals[2]);
+    let preview = folder.join("0.png");
+    let object = std::fs::read_link(&preview).unwrap();
+    let name = format!("{}.nwimg", object.file_stem().unwrap().to_str().unwrap());
+    let original = dav.files()[&name].clone();
+    dav.put(&name, b"invalid".to_vec());
+    app.press_ready("text:Download all originals")?;
+    app.wait_until("confirm download", Duration::from_secs(5), |s| {
+        !s.dialogs().is_empty()
+    })?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Download".into()))?;
+    app.wait_for_within("text:Retry", Duration::from_secs(30))?;
+    assert_eq!(std::fs::read(folder.join("1.png")).unwrap(), originals[1]);
+    assert_eq!(std::fs::read_link(&preview).unwrap(), object);
+    dav.put(&name, original);
+    let before = dav.requests().len();
+    app.press_ready("text:Retry")?;
+    app.wait_for_within("text:Downloaded 1 photo", Duration::from_secs(30))?;
+    assert_eq!(std::fs::read(preview).unwrap(), originals[0]);
+    assert_eq!(dav.requests().len(), before + 1);
     Ok(())
 }

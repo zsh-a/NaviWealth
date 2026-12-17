@@ -16,9 +16,9 @@ use sha2::{Digest, Sha256};
 
 mod codec;
 mod library;
-pub(crate) use codec::{MAX_PHOTO_BYTES, reduced};
+pub(crate) use codec::{MAX_PHOTO_BYTES, reduced, savings};
 pub(crate) use library::{Asset, Library, archived, inventory};
-pub(crate) use media::{cache_size, clear_cache, invalidate_names};
+pub(crate) use media::invalidate_names;
 mod media;
 pub use media::{MediaSize, resource};
 
@@ -230,7 +230,7 @@ pub(crate) fn archive_id(link: &Path) -> Option<String> {
     if link.parent()? != Path::new(".archive") {
         return None;
     }
-    Some(link.file_name()?.to_str()?.to_owned())
+    Some(link.file_stem()?.to_str()?.to_owned())
 }
 
 pub(crate) fn has_archive() -> io::Result<bool> {

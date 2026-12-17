@@ -256,13 +256,6 @@ pub(super) fn publish_stored(name: &str, memory: Option<Arc<[u8]>>) {
     invalidate(&runtime, name);
 }
 
-pub(crate) fn cache_size() -> u64 {
-    runtime().0.borrow().cache.bytes as u64
-}
-pub(crate) fn clear_cache() {
-    runtime().0.borrow_mut().cache = Cache::new(CACHE_BYTES);
-}
-
 pub(crate) fn invalidate_names(names: &[String]) {
     let runtime = runtime();
     for name in names {

@@ -13,25 +13,35 @@ pub(crate) struct Asset {
 }
 
 impl Asset {
-    pub fn older_than_90_days(&self) -> bool {
+    pub fn key(&self) -> &Path {
+        &self.target
+    }
+    pub fn modified(&self) -> std::time::SystemTime {
         self.modified
-            .elapsed()
-            .is_ok_and(|age| age.as_secs() >= 90 * 86400)
+    }
+    pub fn original_bytes(&self) -> Option<u64> {
+        self.archive.as_ref()?;
+        self.target.extension()?.to_str()?.parse().ok()
     }
 }
 
 pub(crate) fn inventory(dir: &Path) -> io::Result<Vec<Asset>> {
-    let mut groups = HashMap::<PathBuf, Asset>::new();
     if !dir.try_exists()? {
         return Ok(vec![]);
     }
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
+    let names = fs::read_dir(dir)?
+        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect::<io::Result<Vec<_>>>()?;
+    inspect(dir, names)
+}
+
+fn inspect(dir: &Path, names: Vec<String>) -> io::Result<Vec<Asset>> {
+    let mut groups = HashMap::<PathBuf, Asset>::new();
+    for name in names {
         if !crate::infrastructure::backup::bundle::is_photo_name(&name) {
             continue;
         }
-        let path = entry.path();
+        let path = dir.join(&name);
         let target = backing(&path)?;
         if let Some(group) = groups.get_mut(&target) {
             group.names.push(name);
@@ -100,7 +110,7 @@ impl Library {
         }
         #[cfg(unix)]
         if let Some(id) = archive {
-            let target = Path::new(".archive").join(id);
+            let target = Path::new(".archive").join(format!("{id}.{}", before.len()));
             fs::create_dir_all(self.dir.join(".archive"))?;
             replace_file(&self.dir.join(&target), |partial| {
                 write_new_file(partial, after)
@@ -120,6 +130,10 @@ impl Library {
             write_photo(&self.dir.join(name), after, true)?
         }
         Ok(())
+    }
+
+    pub fn changed(&self, names: Vec<String>) -> io::Result<Vec<Asset>> {
+        inspect(&self.dir, names)
     }
 
     pub fn reclaim(&self) -> io::Result<()> {

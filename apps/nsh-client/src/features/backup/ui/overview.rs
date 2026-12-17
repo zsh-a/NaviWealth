@@ -402,7 +402,7 @@ pub fn backup_page() -> NavPage {
                             .on_press(|| nav::push(Route::BackupWebDav))
                     }))
             }))
-            .child(settings_kit::section(||copy("On this phone","本机"),entry_list_row(Icon::Photo,||copy("Manage storage","管理存储空间"),||copy("Images and records","图片与记录").into(),color::muted,||nav::push(Route::ManageStorage))))
+            .child(settings_kit::section(||copy("On this phone","本机"),crate::features::storage::ui::entry()))
             .child(settings_kit::section(|| s().backup_group_file(), file_group(restore)))
             .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), view().gap_2().child(cloud)
                 .child(text(|| copy("Only encrypted backups are uploaded to your WebDAV folder. Restore downloads the file you choose.", "仅上传加密备份至你的 WebDAV 文件夹；恢复时下载你选择的备份。"))

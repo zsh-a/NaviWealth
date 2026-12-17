@@ -706,9 +706,9 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
                         .absolute()
                         .bottom(move || px(safe_area().bottom.0 + 16.0))
                         .left(px(space::GUTTER))
-                        .child(crate::features::backup::ui::storage::original_control(
-                            move || preview_photo.get(),
-                        )),
+                        .child(crate::features::storage::ui::original_control(move || {
+                            preview_photo.get()
+                        })),
                 )
                 .child(
                     view()
