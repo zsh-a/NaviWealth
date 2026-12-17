@@ -529,6 +529,65 @@ mod tests {
     }
 
     #[test]
+    fn only_confirmed_groups_fill_missing_fields_without_rewriting_evidence() {
+        let db = db();
+        known_wallet(&db);
+        let mut screen = receipt(CanonicalSource::Wechat, "order", -3850);
+        screen.rows[0].payment_method = None;
+        screen.rows[0].payee = None;
+        let mut notice = receipt(
+            CanonicalSource::Wechat,
+            "notice-0123456789abcdef0123456789abcdef",
+            -3850,
+        );
+        notice.rows[0].payment_method = None;
+        let mut bank = sms(1, -3850);
+        bank.rows[0].payee = None;
+        bank.rows[0].description = "招商银行信用卡消费".into();
+        for report in [&bank, &notice, &screen] {
+            enqueue(&db, report).unwrap();
+        }
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(draft.report(), screen);
+        draft.combine = Some(true);
+        let combined = draft.review().remove(0);
+        assert_eq!(combined.method, "招商银行信用卡(1234)");
+        assert_eq!(combined.row.payee.as_deref(), Some("Lunch"));
+        assert_eq!(combined.row.reference.as_deref(), Some("order"));
+        assert_eq!(combined.status, crate::import::Status::New);
+        draft.combine = Some(false);
+        assert_eq!(draft.report(), screen);
+        draft.combine = Some(true);
+        store::save(&db, &draft).unwrap();
+        let resumed = store::active(&db).unwrap().unwrap();
+        assert_eq!(resumed.parsed, screen);
+        assert_eq!(resumed.report(), draft.report());
+        let saved = store::confirm(&db, &resumed).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(saved.entries()[0].payee, "Lunch");
+        assert_eq!(count(&db).unwrap(), 0);
+        store::undo(&db, &saved).unwrap();
+        let (original, peers) = group::next(&db).unwrap().unwrap();
+        assert_eq!(original, screen);
+        assert_eq!(peers, [notice, bank]);
+    }
+
+    #[test]
+    fn conflicting_companions_never_supply_a_guessed_method_or_merchant() {
+        let mut screen = receipt(CanonicalSource::Wechat, "screen", -3850);
+        screen.rows[0].payment_method = None;
+        let mut notice = receipt(
+            CanonicalSource::Wechat,
+            "notice-0123456789abcdef0123456789abcdef",
+            -3850,
+        );
+        notice.rows[0].payee = Some("Different".into());
+        let mut projected = screen.clone();
+        group::supplement(&mut projected, &[notice, sms(1, -3850)]);
+        assert_eq!(projected, screen);
+    }
+
+    #[test]
     fn separate_choice_keeps_the_peer_and_out_of_window_receipts_never_group() {
         let db = db();
         known_wallet(&db);

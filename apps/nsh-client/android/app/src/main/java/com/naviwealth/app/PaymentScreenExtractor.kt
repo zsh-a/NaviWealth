@@ -45,6 +45,7 @@ internal object PaymentScreenExtractor {
     private val SUCCESS_MARKERS = setOf("支付成功", "付款成功", "微信支付成功", "支付宝付款成功", "支付宝支付成功")
     private val RESULT_ACTIONS = setOf("完成", "返回商家", "返回商户")
     private val MERGED_SUCCESS = Regex("^(${(SUCCESS_MARKERS + "交易成功").joinToString("|")})\\s*[:：]?\\s*(.+)$")
+    private val SCAN_RESULT = Regex("^(?:微信)?(?:扫码支付|扫码付款|支付|付款)成功[，,：: ]*([¥￥]\\s*[0-9.,]+|[0-9.,]+\\s*元)?$")
     private val SENSITIVE_TEXT = setOf("支付密码", "请输入支付密码", "指纹验证", "身份验证", "请输入密码", "请验证身份")
 
     private val REJECT_EXACT = setOf(
@@ -61,7 +62,7 @@ internal object PaymentScreenExtractor {
     private val AMOUNT_FIELD = Regex("^(${AMOUNT_KEYS.joinToString("|")})\\s*[:：]?\\s*(.*)$")
     private val NON_PAID_AMOUNT_KEYS = setOf("订单金额", "商品金额", "商品价格", "原价", "优惠金额", "优惠券", "立减", "积分", "红包", "奖励", "抵扣", "折扣")
     private val METHOD_KEYS = setOf("支付方式", "付款方式")
-    private val PAYEE_KEYS = setOf("交易对方", "商户全称", "收款方", "收款方全称", "商户名称")
+    private val PAYEE_KEYS = setOf("交易对方", "商户全称", "收款方", "收款方全称", "商户名称", "商家名称", "商户", "商家")
     private val GOODS_KEYS = setOf("商品", "商品说明")
     private val WECHAT_REF_KEYS = setOf("交易单号", "转账单号")
     private val ALIPAY_REF_KEYS = setOf("交易订单号", "订单号", "流水号", "账单编号")
@@ -110,7 +111,7 @@ internal object PaymentScreenExtractor {
 
         fun details(): Map<String, Any> = buildMap {
             parser?.let { put("parser", it) }
-            put("rule_version", 1)
+            put("rule_version", 2)
             statusMarkerFound?.let { put("status_marker_found", it) }
             amountFound?.let { put("amount_found", it) }
             merchantFound?.let { put("merchant_found", it) }
@@ -142,12 +143,24 @@ internal object PaymentScreenExtractor {
         val refKey = if (source == "wechat") "交易单号" else "交易订单号"
 
         if (rawNodes.size > MAX_NODES) return Outcome.Skipped("tree_limit")
-        val nodes = rawNodes
-            .asSequence()
+        // A WeChat result card can expose its entire summary in one description.
+        // Require a separate result action or bill heading before splitting it:
+        // a multiline message alone must not become a payment screen.
+        val resultCard = source == "wechat" && rawNodes.any { it.trim() in RESULT_ACTIONS || it.trim() == "账单详情" }
+        val nodes = rawNodes.asSequence()
+            .flatMap { if (resultCard) it.lineSequence() else sequenceOf(it) }
             .map(::cleanNode)
-            .filter { it.isNotEmpty() }
+            .filter(String::isNotEmpty)
+            .map { line ->
+                val result = if (resultCard) SCAN_RESULT.matchEntire(line) else null
+                if (result == null) line else "支付成功" + result.groupValues[1]
+            }
+            .take(MAX_NODES + 1)
             .toList()
-        if (nodes.size < 3) return Outcome.Skipped("too_few_nodes")
+        if (nodes.size > MAX_NODES) return Outcome.Skipped("tree_limit")
+        if (nodes.size < 3 && !(resultCard && nodes.any { MERGED_SUCCESS.matches(it) })) {
+            return Outcome.Skipped("too_few_nodes")
+        }
         if (nodes.any { it in REJECT_EXACT }) return Outcome.Skipped("rejected_screen")
         if (nodes.any { it in SENSITIVE_TEXT }) return Outcome.Skipped("sensitive_screen")
 

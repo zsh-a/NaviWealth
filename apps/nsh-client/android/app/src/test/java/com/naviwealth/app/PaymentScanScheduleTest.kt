@@ -8,6 +8,24 @@ import org.junit.Test
 
 class PaymentScanScheduleTest {
     @Test
+    fun noticeOnlyNudgesAnIdleRecentWalletAndDoesNotStartPolling() {
+        val schedule = PaymentScanSchedule()
+        assertNull(schedule.afterNotice("wechat", 1000))
+        schedule.offer("wechat", true, 1000)
+        assertNull(schedule.afterNotice("wechat", 1010))
+        val first = schedule.take(1120)!!
+        assertNull(schedule.afterNotice("alipay", 1200))
+        val extra = schedule.afterNotice("wechat", 1200)!!
+        assertEquals(first.generation, extra.generation)
+        assertNull(schedule.take(1469))
+        assertEquals(extra, schedule.take(1470))
+        assertFalse(schedule.retry(extra, 1500))
+        assertNull(schedule.afterNotice("wechat", 11001))
+        schedule.clear()
+        assertNull(schedule.afterNotice("wechat", 1800))
+    }
+
+    @Test
     fun continuousContentEventsDoNotPostponeTheFirstScanOrExceedTheRateLimit() {
         val schedule = PaymentScanSchedule()
         schedule.offer("alipay", true, 1000)

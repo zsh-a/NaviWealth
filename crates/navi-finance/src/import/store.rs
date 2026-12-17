@@ -146,7 +146,11 @@ impl Draft {
         Ok(())
     }
     pub fn report(&self) -> statement::Report {
-        self.parsed.clone()
+        let mut report = self.parsed.clone();
+        if self.combine == Some(true) {
+            super::receipts::group::supplement(&mut report, &self.companions);
+        }
+        report
     }
     pub fn review(&self) -> Vec<Candidate> {
         self.review_report(&self.report())
@@ -452,7 +456,7 @@ fn check(draft: &Draft) -> Result<(), Error> {
         if !draft.receipt_batch {
             return Err(Error::Invalid("file import cannot combine receipts"));
         }
-        super::receipts::group::check(&report, &draft.companions)?;
+        super::receipts::group::check(&draft.parsed, &draft.companions)?;
     } else if draft.combine.is_some() {
         return Err(Error::Invalid("no receipts to compare"));
     }

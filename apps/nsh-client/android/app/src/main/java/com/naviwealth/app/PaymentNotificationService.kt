@@ -129,10 +129,21 @@ class PaymentNotificationService : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
             ?: return filtered("missing_title", if (detailed) mapOf("extras_present" to true, "title_present" to false) else emptyMap())
         val body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() }
-            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }
+            ?: extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+                ?.takeIf { it.size in 1..16 && it.all { line -> line != null && line.length <= 512 } }
+                ?.joinToString("\n")
             ?: return filtered("missing_body", if (detailed) mapOf("extras_present" to true, "title_present" to true, "body_present" to false) else emptyMap())
         val start = SystemClock.elapsedRealtime()
         val result = PaymentNotificationParser.extractOutcome(pkg, title, body, event.key, Instant.ofEpochMilli(postedAt), detailed)
+        // A recognised WeChat heading can precede the first readable result
+        // frame. The other service independently checks its grant and window.
+        if (pkg == PaymentScreenExtractor.PACKAGE_WECHAT && PaymentNotificationIntake.active(this) &&
+            (result is PaymentNotificationParser.Outcome.Captured ||
+                result is PaymentNotificationParser.Outcome.Skipped && result.reason in setOf("unsupported_line", "no_amount"))
+        ) {
+            PaymentAccessibilityService.onWalletNotice?.invoke(pkg)
+        }
         if (result is PaymentNotificationParser.Outcome.Skipped) {
             Diagnostics.record(this, DIAGNOSTICS_MODULE, "parse.finished", "skipped", result.reason,
                 traceId = traceId, durationMs = SystemClock.elapsedRealtime() - start, source = source, details = result.details)

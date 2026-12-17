@@ -360,7 +360,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         });
                     };
                     let single = is_receipt_batch && rows.len() == 1;
-                    let required = if count == 0 { next_review(&rows) } else { None };
+                    let required = if count == 0 && !undecided { next_review(&rows) } else { None };
                     let primary_label = if let Some((_, label)) = &required { (*label).to_owned() }
                         else if undecided { tr::copy("Compare receipts first", "请先核对付款凭证").into() }
                         else if count == 0 && rows.iter().all(|c| c.status == Status::Duplicate) {

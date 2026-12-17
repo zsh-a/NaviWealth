@@ -23,13 +23,15 @@ Every channel requires its own in-app switch and Android grant. When a channel i
 
 The accessibility service subscribes only to WeChat and Alipay. Switching it off removes window subscriptions. Coalesce layout events, allow one settling retry and bound traversal. Skip oversized trees, password fields, editable content and inactive windows. Keep only a short-lived fingerprint to avoid parsing identical snapshots repeatedly.
 
+During a WeChat QR payment, refresh an empty active root once and recheck the active application window if needed. Split a multiline result only when another node identifies a result action or bill detail. An empty window alone never produces a receipt.
+
 Accept completed payment or bill-detail screens. Prefer the actual paid amount over list prices or promotions. Reject conflicting totals, refunds, income and unpaid states. Use a visible order ID when available and a local observation ID otherwise.
 
 ### Payment notifications
 
 On Android 8.1+, the system grant covers notifications broadly. The listener checks the package allowlist before reading content. It does not fetch history, poll or dismiss notifications.
 
-Accept fresh, supported WeChat Pay or Alipay CNY purchase, deduction and renewal notices with one positive amount. Reject reminders, failures, refunds, income, verification codes, group summaries, messages and ambiguous text. The delivery ID identifies a callback, not a transaction. Label the observed time for review; the actual payment time and account may differ.
+Accept fresh, supported WeChat Pay or Alipay CNY purchase, deduction and renewal notices with one positive amount. Reject reminders, failures, refunds, income, verification codes, group summaries, messages and ambiguous text. Keep an explicit merchant and payment method. A labelled discount is not the paid amount; require an explicit total alongside it. Product descriptions, timestamps and navigation hints never supply a merchant or account. A WeChat notice can request one rate-limited scan if that wallet was observed in the last ten seconds and no scan is pending. Only the package name crosses services. The delivery ID identifies a callback, not a transaction. Label the observed time for review; the actual payment time and account may differ.
 
 ### Bank SMS
 
@@ -43,7 +45,7 @@ Keep bank, card type, last four digits, time, amount and an opaque delivery ID. 
 
 Android writes normalized evidence atomically to a bounded private spool. Only the current generation’s `naviwealth-auto-receipts-v1/` folder is drained. Rust requires a trace header and removes the file after SQLite insertion, confirmed duplication or definitive rejection. A transient failure leaves the file for the next drain and prevents automatic posting of the partial batch. Only **new** channel deliveries qualify for the separate, default-off posting grant.
 
-1. Require the actual payment method and merchant. Match the provider's exact confirmed account mapping and the merchant's confirmed category. Card suffixes, defaults and suggestions are insufficient. Current notifications lack a payment method; bank messages lack a merchant.
+1. Require the actual payment method and merchant. Match the provider's exact confirmed account mapping and the merchant's confirmed category. Card suffixes, defaults and suggestions are insufficient. A complete notification can qualify on its own. Do not borrow fields from another receipt for automatic posting.
 2. Check the entire delivery against pending evidence and the journal. Leave duplicates, conflicts, future dates and receipts arriving during another import review pending.
 3. Recheck the grant and database revision. Commit postings and evidence removal together. A parser cannot grant itself permission to post.
 
@@ -53,7 +55,7 @@ Undo returns the latest unchanged batch to review in the same process. Enabling 
 
 Today and Records open the same queue. A single receipt links to the unresolved field; several receipts use a batch review. The owner can reuse an unambiguous card mapping during review even when it is too weak for automatic posting.
 
-Before asking for account mappings, [grouped review](../../../crates/navi-finance/src/import/receipts/group.rs) compares pending CNY receipts of the same amount within two minutes. It shows at most one wallet screen, one notification from that wallet and one bank SMS. Repeated channels or overlapping candidates stay in ordinary review. The owner chooses **Same payment** or **Review separately**. Only explicit confirmation of the first choice saves one expense, links the other normalized sources and consumes the exact reviewed receipts in one transaction. Undo restores all of them. Separate review leaves the other receipts queued.
+Before asking for account mappings, [grouped review](../../../crates/navi-finance/src/import/receipts/group.rs) compares pending CNY receipts of the same amount within two minutes. It shows at most one wallet screen, one notification from that wallet and one bank SMS. Repeated channels or overlapping candidates stay in ordinary review. The owner chooses **Same payment** or **Review separately**. Choosing **Same payment** fills only missing merchant and method fields with unanimous nonempty evidence in the review. Switching back restores the primary fields. Source reports remain unchanged. Only explicit confirmation of the first choice saves one expense, links the other normalized sources and consumes the exact reviewed receipts in one transaction. Undo restores all of them. Separate review leaves the other receipts queued.
 
 [Matching](../../../crates/navi-finance/src/import/payment_match.rs) distinguishes an exact transaction identity from a possible duplicate. Besides same-account matches on nearby dates, equal CNY expenses within two minutes can flag a bank SMS and wallet payment across accounts. A time match alone never discards evidence or preselects a duplicate.
 

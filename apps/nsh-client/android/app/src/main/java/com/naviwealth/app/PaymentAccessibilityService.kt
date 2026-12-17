@@ -37,6 +37,9 @@ class PaymentAccessibilityService : AccessibilityService() {
         internal const val RECEIPT_NOTIFICATION_ID = 4108
         private const val CHANNEL_NAME = "自动记账采集"
         private const val DIAGNOSTICS_MODULE = "payment.accessibility"
+        // Only a package hint crosses services, never notification contents.
+        internal var onWalletNotice: ((String) -> Unit)? = null
+            private set
         private const val EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         private const val WINDOW_FLAGS = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
@@ -75,6 +78,14 @@ class PaymentAccessibilityService : AccessibilityService() {
         Diagnostics.record(this, DIAGNOSTICS_MODULE, "service.connected", "success")
         AccessibilityPrefs.preferences(this).registerOnSharedPreferenceChangeListener(prefsListener)
         applyCaptureConfig(initial = true)
+        onWalletNotice = { pkg ->
+            if (captureEnabled && AccessibilityPrefs.isEnabled(this)) {
+                scanSchedule.afterNotice(pkg, SystemClock.uptimeMillis())?.let {
+                    trace(it, "scan.scheduled", "pending", details = mapOf("event_type" to "notice"))
+                    dispatchPending()
+                }
+            }
+        }
         ensureNotificationChannel()
         main.post { onConnectionChanged?.invoke() }
     }
@@ -144,6 +155,7 @@ class PaymentAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        onWalletNotice = null
         isConnected = false
         captureEnabled = false
         captureGeneration++
@@ -173,7 +185,9 @@ class PaymentAccessibilityService : AccessibilityService() {
     }
 
     private fun finishScan(request: PaymentScanSchedule.Request, reason: String) {
-        if (reason in setOf("no_window", "too_few_nodes", "no_amount")) {
+        if (reason in setOf("no_window", "too_few_nodes", "no_amount") ||
+            (request.packageName == PaymentScreenExtractor.PACKAGE_WECHAT && reason == "no_success_marker")
+        ) {
             if (scanSchedule.retry(request, SystemClock.uptimeMillis())) {
                 trace(request, "scan.retry", "pending", reason)
             }
@@ -192,14 +206,13 @@ class PaymentAccessibilityService : AccessibilityService() {
             completeScan(request, start, 0, "disabled")
             return
         }
-        val root = resolvePackageRoot(expectedPackage)
+        val root = resolvePackageRoot(expectedPackage, request, detailed)
         if (root == null) {
             completeScan(request, start, 0, "no_window")
             finishScan(request, "no_window")
             return
         }
 
-        trace(request, "window.resolved", "success")
         val window = RecentPaymentScreen.Window(expectedPackage, root.windowId, request.generation, captureGeneration)
         val collectStart = if (detailed) SystemClock.elapsedRealtime() else 0L
         val snapshot = PaymentWindowScan.collect(
@@ -238,7 +251,7 @@ class PaymentAccessibilityService : AccessibilityService() {
             return
         }
         trace(request, "tree.collected", "success", count = treeCount, details = treeDetails)
-        if (texts.size < 3) {
+        if (texts.isEmpty() || texts.size < 3 && expectedPackage != PaymentScreenExtractor.PACKAGE_WECHAT) {
             completeScan(request, start, texts.size, "too_few_nodes")
             finishScan(request, "too_few_nodes")
             return
@@ -315,14 +328,38 @@ class PaymentAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun resolvePackageRoot(expectedPackage: String): AccessibilityNodeInfo? {
+    private fun resolvePackageRoot(
+        expectedPackage: String,
+        request: PaymentScanSchedule.Request,
+        detailed: Boolean,
+    ): AccessibilityNodeInfo? {
         val active = try {
             rootInActiveWindow
         } catch (_: Exception) {
             null
         }
+        var refreshed: Boolean? = null
+        fun resolved(root: AccessibilityNodeInfo): AccessibilityNodeInfo {
+            val details = refreshed?.takeIf { detailed }?.let { mapOf("root_refreshed" to it) }.orEmpty()
+            trace(request, "window.resolved", "success", details = details)
+            return root
+        }
         if (active != null && active.packageName?.toString() == expectedPackage) {
-            return active
+            // During QR → result transitions a cached root can still be a leaf.
+            // Ask Android once for a fresh snapshot, then reacquire the active
+            // application window if that node vanished or is still empty.
+            if (expectedPackage != PaymentScreenExtractor.PACKAGE_WECHAT ||
+                active.childCount > 0 || active.isPassword || active.isEditable
+            ) return resolved(active)
+            refreshed = try {
+                active.refresh()
+            } catch (_: IllegalStateException) {
+                false
+            }
+            if (refreshed && active.packageName?.toString() == expectedPackage &&
+                (active.childCount > 0 || active.isPassword || active.isEditable ||
+                    !active.text.isNullOrBlank() || !active.contentDescription.isNullOrBlank())
+            ) return resolved(active)
         }
         active?.let(::releaseNode)
         val allWindows = try {
@@ -339,7 +376,7 @@ class PaymentAccessibilityService : AccessibilityService() {
                     null
                 } ?: continue
                 if (root.packageName?.toString() == expectedPackage) {
-                    return root
+                    return resolved(root)
                 }
                 releaseNode(root)
             }

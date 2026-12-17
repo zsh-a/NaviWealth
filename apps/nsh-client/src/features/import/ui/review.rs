@@ -16,10 +16,11 @@ fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> 
         } else {
             transaction_date(at, true, true)
         };
-        let detail = receipt
-            .payment_method
-            .as_deref()
-            .or(receipt.payee.as_deref());
+        let detail = [receipt.payee.as_deref(), receipt.payment_method.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
         if index > 0 {
             sources = sources.child(hairline(0.0));
         }
@@ -34,11 +35,10 @@ fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> 
                         .flex_1()
                         .min_w(px(0.0))
                         .child(text(label).typo(Type::Caption).text_color(color::muted()))
-                        .child(detail.map(|name| {
-                            text(name.to_owned())
-                                .typo(Type::Callout)
-                                .text_color(color::ink())
-                        })),
+                        .child(
+                            (!detail.is_empty())
+                                .then(|| text(detail).typo(Type::Callout).text_color(color::ink())),
+                        ),
                 )
                 .child(
                     text(time)
@@ -180,6 +180,11 @@ pub(super) fn review_body(
     let mut body = view().gap_4().child(header);
     if !draft.companions.is_empty() {
         body = body.child(comparison(&draft, &rows[0], error));
+    }
+    // Decide which evidence belongs to the payment before asking the owner
+    // to map an account that a companion might already identify.
+    if !draft.companions.is_empty() && draft.combine.is_none() {
+        return body;
     }
     let methods: BTreeSet<_> = rows
         .iter()

@@ -882,6 +882,79 @@ fn undo_while_reviewing_the_next_channel_restores_only_the_saved_batch() -> Resu
 }
 
 #[test]
+fn wechat_notices_need_their_own_complete_rules_or_owner_review() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        import::{Rules, receipts, store},
+        repository,
+        statement::Provider,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let mut rules = Rules::default();
+    rules.remember_method(
+        Provider::WechatPay,
+        "零钱",
+        Account::parse("资产:Wallet").unwrap(),
+    );
+    rules.remember_payee("Tea", defaults::expense("餐饮"));
+    repository::save_rules(&db, &rules).unwrap();
+    db.execute("INSERT INTO device_auto_record VALUES(1)", [])
+        .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), account(true), None);
+    let spool = dir.path().join("naviwealth-auto-receipts-v1");
+    std::fs::create_dir_all(&spool).unwrap();
+    let notice = |id: u8, amount: &str, method: &str| {
+        let path = spool.join(format!("notice-{id}.txt"));
+        write_receipt(
+            &path,
+            format!(
+                "微信支付\n交易类型：商户消费\n交易状态：支付成功\n通知时间：{} 12:34:15\n实付金额：¥{amount}\n交易单号：notice-{id:032x}\n交易对方：Tea{method}",
+                today()
+            ),
+        );
+        json!({"path":path})
+    };
+    let screen = spool.join("screen.txt");
+    write_receipt(
+        &screen,
+        format!(
+            "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:12\n实付金额：¥8.50\n交易单号：wx-scan\n支付方式：零钱",
+            today()
+        ),
+    );
+    app.wait_for("id:native-today-overview")?;
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[
+            notice(1, "9.50", "\n支付方式：零钱"), notice(2, "8.50", ""), {"path": screen}
+        ]}),
+    )?;
+    app.wait_until("one complete notice recorded", GONE, |_| {
+        repository::transactions(&db).unwrap().len() == 1 && receipts::count(&db).unwrap() == 2
+    })?;
+    assert_eq!(
+        repository::transactions(&db).unwrap()[0].id,
+        format!("wechat:notice-{:032x}", 1)
+    );
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.wait_for("text:Compare receipts first")?;
+    app.press_ready("text:Same payment")?;
+    app.wait_for("id:import-summary >> text:Save one payment")?;
+    let draft = store::active(&db).unwrap().unwrap();
+    assert_eq!(draft.parsed.rows[0].payee, None);
+    assert_eq!(draft.report().rows[0].payee.as_deref(), Some("Tea"));
+    app.press_ready("id:import-summary >> text:Save one payment")?;
+    app.wait_until("combined review saved", GONE, |_| {
+        receipts::count(&db).unwrap() == 0
+    })?;
+    let entries = repository::transactions(&db).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|entry| entry.payee == "Tea"));
+    Ok(())
+}
+
+#[test]
 fn payment_notice_spool_reaches_review_with_observed_time_and_local_identity() -> Result<(), String>
 {
     use navi_finance::{import::receipts, repository};

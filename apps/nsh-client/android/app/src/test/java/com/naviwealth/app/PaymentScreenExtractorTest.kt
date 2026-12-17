@@ -129,6 +129,24 @@ class PaymentScreenExtractorTest {
     }
 
     @Test
+    fun wechatActiveScanExpandsResultCardsButNeverAChatMessageAlone() {
+        fun scan(vararg labels: String) =
+            PaymentScreenExtractor.extract(PaymentScreenExtractor.PACKAGE_WECHAT, labels.toList(), fixedNow)
+        val summary = "扫码付款成功，￥8.50\n商家：示例茶店\n付款方式：零钱"
+        val result = scan(summary, "完成")!!
+        assertEquals("示例茶店", result.payee)
+        assertEquals(850L, result.amountMinor)
+        assertTrue(result.canonicalText.contains("支付方式：零钱"))
+        assertEquals(850L, scan("微信支付成功，8.50元", "完成")!!.amountMinor)
+        assertNull(scan(summary))
+        assertNull(scan("微信", summary, "发送"))
+        assertNull(scan("$summary\n退款成功", "完成"))
+        assertNull(scan("$summary\n￥9.00", "完成"))
+        assertNull(scan("付款成功\n￥9.00\n请输入支付密码", "完成"))
+        assertNull(scan("扫码付款\n￥9.00\n示例茶店", "完成"))
+    }
+
+    @Test
     fun immediatePaymentDiagnosticsDistinguishMissingAndConflictingEvidence() {
         val cases = listOf(
             "no_success_marker" to listOf("支付宝", "示例商家", "¥12.34"),
@@ -156,7 +174,7 @@ class PaymentScreenExtractorTest {
             return decision.details()
         }
 
-        val resultRule = mapOf("parser" to "alipay.payment_result", "rule_version" to 1)
+        val resultRule = mapOf("parser" to "alipay.payment_result", "rule_version" to 2)
         assertEquals(resultRule + ("status_marker_found" to false), details(listOf("支付宝", "示例商家", "¥12.34")))
         assertEquals(resultRule + mapOf("status_marker_found" to true, "amount_found" to false),
             details(listOf("支付成功", "示例商家", "完成")))
@@ -164,9 +182,9 @@ class PaymentScreenExtractorTest {
             details(listOf("支付成功", "示例商家", "¥12.34", "完成")))
         assertEquals(resultRule + mapOf("status_marker_found" to true, "amount_found" to true, "merchant_found" to false),
             details(listOf("支付成功", "¥12.34", "完成")))
-        assertEquals(mapOf("parser" to "alipay.bill_detail", "rule_version" to 1, "status_marker_found" to true),
+        assertEquals(mapOf("parser" to "alipay.bill_detail", "rule_version" to 2, "status_marker_found" to true),
             details(listOf("账单详情", "支付成功", "¥12.34", "完成")))
-        assertEquals(mapOf("parser" to "alipay", "rule_version" to 1),
+        assertEquals(mapOf("parser" to "alipay", "rule_version" to 2),
             details(listOf("支付成功", "¥12.34", "请输入支付密码")))
     }
 

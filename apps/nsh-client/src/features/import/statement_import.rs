@@ -798,7 +798,14 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
         draft.combine = None;
     }
     draft.prune_pending_purposes();
-    let rows = if old.rules == draft.rules
+    let combined_changed = (old.combine == Some(true)) != (draft.combine == Some(true));
+    let report = if combined_changed {
+        Arc::new(draft.report())
+    } else {
+        report
+    };
+    let rows = if !combined_changed
+        && old.rules == draft.rules
         && old.corrections == draft.corrections
         && old.payee_overrides == draft.payee_overrides
         && old.journal == draft.journal

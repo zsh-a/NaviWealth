@@ -19,11 +19,13 @@ internal class PaymentScanSchedule(private val newTrace: () -> String = {
     private var pending: Request? = null
     private var generation = 0L
     private var observedPackage: String? = null
+    private var lastEventAt = 0L
     private var nextAllowedAt = 0L
     var dueAt: Long? = null
         private set
 
     fun offer(packageName: String, windowChanged: Boolean, now: Long): Offered? {
+        lastEventAt = now
         val newWindow = windowChanged || packageName != observedPackage
         if (newWindow) generation++
         observedPackage = packageName
@@ -35,6 +37,17 @@ internal class PaymentScanSchedule(private val newTrace: () -> String = {
         // Subsequent content events replace the request, not its deadline.
         if (dueAt == null) dueAt = maxOf(now + FIRST_DELAY_MS, nextAllowedAt)
         return if (coalesced == null) Offered(request, previous) else null
+    }
+
+    // A notice can arrive just as the QR scanner switches to the result.
+    // Nudge only a recently observed wallet. Never preempt a pending scan,
+    // manufacture a window change or extend the activity window with notices.
+    fun afterNotice(packageName: String, now: Long): Request? {
+        if (observedPackage != packageName || pending != null || now - lastEventAt !in 0..10_000L) return null
+        val request = Request(packageName, generation, false, newTrace(), now)
+        pending = request
+        dueAt = maxOf(now + FIRST_DELAY_MS, nextAllowedAt)
+        return request
     }
 
     fun take(now: Long): Request? {

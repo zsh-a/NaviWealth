@@ -141,7 +141,7 @@ internal data class DiagnosticFields(
 
 /** Optional typed measurements; never accept arbitrary key/value payloads. */
 internal object DiagnosticDetails {
-    private val checks = setOf("status_marker_found", "amount_found", "merchant_found", "cache_hit",
+    private val checks = setOf("status_marker_found", "amount_found", "merchant_found", "method_found", "root_refreshed", "cache_hit",
         "enabled", "permission_granted", "connected", "extras_present", "title_present", "body_present")
     private val counts = setOf("nodes_visited", "text_entries", "rule_version")
     private val durations = setOf("queue_delay_ms", "collect_duration_ms")
@@ -168,7 +168,7 @@ internal object DiagnosticDetails {
                     in counts -> diagnosticLong(value)?.takeIf { it in 0..1_000_000 }?.toInt()
                     in durations -> diagnosticLong(value)?.takeIf { it in 0..86_400_000L }
                     "parser" -> (value as? String)?.takeIf { it in parsers }
-                    "event_type" -> (value as? String)?.takeIf { it in setOf("window_state", "window_content") }
+                    "event_type" -> (value as? String)?.takeIf { it in setOf("window_state", "window_content", "notice") }
                     "limit_reason" -> (value as? String)?.takeIf { it in setOf("nodes", "depth", "texts") }
                     else -> null
                 }

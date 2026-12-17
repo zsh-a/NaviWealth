@@ -25,7 +25,7 @@ class PaymentNotificationParserTest {
             assertNull(parse(title, body, wechat))
             return outcome.details
         }
-        val identity = mapOf("parser" to "wechat", "rule_version" to 1)
+        val identity = mapOf("parser" to "wechat", "rule_version" to 2)
         assertEquals(identity, reject("示例联系人", "支付成功：¥24.00", "unsupported_title"))
         assertEquals(identity + mapOf("status_marker_found" to false, "amount_found" to true, "merchant_found" to false),
             reject("微信支付", "¥24.00", "no_completion"))
@@ -44,7 +44,7 @@ class PaymentNotificationParserTest {
         val result = PaymentNotificationParser.extractOutcome(alipay, "扣款成功",
             "¥18.50\n商户名称：示例订阅", "synthetic-delivery", time) as PaymentNotificationParser.Outcome.Captured
         assertEquals(mapOf(
-            "parser" to "alipay", "rule_version" to 1, "status_marker_found" to true,
+            "parser" to "alipay", "rule_version" to 2, "status_marker_found" to true,
             "amount_found" to true, "merchant_found" to true,
         ), result.details)
         val noMerchant = PaymentNotificationParser.extractOutcome(alipay, "扣款成功", "¥18.50",
@@ -100,6 +100,28 @@ class PaymentNotificationParserTest {
             "扣款成功" to "¥18.00\n未经验证的额外内容",
         )
         for ((title, body) in invalid) assertNull("$title: $body", parse(title, body))
+    }
+
+    @Test
+    fun wechatScanNoticesKeepOnlyConfirmedFieldsAndActualPayment() {
+        val body = "支付成功\n支付时间：2026-12-17 18:30:39\n商户名称：示例茶店\n商品说明：热饮\n" +
+            "实付金额：￥8.50\n已优惠1.50元\n付款方式：零钱\n点击查看详情"
+        val notice = parse("微信支付凭证", body, wechat)!!
+        assertTrue(notice.text.contains("实付金额：¥8.50"))
+        assertTrue(notice.text.contains("支付方式：零钱"))
+        assertTrue(notice.text.contains("交易对方：示例茶店"))
+        assertTrue(!notice.text.contains("热饮") && !notice.text.contains("优惠"))
+        val compact = parse("微信支付", "支付成功，实付金额：￥8.50，商家：示例茶店，付款方式：零钱。点击查看详情", wechat)
+        assertEquals(notice, compact)
+        assertNull(parse("微信支付", "支付成功，实付金额：￥8.50，付款金额：￥9.50", wechat))
+        assertNotNull(parse("微信支付", "向示例商户付款5元，付款成功\n查看账单", wechat))
+        assertNotNull(parse("微信支付", "你已向示例商户付款5元\n收款方：示例商户", wechat))
+        assertNull(parse("微信支付凭证", "商户名称：示例茶店\n支付金额：8.50元", wechat))
+        for (extra in listOf("退款成功", "支付方式：银行卡", "已取消", "待付款", "收款成功",
+            "商户：另一家", "实付金额：9元", "商品说明：已付款8元", "支付失败", "未知字段：¥5")) {
+            assertNull(extra, parse("微信支付", "$body\n$extra", wechat))
+        }
+        assertNull(parse("支付成功", "¥9.00\n优惠金额：1元", wechat))
     }
 
     @Test

@@ -49,6 +49,27 @@ pub(in crate::import) fn check(main: &Report, peers: &[Report]) -> Result<(), Er
     Ok(())
 }
 
+/// Only project fields for a combination the owner chose. Keep the original
+/// reports untouched for identity checks, separate review and Undo.
+pub(in crate::import) fn supplement(main: &mut Report, peers: &[Report]) {
+    let [primary] = main.rows.as_mut_slice() else {
+        return;
+    };
+    // A saved review may be read before validation. Never index untrusted rows.
+    let rows = peers.iter().filter_map(|peer| peer.rows.first());
+    fn agreed<'a>(values: impl Iterator<Item = &'a str>) -> Option<String> {
+        let mut values = values.filter(|value| !value.trim().is_empty());
+        let first = values.next()?;
+        values.all(|value| value == first).then(|| first.to_owned())
+    }
+    if primary.payee.is_none() {
+        primary.payee = agreed(rows.clone().filter_map(|row| row.payee.as_deref()));
+    }
+    if primary.payment_method.is_none() {
+        primary.payment_method = agreed(rows.filter_map(|row| row.payment_method.as_deref()));
+    }
+}
+
 /// Find an isolated set with one observation per channel. Overlapping time
 /// windows, repeated channels and conflicting wallets keep ordinary review.
 pub(in crate::import) fn next(c: &Connection) -> Result<Option<(Report, Vec<Report>)>, Error> {
