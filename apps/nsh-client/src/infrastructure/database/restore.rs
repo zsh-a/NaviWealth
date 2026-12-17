@@ -179,7 +179,7 @@ fn prepare_source(
     let missing = remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
     // The live grant is reset by the same transaction that replaces the ledger.
     restored
-        .execute("DELETE FROM device_auto_record", [])
+        .execute_batch("DELETE FROM device_auto_record; DELETE FROM device_receipt_routes;")
         .map_err(|_| RestoreError::Unreadable)?;
     // Scale review drafts are never imported. Clearing the source first lets the
     // normal table replacement invalidate current drafts in the same transaction.

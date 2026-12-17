@@ -215,6 +215,7 @@ impl Ready {
                 .filter(|e| e.report == *report)
                 .ok_or(Error::Invalid("capture changed"))?;
             repository::save_in_transaction(&tx, entry)?;
+            receipts::route(&tx, &evidence, &entry.id)?;
             receipt.entries.push(entry.clone());
             receipt.consumed_receipts.push(evidence);
         }

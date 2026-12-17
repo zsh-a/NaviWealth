@@ -306,16 +306,30 @@ pub fn read_parsed(
 
 /// Open the next batch without removing pending evidence. New receipts can
 /// arrive during review; only selected rows are consumed on confirmation.
-pub fn prepare_receipts(connection: &Connection) -> Result<Option<Prepared>, Error> {
-    let (report, companions) = match super::receipts::group::next(connection)? {
-        Some(group) => group,
-        None => {
-            let Some(report) = super::receipts::next_batch(connection)? else {
+pub fn prepare_receipts(
+    connection: &Connection,
+    trace: Option<&str>,
+) -> Result<Option<Prepared>, Error> {
+    let target = match trace {
+        Some(trace) => {
+            let Some(target) = super::receipts::pending(connection, trace)? else {
                 return Ok(None);
             };
-            (report, Vec::new())
+            Some(target)
         }
+        None => None,
     };
+    let (report, companions) =
+        match super::receipts::group::next(connection, target.as_ref().map(|t| t.0))? {
+            Some(group) => group,
+            None if target.is_some() => (target.unwrap().1, Vec::new()),
+            None => {
+                let Some(report) = super::receipts::next_batch(connection)? else {
+                    return Ok(None);
+                };
+                (report, Vec::new())
+            }
+        };
     let mut prepared = read_parsed(
         "payment-receipts.txt",
         report,
@@ -329,7 +343,7 @@ pub fn prepare_receipts(connection: &Connection) -> Result<Option<Prepared>, Err
 
 #[cfg(test)]
 pub(super) fn open_receipts(connection: &Connection) -> Result<Option<Prepared>, Error> {
-    let Some(mut prepared) = prepare_receipts(connection)? else {
+    let Some(mut prepared) = prepare_receipts(connection, None)? else {
         return Ok(None);
     };
     keep_prepared(connection, &mut prepared)?;
@@ -652,19 +666,6 @@ impl Receipt {
     pub fn summary(&self) -> super::Summary {
         super::Summary::from_entries(&self.entries)
     }
-    /// Direct links for this device's recent captures. Never infer a transaction by amount.
-    pub fn trace_links(&self) -> impl Iterator<Item = (&str, String)> {
-        self.consumed_receipts.iter().filter_map(|e| {
-            let trace = e.trace_id.as_deref()?;
-            let (provider, reference) = super::receipts::identity(&e.report).ok()?;
-            let id = format!("{provider}:{reference}");
-            self.entries
-                .iter()
-                .any(|entry| entry.id == id)
-                .then_some((trace, id))
-        })
-    }
-
     /// Exactly the pending receipt identities consumed by the committed batch.
     pub fn trace_ids(&self) -> impl Iterator<Item = &str> {
         self.consumed_receipts
@@ -766,6 +767,7 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
             && let Some(evidence) =
                 super::receipts::consume_matching(&tx, provider, id, c.row.amount, &c.row.currency)?
         {
+            super::receipts::route(&tx, &evidence, &entry.id)?;
             consumed_receipts.push(evidence);
         }
     }
@@ -783,6 +785,7 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
                 .filter(|e| &e.report == peer)
                 .ok_or(Error::RecordChanged)?;
             super::receipts::group::link(&tx, &entry.id, peer)?;
+            super::receipts::route(&tx, &evidence, &entry.id)?;
             consumed_receipts.push(evidence);
         }
     }

@@ -511,7 +511,7 @@ pub(crate) fn review_opened(report: &statement::Report, seen: &mut BTreeSet<Stri
 }
 
 async fn prepare_receipt_review() -> Result<store::Prepared, String> {
-    let result = db::read(|c| store::prepare_receipts(c).map_err(|error| error.to_string()))
+    let result = db::read(|c| store::prepare_receipts(c, None).map_err(|error| error.to_string()))
         .await
         .and_then(|prepared| prepared.ok_or_else(|| "no pending receipts".into()));
     if result.is_err() {
@@ -562,6 +562,62 @@ fn publish_receipt_review(
     Ok(())
 }
 
+fn replaceable(draft: &Draft) -> bool {
+    draft.receipt_batch
+        && draft.combine.is_none()
+        && draft.selected.is_empty()
+        && draft.corrections.is_empty()
+        && draft.payee_overrides.is_empty()
+        && draft.pending_purposes.is_empty()
+        && draft.rules == draft.baseline_rules
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum FocusError {
+    Busy,
+    Missing,
+    Failed,
+}
+
+/// A targeted tap never advances the ordinary queue or discards edits.
+pub(crate) async fn focus_receipt(trace: String) -> Result<usize, FocusError> {
+    let existing = untracked(current);
+    if let Some(draft) = existing.as_ref().filter(|d| !replaceable(d)) {
+        if draft.receipt_batch {
+            let (_, target) = db::with(|c| receipts::pending(c, &trace))
+                .ok_or(FocusError::Failed)?
+                .map_err(|_| FocusError::Failed)?
+                .ok_or(FocusError::Missing)?;
+            if draft.companions.contains(&target) {
+                return Ok(0);
+            }
+            if draft.parsed.provider == target.provider
+                && let Some(index) = draft
+                    .parsed
+                    .rows
+                    .iter()
+                    .position(|r| r.reference == target.rows[0].reference)
+            {
+                return Ok(index);
+            }
+        }
+        return Err(FocusError::Busy);
+    }
+    let mut prepared =
+        db::read(move |c| store::prepare_receipts(c, Some(&trace)).map_err(|e| e.to_string()))
+            .await
+            .map_err(|_| FocusError::Failed)?
+            .ok_or(FocusError::Missing)?;
+    let saved = db::with(|c| match existing.as_deref() {
+        Some(old) => store::replace_prepared_receipts(c, &mut prepared, old),
+        None => store::keep_prepared(c, &mut prepared),
+    })
+    .ok_or(FocusError::Failed)?
+    .map_err(|e| e.to_string());
+    publish_receipt_review(prepared, saved, None).map_err(|_| FocusError::Failed)?;
+    Ok(0)
+}
+
 pub async fn open_receipt_batch() -> Result<(), String> {
     if untracked(has_draft) {
         return Err("resume current review first".into());
@@ -577,14 +633,7 @@ pub async fn open_receipt_batch() -> Result<(), String> {
 /// when newer receipts have arrived in `finance_receipt_queue`.
 pub async fn refresh_receipt_batch() -> Result<(), String> {
     if let Some(existing) = untracked(current) {
-        let unmodified = existing.receipt_batch
-            && existing.combine.is_none()
-            && existing.selected.is_empty()
-            && existing.corrections.is_empty()
-            && existing.payee_overrides.is_empty()
-            && existing.pending_purposes.is_empty()
-            && existing.rules == existing.baseline_rules;
-        if !unmodified {
+        if !replaceable(&existing) {
             receipt_event("review.prepared", "skipped", Some("review_busy"), [], true);
             return Ok(());
         }
@@ -906,6 +955,13 @@ pub fn restore_dismissed(dismissed: &store::Dismissed) -> Result<(), String> {
     db::with(|c| dismissed.restore(c))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
+    receipt_event(
+        "queue.inserted",
+        "success",
+        None,
+        dismissed.trace_id(),
+        true,
+    );
     refresh_receipts()
 }
 
@@ -967,23 +1023,23 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
     Ok(result)
 }
 
-// Session-only routing. Diagnostics never contain a merchant, amount or transaction id.
-#[derive(Default, Clone, PartialEq)]
-struct RecentLinks(std::collections::VecDeque<(String, String)>);
-pub(crate) fn linked_transaction(trace: &str) -> Option<String> {
-    global::<RecentLinks>()
-        .with_untracked(|recent| {
-            recent
-                .0
-                .iter()
-                .find(|(key, _)| key == trace)
-                .map(|(_, id)| id.clone())
-        })
-        .filter(|id| {
-            finance::transactions_snapshot()
-                .iter()
-                .any(|entry| &entry.id == id)
-        })
+pub(crate) enum ReceiptTarget {
+    Pending,
+    Recorded(String),
+    Gone,
+}
+
+/// Diagnostics can lag a commit, dismissal or Undo. Resolve against the live ledger.
+pub(crate) fn receipt_target(trace: &str) -> Option<ReceiptTarget> {
+    db::with(|c| match receipts::pending(c, trace).ok()? {
+        Some(_) => Some(ReceiptTarget::Pending),
+        None => Some(
+            receipts::recorded(c, trace)
+                .ok()?
+                .map_or(ReceiptTarget::Gone, ReceiptTarget::Recorded),
+        ),
+    })
+    .flatten()
 }
 
 fn reflect_commit(
@@ -992,12 +1048,6 @@ fn reflect_commit(
     receipt_batch: bool,
     automatic: bool,
 ) -> Result<(), String> {
-    global::<RecentLinks>().update(|recent| {
-        for (trace, id) in receipt.trace_links() {
-            recent.0.push_front((trace.into(), id));
-        }
-        recent.0.truncate(100);
-    });
     receipt_event(
         "ledger.committed",
         "success",

@@ -72,7 +72,10 @@ pub(in crate::import) fn supplement(main: &mut Report, peers: &[Report]) {
 
 /// Find an isolated set with one observation per channel. Overlapping time
 /// windows, repeated channels and conflicting wallets keep ordinary review.
-pub(in crate::import) fn next(c: &Connection) -> Result<Option<(Report, Vec<Report>)>, Error> {
+pub(in crate::import) fn next(
+    c: &Connection,
+    target: Option<i64>,
+) -> Result<Option<(Report, Vec<Report>)>, Error> {
     if super::count(c)? < 2 {
         return Ok(None);
     }
@@ -94,7 +97,9 @@ pub(in crate::import) fn next(c: &Connection) -> Result<Option<(Report, Vec<Repo
             end += 1;
         }
         let group = &pending[start..end];
-        if (2..=3).contains(&group.len()) {
+        if (2..=3).contains(&group.len())
+            && target.is_none_or(|id| group.iter().any(|(ordinal, _)| *ordinal == id))
+        {
             let oldest = group.iter().map(|(id, _)| *id).min().unwrap();
             if first.as_ref().is_none_or(|(id, _, _)| oldest < *id) {
                 let mut reports: Vec<_> = group.iter().map(|(_, r)| r.clone()).collect();

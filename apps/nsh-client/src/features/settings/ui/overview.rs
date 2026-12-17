@@ -45,6 +45,15 @@ pub fn settings_page() -> NavPage {
         rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         rows
     });
+    let actions = computed(|| {
+        (
+            crate::features::import::statement_import::receipt_count() > 0,
+            crate::features::backup::workflow::has_folder(),
+            settings::active_model_id()
+                .and_then(|id| settings::model_profile(&id))
+                .map(|p| p.name),
+        )
+    });
     let search = || copy("Search settings", "搜索设置");
     crate::features::settings::ui::kit::hub(
         || s().settings,
@@ -63,6 +72,9 @@ pub fn settings_page() -> NavPage {
             .child(dynamic(move || {
                 let needle = query.get();
                 let providers = owners.get();
+                if !needle.trim().is_empty() {
+                    actions.get();
+                }
                 show_all.get();
                 untracked(|| settings_results(&needle, providers, query, show_all))
             })),
@@ -71,13 +83,28 @@ pub fn settings_page() -> NavPage {
 
 // Search descriptors are cheap; only matching rows own reactive views.
 struct Setting {
+    title: String,
     terms: String,
+    available: bool,
     search_only: bool,
     render: Box<dyn FnOnce() -> AnyElement>,
 }
 
-fn setting(terms: impl Into<String>, render: impl FnOnce() -> AnyElement + 'static) -> Setting {
+impl Setting {
+    fn when(mut self, available: bool) -> Self {
+        self.available = available;
+        self
+    }
+}
+
+fn setting(
+    title: impl Into<String>,
+    terms: impl Into<String>,
+    render: impl FnOnce() -> AnyElement + 'static,
+) -> Setting {
     Setting {
+        title: title.into(),
+        available: true,
         terms: terms.into(),
         search_only: false,
         render: Box::new(render),
@@ -87,18 +114,21 @@ fn setting(terms: impl Into<String>, render: impl FnOnce() -> AnyElement + 'stat
 fn shortcut(
     title: &'static str,
     glyph: Icon,
-    parent: &'static str,
+    parent: impl Into<String>,
     terms: &str,
     open: impl Fn() + 'static,
 ) -> Setting {
+    let parent = parent.into();
     Setting {
-        terms: format!("{title} {parent} {terms}"),
+        title: title.into(),
+        available: true,
+        terms: terms.into(),
         search_only: true,
         render: Box::new(move || {
             entry_list_row(
                 glyph,
                 move || title,
-                move || parent.into(),
+                move || parent.clone(),
                 color::muted,
                 open,
             )
@@ -122,32 +152,33 @@ fn settings_results(
         .split_whitespace()
         .map(str::to_lowercase)
         .collect::<Vec<_>>();
-    let mut groups = Vec::new();
+    let mut sections = Vec::new();
+    let needle = tokens.join(" ");
+    let mut exact = false;
     let mut add = |heading: &'static str, rows: Vec<Setting>| {
-        let rows = rows
-            .into_iter()
-            .filter(|row| {
-                if tokens.is_empty() {
-                    return !row.search_only;
+        let mut hits = Vec::new();
+        for row in rows.into_iter().filter(|r| r.available) {
+            if needle.is_empty() {
+                if !row.search_only {
+                    hits.push(row);
                 }
-                let terms = format!("{heading} {}", row.terms).to_lowercase();
-                tokens.iter().all(|term| terms.contains(term))
-            })
-            .map(|row| (row.render)())
-            .collect::<Vec<_>>();
-        if !rows.is_empty() {
-            let rows = rows
-                .into_iter()
-                .enumerate()
-                .map(|(index, row)| view().child((index > 0).then(row_divider)).child(row));
-            groups.push(section(move || heading, view().children(rows)));
+                continue;
+            }
+            let title = row.title.to_lowercase();
+            let terms = format!("{title} {heading} {}", row.terms).to_lowercase();
+            if tokens.iter().all(|term| terms.contains(term)) {
+                exact |= title == needle;
+                hits.push(row);
+            }
         }
+        sections.push((heading, hits));
     };
     add(
         copy("Records & goals", "记录与目标"),
         vec![
             setting(
-                "凭证采集 自动入账 自动记账 通知 短信 微信支付 微信自动记账 支付宝 账单 无障碍 扫码 Auto-capture receipts auto-record payments SMS notifications WeChat Alipay accessibility",
+                capture,
+                "凭证采集 自动入账 自动记账 通知 短信 微信支付 微信记账 微信自动记账 支付宝 账单 无障碍 扫码 Auto-capture receipts auto-record payments SMS notifications WeChat Alipay accessibility",
                 || ui::auto_capture::auto_capture_row().into_element(),
             ),
             shortcut(
@@ -170,7 +201,8 @@ fn settings_results(
                 capture,
                 "待核对 凭证记录 review receipts",
                 || nav::push(Route::ReceiptReview),
-            ),
+            )
+            .when(crate::features::import::statement_import::receipt_count() > 0),
             shortcut(
                 copy("Capture diagnostics", "采集诊断"),
                 Icon::Pulse,
@@ -179,6 +211,7 @@ fn settings_results(
                 || nav::push(Route::Diagnostics(Some("payment".into()))),
             ),
             setting(
+                ui::body::title(),
                 "身体资料与健康目标 体重 热量 身高 生日 Body profile & goals weight calories height birthday",
                 || ui::body::profile_row().into_element(),
             ),
@@ -196,40 +229,47 @@ fn settings_results(
                 "体重目标 weight goal kg",
                 || presentation::present(Task::WeightGoal),
             ),
-            setting("月度总预算 支出 Monthly budget", || {
-                budget_row().into_element()
-            }),
+            setting(
+                copy("Monthly budget", "月度总预算"),
+                "月度总预算 支出 Monthly budget",
+                || budget_row().into_element(),
+            ),
         ],
     );
+    let profile = settings::active_model_id().and_then(|id| settings::model_profile(&id));
     let agent = vec![
         setting(
-            format!(
-                "{} AI 模型账户 切换 服务商 Model account provider",
-                s().vision_model
-            ),
+            s().vision_model,
+            "AI 模型账户 切换 服务商 Model account provider",
             || model_row().into_element(),
         ),
-        setting("网页搜索 Brave Web search", || {
-            ui::connections::search_row().into_element()
-        }),
-        setting("已保存的记忆 Saved memories", || {
-            entry_list_row(
-                Icon::Conversation,
-                || copy("Saved memories", "已保存的记忆"),
-                || match crate::features::assistant::memory_count() {
-                    0 => copy("None", "暂无").into(),
-                    1 => copy("1 memory", "1 条").into(),
-                    count => format!("{count} {}", copy("memories", "条")),
-                },
-                color::muted,
-                || nav::push(Route::SavedMemories),
-            )
-            .into_element()
-        }),
+        setting(
+            copy("Web search", "网页搜索"),
+            "网页搜索 Brave Web search",
+            || ui::connections::search_row().into_element(),
+        ),
+        setting(
+            copy("Saved memories", "已保存的记忆"),
+            "已保存的记忆 Saved memories",
+            || {
+                entry_list_row(
+                    Icon::Conversation,
+                    || copy("Saved memories", "已保存的记忆"),
+                    || match crate::features::assistant::memory_count() {
+                        0 => copy("None", "暂无").into(),
+                        1 => copy("1 memory", "1 条").into(),
+                        count => format!("{count} {}", copy("memories", "条")),
+                    },
+                    color::muted,
+                    || nav::push(Route::SavedMemories),
+                )
+                .into_element()
+            },
+        ),
         shortcut(
             copy("API key & context window", "API 密钥与上下文窗口"),
             Icon::Server,
-            s().vision_model,
+            profile.map_or_else(|| copy("New model", "新建模型").to_owned(), |p| p.name),
             "API Key API密钥 模型地址 模型上下文窗口 长对话 压缩 256k context window endpoint base url token",
             || {
                 nav::push(Route::ModelProfileEdit(nav::ModelEditor::Advanced(
@@ -240,6 +280,7 @@ fn settings_results(
     ];
     add(copy("Personal Agent", "个人助理"), agent);
     let mut devices = vec![setting(
+        copy("Extensions", "扩展"),
         "扩展商店 安装 更新 插件 Extensions store install update",
         || extensions_row().into_element(),
     )];
@@ -255,7 +296,7 @@ fn settings_results(
         let glyph = crate::features::extensions::ui::manager::extension_icon(id, display, "");
         let terms = format!("{name} {id} {}", display.keywords.join(" "));
         let name = name.clone();
-        devices.push(setting(terms, move || {
+        devices.push(setting(name.clone(), terms, move || {
             compact::row(move || {
                 dismiss_keyboard();
                 nav::push(Route::ExtensionDetail(target.clone()))
@@ -274,7 +315,7 @@ fn settings_results(
         }));
     }
     if collapsed {
-        devices.push(setting("", move || {
+        devices.push(setting("", "", move || {
             compact::row(move || show_all.set(true))
                 .child(compact::glyph(Icon::ChevronDown))
                 .child(
@@ -293,6 +334,7 @@ fn settings_results(
     };
     general.extend([
         setting(
+            s().appearance,
             "外观 主题 配色 深色 夜间 Appearance color theme dark",
             || {
                 entry_list_row(
@@ -306,17 +348,22 @@ fn settings_results(
             },
         ),
         setting(
-            format!(
-                "{} 存储与备份 自动备份 backup storage automatic",
-                s().backup
-            ),
+            s().backup,
+            "存储与备份 自动备份 backup storage automatic",
             || crate::features::backup::ui::overview::backup_row().into_element(),
+        ),
+        shortcut(
+            copy("Photo library", "图片管理"),
+            Icon::Photo,
+            copy("Manage storage", "管理存储空间"),
+            "图片 照片 相册 photos images gallery",
+            || nav::push(Route::PhotoLibrary { archived: false }),
         ),
         shortcut(
             copy("Manage storage", "管理存储空间"),
             Icon::Photo,
             s().backup,
-            "图片 照片 图片管理 图片质量 压缩 归档 空间优化 storage photos images archive quality",
+            "图片质量 照片质量 压缩 归档 空间优化 storage archive quality",
             || nav::push(Route::ManageStorage),
         ),
         shortcut(
@@ -353,15 +400,36 @@ fn settings_results(
             s().backup,
             "WebDAV 恢复 历史备份 restore snapshots",
             || open(Shortcut::History),
+        )
+        .when(crate::features::backup::workflow::has_folder()),
+        setting(
+            copy("Diagnostics & logs", "诊断与日志"),
+            "诊断与日志 Diagnostics & logs",
+            || ui::diagnostics::row().into_element(),
         ),
-        setting("诊断与日志 Diagnostics & logs", || {
-            ui::diagnostics::row().into_element()
-        }),
-        setting("版本与更新 APK Version & updates", || {
-            ui::updates::updates_row().into_element()
-        }),
+        setting(
+            copy("Version & updates", "版本与更新"),
+            "版本与更新 APK Version & updates",
+            || ui::updates::updates_row().into_element(),
+        ),
     ]);
     add(copy("General", "通用"), general);
+    // Exact names take precedence across sections, not just within a group.
+    let mut groups = Vec::new();
+    for (heading, mut hits) in sections {
+        if exact {
+            hits.retain(|row| row.title.to_lowercase() == needle);
+        }
+        if hits.is_empty() {
+            continue;
+        }
+        let rows = hits.into_iter().enumerate().map(|(i, row)| {
+            view()
+                .child((i > 0).then(row_divider))
+                .child((row.render)())
+        });
+        groups.push(section(move || heading, view().children(rows)));
+    }
     if groups.is_empty() {
         return view().child(
             crate::ui::feedback::empty_state(Icon::Search, || {

@@ -610,6 +610,54 @@ fn write_receipt(path: &Path, text: String) {
 }
 
 #[test]
+fn recent_capture_opens_the_selected_receipt_instead_of_the_first_provider() -> Result<(), String> {
+    use navi_finance::import::{receipts, store};
+    const TRACE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let spool = dir.path().join("naviwealth-auto-receipts-v1");
+    std::fs::create_dir_all(&spool).unwrap();
+    let mut config = mixed_config();
+    config.data_dir = Some(dir.path().to_owned());
+    config.host.handle("accessibility.status", |call| {
+        call.resolve(json!({"available":true}))
+    });
+    config.host.handle("diagnostics.query",|call|call.resolve(json!({"dropped":0,"events":[{
+        "schema_version":1,"ts_ms":1_798_000_000_000i64,"session_id":TRACE,"runtime":"rust","level":"INFO",
+        "module":"payment.ingest","event":"queue.inserted","outcome":"success","trace_id":TRACE,"source":"wechat"
+    }]})));
+    let mut app = Headless::start(config).unwrap();
+    let first = spool.join("alipay.txt");
+    write_receipt(
+        &first,
+        format!(
+            "支付宝\n交易类型：商户消费\n交易状态：支付成功\n通知时间：{} 12:34:56\n实付金额：¥18.50\n交易订单号：notice-0123456789abcdef0123456789abcdef\n交易对方：First",
+            today()
+        ),
+    );
+    app.send_host_event("accessibility.receipts", json!({"files":[{"path":first}]}))?;
+    app.wait_until("first provider", GONE, |_| {
+        receipts::count(&db).unwrap() == 1
+    })?;
+    let second = spool.join("wechat.txt");
+    std::fs::write(&second,format!("NAVI-TRACE/1 {TRACE}\n微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:15\n实付金额：¥12.50\n交易单号：chosen\n交易对方：Cafe\n支付方式：零钱",today())).unwrap();
+    app.send_host_event("accessibility.receipts", json!({"files":[{"path":second}]}))?;
+    app.wait_until("second provider", GONE, |_| {
+        receipts::count(&db).unwrap() == 2
+    })?;
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "Auto-capture receipts")?;
+    app.press_ready("text:Auto-capture receipts")?;
+    app.press_ready("text:/WeChat.*Review/")?;
+    app.wait_for("task-sheet >> text:Cafe")?;
+    let draft = store::active(&db).unwrap().unwrap();
+    assert_eq!(draft.parsed.provider.key(), "wechat");
+    assert_eq!(draft.parsed.rows.len(), 1);
+    assert_eq!(receipts::count(&db).unwrap(), 2);
+    Ok(())
+}
+
+#[test]
 fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String> {
     use navi_finance::{
         account::{Account, defaults},
@@ -667,6 +715,7 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Enable".into()));
     app.press_ready("text:Auto-record known payments")?;
     app.wait_for("text:/^Only confirmed accounts/")?;
+    app.wait_for("text:1 channel · Auto-record")?;
     drop(app);
 
     let mut app = start();
@@ -1111,7 +1160,7 @@ fn sms_capture_permission_status_follows_host_and_requires_explicit_toggle() -> 
     app.wait_for("text:/^SMS access granted/")?;
     assert!(!enabled.load(Ordering::Relaxed));
     app.press_ready("label:Capture bank purchase SMS")?;
-    app.wait_for("1/1 running")?;
+    app.wait_for("1 channel · Review each")?;
     app.press_ready("label:Capture bank purchase SMS")?;
     app.wait_for("text:Off")?;
     assert_eq!(*calls.lock().unwrap(), [true, true, false]);
@@ -1214,7 +1263,7 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
     )?;
     granted.store(true, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
-    app.wait_for("1/1 running")?;
+    app.wait_for("1 channel · Review each")?;
     granted.store(false, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
     app.wait_for("Permission required")?;
@@ -1223,13 +1272,13 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
         "sms.statusChanged",
         json!({"available":true,"enabled":true,"permission_granted":true}),
     )?;
-    app.wait_for("text:1/2 running · 1 needs attention")?;
+    app.wait_for("text:1 channel · Review each")?;
     app.press_ready("label:Back")?;
-    app.wait_for("id:settings-status >> label:/^Check auto-capture, /")?;
-    app.press_ready("label:/^Check auto-capture, /")?;
-    app.press_ready("label:Capture payment notifications")?;
-    app.wait_for("text:1/2 running")?;
-    assert!(!enabled.load(Ordering::Relaxed));
+    app.press_ready("id:settings-status >> label:Payment notifications, Permission required")?;
+    app.wait_until("repair opens the affected channel directly", GONE, |_| {
+        opens.load(Ordering::Relaxed) == 3
+    })?;
+    assert!(enabled.load(Ordering::Relaxed));
     Ok(())
 }
 

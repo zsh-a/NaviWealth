@@ -1,8 +1,9 @@
 //! Owner storage management. Backups own the vault, not the gallery or retention policy.
 use super::{
     index::{self, Item, Link, Usage},
+    inventory,
     jobs::{self, Action, Phase},
-    usage,
+    publish, usage,
 };
 use crate::{
     features::{
@@ -37,8 +38,9 @@ fn run(items: Vec<Arc<Item>>, action: Action, confirmed: impl FnOnce() + 'static
         if review(&items, action).await {
             confirmed();
             jobs::batch_job(items, action).await;
+        } else {
+            jobs::resume();
         }
-        jobs::progress().set(None);
     });
 }
 
@@ -90,7 +92,7 @@ pub(crate) fn watch_exit() {
         ) {
             match jobs::progress().get() {
                 Some(p) if p.phase == Phase::Analyzing && !p.stopped => jobs::stop(),
-                None => usage().set(None),
+                None => publish(None),
                 _ => {}
             }
         }
@@ -456,6 +458,7 @@ fn home(data: Arc<Usage>, days: Signal<i32>) -> impl IntoElement {
         .child(summary)
         .child((n > 0).then_some(library))
         .child(dynamic(move || {
+            let data = usage().get()?;
             let configured = workflow::configured() && cfg!(unix);
             let today = clock::today();
             let range = days.get();
@@ -539,9 +542,7 @@ pub(crate) fn page() -> NavPage {
         kit::groups()
             .child(when(show_status, status))
             .child(dynamic(move || {
-                usage()
-                    .get()
-                    .map(|data| untracked(|| home(data, days).into_element()))
+                inventory().map(|data| untracked(|| home(data, days).into_element()))
             }))
             .child(kit::section(
                 || copy("New photo quality", "新图片质量"),

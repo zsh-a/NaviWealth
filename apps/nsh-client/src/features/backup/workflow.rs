@@ -113,17 +113,30 @@ impl From<BackupError> for Failure {
     }
 }
 
-/// What the backup is doing.
+/// The exclusive operation is independent of the last WebDAV result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Task {
+    Backup,
+    Export,
+    Verify,
+    Restore,
+    Compact,
+    Archive,
+    Download,
+}
+
+/// Last WebDAV outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Status {
     #[default]
     Idle,
-    Running,
     Failed(Failure),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Kept {
+    full_backup_ms: Option<i64>,
+    full_export_ms: Option<i64>,
     remote_coverage: Option<Coverage>,
     export_coverage: Option<Coverage>,
     folder: Folder,
@@ -140,6 +153,7 @@ struct Kept {
 struct State {
     kept: Kept,
     passphrase: String,
+    task: Option<Task>,
     status: Status,
     retry: tasks::RetryBackoff,
 }
@@ -165,6 +179,12 @@ pub fn load() {
         }
         Err(_) => Kept::default(),
     };
+    if kept.remote_coverage == Some(Coverage::Complete) {
+        kept.full_backup_ms = kept.last_backup_ms;
+    }
+    if kept.export_coverage == Some(Coverage::Complete) {
+        kept.full_export_ms = kept.last_export_ms;
+    }
     kept.folder.password = kept
         .credential
         .and_then(|slot| Storage::get_item(slot.key()))
@@ -173,6 +193,7 @@ pub fn load() {
     state().set(State {
         kept,
         passphrase,
+        task: None,
         status: Status::Idle,
         retry: tasks::RetryBackoff::default(),
     });
@@ -222,7 +243,7 @@ pub fn has_passphrase() -> bool {
     state().with(|s| s.passphrase.chars().count() >= backup::MIN_PASSPHRASE)
 }
 
-/// What the backup is doing (tracked).
+/// Last WebDAV outcome (tracked).
 pub fn status() -> Status {
     state().with(|s| s.status)
 }
@@ -265,6 +286,14 @@ pub fn coverage(remote: bool) -> Option<Coverage> {
     })
 }
 
+pub(crate) fn last_complete() -> Option<(i64, bool)> {
+    state().with(|s| {
+        let remote = s.kept.full_backup_ms;
+        let file = s.kept.full_export_ms;
+        remote.max(file).map(|at| (at, remote == Some(at)))
+    })
+}
+
 /// When a backup file was last exported (tracked).
 pub fn last_export_ms() -> Option<i64> {
     state().with(|s| s.kept.last_export_ms)
@@ -279,7 +308,7 @@ pub(crate) fn kept_passphrase() -> Option<String> {
 
 /// Only an explicit confirmed preference Save changes the encryption key.
 pub fn save_passphrase(phrase: String, confirmation: &str) -> Result<(), Failure> {
-    if status() == Status::Running {
+    if untracked(busy) {
         return Err(Failure::Busy);
     }
     if phrase.chars().count() < backup::MIN_PASSPHRASE {
@@ -329,7 +358,7 @@ pub fn automatic_images() -> bool {
 }
 
 pub fn set_automatic_images(enabled: bool) -> Result<(), Failure> {
-    if status() == Status::Running {
+    if untracked(busy) {
         return Err(Failure::Busy);
     }
     edit(|s| s.kept.last_backup_day = None)?;
@@ -364,6 +393,9 @@ pub(crate) fn exported(at_ms: i64, photos: bool, missing: usize) {
     if edit(|s| {
         s.kept.last_export_ms = Some(at_ms);
         s.kept.export_coverage = Some(Coverage::new(photos, missing));
+        if s.kept.export_coverage == Some(Coverage::Complete) {
+            s.kept.full_export_ms = Some(at_ms);
+        }
     })
     .is_err()
     {
@@ -371,20 +403,31 @@ pub(crate) fn exported(at_ms: i64, photos: bool, missing: usize) {
     }
 }
 
-/// Marks a backup file operation as running, so WebDAV work waits for it;
-/// the status it replaced comes back from [`release`]. `None` when busy.
-pub(crate) fn claim() -> Option<Status> {
-    let previous = state().with_untracked(|s| s.status);
-    if previous == Status::Running {
-        return None;
-    }
-    state().update(|s| s.status = Status::Running);
-    Some(previous)
+pub(crate) fn task() -> Option<Task> {
+    state().with(|s| s.task)
+}
+pub(crate) fn busy() -> bool {
+    task().is_some()
 }
 
-/// Ends a file operation: the WebDAV status it replaced stands again.
-pub(crate) fn release(previous: Status) {
-    state().update(|s| s.status = previous);
+/// Run on the app owner. Never touch reactive state from a destructor:
+/// the engine may already be gone when a task is dropped at shutdown.
+pub(crate) async fn run<T>(
+    task: Task,
+    job: impl Future<Output = Result<T, Failure>>,
+) -> Result<T, Failure> {
+    if untracked(busy) {
+        return Err(Failure::Busy);
+    }
+    state().update(|s| {
+        s.task = Some(task);
+        if task == Task::Backup {
+            s.status = Status::Idle;
+        }
+    });
+    let result = job.await;
+    state().update(|s| s.task = None);
+    result
 }
 
 /// Keeps the explicitly saved WebDAV credentials, independently of the key.
@@ -400,7 +443,7 @@ pub fn clear_folder() -> Result<(), Failure> {
 }
 
 fn replace_folder(folder: Folder) -> Result<(), Failure> {
-    if status() == Status::Running {
+    if untracked(busy) {
         return Err(Failure::Busy);
     }
     let mut next = state().get_untracked();
@@ -430,6 +473,7 @@ fn replace_folder(folder: Folder) -> Result<(), Failure> {
     next.kept.credential = staged;
     next.kept.last_backup_day = None;
     next.kept.last_backup_ms = None;
+    next.kept.full_backup_ms = None;
     next.kept.remote_coverage = None;
     next.retry = tasks::RetryBackoff::default();
     next.status = Status::Idle;
@@ -468,7 +512,7 @@ fn replace_folder(folder: Folder) -> Result<(), Failure> {
 fn begin() -> Result<(Folder, String), Failure> {
     let ready = untracked(configured);
     state().with_untracked(|s| {
-        if s.status == Status::Running {
+        if s.task.is_some() {
             Err(Failure::Busy)
         } else if !ready {
             Err(Failure::NotConfigured)
@@ -537,8 +581,7 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     let today = clock::today().to_string();
     let (folder, passphrase) = begin()?;
     let diagnostic = Operation::start("backup", "backup.webdav");
-    state().update(|s| s.status = Status::Running);
-    let result = async {
+    let result = run(Task::Backup, async {
         let salt = scope()?;
         let photos = force || untracked(automatic_images);
         let snapshot = Snapshot::capture(passphrase, photos, clock::now_ms()).await?;
@@ -550,8 +593,11 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
             s.kept.last_backup_ms = Some(clock::now_ms());
             s.kept.last_backup_day = Some(today);
             s.kept.remote_coverage = Some(Coverage::new(photos, snapshot.missing));
+            if s.kept.remote_coverage == Some(Coverage::Complete) {
+                s.kept.full_backup_ms = s.kept.last_backup_ms;
+            }
         })
-    }
+    })
     .await;
     record_result(diagnostic, &result);
     finish(result)
@@ -607,10 +653,7 @@ pub struct Preview {
 
 pub(crate) async fn preview(source: Source, typed: String) -> Result<Preview, Failure> {
     let passphrase = restore_key(&typed)?;
-    let previous = claim().ok_or(Failure::Busy)?;
-    let result = open_preview(source, passphrase).await;
-    release(previous);
-    result
+    run(Task::Verify, open_preview(source, passphrase)).await
 }
 
 async fn open_preview(source: Source, passphrase: String) -> Result<Preview, Failure> {
@@ -663,17 +706,15 @@ fn check_revision(expected: (u64, i64)) -> Result<(), Failure> {
 
 /// Returns the number of unavailable originals in the recovery copy.
 pub async fn restore_previewed(preview: Preview, restore_settings: bool) -> Result<usize, Failure> {
-    let previous = claim().ok_or(Failure::Busy)?;
     let diagnostic = Operation::start("backup", "backup.restore");
-    let result = async {
+    let result = run(Task::Restore, async {
         check_revision(preview.revision)?;
         let key = kept_passphrase().unwrap_or_else(|| preview.passphrase.clone());
         let safety = crate::features::backup::backup_file::safety_copy(key).await?;
         check_revision(preview.revision)?;
         apply(preview.bundle, preview.revision, safety, restore_settings).await
-    }
+    })
     .await;
-    release(previous);
     record_result(diagnostic, &result);
     result
 }

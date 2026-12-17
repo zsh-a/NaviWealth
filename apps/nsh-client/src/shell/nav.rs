@@ -100,6 +100,7 @@ pub enum Route {
     ClosedHoldings,
     StatementImport,
     ReceiptReview,
+    FocusedReceipt(usize),
     PricesAndRates(Option<String>),
     HistoricalRate {
         currency: navi_finance::currency::Currency,

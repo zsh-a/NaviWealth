@@ -212,6 +212,7 @@ fn restore_tables() -> &'static [(&'static str, &'static str)] {
                 ("app_preferences", "id, body"),
                 ("capture_drafts", "id, created_at_ms, body"),
                 ("device_auto_record", "enabled"),
+                ("device_receipt_routes", "trace_id, transaction_id"),
             ],
             EXTENSION_TABLES,
         ]
@@ -332,7 +333,12 @@ const PUBLIC_CACHES: &[&str] = &[
 
 /// Device-local recognition evidence and concurrency guards are not records.
 /// Statement import reviews keep their existing finance backup contract.
-const PRIVATE_TABLES: &[&str] = &["scale_drafts", "weight_revisions", "device_auto_record"];
+const PRIVATE_TABLES: &[&str] = &[
+    "scale_drafts",
+    "weight_revisions",
+    "device_auto_record",
+    "device_receipt_routes",
+];
 
 mod snapshot;
 pub(crate) use snapshot::*;

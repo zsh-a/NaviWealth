@@ -14,7 +14,6 @@ use crate::{
             restore::RestoreFlow,
         },
         workflow as backup,
-        workflow::Status,
     },
     i18n::{catalog::copy, s},
     infrastructure::{clock, tasks},
@@ -48,7 +47,7 @@ pub(super) fn file_group(
 ) -> impl IntoElement {
     let exporting = signal(false);
     let picking = signal(false);
-    let blocked = move || exporting.get() || picking.get() || backup::status() == Status::Running;
+    let blocked = move || exporting.get() || picking.get() || backup::busy();
     let message = signal(None::<Note>);
     let export = move || {
         if untracked(blocked) {

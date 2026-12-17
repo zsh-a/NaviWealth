@@ -28,7 +28,7 @@ pub(super) struct Item {
     pub asset: Asset,
     pub day: Option<Day>,
     pub links: Vec<Link>,
-    pub savings: Option<[u64; 2]>,
+    pub savings: [Option<u64>; 2],
 }
 
 impl Item {
@@ -48,11 +48,16 @@ impl Item {
                 .iter()
                 .all(|link| matches!(link, Link::Meal(..) | Link::Favorite))
     }
+    pub fn needed(&self, archive: bool) -> [bool; 2] {
+        [
+            self.compactable() && self.savings[0].is_none(),
+            archive && self.candidate() && self.savings[1].is_none(),
+        ]
+    }
     pub fn eligible(&self, action: Action) -> bool {
-        let [compact, archive] = self.savings.unwrap_or_default();
         match action {
-            Action::Compact => self.compactable() && compact > 0,
-            Action::Archive => self.candidate() && archive > 0,
+            Action::Compact => self.compactable() && self.savings[0].is_some_and(|n| n > 0),
+            Action::Archive => self.candidate() && self.savings[1].is_some_and(|n| n > 0),
             Action::Download => !self.local(),
         }
     }
@@ -62,8 +67,8 @@ impl Item {
                 .asset
                 .original_bytes()
                 .map(|b| b.saturating_sub(self.asset.bytes)),
-            Action::Archive => self.savings.map(|s| s[1]),
-            Action::Compact => self.savings.map(|s| s[0]),
+            Action::Archive => self.savings[1],
+            Action::Compact => self.savings[0],
         }
     }
     pub fn old_enough(&self, today: Day, days: i32) -> bool {
@@ -116,7 +121,7 @@ impl Usage {
                 asset,
                 day: None,
                 links: vec![],
-                savings: None,
+                savings: [None; 2],
             };
             for i in sources {
                 let old = &self.items[i];
@@ -148,17 +153,18 @@ impl Usage {
 // A disposable local index, never exported. Changing the encoder policy
 // changes the cache name. No thumbnails, record titles or remote keys.
 const CACHE: &str = "photo-estimates-v1.json";
-type Estimates = BTreeMap<PathBuf, (u64, SystemTime, [u64; 2])>;
+type Estimates = BTreeMap<PathBuf, (u64, SystemTime, [Option<u64>; 2])>;
 
 pub(super) fn save_estimates(dir: &Path, usage: &Usage) -> std::io::Result<()> {
     let values: Estimates = usage
         .items
         .iter()
-        .filter_map(|item| {
-            Some((
+        .filter(|item| item.savings != [None; 2])
+        .map(|item| {
+            (
                 item.asset.key().to_owned(),
-                (item.asset.bytes, item.asset.modified(), item.savings?),
-            ))
+                (item.asset.bytes, item.asset.modified(), item.savings),
+            )
         })
         .collect();
     let dir = dir.parent().unwrap();
@@ -294,7 +300,7 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
                 asset: asset.clone(),
                 day,
                 links,
-                savings,
+                savings: savings.unwrap_or_default(),
             }));
         }
         Ok::<_, std::io::Error>(usage)

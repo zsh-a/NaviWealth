@@ -1,15 +1,12 @@
 //! Confirmed mappings shared by payment capture and statement import.
 use super::kit;
 use crate::{
-    features::{
-        finance::{
-            ledger,
-            ui::{
-                account_purpose::daily_accounts,
-                transactions::{category_label, selected_account_label},
-            },
+    features::finance::{
+        ledger,
+        ui::{
+            account_purpose::daily_accounts,
+            transactions::{category_label, selected_account_label},
         },
-        import::statement_import,
     },
     i18n::{catalog::copy, s, statement_import::provider_name},
     shell::nav::{self, Route},
@@ -234,22 +231,19 @@ pub(crate) fn editor(provider: Option<String>, name: String) -> NavPage {
     let detail = caption.clone();
     let expected = old.clone();
     let save = std::rc::Rc::new(move |new: Option<Account>| {
-        if statement_import::has_draft() {
-            show_toast(
+        match ledger::change_mapping(provider.as_deref(), &name, &expected, new) {
+            Ok(ledger::MappingChange::Saved) => nav::pop(),
+            Ok(ledger::MappingChange::Reviewing) => show_toast(
                 copy(
                     "Finish the open import review first.",
                     "请先完成正在核对的账单。",
                 ),
                 None,
-            );
-            return;
-        }
-        match ledger::change_mapping(provider.as_deref(), &name, &expected, new) {
-            Ok(true) => nav::pop(),
-            Ok(false) => show_toast(
+            ),
+            Ok(ledger::MappingChange::Stale) => show_toast(
                 copy(
-                    "Check the latest rules and pending review.",
-                    "请检查最新规则和待核对账单。",
+                    "This rule has changed. Reopen it to edit.",
+                    "规则已更改，请重新打开。",
                 ),
                 None,
             ),

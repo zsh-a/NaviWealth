@@ -44,9 +44,11 @@ pub(super) fn report() -> Signal<Report> {
     global()
 }
 pub(super) fn busy() -> bool {
-    progress().with(Option::is_some) || workflow::status() == Status::Running
+    progress().with(|p| p.as_ref().is_some_and(|p| p.phase != Phase::Analyzing)) || workflow::busy()
 }
 pub(super) fn begin(phase: Phase, total: usize) {
+    // Replacing a phase invalidates any estimate still on a worker.
+    global::<Queue>().update(|q| q.generation += 1);
     progress().set(Some(Progress {
         phase,
         total,
@@ -72,73 +74,155 @@ pub(super) fn stop() {
     });
 }
 
+#[derive(Default, Clone, PartialEq)]
+struct Queue {
+    generation: u64,
+    visible: std::collections::VecDeque<String>,
+    selected: Vec<String>,
+}
+
+pub(super) fn visible(id: &str) {
+    global::<Queue>().update(|q| {
+        q.visible.push_front(id.into());
+        q.visible.truncate(36);
+    });
+}
+pub(super) fn prioritize(items: impl Iterator<Item = String>) {
+    global::<Queue>().update(|q| q.selected = items.collect());
+}
+
 pub(super) fn load() {
-    if progress().with_untracked(Option::is_some) {
+    if progress().with_untracked(|p| p.as_ref().is_some_and(|p| p.phase != Phase::Analyzing)) {
         return;
     }
     report().set(Report::default());
     begin(Phase::Reading, 0);
     tasks::spawn_app(async {
-        let result = async {
-            let data = Arc::new(index::scan().await?);
-            usage().set(Some(data.clone()));
-            analyze(data).await
+        match index::scan().await {
+            Ok(data) => {
+                publish(Some(Arc::new(data)));
+                resume();
+            }
+            Err(error) => {
+                report().update(|r| r.failure = Some(error));
+                progress().set(None);
+            }
         }
-        .await;
-        if let Err(error) = result {
-            report().update(|r| r.failure = Some(error));
-        }
-        progress().set(None);
     });
 }
 
-async fn analyze(mut data: Arc<Usage>) -> Result<(), Failure> {
-    let unseen: Vec<_> = data
+// Selection and preview stay live. A confirmed operation preempts estimates;
+// its owner resumes the remaining work using the updated inventory.
+pub(super) fn resume() {
+    let Some(data) = usage().get_untracked() else {
+        progress().set(None);
+        return;
+    };
+    let archive = cfg!(unix) && untracked(workflow::configured);
+    let pending: std::collections::BTreeMap<_, _> = data
         .items
         .iter()
         .enumerate()
-        .filter(|(_, item)| item.savings.is_none() && item.candidate())
-        .map(|(i, item)| (i, item.asset.clone()))
+        .filter(|(_, item)| item.needed(archive).contains(&true))
+        .map(|(i, item)| (item.id().to_owned(), i))
         .collect();
-    if unseen.is_empty() {
-        return Ok(());
+    if pending.is_empty() {
+        progress().set(None);
+        return;
     }
-    begin(Phase::Analyzing, unseen.len());
-    let library = Library::current().ok_or(Failure::Storage)?;
-    let mut unreadable = false;
-    for (i, asset) in unseen {
-        if stopped() {
-            report().update(|r| r.interrupted = true);
-            break;
+    begin(Phase::Analyzing, pending.len());
+    let generation = global::<Queue>().with_untracked(|q| q.generation);
+    tasks::spawn_app(async move {
+        let current = || global::<Queue>().with_untracked(|q| q.generation == generation);
+        let result = analyze(data, pending, archive, current).await;
+        if current() {
+            if let Err(error) = result {
+                report().update(|r| r.failure = Some(error));
+            }
+            progress().set(None);
         }
+    });
+}
+
+async fn analyze(
+    mut data: Arc<Usage>,
+    mut pending: std::collections::BTreeMap<String, usize>,
+    archive: bool,
+    current: impl Fn() -> bool,
+) -> Result<(), Failure> {
+    let library = Library::current().ok_or(Failure::Storage)?;
+    let total = pending.len();
+    let mut unreadable = false;
+    while current() && !pending.is_empty() && !stopped() {
+        let mut selected = None;
+        global::<Queue>().update(|q| {
+            while let Some(id) = q.selected.pop() {
+                if let Some(i) = pending.remove(&id) {
+                    selected = Some(i);
+                    break;
+                }
+            }
+        });
+        let i = selected
+            .or_else(|| {
+                global::<Queue>()
+                    .with_untracked(|q| q.visible.iter().find_map(|id| pending.remove(id)))
+            })
+            .unwrap_or_else(|| pending.pop_first().unwrap().1);
+        let asset = data.items[i].asset.clone();
+        let needed = data.items[i].needed(archive);
         let reader = library.clone();
         let value = blocking(move || {
             let bytes = reader.read(&asset).ok()?;
-            photos::savings(&bytes).ok()
+            photos::savings(&bytes, needed).ok()
         })
         .await
         .map_err(|_| Failure::Storage)?;
-        let item = &mut Arc::make_mut(&mut data).items[i];
-        Arc::make_mut(item).savings = value;
-        unreadable |= value.is_none();
+        if !current() {
+            return Ok(());
+        }
+        if let Some(value) = value {
+            let item = Arc::make_mut(&mut Arc::make_mut(&mut data).items[i]);
+            for (old, new) in item.savings.iter_mut().zip(value) {
+                *old = old.or(new);
+            }
+        } else {
+            unreadable = true;
+        }
         advance();
+        let done = total - pending.len();
+        let checkpoint = done.is_multiple_of(32) || pending.is_empty() || stopped();
+        if checkpoint
+            || done.is_multiple_of(8)
+            || selected.is_some() && global::<Queue>().with_untracked(|q| q.selected.is_empty())
+        {
+            usage().set(Some(data.clone()));
+        }
+        if checkpoint {
+            let dir = library.dir.clone();
+            let snapshot = data.clone();
+            if !matches!(
+                blocking(move || index::save_estimates(&dir, &snapshot)).await,
+                Ok(Ok(()))
+            ) {
+                log::warn!("storage: estimate cache unavailable");
+            }
+        }
     }
-    usage().set(Some(data.clone()));
-    // The index is disposable: its failure must not invalidate a completed change.
-    if !matches!(
-        blocking(move || index::save_estimates(&library.dir, &data)).await,
-        Ok(Ok(()))
-    ) {
-        log::warn!("storage: estimate cache unavailable");
-    }
-    if unreadable {
-        report().update(|r| r.failure = Some(Failure::PhotoRead));
+    if current() {
+        if stopped() {
+            report().update(|r| r.interrupted = true);
+        }
+        if unreadable {
+            report().update(|r| r.failure = Some(Failure::PhotoRead));
+        }
     }
     Ok(())
 }
 
 pub(super) async fn batch_job(items: Vec<Arc<Item>>, action: Action) {
     let Some(mut data) = usage().get_untracked() else {
+        progress().set(None);
         return;
     };
     let mut outcome = Report {
@@ -170,7 +254,7 @@ pub(super) async fn batch_job(items: Vec<Arc<Item>>, action: Action) {
         Ok(changed) => {
             Arc::make_mut(&mut data).update(changed);
             outcome.released = before.saturating_sub(data.images);
-            usage().set(Some(data.clone()));
+            publish(Some(data));
         }
         Err(error) => {
             outcome.failure = Some(error);
@@ -179,14 +263,16 @@ pub(super) async fn batch_job(items: Vec<Arc<Item>>, action: Action) {
                 && let Ok(actual) = index::scan().await
             {
                 outcome.released = before.saturating_sub(actual.images);
-                usage().set(Some(Arc::new(actual)));
+                publish(Some(Arc::new(actual)));
             }
         }
     }
     let complete = outcome.failure.is_none() && !outcome.interrupted;
     report().set(outcome);
-    if complete && let Err(error) = analyze(data).await {
-        report().update(|r| r.failure = Some(error));
+    if complete {
+        resume();
+    } else {
+        progress().set(None);
     }
 }
 
@@ -209,8 +295,12 @@ async fn change(
     }
     begin(Phase::Work(action), assets.len());
     let library = Library::current().ok_or(Failure::Storage)?;
-    let previous = workflow::claim().ok_or(Failure::Busy)?;
-    let work = async {
+    let task = match action {
+        Action::Compact => workflow::Task::Compact,
+        Action::Archive => workflow::Task::Archive,
+        Action::Download => workflow::Task::Download,
+    };
+    workflow::run(task, async {
         let vault = if action == Action::Compact {
             None
         } else {
@@ -272,10 +362,8 @@ async fn change(
         .await
         .map_err(|_| Failure::Storage)?
         .map_err(|_| Failure::Storage)
-    }
-    .await;
-    workflow::release(previous);
-    work
+    })
+    .await
 }
 
 fn replace(
@@ -325,15 +413,16 @@ pub(crate) async fn download(name: String) -> Result<(), Failure> {
     }
     let mut result = Report::default();
     let changed = change(&[asset], Action::Download, &mut result).await;
-    progress().set(None);
-    let changed = changed?;
-    if let Some(error) = result.failure {
-        return Err(error);
-    }
-    usage().update(|current| {
-        if let Some(data) = current {
-            Arc::make_mut(data).update(changed);
+    let result = changed.and_then(|changed| {
+        if let Some(error) = result.failure {
+            return Err(error);
         }
+        if let Some(mut data) = usage().get_untracked() {
+            Arc::make_mut(&mut data).update(changed);
+            publish(Some(data));
+        }
+        Ok(())
     });
-    Ok(())
+    resume();
+    result
 }

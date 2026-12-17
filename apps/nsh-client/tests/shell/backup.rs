@@ -1210,6 +1210,58 @@ fn archive_respects_latest_reference_and_retries_only_corrupt_downloads() -> Res
 }
 
 #[test]
+fn photo_search_loads_the_library_and_keeps_selection_across_estimate_batches() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let mut fixture: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
+    let base = fixture["meals"][0].clone();
+    let meals = (0..40)
+        .map(|i| {
+            let mut m = base.clone();
+            m["id"] = json!(format!("m{i}"));
+            m["photo"] = json!(format!("p{i}.png"));
+            m
+        })
+        .collect::<Vec<_>>();
+    fixture["meals"] = json!(meals);
+    let (app, storage) = start_in(
+        Some(dir.path()),
+        vec![("fixture.meals".into(), fixture.to_string())],
+        None,
+    );
+    drop(app);
+    let folder = photo_dir(dir.path());
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(800, 600)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+    for i in 0..40 {
+        std::fs::write(folder.join(format!("p{i}.png")), png.get_ref()).unwrap();
+    }
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "photos")?;
+    app.press_ready("text:Photo library")?;
+    app.wait_for("text:/^40 photos/")?;
+    app.press_ready("text:Select")?;
+    app.press_ready("text:Select all")?;
+    app.wait_for("text:Selected 40")?;
+    app.wait_for_gone("text:/^Analyzing photos/", Duration::from_secs(30))?;
+    app.wait_for("text:Selected 40")?;
+    let cache = folder.parent().unwrap().join("photo-estimates-v1.json");
+    let estimates: Value = serde_json::from_slice(&std::fs::read(cache).unwrap()).unwrap();
+    let entries = estimates.as_object().unwrap();
+    assert_eq!(entries.len(), 40);
+    assert!(entries.values().all(|v| v[2] == json!([0, null])));
+    Ok(())
+}
+
+#[test]
 fn settings_search_reaches_older_snapshots_without_downloading_them() -> Result<(), String> {
     let dav = Dav::new();
     for day in 1..=23 {

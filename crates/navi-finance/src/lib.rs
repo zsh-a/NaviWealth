@@ -35,4 +35,7 @@ pub mod valuation;
 pub mod history_provider;
 
 /// Complete finance storage contract for tools and domain fixtures.
-pub const SCHEMA: &str = include_str!("schema.sql");
+pub const SCHEMA: &str = concat!(
+    include_str!("schema.sql"),
+    include_str!("receipt_routes.sql")
+);

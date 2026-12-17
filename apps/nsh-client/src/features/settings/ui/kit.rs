@@ -217,7 +217,7 @@ pub(crate) fn row_divider() -> impl IntoElement {
 pub(crate) fn entry_list_row(
     glyph: Icon,
     title: impl Fn() -> &'static str + Copy + 'static,
-    summary: impl Fn() -> String + Copy + 'static,
+    summary: impl Fn() -> String + 'static,
     tint: impl Fn() -> AdaptiveColor + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> nsh_base::ButtonElement {

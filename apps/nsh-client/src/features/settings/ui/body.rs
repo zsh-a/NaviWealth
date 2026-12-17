@@ -27,7 +27,7 @@ pub(crate) fn open_body_profile() {
     nav::push(Route::BodyProfile);
 }
 
-fn title() -> &'static str {
+pub(super) fn title() -> &'static str {
     copy("Body profile & goals", "身体资料与健康目标")
 }
 

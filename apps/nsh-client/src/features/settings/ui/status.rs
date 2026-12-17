@@ -8,8 +8,12 @@ use crate::{
 };
 use nsh_core::prelude::*;
 
-fn attention(title: &'static str, detail: &'static str, route: Route) -> impl IntoElement {
-    compact::row(move || nav::push(route.clone()))
+fn attention(
+    title: &'static str,
+    detail: &'static str,
+    open: impl Fn() + 'static,
+) -> impl IntoElement {
+    compact::row(open)
         .accessibility_label(move || Some(format!("{title}, {detail}").into()))
         .child(
             view()
@@ -33,7 +37,7 @@ fn attention(title: &'static str, detail: &'static str, route: Route) -> impl In
 pub fn status_card() -> impl IntoElement {
     dynamic(|| {
         let backup_status = backup::status();
-        let capture_attention = crate::features::settings::ui::auto_capture::needs_attention();
+        let repairs = super::auto_capture::repairs();
         untracked(move || {
             let mut needs: Vec<AnyElement> = Vec::new();
             if matches!(backup_status, backup::Status::Failed(_)) {
@@ -41,23 +45,13 @@ pub fn status_card() -> impl IntoElement {
                     attention(
                         copy("Check backup", "检查备份"),
                         copy("The latest backup failed", "最近一次备份失败"),
-                        Route::BackupSettings,
+                        || nav::push(Route::BackupSettings),
                     )
                     .into_element(),
                 );
             }
-            if capture_attention {
-                needs.push(
-                    attention(
-                        copy("Check auto-capture", "检查凭证采集"),
-                        copy(
-                            "An enabled channel needs permission or a service connection",
-                            "已开启的采集渠道需要授权或连接服务",
-                        ),
-                        Route::AutoCaptureSettings,
-                    )
-                    .into_element(),
-                );
+            for (title, detail, open) in repairs {
+                needs.push(attention(title, detail, open).into_element());
             }
             if needs.is_empty() {
                 return None;

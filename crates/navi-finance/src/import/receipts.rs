@@ -242,6 +242,43 @@ fn enqueue_inner(
     Ok(EnqueueOutcome::Inserted)
 }
 
+/// Only exact queue identities can open a review. Never guess by amount or time.
+pub fn pending(c: &Connection, trace: &str) -> Result<Option<(i64, Report)>, Error> {
+    let row = c
+        .query_row(
+            "SELECT ordinal, body FROM finance_receipt_queue WHERE trace_id=?1",
+            [trace],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?;
+    row.map(|(ordinal, body)| {
+        let report = serde_json::from_str(&body)?;
+        identity(&report)?;
+        Ok((ordinal, report))
+    })
+    .transpose()
+}
+
+pub fn recorded(c: &Connection, trace: &str) -> Result<Option<String>, Error> {
+    Ok(c.query_row(
+        "SELECT transaction_id FROM device_receipt_routes WHERE trace_id=?1",
+        [trace],
+        |r| r.get(0),
+    )
+    .optional()?)
+}
+
+pub(super) fn route(c: &Connection, evidence: &Evidence, id: &str) -> Result<(), Error> {
+    if let Some(trace) = &evidence.trace_id {
+        c.execute(
+            "INSERT OR REPLACE INTO device_receipt_routes(trace_id,transaction_id) VALUES(?1,?2)",
+            params![trace, id],
+        )?;
+        c.execute("DELETE FROM device_receipt_routes WHERE rowid <= (SELECT rowid FROM device_receipt_routes ORDER BY rowid DESC LIMIT 1 OFFSET 100)", [])?;
+    }
+    Ok(())
+}
+
 /// Diagnostic IDs for the exact rows under review, regardless of row order.
 /// Newly arrived receipts outside that snapshot are not included.
 pub fn trace_ids<'a>(
@@ -482,6 +519,27 @@ mod tests {
     }
 
     #[test]
+    fn focused_review_keeps_related_evidence_but_never_falls_back_to_another_batch() {
+        let db = db();
+        let trace = "aaaabbbbccccdddd1111222233334444";
+        let other = receipt(CanonicalSource::Alipay, "first", -1200);
+        let target = receipt(CanonicalSource::Wechat, "second", -5000);
+        enqueue(&db, &other).unwrap();
+        enqueue_traced(&db, &target, Some(trace)).unwrap();
+        let focus = || store::prepare_receipts(&db, Some(trace)).unwrap().unwrap();
+        assert_eq!(focus().report, target);
+        assert!(
+            store::prepare_receipts(&db, Some("absent"))
+                .unwrap()
+                .is_none()
+        );
+        let peer = sms(1, -5000);
+        enqueue(&db, &peer).unwrap();
+        assert_eq!(focus().draft.companions, [peer]);
+        assert_eq!(next_batch(&db).unwrap(), Some(other));
+    }
+
+    #[test]
     fn grouped_receipts_require_a_decision_and_commit_and_undo_together() {
         let db = db();
         known_wallet(&db);
@@ -510,10 +568,12 @@ mod tests {
         assert_eq!(saved.trace_ids().collect::<Vec<_>>(), [trace]);
         assert_eq!(next_batch(&db).unwrap(), Some(other));
         let entry = &saved.entries()[0];
+        assert_eq!(recorded(&db, trace).unwrap().as_ref(), Some(&entry.id));
         assert_eq!(linked(&db, &entry.id).unwrap(), [bank.clone()]);
         assert!(!enqueue(&db, &bank).unwrap());
         validate(&db).unwrap();
         store::undo(&db, &saved).unwrap();
+        assert!(recorded(&db, trace).unwrap().is_none());
         assert!(linked(&db, &entry.id).unwrap().is_empty());
         assert_eq!(count(&db).unwrap(), 3);
         assert_eq!(trace_ids(&db, &bank.provider, &bank.rows).unwrap(), [trace]);
@@ -567,7 +627,7 @@ mod tests {
         assert_eq!(saved.entries()[0].payee, "Lunch");
         assert_eq!(count(&db).unwrap(), 0);
         store::undo(&db, &saved).unwrap();
-        let (original, peers) = group::next(&db).unwrap().unwrap();
+        let (original, peers) = group::next(&db, None).unwrap().unwrap();
         assert_eq!(original, screen);
         assert_eq!(peers, [notice, bank]);
     }
@@ -595,7 +655,7 @@ mod tests {
         far.rows[0].at = "2026-12-08T12:12:04".parse().unwrap();
         enqueue(&db, &receipt(CanonicalSource::Wechat, "order", -3850)).unwrap();
         enqueue(&db, &far).unwrap();
-        assert!(group::next(&db).unwrap().is_none());
+        assert!(group::next(&db, None).unwrap().is_none());
         let bank = sms(1, -3850);
         enqueue(&db, &bank).unwrap();
         let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
@@ -648,7 +708,12 @@ mod tests {
         let saved = ready.commit(&db).unwrap().unwrap();
         assert_eq!(saved.entries().len(), 1);
         assert_eq!(saved.entries()[0].id, "wechat:eligible");
-        assert_eq!(saved.trace_links().next().unwrap().1, "wechat:eligible");
+        assert_eq!(
+            recorded(&db, saved.trace_ids().next().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("wechat:eligible")
+        );
         assert_eq!(count(&db).unwrap(), 6);
         let mut later = store::automatic::Captures::default();
         later.enqueue(&db, wx("possible", -1600), None).unwrap();
@@ -1134,7 +1199,7 @@ mod tests {
                 .unwrap()
                 .inserted()
         );
-        let mut refreshed = store::prepare_receipts(&db).unwrap().unwrap();
+        let mut refreshed = store::prepare_receipts(&db, None).unwrap().unwrap();
         store::replace_prepared_receipts(&db, &mut refreshed, &original).unwrap();
         assert_eq!(count(&db).unwrap(), 2);
         assert_eq!(

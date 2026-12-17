@@ -119,32 +119,29 @@ impl Overview {
         }
     }
 
-    fn label(self) -> String {
+    fn label(self, automatic: bool) -> String {
         if self.available == 0 {
             return copy("Unavailable on this device", "此设备暂不可用").into();
         }
-        if self.running == 0 && self.attention == 0 {
-            return copy("Off", "未开启").into();
+        if self.running == 0 {
+            return if self.attention > 0 {
+                copy("No active channels", "暂无可用渠道")
+            } else {
+                copy("Off", "未开启")
+            }
+            .into();
         }
-        let running = format!(
-            "{}/{} {}",
-            self.running,
-            self.available,
-            copy("running", "项运行中")
-        );
-        if self.attention == 0 {
-            running
+        let channels = if self.running == 1 {
+            copy("channel", "个渠道")
         } else {
-            format!(
-                "{running} · {} {}",
-                self.attention,
-                if self.attention == 1 {
-                    copy("needs attention", "项待处理")
-                } else {
-                    copy("need attention", "项待处理")
-                }
-            )
-        }
+            copy("channels", "个渠道")
+        };
+        let mode = if automatic {
+            copy("Auto-record", "自动入账")
+        } else {
+            copy("Review each", "逐笔核对")
+        };
+        format!("{} {channels} · {mode}", self.running)
     }
 
     fn tint(self) -> AdaptiveColor {
@@ -160,12 +157,31 @@ fn overview() -> Overview {
     Overview::of([screen_state(), notice_state(), sms_state()])
 }
 
-pub(crate) fn needs_attention() -> bool {
-    overview().attention > 0
+pub(super) fn repairs() -> impl Iterator<Item = (&'static str, &'static str, fn())> {
+    let rows: [(_, _, fn()); 3] = [
+        (
+            copy("Payment notifications", "支付通知"),
+            notice_state(),
+            payment_notices::open_settings,
+        ),
+        (
+            copy("Payment screens", "支付页面"),
+            screen_state(),
+            accessibility::open_settings,
+        ),
+        (
+            copy("Bank transaction SMS", "银行消费短信"),
+            sms_state(),
+            || sms_capture::set_enabled(true),
+        ),
+    ];
+    rows.into_iter()
+        .filter(|(_, state, _)| state.needs_attention())
+        .map(|(title, state, open)| (title, state.label(), open))
 }
 
 fn summary() -> String {
-    overview().label()
+    overview().label(automatic::enabled())
 }
 
 pub(crate) fn auto_capture_row() -> impl IntoElement {
@@ -193,7 +209,7 @@ fn channel(
     description: impl Fn() -> &'static str + Copy + 'static,
     recovery: impl FnOnce(Signal<bool>) -> View,
 ) -> impl IntoElement {
-    let expanded = signal(false);
+    let expanded = signal(untracked(state).needs_attention());
 
     view()
         .py_3()
@@ -370,7 +386,7 @@ fn activity_row(event: diagnostics::Event) -> impl IntoElement {
         .as_deref()
         .map(crate::i18n::statement_import::provider_name)
         .unwrap_or_else(|| copy("Receipt", "支付凭证").into());
-    let (label, pending) = match (event.event.as_str(), event.outcome.as_str()) {
+    let (label, was_pending) = match (event.event.as_str(), event.outcome.as_str()) {
         ("ledger.committed", "success") => (
             match event.reason.as_deref() {
                 Some("auto_record") => copy("Recorded automatically", "已自动入账"),
@@ -386,24 +402,61 @@ fn activity_row(event: diagnostics::Event) -> impl IntoElement {
         (_, "failed") => (copy("Failed", "处理失败"), false),
         _ => (copy("Review", "待核对"), true),
     };
+    use statement_import::ReceiptTarget;
+    let target = event
+        .trace_id
+        .as_deref()
+        .and_then(statement_import::receipt_target);
+    let label = match target {
+        Some(ReceiptTarget::Pending) if !was_pending => copy("Review", "待核对"),
+        Some(ReceiptTarget::Recorded(_))
+            if event.event != "ledger.committed" || event.outcome != "success" =>
+        {
+            copy("Recorded", "已入账")
+        }
+        Some(ReceiptTarget::Gone) if was_pending => copy("No longer pending", "已处理"),
+        _ => label,
+    };
     let detail = match event.reason.as_deref() {
         None | Some("manual_record" | "auto_record" | "duplicate") => String::new(),
         Some(code) => format!(" · {}", super::diagnostics::reason_label(code)),
     };
     crate::ui::compact::row(move || {
-        if pending && statement_import::receipt_count() > 0 {
-            nav::push(Route::ReceiptReview);
-        } else if let Some(trace) = &event.trace_id {
-            if event.event == "ledger.committed"
-                && event.outcome == "success"
-                && let Some(id) = statement_import::linked_transaction(trace)
-            {
-                crate::features::finance::ui::transactions::open_record(id);
-            } else {
-                nav::push(Route::DiagnosticTrace(trace.clone()));
-            }
-        } else {
+        let Some(trace) = event.trace_id.clone() else {
             nav::push(Route::Diagnostics(Some("payment".into())));
+            return;
+        };
+        let target = statement_import::receipt_target(&trace);
+        if let Some(ReceiptTarget::Recorded(id)) = target {
+            crate::features::finance::ui::transactions::open_record(id);
+        } else if matches!(target, Some(ReceiptTarget::Pending)) {
+            spawn(async move {
+                use statement_import::FocusError;
+                let result = statement_import::focus_receipt(trace).await;
+                if !matches!(nav::open().last(), Some(Route::AutoCaptureSettings)) {
+                    return;
+                }
+                match result {
+                    Ok(index) => nav::push(Route::FocusedReceipt(index)),
+                    Err(err) => crate::ui::toast::show_toast(
+                        match err {
+                            FocusError::Busy => {
+                                copy("Finish the open review first.", "请先完成正在核对的账单。")
+                            }
+                            FocusError::Missing => copy(
+                                "This receipt is no longer pending.",
+                                "这张凭证已不在待核对列表中。",
+                            ),
+                            FocusError::Failed => {
+                                copy("Could not open this receipt.", "暂时无法打开这张凭证。")
+                            }
+                        },
+                        None,
+                    ),
+                }
+            });
+        } else {
+            nav::push(Route::DiagnosticTrace(trace));
         }
     })
     .child(

@@ -140,7 +140,7 @@ fn fail(error: Signal<Option<String>>, result: Result<(), String>) {
     }
 }
 
-pub fn statement_import_page(receipts_first: bool) -> NavPage {
+pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavPage {
     let panel = signal(None::<Panel>);
     let confirmation = signal(None::<Confirmation>);
     let receipt = signal(None::<Rc<SavedBatch>>);
@@ -193,7 +193,13 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
     };
     if receipts_first && untracked(data::receipt_count) > 0 {
         crate::ui::toast::clear_notice();
-        review_receipts();
+        if let Some(index) = focus {
+            if untracked(data::current).is_some_and(|draft| draft.companions.is_empty()) {
+                panel.set(Some(Panel::Row(index)));
+            }
+        } else {
+            review_receipts();
+        }
     }
     let open_panel = move |next| {
         error.set(None);

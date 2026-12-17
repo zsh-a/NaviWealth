@@ -649,27 +649,34 @@ pub(crate) fn mapping_rules() -> Result<navi_finance::import::Rules, repository:
     db::with(repository::rules).ok_or(repository::Error::Invalid("database unavailable"))?
 }
 
+pub(crate) enum MappingChange {
+    Saved,
+    Reviewing,
+    Stale,
+}
+
 /// Change only the reviewed binding. Never overwrite a rule edited since this page opened.
 pub(crate) fn change_mapping(
     provider: Option<&str>,
     name: &str,
     expected: &Account,
     replacement: Option<Account>,
-) -> Result<bool, repository::Error> {
+) -> Result<MappingChange, repository::Error> {
     db::with(|c| {
+        if c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Ok(MappingChange::Reviewing);
+        }
         let mut rules = repository::rules(c)?;
         let current = match provider {
             Some(p) => rules.methods.get(p).and_then(|m| m.get(name)),
             None => rules.payees.get(name),
         };
-        if current != Some(expected)
-            || c.query_row(
-                "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
-                [],
-                |r| r.get::<_, bool>(0),
-            )?
-        {
-            return Ok(false);
+        if current != Some(expected) {
+            return Ok(MappingChange::Stale);
         }
         match (provider, replacement) {
             (Some(p), Some(account)) => {
@@ -688,7 +695,7 @@ pub(crate) fn change_mapping(
             }
         }
         repository::save_rules(c, &rules)?;
-        Ok(true)
+        Ok(MappingChange::Saved)
     })
     .ok_or(repository::Error::Invalid("database unavailable"))?
 }
@@ -698,18 +705,6 @@ pub fn payment_methods_for_account(account: &Account) -> Vec<(String, String)> {
         .flatten()
         .map(|rules| rules.methods_for_account(account))
         .unwrap_or_default()
-}
-
-pub fn forget_payment_method(provider_key: &str, method: &str) -> Result<bool, repository::Error> {
-    db::with(|c| {
-        let mut rules = repository::rules(c)?;
-        let removed = rules.forget_method(provider_key, method);
-        if removed {
-            repository::save_rules(c, &rules)?;
-        }
-        Ok(removed)
-    })
-    .ok_or(repository::Error::Invalid("database unavailable"))?
 }
 
 pub fn edit_account(

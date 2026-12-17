@@ -123,17 +123,35 @@ fn payment_methods_section(
                         Btn::ghost()
                             .label(|| copy("Unlink", "解绑").into())
                             .on_press(move || {
-                                match finance::forget_payment_method(
-                                    &remove_provider,
+                                match finance::change_mapping(
+                                    Some(&remove_provider),
                                     &remove_method,
+                                    &own.get_untracked(),
+                                    None,
                                 ) {
-                                    Ok(_) => {
+                                    Ok(finance::MappingChange::Reviewing) => error.set(Some(
+                                        copy(
+                                            "Finish the open import review first.",
+                                            "请先完成正在核对的账单。",
+                                        )
+                                        .into(),
+                                    )),
+                                    Ok(result) => {
                                         error.set(None);
                                         bindings.set(finance::payment_methods_for_account(
                                             &own.get_untracked(),
                                         ));
                                         show_toast(
-                                            copy("Payment method unlinked", "已解绑该付款方式"),
+                                            match result {
+                                                finance::MappingChange::Saved => copy(
+                                                    "Payment method unlinked",
+                                                    "已解绑该付款方式",
+                                                ),
+                                                _ => copy(
+                                                    "This rule has changed.",
+                                                    "规则已更改，列表已刷新。",
+                                                ),
+                                            },
                                             None,
                                         );
                                     }

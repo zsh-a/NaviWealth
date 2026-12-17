@@ -521,6 +521,15 @@ fn settings_follow_the_chosen_restore_and_the_safety_copy_without_secrets() -> R
 fn settings_search_exports_data_only_and_reports_scope() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let mut entries = pasta_today();
+    let full = 1_700_000_000_000_i64;
+    entries.push((
+        "nw.1.backup".into(),
+        json!({
+            "folder":{"url":"","username":""},
+            "last_export_ms":full,"export_coverage":"Complete"
+        })
+        .to_string(),
+    ));
     entries.extend(kept(PASSPHRASE));
     let (mut app, storage) = start_backup(dir.path(), entries);
     app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
@@ -538,6 +547,9 @@ fn settings_search_exports_data_only_and_reports_scope() -> Result<(), String> {
             .photos
             .is_empty()
     );
-    assert!(storage.entries()["nw.1.backup"].contains("DataOnly"));
+    app.wait_for("text:/^Last full file export/")?;
+    let kept: Value = serde_json::from_str(&storage.entries()["nw.1.backup"]).unwrap();
+    assert_eq!(kept["export_coverage"], "DataOnly");
+    assert_eq!(kept["full_export_ms"], full);
     Ok(())
 }

@@ -82,13 +82,12 @@ impl Gallery {
     fn filtered(self) -> Vec<Arc<Item>> {
         let filter = self.filter.get();
         let sort = self.sort.get();
-        let mut rows = usage().with(|data| {
-            data.iter()
-                .flat_map(|data| &data.items)
-                .filter(|item| filter.matches(item))
-                .cloned()
-                .collect::<Vec<_>>()
-        });
+        let mut rows = inventory()
+            .iter()
+            .flat_map(|data| &data.items)
+            .filter(|item| filter.matches(item))
+            .cloned()
+            .collect::<Vec<_>>();
         rows.sort_unstable_by(|a, b| {
             match sort {
                 Sort::Largest => b.asset.bytes.cmp(&a.asset.bytes),
@@ -185,6 +184,12 @@ impl Gallery {
     }
     fn tile(self, item: Arc<Item>) -> impl IntoElement {
         let id = item.id().to_owned();
+        if item
+            .needed(cfg!(unix) && untracked(workflow::configured))
+            .contains(&true)
+        {
+            jobs::visible(&id);
+        }
         let photo = photos::resource(move || Some(id.clone()), photos::MediaSize::Thumbnail);
         let id = item.id().to_owned();
         let selected = computed(move || {
@@ -282,6 +287,16 @@ impl Gallery {
     }
 
     fn actions(self, items: &[Arc<Item>]) -> impl IntoElement {
+        let archive = cfg!(unix) && workflow::configured();
+        if items.iter().any(|i| i.needed(archive).contains(&true))
+            && jobs::progress().with(|p| p.as_ref().is_some_and(|p| p.phase == Phase::Analyzing))
+        {
+            return view().child(
+                text(copy("Checking selected photos…", "正在分析所选图片…"))
+                    .typo(Type::Subhead)
+                    .text_color(color::muted()),
+            );
+        }
         let mut actions = view().gap_2();
         let mut available = false;
         for kind in [Action::Compact, Action::Archive, Action::Download] {
@@ -393,11 +408,6 @@ impl Gallery {
                     .into_element()
                 })),
             dynamic(move || {
-                if jobs::progress()
-                    .with(|p| p.as_ref().is_some_and(|p| p.phase == Phase::Analyzing))
-                {
-                    return Some(status().into_element());
-                }
                 usage()
                     .with(|data| {
                         data.iter()
@@ -438,6 +448,18 @@ pub(crate) fn page(archived: bool) -> NavPage {
         detail: signal(None),
         pending: signal(None),
     };
+    if usage().with_untracked(Option::is_none) {
+        untracked(jobs::load);
+    }
+    effect(move || {
+        let selected = gallery.selection.get().unwrap_or_default();
+        let detail = gallery.detail.get();
+        jobs::prioritize(
+            selected
+                .into_iter()
+                .chain(detail.map(|i| i.id().to_owned())),
+        );
+    });
     let rows = computed(move || gallery.filtered());
     // Linked editors can change both the latest-use date and the set of
     // owners of a photo. Keep the grid mounted while refreshing on return.
@@ -506,7 +528,7 @@ pub(crate) fn page(archived: bool) -> NavPage {
                 .text_color(color::muted()),
             )
             .child(when(
-                move || rows.with(Vec::is_empty),
+                move || inventory().is_some() && rows.with(Vec::is_empty),
                 || {
                     view()
                         .items_center()
@@ -525,8 +547,9 @@ pub(crate) fn page(archived: bool) -> NavPage {
             .child(when(show_status, || task_footer(status())))
             .child(dynamic(move || {
                 gallery.selection.get().map(|set| {
-                    let items = rows.with(|v| {
+                    let items = usage().with(|v| {
                         v.iter()
+                            .flat_map(|data| &data.items)
                             .filter(|item| set.contains(item.id()))
                             .cloned()
                             .collect::<Vec<_>>()

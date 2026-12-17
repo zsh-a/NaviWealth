@@ -77,9 +77,8 @@ async fn export_dir() -> Result<PathBuf, Failure> {
 /// Seals the database and optional photos into a handoff file.
 pub async fn export(with_photos: bool) -> Result<Export, Failure> {
     let passphrase = backup::kept_passphrase().ok_or(Failure::NoPassphrase)?;
-    let previous = backup::claim().ok_or(Failure::Busy)?;
     let diagnostic = Operation::start("backup", "backup.export");
-    let result = async {
+    let result = backup::run(backup::Task::Export, async {
         let folder = export_dir().await?;
         let snapshot = Snapshot::capture(passphrase, with_photos, clock::now_ms()).await?;
         background(async move {
@@ -92,9 +91,8 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
         })
         .await
         .map_err(|_| Failure::Storage)?
-    }
+    })
     .await;
-    backup::release(previous);
     backup::record_result(diagnostic, &result);
     result
 }

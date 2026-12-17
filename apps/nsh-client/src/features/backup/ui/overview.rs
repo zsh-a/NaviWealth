@@ -46,6 +46,19 @@ fn latest_remote() -> bool {
     backup::last_backup_ms().is_some_and(|r| backup::last_export_ms().is_none_or(|l| r >= l))
 }
 
+fn task_label(task: backup::Task) -> &'static str {
+    use backup::Task;
+    match task {
+        Task::Backup => s().backup_running,
+        Task::Export => copy("Exporting backup…", "正在导出备份…"),
+        Task::Verify => copy("Checking backup…", "正在校验备份…"),
+        Task::Restore => copy("Restoring data…", "正在恢复数据…"),
+        Task::Compact => copy("Optimizing photos…", "正在优化图片…"),
+        Task::Archive => copy("Verifying and archiving…", "正在核验并归档…"),
+        Task::Download => copy("Downloading originals…", "正在取回原图…"),
+    }
+}
+
 pub fn failure_copy(failure: Failure) -> String {
     match failure {
         Failure::RemoteOnly => copy(
@@ -59,7 +72,10 @@ pub fn failure_copy(failure: Failure) -> String {
         )
         .into(),
         Failure::NotConfigured => s().backup_not_configured.to_owned(),
-        Failure::Busy => s().backup_running.to_owned(),
+        Failure::Busy => backup::task()
+            .map(task_label)
+            .unwrap_or_else(|| copy("Another operation is running.", "其他操作正在进行中。"))
+            .to_owned(),
         Failure::Network => s().backup_network.to_owned(),
         Failure::Unauthorized => s().backup_unauthorized.to_owned(),
         Failure::Server(status) => s().backup_server(status),
@@ -93,8 +109,8 @@ pub fn failure_copy(failure: Failure) -> String {
 /// Report the latest backup regardless of where it was saved. A live
 /// WebDAV error still gets surfaced even if an earlier file was exported.
 fn summary() -> String {
-    if backup::status() == Status::Running {
-        return s().backup_running.to_owned();
+    if let Some(task) = backup::task() {
+        return task_label(task).to_owned();
     }
     if backup::configured() {
         if matches!(backup::status(), Status::Failed(_)) {
@@ -297,8 +313,8 @@ pub fn backup_page() -> NavPage {
                                 .child(
                                     Btn::primary()
                                         .label(|| copy("Back up now", "立即备份").into())
-                                        .busy(|| backup::status() == Status::Running)
-                                        .disabled(|| backup::status() == Status::Running)
+                                        .busy(|| backup::task() == Some(backup::Task::Backup))
+                                        .disabled(backup::busy)
                                         .on_press(|| {
                                             tasks::spawn_app(async {
                                                 let _ = backup::backup_now(true).await;
@@ -310,9 +326,7 @@ pub fn backup_page() -> NavPage {
                                     Btn::secondary()
                                         .label(|| copy("Backup history","备份历史").into())
 
-                                        .disabled(move || {
-                                            backup::status() == Status::Running
-                                        })
+                                        .disabled(backup::busy)
                                         .on_press(list)
                                         .flex_1(),
                                 ),
@@ -369,7 +383,7 @@ pub fn backup_page() -> NavPage {
                         Btn::secondary()
                             .label(|| copy("Backup history","备份历史").into())
 
-                            .disabled(move || backup::status() == Status::Running)
+                            .disabled(backup::busy)
                             .on_press(list)
                     },
                 ))
@@ -395,13 +409,21 @@ pub fn backup_page() -> NavPage {
         || s().backup,
         back,
         crate::features::settings::ui::kit::groups()
+            .child(dynamic(|| backup::task().map(|task| text(task_label(task)).typo(Type::Callout).text_color(color::body()))))
             .child(dynamic(|| {
                 let remote = backup::last_backup_ms();
                 remote.max(backup::last_export_ms()).map(|ms| {
                     let source = if Some(ms) == remote { copy("WebDAV · encrypted", "WebDAV · 加密备份") } else { copy("Local file · encrypted", "本地文件 · 加密备份") };
                     view().gap_1()
-                        .child(text(s().backup_last(&format!("{} {}", s().long_date(clock::day_of(ms)), clock::time_label(ms)))).typo(Type::Title).text_color(color::ink()))
+                        .child(text({
+                            let date=format!("{} {}", s().long_date(clock::day_of(ms)), clock::time_label(ms));
+                            if Some(ms)==remote {s().backup_last(&date)} else {s().backup_last_export(&date)}
+                        }).typo(Type::Title).text_color(color::ink()))
                         .child(text(format!("{source} · {}",coverage(Some(ms)==remote))).typo(Type::Subhead).text_color(tint))
+                        .child(backup::last_complete().filter(|(at,_)|*at<ms).map(|(at,cloud)|{
+                            let label=if cloud {copy("Last full WebDAV backup","最近完整云备份")} else {copy("Last full file export","最近完整导出")};
+                            text(format!("{label} · {} {}",s().long_date(clock::day_of(at)),clock::time_label(at))).typo(Type::Subhead).text_color(color::muted())
+                        }))
                 })
             }))
             .child(when(move || result.with(Option::is_some), move || {
@@ -492,7 +514,7 @@ pub fn encryption_page() -> NavPage {
             .child(note(move || error.get().map(Into::into), || true))
             .child(Btn::primary().label(|| copy("Save passphrase", "保存口令").into())
                 .disabled(move || passphrase.with(|p| p.chars().count() < MIN_PASSPHRASE)
-                    || repeated.with(String::is_empty) || mismatch() || backup::status() == Status::Running)
+                    || repeated.with(String::is_empty) || mismatch() || backup::busy())
                 .on_press(save_key))),
     )
 }
@@ -568,7 +590,7 @@ pub fn webdav_page() -> NavPage {
             .child(when(backup::has_folder, move || {
                 crate::shell::components::detail_kit::delete_action(
                     || copy("Remove WebDAV configuration", "清除 WebDAV 配置").into(),
-                    || backup::status() == Status::Running,
+                    backup::busy,
                     move || tasks::spawn_app(async move {
                         if !confirm::destructive(
                             copy("Remove WebDAV configuration?", "清除 WebDAV 配置？"),
@@ -588,14 +610,13 @@ pub fn webdav_page() -> NavPage {
         task_footer(view().gap_2()
             .child(note(move || message.get().map(Into::into), || true))
             .child(Btn::primary().label(|| s().backup_save.into())
-                .disabled(move || !dirty() || !snapshot().is_complete() || !backup::has_passphrase() || backup::status() == Status::Running)
+                .disabled(move || !dirty() || !snapshot().is_complete() || !backup::has_passphrase() || backup::busy())
                 .on_press(save_folder))),
     )
 }
 
 fn status_line() -> String {
     match backup::status() {
-        Status::Running => s().backup_running.to_owned(),
         Status::Failed(failure) => failure_copy(failure),
         Status::Idle => match backup::last_backup_ms() {
             Some(ms) => {

@@ -8,4 +8,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
         include_str!("schema/extensions.sql"),
     ),
     include_str!("schema/preferences.sql"),
+    include_str!("../../../../../crates/navi-finance/src/receipt_routes.sql"),
 ];

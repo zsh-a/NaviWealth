@@ -51,7 +51,6 @@ pub fn set_enabled(enabled: bool) -> Result<(), ()> {
 }
 
 pub(crate) fn reset_after_restore() {
-    global::<super::RecentLinks>().set(Default::default());
     global::<Permission>().update(|p| {
         p.enabled = false;
         p.generation += 1;

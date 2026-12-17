@@ -117,10 +117,11 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                                 crate::features::capture::ui::receipt::observation_page(record)
                             }
                             Route::StatementImport => {
-                                crate::features::import::ui::statement_import_page(false)
+                                crate::features::import::ui::statement_import_page(false, None)
                             }
+                            Route::FocusedReceipt(index) => crate::features::import::ui::statement_import_page(true, Some(index)),
                             Route::ReceiptReview => {
-                                crate::features::import::ui::statement_import_page(true)
+                                crate::features::import::ui::statement_import_page(true, None)
                             }
                             Route::Account(_)
                             | Route::Holding(_)

@@ -76,11 +76,13 @@ pub(crate) fn reduced(bytes: &[u8], preview: bool) -> Option<Vec<u8>> {
     reduce(&image, bytes.len(), preview)
 }
 
-/// Decode once for both estimates. Only the byte counts are cached.
-pub(crate) fn savings(bytes: &[u8]) -> Result<[u64; 2], PhotoError> {
+/// Decode once, skipping disabled or already cached variants.
+pub(crate) fn savings(bytes: &[u8], needed: [bool; 2]) -> Result<[Option<u64>; 2], PhotoError> {
     let image = decode(bytes)?;
-    Ok([false, true].map(|preview| {
-        reduce(&image, bytes.len(), preview).map_or(0, |out| (bytes.len() - out.len()) as u64)
+    Ok(std::array::from_fn(|i| {
+        needed[i].then(|| {
+            reduce(&image, bytes.len(), i == 1).map_or(0, |out| (bytes.len() - out.len()) as u64)
+        })
     }))
 }
 

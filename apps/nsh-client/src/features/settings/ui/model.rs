@@ -584,7 +584,16 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
             format!(
                 "{} · {}",
                 copy("Advanced", "高级设置"),
-                window_title(window_choice.get())
+                if window_choice.get() == "custom" {
+                    let raw = custom_window.get();
+                    match parse_window(&raw) {
+                        Some(n) if n.is_multiple_of(1024) => format!("{}K", n / 1024).into(),
+                        Some(n) => n.to_string().into(),
+                        None => copy("Check window size", "请检查窗口大小").into(),
+                    }
+                } else {
+                    window_title(window_choice.get())
+                }
             )
             .into()
         }),

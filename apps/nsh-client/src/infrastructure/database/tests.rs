@@ -37,7 +37,7 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
     };
     let trace = "1234567890abcdef1234567890abcdef";
     receipts::enqueue_traced(&source, &report, Some(trace)).unwrap();
-    let mut prepared = store::prepare_receipts(&source).unwrap().unwrap();
+    let mut prepared = store::prepare_receipts(&source, None).unwrap().unwrap();
     store::keep_prepared(&source, &mut prepared).unwrap();
     let target = navi_storage::memory(MIGRATIONS).unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -57,7 +57,7 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
     notice.rows[0].item = Some("通知时间（实际付款时间待核对）".into());
     receipts::enqueue(&source, &notice).unwrap();
     let old = store::active(&source).unwrap().unwrap();
-    let mut grouped = store::prepare_receipts(&source).unwrap().unwrap();
+    let mut grouped = store::prepare_receipts(&source, None).unwrap().unwrap();
     store::replace_prepared_receipts(&source, &mut grouped, &old).unwrap();
     let mut draft = grouped.draft;
     assert_eq!(draft.companions, [notice.clone()]);
@@ -70,9 +70,17 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
     store::save(&source, &draft).unwrap();
     let saved = store::confirm(&source, &draft).unwrap().unwrap();
     let entry = &saved.entries()[0];
+    assert_eq!(
+        receipts::recorded(&source, trace).unwrap().as_ref(),
+        Some(&entry.id)
+    );
     let linked_path = dir.path().join("linked.sqlite");
     snapshot_file(&source, &linked_path).unwrap();
     let linked_target = navi_storage::memory(MIGRATIONS).unwrap();
+    assert_eq!(
+        receipts::recorded(&Connection::open(&linked_path).unwrap(), trace).unwrap(),
+        None
+    );
     restore_file(&linked_target, &linked_path).unwrap();
     assert_eq!(
         receipts::linked(&linked_target, &entry.id).unwrap(),
