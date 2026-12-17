@@ -65,7 +65,7 @@ impl Vault {
         Ok(data)
     }
 
-    pub fn store(&self, id: &str, data: &[u8]) -> Result<(), Failure> {
+    pub fn store(&mut self, id: &str, data: &[u8]) -> Result<(), Failure> {
         let mut nonce = [0; 24];
         getrandom::fill(&mut nonce).map_err(|_| Failure::Storage)?;
         let encrypted = self

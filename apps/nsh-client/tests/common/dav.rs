@@ -2,7 +2,7 @@
 //! process, fixed port, live feature or personal account is required.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     sync::{
@@ -23,7 +23,7 @@ pub struct Request {
 
 #[derive(Default)]
 struct State {
-    folder: bool,
+    folders: BTreeSet<String>,
     files: BTreeMap<String, Vec<u8>>,
     requests: Vec<Request>,
     status: Option<u16>,
@@ -82,8 +82,15 @@ impl Dav {
 
     pub fn put(&self, name: &str, bytes: Vec<u8>) {
         let mut state = self.state.lock().unwrap();
-        state.folder = true;
+        state.folders.insert(String::new());
+        for (i, _) in name.match_indices('/') {
+            state.folders.insert(name[..=i].into());
+        }
         state.files.insert(name.into(), bytes);
+    }
+
+    pub fn remove(&self, name: &str) {
+        self.state.lock().unwrap().files.remove(name);
     }
 
     pub fn files(&self) -> BTreeMap<String, Vec<u8>> {
@@ -160,30 +167,79 @@ fn respond(state: &mut State, request: &Request) -> (u16, Vec<u8>) {
         // Basic tester:secret-pass, compared without exposing any real key.
         return (401, vec![]);
     }
-    let name = request.path.rsplit('/').next().unwrap_or_default();
+    let Some(name) = request.path.strip_prefix("/dav/NaviWealth/") else {
+        return (404, vec![]);
+    };
+    let parent = |name: &str| {
+        name.rfind('/')
+            .map_or(String::new(), |i| name[..=i].to_owned())
+    };
     match request.method.as_str() {
+        "MKCOL"
+            if !name.is_empty() && !state.folders.contains(&parent(name.trim_end_matches('/'))) =>
+        {
+            (409, vec![])
+        }
         "MKCOL" => {
-            state.folder = true;
+            state.folders.insert(name.to_owned());
             (201, vec![])
         }
-        "PUT" if !state.folder => (409, vec![]),
+        "PUT" if !state.folders.contains(&parent(name)) => (409, vec![]),
         "PUT" if state.files.contains_key(name) => (412, vec![]),
         "PUT" => {
             state.files.insert(name.into(), request.body.clone());
             (201, vec![])
         }
+        "PROPFIND" if !state.folders.contains(name) => (404, vec![]),
         "PROPFIND" => {
-            let responses: String = state
-                .files
-                .keys()
-                .map(|name| {
-                    format!("<d:response><d:href>/dav/NaviWealth/{name}</d:href></d:response>")
+            let folders: String = state
+                .folders
+                .iter()
+                .filter(|dir| *dir != name && parent(dir.trim_end_matches('/')) == name)
+                .map(|dir| {
+                    format!("<d:response><d:href>/dav/NaviWealth/{dir}</d:href></d:response>")
+                })
+                .collect();
+            let responses: String = state.files.iter().filter(|(file,_)|parent(file)==name)
+                .map(|(file,data)| {
+                    let n=data.len();
+                    format!(r#"<d:response><d:href>/dav/NaviWealth/{file}</d:href><d:propstat><d:prop><d:getetag>"v{n}"</d:getetag><d:getcontentlength>{n}</d:getcontentlength></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"#)
                 })
                 .collect();
             (
                 207,
-                format!("<d:multistatus xmlns:d=\"DAV:\">{responses}</d:multistatus>").into_bytes(),
+                format!("<d:multistatus xmlns:d=\"DAV:\">{folders}{responses}</d:multistatus>")
+                    .into_bytes(),
             )
+        }
+        "DELETE" | "MOVE" => {
+            let Some(data) = state.files.get(name) else {
+                return (404, vec![]);
+            };
+            let headers = request.headers.to_ascii_lowercase();
+            if !headers.contains(&format!("if-match: \"v{}\"", data.len())) {
+                return (412, vec![]);
+            };
+            if request.method == "MOVE" {
+                let target = request
+                    .headers
+                    .lines()
+                    .find(|s| s.to_ascii_lowercase().starts_with("destination: "))
+                    .unwrap()
+                    .split_once("/dav/NaviWealth/")
+                    .unwrap()
+                    .1;
+                assert!(headers.contains("overwrite: f"));
+                if state.files.contains_key(target) {
+                    return (412, vec![]);
+                }
+                if !state.folders.contains(&parent(target)) {
+                    return (409, vec![]);
+                }
+                state.files.insert(target.into(), data.clone());
+            }
+            state.files.remove(name);
+            (204, vec![])
         }
         "GET" => state
             .files

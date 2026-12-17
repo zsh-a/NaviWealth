@@ -212,7 +212,7 @@ impl RestoreFlow {
 
     fn render_sheet(self, source: Source) -> impl IntoElement {
         let name = match source {
-            Source::Remote(name) => name,
+            Source::Remote(name) => name.strip_prefix("backups/").unwrap_or(&name).to_owned(),
             Source::Local(file) => file.name,
             Source::Safety(_) => {
                 copy("Previous state on this phone", "本机上一次恢复前的状态").to_owned()

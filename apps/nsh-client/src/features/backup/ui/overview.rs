@@ -55,6 +55,7 @@ fn task_label(task: backup::Task) -> &'static str {
         Task::Restore => copy("Restoring data…", "正在恢复数据…"),
         Task::Compact => copy("Optimizing photos…", "正在优化图片…"),
         Task::Archive => copy("Verifying and archiving…", "正在核验并归档…"),
+        Task::ManageCloud => copy("Managing cloud storage…", "正在管理云端空间…"),
         Task::Download => copy("Downloading originals…", "正在取回原图…"),
     }
 }
@@ -97,6 +98,11 @@ pub fn failure_copy(failure: Failure) -> String {
         Failure::PassphraseMismatch => {
             copy("The passphrases do not match.", "两次输入的口令不一致。").to_owned()
         }
+        Failure::UnsafeCleanup => copy(
+            "Could not verify the folder, photos or file versions. Refresh and check your backups.",
+            "无法核对目录、图片或文件版本。请刷新并检查备份是否完整。",
+        )
+        .into(),
         Failure::ChangedSinceCheck => copy(
             "Data changed since verification. Verify the backup again before replacing.",
             "校验后数据发生变化。请重新校验备份后再替换。",
@@ -112,19 +118,10 @@ fn summary() -> String {
     if let Some(task) = backup::task() {
         return task_label(task).to_owned();
     }
-    if backup::configured() {
-        if matches!(backup::status(), Status::Failed(_)) {
-            return cloud_summary();
-        }
-        let automatic = if backup::automatic_enabled() {
-            s().backup_auto_enabled
-        } else {
-            s().backup_auto_disabled
-        };
-        format!("{automatic} · {}", latest_summary())
-    } else {
-        latest_summary()
+    if backup::configured() && matches!(backup::status(), Status::Failed(_)) {
+        return cloud_summary();
     }
+    latest_summary()
 }
 
 fn backup_recommended() -> bool {
@@ -404,7 +401,16 @@ pub fn backup_page() -> NavPage {
             },
             color::muted,
             || nav::push(Route::BackupWebDav),
-        ));
+        ))
+        .child(when(backup::configured, || view()
+            .child(settings_kit::row_divider())
+            .child(entry_list_row(
+                Icon::Archive,
+                || copy("Cloud storage", "云端空间"),
+                || copy("Photos and backups", "图片与备份").into(),
+                color::muted,
+                || nav::push(Route::BackupCloud),
+            ))));
     settings_kit::page_with_overlay(
         || s().backup,
         back,

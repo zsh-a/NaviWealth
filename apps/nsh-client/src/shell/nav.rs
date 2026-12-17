@@ -46,6 +46,7 @@ pub enum Route {
     IntegrationCredentials(crate::extension_host::capabilities::integrations::Owner),
     /// Backup and restore, from Settings.
     BackupSettings,
+    BackupCloud,
     BackupHistory(Signal<Option<String>>),
     BackupEncryption,
     BackupWebDav,

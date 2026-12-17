@@ -402,6 +402,14 @@ fn settings_results(
             || open(Shortcut::History),
         )
         .when(crate::features::backup::workflow::has_folder()),
+        shortcut(
+            copy("Cloud storage", "云端空间"),
+            Icon::Archive,
+            s().backup,
+            "WebDAV 云端清理 整理图片 nwimg cloud storage cleanup",
+            || nav::push(Route::BackupCloud),
+        )
+        .when(crate::features::backup::workflow::configured()),
         setting(
             copy("Diagnostics & logs", "诊断与日志"),
             "诊断与日志 Diagnostics & logs",

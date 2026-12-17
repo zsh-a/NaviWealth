@@ -1,15 +1,14 @@
-//! The little of WebDAV backups need: put a file in the
-//! user's folder (creating the folder once), list the backups there, get
-//! one. Basic authentication; redirects are not followed with credentials.
-
+//! Depth-one WebDAV listings. Never use a server-provided URL as a request
+//! target. Snapshots keep their relative path; image references are path-free.
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use std::collections::{BTreeSet, HashSet};
 use std::{io::Read, time::Duration};
 
 use nsh_core::prelude::blocking;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::infrastructure::backup::format::EXTENSION;
+use crate::infrastructure::backup::format::{EXTENSION, created_ms};
 
 /// Where backups go: a folder URL and the account. The password is kept
 /// apart, under its own storage entry.
@@ -75,11 +74,12 @@ impl Folder {
             agent,
             base,
             auth: self.auth(),
+            directories: BTreeSet::new(),
         })
     }
 
-    pub async fn list(self) -> Result<Vec<SnapshotFile>, DavError> {
-        blocking(move || self.connect()?.listing().and_then(|xml| snapshots(&xml)))
+    pub async fn list(self) -> Result<Vec<RemoteFile>, DavError> {
+        blocking(move || self.connect()?.snapshots())
             .await
             .map_err(|_| DavError::Network)?
     }
@@ -88,10 +88,12 @@ impl Folder {
 /// One blocking worker owns a connection pool for the whole operation.
 /// Only listings and individual media objects need bounded Vec buffers;
 /// snapshots travel directly between the socket and the stream codec.
+#[derive(Clone)]
 pub struct Client {
     agent: ureq::Agent,
     base: String,
     auth: String,
+    directories: BTreeSet<String>,
 }
 
 impl Client {
@@ -101,10 +103,29 @@ impl Client {
         name: &str,
         body: impl ureq::AsSendBody,
     ) -> Result<ureq::http::Response<ureq::Body>, DavError> {
+        self.request(method, name, body, None, None)
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        name: &str,
+        body: impl ureq::AsSendBody,
+        tag: Option<&str>,
+        destination: Option<&str>,
+    ) -> Result<ureq::http::Response<ureq::Body>, DavError> {
         let mut request = ureq::http::Request::builder()
             .method(method)
             .uri(format!("{}{name}", self.base))
             .header("Authorization", &self.auth);
+        if let Some(tag) = tag {
+            request = request.header("If-Match", tag);
+        }
+        if let Some(path) = destination {
+            request = request
+                .header("Destination", format!("{}{path}", self.base))
+                .header("Overwrite", "F");
+        }
         request = match method {
             "PUT" => request
                 .header("Content-Type", "application/octet-stream")
@@ -122,61 +143,163 @@ impl Client {
         }
     }
 
-    fn listing(&self) -> Result<String, DavError> {
-        let request = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"#;
-        let response = self.send("PROPFIND", "", request)?;
+    fn listing(&self, dir: &str) -> Result<Listing, DavError> {
+        let request = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getetag/></d:prop></d:propfind>"#;
+        let response = self.send("PROPFIND", dir, request)?;
         match response.status().as_u16() {
-            207 | 200 => String::from_utf8(bounded(response.into_body(), 32 * 1024 * 1024)?)
-                .map_err(|_| DavError::Status(0)),
-            404 => Ok(String::new()),
+            207 | 200 => {
+                let xml = String::from_utf8(bounded(response.into_body(), 32 * 1024 * 1024)?)
+                    .map_err(|_| DavError::Status(0))?;
+                let url =
+                    Url::parse(&format!("{}{dir}", self.base)).map_err(|_| DavError::Status(0))?;
+                parse(&xml, url.path(), dir)
+            }
+            404 => Ok(Listing {
+                complete: true,
+                ..Listing::default()
+            }),
             status => Err(DavError::Status(status)),
         }
     }
 
-    pub fn objects(&self) -> Result<std::collections::HashSet<String>, DavError> {
-        let mut ids = std::collections::HashSet::new();
-        visit_files(&self.listing()?, |name, _| {
-            if let Some(id) = name.strip_suffix(".nwimg") {
-                ids.insert(id.to_owned());
-            }
-        })?;
-        Ok(ids)
+    fn snapshots(&self) -> Result<Vec<RemoteFile>, DavError> {
+        let root = self.listing("")?;
+        let backups = self.listing("backups/")?;
+        Ok(snapshots(root.files.into_iter().chain(backups.files)))
     }
 
-    fn put<B: ureq::AsSendBody>(
-        &self,
-        name: &str,
-        body: impl Fn() -> Result<B, DavError>,
-    ) -> Result<(), DavError> {
-        let send = || self.send("PUT", name, body()?).map(|r| r.status().as_u16());
-        let mut status = send()?;
-        if matches!(status, 404 | 409) {
-            let made = self.send("MKCOL", "", ())?.status().as_u16();
-            if !matches!(made, 200..=299 | 405) {
-                return Err(DavError::Status(made));
+    fn images(&mut self, root: &Listing) -> Result<(Vec<RemoteFile>, bool), DavError> {
+        let mut files: Vec<_> = root
+            .files
+            .iter()
+            .filter(|f| f.image_id().is_some())
+            .cloned()
+            .collect();
+        let folders = self.listing("images/")?;
+        if folders.exists {
+            self.directories.insert("images/".into());
+        }
+        let mut complete = folders.complete && (!root.dirs.contains("images") || folders.exists);
+        for shard in folders.dirs {
+            if shard.len() == 1 && "0123456789abcdef".contains(&shard) {
+                let folder = self.listing(&format!("images/{shard}/"))?;
+                complete &= folder.complete && folder.exists;
+                if folder.exists {
+                    self.directories.insert(format!("images/{shard}/"));
+                }
+                files.extend(folder.files.into_iter().filter(|f| f.image_id().is_some()));
             }
-            status = send()?;
         }
-        if !(200..300).contains(&status) {
-            return Err(DavError::Status(status));
+        files.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok((files, complete))
+    }
+
+    /// Create parents before streaming a large body. A server can reject
+    /// a missing collection and close the socket before PUT finishes.
+    pub fn prepare(&mut self, photos: bool) -> Result<HashSet<String>, DavError> {
+        let root = self.listing("")?;
+        if root.exists {
+            self.directories.insert(String::new());
         }
-        Ok(())
+        if root.dirs.contains("backups") {
+            self.directories.insert("backups/".into());
+        }
+        self.create("backups/")?;
+        if !photos {
+            return Ok(HashSet::new());
+        }
+        let (files, _) = self.images(&root)?;
+        Ok(files
+            .iter()
+            .filter_map(|f| f.image_id().map(str::to_owned))
+            .collect())
+    }
+
+    pub(super) fn inventory(&mut self) -> Result<Inventory, DavError> {
+        let root = self.listing("")?;
+        let backups = self.listing("backups/")?;
+        if root.exists {
+            self.directories.insert(String::new());
+        }
+        let (images, images_complete) = self.images(&root)?;
+        let complete = root.exists
+            && root.complete
+            && images_complete
+            && backups.complete
+            && (!root.dirs.contains("backups") || backups.exists);
+        Ok(Inventory {
+            snapshots: snapshots(root.files.into_iter().chain(backups.files)),
+            images,
+            complete,
+        })
+    }
+
+    fn create(&mut self, dir: &str) -> Result<(), DavError> {
+        if self.directories.contains(dir) {
+            return Ok(());
+        }
+        if !dir.is_empty() {
+            self.create(parent(dir.trim_end_matches('/')))?;
+        }
+        match self.send("MKCOL", dir, ())?.status().as_u16() {
+            200..=299 | 405 => {
+                self.directories.insert(dir.to_owned());
+                Ok(())
+            }
+            status => Err(DavError::Status(status)),
+        }
+    }
+
+    pub(super) fn relocate(&mut self, file: &RemoteFile) -> Result<(), DavError> {
+        let id = file.image_id().ok_or(DavError::Status(0))?;
+        let dest = image_path(id).ok_or(DavError::Status(0))?;
+        self.create(parent(&dest))?;
+        match self
+            .request("MOVE", &file.name, (), Some(file.tag()?), Some(&dest))?
+            .status()
+            .as_u16()
+        {
+            201 | 204 => Ok(()),
+            status => Err(DavError::Status(status)),
+        }
+    }
+
+    pub(super) fn delete(&self, file: &RemoteFile) -> Result<(), DavError> {
+        if !is_snapshot(&file.name) && file.image_id().is_none() {
+            return Err(DavError::Status(0));
+        }
+        let status = self
+            .request("DELETE", &file.name, (), Some(file.tag()?), None)?
+            .status()
+            .as_u16();
+        match status {
+            200 | 204 => Ok(()),
+            _ => Err(DavError::Status(status)),
+        }
     }
 
     pub fn publish(&self, name: &str, path: &std::path::Path) -> Result<(), DavError> {
         if !safe_name(name) {
             return Err(DavError::Status(0));
         }
-        self.put(name, || {
-            std::fs::File::open(path).map_err(|_| DavError::Storage)
-        })
+        let file = std::fs::File::open(path).map_err(|_| DavError::Storage)?;
+        match self
+            .send("PUT", &format!("backups/{name}"), file)?
+            .status()
+            .as_u16()
+        {
+            200 | 201 | 204 => Ok(()),
+            status => Err(DavError::Status(status)),
+        }
     }
 
-    pub fn upload(&self, id: &str, bytes: &[u8]) -> Result<(), DavError> {
-        match self.put(&format!("{id}.nwimg"), || Ok(bytes)) {
+    pub fn upload(&mut self, id: &str, bytes: &[u8]) -> Result<(), DavError> {
+        let path = image_path(id).ok_or(DavError::Status(0))?;
+        self.create(parent(&path))?;
+        match self.send("PUT", &path, bytes)?.status().as_u16() {
             // Concurrent upload: the caller authenticates the object either way.
-            Err(DavError::Status(412)) => Ok(()),
-            result => result,
+            200 | 201 | 204 | 412 => Ok(()),
+            status => Err(DavError::Status(status)),
         }
     }
 
@@ -189,15 +312,20 @@ impl Client {
     }
 
     pub fn snapshot(&self, name: &str) -> Result<impl Read + use<>, DavError> {
-        if !safe_name(name) {
+        if !is_snapshot(name) {
             return Err(DavError::Status(0));
         }
         Ok(self.get(name)?.into_reader())
     }
 
     pub fn image(&self, id: &str) -> Result<Vec<u8>, DavError> {
+        let path = image_path(id).ok_or(DavError::Status(0))?;
+        let body = match self.get(&path) {
+            Err(DavError::Status(404)) => self.get(&format!("{id}.nwimg"))?,
+            other => other?,
+        };
         bounded(
-            self.get(&format!("{id}.nwimg"))?,
+            body,
             crate::infrastructure::photos::MAX_PHOTO_BYTES as u64 + 40,
         )
     }
@@ -222,53 +350,152 @@ fn safe_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-.".contains(c))
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct SnapshotFile {
-    pub name: String,
-    pub bytes: Option<u64>,
+fn parent(name: &str) -> &str {
+    name.rfind('/').map_or("", |i| &name[..=i])
 }
 
-// Each WebDAV response owns its own length. A server can omit that property.
-fn visit_files(xml: &str, mut visit: impl FnMut(&str, Option<u64>)) -> Result<(), DavError> {
-    if xml.is_empty() {
-        return Ok(());
+fn is_snapshot(name: &str) -> bool {
+    safe_name(name.strip_prefix("backups/").unwrap_or(name))
+}
+
+// Sixteen buckets cap the number of Depth:1 requests per incremental backup.
+fn image_path(id: &str) -> Option<String> {
+    if id.len() != 43 {
+        return None;
     }
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(id)
+        .ok()?;
+    (bytes.len() == 32).then(|| format!("images/{:x}/{id}.nwimg", bytes[0] >> 4))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemoteFile {
+    pub name: String,
+    pub bytes: Option<u64>,
+    etag: Option<String>,
+}
+
+impl RemoteFile {
+    pub(super) fn image_id(&self) -> Option<&str> {
+        let id = self.name.rsplit('/').next()?.strip_suffix(".nwimg")?;
+        let path = image_path(id)?;
+        (!self.name.contains('/') || self.name == path).then_some(id)
+    }
+
+    pub(super) fn tag(&self) -> Result<&str, DavError> {
+        self.etag
+            .as_deref()
+            .filter(|v| {
+                v.len() >= 2
+                    && v.starts_with('"')
+                    && v.ends_with('"')
+                    && !v[1..v.len() - 1].contains('"')
+            })
+            .ok_or(DavError::Status(412))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Inventory {
+    pub snapshots: Vec<RemoteFile>,
+    pub images: Vec<RemoteFile>,
+    pub complete: bool,
+}
+
+#[derive(Default)]
+struct Listing {
+    exists: bool,
+    complete: bool,
+    files: Vec<RemoteFile>,
+    dirs: BTreeSet<String>,
+}
+
+fn parse(xml: &str, path: &str, dir: &str) -> Result<Listing, DavError> {
     let doc = roxmltree::Document::parse(xml).map_err(|_| DavError::Status(0))?;
-    for response in doc
-        .root_element()
-        .children()
-        .filter(|n| n.has_tag_name("response"))
-    {
-        let Some(href) = response
+    let root = doc.root_element();
+    if !root.has_tag_name("multistatus") {
+        return Err(DavError::Status(0));
+    }
+    let mut out = Listing {
+        exists: true,
+        complete: true,
+        ..Listing::default()
+    };
+    if root.descendants().any(|n| n.has_tag_name("error")) {
+        out.complete = false;
+    }
+    let mut seen = BTreeSet::new();
+    for response in root.children().filter(|n| n.has_tag_name("response")) {
+        let href = response
             .children()
             .find(|n| n.has_tag_name("href"))
             .and_then(|n| n.text())
-        else {
+            .ok_or(DavError::Status(0))?
+            .trim();
+        if response
+            .children()
+            .filter(|n| n.has_tag_name("status"))
+            .any(|n| !success(n))
+        {
+            out.complete = false;
             continue;
+        }
+        let absolute = Url::parse(href).ok();
+        let raw = absolute.as_ref().map_or(href, Url::path);
+        if raw.trim_end_matches('/') == path.trim_end_matches('/') {
+            continue;
+        }
+        let name = raw.strip_prefix(path).unwrap_or(raw).trim_end_matches('/');
+        if name.is_empty() || name.contains('/') || !seen.insert(name.to_owned()) {
+            out.complete = false;
+            continue;
+        }
+        let property = |key: &str| {
+            response.descendants().find(|n| {
+                n.has_tag_name(key)
+                    && n.ancestors()
+                        .find(|a| a.has_tag_name("propstat"))
+                        .is_none_or(|p| {
+                            p.children()
+                                .filter(|c| c.has_tag_name("status"))
+                                .all(success)
+                        })
+            })
         };
-        let name = href.trim().rsplit('/').next().unwrap_or_default();
-
-        let bytes = response
-            .descendants()
-            .filter(|n| n.has_tag_name("getcontentlength"))
-            .find_map(|n| n.text()?.trim().parse().ok());
-        visit(name, bytes);
+        if raw.ends_with('/') || property("collection").is_some() {
+            out.dirs.insert(name.to_owned());
+            continue;
+        }
+        if name.to_ascii_lowercase().ends_with(".nwbk") && !safe_name(name) {
+            out.complete = false;
+        }
+        let bytes = property("getcontentlength").and_then(|n| n.text()?.trim().parse().ok());
+        let etag = property("getetag")
+            .and_then(|n| n.text())
+            .map(|s| s.trim().to_owned());
+        out.files.push(RemoteFile {
+            name: format!("{dir}{name}"),
+            bytes,
+            etag,
+        });
     }
-    Ok(())
+    Ok(out)
 }
 
-fn snapshots(xml: &str) -> Result<Vec<SnapshotFile>, DavError> {
-    let mut files = std::collections::BTreeMap::new();
-    visit_files(xml, |name, bytes| {
-        if safe_name(name) {
-            files.insert(name.to_owned(), bytes);
-        }
-    })?;
-    Ok(files
-        .into_iter()
-        .rev()
-        .map(|(name, bytes)| SnapshotFile { name, bytes })
-        .collect())
+fn success(n: roxmltree::Node<'_, '_>) -> bool {
+    n.text().and_then(|s| s.split_whitespace().nth(1)) == Some("200")
+}
+
+fn snapshots(files: impl Iterator<Item = RemoteFile>) -> Vec<RemoteFile> {
+    let mut files: Vec<_> = files.filter(|f| is_snapshot(&f.name)).collect();
+    files.sort_by_cached_key(|f| {
+        std::cmp::Reverse((
+            created_ms(&f.name),
+            f.name.rsplit('/').next().unwrap().to_owned(),
+        ))
+    });
+    files
 }
 
 #[cfg(test)]
@@ -284,15 +511,32 @@ mod tests {
             <d:response><d:href>/dav/NaviWealth/notes.txt</d:href></d:response>
             <d:response><d:href>/dav/NaviWealth/naviwealth-..%2Fx.nwbk</d:href></d:response>
         </d:multistatus>"#;
-        assert_eq!(snapshots(xml).unwrap()[0].bytes, Some(123));
-        assert_eq!(
-            snapshots(xml)
+        let files = snapshots(
+            parse(xml, "/dav/NaviWealth/", "")
                 .unwrap()
-                .iter()
-                .map(|f| f.name.as_str())
-                .collect::<Vec<_>>(),
+                .files
+                .into_iter(),
+        );
+        assert_eq!(files[0].bytes, Some(123));
+        assert_eq!(
+            files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
             ["naviwealth-2026-11-13.nwbk", "naviwealth-2026-11-12.nwbk"]
         );
+    }
+
+    #[test]
+    fn maintenance_rejects_partial_listings_and_weak_versions() {
+        let xml = r#"<multistatus xmlns="DAV:">
+          <response><href>/dav/naviwealth-x.nwbk</href><propstat><prop><getetag>W/"v1"</getetag></prop></propstat></response>
+          <response><href>/dav/naviwealth-y.nwbk</href><status>HTTP/1.1 403 Forbidden</status></response>
+          <response><href>/other/naviwealth-z.nwbk</href></response>
+        </multistatus>"#;
+        let listing = parse(xml, "/dav/", "").unwrap();
+        assert!(!listing.complete);
+        assert_eq!(listing.files.len(), 1);
+        assert!(listing.files[0].tag().is_err());
+        assert!(!is_snapshot("backups/../naviwealth-x.nwbk"));
+        assert!(image_path("../other").is_none());
     }
 
     #[test]

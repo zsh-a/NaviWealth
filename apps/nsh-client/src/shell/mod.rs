@@ -58,6 +58,7 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                                 crate::features::extensions::ui::integration_credentials::credentials_page(owner)
                             }
                             Route::BackupSettings => crate::features::backup::ui::overview::backup_page(),
+                            Route::BackupCloud => crate::features::backup::ui::cloud::page(),
                             Route::BackupHistory(selected) => crate::features::backup::ui::overview::history_page(selected),
                             Route::BackupEncryption => {
                                 crate::features::backup::ui::overview::encryption_page()

@@ -105,12 +105,12 @@ impl Snapshot {
         let mut scope = None;
         let mut client = None;
         if let Some((dest, salt)) = remote {
-            let connection = dest.connect()?;
+            let mut connection = dest.connect()?;
+            let mut known = connection.prepare(!self.names.is_empty())?;
             client = Some(if self.names.is_empty() {
                 connection
             } else {
-                let vault = Vault::new(connection, &self.key, salt)?;
-                let mut known = vault.client.objects()?;
+                let mut vault = Vault::new(connection, &self.key, salt)?;
                 for n in &self.names {
                     let path = self.path(n);
                     let target = photos::backing(&path).map_err(|_| Failure::PhotoRead)?;

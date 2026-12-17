@@ -61,6 +61,7 @@ pub enum Failure {
     NoPassphrase,
     PassphraseMismatch,
     ChangedSinceCheck,
+    UnsafeCleanup,
     /// The device offers neither a share sheet nor a save dialog.
     Unavailable,
 }
@@ -79,7 +80,7 @@ pub(crate) fn record_result<T>(diagnostic: Operation, result: &Result<T, Failure
         Failure::WrongPassphrase | Failure::NoPassphrase | Failure::PassphraseMismatch => {
             "backup.password"
         }
-        Failure::ChangedSinceCheck => "backup.changed",
+        Failure::ChangedSinceCheck | Failure::UnsafeCleanup => "backup.changed",
         Failure::RemoteOnly | Failure::Archived | Failure::NotConfigured | Failure::Unavailable => {
             "backup.unavailable"
         }
@@ -123,6 +124,7 @@ pub(crate) enum Task {
     Compact,
     Archive,
     Download,
+    ManageCloud,
 }
 
 /// Last WebDAV outcome.
@@ -284,6 +286,10 @@ pub fn coverage(remote: bool) -> Option<Coverage> {
             s.kept.export_coverage
         }
     })
+}
+
+pub(super) fn full_backup_ms() -> Option<i64> {
+    state().with_untracked(|s| s.kept.full_backup_ms)
 }
 
 pub(crate) fn last_complete() -> Option<(i64, bool)> {
@@ -604,7 +610,7 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
 }
 
 /// The backups in the folder, newest first.
-pub async fn list() -> Result<Vec<super::webdav::SnapshotFile>, Failure> {
+pub async fn list() -> Result<Vec<super::webdav::RemoteFile>, Failure> {
     let folder = folder();
     if !folder.is_complete() {
         return Err(Failure::NotConfigured);

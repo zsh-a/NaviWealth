@@ -223,7 +223,7 @@ fn backed_up(dav: &Dav) -> Result<Vec<u8>, String> {
     wait_backup(&storage);
     let files = dav.files();
     let (name, body) = files.last_key_value().unwrap();
-    assert!(name.starts_with(&format!("naviwealth-{}-", today())));
+    assert!(name.starts_with(&format!("backups/naviwealth-{}-", today())));
     assert!(body.starts_with(b"NWBK"));
     assert!(
         !body
@@ -259,7 +259,7 @@ fn backed_up(dav: &Dav) -> Result<Vec<u8>, String> {
             .iter()
             .map(|r| r.method.as_str())
             .collect::<Vec<_>>(),
-        ["PUT", "MKCOL", "PUT"]
+        ["PROPFIND", "MKCOL", "MKCOL", "PUT"]
     );
     assert_eq!(requests.last().unwrap().body, *body);
     // Restart on the same day: no redundant backup.
@@ -293,7 +293,12 @@ fn fresh_with(
 fn check_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     open_backup(app)?;
     app.press_ready("Backup history")?;
-    let name = dav.files().last_key_value().unwrap().0.clone();
+    let name = dav
+        .files()
+        .into_keys()
+        .rev()
+        .find(|k| k.ends_with(".nwbk"))
+        .unwrap();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
     app.press_ready("text:Verify backup")?;
@@ -303,7 +308,12 @@ fn check_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
 fn restore_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     open_backup(app)?;
     app.press_ready("Backup history")?;
-    let name = dav.files().last_key_value().unwrap().0.clone();
+    let name = dav
+        .files()
+        .into_keys()
+        .rev()
+        .find(|k| k.ends_with(".nwbk"))
+        .unwrap();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
     confirm_staged(app)
@@ -405,7 +415,12 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
     let before = stored_meals(dir.path());
     open_backup(&mut app)?;
     app.press_ready("Backup history")?;
-    let name = dav.files().last_key_value().unwrap().0.clone();
+    let name = dav
+        .files()
+        .into_keys()
+        .rev()
+        .find(|k| k.ends_with(".nwbk"))
+        .unwrap();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
     app.type_ready("label:Restore passphrase", "correct horse battery")?;
@@ -502,7 +517,7 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
     assert!(
         dav.files()
             .keys()
-            .all(|name| name.starts_with(&format!("naviwealth-{tomorrow}-")))
+            .all(|name| name.starts_with(&format!("backups/naviwealth-{tomorrow}-")))
     );
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
@@ -697,8 +712,6 @@ fn dav_authentication_errors_and_redirects_are_visible_without_sending_credentia
             None,
         );
         app.press_ready("label:Settings")?;
-        // The automatic backup encrypts with real Argon2 before reaching
-        // this server; parallel backup flows can exceed the normal UI wait.
         app.wait_for_within(
             if status == 401 {
                 "text:Automatic backup on · The WebDAV account or password is wrong."
@@ -755,8 +768,16 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
     assert!(header.vault.is_some());
     let id = std::str::from_utf8(&bundle.photos[0].1).unwrap();
     assert_eq!(bundle.photos[0].0, "m1.jpg");
-    let object = &objects[&format!("{id}.nwimg")];
+    let path = objects
+        .keys()
+        .find(|k| k.ends_with(&format!("/{id}.nwimg")))
+        .unwrap();
+    assert!(path.starts_with("images/"));
+    let object = &objects[path];
     assert!(!object.windows(photo().len()).any(|w| w == photo()));
+    // A previously published flat object must also be reused.
+    dav.remove(path);
+    dav.put(&format!("{id}.nwimg"), object.clone());
     let checkpoint = dav.requests().len();
     app.press_ready("Back up now")?;
     app.wait_until("second snapshot", Duration::from_secs(30), |_| {
@@ -767,13 +788,25 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
             .iter()
             .any(|r| r.method == "PUT" && r.path.ends_with(".nwimg"))
     );
+    app.press_ready("text:Cloud storage")?;
+    app.wait_for("text:Shared photos · 1")?;
+    app.answer_dialogs_myself();
+    app.press_ready("Review move")?;
+    app.wait_until("move preview", Duration::from_secs(30), |s| {
+        !s.dialogs().is_empty()
+    })?;
+    assert!(!dav.files().contains_key(path));
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Move".into()))?;
+    app.wait_for("text:Photos organized.")?;
+    assert_eq!(dav.files()[path], *object);
+    assert!(!dav.files().contains_key(&format!("{id}.nwimg")));
     drop(app);
 
     let (mut app, _, fresh) = fresh_with(&dav, "correct horse battery", false);
     open_backup(&mut app)?;
     app.press_ready("Backup history")?;
     app.wait_for(&format!("id:{name} >> text:/./"))?;
-    app.wait_for("text:With photos")?;
+    app.wait_for("text:/^With photos · /")?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
     confirm_staged(&mut app)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
@@ -1100,7 +1133,10 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
     app.wait_for("text:Download all originals")?;
     assert!(std::fs::metadata(&path).unwrap().len() < bytes.len() as u64);
     let objects = dav.files();
-    let name = objects.keys().find(|n| n.ends_with(".nwimg")).unwrap();
+    let image_path = objects.keys().find(|n| n.ends_with(".nwimg")).unwrap();
+    let name = image_path.rsplit('/').next().unwrap();
+    dav.put(name, objects[image_path].clone());
+    dav.remove(image_path);
     let preview = std::fs::read(&path).unwrap();
 
     // A portable export must contain the original, not the preview or an ID.
@@ -1120,6 +1156,26 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
     let (header, bundle) = backup::open(&file, "correct horse battery").unwrap();
     assert!(header.vault.is_none());
     assert_eq!(bundle.photos[0].1, bytes);
+
+    // Even if the snapshot goes missing, this phone's archive still owns
+    // the remote original. The remaining backup carries no image links.
+    dav.remove(objects.keys().find(|n| n.ends_with(".nwbk")).unwrap());
+    let stamp = 1_797_000_000_000;
+    dav.put(
+        &backup::file_name("2026-12-11", stamp, false),
+        backup::seal(
+            &only(bundle.database),
+            "correct horse battery",
+            header.schema,
+            stamp,
+        )
+        .unwrap(),
+    );
+    app.press_ready("text:Cloud storage")?;
+    app.press_ready("Preview cleanup")?;
+    app.wait_for_within("text:Nothing to clean up.", Duration::from_secs(30))?;
+    assert!(dav.files().contains_key(name));
+    app.press_ready("label:Back")?;
     app.press_ready("text:Manage storage")?;
     app.wait_for("text:Download all originals")?;
     dav.put(name, b"damaged".to_vec());
@@ -1129,11 +1185,29 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
         Duration::from_secs(30),
     )?;
     assert_eq!(std::fs::read(&path).unwrap(), preview);
-    dav.put(name, objects[name].clone());
+    dav.put(name, objects[image_path].clone());
     app.press_ready("text:Retry")?;
     app.wait_until("rehydrated photo", Duration::from_secs(30), |_| {
         std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64)
     })?;
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    // Once rehydrated, only the authenticated orphan can be reclaimed.
+    let foreign = format!("{}.nwimg", "A".repeat(43));
+    dav.put(&foreign, vec![7; 120]);
+    app.press_ready("label:Back")?;
+    app.press_ready("text:Cloud storage")?;
+    app.answer_dialogs_myself();
+    let prior = app.screen().dialogs().len();
+    app.press_ready("Preview cleanup")?;
+    app.wait_until("orphan review", Duration::from_secs(30), |s| {
+        s.dialogs().len() > prior
+    })?;
+    assert!(dav.files().contains_key(name));
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Delete".into()))?;
+    app.wait_for("text:Cleanup complete.")?;
+    assert!(!dav.files().contains_key(name));
+    assert!(dav.files().contains_key(&foreign));
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     Ok(())
 }
@@ -1190,6 +1264,11 @@ fn archive_respects_latest_reference_and_retries_only_corrupt_downloads() -> Res
     let preview = folder.join("0.png");
     let object = std::fs::read_link(&preview).unwrap();
     let name = format!("{}.nwimg", object.file_stem().unwrap().to_str().unwrap());
+    let name = dav
+        .files()
+        .into_keys()
+        .find(|p| p.ends_with(&name))
+        .unwrap();
     let original = dav.files()[&name].clone();
     dav.put(&name, b"invalid".to_vec());
     app.press_ready("text:Download all originals")?;
@@ -1277,5 +1356,62 @@ fn settings_search_reaches_older_snapshots_without_downloading_them() -> Result<
     app.press_ready("text:Show more")?;
     app.wait_for("id:naviwealth-2026-11-01.nwbk")?;
     assert!(!dav.requests().iter().any(|r| r.method == "GET"));
+    Ok(())
+}
+
+#[test]
+fn cloud_cleanup_keeps_the_latest_photo_backup_and_rechecks_the_reviewed_folder()
+-> Result<(), String> {
+    let dav = Dav::new();
+    let key = "correct horse battery";
+    let files: Vec<_> = (0..9)
+        .map(|i| {
+            let stamp = 1_797_000_000_000 + i;
+            let mut data = only(vec![7; 100]);
+            if i == 1 {
+                data.photos.push(("m.jpg".into(), photo().to_vec()));
+            }
+            let name = backup::file_name("2026-12-11", stamp, i == 1);
+            let path = if i < 2 {
+                name
+            } else {
+                format!("backups/{name}")
+            };
+            dav.put(&path, backup::seal(&data, key, 1, stamp).unwrap());
+            path
+        })
+        .collect();
+    dav.put("notes.txt", vec![99]);
+    let (mut app, _, _dir) = fresh_with(&dav, key, false);
+    open_backup(&mut app)?;
+    app.press_ready("text:Cloud storage")?;
+    app.wait_for("text:Backups · 9")?;
+    assert!(!dav.requests().iter().any(|r| r.method == "GET"));
+    app.answer_dialogs_myself();
+    app.press_ready("text:Last 7")?;
+    let preview = |app: &mut Headless| -> Result<(), String> {
+        let prior = app.screen().dialogs().len();
+        app.press_ready("Preview cleanup")?;
+        app.wait_until("cleanup preview", Duration::from_secs(60), |s| {
+            s.dialogs().len() > prior
+        })?;
+        assert!(!dav.requests().iter().any(|r| r.method == "DELETE"));
+        Ok(())
+    };
+    preview(&mut app)?;
+    let stale = "naviwealth-other.nwbk";
+    dav.put(stale, vec![0]);
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Delete".into()))?;
+    app.wait_for("text:/^Could not verify the folder/")?;
+    assert_eq!(dav.files().len(), 11);
+    dav.remove(stale);
+    preview(&mut app)?;
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Delete".into()))?;
+    app.wait_for("text:Cleanup complete.")?;
+    app.wait_for("text:Backups · 8")?;
+    let remaining = dav.files();
+    assert!(!remaining.contains_key(&files[0]));
+    assert!(files[1..].iter().all(|f| remaining.contains_key(f)));
+    assert_eq!(remaining["notes.txt"], [99]);
     Ok(())
 }
