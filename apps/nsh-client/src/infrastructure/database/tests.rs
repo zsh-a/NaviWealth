@@ -1797,7 +1797,7 @@ fn corrupt_assistant_backup_changes_neither_business_data_nor_chat() {
 }
 
 #[test]
-#[ignore = "run tool/tests/backup_roundtrip.py with PyNaCl"]
+#[ignore = "run npm --prefix tool/backup-converter run roundtrip"]
 fn restore_converted_03172() {
     use crate::infrastructure::backup::format;
 

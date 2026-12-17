@@ -16,6 +16,8 @@ There is no root `Cargo.toml`—each crate is an independent Cargo workspace. Ke
 each `Cargo.lock` committed. Install the selected toolchain with
 `rustup toolchain install` from the workspace.
 
+Install the [backup converter](../../tool/backup-converter/README.md) dependencies with `npm ci --prefix tool/backup-converter --ignore-scripts` before converter or full checks.
+
 ## Daily verification
 
 `./tool/check.sh` compares the local branch with its `origin/main` merge base,

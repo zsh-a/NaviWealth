@@ -147,10 +147,9 @@ class Plan:
             self.client_path(path.removeprefix(APP + "/"))
         elif path == "tool/build-nsh-android-host.sh":
             self.android_host = True
-        elif path in ("tool/convert-backup.py", "tool/tests/backup_roundtrip.py",
-                      "tool/tests/fixtures/synthetic-0.31.72.nwbk"):
+        elif path.startswith("tool/backup-converter/") or path == "tool/tests/fixtures/synthetic-0.31.72.nwbk":
             self.client.add("core")
-            self.quick.add("tooling")
+            self.quick.add("converter")
         elif path == "tool/assistant-eval.py":
             self.client.add("agent-replay")
             self.quick.add("agent-replay")

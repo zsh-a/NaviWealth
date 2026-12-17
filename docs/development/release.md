@@ -61,6 +61,12 @@ GitHub Release contains all three files. A manual dispatch with
   `extension-store-v3` releases use `--latest=false`; the in-app updater reads APK
   releases. Keep existing release assets immutable.
 
+## Backup converter on GitHub Pages
+
+Before announcing the first 1.0 upgrade, check the frozen export with `./tool/check.sh --ci converter`. In **Settings → Pages**, select **GitHub Actions** as the source. Run [Publish backup converter](../../.github/workflows/backup-pages.yml) manually from the tested `main` revision. The workflow replaces the Pages site with the static converter. It does not publish an APK or Store packages.
+
+Open [the converter](https://zsh-a.github.io/NaviWealth/convert/) and test the offline download with the synthetic fixture before sharing the link. To roll back, revert the converter change on main and publish the tested revision again.
+
 ## Extension Store Publishing
 
 The manual `.github/workflows/extension-store.yml` workflow builds and verifies the optional signed `.nshpkg` installers and publishes immutable assets plus an Ed25519-signed format-3 `catalog.json` to the rolling `extension-store-v3` GitHub prerelease (never marked `latest`).

@@ -103,6 +103,9 @@ class Checks:
                 self.run("python3", "tool/assistant-eval.py", "replay")
             case "rust-extensions":
                 self.test("--test", "extension_flows")
+            case "converter":
+                for script in ("test", "build", "roundtrip"):
+                    self.run("npm", "run", script, cwd="tool/backup-converter")
             case "extensions":
                 self.run("npm", "run", "check", cwd="extensions")
                 self.phase("fixture")
@@ -144,7 +147,7 @@ class Checks:
         for crate in CRATES:
             self.rust(f"crates/{crate}")
         for name in ("static", "rust-core", "rust-headless", "rust-extensions",
-                     "extensions", "mixed", "store", "android-host", "catalog"):
+                     "converter", "extensions", "mixed", "store", "android-host", "catalog"):
             self.phase(name)
 
     def changed(self, base):
@@ -166,6 +169,8 @@ class Checks:
             self.phase("rust-static")
         if "lib" in quick:
             self.test("--lib")
+        if "converter" in quick:
+            self.phase("converter")
         for binary, modules in sorted(scope.flows.items()):
             # One Cargo invocation per binary, even when several groups changed.
             filters = [] if "" in modules else sorted(modules)
@@ -190,7 +195,7 @@ def main():
     mode.add_argument("--ci", metavar="PHASE", help=(
         "static, app-format, rust-static, rust-fmt, clippy, rust-core, rust-headless, "
         "rust-assistant, rust-business, agent-replay, rust-extensions, extensions, "
-        "mixed, store, android-host, docs, catalog or signing"
+        "mixed, store, converter, android-host, docs, catalog or signing"
     ))
     args = parser.parse_args()
     checks = Checks(args.plan)

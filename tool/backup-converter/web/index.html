@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha384-APP_HASH' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+    />
+    <title>备份升级 · NaviWealth</title>
+    <style>
+      /* CSS */
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><!-- MARK -->NaviWealth</div>
+      <nav>
+        <a id="offline" href="./index.html" download="NaviWealth-Convert.html">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+          </svg>
+          <span data-en="Save offline">下载离线版</span>
+        </a>
+        <button id="lang" type="button">English</button>
+        <button id="theme" type="button">
+          <svg viewBox="0 0 24 24" id="moon">
+            <path d="M20 15A9 9 0 0 1 9 4a8.8 8.8 0 1 0 11 11Z" />
+          </svg>
+          <svg viewBox="0 0 24 24" id="sun">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+            />
+          </svg>
+        </button>
+      </nav>
+    </header>
+    <main>
+      <section>
+        <form id="input" autocomplete="off">
+          <h1 data-en="Upgrade your backup">升级备份</h1>
+          <p data-en="From version 0.31.72 to 1.0.0.">将 0.31.72 备份转换为 1.0.0 可恢复的文件。</p>
+          <label id="drop">
+            <input id="file" type="file" accept=".nwbk" required />
+            <svg class="document" viewBox="0 0 48 48">
+              <path
+                fill="currentColor"
+                opacity=".14"
+                stroke="none"
+                d="M9 11a5 5 0 0 1 5-5h13l11 11v21a5 5 0 0 1-5 5H14a5 5 0 0 1-5-5Z"
+              />
+              <path
+                d="M9 10a5 5 0 0 1 5-5h13l11 11v21a5 5 0 0 1-5 5H14a5 5 0 0 1-5-5ZM27 6v7a3 3 0 0 0 3 3h7M23.5 34V21m-5.5 5.5 5.5-5.5 5.5 5.5"
+              />
+            </svg>
+            <strong id="filename"></strong><span id="hint"></span>
+          </label>
+          <label class="field" for="password" data-en="Original backup passphrase"
+            >原备份口令</label
+          >
+          <div class="password">
+            <input
+              id="password"
+              type="password"
+              required
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+            />
+            <button type="button" id="reveal">
+              <svg viewBox="0 0 24 24">
+                <path d="M2 12Q12-3 22 12 12 27 2 12Z" />
+                <circle cx="12" cy="12" r="3" />
+                <path id="slash" d="M3 3l18 18" />
+              </svg>
+            </button>
+          </div>
+          <p role="alert" id="error" hidden></p>
+          <button class="primary" id="convert" type="submit">
+            <span id="action"></span
+            ><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+          </button>
+          <button id="cancel" hidden type="button" data-en="Cancel">取消转换</button>
+        </form>
+        <div id="result" hidden>
+          <h1 tabindex="-1" id="done" data-en="Backup verified">备份已转换并校验</h1>
+          <p id="sizes"></p>
+          <dl id="counts"></dl>
+          <a id="download" class="primary" data-en="Download again">再次下载新备份</a>
+          <p
+            data-en="In the new app, choose Settings → Backup & restore → Restore from file. Use the original passphrase and check the preview."
+          >
+            在新版中打开「设置 → 备份与恢复 → 从文件恢复」，输入原口令，核对预览后确认恢复。
+          </p>
+          <button id="again" data-en="Convert another file">转换其他文件</button>
+        </div>
+        <div class="privacy">
+          <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Zm-4 9 3 3 5-5" /></svg>
+          <span data-en="Your file and passphrase stay on this device."
+            >仅在本机处理，文件和口令不会上传。</span
+          >
+        </div>
+      </section>
+      <details>
+        <summary data-en="What transfers to the new app?">哪些数据会迁移？</summary>
+        <p
+          data-en="Records, photos included in the file, conversations and extension data transfer. Reinstall extensions and review access. Set up your monthly budget, credentials and devices again."
+        >
+          保留账本、健康记录、备份内的照片、对话和扩展数据。扩展需重新安装并授权，月预算、凭据和设备连接需重新设置。
+        </p>
+        <p
+          data-en="Keep your original until you verify the restore. For a large photo backup, use the offline version on a computer."
+        >
+          请保留原件，直到确认恢复成功。照片较多时，建议用电脑打开离线版。
+        </p>
+      </details>
+    </main>
+    <noscript>请启用 JavaScript。Enable JavaScript to run the converter.</noscript>
+    <!-- APP -->
+    <!-- LICENSES -->
+  </body>
+</html>

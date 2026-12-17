@@ -1,0 +1,26 @@
+{
+  "name": "naviwealth-backup-converter",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "convert": "node src/cli.ts",
+    "test": "tsc --noEmit && node --test tests/*.test.ts",
+    "roundtrip": "node tests/roundtrip.ts",
+    "browser": "node tests/browser.ts"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "libsodium-wrappers-sumo": "0.8.4",
+    "lossless-json": "4.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.0",
+    "typescript": "5.9.3"
+  }
+}
