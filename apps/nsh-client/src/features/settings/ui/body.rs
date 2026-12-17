@@ -163,14 +163,14 @@ fn profile_form() -> impl IntoElement {
         if let Ok(height) = height_value()
             && untracked(settings::height_cm) != height
         {
-            untracked(|| settings::save_height(height));
+            untracked(|| settings::edit_or_notify(|s| s.height_cm = height));
         }
     });
     effect(move || {
         if let Ok(date) = date_value()
             && untracked(settings::birth_date) != date
         {
-            let _ = untracked(|| settings::save_birth_date(date));
+            untracked(|| settings::edit_or_notify(|s| s.birth_date = date));
         }
     });
     // Mid-typing ("1" on the way to "175") is not an error yet.
@@ -245,7 +245,7 @@ fn profile_form() -> impl IntoElement {
                     Segment::new(Some(Sex::Female), || s().female.into()),
                 ],
                 settings::sex,
-                settings::save_sex,
+                |sex| settings::edit_or_notify(|s| s.sex = sex),
             ),
         ))
 }

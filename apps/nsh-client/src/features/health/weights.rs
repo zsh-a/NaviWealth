@@ -427,7 +427,15 @@ mod tests {
             age_years: 23,
             sex: bodycomp::Sex::Male,
         };
-        let metrics = bodycomp::estimate(58.05, 170.0, 23, profile.sex, Some(506.0)).unwrap();
+        let metrics = bodycomp::estimate(
+            58.05,
+            170.0,
+            23,
+            profile.sex,
+            Some(506.0),
+            bodycomp::Algorithm::Segal,
+        )
+        .unwrap();
         c.execute(
             "INSERT INTO body_metrics VALUES(?1,?2,1)",
             params![day.to_string(), serde_json::to_string(&metrics).unwrap()],

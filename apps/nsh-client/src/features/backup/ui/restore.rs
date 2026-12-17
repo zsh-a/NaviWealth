@@ -1,8 +1,6 @@
 //! One staged restore for both WebDAV and local files. No settings or records
 //! change during verification; the final replacement requires acknowledgement.
-use std::rc::Rc;
-
-use nsh_core::prelude::*;
+use nsh_core::{picker::PickedFile, prelude::*};
 
 use crate::{
     features::{
@@ -10,7 +8,7 @@ use crate::{
             backup_file,
             ui::overview::{Note, failure_copy, missing_photos},
             workflow as backup,
-            workflow::Preview,
+            workflow::{Impact, Preview, Source},
         },
         settings::ui::connections::secure_field,
     },
@@ -24,16 +22,21 @@ use crate::{
 };
 
 #[derive(Clone, PartialEq)]
-enum Source {
-    Remote(String),
-    Safety(String),
-    Local { name: String, bytes: Rc<Vec<u8>> },
+enum Stage {
+    Idle,
+    Checking,
+    Review(Preview),
+    Restoring(Impact),
+    Closing(Option<Impact>, Option<Note>),
 }
-impl Source {
-    fn name(&self) -> &str {
+
+impl Stage {
+    fn impact(&self) -> Option<Impact> {
         match self {
-            Self::Remote(name) | Self::Local { name, .. } => name,
-            Self::Safety(_) => copy("Previous state on this phone", "本机上一次恢复前的状态"),
+            Self::Review(preview) => Some(preview.impact),
+            Self::Restoring(impact) => Some(*impact),
+            Self::Closing(impact, _) => *impact,
+            _ => None,
         }
     }
 }
@@ -43,14 +46,10 @@ pub(crate) struct RestoreFlow {
     safety: Signal<Option<String>>,
     source: Signal<Option<Source>>,
     phrase: Signal<String>,
-    preview: Signal<Option<Preview>>,
-    checking: Signal<bool>,
-    restoring: Signal<bool>,
-    closing: Signal<bool>,
+    stage: Signal<Stage>,
     understood: Signal<bool>,
     error: Signal<Option<String>>,
     message: Signal<Option<Note>>,
-    completed: Signal<Option<Note>>,
 }
 
 impl RestoreFlow {
@@ -59,26 +58,18 @@ impl RestoreFlow {
             safety: signal(backup_file::latest_safety()),
             source: signal(None),
             phrase: signal(String::new()),
-            preview: signal(None),
-            checking: signal(false),
-            restoring: signal(false),
-            closing: signal(false),
+            stage: signal(Stage::Idle),
             understood: signal(false),
             error: signal(None),
             message,
-            completed: signal(None),
         }
     }
 
     fn open(self, source: Source) {
-        if self.checking.get_untracked()
-            || self.restoring.get_untracked()
-            || self.closing.get_untracked()
-        {
+        if untracked(|| self.is_open()) {
             return;
         }
         self.phrase.set(String::new());
-        self.preview.set(None);
         self.understood.set(false);
         self.error.set(None);
         self.message.set(None);
@@ -98,47 +89,44 @@ impl RestoreFlow {
     pub(crate) fn remote(self, name: String) {
         self.open(Source::Remote(name));
     }
-    pub(crate) fn local(self, name: String, bytes: Vec<u8>) {
-        self.open(Source::Local {
-            name,
-            bytes: Rc::new(bytes),
-        });
+    pub(crate) fn local(self, file: PickedFile) {
+        self.open(Source::Local(file));
     }
 
     pub(crate) fn is_open(self) -> bool {
-        self.source.with(Option::is_some) || self.closing.get()
+        self.source.with(Option::is_some) || self.stage.with(|s| matches!(s, Stage::Closing(..)))
     }
 
     pub(crate) fn close(self) {
-        if self.checking.get_untracked()
-            || self.restoring.get_untracked()
-            || self.closing.get_untracked()
+        if !self
+            .stage
+            .with_untracked(|s| matches!(s, Stage::Idle | Stage::Review(_)))
         {
             return;
         }
-        self.closing.set(true);
+        self.stage.set(Stage::Closing(
+            self.stage.with_untracked(Stage::impact),
+            None,
+        ));
         self.source.set(None);
     }
 
     fn finish_close(self) {
-        self.preview.set(None);
+        let note = self.stage.with_untracked(|s| match s {
+            Stage::Closing(_, note) => note.clone(),
+            _ => None,
+        });
+        self.stage.set(Stage::Idle);
         self.phrase.set(String::new());
         self.error.set(None);
-        self.closing.set(false);
-        if let Some(note) = self.completed.get_untracked() {
-            self.completed.set(None);
-            self.message.set(Some(note));
-        }
+        self.message.set(note);
     }
 
     fn verify(self) {
         let Some(source) = self.source.get_untracked() else {
             return;
         };
-        if self.checking.get_untracked()
-            || self.restoring.get_untracked()
-            || self.closing.get_untracked()
-        {
+        if !self.stage.with_untracked(|s| matches!(s, Stage::Idle)) {
             return;
         }
         self.error.set(None);
@@ -151,46 +139,41 @@ impl RestoreFlow {
             return;
         }
         dismiss_keyboard();
-        self.checking.set(true);
+        self.stage.set(Stage::Checking);
         tasks::spawn_app(async move {
-            let result = match source {
-                Source::Remote(name) => backup::preview(name, typed).await,
-                Source::Safety(name) => match backup_file::read_safety(name).await {
-                    Ok(file) => backup_file::preview(file, typed).await,
-                    Err(error) => Err(error),
-                },
-                Source::Local { bytes, .. } => backup_file::preview((*bytes).clone(), typed).await,
-            };
-            self.checking.try_set(false);
-            match result {
+            match backup::preview(source, typed).await {
                 Ok(preview) => {
                     self.phrase.try_set(String::new());
                     self.understood.try_set(false);
-                    self.preview.try_set(Some(preview));
+                    self.stage.try_set(Stage::Review(preview));
                 }
                 Err(failure) => {
+                    self.stage.try_set(Stage::Idle);
                     self.error.try_set(Some(failure_copy(failure)));
                 }
-            };
+            }
         });
     }
 
     fn restore(self) {
-        let Some(preview) = self.preview.get_untracked() else {
-            return;
-        };
-        if !self.understood.get_untracked()
-            || self.restoring.get_untracked()
-            || self.closing.get_untracked()
-        {
+        if !self.understood.get_untracked() {
             return;
         }
-        self.restoring.set(true);
+        // Transfer the verified bytes to the worker. Only the counts stay on screen.
+        let mut verified = None;
+        self.stage.update(|stage| {
+            if let Stage::Review(preview) = stage {
+                let impact = preview.impact;
+                verified = Some(std::mem::replace(stage, Stage::Restoring(impact)));
+            }
+        });
+        let Some(Stage::Review(preview)) = verified else {
+            return;
+        };
+        let impact = preview.impact;
         self.error.set(None);
         tasks::spawn_app(async move {
-            let result = backup::restore_previewed(preview).await;
-            self.restoring.try_set(false);
-            match result {
+            match backup::restore_previewed(preview).await {
                 Ok(missing) => {
                     self.safety.try_set(backup_file::latest_safety());
                     let text = if missing == 0 {
@@ -206,17 +189,17 @@ impl RestoreFlow {
                     // The underlying page becomes actionable only after the
                     // native Close event, not when the exit starts. Keep
                     // the reviewed contents visible during the animation.
-                    self.completed.try_set(Some(Note {
-                        text,
-                        ok: missing == 0,
-                    }));
-                    self.closing.try_set(true);
+                    self.stage.try_set(Stage::Closing(
+                        Some(impact),
+                        Some(Note {
+                            text,
+                            ok: missing == 0,
+                        }),
+                    ));
                     self.source.try_set(None);
                 }
                 Err(failure) => {
-                    if failure == backup::Failure::ChangedSinceCheck {
-                        self.preview.try_set(None);
-                    }
+                    self.stage.try_set(Stage::Idle);
                     self.understood.try_set(false);
                     self.error.try_set(Some(failure_copy(failure)));
                 }
@@ -233,21 +216,25 @@ impl RestoreFlow {
     }
 
     fn render_sheet(self, source: Source) -> impl IntoElement {
-        let show_key = signal(false);
-        // Reopening the sheet always masks the key.
-        effect(move || {
-            if self.source.get().is_some() {
-                show_key.set(false);
+        let name = match source {
+            Source::Remote(name) => name,
+            Source::Local(file) => file.name,
+            Source::Safety(_) => {
+                copy("Previous state on this phone", "本机上一次恢复前的状态").to_owned()
             }
-        });
+        };
+        let impact = computed(move || self.stage.with(Stage::impact));
+        let checking = move || self.stage.with(|s| matches!(s, Stage::Checking));
+        let restoring = move || self.stage.with(|s| matches!(s, Stage::Restoring(_)));
+        let show_key = signal(false);
         let close = move || self.close();
         task_sheet(
             move || self.source.with(Option::is_some), close,
-            move || if self.preview.with(Option::is_none) { SheetMode::Editor } else { SheetMode::Detail },
+            move || if impact.get().is_none() { SheetMode::Editor } else { SheetMode::Detail },
             sheet_header(|| s().restore_title.into(), None, || s().close.into(), close),
             view().gap_4()
-                .child(text(source.name().to_owned()).typo(Type::Subhead).text_color(color::muted()))
-                .child(dynamic(move || match self.preview.get() {
+                .child(text(name).typo(Type::Subhead).text_color(color::muted()))
+                .child(dynamic(move || match impact.get() {
                     Some(preview) => untracked(|| review(preview, self.understood).into_element()),
                     None => view().gap_3()
                         .child(text(copy(
@@ -263,7 +250,7 @@ impl RestoreFlow {
                             "Enter the passphrase used to create this backup. Your saved passphrase won’t change.",
                             "请输入创建备份时的口令，不会更改已保存的口令。"
                         )).typo(Type::Caption).text_color(color::muted()))
-                        .child(when(move || self.checking.get(), || {
+                        .child(when(checking, || {
                             text(copy("Opening and checking the backup…", "正在解密并校验备份…")).typo(Type::Subhead).text_color(color::muted())
                         }))
                         .into_element()
@@ -272,16 +259,16 @@ impl RestoreFlow {
                     text(move || self.error.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::danger())
                 })),
             dynamic(move || {
-                    if self.preview.with(Option::is_some) {
+                    if impact.get().is_some() {
                         Btn::new(Variant::Danger)
                             .label(|| s().restore_confirm.into())
-                            .busy(move || self.restoring.get())
-                            .disabled(move || !self.understood.get() || self.restoring.get() || self.closing.get())
+                            .busy(restoring)
+                            .disabled(move || !self.understood.get() || restoring() || self.source.with(Option::is_none))
                             .on_press(move || self.restore()).into_element()
                     } else {
                         Btn::primary().label(|| copy("Verify backup", "校验备份").into())
-                            .busy(move || self.checking.get())
-                            .disabled(move || self.closing.get())
+                            .busy(checking)
+                            .disabled(move || self.source.with(Option::is_none))
                             .on_press(move || self.verify()).into_element()
                     }
                 }),
@@ -380,7 +367,7 @@ fn impact(backup: Contents, current: Contents) -> impl IntoElement {
         ))
 }
 
-fn review(preview: Preview, understood: Signal<bool>) -> impl IntoElement {
+fn review(preview: Impact, understood: Signal<bool>) -> impl IntoElement {
     let missing = preview.missing;
     let photos = format!(
         "{} {}",

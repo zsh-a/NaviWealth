@@ -366,7 +366,8 @@ impl Measurements {
                 "options": Algorithm::ALL.into_iter().map(algorithm_option).collect::<Vec<_>>()
             })),
             Request::SetAlgorithm { id } => {
-                settings::save_scale_algorithm(Algorithm::from_id(&id).ok_or("unknown_algorithm")?)
+                let algorithm = Algorithm::from_id(&id).ok_or("unknown_algorithm")?;
+                settings::edit(|s| s.scale_algorithm = algorithm)
                     .map_err(|_| "storage_unavailable")?;
                 Ok(Value::Null)
             }

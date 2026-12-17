@@ -384,10 +384,12 @@ async fn enqueue(
     )
     .await
     .and_then(|(report, lease)| {
-        if lease.current() {
-            Ok((report, lease))
-        } else {
+        if !lease.current() {
             Err(OpenFailure::ExtensionFailed)
+        } else if report.rows.len() != 1 || !report.issues.is_empty() {
+            Err(OpenFailure::Unreadable)
+        } else {
+            Ok((report, lease))
         }
     });
     if trace.is_some() {
@@ -675,7 +677,7 @@ async fn parse_reader(
         });
         let _ = send.send(result);
     });
-    let file = receive.await.map_err(|_| OpenFailure::Unreadable)??;
+    let file = receive.await.map_err(|_| OpenFailure::ExtensionFailed)??;
     let (output, lease) = crate::extension_host::parse_statement(&id, &version, file, canonical)
         .await
         .map_err(|_| OpenFailure::ExtensionFailed)?;

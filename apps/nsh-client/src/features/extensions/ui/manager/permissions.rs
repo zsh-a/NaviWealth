@@ -13,7 +13,21 @@ impl Capability {
         self.permissions.iter().all(|p| grants.contains(p))
     }
 
-    pub fn description(&self, manifest: &Manifest) -> String {
+    fn single(&self) -> Option<Permission> {
+        match self.permissions.as_slice() {
+            [permission] if self.access != Access::Assistant => Some(*permission),
+            _ => None,
+        }
+    }
+
+    pub fn installation(&self, manifest: &Manifest) -> String {
+        if let Some(permission) = self.single() {
+            return permission_description(manifest, permission);
+        }
+        format!("{}\n{}", self.label, self.description(manifest))
+    }
+
+    fn description(&self, manifest: &Manifest) -> String {
         self.permissions
             .iter()
             .map(|p| permission_description(manifest, *p))
@@ -21,12 +35,24 @@ impl Capability {
             .join("\n")
     }
 
-    pub fn summary(&self, manifest: &Manifest) -> String {
+    pub fn detail(&self, manifest: &Manifest) -> Option<String> {
+        if let Some(p) = self.single() {
+            let scope = permission_scope(manifest, p);
+            return (!scope.is_empty()).then_some(scope);
+        }
+        Some(
+            self.device_prompt(manifest)
+                .map(|(_, text)| text)
+                .unwrap_or_else(|| self.description(manifest)),
+        )
+    }
+
+    fn device_prompt(&self, manifest: &Manifest) -> Option<(&'static str, String)> {
+        use Permission::*;
+        let contains = |a, b| self.permissions.contains(&a) && self.permissions.contains(&b);
         match self.access {
-            Access::Sync if self.permissions.len() == 2 => {
-                let Some(spec) = &manifest.integration else {
-                    return self.description(manifest);
-                };
+            Access::Sync if contains(RunIntegration, WriteHealthObservations) => {
+                let spec = manifest.integration.as_ref()?;
                 let action = if spec.foreground {
                     copy(
                         "Sync while the app is open and save health data from this service.",
@@ -38,28 +64,32 @@ impl Capability {
                         "获取并保存来自以下服务的健康数据。",
                     )
                 };
-                format!("{action}\n{}", spec.origins.join("\n"))
+                Some((
+                    copy("Allow health sync", "允许同步健康数据"),
+                    format!("{action}\n{}", spec.origins.join("\n")),
+                ))
             }
-            Access::Measure if self.permissions.len() == 2 => {
-                let Some(ble) = &manifest.ble else {
-                    return self.description(manifest);
-                };
+            Access::Measure if contains(UseBle, WriteMeasurementDrafts) => {
+                let ble = manifest.ble.as_ref()?;
                 let prefixes = ble
                     .profiles
                     .iter()
                     .flat_map(|profile| profile.name_prefixes.iter().cloned())
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!(
-                    "{}: {prefixes}\n{}",
-                    copy("Nearby devices", "附近设备"),
-                    copy(
-                        "Connect while the extension is open. Review each measurement before saving.",
-                        "仅在扩展打开时连接，测量结果经你确认后保存。",
-                    )
-                )
+                Some((
+                    copy("Allow Bluetooth measurements", "允许蓝牙测量"),
+                    format!(
+                        "{}: {prefixes}\n{}",
+                        copy("Nearby devices", "附近设备"),
+                        copy(
+                            "Connect while the extension is open. Review each measurement before saving.",
+                            "仅在扩展打开时连接，测量结果经你确认后保存。",
+                        )
+                    ),
+                ))
             }
-            _ => self.description(manifest),
+            _ => None,
         }
     }
 }
@@ -136,18 +166,10 @@ pub(super) fn device_access(ext: &Extension, settings: bool) -> Option<AnyElemen
         .into_iter()
         .filter(|c| !c.enabled(&ext.granted))
     {
-        if capability.access == Access::Sync && settings && capability.permissions.len() == 2 {
-            request(
-                copy("Allow health sync", "允许同步健康数据"),
-                capability.permissions.clone(),
-                capability.summary(manifest),
-            );
-        } else if capability.access == Access::Measure && capability.permissions.len() == 2 {
-            request(
-                copy("Allow Bluetooth measurements", "允许蓝牙测量"),
-                capability.permissions.clone(),
-                capability.summary(manifest),
-            );
+        if (settings || capability.access != Access::Sync)
+            && let Some((label, description)) = capability.device_prompt(manifest)
+        {
+            request(label, capability.permissions, description);
         }
     }
     (!prompts.is_empty()).then(|| view().gap_3().pb_3().children(prompts).into_element())
@@ -403,7 +425,17 @@ pub(super) fn file_task_description(task: &navi_extensions::FileTask) -> String 
 }
 
 /// Disclose the actual requested window and categories, not just the grant name.
-pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> String {
+pub(crate) fn permission_description(manifest: &Manifest, permission: Permission) -> String {
+    let label = permission_label(permission);
+    let scope = permission_scope(manifest, permission);
+    if scope.is_empty() {
+        label.to_owned()
+    } else {
+        format!("{label}\n{scope}")
+    }
+}
+
+fn permission_scope(manifest: &Manifest, p: Permission) -> String {
     if p == Permission::UseBle {
         let profiles = manifest
             .ble
@@ -423,8 +455,7 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
             })
             .unwrap_or_default();
         return format!(
-            "{}\n{}\n{}",
-            permission_label(p),
+            "{}\n{}",
             copy(
                 "Connect only while this extension is in the foreground, using the reviewed profiles.",
                 "仅在本扩展位于前台时使用已审核的配置连接设备。"
@@ -433,14 +464,10 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
         );
     }
     if p == Permission::WriteMeasurementDrafts {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "Prepare device measurements for your native review. Saving requires your confirmation.",
                 "准备设备测量供你在原生页面核对，保存须你确认。"
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::RunIntegration {
         let origins = manifest
@@ -449,8 +476,7 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
             .map(|s| s.origins.join(" · "))
             .unwrap_or_default();
         return format!(
-            "{}\n{}\n{}",
-            permission_label(p),
+            "{}\n{}",
             copy(
                 "Authorize requests to the listed origins and foreground tasks if declared. The host keeps the key private.",
                 "授权访问以下服务；若声明前台任务则自动运行。密钥由宿主保管。"
@@ -459,74 +485,46 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
         );
     }
     if p == Permission::WriteHealthObservations {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "Save bounded dated observations under this package's own source. Existing records from other providers are not changed.",
                 "仅在本扩展来源下保存限定日期的观测，不修改其他来源的记录。"
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::ReadAssetHistory {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "All saved dates of recalculated net worth, missing rates and attributed change details. Native refresh and record navigation require your tap.",
                 "全部留存日期的重新估算净值、缺失汇率和变化归因明细。原生刷新与记录导航须你点击。"
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::ReadValuationSnapshots {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "Immutable recorded net worth, captured account balances, holdings and exchange rates. Does not read raw journal entries or alter snapshots.",
                 "已留存净值及当时账户余额、持仓和汇率。不读取原始账本交易，也不会改写快照。"
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::ReadValuationRecords {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "Saved exchange rates, daily price revisions, valuation audit records and the names affected by missing rates. Native manual-rate and refresh workflows require your tap.",
                 "已保存汇率、每日价格版本、估值变更记录及缺少汇率影响的资产名称。手工汇率录入和刷新须你点击。",
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::ReadHoldingDetails {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "Selected holding only: cost, quantity, gain, dividends, listing and quote provenance, complete paged trade and price observations. Opens native edit, receipt and explicit price-refresh workflows on your tap.",
                 "仅所选持仓：成本、数量、盈亏、股息、证券绑定及报价来源、完整分页交易与价格观测。点击时才打开原生编辑、凭证或价格刷新流程。",
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::ReadAccountDetails {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "Selected account only: opening and current balance, 30-day trend, complete paged transaction amounts, titles and note excerpts, balance-check history and correction identities. Native edit and recording require your tap.",
                 "仅所选账户：期初及当前余额、30 天趋势、完整分页流水金额、名称和备注摘要、核对历史及关联凭证标识。编辑与记录须你点击。",
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::ReadToday {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            copy(
+        return copy(
                 "Current-day nutrition, spending by currency, Garmin and goal; latest dated weight and weekly change; pending draft count and brief labels, setup and Review status. Opens native workflows only on your tap.",
                 "今日营养、分币种支出、Garmin 和目标；最近有日期的体重及每周变化；待确认草稿数量与简短标签、设置和回顾状态。仅在你点击时打开原生流程。",
-            )
-        );
+            ).to_owned();
     }
     if p == Permission::ReadReview
         && let Some(spec) = &manifest.inputs.review
@@ -576,8 +574,7 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
             ));
         }
         return format!(
-            "{}\n{} {}\n{}\n{}",
-            permission_label(p),
+            "{} {}\n{}\n{}",
             copy("Calendar weeks or months back:", "日历周或月最多往前："),
             spec.max_back,
             sections,
@@ -589,8 +586,7 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
     }
     if p == Permission::SourceTasks {
         return format!(
-            "{}\n{}\n{}",
-            permission_label(p),
+            "{}\n{}",
             copy(
                 "Every query is reviewed before sending to your configured Brave Search connection.",
                 "每次向已配置的 Brave Search 连接发送查询前均须审核。"
@@ -604,16 +600,12 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
         );
     }
     if p == Permission::FileTasks {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            manifest
-                .file_tasks
-                .iter()
-                .map(file_task_description)
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
+        return manifest
+            .file_tasks
+            .iter()
+            .map(file_task_description)
+            .collect::<Vec<_>>()
+            .join("\n");
     }
     if p == Permission::AssistantTools {
         let mut declared = manifest
@@ -642,12 +634,11 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
                     )
                 }),
         );
-        return format!("{}\n{}", permission_label(p), declared.join("\n"));
+        return declared.join("\n");
     }
     if p == Permission::ModelTasks {
         return format!(
-            "{}\n{}\n{}",
-            permission_label(p),
+            "{}\n{}",
             copy(
                 "Standalone tasks show their exact input and model before sending. Tasks marked for conversation can be completed within your requested assistant turn.",
                 "独立任务发送前会展示输入与模型。对话任务可在当前对话中完成。"
@@ -689,8 +680,7 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
     }
     if p == Permission::PublishServices {
         return format!(
-            "{}\n{}\n{}",
-            permission_label(p),
+            "{}\n{}",
             copy(
                 "Only owner-approved extension pairs may call these contracts.",
                 "仅已获你授权的扩展对可以调用这些契约。"
@@ -705,8 +695,7 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
     }
     if p == Permission::ObserveEvents {
         return format!(
-            "{}\n{}\n{}",
-            permission_label(p),
+            "{}\n{}",
             manifest
                 .subscriptions
                 .iter()
@@ -721,17 +710,13 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
         );
     }
     if p == Permission::ProposeRecords {
-        return format!(
-            "{}\n{}",
-            permission_label(p),
-            manifest
-                .draft_kinds
-                .iter()
-                .copied()
-                .map(draft_kind_label)
-                .collect::<Vec<_>>()
-                .join(" · ")
-        );
+        return manifest
+            .draft_kinds
+            .iter()
+            .copied()
+            .map(draft_kind_label)
+            .collect::<Vec<_>>()
+            .join(" · ");
     }
     let scope = match p {
         Permission::ReadRecords => manifest.inputs.records.as_ref().map(|spec| {
@@ -804,14 +789,13 @@ pub(crate) fn permission_description(manifest: &Manifest, p: Permission) -> Stri
         }),
         _ => None,
     };
-    let label = permission_label(p);
     match scope {
         Some((days, kinds)) => format!(
-            "{label}\n{days} {} · {}",
+            "{days} {} · {}",
             copy("calendar days", "个自然日"),
             kinds.join(" · ")
         ),
-        None => label.to_owned(),
+        None => String::new(),
     }
 }
 pub(crate) fn slot_label(s: Slot) -> &'static str {

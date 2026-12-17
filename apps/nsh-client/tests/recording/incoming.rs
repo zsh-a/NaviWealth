@@ -601,6 +601,14 @@ fn remember_current_category_during_receipt_review_only_takes_effect_on_confirma
     Ok(())
 }
 
+fn write_receipt(path: &Path, text: String) {
+    std::fs::write(
+        path,
+        format!("NAVI-TRACE/1 33333333333333333333333333333333\n{text}"),
+    )
+    .unwrap();
+}
+
 #[test]
 fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String> {
     use navi_finance::{
@@ -619,7 +627,7 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
     );
     rules.remember_payee("Lunch", defaults::expense("餐饮"));
     repository::save_rules(&db, &rules).unwrap();
-    let spool = dir.path().join("naviwealth-auto-receipts");
+    let spool = dir.path().join("naviwealth-auto-receipts-v1");
     std::fs::create_dir_all(&spool).unwrap();
     let text = |id: &str, amount: usize, payee: &str| {
         format!(
@@ -629,7 +637,7 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
     };
     let file = |id: &str, amount, payee: &str| {
         let path = spool.join(format!("{id}.txt"));
-        std::fs::write(&path, text(id, amount, payee)).unwrap();
+        write_receipt(&path, text(id, amount, payee));
         json!({"path":path})
     };
     let storage = MemoryStorage::new(account(true));
@@ -713,7 +721,7 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
 fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spool()
 -> Result<(), String> {
     let source = tempfile::tempdir().unwrap();
-    let spool = source.path().join("naviwealth-auto-receipts");
+    let spool = source.path().join("naviwealth-auto-receipts-v1");
     std::fs::create_dir_all(&spool).unwrap();
     let receipt_file = spool.join("a1b2c3d4.txt");
     let receipt_text = format!(
@@ -729,14 +737,13 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
     .unwrap();
     let duplicate = spool.join("variant.txt");
     let later = spool.join("later.txt");
-    std::fs::write(
+    write_receipt(
         &duplicate,
         receipt_text
             .replace("12:34:56", "12:35:00")
             .replace("1796703003", "1796703007")
             .replace("麦当劳", "Updated merchant"),
-    )
-    .unwrap();
+    );
     std::fs::write(
         &later,
         format!(
@@ -751,6 +758,22 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
     std::fs::write(&outside, &receipt_text).unwrap();
 
     let (dir, mut app) = share("", vec![]);
+    app.wait_for("id:native-today-overview")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute_batch("CREATE TRIGGER block_queue BEFORE INSERT ON finance_receipt_queue BEGIN SELECT RAISE(ABORT, 'full'); END;").unwrap();
+    let malformed = spool.join("malformed.txt");
+    std::fs::write(&malformed, "missing header").unwrap();
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[{"path":receipt_file},{"path":malformed}]}),
+    )?;
+    app.wait_until("invalid envelope discarded", GONE, |_| !malformed.exists())?;
+    assert!(
+        receipt_file.exists(),
+        "failed enqueue must preserve the original"
+    );
+    assert_eq!(navi_finance::import::receipts::count(&db).unwrap(), 0);
+    db.execute_batch("DROP TRIGGER block_queue").unwrap();
     app.send_host_event(
         "accessibility.receipts",
         json!({
@@ -774,7 +797,6 @@ fn accessibility_spooled_receipts_queue_for_review_and_refuse_paths_outside_spoo
         "files outside the spool folder are never read or removed"
     );
 
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     app.wait_until("two distinct payment results", GONE, |_| {
         !later.exists() && navi_finance::import::receipts::count(&db).unwrap() >= 2
     })?;
@@ -864,14 +886,17 @@ fn payment_notice_spool_reaches_review_with_observed_time_and_local_identity() -
 {
     use navi_finance::{import::receipts, repository};
     let source = tempfile::tempdir().unwrap();
-    let spool = source.path().join("naviwealth-auto-receipts");
+    let spool = source.path().join("naviwealth-auto-receipts-v1");
     std::fs::create_dir_all(&spool).unwrap();
     let notice = spool.join("notice.txt");
     let reference = "notice-0123456789abcdef0123456789abcdef";
-    std::fs::write(&notice, format!(
-        "支付宝\n交易类型：商户消费\n交易状态：支付成功\n通知时间：{} 12:34:56\n实付金额：¥18.50\n交易订单号：{reference}\n交易对方：示例订阅",
-        today()
-    )).unwrap();
+    write_receipt(
+        &notice,
+        format!(
+            "支付宝\n交易类型：商户消费\n交易状态：支付成功\n通知时间：{} 12:34:56\n实付金额：¥18.50\n交易订单号：{reference}\n交易对方：示例订阅",
+            today()
+        ),
+    );
     let (dir, mut app) = share("", vec![]);
     app.send_host_event("accessibility.receipts", json!({"files":[{"path":notice}]}))?;
     app.wait_for("id:extension-action-review-receipts")?;
@@ -899,15 +924,15 @@ fn bank_sms_manual_and_automatic_evidence_share_the_queue_and_require_confirmati
 -> Result<(), String> {
     use navi_finance::{account::Account, import::receipts, repository};
     let source = tempfile::tempdir().unwrap();
-    let spool = source.path().join("naviwealth-auto-receipts");
+    let spool = source.path().join("naviwealth-auto-receipts-v1");
     std::fs::create_dir_all(&spool).unwrap();
     let automatic = spool.join("a1b2c3d4.txt");
     let invalid = spool.join("invalid.txt");
     let manual_id = "sms-00000000000000000000000000000001";
     let automatic_id = "sms-00000000000000000000000000000002";
     let manual = bank_sms_receipt(manual_id, "88.00");
-    std::fs::write(&automatic, bank_sms_receipt(automatic_id, "12.50")).unwrap();
-    std::fs::write(&invalid, bank_sms_receipt("invalid", "99.00")).unwrap();
+    write_receipt(&automatic, bank_sms_receipt(automatic_id, "12.50"));
+    write_receipt(&invalid, bank_sms_receipt("invalid", "99.00"));
     let (dir, mut app) = share(&manual, vec![]);
     app.wait_for("id:extension-action-review-receipts")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();

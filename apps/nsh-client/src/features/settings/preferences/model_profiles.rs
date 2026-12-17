@@ -5,7 +5,7 @@
 //! matching metadata. A failed write or interrupted process never associates
 //! a newly entered credential with an older endpoint.
 
-use super::{KEY, Settings, settings};
+use super::{Settings, commit, settings, write_metadata};
 use crate::{
     extension_host as extensions,
     features::{assistant, models::profile::ModelAccount, review::review_reading},
@@ -80,11 +80,6 @@ fn blocked_error() -> String {
         "请先等待当前模型任务完成或取消任务。",
     )
     .into()
-}
-
-fn write_metadata(value: &Settings) -> Result<(), String> {
-    let json = serde_json::to_string(value).map_err(|_| storage_error())?;
-    Storage::set_item(KEY, json).map_err(|_| storage_error())
 }
 
 pub(super) fn load(loaded: &mut Settings, readable: bool) {
@@ -299,14 +294,13 @@ pub fn save_model_profile(
     // with stale authorization.
     if let Err(error) = obsolete
         .map_or(Ok(()), |key| assistant::access::forget(&key))
-        .and_then(|()| write_metadata(&next))
+        .and_then(|()| commit(next))
     {
         if let Some(key) = candidate_key {
             Storage::remove_item(&key);
         }
         return Err(error);
     }
-    settings().set(next);
     if key_changed && let Some(key) = previous_key {
         Storage::remove_item(&key);
     }
@@ -330,9 +324,7 @@ pub fn select_model(id: &str) -> Result<(), String> {
         return Err(blocked_error());
     }
     next.active_model = Some(id.into());
-    write_metadata(&next)?;
-    settings().set(next);
-    Ok(())
+    commit(next)
 }
 
 pub fn remove_model(id: &str) -> Result<(), String> {
@@ -362,8 +354,7 @@ pub fn remove_model(id: &str) -> Result<(), String> {
     {
         assistant::access::forget(&service)?;
     }
-    write_metadata(&next)?;
-    settings().set(next);
+    commit(next)?;
     if let Some(key) = removed.secret_key() {
         Storage::remove_item(&key);
     }
@@ -372,6 +363,7 @@ pub fn remove_model(id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{KEY, Theme, current, edit, theme_snapshot};
     use super::*;
     use crate::features::models::profile::Provider;
     use nsh_core::storage::{StorageBackend, StorageChange};
@@ -431,7 +423,6 @@ mod tests {
             FIRST_ID
         );
         let edited = model_profile(FIRST_ID).unwrap();
-        assert!(Storage::get_item(&first_slot).is_none());
         assert!(Storage::get_item(&first_slot).is_none());
         let new_key = edited.secret_key().unwrap();
         assert!(new_key.starts_with(SECRET_PREFIX));
@@ -527,6 +518,19 @@ mod tests {
         assert_eq!(original.api_key, "first-synthetic-key");
         let bytes = Storage::get_item(KEY).unwrap();
         let original_keys = Storage::get_all_keys();
+        let before = current();
+        assert!(
+            edit(|s| {
+                s.theme = Theme::Jade;
+                s.height_cm = Some(181);
+            })
+            .is_err()
+        );
+        super::super::edit_or_notify(|s| s.theme = Theme::Jade);
+        assert!(super::super::take_save_failure().is_some());
+        assert!(super::super::take_save_failure().is_none());
+        assert_eq!(theme_snapshot(), before.theme);
+        assert_eq!(current(), before);
         let candidate = account(
             "https://changed.example.test/v1",
             "changed-model",

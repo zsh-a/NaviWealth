@@ -6,7 +6,7 @@ For an intermittent issue, enable detailed recording for the relevant module, re
 
 ## Follow a payment
 
-Android assigns a random trace ID to an admitted capture. The receipt envelope can carry a `NAVI-TRACE/1` header with 32 lowercase hex digits. Rust validates and strips the header before calling the reader. Plain receipts are also accepted.
+Android assigns a random trace ID to an admitted capture. The receipt envelope requires a `NAVI-TRACE/1` header with 32 lowercase hex digits. Rust validates and strips the header before calling the reader.
 
 Trace collection, parser decision, duplicate check, handoff, queue insertion, review, discard, commit, refresh and Undo. A duplicate can reference another opaque trace. A pending receipt keeps its trace across restart and backup restore. The log itself is not part of the business backup.
 

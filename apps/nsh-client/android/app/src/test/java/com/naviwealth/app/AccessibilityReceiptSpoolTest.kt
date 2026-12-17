@@ -46,7 +46,7 @@ class AccessibilityReceiptSpoolTest {
     }
 
     @Test
-    fun headerDoesNotConsumeCanonicalReceiptBudgetAndLegacyFilesRemainDiscoverable() {
+    fun headerDoesNotConsumeCanonicalReceiptBudget() {
         val folder = tempFolder.newFolder("spool-capacity")
         val spool = AccessibilityReceiptSpool(folder)
         val body = "a".repeat(AccessibilityReceiptSpool.MAX_BYTES)
@@ -54,15 +54,14 @@ class AccessibilityReceiptSpoolTest {
         assertTrue(written is AccessibilityReceiptSpool.WriteResult.Written)
         val file = (written as AccessibilityReceiptSpool.WriteResult.Written).file
         assertEquals(AccessibilityReceiptSpool.MAX_BYTES.toLong() + 46, file.length())
-        val legacy = folder.resolve("legacy.txt").apply { writeText("legacy canonical receipt") }
-        assertTrue(legacy in spool.pendingFiles())
+        assertEquals(listOf(file), spool.pendingFiles())
     }
 
     @Test
     fun successfulEvictionReportsExactlyHowManyReceiptsWereRemoved() {
         val folder = tempFolder.newFolder("spool-full")
         repeat(AccessibilityReceiptSpool.MAX_FILES) {
-            folder.resolve("legacy-$it.txt").writeText("legacy canonical receipt")
+            folder.resolve("receipt-$it.txt").writeText("NAVI-TRACE/1 $trace\ncanonical receipt")
         }
         val spool = AccessibilityReceiptSpool(folder)
         val written = spool.write("alipay", "ref-new", "canonical receipt", trace)

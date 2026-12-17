@@ -249,6 +249,11 @@ pub fn home_page() -> NavPage {
     };
     provide_context(sheets);
     open_shared(sheets);
+    effect(|| {
+        if let Some(message) = crate::features::settings::preferences::take_save_failure() {
+            show_toast(message, None);
+        }
+    });
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     crate::app::preview::home_opened(sheets.finance);
     nav_page()

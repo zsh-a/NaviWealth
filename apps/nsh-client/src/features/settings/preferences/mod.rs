@@ -107,43 +107,40 @@ pub const HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 80..=230;
 
 /// Everything the user set.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     models: Vec<ModelProfile>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     active_model: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub insight_options: Option<crate::features::assistant::studio::insights::Options>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_kcal: Option<f64>,
-    #[serde(default)]
     pub ledger: LedgerDefaults,
     /// The body profile: BMI now, scale estimates later. Never a secret.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub height_cm: Option<u16>,
     /// An actual user-supplied calendar date, never inferred from an estimate.
     #[serde(
-        default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "read_birth_date"
     )]
     pub birth_date: Option<Day>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sex: Option<Sex>,
     /// The goal weight, in kilograms (`None` clears it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_kg: Option<f64>,
     /// Optional monthly CNY spending budget, in integer minor units (`None` clears it).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub monthly_budget_minor: Option<i64>,
     /// Light, dark, or the device's choice.
-    #[serde(default)]
     pub appearance: Appearance,
     /// Active built-in color palette.
-    #[serde(default)]
     pub theme: Theme,
     /// The default for new scale sessions, never a historical recalculation.
-    #[serde(default, deserialize_with = "read_scale_algorithm")]
+    #[serde(deserialize_with = "read_scale_algorithm")]
     pub scale_algorithm: Algorithm,
 }
 
@@ -169,29 +166,70 @@ pub fn load() {
         .and_then(|raw| serde_json::from_str::<Settings>(raw).ok());
     let readable = raw.is_none() || parsed.is_some();
     let mut loaded = parsed.unwrap_or_default();
-    loaded.goal_kcal = loaded.goal_kcal.filter(|goal| GOAL_RANGE.contains(goal));
-    loaded.height_cm = loaded
-        .height_cm
-        .filter(|height| HEIGHT_RANGE.contains(height));
-    loaded.goal_kg = loaded
-        .goal_kg
-        .filter(|goal| weight::valid_kg(*goal))
-        .map(weight::rounded);
-    loaded.monthly_budget_minor = loaded
-        .monthly_budget_minor
-        .filter(|budget| *budget > 0 && *budget <= 10_000_000_000);
+    normalize(&mut loaded);
     model_profiles::load(&mut loaded, readable);
     ACTIVE_THEME.with(|cell| cell.set(loaded.theme));
     settings().set(loaded);
 }
 
-fn persist(value: &Settings) {
-    if serde_json::to_string(value)
-        .ok()
-        .is_none_or(|json| Storage::set_item(KEY, json).is_err())
-    {
-        log::error!("settings: device storage is full; the change was not kept");
+fn normalize(value: &mut Settings) {
+    value.goal_kcal = value.goal_kcal.filter(|goal| GOAL_RANGE.contains(goal));
+    value.height_cm = value
+        .height_cm
+        .filter(|height| HEIGHT_RANGE.contains(height));
+    value.goal_kg = value
+        .goal_kg
+        .filter(|goal| weight::valid_kg(*goal))
+        .map(weight::rounded);
+    value.monthly_budget_minor = value
+        .monthly_budget_minor
+        .filter(|v| crate::features::capture::model::valid_budget(*v));
+}
+
+fn write_metadata(value: &Settings) -> Result<(), String> {
+    let error =
+        || crate::i18n::catalog::copy("Could not save preferences", "偏好保存失败").to_owned();
+    let json = serde_json::to_string(value).map_err(|_| error())?;
+    Storage::set_item(KEY, json).map_err(|_| error())
+}
+
+fn commit(next: Settings) -> Result<(), String> {
+    if settings().with_untracked(|current| *current == next) {
+        return Ok(());
     }
+    write_metadata(&next)?;
+    ACTIVE_THEME.with(|cell| cell.set(next.theme));
+    settings().set(next);
+    Ok(())
+}
+
+/// Publish a preference change only once the complete snapshot is durable.
+pub(crate) fn edit(change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let mut next = settings().get_untracked();
+    change(&mut next);
+    normalize(&mut next);
+    commit(next)
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct SaveFailure(Option<String>);
+
+/// Immediate controls and post-commit updates have no inline error field.
+pub(crate) fn edit_or_notify(change: impl FnOnce(&mut Settings)) {
+    if let Err(error) = edit(change) {
+        notify_save_failure(error);
+    }
+}
+
+pub(crate) fn notify_save_failure(error: String) {
+    global::<SaveFailure>().set(SaveFailure(Some(error)));
+}
+
+pub(crate) fn take_save_failure() -> Option<String> {
+    let failure = global::<SaveFailure>();
+    let message = failure.get().0?;
+    failure.set(SaveFailure(None));
+    Some(message)
 }
 
 /// The settings (tracked).
@@ -205,13 +243,7 @@ pub(crate) fn insight_options() -> crate::features::assistant::studio::insights:
 pub(crate) fn edit_insight_options(
     change: impl FnOnce(&mut crate::features::assistant::studio::insights::Options),
 ) -> Result<(), String> {
-    let mut next = settings().get_untracked();
-    change(next.insight_options.get_or_insert_default());
-    let raw = serde_json::to_string(&next).map_err(|_| "settings_format")?;
-    Storage::set_item(KEY, raw)
-        .map_err(|_| crate::i18n::catalog::copy("Could not save preferences", "偏好保存失败"))?;
-    settings().set(next);
-    Ok(())
+    edit(|s| change(s.insight_options.get_or_insert_default()))
 }
 
 /// The daily goal in kcal, when set (tracked).
@@ -222,22 +254,6 @@ pub fn goal() -> Option<f64> {
 /// Optional monthly spending budget in CNY minor units (tracked).
 pub fn monthly_budget() -> Option<i64> {
     settings().with(|s| s.monthly_budget_minor)
-}
-
-/// Keeps (or clears) the optional monthly spending budget in CNY minor units.
-pub fn save_monthly_budget(budget: Option<i64>) {
-    settings().update(|s| {
-        s.monthly_budget_minor = budget.filter(|v| *v > 0 && *v <= 10_000_000_000);
-        persist(s);
-    });
-}
-
-/// Keeps the daily goal (`None` clears it; out of range is not kept).
-pub fn save_goal(goal_kcal: Option<f64>) {
-    settings().update(|s| {
-        s.goal_kcal = goal_kcal.filter(|goal| GOAL_RANGE.contains(goal));
-        persist(s);
-    });
 }
 
 /// The height in centimetres, when set (tracked).
@@ -280,17 +296,6 @@ pub fn scale_algorithm() -> Algorithm {
     settings().with(|s| s.scale_algorithm)
 }
 
-/// Publish only after the preference was actually kept. This writes no
-/// measurement and leaves credentials in their separate storage key.
-pub fn save_scale_algorithm(algorithm: Algorithm) -> Result<(), String> {
-    let mut next = settings().get_untracked();
-    next.scale_algorithm = algorithm;
-    let body = serde_json::to_string(&next).map_err(|_| "Invalid settings")?;
-    Storage::set_item(KEY, body).map_err(|_| "Could not keep the algorithm preference")?;
-    settings().set(next);
-    Ok(())
-}
-
 /// The sex the estimates need, when set (tracked).
 pub fn sex() -> Option<Sex> {
     settings().with(|s| s.sex)
@@ -301,72 +306,15 @@ pub fn goal_kg() -> Option<f64> {
     settings().with(|s| s.goal_kg)
 }
 
-/// Keeps the height (`None` clears it; outside the range is not kept).
-pub fn save_height(height_cm: Option<u16>) {
-    settings().update(|s| {
-        s.height_cm = height_cm.filter(|height| HEIGHT_RANGE.contains(height));
-        persist(s);
-    });
-}
-
-/// Keeps a genuine birth date, or clears it. Invalid ages leave the saved
-/// profile unchanged.
-pub fn save_birth_date(birth_date: Option<Day>) -> bool {
-    if birth_date.is_some_and(|date| age_on(date, crate::infrastructure::clock::today()).is_none())
-    {
-        return false;
-    }
-    settings().update(|s| {
-        s.birth_date = birth_date;
-        persist(s);
-    });
-    true
-}
-
-/// Keeps the sex the estimates need (`None` clears it).
-pub fn save_sex(sex: Option<Sex>) {
-    settings().update(|s| {
-        s.sex = sex;
-        persist(s);
-    });
-}
-
-/// Keeps the goal weight (`None` clears it; out of range is not kept).
-pub fn save_goal_kg(goal_kg: Option<f64>) {
-    settings().update(|s| {
-        s.goal_kg = goal_kg
-            .filter(|goal| weight::valid_kg(*goal))
-            .map(weight::rounded);
-        persist(s);
-    });
-}
-
 /// The appearance the app asks for (tracked); the root hands each change to
 /// the engine.
 pub fn appearance() -> Appearance {
     settings().with(|s| s.appearance)
 }
 
-/// Keeps the appearance. Takes effect at once; there is no Save.
-pub fn save_appearance(appearance: Appearance) {
-    settings().update(|s| {
-        s.appearance = appearance;
-        persist(s);
-    });
-}
-
 /// The active built-in color theme (tracked).
 pub fn theme() -> Theme {
     settings().with(|s| s.theme)
-}
-
-/// Persists the chosen built-in color theme immediately.
-pub fn save_theme(theme: Theme) {
-    ACTIVE_THEME.with(|cell| cell.set(theme));
-    settings().update(|s| {
-        s.theme = theme;
-        persist(s);
-    });
 }
 
 /// Last confirmed choices are preferences, not ledger truth. Accounts are
@@ -377,11 +325,4 @@ pub struct LedgerDefaults {
     pub other: Option<String>,
     pub expense: Option<String>,
     pub income: Option<String>,
-}
-
-pub fn save_ledger_defaults(defaults: LedgerDefaults) {
-    settings().update(|s| {
-        s.ledger = defaults;
-        persist(s);
-    });
 }

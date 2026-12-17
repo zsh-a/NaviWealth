@@ -433,15 +433,10 @@ pub struct CaptureUndo {
     balance_days: HashMap<Account, jiff::civil::Date>,
     balance_checks: Vec<repository::BalanceCheck>,
     /// The monthly budget before and after this batch, when it changed it.
-    budget: Option<(Option<i64>, Option<i64>)>,
+    pub(super) budget: Option<(Option<i64>, Option<i64>)>,
 }
 
 impl CaptureUndo {
-    /// The budget this batch set, applied once its transaction has committed.
-    pub fn budget_change(&self) -> Option<Option<i64>> {
-        self.budget.map(|(_, after)| after)
-    }
-
     /// Publish one transaction-level change set after durable commit/undo.
     /// Other domain snapshots retain their original identity and revisions.
     pub(super) fn reflect(&self, adding: bool) {
@@ -822,7 +817,9 @@ pub fn undo(receipt: &CaptureUndo) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     nsh_core::prelude::batch(|| {
         if let Some((before, _)) = receipt.budget {
-            crate::features::settings::preferences::save_monthly_budget(before);
+            crate::features::settings::preferences::edit_or_notify(|s| {
+                s.monthly_budget_minor = before
+            });
         }
         receipt.reflect(false);
     });

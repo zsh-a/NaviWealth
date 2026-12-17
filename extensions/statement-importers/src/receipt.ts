@@ -3,29 +3,55 @@ import { dateTime, parseMinor } from "./scalars";
 
 const smsBanks = new Set(["招商银行", "建设银行", "工商银行", "中国银行", "农业银行"]);
 
-/** Only the normalized transaction evidence from the Android host, never raw SMS. */
-function parseBankSms(lines: string[]): NaviExtension.ImportReport {
+const bankFields = new Set([
+  "银行",
+  "卡种",
+  "尾号",
+  "交易类型",
+  "交易时间",
+  "实付金额",
+  "凭证编号",
+  "交易对方",
+]);
+
+const paymentFields = new Set([
+  "交易类型",
+  "交易状态",
+  "支付时间",
+  "通知时间",
+  "实付金额",
+  "交易单号",
+  "交易订单号",
+  "交易对方",
+  "支付方式",
+]);
+
+function readFields(lines: string[], accepted: Set<string>, maxLength: number) {
   const fields = new Map<string, string>();
-  const accepted = new Set([
-    "银行",
-    "卡种",
-    "尾号",
-    "交易类型",
-    "交易时间",
-    "实付金额",
-    "凭证编号",
-    "交易对方",
-  ]);
   for (const line of lines.slice(1)) {
     const field = /^([^:：]+)[:：]\s*(.+)$/u.exec(line.trim());
     if (!field || !accepted.has(field[1]) || fields.has(field[1])) {
-      throw new Error("Unsupported or ambiguous bank SMS field");
+      return undefined;
     }
     const value = field[2].trim();
-    if (!value || [...value].length > 128 || /\p{Cc}/u.test(value)) {
-      throw new Error("Invalid bank SMS field");
+    if (!value || [...value].length > maxLength || /\p{Cc}/u.test(value)) {
+      return undefined;
     }
     fields.set(field[1], value);
+  }
+  return fields;
+}
+
+// A rejected receipt is a completed parse. Throw only on execution failure.
+function malformed(source: "bank-sms" | "wechat" | "alipay"): NaviExtension.ImportReport {
+  return { source, rows: [], issues: [{ line: 1, code: "malformed-row" }], candidate_count: 1 };
+}
+
+/** Only the normalized transaction evidence from the Android host, never raw SMS. */
+function parseBankSms(lines: string[]): NaviExtension.ImportReport {
+  const fields = readFields(lines, bankFields, 128);
+  if (!fields) {
+    return malformed("bank-sms");
   }
   const bank = fields.get("银行") ?? "";
   const card = fields.get("卡种");
@@ -48,7 +74,7 @@ function parseBankSms(lines: string[]): NaviExtension.ImportReport {
     !reference ||
     !/^sms-[0-9a-f]{32}$/.test(reference)
   ) {
-    throw new Error("Incomplete or unsupported bank SMS receipt");
+    return malformed("bank-sms");
   }
   const merchant = fields.get("交易对方");
   return {
@@ -83,31 +109,9 @@ export function parseReceipt(text: string): NaviExtension.ImportReport | undefin
   if (!source) {
     return undefined;
   }
-  const fields = new Map<string, string>();
-  const accepted = new Set([
-    "交易类型",
-    "交易状态",
-    "支付时间",
-    "通知时间",
-    "实付金额",
-    "交易单号",
-    "交易订单号",
-    "交易对方",
-    "支付方式",
-  ]);
-  for (const line of lines.slice(1)) {
-    if (!line.trim()) {
-      continue;
-    }
-    const match = /^([^:：]+)[:：]\s*(.+)$/u.exec(line.trim());
-    if (!match || !accepted.has(match[1]) || fields.has(match[1])) {
-      throw new Error("Unsupported or ambiguous receipt field");
-    }
-    const value = match[2].trim();
-    if (!value || value.length > 256 || /\p{Cc}/u.test(value)) {
-      throw new Error("Invalid receipt field");
-    }
-    fields.set(match[1], value);
+  const fields = readFields(lines, paymentFields, 256);
+  if (!fields) {
+    return malformed(source);
   }
 
   const kind = fields.get("交易类型");
@@ -132,7 +136,7 @@ export function parseReceipt(text: string): NaviExtension.ImportReport | undefin
     (!isNotice && /^notice-[0-9a-f]{32}$/.test(ref)) ||
     fields.has(source === "wechat" ? "交易订单号" : "交易单号")
   ) {
-    throw new Error("Incomplete or unsupported payment receipt");
+    return malformed(source);
   }
   const payee = fields.get("交易对方");
   const method = fields.get("支付方式");

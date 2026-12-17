@@ -252,7 +252,7 @@ fn editor(
                             defaults.other = form.other.account().map(|a| a.to_string())
                         }
                     }
-                    settings::save_ledger_defaults(defaults);
+                    settings::edit_or_notify(|s| s.ledger = defaults);
                     dismiss_keyboard();
                     open.set(None);
                     return true;

@@ -188,13 +188,52 @@ def normalize_capture(draft):
             )
 
 
+def normalize_plan(plan):
+    require(isinstance(plan, dict), "无法识别复盘计划")
+    for old, key in (("drill_down", "links"), ("basis", "checkpoints")):
+        if old in plan:
+            require(key not in plan, "复盘计划存在冲突字段")
+            plan[key] = plan.pop(old)
+    links = plan.setdefault("links", [])
+    if isinstance(links, bool):
+        plan["links"] = [{"from": "category", "step": "merchant", "when": "top"}] if links else []
+    checkpoints = plan.setdefault("checkpoints", [])
+    if checkpoints is None:
+        plan["checkpoints"] = []
+    elif isinstance(checkpoints, dict):
+        require("revision" in checkpoints and checkpoints.keys() <= {"category", "revision"},
+                "复盘计划的分析依据不完整")
+        category = checkpoints.get("category")
+        plan["checkpoints"] = [{
+            "source": "category",
+            "leader": {"Category": category} if category is not None else None,
+            "revision": checkpoints["revision"],
+        }]
+    require(isinstance(plan["links"], list) and isinstance(plan["checkpoints"], list),
+            "无法识别复盘计划")
+
+
 def normalize_rows(db):
     # The assistant accounts for serialized UTF-8 bytes, not JSON character count.
     composers = db.execute("""
-        SELECT session_id, body, json_remove(body, '$.workspace.muted_until')
-        FROM assistant_composers WHERE json_type(body, '$.workspace.muted_until') IS NOT NULL
+        SELECT session_id, body FROM assistant_composers
+        WHERE json_type(body, '$.workspace.muted_until') IS NOT NULL
+           OR json_type(body, '$.workspace.plan') IS NOT NULL
+           OR json_array_length(body, '$.workspace.routines') > 0
     """)
-    for session, previous, current in composers.fetchall():
+    for session, previous in composers.fetchall():
+        composer = json.loads(previous)
+        workspace = composer.get("workspace")
+        if not workspace:
+            continue
+        workspace.pop("muted_until", None)
+        if workspace.get("plan") is not None:
+            normalize_plan(workspace["plan"])
+        for routine in workspace.get("routines", []):
+            normalize_plan(routine)
+        current = json.dumps(composer, ensure_ascii=False, separators=(",", ":"))
+        if previous == current:
+            continue
         delta = len(current.encode()) - len(previous.encode())
         db.execute(
             "UPDATE assistant_composers SET body=? WHERE session_id=?",

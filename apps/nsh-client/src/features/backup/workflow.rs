@@ -1,7 +1,7 @@
 //! Manual files, WebDAV and local recovery share one encrypted snapshot and
 //! one verified restore. Daily uploads deliberately omit photo files.
 
-use nsh_core::{prelude::*, storage::Storage};
+use nsh_core::{picker::PickedFile, prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -382,42 +382,33 @@ pub(crate) async fn seal_snapshot(
     .map_err(|_| Failure::Storage)?
 }
 
-/// Backs up when configured: always when `force`, else once a day.
-pub async fn backup_now(force: bool) -> Result<(), Failure> {
-    if !force
-        && (!untracked(automatic_enabled)
-            || !network().online()
-            || !state().with_untracked(|s| s.retry.ready(clock::now_ms())))
-    {
-        return Ok(());
-    }
+fn automatic_due() -> bool {
     let today = clock::today().to_string();
-    let due = force
-        || state().with_untracked(|s| s.kept.last_backup_day.as_deref() != Some(today.as_str()));
-    if !due {
-        return Ok(());
-    }
+    lifecycle() == nsh_core::platform::Lifecycle::Active
+        && untracked(automatic_enabled)
+        && network().online()
+        && state().with_untracked(|s| {
+            s.retry.ready(clock::now_ms()) && s.kept.last_backup_day.as_deref() != Some(&today)
+        })
+}
+
+/// Recheck after waiting: another task may have run or the day may have changed.
+pub async fn backup_now(force: bool) -> Result<(), Failure> {
     let _permit = if force {
         None
     } else {
+        if !automatic_due() {
+            return Ok(());
+        }
         let Some(permit) = tasks::automatic(tasks::AutomaticTask::Backup).await else {
             return Ok(());
         };
-        if lifecycle() != nsh_core::platform::Lifecycle::Active
-            || !untracked(automatic_enabled)
-            || !network().online()
-            || !state().with_untracked(|s| s.retry.ready(clock::now_ms()))
-        {
+        if !automatic_due() {
             return Ok(());
         }
         Some(permit)
     };
     let today = clock::today().to_string();
-    if !force
-        && state().with_untracked(|s| s.kept.last_backup_day.as_deref() == Some(today.as_str()))
-    {
-        return Ok(());
-    }
     let (folder, passphrase) = begin()?;
     let diagnostic = Operation::start("backup", "backup.webdav");
     state().update(|s| s.status = Status::Running);
@@ -446,49 +437,51 @@ pub async fn list() -> Result<Vec<String>, Failure> {
     Ok(folder.list().await?)
 }
 
-/// A backup fetched, opened and checked without touching the device: what it holds against
-/// what the device holds now. Restoring it takes a safety copy first.
-#[derive(Clone)]
-pub struct Preview {
+#[derive(Clone, PartialEq)]
+pub(crate) enum Source {
+    Remote(String),
+    Safety(String),
+    Local(PickedFile),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Impact {
     pub backup: db::Contents,
     pub current: db::Contents,
     pub photos: usize,
     pub missing: usize,
-    bundle: std::rc::Rc<Bundle>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct Preview {
+    pub impact: Impact,
+    bundle: Bundle,
     revision: (u64, i64),
-    /// The passphrase that opened it; safety copy uses the current key if saved.
     passphrase: String,
 }
 
-impl PartialEq for Preview {
-    /// Two previews are the same check of the same backup.
-    fn eq(&self, other: &Self) -> bool {
-        std::rc::Rc::ptr_eq(&self.bundle, &other.bundle)
-    }
-}
-
-/// Stage one of a restore: fetch `name`, open it with the kept passphrase and dry-run its
-/// database. A wrong passphrase or a malformed backup fails here with nothing changed.
-pub async fn preview(name: String, typed: String) -> Result<Preview, Failure> {
-    let folder = folder();
-    if !folder.is_complete() {
-        return Err(Failure::NotConfigured);
-    }
+pub(crate) async fn preview(source: Source, typed: String) -> Result<Preview, Failure> {
     let passphrase = restore_key(&typed)?;
     let previous = claim().ok_or(Failure::Busy)?;
-    let result = async {
-        let file = folder.get(&name).await?;
-        open_preview(file, passphrase).await
-    }
-    .await;
+    let result = open_preview(source, passphrase).await;
     release(previous);
     result
 }
 
-/// Opens `file` with `passphrase` off the main thread and dry-runs its database.
-pub(crate) async fn open_preview(file: Vec<u8>, passphrase: String) -> Result<Preview, Failure> {
+async fn open_preview(source: Source, passphrase: String) -> Result<Preview, Failure> {
+    let file = match source {
+        Source::Remote(name) => {
+            let folder = folder();
+            if !folder.is_complete() {
+                return Err(Failure::NotConfigured);
+            }
+            folder.get(&name).await?.into()
+        }
+        Source::Safety(name) => super::backup_file::read_safety(name).await?.into(),
+        Source::Local(file) => file.data,
+    };
     let key = passphrase.clone();
-    let (_, bundle) = background(async move { backup::open(&file, &key) })
+    let (_, bundle) = background(async move { backup::open(file.bytes(), &key) })
         .await
         .map_err(|_| Failure::Storage)??;
     // Capture the exact current revision and inventory before exercising the
@@ -504,14 +497,16 @@ pub(crate) async fn open_preview(file: Vec<u8>, passphrase: String) -> Result<Pr
         .map_err(restore_failure)?;
     check_revision(revision)?;
     Ok(Preview {
-        backup,
-        current,
-        missing,
-        photos: bundle.photos.len(),
-        bundle: std::rc::Rc::new(Bundle {
+        impact: Impact {
+            current,
+            backup,
+            missing,
+            photos: bundle.photos.len(),
+        },
+        bundle: Bundle {
             database,
             photos: bundle.photos,
-        }),
+        },
         revision,
         passphrase,
     })
@@ -546,8 +541,7 @@ pub async fn restore_previewed(preview: Preview) -> Result<usize, Failure> {
         let key = kept_passphrase().unwrap_or_else(|| preview.passphrase.clone());
         let safety = crate::features::backup::backup_file::safety_copy(key).await?;
         check_revision(preview.revision)?;
-        let bundle = std::rc::Rc::try_unwrap(preview.bundle).unwrap_or_else(|rc| (*rc).clone());
-        apply(bundle, preview.revision, safety).await
+        apply(preview.bundle, preview.revision, safety).await
     }
     .await;
     release(previous);

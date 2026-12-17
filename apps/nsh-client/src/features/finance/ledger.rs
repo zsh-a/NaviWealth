@@ -735,7 +735,7 @@ pub fn edit_account(
             *a = Some(new.to_string());
         }
     }
-    crate::features::settings::preferences::save_ledger_defaults(defaults);
+    crate::features::settings::preferences::edit_or_notify(|s| s.ledger = defaults);
     Ok(())
 }
 

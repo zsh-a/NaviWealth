@@ -43,7 +43,6 @@ pub struct Checkpoint {
     pub source: Dimension,
     pub leader: Option<Focus>,
     /// None when either period has no observations, or the values are equal.
-    #[serde(default)]
     change: Option<When>,
     revision: [u8; 32],
 }
@@ -92,50 +91,6 @@ impl Checkpoint {
     }
 }
 
-// Convert existing local plan data on read. The tool protocol and all
-// subsequent writes use only the ordered links and checkpoints.
-fn read_links<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Link>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Stored {
-        Links(Vec<Link>),
-        CategoryToMerchant(bool),
-    }
-    Ok(match Stored::deserialize(d)? {
-        Stored::Links(links) => links,
-        Stored::CategoryToMerchant(false) => vec![],
-        Stored::CategoryToMerchant(true) => vec![Link {
-            when: Default::default(),
-            step: Dimension::Merchant,
-            from: Dimension::Category,
-        }],
-    })
-}
-fn read_checkpoints<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Checkpoint>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct CategoryResult {
-        category: Option<Account>,
-        revision: [u8; 32],
-    }
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Stored {
-        Results(Vec<Checkpoint>),
-        Category(Option<CategoryResult>),
-    }
-    Ok(match Stored::deserialize(d)? {
-        Stored::Results(results) => results,
-        Stored::Category(None) => vec![],
-        Stored::Category(Some(result)) => vec![Checkpoint {
-            source: Dimension::Category,
-            change: None,
-            leader: result.category.map(Focus::Category),
-            revision: result.revision,
-        }],
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
@@ -147,9 +102,7 @@ pub struct Plan {
     #[serde(flatten)]
     pub spending: Spending,
     pub anchor: Option<Day>,
-    #[serde(default, alias = "drill_down", deserialize_with = "read_links")]
     pub links: Vec<Link>,
-    #[serde(default, alias = "basis", deserialize_with = "read_checkpoints")]
     pub checkpoints: Vec<Checkpoint>,
     #[serde(default)]
     pub skipped: Vec<Dimension>,
@@ -510,7 +463,8 @@ mod tests {
         let plan: Plan = serde_json::from_value(json!({
             "title":"Weekly review","steps":["category","merchant"],"period":"week",
             "currency":"CNY","anchor":"2026-12-12","done":1,
-            "drill_down":true,"basis":{"category":"支出:餐饮","revision":vec![7;32]}
+            "links":[{"from":"category", "step":"merchant", "when":"top"}],
+            "checkpoints":[{"source":"category","leader":{"Category":"支出:餐饮"},"revision":vec![7;32]}]
         }))
         .unwrap();
         assert!(plan.valid());
@@ -518,7 +472,7 @@ mod tests {
         let saved = json!(plan);
         assert_eq!(saved["done"], 1);
         assert_eq!(saved["links"][0]["step"], "merchant");
-        assert!(saved.get("drill_down").is_none());
+        assert_eq!(serde_json::from_value::<Plan>(saved).unwrap(), plan);
     }
 
     #[test]

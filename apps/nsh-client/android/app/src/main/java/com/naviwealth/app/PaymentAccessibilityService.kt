@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  * the system service and NaviWealth's in-app toggle.
  *
  * Extracted receipts are written atomically to the app-private spool
- * (`filesDir/naviwealth-auto-receipts/`) and handed off to `MainActivity` when
+ * (`filesDir/naviwealth-auto-receipts-v1/`) and handed off to `MainActivity` when
  * running, or drained on next launch. Raw screen text is never persisted or
  * uploaded.
  */

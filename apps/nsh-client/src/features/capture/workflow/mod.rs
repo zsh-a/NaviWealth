@@ -295,33 +295,14 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         return Err("draft is not ready".into());
     }
     let id = draft.id.as_str();
-    let undo = db::with(|c| batch::commit(c, draft)).ok_or("database unavailable")??;
-    let mut preferences = crate::features::settings::preferences::current().ledger;
-    let mut has_money = false;
-    for record in &draft.records {
-        if let Record::Money { draft: money, .. } = record {
-            has_money = true;
-            preferences.own = money.account.as_ref().map(ToString::to_string);
-            match money.kind {
-                navi_finance::recognition::Kind::Expense => {
-                    preferences.expense = money.category.as_ref().map(ToString::to_string)
-                }
-                navi_finance::recognition::Kind::Income => {
-                    preferences.income = money.category.as_ref().map(ToString::to_string)
-                }
-                navi_finance::recognition::Kind::Transfer => {
-                    preferences.other = money.other_account.as_ref().map(ToString::to_string)
-                }
-            }
-        }
-    }
+    let mut undo = db::with(|c| batch::commit(c, draft)).ok_or("database unavailable")??;
     batch(|| {
         state().update(|s| s.0.retain(|d| d.id != id));
-        if has_money {
-            crate::features::settings::preferences::save_ledger_defaults(preferences);
-        }
-        if let Some(budget) = undo.budget_change() {
-            crate::features::settings::preferences::save_monthly_budget(budget);
+        if let Err(error) = remember_preferences(draft, &undo) {
+            // The SQLite rows are committed. Don't claim or undo a budget
+            // change that the preferences store rejected.
+            undo.budget = None;
+            crate::features::settings::preferences::notify_save_failure(error);
         }
         undo.reflect(true);
     });
@@ -330,6 +311,7 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         let kinds = draft
             .records
             .iter()
+            .filter(|record| !matches!(record, Record::Budget { .. }) || undo.budget.is_some())
             .map(|record| match record {
                 Record::Money { .. } => Kind::Transaction,
                 Record::Meal { .. } => Kind::Meal,
@@ -344,7 +326,8 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
             .collect::<Vec<_>>();
         let has_trade = kinds.contains(&Kind::Trade);
         let receipt = undo.clone();
-        crate::extension_host::runtime::emissions::records(kinds, draft.records.len(), move || {
+        let count = kinds.len();
+        crate::extension_host::runtime::emissions::records(kinds, count, move || {
             receipt.still_saved()
         });
         if has_trade {
@@ -355,4 +338,37 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         }
     }
     Ok(undo)
+}
+
+fn remember_preferences(draft: &Draft, undo: &CaptureUndo) -> Result<(), String> {
+    let mut money = draft
+        .records
+        .iter()
+        .filter_map(|record| match record {
+            Record::Money { draft, .. } => Some(draft),
+            _ => None,
+        })
+        .peekable();
+    if money.peek().is_none() && undo.budget.is_none() {
+        return Ok(());
+    }
+    crate::features::settings::preferences::edit(|s| {
+        if let Some((_, after)) = undo.budget {
+            s.monthly_budget_minor = after;
+        }
+        for money in money {
+            s.ledger.own = money.account.as_ref().map(ToString::to_string);
+            match money.kind {
+                navi_finance::recognition::Kind::Expense => {
+                    s.ledger.expense = money.category.as_ref().map(ToString::to_string)
+                }
+                navi_finance::recognition::Kind::Income => {
+                    s.ledger.income = money.category.as_ref().map(ToString::to_string)
+                }
+                navi_finance::recognition::Kind::Transfer => {
+                    s.ledger.other = money.other_account.as_ref().map(ToString::to_string)
+                }
+            }
+        }
+    })
 }

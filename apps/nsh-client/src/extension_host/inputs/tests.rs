@@ -62,7 +62,15 @@ fn HealthProjectionProbe() -> impl IntoElement {
         age_years: 23,
         sex: Sex::Male,
     };
-    let metrics = bodycomp::estimate(58.05, 170.0, 23, profile.sex, Some(506.0)).unwrap();
+    let metrics = bodycomp::estimate(
+        58.05,
+        170.0,
+        23,
+        profile.sex,
+        Some(506.0),
+        bodycomp::Algorithm::Segal,
+    )
+    .unwrap();
     let measurement = navi_health::measurement::Measurement {
         weight_grams: 58_050,
         resistance_ohm: Some(506.0),

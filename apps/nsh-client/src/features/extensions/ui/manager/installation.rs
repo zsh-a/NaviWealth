@@ -6,13 +6,7 @@ fn permission_choices(
     selected: Signal<Vec<Permission>>,
 ) -> AnyElement {
     let choices = capabilities(&added).into_iter().map(|group| {
-        let description = if group.permissions.len() == 1
-            && group.access != extensions::access::Access::Assistant
-        {
-            group.description(manifest)
-        } else {
-            format!("{}\n{}", group.label, group.description(manifest))
-        };
+        let description = group.installation(manifest);
         (description, group.permissions)
     });
     detail_kit::group(

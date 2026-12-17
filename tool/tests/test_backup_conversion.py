@@ -65,6 +65,27 @@ class BackupConversionTests(unittest.TestCase):
             (len(body.encode()) + 10,),
         )
 
+    def test_review_links_and_checkpoints_are_converted_only_offline(self):
+        db = self.open_database()
+        old = json.dumps({"workspace": {
+            "plan": {"done": 1, "drill_down": True, "basis": {"category": "支出:餐饮", "revision": [7] * 32}},
+            "routines": [{"drill_down": False, "basis": None}],
+        }})
+        db.execute("INSERT INTO assistant_sessions VALUES('topic',1,1,'title','idle',?)", (len(old.encode()),))
+        db.execute("INSERT INTO assistant_composers VALUES('topic',?)", (old,))
+        converter["normalize_rows"](db)
+        (body,) = db.execute("SELECT body FROM assistant_composers").fetchone()
+        workspace = json.loads(body)["workspace"]
+        self.assertEqual(workspace["routines"], [{"links": [], "checkpoints": []}])
+        plan = workspace["plan"]
+        self.assertEqual(plan["done"], 1)
+        self.assertEqual(plan["links"], [{"from": "category", "step": "merchant", "when": "top"}])
+        self.assertEqual(plan["checkpoints"][0]["leader"], {"Category": "支出:餐饮"})
+        self.assertEqual(plan["checkpoints"][0]["revision"], [7] * 32)
+        self.assertEqual(db.execute("SELECT stored_bytes FROM assistant_sessions").fetchone()[0], len(body.encode()))
+        with self.assertRaisesRegex(ValueError, "冲突"):
+            converter["normalize_plan"]({"links": [], "drill_down": True})
+
     def test_old_proposals_and_raw_imports_require_owner_resolution(self):
         db = self.open_database()
         for kind in ("capture", "records", "extension"):

@@ -106,12 +106,7 @@ pub(super) fn detail_body(
             );
             continue;
         }
-        let summary = group.summary(manifest);
-        let detail = if group.permissions.len() == 1 {
-            summary.split_once('\n').map(|(_, body)| body.to_owned())
-        } else {
-            Some(summary)
-        };
+        let detail = group.detail(manifest);
         has_scopes |= on && !partial && detail.is_some();
         permissions.push(view().child(control).children(detail.map(|body| {
             when(

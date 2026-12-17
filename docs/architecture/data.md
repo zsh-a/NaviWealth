@@ -8,7 +8,7 @@ SQLite holds committed facts. The app projects those facts into immutable snapsh
 
 Use the [standalone converter](../guides/backup-restore.md) before restoring a 0.31.72 export. The app never opens the old database or adopts old settings, grants or credentials. Opening or restoring a conversation never executes its proposals.
 
-NSH preferences use the generation prefix `nw.1.`. Each feature owns its suffix. Credentials live in separate `nw.1.secret.` slots; cleanup enumerates only the current feature’s slots.
+NSH preferences use the generation prefix `nw.1.`. Each feature owns its suffix. [Settings](../../apps/nsh-client/src/features/settings/preferences/mod.rs) normalize a proposed edit and persist it before publishing the new theme or values to the UI. Credentials live in separate `nw.1.secret.` slots; cleanup enumerates only the current feature’s slots.
 
 ## Confirming a record
 
@@ -63,6 +63,6 @@ File export, WebDAV and local recovery seal the same kind of isolated snapshot. 
 
 The [restore workflow](../../apps/nsh-client/src/features/backup/workflow.rs) decrypts and rehearses replacement on a scratch database. Validate integrity, schema, IDs, references, summaries, versions and photo names. Remap collisions across meals, favorites, messages and drafts; a missing incoming photo must never resolve to an unrelated local file.
 
-Show before/after counts and distinguish included photos from missing references. After acknowledgement, seal the current records and available originals with the saved passphrase or, if none, the passphrase that opened the incoming file. Recheck the live revision and replace data atomically. Retire the previous safety copy only after commit. The local recovery action uses the same verification and acknowledgement as any other restore. Reset automatic posting, never replay tools, and reclaim orphaned photos and interrupted scratch files on startup.
+Local files, WebDAV and the previous safety copy share one verification flow. Show before/after counts and distinguish included photos from missing references. Hand the verified bundle directly to the restore worker; if replacement fails, verify again before retrying. After acknowledgement, seal the current records and available originals with the saved passphrase or, if none, the passphrase that opened the incoming file. Recheck the live revision and replace data atomically. Retire the previous safety copy only after commit. The local recovery action uses the same verification and acknowledgement as any other restore. Reset automatic posting, never replay tools, and reclaim orphaned photos and interrupted scratch files on startup.
 
 [Restore instructions](../guides/backup-restore.md) · [Upgrade checks](../acceptance.md)

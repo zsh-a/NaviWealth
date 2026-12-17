@@ -146,7 +146,7 @@ fn estimate(
 ) -> Measurement {
     let weight_kg = f64::from(weight_grams) / 1000.0;
     let metrics = resistance_ohm.and_then(|r| {
-        bodycomp::estimate_with_algorithm(
+        bodycomp::estimate(
             weight_kg,
             f64::from(profile.height_cm),
             profile.age_years,
@@ -186,14 +186,7 @@ mod tests {
             assert_eq!(reading.resistance_ohm, Some(517.25));
             assert_eq!(
                 reading.metrics,
-                bodycomp::estimate_with_algorithm(
-                    58.05,
-                    170.0,
-                    23,
-                    Sex::Male,
-                    Some(517.25),
-                    algorithm
-                )
+                bodycomp::estimate(58.05, 170.0, 23, Sex::Male, Some(517.25), algorithm)
             );
             assert_eq!(
                 reading.reestimate(Algorithm::Segal).unwrap().profile,

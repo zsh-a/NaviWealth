@@ -118,7 +118,7 @@ pub fn bmi(weight_kg: f64, height_cm: u16) -> Option<f64> {
 /// Estimates the composition of one measurement. `resistance_ohm` outside
 /// the accepted band counts as absent and falls back to the BMI-based
 /// formula. Returns `None` unless weight and height are usable.
-pub fn estimate(
+fn estimate_segal(
     weight_kg: f64,
     height_cm: f64,
     age_years: u16,
@@ -169,7 +169,8 @@ pub fn estimate(
     metrics.valid().then_some(metrics)
 }
 
-/// Selects a deterministic model without changing the legacy `estimate` path.
+/// Estimate a measurement with the selected model. Only Segal supports a
+/// BMI-based estimate when resistance is absent or out of range.
 ///
 /// `resistance_ohm` from the AFU-WL ADC conversion is a **reference resistance
 /// proxy**, not calibrated impedance Z or validated wrist-to-ankle resistance R.
@@ -188,7 +189,7 @@ pub fn estimate(
 /// remains a coarse lean-minus-assumed-bone derivation. Wu water remains 70%
 /// of lean share; Sun water uses its independent TBW equation (litres treated
 /// as kilograms for the displayed percentage). Neither is a direct measurement.
-pub fn estimate_with_algorithm(
+pub fn estimate(
     weight_kg: f64,
     height_cm: f64,
     age_years: u16,
@@ -197,7 +198,7 @@ pub fn estimate_with_algorithm(
     algorithm: Algorithm,
 ) -> Option<BodyMetrics> {
     if algorithm == Algorithm::Segal {
-        return estimate(weight_kg, height_cm, age_years, sex, resistance_ohm);
+        return estimate_segal(weight_kg, height_cm, age_years, sex, resistance_ohm);
     }
     if !weight_kg.is_finite()
         || weight_kg <= 0.0
@@ -384,27 +385,6 @@ mod tests {
     }
 
     #[test]
-    fn explicit_segal_preserves_legacy_formulas_rounding_clamps_and_fallback() {
-        for sex in [Sex::Male, Sex::Female] {
-            for resistance in [None, Some(50.0), Some(506.0), Some(1500.0), Some(f64::NAN)] {
-                for weight in [0.0, 58.05, 90.0, 400.0] {
-                    assert_eq!(
-                        estimate_with_algorithm(
-                            weight,
-                            170.0,
-                            23,
-                            sex,
-                            resistance,
-                            Algorithm::Segal
-                        ),
-                        estimate(weight, 170.0, 23, sex, resistance)
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
     fn wu2015_table3_both_sexes_match_independent_decimal_fixtures() {
         // Hand-evaluated Table 3 inputs (not published participant records):
         // W=80,H=175,Z=500,age=30,M -> FFM=57.5525, BF=28.059375%.
@@ -413,7 +393,7 @@ mod tests {
             (80.0, 175.0, 30, Sex::Male, 500.0, 28.1, 67.4, 50.3),
             (60.0, 165.0, 40, Sex::Female, 600.0, 37.1, 58.9, 44.0),
         ] {
-            let metrics = estimate_with_algorithm(
+            let metrics = estimate(
                 weight,
                 height,
                 age,
@@ -459,7 +439,7 @@ mod tests {
                 "sun2003_table5_female_ffm_tbw",
             ),
         ] {
-            let metrics = estimate_with_algorithm(
+            let metrics = estimate(
                 weight,
                 height,
                 30,
@@ -476,7 +456,7 @@ mod tests {
             // Sun's selected Table 5 equations do not use age as a predictor.
             assert_eq!(
                 Some(metrics),
-                estimate_with_algorithm(
+                estimate(
                     weight,
                     height,
                     70,
@@ -499,16 +479,10 @@ mod tests {
                 Some(f64::INFINITY),
                 Some(f64::NAN),
             ] {
-                assert!(
-                    estimate_with_algorithm(80.0, 175.0, 30, Sex::Male, resistance, algorithm)
-                        .is_none()
-                );
+                assert!(estimate(80.0, 175.0, 30, Sex::Male, resistance, algorithm).is_none());
             }
             for age in [0, 5, 16, 17, 95, 120] {
-                assert!(
-                    estimate_with_algorithm(80.0, 175.0, age, Sex::Male, Some(500.0), algorithm)
-                        .is_none()
-                );
+                assert!(estimate(80.0, 175.0, age, Sex::Male, Some(500.0), algorithm).is_none());
             }
             for (weight, height) in [
                 (0.0, 175.0),
@@ -517,50 +491,25 @@ mod tests {
                 (80.0, 79.9),
                 (80.0, 230.1),
             ] {
-                assert!(
-                    estimate_with_algorithm(weight, height, 30, Sex::Male, Some(500.0), algorithm)
-                        .is_none()
-                );
+                assert!(estimate(weight, height, 30, Sex::Male, Some(500.0), algorithm).is_none());
             }
             for age in [18, 75] {
-                assert!(
-                    estimate_with_algorithm(80.0, 175.0, age, Sex::Male, Some(500.0), algorithm)
-                        .is_some()
-                );
+                assert!(estimate(80.0, 175.0, age, Sex::Male, Some(500.0), algorithm).is_some());
             }
             // Numerically impossible FFM must be refused, never clamped.
-            assert!(
-                estimate_with_algorithm(80.0, 175.0, 30, Sex::Male, Some(100.0), algorithm)
-                    .is_none()
-            );
+            assert!(estimate(80.0, 175.0, 30, Sex::Male, Some(100.0), algorithm).is_none());
         }
         for age in [76, 94] {
             assert!(
-                estimate_with_algorithm(
-                    80.0,
-                    175.0,
-                    age,
-                    Sex::Male,
-                    Some(500.0),
-                    Algorithm::Wu2015
-                )
-                .is_none()
+                estimate(80.0, 175.0, age, Sex::Male, Some(500.0), Algorithm::Wu2015).is_none()
             );
             assert!(
-                estimate_with_algorithm(
-                    80.0,
-                    175.0,
-                    age,
-                    Sex::Male,
-                    Some(500.0),
-                    Algorithm::Sun2003
-                )
-                .is_some()
+                estimate(80.0, 175.0, age, Sex::Male, Some(500.0), Algorithm::Sun2003).is_some()
             );
         }
         for (weight, height) in [(38.9, 150.0), (125.6, 180.0), (50.0, 190.0), (120.0, 160.0)] {
             assert!(
-                estimate_with_algorithm(
+                estimate(
                     weight,
                     height,
                     30,
@@ -573,7 +522,7 @@ mod tests {
         }
         for (weight, height) in [(39.0, 150.0), (125.5, 180.0)] {
             assert!(
-                estimate_with_algorithm(
+                estimate(
                     weight,
                     height,
                     30,
@@ -589,7 +538,7 @@ mod tests {
     #[test]
     fn segal_male_low_fat_matches_the_reference_reading() {
         // README example of the reference tool: male, 23, 170 cm, 506 ohm.
-        let metrics = estimate(58.0, 170.0, 23, Sex::Male, Some(506.0)).unwrap();
+        let metrics = estimate(58.0, 170.0, 23, Sex::Male, Some(506.0), Algorithm::Segal).unwrap();
         assert_eq!(metrics.body_fat_percent, 11.4);
         assert_eq!(metrics.muscle_percent, 84.1);
         assert_eq!(metrics.water_percent, 62.0);
@@ -600,14 +549,15 @@ mod tests {
 
     #[test]
     fn segal_switches_equation_when_the_first_pass_is_fatter() {
-        let metrics = estimate(90.0, 170.0, 40, Sex::Male, Some(450.0)).unwrap();
+        let metrics = estimate(90.0, 170.0, 40, Sex::Male, Some(450.0), Algorithm::Segal).unwrap();
         assert_eq!(metrics.body_fat_percent, 30.8);
         assert_eq!(metrics.model, "segal_3b_male_ge20");
     }
 
     #[test]
     fn segal_female_uses_her_own_equations_and_bone_share() {
-        let metrics = estimate(55.0, 165.0, 25, Sex::Female, Some(480.0)).unwrap();
+        let metrics =
+            estimate(55.0, 165.0, 25, Sex::Female, Some(480.0), Algorithm::Segal).unwrap();
         assert_eq!(metrics.body_fat_percent, 19.2);
         assert_eq!(metrics.muscle_percent, 76.8);
         assert_eq!(metrics.water_percent, 56.6);
@@ -616,7 +566,7 @@ mod tests {
 
     #[test]
     fn without_impedance_the_estimate_falls_back_to_bmi() {
-        let metrics = estimate(80.0, 175.0, 30, Sex::Male, None).unwrap();
+        let metrics = estimate(80.0, 175.0, 30, Sex::Male, None, Algorithm::Segal).unwrap();
         assert_eq!(metrics.body_fat_percent, 22.0);
         assert_eq!(metrics.muscle_percent, 73.5);
         assert_eq!(metrics.water_percent, 54.6);
@@ -626,9 +576,9 @@ mod tests {
 
     #[test]
     fn impedance_outside_the_band_counts_as_absent() {
-        let fallback = estimate(80.0, 175.0, 30, Sex::Male, Some(50.0)).unwrap();
+        let fallback = estimate(80.0, 175.0, 30, Sex::Male, Some(50.0), Algorithm::Segal).unwrap();
         assert_eq!(fallback.model, "deurenberg_bmi_fallback");
-        let high = estimate(80.0, 175.0, 30, Sex::Male, Some(2000.0)).unwrap();
+        let high = estimate(80.0, 175.0, 30, Sex::Male, Some(2000.0), Algorithm::Segal).unwrap();
         assert_eq!(high.model, "deurenberg_bmi_fallback");
     }
 
@@ -636,16 +586,26 @@ mod tests {
     fn implausible_formula_results_are_clamped_into_the_human_band() {
         // A minimal 100-ohm reading implies almost no fat; the fat-free
         // clamp and the male floor hold the estimate at 3.0 percent.
-        let metrics = estimate(50.0, 170.0, 23, Sex::Male, Some(100.0)).unwrap();
+        let metrics = estimate(50.0, 170.0, 23, Sex::Male, Some(100.0), Algorithm::Segal).unwrap();
         assert_eq!(metrics.body_fat_percent, 3.0);
         assert_eq!(metrics.model, "segal_3a_male_lt20");
     }
 
     #[test]
     fn unusable_measurements_have_no_estimate() {
-        assert!(estimate(0.0, 170.0, 23, Sex::Male, Some(506.0)).is_none());
-        assert!(estimate(f64::NAN, 170.0, 23, Sex::Male, Some(506.0)).is_none());
-        assert!(estimate(58.0, 0.0, 23, Sex::Male, Some(506.0)).is_none());
+        assert!(estimate(0.0, 170.0, 23, Sex::Male, Some(506.0), Algorithm::Segal).is_none());
+        assert!(
+            estimate(
+                f64::NAN,
+                170.0,
+                23,
+                Sex::Male,
+                Some(506.0),
+                Algorithm::Segal
+            )
+            .is_none()
+        );
+        assert!(estimate(58.0, 0.0, 23, Sex::Male, Some(506.0), Algorithm::Segal).is_none());
     }
 
     #[test]
@@ -659,7 +619,7 @@ mod tests {
 
     #[test]
     fn metrics_outside_the_human_band_are_refused() {
-        let metrics = estimate(58.0, 170.0, 23, Sex::Male, Some(506.0)).unwrap();
+        let metrics = estimate(58.0, 170.0, 23, Sex::Male, Some(506.0), Algorithm::Segal).unwrap();
         assert!(metrics.valid());
         let mut fat = metrics.clone();
         fat.body_fat_percent = 70.0;
@@ -674,7 +634,7 @@ mod tests {
 
     #[test]
     fn metrics_survive_a_json_round_trip() {
-        let metrics = estimate(58.0, 170.0, 23, Sex::Male, Some(506.0)).unwrap();
+        let metrics = estimate(58.0, 170.0, 23, Sex::Male, Some(506.0), Algorithm::Segal).unwrap();
         let json = serde_json::to_string(&metrics).unwrap();
         assert_eq!(serde_json::from_str::<BodyMetrics>(&json).unwrap(), metrics);
         assert!(json.contains("body_fat_percent"));

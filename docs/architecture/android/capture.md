@@ -41,7 +41,7 @@ Keep bank, card type, last four digits, time, amount and an opaque delivery ID. 
 
 ## Auto-record known payments
 
-Android writes normalized evidence atomically to a bounded private spool. Rust validates the handoff and queues receipts in SQLite. Only **new** channel deliveries qualify for the separate, default-off posting grant.
+Android writes normalized evidence atomically to a bounded private spool. Only the current generation’s `naviwealth-auto-receipts-v1/` folder is drained. Rust requires a trace header and removes the file after SQLite insertion, confirmed duplication or definitive rejection. A transient failure leaves the file for the next drain and prevents automatic posting of the partial batch. Only **new** channel deliveries qualify for the separate, default-off posting grant.
 
 1. Require the actual payment method and merchant. Match the provider's exact confirmed account mapping and the merchant's confirmed category. Card suffixes, defaults and suggestions are insufficient. Current notifications lack a payment method; bank messages lack a merchant.
 2. Check the entire delivery against pending evidence and the journal. Leave duplicates, conflicts, future dates and receipts arriving during another import review pending.

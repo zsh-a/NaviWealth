@@ -293,7 +293,7 @@ pub(crate) fn appearance_page() -> NavPage {
                             Segment::new(settings::Appearance::Dark, || s().appearance_dark.into()),
                         ],
                         settings::appearance,
-                        settings::save_appearance,
+                        |choice| settings::edit_or_notify(|s| s.appearance = choice),
                     )),
             ))
             .child(section(
@@ -382,7 +382,7 @@ fn theme_row(choice: settings::Theme) -> impl IntoElement {
     compact::row(move || {
         if !selected() {
             haptic(nsh_core::Haptic::Selection);
-            settings::save_theme(choice);
+            settings::edit_or_notify(|s| s.theme = choice);
         }
     })
     .test_id(choice.test_id())

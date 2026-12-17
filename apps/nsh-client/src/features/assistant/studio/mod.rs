@@ -204,7 +204,6 @@ fn page_lens(tab: Tab) -> Option<Lens> {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Workspace {
-    #[serde(default)]
     pub named: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outbox: Vec<queue::Queued>,

@@ -2,9 +2,9 @@
 //!
 //! The Android `PaymentAccessibilityService` extracts payment evidence strictly
 //! on-device from allowlisted payment apps and spools normalized receipt files
-//! into `<filesDir>/naviwealth-auto-receipts/`. Notification and bank SMS hosts use the
+//! into `<filesDir>/naviwealth-auto-receipts-v1/`. Notification and bank SMS hosts use the
 //! same spool for normalized transactions, never raw messages. This module validates those
-//! paths, reads and deletes each spooled copy, and feeds it into the existing
+//! paths and keeps the file until the receipt is handled by the
 //! signed `statement-importers` receipt parser and `finance_receipt_queue`.
 //! Only a new, unambiguous capture can use the separate auto-record grant.
 
@@ -27,7 +27,7 @@ use crate::{
 static DRAIN: LazyLock<futures::lock::Mutex<()>> = LazyLock::new(|| futures::lock::Mutex::new(()));
 
 /// App-private spool folder shared with `AccessibilityReceiptSpool.DIR`.
-pub const AUTO_FOLDER: &str = "naviwealth-auto-receipts";
+pub const AUTO_FOLDER: &str = "naviwealth-auto-receipts-v1";
 /// Maximum size of one spooled canonical receipt file.
 const MAX_BYTES: u64 = 4096;
 const TRACE_PREFIX: &str = "NAVI-TRACE/1 ";
@@ -118,38 +118,29 @@ pub(crate) fn inside_auto_folder(path: &Path) -> bool {
             })
 }
 
-/// Reads and deletes one spooled file. Refuses links, oversized files, and any
+/// Read without consuming the evidence. Refuses links, oversized files, and any
 /// path outside [`AUTO_FOLDER`].
-fn take_text(path: &Path) -> Result<String, &'static str> {
+fn read_text(path: &Path) -> Result<String, &'static str> {
     if !inside_auto_folder(path) {
         return Err("invalid_path");
     }
-    let meta = std::fs::symlink_metadata(path)
-        .ok()
-        .filter(|m| m.is_file() && m.len() > 0 && m.len() <= MAX_BYTES + TRACE_HEADER_BYTES);
-    let text = match meta {
-        Some(_) => std::fs::read_to_string(path).map_err(|_| "read_failed"),
-        None => Err("invalid_file"),
-    };
-    let _ = std::fs::remove_file(path);
-    text
+    let meta = std::fs::symlink_metadata(path).map_err(|_| "read_failed")?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_BYTES + TRACE_HEADER_BYTES {
+        return Err("invalid_file");
+    }
+    std::fs::read_to_string(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::InvalidData => "invalid_file",
+        _ => "read_failed",
+    })
 }
 
-/// Canonical receipts from older releases have no trace header. The header
-/// belongs to the local handoff, not to the signed statement parser's input.
-fn receipt_envelope(raw: &str) -> Result<(Option<&str>, &str), &'static str> {
-    let (trace, body) = if raw.starts_with("NAVI-TRACE/") {
-        let (header, body) = raw.split_once('\n').ok_or("invalid_envelope")?;
-        let trace = header
-            .strip_prefix(TRACE_PREFIX)
-            .ok_or("invalid_envelope")?;
-        if !diagnostics::valid_trace(trace) {
-            return Err("invalid_envelope");
-        }
-        (Some(trace), body)
-    } else {
-        (None, raw)
-    };
+/// Only the canonical body reaches the signed reader.
+fn receipt_envelope(raw: &str) -> Result<(&str, &str), &'static str> {
+    let (trace, body) = raw
+        .strip_prefix(TRACE_PREFIX)
+        .and_then(|s| s.split_once('\n'))
+        .filter(|(trace, _)| diagnostics::valid_trace(trace))
+        .ok_or("invalid_envelope")?;
     if body.len() as u64 > MAX_BYTES {
         return Err("invalid_file");
     }
@@ -197,7 +188,7 @@ async fn ingest_batch(
 ) -> (usize, usize) {
     let _drain = DRAIN.lock().await;
     for file in batch.files.into_iter().take(MAX_FILES_PER_BATCH) {
-        let raw = take_text(&file.path);
+        let raw = read_text(&file.path);
         let envelope = raw
             .as_ref()
             .map_err(|reason| *reason)
@@ -205,6 +196,15 @@ async fn ingest_batch(
         let (trace, text) = match envelope {
             Ok(envelope) => envelope,
             Err(reason) => {
+                if reason == "read_failed" {
+                    captures.require_review();
+                }
+                if matches!(
+                    reason,
+                    "invalid_file" | "invalid_envelope" | "empty_receipt"
+                ) {
+                    let _ = std::fs::remove_file(&file.path);
+                }
                 diagnostics::emit(
                     "payment.ingest",
                     "spool.read",
@@ -218,14 +218,12 @@ async fn ingest_batch(
                 continue;
             }
         };
-        let legacy_trace = trace.is_none().then(diagnostics::new_trace);
-        let trace = trace.or(legacy_trace.as_deref());
         diagnostics::emit(
             "payment.ingest",
             "host.delivered",
             "success",
             None,
-            trace,
+            Some(trace),
             None,
             None,
             None,
@@ -235,12 +233,20 @@ async fn ingest_batch(
             "spool.read",
             "success",
             None,
-            trace,
+            Some(trace),
             None,
             None,
             None,
         );
-        captures.stage(text, trace).await;
+        use statement_import::OpenFailure;
+        match captures.stage(text, trace).await {
+            Ok(())
+            | Err(OpenFailure::Unreadable | OpenFailure::TooLarge | OpenFailure::ReaderMismatch) => {
+                let _ = std::fs::remove_file(&file.path);
+            }
+            // Retry on the next drain; keep this delivery out of automatic posting.
+            Err(_) => captures.require_review(),
+        }
     }
     let outcome = captures.finish().await;
     if statement_import::receipt_count() == 0 {
@@ -309,8 +315,8 @@ mod tests {
         let trace = "1234567890abcdef1234567890abcdef";
         let text = "微信支付\n实付金额：¥24.00";
         let raw = format!("{TRACE_PREFIX}{trace}\n{text}");
-        assert_eq!(receipt_envelope(&raw), Ok((Some(trace), text)));
-        assert_eq!(receipt_envelope(text), Ok((None, text)));
+        assert_eq!(receipt_envelope(&raw), Ok((trace, text)));
+        assert_eq!(receipt_envelope(text), Err("invalid_envelope"));
         assert_eq!(
             receipt_envelope("NAVI-TRACE/1 invalid\n微信支付"),
             Err("invalid_envelope")
@@ -324,17 +330,17 @@ mod tests {
     #[test]
     fn only_plain_txt_files_directly_inside_auto_folder_are_accepted() {
         let ok = Path::new(
-            "/data/user/0/com.naviwealth.app/files/naviwealth-auto-receipts/ab12cd34.txt",
+            "/data/user/0/com.naviwealth.app/files/naviwealth-auto-receipts-v1/ab12cd34.txt",
         );
         assert!(inside_auto_folder(ok));
         for refused in [
-            "naviwealth-auto-receipts/a.txt",
-            "/data/files/naviwealth-auto-receipts/../secret.db",
+            "naviwealth-auto-receipts-v1/a.txt",
+            "/data/files/naviwealth-auto-receipts-v1/../secret.db",
             "/data/files/other/a.txt",
-            "/data/files/naviwealth-auto-receipts/sub/a.txt",
-            "/data/files/naviwealth-auto-receipts/.tmp-a.txt",
-            "/data/files/naviwealth-auto-receipts/a.json",
-            "/data/files/naviwealth-auto-receipts/a b.txt",
+            "/data/files/naviwealth-auto-receipts-v1/sub/a.txt",
+            "/data/files/naviwealth-auto-receipts-v1/.tmp-a.txt",
+            "/data/files/naviwealth-auto-receipts-v1/a.json",
+            "/data/files/naviwealth-auto-receipts-v1/a b.txt",
         ] {
             assert!(!inside_auto_folder(Path::new(refused)), "{refused}");
         }

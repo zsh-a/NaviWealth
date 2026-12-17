@@ -6,16 +6,16 @@ import java.security.MessageDigest
 /**
  * Bounded, app-private durable spool for automatically captured payment receipts.
  *
- * Files are written atomically inside `<filesDir>/naviwealth-auto-receipts/`
+ * Files are written atomically inside `<filesDir>/naviwealth-auto-receipts-v1/`
  * using an idempotent SHA-256 filename derived from `(source, reference)` so
  * repeated captures of the same payment screen never create duplicate files.
  * A versioned trace header precedes the original canonical text, and both
- * become visible together on rename. Rust accepts older headerless receipts.
+ * become visible together on rename.
  */
 internal class AccessibilityReceiptSpool(private val folder: File) {
     companion object {
         /** Must match `AUTO_FOLDER` in `src/platform/accessibility.rs`. */
-        const val DIR = "naviwealth-auto-receipts"
+        const val DIR = "naviwealth-auto-receipts-v1"
         const val MAX_FILES = 200
         const val MAX_BYTES = 4096
         const val TRACE_PREFIX = "NAVI-TRACE/1 "
@@ -76,10 +76,7 @@ internal class AccessibilityReceiptSpool(private val folder: File) {
     }
 
     private fun evictIfFull(): Int {
-        val existing = folder.listFiles()
-            ?.filter { it.isFile && !it.name.startsWith(".") && it.name.endsWith(".txt") }
-            ?.sortedBy { it.lastModified() }
-            .orEmpty()
+        val existing = pendingFiles()
         val excess = existing.size - MAX_FILES + 1
         return existing.take(excess.coerceAtLeast(0)).count { it.delete() }
     }

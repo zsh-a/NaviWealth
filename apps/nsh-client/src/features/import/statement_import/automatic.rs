@@ -78,10 +78,16 @@ impl Batch {
         }
     }
 
-    pub async fn stage(&mut self, text: &str, trace: Option<&str>) {
-        if let Ok(true) = super::enqueue(text, trace, Some(&mut self.captures)).await {
+    pub async fn stage(&mut self, text: &str, trace: &str) -> Result<(), super::OpenFailure> {
+        if super::enqueue(text, Some(trace), Some(&mut self.captures)).await? {
             self.added += 1;
         }
+        Ok(())
+    }
+
+    /// A partial batch cannot establish that all possible duplicates were checked.
+    pub fn require_review(&mut self) {
+        self.grant = None;
     }
 
     /// Return counts for one quiet foreground notice, not a toast per receipt.

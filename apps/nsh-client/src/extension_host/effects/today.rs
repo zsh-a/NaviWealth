@@ -274,7 +274,7 @@ mod tests {
             },
         )
         .unwrap();
-        settings::save_goal(Some(1800.0));
+        settings::edit(|s| s.goal_kcal = Some(1800.0)).unwrap();
         let pending = checked();
         assert!(pending.first_use && pending.account_ready && !pending.review_ready);
         assert_eq!(pending.pending_count, 3);
@@ -330,7 +330,7 @@ mod tests {
             (2, 400.0, 20.0, 50.0, 10.0)
         );
 
-        settings::save_height(Some(170));
+        settings::edit(|s| s.height_cm = Some(170)).unwrap();
         let kept = day.plus_days(-2);
         assert!(weights::set(kept, 72.0));
         assert!(body_metrics::set(kept, metrics(25.0)));

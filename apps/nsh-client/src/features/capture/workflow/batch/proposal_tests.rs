@@ -81,7 +81,7 @@ fn exercise() -> Result<(), String> {
     db::open()?;
     finance::load()?;
     let day = clock::today().to_string();
-    settings::save_monthly_budget(Some(300_000));
+    settings::edit(|s| s.monthly_budget_minor = Some(300_000)).unwrap();
     let mut draft = capture::new();
     draft.input = "New HSBC account with HKD 500 and a 5000 budget".into();
     draft.transcript.push(model::Turn::Owner {

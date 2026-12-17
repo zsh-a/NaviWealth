@@ -28,6 +28,8 @@ An unavailable alternative falls back to an authorized canonical provider. If no
 
 ## Choosing a capability
 
+The installer and extension details use the same [capability groups](../../apps/nsh-client/src/features/extensions/ui/manager/permissions.rs). Show a combined device prompt only for the matching pair: integration and health writes, or Bluetooth and measurement drafts.
+
 | Intent | Host boundary |
 |---|---|
 | Display a total or trend | Return an authorized projection. Full totals are independent of page length. Money crosses as exact strings; missing measurements remain absent. |
@@ -41,6 +43,8 @@ An unavailable alternative falls back to an authorized canonical provider. If no
 ### Import a statement
 
 Automatic detection and explicit reader selection both dispatch to `parseStatement`. Rust decodes UTF-8, GB18030 or XLSX on a worker. The reader gets bounded content, never a path. Only [the bundled reader](../../extensions/statement-importers/) can issue canonical provider identities. Other importers use their own provenance.
+
+For a single payment, accept exactly one row without issues. The bundled reader reports malformed payment evidence as a malformed-row issue so the host can distinguish rejection from an interrupted parse.
 
 Persist the validated report. Resume and restore show it without running the parser again. Native review owns account mapping, refund and transfer classification, duplicate detection, correction and atomic Undo. A parser cannot obtain [automatic posting](android/capture.md#auto-record-known-payments) authority.
 

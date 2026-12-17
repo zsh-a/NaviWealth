@@ -30,7 +30,7 @@ fn form<T: 'static>(
     target: Target,
     current: Option<String>,
     parse: impl Fn(&str) -> Option<T> + Copy + 'static,
-    save: impl Fn(Option<T>) + 'static,
+    apply: impl Fn(&mut settings::Settings, Option<T>) + 'static,
 ) -> impl IntoElement {
     let draft = signal(current.unwrap_or_default());
     let value = move || {
@@ -88,7 +88,10 @@ fn form<T: 'static>(
                 let Ok(next) = untracked(value) else {
                     return false;
                 };
-                save(next);
+                if let Err(error) = settings::edit(|s| apply(s, next)) {
+                    show_toast(error, None);
+                    return false;
+                }
                 show_toast(saved, None);
                 close();
                 true
@@ -118,7 +121,7 @@ fn goal_form(open: Signal<bool>) -> impl IntoElement {
         },
         untracked(settings::goal).map(field_number),
         |text| parse_number(text).filter(|v| settings::GOAL_RANGE.contains(v)),
-        settings::save_goal,
+        |s, value| s.goal_kcal = value,
     )
 }
 
@@ -144,7 +147,7 @@ fn weight_goal_form(open: Signal<bool>) -> impl IntoElement {
         },
         untracked(settings::goal_kg).map(field_number),
         |text| parse_number(text).filter(|v| navi_health::weight::records::valid_kg(*v)),
-        settings::save_goal_kg,
+        |s, value| s.goal_kg = value,
     )
 }
 
@@ -179,6 +182,6 @@ fn budget_form(open: Signal<bool>) -> impl IntoElement {
             navi_finance::money::parse(text.trim(), false)
                 .filter(|v| crate::features::capture::model::valid_budget(*v))
         },
-        settings::save_monthly_budget,
+        |s, value| s.monthly_budget_minor = value,
     )
 }

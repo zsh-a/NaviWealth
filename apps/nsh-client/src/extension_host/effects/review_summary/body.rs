@@ -577,7 +577,7 @@ mod tests {
             let before_advanced = snapshot(&advanced);
             assert!(before.health.as_ref().unwrap().body.is_none());
             assert!(before.body_detail(selection(), 30).is_err());
-            settings::save_goal_kg(Some(70.0));
+            settings::edit(|s| s.goal_kg = Some(70.0)).unwrap();
             assert!(before == snapshot(&ordinary));
             assert!(before_advanced != snapshot(&advanced));
             let advanced_goal = snapshot(&advanced);

@@ -1103,12 +1103,13 @@ mod tests {
                     .min_h(px(44.0))
                     .child(text("Change profile"))
                     .on_press(move || {
-                        settings::save_height(Some(180));
                         let year = crate::infrastructure::clock::today().0.year() - 45;
-                        assert!(settings::save_birth_date(Some(Day(jiff::civil::date(
-                            year, 1, 1
-                        )))));
-                        settings::save_sex(Some(Sex::Female));
+                        settings::edit(|s| {
+                            s.height_cm = Some(180);
+                            s.birth_date = Some(Day(jiff::civil::date(year, 1, 1)));
+                            s.sex = Some(Sex::Female);
+                        })
+                        .unwrap();
                         status.set("Profile changed".into());
                     }),
             )
@@ -1265,7 +1266,7 @@ mod tests {
             settings::age_years(),
             settings::sex(),
         );
-        settings::save_scale_algorithm(Algorithm::Wu2015).unwrap();
+        settings::edit(|s| s.scale_algorithm = Algorithm::Wu2015).unwrap();
         settings::load();
         assert_eq!(settings::scale_algorithm(), Algorithm::Wu2015);
         assert_eq!(

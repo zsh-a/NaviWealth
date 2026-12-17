@@ -63,6 +63,12 @@ test("bundled statement handler matches the original native review corpus", asyn
   assert.equal(actual.source, "wechat", "selection must not override detected provenance");
 });
 
+function assertMalformedReceipt(report, source) {
+  assert.deepEqual(report, {
+    source, rows: [], issues: [{ line: 1, code: "malformed-row" }], candidate_count: 1,
+  });
+}
+
 test("explicit shared payment receipt becomes one exact, source-bound expense", async () => {
   const { module } = await nativeHandler("statement-importers");
   const text = [
@@ -90,7 +96,7 @@ test("explicit shared payment receipt becomes one exact, source-bound expense", 
     text.replace("¥38.50", "¥38.501"),
     text.replace("2026-12-08", "2026-02-30"),
     text.replace("交易单号：receipt-001\n", ""),
-  ]) assert.throws(() => parse(bad));
+  ]) assertMalformedReceipt(parse(bad), "wechat");
 });
 
 test("normalized bank SMS receipts retain local evidence identity and reject ambiguous data", async () => {
@@ -129,7 +135,7 @@ test("normalized bank SMS receipts retain local evidence identity and reject amb
     text + "\n备注：其他内容",
     text.replace(`凭证编号：${id}\n`, ""),
     text.replace("示例餐厅", "a".repeat(129)),
-  ]) assert.throws(() => parse(bad));
+  ]) assertMalformedReceipt(parse(bad), "bank-sms");
 });
 
 test("payment notifications retain observed time and local evidence identity", async () => {
@@ -154,7 +160,7 @@ test("payment notifications retain observed time and local evidence identity", a
     text.replace(reference, "ordinary-reference"),
     text.replace("¥18.50", "¥0"),
     text.replace("支付成功", "待支付"),
-  ]) assert.throws(() => parse(bad));
+  ]) assertMalformedReceipt(parse(bad), "alipay");
 });
 
 test("bundled delimited reader preserves civil dates, signed minor units and unresolved rows", async () => {

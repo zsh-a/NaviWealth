@@ -90,7 +90,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
             let request = FilePickRequest::default()
                 .filter(FileFilter::new("NaviWealth backup", [EXTENSION]));
             if let Some(file) = pick_files(request).await.into_iter().next() {
-                flow.local(file.name, file.data.bytes().to_vec());
+                flow.local(file);
             }
             busy.try_set(false);
         });

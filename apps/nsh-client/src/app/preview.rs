@@ -188,9 +188,9 @@ pub fn apply() {
     // Through the appearance setting: the root re-applies it on every
     // change, which would undo a bare engine override.
     if has("dark") {
-        settings::save_appearance(settings::Appearance::Dark);
+        settings::edit(|s| s.appearance = settings::Appearance::Dark).unwrap();
     } else if has("light") {
-        settings::save_appearance(settings::Appearance::Light);
+        settings::edit(|s| s.appearance = settings::Appearance::Light).unwrap();
     }
     if has("account") {
         let mut account = ModelAccount::new(if has("responses") {
@@ -209,7 +209,7 @@ pub fn apply() {
         let current = settings::active_model_id();
         settings::save_model_profile(current.as_deref(), &account.model, account.clone())
             .expect("preview model account");
-        settings::save_goal(goal);
+        settings::edit(|s| s.goal_kcal = goal).unwrap();
     }
     if has("meals") && untracked(meals::all).is_empty() {
         seed_meals();
@@ -480,6 +480,7 @@ pub fn apply() {
                     33,
                     navi_health::bodycomp::Sex::Male,
                     Some(506.0),
+                    navi_health::bodycomp::Algorithm::Segal,
                 )
                 .map(|metrics| navi_health::bodycomp::BodyMetrics {
                     body_fat_percent: fat,
@@ -488,12 +489,14 @@ pub fn apply() {
                 .expect("the preview profile estimates"),
             );
         }
-        settings::save_height(Some(175));
-        if settings::birth_date().is_none() {
-            settings::save_birth_date(Some(Day(jiff::civil::date(today.0.year() - 33, 1, 1))));
-        }
-        settings::save_sex(Some(navi_health::bodycomp::Sex::Male));
-        settings::save_goal_kg(Some(72.0));
+        settings::edit(|s| {
+            s.height_cm = Some(175);
+            s.birth_date
+                .get_or_insert_with(|| Day(jiff::civil::date(today.0.year() - 33, 1, 1)));
+            s.sex = Some(navi_health::bodycomp::Sex::Male);
+            s.goal_kg = Some(72.0);
+        })
+        .expect("preview profile");
     }
     if has("multicurrency") {
         use navi_finance::{

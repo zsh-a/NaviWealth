@@ -276,16 +276,6 @@ pub(super) async fn read_safety(name: String) -> Result<Vec<u8>, Failure> {
         .map_err(|_| Failure::Storage)
 }
 
-/// Stage one of restoring a backup file: open it with the typed (or kept) passphrase and
-/// dry-run it. Nothing changes; `backup::restore_previewed` finishes the restore.
-pub async fn preview(file: Vec<u8>, typed: String) -> Result<backup::Preview, Failure> {
-    let passphrase = backup::restore_key(&typed)?;
-    let previous = backup::claim().ok_or(Failure::Busy)?;
-    let result = backup::open_preview(file, passphrase).await;
-    backup::release(previous);
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
