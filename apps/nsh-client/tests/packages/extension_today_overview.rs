@@ -228,7 +228,7 @@ fn generated_today_exact_totals_record_preview_contributions_and_native_commands
     let mut setting: Value = serde_json::from_str(&prefs[0].1).unwrap();
     setting["goal_kcal"] = json!(1800);
     // Yesterday exhausted the monthly budget. Today's CNY expenses still count.
-    setting["monthly_budget_minor"] = json!(9900);
+    navi_finance::repository::set_monthly_budget(&db, Some(9900)).unwrap();
     prefs[0].1 = setting.to_string();
     prefs.extend(garmin_preferences("GCDC-fixture-key", json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true})));
     let network = garmin_cn();

@@ -1,8 +1,8 @@
 //! Reactive native publications. Only typed facts and suggestions are cached;
 //! UI state and component lifecycle belong to NSH.
 use crate::extension_host::{
-    Activity, Extension, activity_changed, append_audit, bridge::native_pages, clock, get,
-    installed, revision, tasks, with_db,
+    Activity, Extension, append_audit, audit_changed, bridge::native_pages, clock, get, installed,
+    revision, tasks, with_db,
 };
 use navi_extensions::{Fact, Inputs, Permission, Scope, SharedInput, Slot, Suggestion};
 use navi_health::meal::Day;
@@ -72,9 +72,10 @@ pub(in crate::extension_host) fn storage_version(id: String) -> Memo<u64> {
 }
 
 pub fn storage_changed(id: &str) {
+    crate::extension_host::queries::query_sources::changed(id);
     global::<StorageVersions>().update(|v| *v.0.entry(id.to_owned()).or_default() += 1);
     clear(id);
-    activity_changed();
+    audit_changed();
 }
 
 pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
@@ -86,6 +87,9 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
     {
         return;
     }
+    // A slot can aggregate multiple owners. A single mounted view instead
+    // observes storage_version for just its own namespace.
+    global::<StorageVersions>().with(|_| ());
     for owner in installed()
         .into_iter()
         .filter(|owner| permitted(owner, slot) && only.is_none_or(|id| owner.manifest().id == id))
@@ -353,6 +357,6 @@ pub fn dismiss_suggestion(id: &str, key: &str) -> Result<(), String> {
         append_audit(&tx, id, "suggestion-dismissed")?;
         tx.commit()
     })?;
-    activity_changed();
+    audit_changed();
     Ok(())
 }

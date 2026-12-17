@@ -433,13 +433,16 @@ pub struct CaptureUndo {
     balance_days: HashMap<Account, jiff::civil::Date>,
     balance_checks: Vec<repository::BalanceCheck>,
     /// The monthly budget before and after this batch, when it changed it.
-    pub(super) budget: Option<(Option<i64>, Option<i64>)>,
+    budget: Option<(Option<i64>, Option<i64>)>,
 }
 
 impl CaptureUndo {
     /// Publish one transaction-level change set after durable commit/undo.
     /// Other domain snapshots retain their original identity and revisions.
     pub(super) fn reflect(&self, adding: bool) {
+        if let Some((before, after)) = self.budget {
+            finance::publish_budget(if adding { after } else { before });
+        }
         use crate::features::{health::meals, review::notes};
         use nsh_core::prelude::batch;
         let mut finance = finance::CaptureChanges {
@@ -475,12 +478,13 @@ impl CaptureUndo {
         let checks = finance::checks_snapshot();
         let book = finance::holdings_snapshot();
         let accounts = finance::accounts_snapshot();
-        if self.budget.is_some_and(|(_, after)| {
-            crate::features::settings::preferences::monthly_budget() != after
-        }) || self
-            .created_accounts
-            .iter()
-            .any(|account| !accounts.contains(account))
+        if self
+            .budget
+            .is_some_and(|(_, after)| finance::monthly_budget() != after)
+            || self
+                .created_accounts
+                .iter()
+                .any(|account| !accounts.contains(account))
             || self
                 .created_securities
                 .iter()
@@ -734,12 +738,11 @@ fn commit_in(
                 }
             }
             Record::Budget { monthly, .. } => {
-                // The budget is a preference outside SQLite: it changes only after this
-                // transaction commits, and the receipt keeps the value it replaced.
-                undo.budget = Some((
-                    crate::features::settings::preferences::monthly_budget(),
-                    *monthly,
-                ));
+                if undo.budget.is_some() {
+                    return Err("duplicate budget".into());
+                }
+                undo.budget = Some((repository::monthly_budget(&tx)?, *monthly));
+                repository::set_monthly_budget(&tx, *monthly)?;
             }
             Record::Note { day, text } => {
                 if !crate::features::review::notes::valid(text) {
@@ -807,22 +810,10 @@ fn quote_revision(c: &Connection, security: &str, day: Day) -> rusqlite::Result<
     c.query_row("SELECT max(id) FROM finance_price_audit WHERE kind='manual_quote' AND item_key=?1 AND day=?2",params![security,day.to_string()],|r|r.get(0))
 }
 pub fn undo(receipt: &CaptureUndo) -> Result<(), String> {
-    if let Some((_, after)) = receipt.budget
-        && crate::features::settings::preferences::monthly_budget() != after
-    {
-        return Err("budget changed".into());
-    }
     db::with(|c| undo_in(c, receipt))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
-    nsh_core::prelude::batch(|| {
-        if let Some((before, _)) = receipt.budget {
-            crate::features::settings::preferences::edit_or_notify(|s| {
-                s.monthly_budget_minor = before
-            });
-        }
-        receipt.reflect(false);
-    });
+    nsh_core::prelude::batch(|| receipt.reflect(false));
     Ok(())
 }
 fn dependent_checks(
@@ -839,6 +830,12 @@ fn dependent_checks(
 }
 fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
     let tx = c.unchecked_transaction()?;
+    if let Some((before, after)) = receipt.budget {
+        if repository::monthly_budget(&tx)? != after {
+            return Err("budget changed".into());
+        }
+        repository::set_monthly_budget(&tx, before)?;
+    }
     if dependent_checks(&tx, &receipt.balance_days)? != receipt.balance_checks {
         return Err("a subsequent balance check depends on this batch".into());
     }

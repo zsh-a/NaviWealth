@@ -378,9 +378,44 @@ pub struct PageEntry {
     pub route: String,
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExtensionIcon {
+    Calendar,
+    Watch,
+    Scale,
+    Wallet,
+    Heart,
+    Receipt,
+    Chart,
+    Chip,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisplayMetadata {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<ExtensionIcon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+}
+
+impl DisplayMetadata {
+    pub fn valid(&self) -> bool {
+        self.keywords.len() <= 16
+            && self.keywords.iter().all(|word| {
+                !word.trim().is_empty()
+                    && word.chars().count() <= 32
+                    && !word.chars().any(char::is_control)
+            })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<DisplayMetadata>,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -545,6 +580,11 @@ impl Manifest {
         if !valid_extension_id(&m.id) {
             return Err(ManifestError::Invalid(
                 "id must be 1–40 of a–z, 0–9 and '-'".into(),
+            ));
+        }
+        if m.display.as_ref().is_some_and(|display| !display.valid()) {
+            return Err(ManifestError::Invalid(
+                "invalid extension search keywords".into(),
             ));
         }
         if m.name.trim().is_empty()

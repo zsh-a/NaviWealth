@@ -126,7 +126,12 @@ pub fn note(
 
 /// A single-line text input bound to `value`.
 pub fn text_input(value: Signal<String>) -> Input {
-    bound_input(value)
+    editing_input(value, |_| {})
+}
+
+/// Run a user edit once, after updating the draft (never on mount or reset).
+pub(crate) fn editing_input(value: Signal<String>, changed: impl Fn(&str) + 'static) -> Input {
+    input_with(value, changed)
         .px_3()
         .rounded(px(radius::FIELD))
         .border(px(1.0))
@@ -135,10 +140,17 @@ pub fn text_input(value: Signal<String>) -> Input {
 }
 
 fn bound_input(value: Signal<String>) -> Input {
+    input_with(value, |_| {})
+}
+
+fn input_with(value: Signal<String>, changed: impl Fn(&str) + 'static) -> Input {
     styled(
         input()
             .value(move || value.get())
-            .on_change(move |text: &str| value.set(text.to_owned())),
+            .on_change(move |text: &str| {
+                value.set(text.to_owned());
+                changed(text);
+            }),
     )
     .min_h(px(size::MEDIUM + 2.0))
     .bg(AdaptiveColor::TRANSPARENT)
@@ -303,15 +315,11 @@ pub fn filter_matches(query: &str, names: &[&str]) -> bool {
 }
 
 /// A borderless multiline input for the unified conversation composer capsule.
-pub fn composer_input(value: Signal<String>) -> Input {
-    styled(
-        input()
-            .value(move || value.get())
-            .on_change(move |text: &str| value.set(text.to_owned())),
-    )
-    .px_2()
-    .py_3()
-    .bg(AdaptiveColor::TRANSPARENT)
+pub fn composer_input(value: nsh_core::element::LinkedSignal<String>) -> Input {
+    styled(input().value(move || value.get()))
+        .px_2()
+        .py_3()
+        .bg(AdaptiveColor::TRANSPARENT)
 }
 
 /// A native select with the same surface and height as a text field.

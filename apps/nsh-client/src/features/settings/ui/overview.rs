@@ -32,9 +32,15 @@ pub fn settings_page() -> NavPage {
                     && owner.manifest().slots.contains(&Slot::Settings)
                     && status.running.contains(&owner.manifest().id)
             })
-            .map(|owner| (owner.manifest().name.clone(), owner.manifest().id.clone()))
+            .map(|owner| {
+                (
+                    owner.manifest().name.clone(),
+                    owner.manifest().id.clone(),
+                    extensions::registry::store::display(owner.manifest()),
+                )
+            })
             .collect::<Vec<_>>();
-        rows.sort();
+        rows.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
         rows
     });
     let search = || copy("Search settings", "搜索设置");
@@ -73,7 +79,11 @@ fn setting(terms: impl Into<String>, render: impl FnOnce() -> AnyElement + 'stat
     }
 }
 
-fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signal<String>) -> View {
+fn settings_results(
+    query: &str,
+    providers: Vec<(String, String, navi_extensions::DisplayMetadata)>,
+    search: Signal<String>,
+) -> View {
     use crate::features::settings::ui;
     let tokens = query
         .split_whitespace()
@@ -154,22 +164,16 @@ fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signa
         "扩展商店 安装 更新 插件 Extensions store install update",
         || extensions_row().into_element(),
     )];
-    for (name, id) in &providers {
+    for (name, id, display) in &providers {
         let label = name.clone();
         let target = id.clone();
-        let aliases = match id.as_str() {
-            "subs" => "固定支出管理 订阅 提前提醒 续费 recurring subscriptions reminders",
-            "garmin-health" => "佳明 睡眠 步数 同步 Garmin sleep steps sync",
-            "afu-wl-scale" => "体脂秤 蓝牙 体成分 体重 Bluetooth scale weight",
-            "events" => "日常追踪 打卡 习惯 trackers habits",
-            _ => "",
-        };
-        let terms = format!("{name} {id} {aliases}");
+        let glyph = crate::features::extensions::ui::manager::extension_icon(id, display, "");
+        let terms = format!("{name} {id} {}", display.keywords.join(" "));
         let name = name.clone();
         devices.push(setting(terms, move || {
             compact::row(move || nav::push(Route::ExtensionDetail(target.clone())))
                 .accessibility_label(move || Some(label.clone().into()))
-                .child(compact::glyph(Icon::Bolt))
+                .child(compact::glyph(glyph))
                 .child(
                     text(name.clone())
                         .typo(Type::Body)
@@ -251,7 +255,7 @@ fn budget_row() -> impl IntoElement {
         Icon::Wallet,
         || copy("Monthly budget", "月度总预算"),
         || {
-            settings::monthly_budget()
+            crate::features::finance::ledger::monthly_budget()
                 .map(|v| {
                     crate::features::finance::ui::currency::format(
                         v,

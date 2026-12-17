@@ -46,8 +46,24 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
         app.press_ready("text:Refresh")?;
         app.wait_for("text:/.*503.*/")?;
         assert_eq!(network.requests().len(), 1);
-        app.press_ready("id:store-garmin-health >> text:Install")?;
-        app.wait_for("text:/.*503.*/")?;
+        // A failed refresh leaves the offline listing in force, including its
+        // minimum app version. A pinned key alone does not permit installation.
+        let catalog: Value =
+            serde_json::from_str(include_str!("../../../extensions/store-offline.json")).unwrap();
+        let garmin = catalog["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == "garmin-health")
+            .unwrap();
+        let minimum = semver::Version::parse(garmin["min_app_version"].as_str().unwrap()).unwrap();
+        if semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap() < minimum {
+            app.wait_for("id:store-garmin-health >> text:Requires a newer app")?;
+            assert!(!app.shows("id:store-garmin-health >> text:Install"));
+        } else {
+            app.press_ready("id:store-garmin-health >> text:Install")?;
+            app.wait_for("text:/.*503.*/")?;
+        }
     } else {
         app.wait_for("text:Offline catalog · downloads unavailable")?;
         assert!(!app.shows("text:Refresh"));

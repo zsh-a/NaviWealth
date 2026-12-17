@@ -2,7 +2,7 @@
 //! target; each caller supplies its own parser and range.
 
 use crate::{
-    features::settings::preferences as settings,
+    features::{finance::ledger as finance, settings::preferences as settings},
     i18n::{
         catalog::copy,
         format::{field_number, parse_number},
@@ -30,7 +30,7 @@ fn form<T: 'static>(
     target: Target,
     current: Option<String>,
     parse: impl Fn(&str) -> Option<T> + Copy + 'static,
-    apply: impl Fn(&mut settings::Settings, Option<T>) + 'static,
+    apply: impl Fn(Option<T>) -> Result<(), String> + 'static,
 ) -> impl IntoElement {
     let draft = signal(current.unwrap_or_default());
     let value = move || {
@@ -88,7 +88,7 @@ fn form<T: 'static>(
                 let Ok(next) = untracked(value) else {
                     return false;
                 };
-                if let Err(error) = settings::edit(|s| apply(s, next)) {
+                if let Err(error) = apply(next) {
                     show_toast(error, None);
                     return false;
                 }
@@ -121,7 +121,7 @@ fn goal_form(open: Signal<bool>) -> impl IntoElement {
         },
         untracked(settings::goal).map(field_number),
         |text| parse_number(text).filter(|v| settings::GOAL_RANGE.contains(v)),
-        |s, value| s.goal_kcal = value,
+        |value| settings::edit(|s| s.goal_kcal = value),
     )
 }
 
@@ -147,7 +147,7 @@ fn weight_goal_form(open: Signal<bool>) -> impl IntoElement {
         },
         untracked(settings::goal_kg).map(field_number),
         |text| parse_number(text).filter(|v| navi_health::weight::records::valid_kg(*v)),
-        |s, value| s.goal_kg = value,
+        |value| settings::edit(|s| s.goal_kg = value),
     )
 }
 
@@ -177,11 +177,11 @@ fn budget_form(open: Signal<bool>) -> impl IntoElement {
             ),
             saved: copy("Monthly budget saved", "每月预算已保存"),
         },
-        untracked(settings::monthly_budget).map(navi_finance::money::format),
+        untracked(finance::monthly_budget).map(navi_finance::money::format),
         |text| {
             navi_finance::money::parse(text.trim(), false)
-                .filter(|v| crate::features::capture::model::valid_budget(*v))
+                .filter(|v| navi_finance::repository::valid_budget(*v))
         },
-        |s, value| s.monthly_budget_minor = value,
+        finance::set_monthly_budget,
     )
 }

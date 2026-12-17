@@ -1,4 +1,5 @@
 use super::*;
+use navi_storage::Replacement;
 /// Only a fully validated current-generation snapshot can replace the live tables.
 pub(crate) struct PreparedRestore {
     source: Scratch,
@@ -19,7 +20,7 @@ pub(crate) async fn prepare_replace(
     .map_err(|_| RestoreError::Storage)?
 }
 
-pub(crate) fn replace_prepared(prepared: PreparedRestore) -> Result<(), RestoreError> {
+pub(crate) fn replace_prepared(prepared: PreparedRestore) -> Result<Replacement, RestoreError> {
     with(|c| replace_tables(c, &prepared.source.path)).unwrap_or(Err(RestoreError::Storage))
 }
 
@@ -129,7 +130,9 @@ pub(super) fn restore_file_with_photos(
     photos: &std::collections::HashMap<String, String>,
 ) -> Result<usize, RestoreError> {
     let missing = prepare_source(path, photos)?;
-    replace_tables(connection, path)?;
+    if replace_tables(connection, path)? == Replacement::Reopen {
+        return Err(RestoreError::Storage);
+    }
     Ok(missing)
 }
 
@@ -158,6 +161,10 @@ fn prepare_source(
         .map_err(|_| RestoreError::Unreadable)?;
     validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
     let missing = remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
+    // The live grant is reset by the same transaction that replaces the ledger.
+    restored
+        .execute("DELETE FROM device_auto_record", [])
+        .map_err(|_| RestoreError::Unreadable)?;
     // Scale review drafts are never imported. Clearing the source first lets the
     // normal table replacement invalidate current drafts in the same transaction.
     restored
@@ -171,7 +178,7 @@ fn prepare_source(
     Ok(missing)
 }
 
-fn replace_tables(connection: &Connection, path: &Path) -> Result<(), RestoreError> {
+fn replace_tables(connection: &Connection, path: &Path) -> Result<Replacement, RestoreError> {
     navi_storage::replace_tables(connection, path, restore_tables()).map_err(|error| {
         let failure = match error {
             navi_storage::Error::Sql(rusqlite::Error::SqliteFailure(error, _))

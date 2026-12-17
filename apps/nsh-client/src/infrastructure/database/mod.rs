@@ -198,7 +198,10 @@ fn restore_tables() -> &'static [(&'static str, &'static str)] {
             HEALTH_TABLES,
             navi_finance::repository::TABLES,
             crate::features::assistant::persistence::TABLES,
-            &[("capture_drafts", "id, created_at_ms, body")],
+            &[
+                ("capture_drafts", "id, created_at_ms, body"),
+                ("device_auto_record", "enabled"),
+            ],
             EXTENSION_TABLES,
         ]
         .concat()
@@ -306,7 +309,7 @@ const PUBLIC_CACHES: &[&str] = &[
 
 /// Device-local recognition evidence and concurrency guards are not records.
 /// Statement import reviews keep their existing finance backup contract.
-const PRIVATE_TABLES: &[&str] = &["scale_drafts", "weight_revisions"];
+const PRIVATE_TABLES: &[&str] = &["scale_drafts", "weight_revisions", "device_auto_record"];
 
 mod snapshot;
 pub(crate) use snapshot::*;

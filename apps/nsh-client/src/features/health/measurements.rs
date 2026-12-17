@@ -984,8 +984,8 @@ mod tests {
     fn SessionProbe() -> impl IntoElement {
         db::open().unwrap();
         settings::load();
-        weights::load();
-        body_metrics::load();
+        weights::load().unwrap();
+        body_metrics::load().unwrap();
         let first = pending(&Source::default()).unwrap();
         let id = signal(
             first

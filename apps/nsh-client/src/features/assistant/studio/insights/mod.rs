@@ -288,7 +288,7 @@ pub(crate) fn watch_when(enabled: impl Fn() -> bool + 'static) -> Signal<Arc<Ove
     let generation = signal(0_u64);
     let goals = computed(|| {
         (
-            settings::monthly_budget(),
+            finance::monthly_budget(),
             settings::goal().map(|v| v.round() as i64),
             settings::goal_kg().map(|v| (v * 10.).round() as i64),
         )

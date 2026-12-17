@@ -132,9 +132,6 @@ pub struct Settings {
     /// The goal weight, in kilograms (`None` clears it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_kg: Option<f64>,
-    /// Optional monthly CNY spending budget, in integer minor units (`None` clears it).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub monthly_budget_minor: Option<i64>,
     /// Light, dark, or the device's choice.
     pub appearance: Appearance,
     /// Active built-in color palette.
@@ -181,9 +178,6 @@ fn normalize(value: &mut Settings) {
         .goal_kg
         .filter(|goal| weight::valid_kg(*goal))
         .map(weight::rounded);
-    value.monthly_budget_minor = value
-        .monthly_budget_minor
-        .filter(|v| crate::features::capture::model::valid_budget(*v));
 }
 
 fn write_metadata(value: &Settings) -> Result<(), String> {
@@ -221,7 +215,7 @@ pub(crate) fn edit_or_notify(change: impl FnOnce(&mut Settings)) {
     }
 }
 
-pub(crate) fn notify_save_failure(error: String) {
+fn notify_save_failure(error: String) {
     global::<SaveFailure>().set(SaveFailure(Some(error)));
 }
 
@@ -249,11 +243,6 @@ pub(crate) fn edit_insight_options(
 /// The daily goal in kcal, when set (tracked).
 pub fn goal() -> Option<f64> {
     settings().with(|s| s.goal_kcal)
-}
-
-/// Optional monthly spending budget in CNY minor units (tracked).
-pub fn monthly_budget() -> Option<i64> {
-    settings().with(|s| s.monthly_budget_minor)
 }
 
 /// The height in centimetres, when set (tracked).

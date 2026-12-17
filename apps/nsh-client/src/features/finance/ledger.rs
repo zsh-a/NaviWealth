@@ -25,6 +25,7 @@ pub fn linked_receipts(id: &str) -> Result<Vec<navi_finance::statement::Report>,
 // reads cheap; the Vec-returning API remains available to existing callers.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Ledger {
+    budget: Option<i64>,
     transactions: Arc<Vec<Transaction>>,
     accounts: Arc<Vec<Account>>,
     archived: Arc<Vec<Account>>,
@@ -50,8 +51,30 @@ slice!(Checks, Vec<repository::BalanceCheck>, checks_snapshot);
 slice!(Holdings, navi_finance::holdings::Book, holdings_snapshot);
 slice!(Rates, Vec<navi_finance::currency::FxRate>, rates_snapshot);
 
+#[derive(Clone, Default, PartialEq)]
+struct Budget(Option<i64>);
+
+pub fn monthly_budget() -> Option<i64> {
+    global::<Budget>().with(|b| b.0)
+}
+
+pub(crate) fn publish_budget(value: Option<i64>) {
+    if untracked(monthly_budget) != value {
+        global::<Budget>().set(Budget(value));
+    }
+}
+
+pub fn set_monthly_budget(value: Option<i64>) -> Result<(), String> {
+    db::with(|c| repository::set_monthly_budget(c, value))
+        .and_then(Result::ok)
+        .ok_or_else(|| crate::i18n::s().error_transaction_storage.to_owned())?;
+    publish_budget(value);
+    Ok(())
+}
+
 fn snapshot() -> Ledger {
     untracked(|| Ledger {
+        budget: monthly_budget(),
         transactions: transactions_snapshot(),
         accounts: accounts_snapshot(),
         archived: archived_accounts(),
@@ -75,6 +98,7 @@ fn publish(next: Ledger) {
         };
     }
     batch(|| {
+        publish_budget(next.budget);
         write!(Transactions, transactions);
         write!(Accounts, accounts);
         write!(ArchivedAccounts, archived);
@@ -113,6 +137,7 @@ pub(crate) fn read_ledger(c: &rusqlite::Connection) -> Result<Ledger, String> {
         let (entries, book) = repository::validated_ledger(c)?;
         repository::ensure_defaults(c)?;
         Ok(Ledger {
+            budget: repository::monthly_budget(c)?,
             rates: navi_finance::currency::rates(c)
                 .map_err(|_| repository::Error::Invalid("exchange rates"))?
                 .into(),

@@ -66,17 +66,9 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
         )
         .unwrap();
     }
-    let (mut app, storage) = start_in(
-        Some(dir.path()),
-        vec![(
-            "nw.1.settings".into(),
-            json!({"monthly_budget_minor":200_000}).to_string(),
-        )],
-        None,
-    );
-    let budget = || {
-        serde_json::from_str::<Value>(&storage.entries()["nw.1.settings"]).unwrap()["monthly_budget_minor"].clone()
-    };
+    repository::set_monthly_budget(&db, Some(200_000)).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let budget = || repository::monthly_budget(&db).unwrap().unwrap();
     app.press_ready("label:Review")?;
     assert!(!app.shows("Use default page"));
     manager(&mut app, "review-provider-probe", "Alternate Review probe")?;

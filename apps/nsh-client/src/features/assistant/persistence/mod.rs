@@ -95,7 +95,7 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
                 account, purpose, ..
             } => account.is_cash() && account.kind() == purpose.kind(),
             Record::Budget { monthly, .. } => {
-                monthly.is_none_or(crate::features::capture::model::valid_budget)
+                monthly.is_none_or(navi_finance::repository::valid_budget)
             }
         })
 }

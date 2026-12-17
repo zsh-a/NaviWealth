@@ -2,10 +2,8 @@
 //! enabling the setting, restoring a backup or undoing a saved payment.
 use super::{Receipt, db, store};
 use crate::infrastructure::clock;
-use nsh_core::{prelude::*, storage::Storage};
+use nsh_core::prelude::*;
 use std::rc::Rc;
-
-const KEY: &str = crate::infrastructure::kv_key!("finance.auto_record_known");
 
 #[derive(Clone, PartialEq)]
 struct Permission {
@@ -17,7 +15,15 @@ struct Permission {
 impl Default for Permission {
     fn default() -> Self {
         Self {
-            enabled: Storage::get_item(KEY).as_deref() == Some("on"),
+            enabled: db::with(|c| {
+                c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM device_auto_record WHERE enabled=1)",
+                    [],
+                    |row| row.get(0),
+                )
+            })
+            .and_then(Result::ok)
+            .unwrap_or(false),
             generation: 0,
             last: None,
         }
@@ -29,7 +35,14 @@ pub fn enabled() -> bool {
 }
 
 pub fn set_enabled(enabled: bool) -> Result<(), ()> {
-    Storage::set_item(KEY, if enabled { "on" } else { "off" }).map_err(|_| ())?;
+    let sql = if enabled {
+        "INSERT OR IGNORE INTO device_auto_record VALUES(1)"
+    } else {
+        "DELETE FROM device_auto_record"
+    };
+    db::with(|c| c.execute(sql, []))
+        .and_then(Result::ok)
+        .ok_or(())?;
     global::<Permission>().update(|p| {
         p.enabled = enabled;
         p.generation += 1;
@@ -38,7 +51,6 @@ pub fn set_enabled(enabled: bool) -> Result<(), ()> {
 }
 
 pub(crate) fn reset_after_restore() {
-    Storage::remove_item(KEY);
     global::<Permission>().update(|p| {
         p.enabled = false;
         p.generation += 1;

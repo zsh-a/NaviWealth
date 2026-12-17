@@ -131,8 +131,8 @@ pub fn App(props: AppProps) -> impl IntoElement {
     }
     tasks::mark_root();
     settings::load();
-    set_color_scheme(settings::appearance().scheme());
-    effect(move || set_color_scheme(settings::appearance().scheme()));
+    let appearance = computed(settings::appearance);
+    effect(move || set_color_scheme(appearance.get().scheme()));
     let reading = signal(false);
     let loaded = signal(None::<Result<(), String>>);
     spawn(async move {
@@ -142,7 +142,8 @@ pub fn App(props: AppProps) -> impl IntoElement {
         }
         loaded.set(Some(result));
     });
-    dynamic(move || match loaded.get() {
+    dynamic(move || {
+        match loaded.get() {
         None => ui::feedback::startup(reading).into_element(),
         Some(Err(_)) => view()
             .flex_1()
@@ -199,7 +200,20 @@ pub fn App(props: AppProps) -> impl IntoElement {
                     ))
             }))
             .into_element(),
+        Some(Ok(())) if features::backup::workflow::reopen_required() => view()
+            .flex_1()
+            .bg(color::canvas())
+            .p(px(space::GUTTER))
+            .pt_safe_area_plus(px(40.0))
+            .gap_4()
+            .child(text(|| s().restored).typo(Type::Title).text_color(color::ink()))
+            .child(text(|| crate::i18n::catalog::copy(
+                "Close and reopen the app to load the restored records. No need to restore again.",
+                "请完全关闭并重新打开应用，以加载已恢复的记录。无需再次恢复。"
+            )).typo(Type::Body).text_color(color::body()))
+            .into_element(),
         Some(Ok(())) => untracked(|| ready_content(native_slots)),
+    }
     })
     .into_element()
 }

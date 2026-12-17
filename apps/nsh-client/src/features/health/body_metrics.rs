@@ -33,15 +33,12 @@ pub(crate) fn observe_changes() {
 }
 
 /// Reads the kept estimates; the root calls it once, after [`db::open`].
-pub fn load() {
-    let list = db::with(|connection| {
-        read_all(connection).unwrap_or_else(|error| {
-            log::error!("body_metrics: cannot read the database: {error}");
-            Vec::new()
-        })
-    })
-    .unwrap_or_default();
-    metrics().set(Metrics(list.into()));
+pub fn load() -> Result<(), String> {
+    let rows = db::with(read_all)
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+    metrics().set(Metrics(rows.into()));
+    Ok(())
 }
 
 pub(crate) async fn load_async() -> Result<(), String> {

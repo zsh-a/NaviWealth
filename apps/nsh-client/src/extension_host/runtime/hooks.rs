@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     extension_host::{
-        Activity, activity_changed, append_audit, audit,
+        Activity, append_audit, audit, audit_changed,
         bridge::native_pages,
         clock, db, dependencies_available, get,
         hook_contract::{current_rows, exact_row},
@@ -198,7 +198,7 @@ fn keep(
         Ok(true)
     }).ok_or("database unavailable")??;
     if saved {
-        activity_changed();
+        audit_changed();
     }
     Ok(())
 }
@@ -215,7 +215,7 @@ pub fn cancel_undo(receipt: &Receipt) {
                 .any(|t| pending.ids.contains(&t.id))
         })
     });
-    activity_changed();
+    audit_changed();
 }
 
 fn private_in(c: &rusqlite::Connection, id: &str) -> Result<Map<String, Value>, String> {
@@ -315,7 +315,7 @@ pub fn resolve_hook(card: &HookCard, apply: bool) -> Result<(), String> {
     if apply {
         publications::storage_changed(&card.owner);
     } else {
-        activity_changed();
+        audit_changed();
     }
     Ok(())
 }

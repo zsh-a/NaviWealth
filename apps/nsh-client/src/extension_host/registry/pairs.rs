@@ -2,7 +2,7 @@
 //! and exact pair decision are stored together; storage is never shared.
 use crate::{
     extension_host::{
-        activity_changed, append_audit, clear, forget_inputs, get, installed, revise,
+        append_audit, audit_changed, clear, forget_inputs, get, installed, revise,
         storage::{events, publications},
         with_db,
     },
@@ -49,8 +49,14 @@ pub(in crate::extension_host) fn decisions_in(
         .map(|dep| Ok((dep.clone(), decision(c, &manifest.id, dep)?)))
         .collect()
 }
+#[derive(Clone, Default)]
+struct PairRevision(u64);
+
 pub(in crate::extension_host) fn decisions(manifest: &Manifest) -> Vec<(Dependency, bool)> {
-    crate::extension_host::activity_changed_dependency();
+    if manifest.dependencies.is_empty() {
+        return Vec::new();
+    }
+    global::<PairRevision>().with(|_| ());
     with_db(|c| decisions_in(c, manifest)).unwrap_or_else(|_| {
         manifest
             .dependencies
@@ -129,7 +135,8 @@ pub fn set_pair_granted(reader: &str, dep: &Dependency, granted: bool) -> Result
         tx.commit()
     })?;
     invalidate_reader(reader);
-    activity_changed();
+    global::<PairRevision>().update(|revision| revision.0 += 1);
+    audit_changed();
     Ok(())
 }
 pub(in crate::extension_host) fn invalidate_reader(id: &str) {
@@ -316,6 +323,7 @@ mod projection_tests {
             "script":"export function Contribution() {}"}"#).unwrap();
         let reader = Package::from_source_json(br#"{
             "manifest":{"id":"reader","name":"Reader","version":"1.0.0","api":"4","slots":["record-details"],
+                "display":{"icon":"heart","keywords":["wellness"]},
                 "permissions":["write-events","read-finance"],"inputs":{"events_days":1,"transactions_days":1},
                 "record_kinds":[{"id":"other","name":"Other","value":{"type":"occurrence"}}],
                 "dependencies":[{"provider":"provider","record_kinds":["water"],"events_days":1}]},
@@ -330,6 +338,25 @@ mod projection_tests {
             extension(reader.clone()),
         ]));
         let today = clock::today();
+        use crate::extension_host::{
+            queries::query_sources, storage::publications::storage_changed,
+        };
+        let sources = query_sources::package_sources(&get("reader").unwrap());
+        let domain = query_sources::revision(sources);
+        let stamp = || query_sources::stamp(&reader.manifest, sources, domain);
+        let display = crate::extension_host::registry::store::display(&reader.manifest);
+        assert_eq!(display.icon, Some(navi_extensions::ExtensionIcon::Heart));
+        assert_eq!(display.keywords, ["wellness"]);
+        let original = stamp();
+        storage_changed("unrelated");
+        assert_eq!(stamp(), original);
+        storage_changed("reader");
+        let local = stamp();
+        assert!(local.0 > original.0);
+        assert_eq!(local.1, original.1);
+        storage_changed("provider");
+        assert_eq!(stamp().0, local.0);
+        assert!(stamp().1 > local.1);
         let old_kind = RecordKind {
             id: "water".into(),
             name: "Original water".into(),

@@ -27,6 +27,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ),
     ("finance_valuation_snapshots", "id,day,captured_at,body"),
     ("finance_fx_rates", "currency,day,rate,source"),
+    ("finance_budget", "id,monthly_minor"),
     ("finance_accounts", "name,purpose"),
     ("finance_archived_accounts", "account"),
     (
@@ -151,6 +152,39 @@ pub enum Error {
     AccountExists,
     #[error("the account balance changed; review the new difference")]
     BalanceChanged,
+}
+
+/// The one monthly CNY limit, in minor units. No row means no limit.
+pub fn valid_budget(minor: i64) -> bool {
+    (1..=10_000_000_000).contains(&minor)
+}
+
+pub fn monthly_budget(connection: &Connection) -> Result<Option<i64>, Error> {
+    use sqlite::OptionalExtension;
+    let amount = connection
+        .query_row(
+            "SELECT monthly_minor FROM finance_budget WHERE id=1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if amount.is_some_and(|v| !valid_budget(v)) {
+        return Err(Error::Invalid("monthly budget"));
+    }
+    Ok(amount)
+}
+
+/// May run inside the transaction that also consumes the proposal.
+pub fn set_monthly_budget(connection: &Connection, amount: Option<i64>) -> Result<(), Error> {
+    if let Some(value) = amount {
+        if !valid_budget(value) {
+            return Err(Error::Invalid("monthly budget"));
+        }
+        connection.execute("INSERT INTO finance_budget(id,monthly_minor) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET monthly_minor=excluded.monthly_minor", [value])?;
+    } else {
+        connection.execute("DELETE FROM finance_budget", [])?;
+    }
+    Ok(())
 }
 
 pub fn create_account(connection: &Connection, own: &Account) -> Result<(), Error> {

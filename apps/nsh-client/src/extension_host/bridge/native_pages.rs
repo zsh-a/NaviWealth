@@ -227,7 +227,6 @@ pub(in crate::extension_host) fn observations(
     owner: &Extension,
     scope: Scope,
 ) -> Result<Inputs, String> {
-    crate::extension_host::activity_changed_dependency();
     let mut data = ext_inputs::build(owner.manifest(), &owner.granted, scope.clone());
     data.shared = crate::extension_host::registry::pairs::snapshot(owner.manifest(), &scope)
         .ok_or("extension dependencies unavailable")?;
@@ -499,7 +498,7 @@ fn pull_sequence(scope: &Scope) -> u64 {
 /// Build a sharing key only after validating each caller. Independent domain
 /// queries can share equivalent scope and projection across packages; private
 /// and service results always retain the owning package identity.
-fn query_key(owner: &Extension, scope: &Scope, query: &Query, source: u64) -> String {
+fn query_key(owner: &Extension, scope: &Scope, query: &Query, source: (u64, u64)) -> String {
     let manifest = owner.manifest();
     let projection = match query {
         Query::Records { .. }
@@ -641,8 +640,12 @@ async fn execute_query_for(
     if crate::extension_host::registry::pairs::snapshot(manifest, &scope).is_none() {
         return Err("extension dependencies are unavailable".into());
     }
-    let revision = query_sources::revision(query_sources::sources_for(&query, manifest));
-    let source = revision.get_untracked();
+    let sources = query_sources::sources_for(&query, manifest);
+    let domain = query_sources::revision(sources);
+    let stamp = move |owner: &Extension| {
+        untracked(|| query_sources::stamp(owner.manifest(), sources, domain))
+    };
+    let source = stamp(&extension);
     let key = query_key(&extension, &scope, &query, source);
     let result = query_runtime::read(
         key,
@@ -652,7 +655,7 @@ async fn execute_query_for(
         Box::new(move |cancellation| {
             Box::pin(async move {
                 cancellation.check()?;
-                if revision.get_untracked() != source {
+                if stamp(&extension) != source {
                     return Err("query data changed".into());
                 }
                 let manifest = extension.manifest();
@@ -673,7 +676,7 @@ async fn execute_query_for(
                 )
                 .await?;
                 cancellation.check()?;
-                if revision.get_untracked() != source {
+                if stamp(&extension) != source {
                     return Err("query data changed".into());
                 }
                 Ok(result)
@@ -691,7 +694,7 @@ async fn execute_query_for(
     {
         return Err("extension changed while the query was running".into());
     }
-    if revision.get_untracked() != source {
+    if stamp(&current) != source {
         return Err("query data changed".into());
     }
     Ok((*result).clone())
@@ -702,16 +705,12 @@ fn data_revision(extension: String, scope: Scope, sources: u32) -> Memo<String> 
     computed(move || {
         // Keep the four numeric wire fields. Only the data field changes,
         // so an accepted same-subject result can stay visible during refresh.
-        let source = (u128::from(pull_sequence(&scope)) << 64) | u128::from(domain.get());
         let Ok(owner) = visual_extension(&extension, &scope) else {
-            return format!("unavailable:{source}");
+            return "unavailable".into();
         };
         let (epoch, generation) = crate::extension_host::revision(&extension);
-        let dependency = if owner.manifest().dependencies.is_empty() {
-            0
-        } else {
-            global::<crate::extension_host::DataActivity>().with(|activity| activity.0)
-        };
+        let (data, dependency) = query_sources::stamp(owner.manifest(), sources, domain);
+        let source = (u128::from(pull_sequence(&scope)) << 64) | u128::from(data);
         format!("{epoch}:{generation}:{source}:{dependency}")
     })
 }
@@ -840,7 +839,10 @@ impl NativePages {
     ) -> Result<Memo<Value>, String> {
         let scope: Scope = parse(scope)?;
         visual_extension(&extension, &scope)?;
+        let version =
+            crate::extension_host::storage::publications::storage_version(extension.clone());
         Ok(computed(move || {
+            version.get();
             match visual_extension(&extension, &scope).and_then(|owner| {
                 observations(&owner, scope.clone()).map(|data| data_value(&owner, &data))
             }) {

@@ -336,7 +336,7 @@ pub(super) fn edit_value(
                         *monthly = None;
                     } else {
                         let Some(value) = money::parse(written, false)
-                            .filter(|v| crate::features::capture::model::valid_budget(*v))
+                            .filter(|v| navi_finance::repository::valid_budget(*v))
                         else {
                             error.set(Some(s().error_transaction.into()));
                             return;

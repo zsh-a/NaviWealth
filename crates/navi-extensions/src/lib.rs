@@ -78,9 +78,9 @@ pub use io::{
     Suggestion, Txn,
 };
 pub use manifest::{
-    API_VERSION, Dependency, DraftKind, EntryPointKind, InputSpec, Manifest, ManifestError,
-    PageEntry, PageTab, Permission, RouteParam, RouteParamKind, RouteSpec, ToolbarAction,
-    check_dependency_graph, valid_extension_id,
+    API_VERSION, Dependency, DisplayMetadata, DraftKind, EntryPointKind, ExtensionIcon, InputSpec,
+    Manifest, ManifestError, PageEntry, PageTab, Permission, RouteParam, RouteParamKind, RouteSpec,
+    ToolbarAction, check_dependency_graph, valid_extension_id,
 };
 pub use model_task::{
     MAX_MODEL_FIELDS, MAX_MODEL_OBJECT_BYTES, MAX_MODEL_TASKS, ModelField, ModelTask,

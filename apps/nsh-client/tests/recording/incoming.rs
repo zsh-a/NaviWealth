@@ -577,9 +577,9 @@ fn remember_current_category_during_receipt_review_only_takes_effect_on_confirma
         Account::parse("资产:Wallet").unwrap(),
     );
     repository::save_rules(&db, &rules).unwrap();
-    let mut settings = account(true);
-    settings.push(("nw.1.finance.auto_record_known".into(), "on".into()));
-    let (mut app, _) = start_in(Some(dir.path()), settings, None);
+    db.execute("INSERT INTO device_auto_record VALUES(1)", [])
+        .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), account(true), None);
     let text = format!(
         "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:15\n实付金额：¥12.50\n交易单号：teach\n交易对方：Cafe\n支付方式：零钱",
         today()

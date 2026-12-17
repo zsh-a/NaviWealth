@@ -182,7 +182,7 @@ pub fn apply() {
             tx.commit()
         });
         if saved.is_some_and(|result| result.is_ok()) {
-            wearable::load();
+            wearable::load().unwrap();
         }
     }
     // Through the appearance setting: the root re-applies it on every
@@ -809,7 +809,7 @@ fn seed_garmin_health() {
         tx.commit()
     });
     if saved.is_some_and(|result| result.is_ok()) {
-        wearable::load();
+        wearable::load().unwrap();
     }
 }
 

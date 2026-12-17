@@ -295,15 +295,10 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         return Err("draft is not ready".into());
     }
     let id = draft.id.as_str();
-    let mut undo = db::with(|c| batch::commit(c, draft)).ok_or("database unavailable")??;
+    let undo = db::with(|c| batch::commit(c, draft)).ok_or("database unavailable")??;
     batch(|| {
         state().update(|s| s.0.retain(|d| d.id != id));
-        if let Err(error) = remember_preferences(draft, &undo) {
-            // The SQLite rows are committed. Don't claim or undo a budget
-            // change that the preferences store rejected.
-            undo.budget = None;
-            crate::features::settings::preferences::notify_save_failure(error);
-        }
+        remember_preferences(draft);
         undo.reflect(true);
     });
     {
@@ -311,7 +306,6 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
         let kinds = draft
             .records
             .iter()
-            .filter(|record| !matches!(record, Record::Budget { .. }) || undo.budget.is_some())
             .map(|record| match record {
                 Record::Money { .. } => Kind::Transaction,
                 Record::Meal { .. } => Kind::Meal,
@@ -340,7 +334,7 @@ pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {
     Ok(undo)
 }
 
-fn remember_preferences(draft: &Draft, undo: &CaptureUndo) -> Result<(), String> {
+fn remember_preferences(draft: &Draft) {
     let mut money = draft
         .records
         .iter()
@@ -349,13 +343,10 @@ fn remember_preferences(draft: &Draft, undo: &CaptureUndo) -> Result<(), String>
             _ => None,
         })
         .peekable();
-    if money.peek().is_none() && undo.budget.is_none() {
-        return Ok(());
+    if money.peek().is_none() {
+        return;
     }
-    crate::features::settings::preferences::edit(|s| {
-        if let Some((_, after)) = undo.budget {
-            s.monthly_budget_minor = after;
-        }
+    crate::features::settings::preferences::edit_or_notify(|s| {
         for money in money {
             s.ledger.own = money.account.as_ref().map(ToString::to_string);
             match money.kind {
@@ -370,5 +361,5 @@ fn remember_preferences(draft: &Draft, undo: &CaptureUndo) -> Result<(), String>
                 }
             }
         }
-    })
+    });
 }

@@ -625,7 +625,7 @@ impl FinanceSnapshot {
             entries: finance::transactions_snapshot(),
             book: finance::holdings_snapshot(),
             rates: finance::rates_snapshot(),
-            budget: settings::monthly_budget(),
+            budget: finance::monthly_budget(),
         }
     }
 

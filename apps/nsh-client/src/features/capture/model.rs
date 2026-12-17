@@ -505,11 +505,6 @@ impl Draft {
     }
 }
 
-/// A budget is positive and at most 100 million CNY (minor units).
-pub fn valid_budget(minor: i64) -> bool {
-    minor > 0 && minor <= 10_000_000_000
-}
-
 pub const MAX_RECORDS: usize = 10;
 
 pub(super) fn records_schema() -> Value {
@@ -807,7 +802,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     Some(
                         minor(&body["monthly"], false)
                             .ok()
-                            .filter(|v| valid_budget(*v))
+                            .filter(|v| navi_finance::repository::valid_budget(*v))
                             .ok_or(GENERIC)?,
                     )
                 };

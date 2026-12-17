@@ -1,7 +1,7 @@
 //! Review a single replacement and atomically publish it with its access choices.
 use crate::{
     extension_host::{
-        Extension, access, activity_changed, append_audit, clear, forget_inputs, get, registry,
+        Extension, access, append_audit, audit_changed, clear, forget_inputs, get, registry,
         registry::{pairs, registry_snapshot},
         revise, revision,
         storage::events,
@@ -467,7 +467,7 @@ async fn commit_reviewed<T>(
         });
     });
     events::invalidate_namespace(&id);
-    activity_changed();
+    audit_changed();
     publish(completion);
     Ok(())
 }

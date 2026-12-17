@@ -45,7 +45,7 @@ pub(super) fn store_category(category: &str) -> &'static str {
 
 pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bool) -> AnyElement {
     let id = entry.id.clone();
-    let glyph = extension_icon(&id, &entry.category);
+    let glyph = extension_icon(&id, &entry.display, &entry.category);
     let installed = extensions::get(&id);
     let update = store::update_available(&id);
     let compatible = store::compatible(&entry);
@@ -207,7 +207,8 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                             entry.description_en.as_str(),
                             entry.description_zh.as_str(),
                         ]
-                        .iter()
+                        .into_iter()
+                        .chain(entry.display.keywords.iter().map(String::as_str))
                         .any(|value| value.to_lowercase().contains(&search))
                 })
                 .collect();

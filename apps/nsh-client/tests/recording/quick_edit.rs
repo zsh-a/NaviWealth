@@ -48,13 +48,8 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
         &journal::spend(entry, &cash, &defaults::expense("餐饮"), 12_000).unwrap(),
     )
     .unwrap();
-    drop(db);
-    let settings = json!({"monthly_budget_minor": 300_000}).to_string();
-    let (mut app, storage) = start_in(
-        Some(dir.path()),
-        vec![("nw.1.settings".into(), settings)],
-        None,
-    );
+    repository::set_monthly_budget(&db, Some(300_000)).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     review_finance(&mut app)?;
     common::review::choose(&mut app, "Last month")?;
     app.wait_for("id:extension-action-open-budget")?;
@@ -71,6 +66,6 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
     app.type_ready("label:Monthly budget", "4500")?;
     app.press_ready("Save")?;
     app.wait_for("text:¥4,500.00")?;
-    assert_eq!(kept(&storage)["monthly_budget_minor"], 450_000);
+    assert_eq!(repository::monthly_budget(&db).unwrap(), Some(450_000));
     Ok(())
 }

@@ -60,15 +60,12 @@ fn read_all(connection: &Connection) -> rusqlite::Result<Observations> {
     ))
 }
 
-pub fn load() {
-    let rows = db::with(|connection| {
-        read_all(connection).unwrap_or_else(|error| {
-            log::error!("wearable: cannot read observations: {error}");
-            Observations::default()
-        })
-    })
-    .unwrap_or_default();
+pub fn load() -> Result<(), String> {
+    let rows = db::with(read_all)
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
     observations().set(rows);
+    Ok(())
 }
 
 pub(crate) async fn load_async() -> Result<(), String> {
@@ -363,7 +360,7 @@ mod tests {
     #[component]
     fn StoreProbe() -> impl IntoElement {
         db::open().unwrap();
-        load();
+        load().unwrap();
         let today = clock::today();
         let day = today.to_string();
         commit(

@@ -75,3 +75,31 @@ test("saved appearance drives the native shell and installed extension text toge
   expect(last.clipped).toBe(false);
   expect(last.y + last.height < dock.y).toBe(true);
 });
+
+test("Today recomputes manual BMI after a height edit without another weigh-in", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    reducedMotion: true,
+    storage: { "nw.1.settings": JSON.stringify({ height_cm: 170 }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("id:extension-action-log-weight");
+  await app.press("id:extension-action-log-weight");
+  await app.waitFor("label:Weight");
+  await app.clear("label:Weight");
+  await app.type("label:Weight", "70");
+  await app.press("text:Save weight");
+  await app.waitFor("text:24.2");
+  await app.press("label:Settings");
+  await app.waitFor("label:/^Body profile & goals, /");
+  await app.press("label:/^Body profile & goals, /");
+  await app.waitFor("label:Height");
+  await app.clear("label:Height");
+  await app.type("label:Height", "180");
+  await app.back();
+  await app.waitFor("id:settings-index");
+  await app.back();
+  await app.waitFor("text:21.6");
+  expect(app.shows("text:24.2")).toBe(false);
+});

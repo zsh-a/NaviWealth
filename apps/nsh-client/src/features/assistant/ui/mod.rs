@@ -266,14 +266,11 @@ pub(crate) fn page() -> NavPage {
     let keyboard_open = computed(move || keyboard_height().0 > 0.0 || keyboard_shrink() > 100.0);
     let keyboard_padding =
         move || keyboard_remainder(window().height.0, root_height.get(), keyboard_height().0);
-    let input = signal(String::new());
-    provide_context(assistant::context::watch(input));
-    effect(move || {
-        let value = assistant::composer_text();
-        if input.get_untracked() != value {
-            input.set(value);
-        }
+    let input = nsh_core::element::linked_signal(move || {
+        assistant::selected_segment();
+        assistant::composer_text()
     });
+    provide_context(assistant::context::watch(input));
     let error = signal(None::<String>);
     let asking = signal(false);
     let composer_height = signal(96.0f32);
@@ -720,7 +717,7 @@ fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
 }
 
 fn empty(
-    input: Signal<String>,
+    input: nsh_core::element::LinkedSignal<String>,
     error: Signal<Option<String>>,
     tools: ComposerTools,
     thread_height: Signal<f32>,
@@ -754,7 +751,7 @@ fn empty(
             .on_press(move || {
                 // Suggestions only fill an empty composer. A draft resumed
                 // from another tab still belongs to this conversation.
-                if !input.with_untracked(|value| value.trim().is_empty()) {
+                if !input.get_untracked().trim().is_empty() {
                     return;
                 }
                 let text_val = prompt.to_owned();
@@ -1012,7 +1009,7 @@ fn configure_model() {
     nav::push(Route::ModelSettings);
 }
 
-fn has_composer_content(input: Signal<String>) -> bool {
+fn has_composer_content(input: nsh_core::element::LinkedSignal<String>) -> bool {
     input.with(|text| !matches!(text.trim(), "" | "/" | "／" | "@" | "＠"))
         || !assistant::attachments().is_empty()
 }

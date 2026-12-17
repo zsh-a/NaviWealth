@@ -157,17 +157,31 @@ fn status_tint(ext: &Extension) -> AdaptiveColor {
     }
 }
 
-fn extension_icon(id: &str, category: &str) -> Icon {
+pub(crate) fn extension_icon(
+    id: &str,
+    display: &navi_extensions::DisplayMetadata,
+    category: &str,
+) -> Icon {
+    use navi_extensions::ExtensionIcon as Glyph;
+    if let Some(icon) = display.icon {
+        return match icon {
+            Glyph::Calendar => Icon::Calendar,
+            Glyph::Watch => Icon::Watch,
+            Glyph::Scale => Icon::Scale,
+            Glyph::Wallet => Icon::Wallet,
+            Glyph::Heart => Icon::Heart,
+            Glyph::Receipt => Icon::Receipt,
+            Glyph::Chart => Icon::Chart,
+            Glyph::Chip => Icon::Chip,
+        };
+    }
     match id {
         "today-overview" => Icon::TabToday,
         "records-overview" => Icon::TabRecords,
         "asset-overview" => Icon::TabAssets,
         "review-overview" => Icon::TabReview,
         "valuation-maintenance" => Icon::Chart,
-        "events" | "subs" => Icon::Calendar,
         "statement-importers" => Icon::Receipt,
-        "afu-wl-scale" => Icon::Scale,
-        "garmin-health" => Icon::Watch,
         _ => match category {
             "finance" => Icon::Wallet,
             "health" => Icon::Heart,
@@ -176,6 +190,10 @@ fn extension_icon(id: &str, category: &str) -> Icon {
             _ => Icon::Chip,
         },
     }
+}
+
+fn manifest_icon(manifest: &Manifest) -> Icon {
+    extension_icon(&manifest.id, &store::display(manifest), "")
 }
 
 fn package_notice(ext: &Extension) -> Option<&'static str> {
@@ -301,7 +319,9 @@ fn installed_row(
         .accessibility_label(move || {
             Some(format!("{}, {}, {}", name(), version(), ext.with(status)).into())
         })
-        .child(compact::glyph(extension_icon(&id, "")))
+        .child(dynamic(move || {
+            ext.with(|e| compact::glyph(manifest_icon(e.manifest())))
+        }))
         .child(compact::title_status(
             name,
             move || ext.with(|e| package_notice(e).unwrap_or_default().to_owned()),

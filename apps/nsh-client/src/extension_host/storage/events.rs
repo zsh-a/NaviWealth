@@ -2,7 +2,7 @@
 //! namespaced by extension. The runtime is never given a write handle.
 
 use crate::{
-    extension_host::{EPOCH, Extension, activity_changed, append_audit, installed, with_db},
+    extension_host::{EPOCH, Extension, append_audit, audit_changed, installed, with_db},
     infrastructure::clock,
 };
 use navi_extensions::{
@@ -435,11 +435,10 @@ fn save_kind(
     });
     // Bookmarks are already observable through the catalog and shared
     // definitions. They do not revoke other providers' query results.
-    if bookmark_only {
-        crate::extension_host::audit_changed();
-    } else {
-        activity_changed();
+    if !bookmark_only {
+        crate::extension_host::queries::query_sources::changed(extension);
     }
+    audit_changed();
     Ok(())
 }
 
@@ -742,7 +741,8 @@ fn publish_row(record: &EventRecord) {
         });
         rows.insert(index, record.clone());
     });
-    activity_changed();
+    crate::extension_host::queries::query_sources::changed(&record.extension_id);
+    audit_changed();
 }
 
 fn matches_stored(tx: &rusqlite::Transaction<'_>, record: &EventRecord) -> rusqlite::Result<bool> {
@@ -787,7 +787,8 @@ pub fn remove_event(record: &EventRecord) -> Result<DeletedEvent, String> {
         return Err("event has changed".into());
     }
     rows().update(|r| Arc::make_mut(&mut r.0).retain(|e| e.id != record.id));
-    activity_changed();
+    crate::extension_host::queries::query_sources::changed(&record.extension_id);
+    audit_changed();
     Ok(DeletedEvent(record.clone()))
 }
 

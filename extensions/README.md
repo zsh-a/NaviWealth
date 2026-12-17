@@ -101,6 +101,14 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 
 ### Optional Store packages
 
+Set the icon and search terms in [Store metadata](store-metadata.json) for official listings. For a standalone package, put the same optional field in its signed manifest:
+
+```json
+{ "display": { "icon": "calendar", "keywords": ["habit", "打卡"] } }
+```
+
+Use `calendar`, `watch`, `scale`, `wallet`, `heart`, `receipt`, `chart` or `chip`. Supply up to 16 nonblank keywords of at most 32 characters each. Settings searches installed providers by name, ID and keywords. The Store also searches descriptions. Listing metadata takes precedence for a listed ID.
+
 | Source directory | Role |
 |---|---|
 | `events` | [Daily tracking](events/src/page.tsx): reorderable Today shortcuts, custom trackers, 7/30-day summaries and host-confirmed journal edits |

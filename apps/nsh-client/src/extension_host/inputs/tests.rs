@@ -115,9 +115,9 @@ fn HealthProjectionProbe() -> impl IntoElement {
             c.execute("INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,1)", params![day.to_string(),body.to_string()]).unwrap();
         }
     }).unwrap();
-    weights::load();
-    body_metrics::load();
-    wearable::load();
+    weights::load().unwrap();
+    body_metrics::load().unwrap();
+    wearable::load().unwrap();
     assert!(db::with(|c| measurements::validate_saved(c).is_ok()).unwrap());
 
     let card = navi_finance::account::Account::parse("资产:Private account").unwrap();

@@ -86,7 +86,7 @@ impl TodaySnapshot {
             day,
             entries,
             summary,
-            monthly_budget: settings::monthly_budget(),
+            monthly_budget: finance::monthly_budget(),
         }
     }
 
@@ -358,7 +358,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        crate::features::health::wearable::load();
+        crate::features::health::wearable::load().unwrap();
         assert!(checked().garmin.summary.is_none());
         garmin(
             day,
@@ -372,7 +372,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        crate::features::health::wearable::load();
+        crate::features::health::wearable::load().unwrap();
         let garmin_summary = checked().garmin;
         assert!(!garmin_summary.connected);
         assert_eq!(garmin_summary.last_sync_day, None);

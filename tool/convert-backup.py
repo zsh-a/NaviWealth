@@ -37,7 +37,9 @@ SKIP = {
     "ext_import_hook_batches",
     "weight_revisions",
     "scale_drafts",
+    "device_auto_record",
     "securities_catalog",
+    "finance_budget",  # 0.31.72 kept this in device preferences, outside NWBK.
     "finance_daily_bars",
     "finance_market_quotes",
 }

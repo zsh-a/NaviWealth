@@ -15,7 +15,7 @@ use crate::{
     shell::{nav, nav::Route, presentation, presentation::Task},
     ui::{
         Icon, Type, Typo, color,
-        field::{field, inline_field, note, text_input},
+        field::{editing_input, field, inline_field, note},
         icon,
         segmented::{Segment, segmented},
     },
@@ -159,20 +159,11 @@ fn profile_form() -> impl IntoElement {
                 .ok_or(())
         })
     };
-    effect(move || {
-        if let Ok(height) = height_value()
-            && untracked(settings::height_cm) != height
-        {
-            untracked(|| settings::edit_or_notify(|s| s.height_cm = height));
+    let save_date = move || {
+        if let Ok(date) = date_value() {
+            settings::edit_or_notify(|s| s.birth_date = date);
         }
-    });
-    effect(move || {
-        if let Ok(date) = date_value()
-            && untracked(settings::birth_date) != date
-        {
-            untracked(|| settings::edit_or_notify(|s| s.birth_date = date));
-        }
-    });
+    };
     // Mid-typing ("1" on the way to "175") is not an error yet.
     let height_error = move || {
         height_value().is_err()
@@ -192,9 +183,13 @@ fn profile_form() -> impl IntoElement {
                 .child(
                     inline_field(
                         || s().height,
-                        text_input(height)
-                            .keyboard_type(nsh_core::element::KeyboardType::Decimal)
-                            .tabular_nums(),
+                        editing_input(height, move |_| {
+                            if let Ok(height) = height_value() {
+                                settings::edit_or_notify(|s| s.height_cm = height);
+                            }
+                        })
+                        .keyboard_type(nsh_core::element::KeyboardType::Decimal)
+                        .tabular_nums(),
                         Some(
                             text("cm")
                                 .typo(Type::Body)
@@ -215,10 +210,10 @@ fn profile_form() -> impl IntoElement {
                 .child(
                     inline_field(
                         || s().birth_date,
-                        text_input(birth_date)
+                        editing_input(birth_date, move |_| save_date())
                             .placeholder("YYYY-MM-DD")
                             .tabular_nums(),
-                        Some(birth_date_picker(birth_date).into_element()),
+                        Some(birth_date_picker(birth_date, save_date).into_element()),
                     )
                     .style_when(date_error, |s| s.border_color(color::danger())),
                 )
@@ -252,7 +247,7 @@ fn profile_form() -> impl IntoElement {
 
 /// An empty calendar is anchored to the latest valid birth-date month,
 /// without preselecting or saving any date. ISO entry remains available.
-fn birth_date_picker(date: Signal<String>) -> impl IntoElement {
+fn birth_date_picker(date: Signal<String>, save: impl Fn() + Copy + 'static) -> impl IntoElement {
     use crate::ui::date_picker::{Limits, Picker, sheet};
     let open = signal(false);
     let today = clock::today();
@@ -300,7 +295,10 @@ fn birth_date_picker(date: Signal<String>) -> impl IntoElement {
                 ..Default::default()
             },
             None,
-            move |day| date.set(day.to_string()),
+            move |day| {
+                date.set(day.to_string());
+                save();
+            },
         ))
 }
 

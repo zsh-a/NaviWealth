@@ -278,11 +278,7 @@ pub(super) fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyEl
                     )
             },
         ));
-    let identity = detail_kit::identity(
-        extension_icon(&manifest.id, ""),
-        manifest.name.clone(),
-        subtitle,
-    );
+    let identity = detail_kit::identity(manifest_icon(manifest), manifest.name.clone(), subtitle);
     if p.simple_update() {
         return view()
             .gap_3()

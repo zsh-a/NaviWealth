@@ -55,7 +55,7 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     assert!(
         !storage
             .entries()
-            .contains_key("nw.1.secret.webdav-password")
+            .contains_key("nw.1.secret.webdav-password.a")
     );
     assert!(!storage.entries().contains_key("nw.1.backup"));
     assert!(dav.requests().is_empty());
@@ -69,18 +69,23 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
         Duration::from_secs(30),
     )?;
     assert_eq!(
-        storage.entries()["nw.1.secret.webdav-password"],
+        storage.entries()["nw.1.secret.webdav-password.a"],
         "secret-pass"
     );
     assert!(!storage.entries()["nw.1.backup"].contains("secret-pass"));
     app.press_ready("label:/^WebDAV folder, /")?;
+    app.type_ready("label:Account", "-new")?;
+    assert!(!app.screen().enabled("text:Save and back up")?);
+    app.type_ready("label:App password", "replacement")?;
+    app.type_ready("label:WebDAV folder", "/other")?;
+    assert!(!app.screen().enabled("text:Save and back up")?);
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove WebDAV configuration")?;
     app.wait_for("text:Not set up")?;
     assert!(
         !storage
             .entries()
-            .contains_key("nw.1.secret.webdav-password")
+            .contains_key("nw.1.secret.webdav-password.a")
     );
     assert_eq!(storage.entries()["nw.1.secret.backup-passphrase"], key);
     assert!(!dav.files().is_empty(), "removal keeps existing backups");
@@ -91,11 +96,11 @@ fn backups(dav: &Dav, passphrase: &str, last_day: Option<String>) -> Vec<(String
     vec![
         (
             "nw.1.backup".into(),
-            json!({"folder":{"url":dav.url,"username":"tester"},
+            json!({"credential":"A","folder":{"url":dav.url,"username":"tester"},
             "last_backup_ms":null,"last_backup_day":last_day})
             .to_string(),
         ),
-        ("nw.1.secret.webdav-password".into(), "secret-pass".into()),
+        ("nw.1.secret.webdav-password.a".into(), "secret-pass".into()),
         ("nw.1.secret.backup-passphrase".into(), passphrase.into()),
     ]
 }

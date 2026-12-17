@@ -14,7 +14,7 @@ fn mode(choice: &str) -> Option<Delivery> {
 pub(super) fn send_button(
     choosing: Signal<bool>,
     explained: Signal<Option<(String, String)>>,
-    input: Signal<String>,
+    input: nsh_core::element::LinkedSignal<String>,
     error: Signal<Option<String>>,
     asking: Signal<bool>,
     picking: Signal<bool>,
@@ -78,7 +78,7 @@ fn destination_key() -> Option<(String, String)> {
 pub(super) fn options(
     open: Signal<bool>,
     explained: Signal<Option<(String, String)>>,
-    input: Signal<String>,
+    input: nsh_core::element::LinkedSignal<String>,
     error: Signal<Option<String>>,
 ) -> impl IntoElement {
     use crate::ui::{

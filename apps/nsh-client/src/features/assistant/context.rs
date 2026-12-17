@@ -250,7 +250,7 @@ fn defaults(rows: &Memories, thread: &str, day: Day, spending: bool) -> Vec<Cand
     candidates(&selected)
 }
 
-pub fn watch(input: Signal<String>) -> Signal<Preview> {
+pub fn watch(input: nsh_core::element::LinkedSignal<String>) -> Signal<Preview> {
     let preview = signal(Preview::default());
     let scope = computed(move || {
         (

@@ -29,35 +29,26 @@ pub(crate) fn observe_changes() {
 }
 
 /// Reads the kept entries; the root calls it once, after [`db::open`].
-pub fn load() {
-    let read = db::with(|c| {
-        let tx = c.unchecked_transaction()?;
-        let result = read_with_evidence(&tx)?;
-        tx.commit()?;
-        Ok::<_, rusqlite::Error>(result)
-    });
-    let (list, evidence) = match read {
-        Some(Ok(rows)) => rows,
-        Some(Err(error)) => {
-            log::error!("weights: cannot read the database: {error}");
-            (Vec::new(), measurements::EvidenceSnapshot::default())
-        }
-        None => (Vec::new(), measurements::EvidenceSnapshot::default()),
-    };
-    batch(|| {
-        weights().set(Weights(list.into()));
-        measurements::publish_snapshot(evidence);
-    });
+pub fn load() -> Result<(), String> {
+    let (rows, evidence) = db::with(read_with_evidence)
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+    publish(rows, evidence);
+    Ok(())
 }
 
 pub(crate) async fn load_async() -> Result<(), String> {
     let (rows, evidence) =
         db::read(|c| read_with_evidence(c).map_err(|error| error.to_string())).await?;
+    publish(rows, evidence);
+    Ok(())
+}
+
+fn publish(rows: Vec<Weight>, evidence: measurements::EvidenceSnapshot) {
     batch(|| {
         weights().set(Weights(rows.into()));
         measurements::publish_snapshot(evidence);
     });
-    Ok(())
 }
 
 fn read_with_evidence(

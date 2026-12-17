@@ -20,7 +20,23 @@ use crate::{
 };
 
 const KEY: &str = crate::infrastructure::kv_key!("backup");
-const KEY_PASSWORD: &str = crate::infrastructure::kv_key!("secret.webdav-password");
+/// Stage a new password in the inactive slot. The metadata write is the
+/// only publication point, even if the process stops between writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Slot {
+    A,
+    B,
+}
+
+impl Slot {
+    fn key(self) -> &'static str {
+        match self {
+            Self::A => crate::infrastructure::kv_key!("secret.webdav-password.a"),
+            Self::B => crate::infrastructure::kv_key!("secret.webdav-password.b"),
+        }
+    }
+}
+
 const KEY_PASSPHRASE: &str = crate::infrastructure::kv_key!("secret.backup-passphrase");
 
 /// Why a backup or restore did not happen.
@@ -100,6 +116,7 @@ pub enum Status {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Kept {
     folder: Folder,
+    credential: Option<Slot>,
     last_backup_ms: Option<i64>,
     missing_photos: Option<usize>,
     last_backup_day: Option<String>,
@@ -116,6 +133,7 @@ struct State {
     passphrase: String,
     status: Status,
     retry: tasks::RetryBackoff,
+    folder_revision: u64,
 }
 
 fn state() -> Signal<State> {
@@ -124,23 +142,46 @@ fn state() -> Signal<State> {
 
 /// Reads the configuration; the root calls it once.
 pub fn load() {
-    let mut kept: Kept = Storage::get_item(KEY)
-        .and_then(|raw| serde_json::from_str(&raw).ok())
+    let mut kept = match Storage::get_item(KEY)
+        .map(|raw| serde_json::from_str::<Kept>(&raw))
+        .transpose()
+    {
+        Ok(value) => {
+            let kept = value.unwrap_or_default();
+            for slot in [Slot::A, Slot::B] {
+                if kept.credential != Some(slot) {
+                    Storage::remove_item(slot.key());
+                }
+            }
+            kept
+        }
+        Err(_) => Kept::default(),
+    };
+    kept.folder.password = kept
+        .credential
+        .and_then(|slot| Storage::get_item(slot.key()))
         .unwrap_or_default();
-    kept.folder.password = Storage::get_item(KEY_PASSWORD).unwrap_or_default();
     let passphrase = Storage::get_item(KEY_PASSPHRASE).unwrap_or_default();
     state().set(State {
         kept,
         passphrase,
         status: Status::Idle,
         retry: tasks::RetryBackoff::default(),
+        folder_revision: 0,
     });
 }
 
-fn persist(kept: &Kept) {
-    if let Ok(json) = serde_json::to_string(kept) {
-        let _ = Storage::set_item(KEY, json);
-    }
+fn persist(kept: &Kept) -> Result<(), Failure> {
+    let json = serde_json::to_string(kept).map_err(|_| Failure::Storage)?;
+    Storage::set_item(KEY, json).map_err(|_| Failure::Storage)
+}
+
+fn edit(change: impl FnOnce(&mut State)) -> Result<(), Failure> {
+    let mut next = state().get_untracked();
+    change(&mut next);
+    persist(&next.kept)?;
+    state().set(next);
+    Ok(())
 }
 
 /// Whether backups can run (tracked).
@@ -202,16 +243,16 @@ pub fn save_passphrase(phrase: String, confirmation: &str) -> Result<(), Failure
     if phrase != confirmation {
         return Err(Failure::PassphraseMismatch);
     }
-    Storage::set_item(KEY_PASSPHRASE, phrase.clone()).map_err(|_| Failure::Storage)?;
-    state().update(|s| {
-        if s.passphrase != phrase {
-            s.passphrase = phrase;
+    if kept_passphrase().as_ref() != Some(&phrase) {
+        // Clearing the schedule first is safe even if writing the key fails:
+        // at worst the next backup runs early with the previous key.
+        edit(|s| {
             s.retry = tasks::RetryBackoff::default();
-            // The next automatic backup uses the new key; previous files stay unchanged.
             s.kept.last_backup_day = None;
-            persist(&s.kept);
-        }
-    });
+        })?;
+        Storage::set_item(KEY_PASSPHRASE, phrase.clone()).map_err(|_| Failure::Storage)?;
+        state().update(|s| s.passphrase = phrase);
+    }
     Ok(())
 }
 
@@ -220,14 +261,13 @@ pub fn automatic_enabled() -> bool {
     configured() && state().with(|s| !s.kept.automatic_paused)
 }
 
-pub fn set_automatic(enabled: bool) {
-    state().update(|s| {
+pub fn set_automatic(enabled: bool) -> Result<(), Failure> {
+    edit(|s| {
         if enabled && s.kept.automatic_paused {
             s.retry = tasks::RetryBackoff::default();
         }
         s.kept.automatic_paused = !enabled;
-        persist(&s.kept);
-    });
+    })
 }
 
 /// A restore can use the current key or the key specific to an older backup.
@@ -244,10 +284,9 @@ pub(crate) fn restore_key(typed: &str) -> Result<String, Failure> {
 
 /// Notes that a backup file left the app.
 pub(crate) fn exported(at_ms: i64) {
-    state().update(|s| {
-        s.kept.last_export_ms = Some(at_ms);
-        persist(&s.kept);
-    });
+    if edit(|s| s.kept.last_export_ms = Some(at_ms)).is_err() {
+        log::warn!("backup: could not save export time");
+    }
 }
 
 /// Marks a backup file operation as running, so WebDAV work waits for it;
@@ -268,53 +307,55 @@ pub(crate) fn release(previous: Status) {
 
 /// Keeps the explicitly saved WebDAV credentials, independently of the key.
 pub fn configure(folder: Folder) -> Result<(), Failure> {
-    if status() == Status::Running {
-        return Err(Failure::Busy);
-    }
     if !folder.is_complete() {
         return Err(Failure::NotConfigured);
     }
-    let mut next = state().get_untracked();
-    let old_password = next.kept.folder.password.clone();
-    if next.kept.folder != folder {
-        next.kept.last_backup_day = None;
-        next.kept.last_backup_ms = None;
-        next.kept.missing_photos = None;
-        next.retry = tasks::RetryBackoff::default();
-    }
-    next.kept.folder = folder;
-    next.status = Status::Idle;
-    let json = serde_json::to_string(&next.kept).map_err(|_| Failure::Storage)?;
-    Storage::set_item(KEY_PASSWORD, next.kept.folder.password.clone())
-        .map_err(|_| Failure::Storage)?;
-    if Storage::set_item(KEY, json).is_err() {
-        if old_password.is_empty() {
-            Storage::remove_item(KEY_PASSWORD);
-        } else {
-            let _ = Storage::set_item(KEY_PASSWORD, old_password);
-        }
-        return Err(Failure::Storage);
-    }
-    state().set(next);
-    Ok(())
+    replace_folder(folder)
 }
 
-/// Removes the saved WebDAV folder and password while preserving the local
-/// backup passphrase for manual file exports.
-pub fn clear_folder() {
+pub fn clear_folder() -> Result<(), Failure> {
+    replace_folder(Folder::default())
+}
+
+fn replace_folder(folder: Folder) -> Result<(), Failure> {
     if status() == Status::Running {
-        return;
+        return Err(Failure::Busy);
     }
-    Storage::remove_item(KEY_PASSWORD);
-    state().update(|s| {
-        s.kept.folder = Folder::default();
-        s.kept.last_backup_day = None;
-        s.kept.last_backup_ms = None;
-        s.kept.missing_photos = None;
-        s.retry = tasks::RetryBackoff::default();
-        s.status = Status::Idle;
-        persist(&s.kept);
-    });
+    let mut next = state().get_untracked();
+    if next.kept.folder == folder {
+        return Ok(());
+    }
+    let old = next.kept.credential;
+    let staged = if folder.password.is_empty() {
+        None
+    } else {
+        let slot = if old == Some(Slot::A) {
+            Slot::B
+        } else {
+            Slot::A
+        };
+        Storage::set_item(slot.key(), &folder.password).map_err(|_| Failure::Storage)?;
+        Some(slot)
+    };
+    next.folder_revision += 1;
+    next.kept.folder = folder;
+    next.kept.credential = staged;
+    next.kept.last_backup_day = None;
+    next.kept.last_backup_ms = None;
+    next.kept.missing_photos = None;
+    next.retry = tasks::RetryBackoff::default();
+    next.status = Status::Idle;
+    if let Err(error) = persist(&next.kept) {
+        if let Some(slot) = staged {
+            Storage::remove_item(slot.key());
+        }
+        return Err(error);
+    }
+    state().set(next);
+    if let Some(slot) = old {
+        Storage::remove_item(slot.key());
+    }
+    Ok(())
 }
 
 fn begin() -> Result<(Folder, String), Failure> {
@@ -415,17 +456,19 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     let result = async {
         let snapshot = seal_snapshot(passphrase, force, clock::now_ms()).await?;
         folder.put(&snapshot.name, snapshot.bytes).await?;
-        state().update(|s| {
+        edit(|s| {
             s.kept.last_backup_ms = Some(clock::now_ms());
-            s.kept.last_backup_day = Some(today.clone());
+            s.kept.last_backup_day = Some(today);
             s.kept.missing_photos = Some(snapshot.missing);
-            persist(&s.kept);
-        });
-        Ok(())
+        })
     }
     .await;
     record_result(diagnostic, &result);
     finish(result)
+}
+
+pub(crate) fn folder_revision() -> u64 {
+    state().with(|s| s.folder_revision)
 }
 
 /// The backups in the folder, newest first.
@@ -549,6 +592,13 @@ pub async fn restore_previewed(preview: Preview) -> Result<usize, Failure> {
     result
 }
 
+#[derive(Clone, Default)]
+struct ReopenRequired(bool);
+
+pub(crate) fn reopen_required() -> bool {
+    global::<ReopenRequired>().with(|state| state.0)
+}
+
 /// Puts an opened backup in place: its photos are prepared, the records
 /// replaced in one transaction, then every in-memory view reloads. A
 /// failure before the replacement leaves the device as it was.
@@ -566,33 +616,44 @@ async fn apply(
         .map_err(restore_failure)?;
     check_revision(expected)?;
     crate::features::assistant::stop_for_restore();
-    db::replace_prepared(prepared).map_err(restore_failure)?;
-    let missing = safety.commit();
-    crate::features::import::statement_import::automatic::reset_after_restore();
-    crate::extension_host::suspend_for_restore();
+    let committed = db::replace_prepared(prepared).map_err(restore_failure)?;
+    // No errors below this line may discard photos, report a rejected restore
+    // or invite the owner to replace the same data a second time.
     photos.commit();
-    crate::features::capture::workflow::load().map_err(|_| Failure::Storage)?;
-    crate::features::assistant::load().map_err(|_| Failure::Storage)?;
-    meals::load().map_err(|_| Failure::Storage)?;
-    favorites::load().map_err(|_| Failure::Storage)?;
-    notes::load();
-    weights::load();
-    body_metrics::load();
-    wearable::load();
-    crate::extension_host::capabilities::integrations::clear_after_restore();
-    crate::features::health::measurements::clear_live();
-    finance::load().map_err(|_| Failure::Storage)?;
-    crate::features::import::statement_import::load().map_err(|_| Failure::Storage)?;
-    crate::features::finance::catalog::load().map_err(|_| Failure::Storage)?;
-    crate::features::finance::market::load().map_err(|_| Failure::Storage)?;
-    crate::extension_host::reload();
-    crate::features::finance::history::clear_attempts();
-    crate::features::finance::valuation::invalidate();
-    state().update(|s| {
-        s.kept.last_backup_day = Some(clock::today().to_string());
-        persist(&s.kept);
+    let missing = safety.commit();
+    batch(|| {
+        crate::features::import::statement_import::automatic::reset_after_restore();
+        crate::extension_host::suspend_for_restore();
+        crate::extension_host::capabilities::integrations::clear_after_restore();
+        crate::features::health::measurements::clear_live();
+        if committed == navi_storage::Replacement::Reopen || reload_restored().is_err() {
+            log::error!("backup: restore committed; reopen required");
+            global::<ReopenRequired>().set(ReopenRequired(true));
+        }
     });
     Ok(missing)
+}
+
+fn reload_restored() -> Result<(), String> {
+    crate::features::capture::workflow::load()?;
+    crate::features::assistant::load()?;
+    meals::load()?;
+    favorites::load()?;
+    notes::load()?;
+    weights::load()?;
+    body_metrics::load()?;
+    wearable::load()?;
+    finance::load()?;
+    crate::features::import::statement_import::load()?;
+    crate::features::finance::catalog::load()?;
+    crate::features::finance::market::load()?;
+    crate::extension_host::resume_after_restore()?;
+    crate::features::finance::history::clear_attempts();
+    crate::features::finance::valuation::invalidate();
+    if edit(|s| s.kept.last_backup_day = Some(clock::today().to_string())).is_err() {
+        log::warn!("backup: could not save next backup date");
+    }
+    Ok(())
 }
 
 fn restore_failure(error: db::RestoreError) -> Failure {

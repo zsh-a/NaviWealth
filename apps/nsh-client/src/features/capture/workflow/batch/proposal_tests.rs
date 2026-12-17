@@ -1,10 +1,7 @@
 //! Account and budget proposals: parsed like every record, written in the batch's one
-//! transaction (the budget right after it), and undone together.
+//! transaction, and undone together.
 use super::*;
-use crate::features::{
-    capture::{model, model::Status, workflow as capture},
-    settings::preferences as settings,
-};
+use crate::features::capture::{model, model::Status, workflow as capture};
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_testing::Headless;
@@ -81,7 +78,7 @@ fn exercise() -> Result<(), String> {
     db::open()?;
     finance::load()?;
     let day = clock::today().to_string();
-    settings::edit(|s| s.monthly_budget_minor = Some(300_000)).unwrap();
+    finance::set_monthly_budget(Some(300_000))?;
     let mut draft = capture::new();
     draft.input = "New HSBC account with HKD 500 and a 5000 budget".into();
     draft.transcript.push(model::Turn::Owner {
@@ -99,6 +96,13 @@ fn exercise() -> Result<(), String> {
     if !capture::ready(&draft) {
         return Err("draft should be ready".into());
     }
+    // A late failure must roll back the budget and leave the proposal usable.
+    db::with(|c| c.execute_batch("CREATE TRIGGER reject_account BEFORE INSERT ON finance_accounts BEGIN SELECT RAISE(ABORT,'rejected'); END;")).unwrap().unwrap();
+    assert!(capture::confirm_review(&draft).is_err());
+    db::with(|c| {
+        assert_eq!(repository::monthly_budget(c).unwrap(), Some(300_000));
+        c.execute_batch("DROP TRIGGER reject_account").unwrap();
+    });
     let receipt = capture::confirm_review(&draft)?;
     let hsbc = Account::parse("资产/HKD:HSBC").map_err(|e| e.to_string())?;
     if !finance::accounts().contains(&hsbc)
@@ -111,7 +115,7 @@ fn exercise() -> Result<(), String> {
     if balance != 50_000 {
         return Err(format!("opening balance {balance}"));
     }
-    if settings::monthly_budget() != Some(500_000) {
+    if finance::monthly_budget() != Some(500_000) {
         return Err("budget not applied".into());
     }
     // The same name again is blocked before saving.
@@ -124,6 +128,10 @@ fn exercise() -> Result<(), String> {
     if record_issue(&again, 0) != Some(CaptureIssue::ExistingAccount) {
         return Err("duplicate name not flagged".into());
     }
+    finance::set_monthly_budget(Some(400_000))?;
+    assert!(undo(&receipt).is_err());
+    assert!(finance::accounts().contains(&hsbc));
+    finance::set_monthly_budget(Some(500_000))?;
     undo(&receipt)?;
     if finance::accounts().contains(&hsbc)
         || finance::transactions()
@@ -132,7 +140,7 @@ fn exercise() -> Result<(), String> {
     {
         return Err("undo left the account".into());
     }
-    if settings::monthly_budget() != Some(300_000) {
+    if finance::monthly_budget() != Some(300_000) {
         return Err("undo did not restore the budget".into());
     }
     Ok(())

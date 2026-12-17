@@ -1100,7 +1100,7 @@ mod tests {
         assert!(weights::set(focus, 70.0));
         garmin_day(focus, 6000);
         garmin_day(today.plus_days(-4), 3000);
-        wearable::load();
+        wearable::load().unwrap();
         draft("draft-recent", focus);
         draft("draft-old", today.plus_days(-80));
         draft("draft-outside", today.plus_days(-120));

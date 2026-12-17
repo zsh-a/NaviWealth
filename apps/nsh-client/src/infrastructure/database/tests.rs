@@ -149,6 +149,38 @@ fn readonly_worker_keeps_one_revision_across_queries() {
 }
 
 #[test]
+fn budget_follows_the_ledger_but_auto_record_permission_never_transfers() {
+    use navi_finance::repository::{monthly_budget, set_monthly_budget};
+    let grant = |db: &Connection| {
+        db.execute("INSERT INTO device_auto_record VALUES(1)", [])
+            .unwrap()
+    };
+    let enabled = |db: &Connection| {
+        db.query_row("SELECT EXISTS(SELECT 1 FROM device_auto_record)", [], |r| {
+            r.get::<_, bool>(0)
+        })
+        .unwrap()
+    };
+    let source = navi_storage::memory(MIGRATIONS).unwrap();
+    grant(&source);
+    set_monthly_budget(&source, Some(12345)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("budget.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    assert!(enabled(&source));
+    let exported = Connection::open(&path).unwrap();
+    assert!(!enabled(&exported));
+    grant(&exported);
+    drop(exported);
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    grant(&target);
+    set_monthly_budget(&target, Some(6789)).unwrap();
+    restore_file(&target, &path).unwrap();
+    assert_eq!(monthly_budget(&target).unwrap(), Some(12345));
+    assert!(!enabled(&target));
+}
+
+#[test]
 fn typed_extension_namespaces_restore_atomically() {
     use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
     let package = Package::from_source_json(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1.0.0","api":"4","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}"}"#).unwrap();

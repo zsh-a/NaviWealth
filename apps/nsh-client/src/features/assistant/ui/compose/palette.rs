@@ -269,7 +269,7 @@ fn suggestions(mark: char, q: &str, balances: Option<&Balances>) -> Vec<Choice> 
 }
 
 pub(super) fn picker(
-    input: Signal<String>,
+    input: nsh_core::element::LinkedSignal<String>,
     error: Signal<Option<String>>,
     focus: ElementRef,
 ) -> impl IntoElement {

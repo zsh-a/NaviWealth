@@ -968,10 +968,9 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
         .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
         .unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
-    let settings = vec![(
-        "nw.1.settings".into(),
-        json!({"monthly_budget_minor":5000}).to_string(),
-    )];
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    navi_finance::repository::set_monthly_budget(&db, Some(5000)).unwrap();
+    let settings = Vec::new();
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         settings,

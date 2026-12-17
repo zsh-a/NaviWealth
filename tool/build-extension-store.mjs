@@ -11,6 +11,7 @@ const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_CATALOG_BYTES = 64 * 1024;
 const MAX_PACKAGE_BYTES = 256 * 1024;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const icons = new Set(["calendar", "watch", "scale", "wallet", "heart", "receipt", "chart", "chip"]);
 const categories = new Set(["finance", "health", "life", "import"]);
 const core = new Set(["today-overview", "records-overview", "asset-overview", "review-overview", "valuation-maintenance", "statement-importers"]);
 
@@ -61,7 +62,10 @@ export function buildCatalog(root = repo) {
       continue;
     }
     if (!listing) throw new Error(`Optional package needs Store metadata: ${dir}`);
-    if (!categories.has(listing.category) || !validText(listing.description_en, 240) ||
+    const { icon, keywords } = listing.display ?? {};
+    if (!icons.has(icon) || !Array.isArray(keywords) || keywords.length > 16 ||
+        !keywords.every(word => validText(word, 32)) ||
+        !categories.has(listing.category) || !validText(listing.description_en, 240) ||
         !validText(listing.description_zh, 240) || !validVersion(listing.min_app_version) ||
         !validText(manifest.name, 40) || !validVersion(manifest.version) || !/^\d{1,5}$/.test(manifest.api)) {
       throw new Error(`Invalid Store metadata: ${dir}`);
@@ -81,6 +85,7 @@ export function buildCatalog(root = repo) {
       id: manifest.id,
       name: manifest.name,
       category: listing.category,
+      display: { icon, keywords },
       description_en: listing.description_en,
       description_zh: listing.description_zh,
       version: manifest.version,

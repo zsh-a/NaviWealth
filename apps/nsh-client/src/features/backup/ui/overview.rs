@@ -30,7 +30,7 @@ use crate::{
     ui::{
         Btn, Icon, Type, Typo, color, confirm,
         feedback::{Tone, badge},
-        field::{field, inline_field, note, text_input},
+        field::{editing_input, field, inline_field, note},
         surface::row_button,
     },
 };
@@ -170,9 +170,15 @@ pub(crate) struct Note {
 /// The saved restore flow belongs to this page and stays mounted through its
 /// native sheet's closing animation.
 pub fn backup_page() -> NavPage {
-    let listed = signal(None::<Vec<String>>);
-    let listing = signal(false);
-    let list_generation = signal(0u64);
+    let folder = computed(backup::folder_revision);
+    let listed = nsh_core::element::linked_signal(move || {
+        folder.get();
+        None::<Vec<String>>
+    });
+    let listing = nsh_core::element::linked_signal(move || {
+        folder.get();
+        false
+    });
     let message = signal(None::<Note>);
     let restore = RestoreFlow::new(message);
     let back = move || {
@@ -183,13 +189,12 @@ pub fn backup_page() -> NavPage {
         }
     };
     let list = move || {
-        let generation = list_generation.get_untracked().wrapping_add(1);
-        list_generation.set(generation);
+        let generation = folder.get_untracked();
         listing.set(true);
         message.set(None);
         spawn(async move {
             let found = backup::list().await;
-            if list_generation.get_untracked() != generation {
+            if folder.get_untracked() != generation {
                 return;
             }
             listing.set(false);
@@ -202,22 +207,6 @@ pub fn backup_page() -> NavPage {
             }
         });
     };
-    // A changed/deleted account invalidates the remote file list. Keeping this
-    // effect here also clears old results after returning from credentials.
-    let previous_folder = stored(untracked(backup::folder));
-    effect(move || {
-        backup::has_folder();
-        backup::status();
-        let next = backup::folder();
-        untracked(|| {
-            if previous_folder.with(|folder| *folder != next) {
-                listed.set(None);
-                listing.set(false);
-                list_generation.update(|value| *value = value.wrapping_add(1));
-                previous_folder.replace(next);
-            }
-        });
-    });
     let cloud = view().overflow_hidden()
         .child(when(backup::has_folder, move || view().py_3().gap_2()
             .child(text(move || {
@@ -242,7 +231,11 @@ pub fn backup_page() -> NavPage {
                             .busy(move || listing.get())
                             .disabled(move || listing.get() || backup::status() == Status::Running)
                             .on_press(list).flex_1()))
-                    .child(crate::ui::toggle::bound_switch(backup::automatic_enabled, backup::set_automatic,
+                    .child(crate::ui::toggle::bound_switch(backup::automatic_enabled, move |enabled| {
+                        if let Err(failure) = backup::set_automatic(enabled) {
+                            message.set(Some(Note { text: failure_copy(failure), ok:false }));
+                        }
+                    },
                         || copy("Automatic backup", "自动备份").into()))
                     .child(text(|| copy("Once a day when opening or returning to the app, without photos.", "每天打开或返回 App 时备份一次，不含照片。"))
                         .typo(Type::Caption).text_color(color::muted()))
@@ -358,6 +351,14 @@ pub fn webdav_page() -> NavPage {
     let url = signal(kept.url);
     let username = signal(kept.username);
     let password = signal(kept.password);
+    // A credential belongs to one account at one location.
+    let destination_input = move |field| {
+        editing_input(field, move |_| {
+            if !password.with_untracked(String::is_empty) {
+                password.set(String::new());
+            }
+        })
+    };
     let message = signal(None::<String>);
     let snapshot = move || Folder {
         url: url.get().trim().to_owned(),
@@ -400,11 +401,11 @@ pub fn webdav_page() -> NavPage {
                 color::muted,
             ))
             .child(settings_kit::form_section(|| copy("Connection", "连接配置"), view().gap_3()
-                .child(field(|| s().webdav_url, text_input(url)
+                .child(field(|| s().webdav_url, destination_input(url)
                     .label(|| s().webdav_url)
                     .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
                     .keyboard_type(KeyboardType::Url).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
-                .child(inline_field(|| s().webdav_user, text_input(username).auto_capitalize(AutoCapitalize::None).auto_correct(false), None))
+                .child(inline_field(|| s().webdav_user, destination_input(username).auto_capitalize(AutoCapitalize::None).auto_correct(false), None))
                 .child(secure_field(|| s().webdav_password, password, signal(false), String::new, || false))
                 .child(note(move || (!snapshot().is_complete() || !backup::has_passphrase()).then(|| s().backup_not_configured.into()), || false))))
             .child(when(|| !backup::has_passphrase(), || view().overflow_hidden()
@@ -423,11 +424,10 @@ pub fn webdav_page() -> NavPage {
                                 "每日自动云备份将停止。WebDAV 目录中已有文件以及本机备份口令不会被删除。"),
                             s().cancel, copy("Remove", "清除"),
                         ).await { return; }
-                        if backup::status() == Status::Running {
-                            message.try_set(Some(failure_copy(Failure::Busy)));
+                        if let Err(error) = backup::clear_folder() {
+                            message.try_set(Some(failure_copy(error)));
                             return;
                         }
-                        backup::clear_folder();
                         url.try_set(String::new()); username.try_set(String::new()); password.try_set(String::new());
                         saved.try_set(backup::folder()); message.try_set(None);
                     }),

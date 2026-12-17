@@ -47,6 +47,8 @@ const FAVORITES: u32 = 1 << 25;
 const FIRST_USE: u32 = 1 << 26;
 const EVENT_KINDS: u32 = 1 << 27;
 const EVENT_FACTS: u32 = 1 << 28;
+const HEIGHT: u32 = 1 << 29;
+const WEEK_START: u32 = 1 << 30;
 const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS | WEARABLE_COVERAGE;
 
 const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
@@ -68,6 +70,8 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
     match query {
         Query::TodaySummary {} => {
             JOURNAL
+                | HEIGHT
+                | WEEK_START
                 | HEALTH_OBSERVATIONS
                 | BODY
                 | WEARABLE_STATUS
@@ -92,7 +96,8 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
         // The period summary includes measured values, connection and range
         // coverage, not in-flight progress or the body trend's target.
         Query::ReviewSummary { .. } => {
-            FINANCIAL
+            WEEK_START
+                | FINANCIAL
                 | BUDGET
                 | HEALTH_OBSERVATIONS
                 | WEARABLE_COVERAGE
@@ -100,11 +105,12 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
                 | EVENT_KINDS
                 | NOTES
         }
-        Query::ReviewFinanceDetail { .. } => FINANCIAL | BUDGET,
-        Query::ReviewBodyDetail { .. } => HEALTH,
-        Query::ReviewEventDetail { .. } => EVENTS | EVENT_KINDS | WEARABLE_DATA,
+        Query::ReviewFinanceDetail { .. } => WEEK_START | FINANCIAL | BUDGET,
+        Query::ReviewBodyDetail { .. } => WEEK_START | HEALTH,
+        Query::ReviewEventDetail { .. } => WEEK_START | EVENTS | EVENT_KINDS | WEARABLE_DATA,
         Query::ReviewReading { .. } => {
-            READING
+            WEEK_START
+                | READING
                 | MODEL
                 | FINANCIAL
                 | MEALS
@@ -186,7 +192,8 @@ pub(in crate::extension_host) fn package_sources(owner: &crate::extension_host::
         set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | WEARABLE | EVENTS | DRAFTS;
     }
     if can(Permission::ReadReview) {
-        set |= FINANCIAL
+        set |= WEEK_START
+            | FINANCIAL
             | HEALTH
             | BUDGET
             | EVENTS
@@ -218,6 +225,60 @@ thread_local! {
     static GENERATION: Cell<u64> = const { Cell::new(0) };
 }
 
+fn tick() -> u64 {
+    GENERATION.with(|generation| {
+        let next = generation.get() + 1;
+        generation.set(next);
+        next
+    })
+}
+
+// Domain and namespace changes share a clock. A private write changes the
+// owner's data, but changes the authority field only for downstream readers.
+#[derive(Clone, Default, PartialEq)]
+struct Namespaces(HashMap<String, (u64, u64)>);
+
+pub(in crate::extension_host) fn changed(id: &str) {
+    let now = tick();
+    crate::extension_host::registry().with_untracked(|registry| {
+        global::<Namespaces>().update(|versions| {
+            versions.0.entry(id.to_owned()).or_default().0 = now;
+            let mut pending = vec![id];
+            while let Some(provider) = pending.pop() {
+                for owner in &registry.0 {
+                    let manifest = owner.manifest();
+                    if manifest
+                        .dependencies
+                        .iter()
+                        .any(|dep| dep.provider == provider)
+                    {
+                        let version = versions.0.entry(manifest.id.clone()).or_default();
+                        if version.1 != now {
+                            version.1 = now;
+                            pending.push(&manifest.id);
+                        }
+                    }
+                }
+            }
+        });
+    });
+}
+
+pub(in crate::extension_host) fn stamp(
+    manifest: &Manifest,
+    sources: u32,
+    domain: Memo<u64>,
+) -> (u64, u64) {
+    let data = domain.get();
+    let private = sources & PRIVATE != 0;
+    if !private && manifest.dependencies.is_empty() {
+        return (data, 0);
+    }
+    let (own, dependency) = global::<Namespaces>()
+        .with(|versions| versions.0.get(&manifest.id).copied().unwrap_or_default());
+    (if private { data.max(own) } else { data }, dependency)
+}
+
 #[derive(Clone, Default)]
 struct Revisions(HashMap<u32, Memo<u64>>);
 
@@ -229,9 +290,12 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
     let revision = Owner::detached().run(|| {
         let day = computed(clock::today);
         let lang = computed(|| crate::i18n::s().lang);
+        let height = (set & HEIGHT != 0).then(|| computed(settings::height_cm));
+        let week_start =
+            (set & WEEK_START != 0).then(|| computed(|| crate::i18n::s().week_start()));
         let goal = (set & GOAL != 0).then(|| computed(settings::goal));
         let weight_goal = (set & WEIGHT_GOAL != 0).then(|| computed(settings::goal_kg));
-        let budget = (set & BUDGET != 0).then(|| computed(settings::monthly_budget));
+        let budget = (set & BUDGET != 0).then(|| computed(finance::monthly_budget));
         let favorites =
             (set & FAVORITES != 0).then(|| computed(crate::features::health::favorites::any));
         let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
@@ -310,6 +374,12 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             if has(BODY) {
                 body_metrics::observe_changes();
             }
+            if let Some(height) = height {
+                height.get();
+            }
+            if let Some(week_start) = week_start {
+                week_start.get();
+            }
             if let Some(goal) = goal {
                 goal.get();
             }
@@ -350,15 +420,7 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             if let Some(facts) = facts {
                 facts.get();
             }
-            if has(PRIVATE) {
-                crate::extension_host::installed();
-                crate::extension_host::activity_changed_dependency();
-            }
-            GENERATION.with(|generation| {
-                let next = generation.get().wrapping_add(1);
-                generation.set(next);
-                next
-            })
+            tick()
         })
     });
     revisions.update(|cache| {
@@ -412,6 +474,13 @@ mod tests {
             ]
         };
         let before = unrelated();
+        let period = review.get();
+        settings::edit(|s| s.height_cm = Some(180)).unwrap();
+        let after = unrelated();
+        assert_ne!(before[0], after[0], "manual BMI depends on height");
+        assert_eq!(&before[1..], &after[1..]);
+        assert_eq!(period, review.get());
+        let before = after;
         let coffee = || host::writable_kind("events", "coffee").unwrap();
         for pinned in [false, true] {
             let previous = [review.get(), details.get()];

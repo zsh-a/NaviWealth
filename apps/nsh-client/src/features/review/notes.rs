@@ -23,14 +23,12 @@ pub(crate) fn observe_changes() {
 }
 
 /// Reads the kept notes; the root calls it once, after [`db::open`].
-pub fn load() {
-    let list = db::with(read_all)
-        .and_then(|read| {
-            read.map_err(|error| log::error!("notes: cannot read the database: {error}"))
-                .ok()
-        })
-        .unwrap_or_default();
-    notes().set(Notes(list));
+pub fn load() -> Result<(), String> {
+    let rows = db::with(read_all)
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+    notes().set(Notes(rows));
+    Ok(())
 }
 
 fn read_all(connection: &rusqlite::Connection) -> rusqlite::Result<Vec<(Day, String)>> {

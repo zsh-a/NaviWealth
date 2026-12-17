@@ -64,6 +64,14 @@ pub fn snapshot(connection: &Connection, path: &Path) -> Result<Vec<u8>, Error> 
     Ok(std::fs::read(path)?)
 }
 
+/// Both outcomes mean the replacement committed. A failed detach requires
+/// reopening the connection, never rolling back files referenced by new rows.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Replacement {
+    Complete,
+    Reopen,
+}
+
 /// Atomically replaces an explicit, trusted table inventory from a validated
 /// database. Tables must be ordered parents before children; deletes reverse
 /// that order. Names and column lists must be static application constants.
@@ -71,7 +79,11 @@ pub fn replace_tables(
     connection: &Connection,
     source: &Path,
     tables: &[(&str, &str)],
-) -> Result<(), Error> {
+) -> Result<Replacement, Error> {
+    // An active cursor holds a read transaction even in autocommit mode.
+    if connection.is_busy() || !connection.is_autocommit() {
+        return Err(sqlite::Error::InvalidQuery.into());
+    }
     connection.execute("ATTACH DATABASE ?1 AS restored", [source.to_string_lossy()])?;
     let copied = (|| -> Result<(), Error> {
         let tx = connection.unchecked_transaction()?;
@@ -99,8 +111,10 @@ pub fn replace_tables(
     })();
     let detached = connection.execute("DETACH DATABASE restored", []);
     copied?;
-    detached?;
-    Ok(())
+    Ok(match detached {
+        Ok(_) => Replacement::Complete,
+        Err(_) => Replacement::Reopen,
+    })
 }
 
 #[cfg(test)]
@@ -165,6 +179,39 @@ mod tests {
                 .unwrap(),
             "old"
         );
+    }
+
+    #[test]
+    fn a_live_cursor_refuses_replacement_before_any_rows_change() {
+        let schema = ["CREATE TABLE book(value TEXT)"];
+        let live = memory(&schema).unwrap();
+        live.execute_batch("INSERT INTO book VALUES ('old'),('second')")
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("backup.sqlite");
+        open(&path, &schema)
+            .unwrap()
+            .execute_batch("INSERT INTO book VALUES ('new')")
+            .unwrap();
+        let tables = &[("book", "value")];
+        let value = || {
+            live.query_row("SELECT value FROM book ORDER BY rowid", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap()
+        };
+        {
+            let mut statement = live.prepare("SELECT value FROM book").unwrap();
+            let mut cursor = statement.query([]).unwrap();
+            assert!(cursor.next().unwrap().is_some());
+            assert!(replace_tables(&live, &path, tables).is_err());
+            assert_eq!(value(), "old");
+        }
+        assert_eq!(
+            replace_tables(&live, &path, tables).unwrap(),
+            Replacement::Complete
+        );
+        assert_eq!(value(), "new");
     }
 
     #[test]

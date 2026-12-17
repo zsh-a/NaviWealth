@@ -38,6 +38,8 @@ pub struct StoreEntry {
     pub id: String,
     pub name: String,
     pub category: String,
+    #[serde(default)]
+    pub display: navi_extensions::DisplayMetadata,
     pub description_en: String,
     pub description_zh: String,
     pub version: String,
@@ -85,6 +87,7 @@ fn digest(bytes: &[u8]) -> String {
 fn validate_entry(entry: &StoreEntry) -> Result<(), String> {
     if !valid_extension_id(&entry.id)
         || is_core_package(&entry.id)
+        || !entry.display.valid()
         || !valid_text(&entry.name, 40)
         || !matches!(
             entry.category.as_str(),
@@ -242,19 +245,28 @@ fn state() -> Signal<State> {
     global::<State>()
 }
 
+fn with_entries<T>(read: impl FnOnce(&[StoreEntry]) -> T) -> T {
+    state().with(|state| read(&state.verified.as_ref().unwrap_or_else(|| offline()).entries))
+}
+
 pub fn entries() -> Vec<StoreEntry> {
-    state().with(|state| {
-        state
-            .verified
-            .as_ref()
-            .unwrap_or_else(|| offline())
-            .entries
-            .clone()
-    })
+    with_entries(<[StoreEntry]>::to_vec)
 }
 
 pub fn entry(id: &str) -> Option<StoreEntry> {
-    entries().into_iter().find(|entry| entry.id == id)
+    with_entries(|entries| entries.iter().find(|entry| entry.id == id).cloned())
+}
+
+pub fn display(manifest: &navi_extensions::Manifest) -> navi_extensions::DisplayMetadata {
+    with_entries(|entries| {
+        entries
+            .iter()
+            .find(|entry| entry.id == manifest.id)
+            .map(|entry| &entry.display)
+            .or(manifest.display.as_ref())
+            .cloned()
+            .unwrap_or_default()
+    })
 }
 
 async fn download(asset: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
@@ -527,6 +539,12 @@ mod tests {
         let catalog = offline();
         assert_eq!(catalog.entries.len(), 4);
         assert_eq!(catalog.issued_at, 0);
+        assert!(
+            catalog
+                .entries
+                .iter()
+                .all(|entry| entry.display.icon.is_some() && !entry.display.keywords.is_empty())
+        );
         let core: BTreeSet<_> = navi_extensions::examples::BUILT_INS
             .iter()
             .map(|bytes| Package::parse(bytes).unwrap().manifest.id)

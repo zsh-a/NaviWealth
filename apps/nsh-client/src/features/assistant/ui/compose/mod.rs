@@ -89,7 +89,7 @@ fn record_date(error: Signal<Option<String>>) -> impl IntoElement {
 }
 
 pub(super) fn composer(
-    input: Signal<String>,
+    input: nsh_core::element::LinkedSignal<String>,
     tools: ComposerTools,
     composer_height: Signal<f32>,
     error: Signal<Option<String>>,
@@ -822,7 +822,7 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>, camera: boo
 
 fn send(
     thread: ThreadScroll,
-    input: Signal<String>,
+    input: nsh_core::element::LinkedSignal<String>,
     error: Signal<Option<String>>,
     selection: Selection,
 ) {

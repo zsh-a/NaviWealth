@@ -41,7 +41,8 @@ export async function exerciseStore(capture: boolean, fixedViewport = true) {
     await app.press("text:Store");
     await app.waitFor("id:store-garmin-health");
     await snap("catalog");
-    await app.type("id:extension-store-search", "subs");
+    // The English keyword appears only in the listing's display metadata.
+    await app.type("id:extension-store-search", "reminders");
     await app.waitFor("id:store-subs");
     await app.waitFor("id:store-garmin-health", { state: "gone" });
     await snap("search");

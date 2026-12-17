@@ -331,7 +331,7 @@ pub(super) fn detail_body(
         .gap_3()
         .min_h(px(60.0))
         .py_2()
-        .child(compact::glyph(extension_icon(&id, "")))
+        .child(compact::glyph(manifest_icon(manifest)))
         .child(dynamic(move || {
             text(status(&status_extension))
                 .typo(Type::Headline)

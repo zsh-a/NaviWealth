@@ -85,7 +85,7 @@ impl Portfolio {
                 Some((label, a.cny_amount, a.share_tenths))
             })
             .collect();
-        let budget = settings::monthly_budget()
+        let budget = finance::monthly_budget()
             .filter(|limit| *limit > 0 && span.to == clock::today())
             .map(|limit| {
                 let spent = navi_finance::review::spending_in(

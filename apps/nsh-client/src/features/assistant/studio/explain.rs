@@ -278,7 +278,7 @@ impl Explanation {
         {
             return None;
         }
-        let limit = settings::monthly_budget()?;
+        let limit = finance::monthly_budget()?;
         let simulation = self.amounts?.now.reduce(pct)?;
         let all = navi_finance::review::spending_in(
             &finance::transactions_snapshot(),

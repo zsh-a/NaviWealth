@@ -111,18 +111,42 @@ pub(crate) struct ManagementStatus {
     pub running: BTreeSet<String>,
 }
 
+struct Management(Memo<ManagementStatus>);
+
+impl Default for Management {
+    fn default() -> Self {
+        Self(computed(|| {
+            let installed = installed();
+            let running = installed
+                .iter()
+                .filter(|owner| {
+                    owner.enabled
+                        && crate::extension_host::registry::pairs::dependencies_available(
+                            &owner.manifest().id,
+                        )
+                })
+                .map(|owner| owner.manifest().id.clone())
+                .collect();
+            ManagementStatus {
+                installed: installed.len(),
+                running,
+            }
+        }))
+    }
+}
+
 pub(crate) fn management_status() -> ManagementStatus {
-    global::<ManagementStatus>().get()
+    global::<Management>().with_untracked(|m| m.0).get()
 }
 
 pub(crate) fn management_running(id: &str) -> bool {
-    global::<ManagementStatus>().with(|status| status.running.contains(id))
+    global::<Management>()
+        .with_untracked(|m| m.0)
+        .with(|status| status.running.contains(id))
 }
 
 #[derive(Clone, Default, PartialEq)]
 struct Activity(u64);
-#[derive(Clone, Default, PartialEq)]
-struct DataActivity(u64);
 
 fn registry() -> Signal<Registry> {
     global::<Registry>()
@@ -145,6 +169,7 @@ fn revise(id: &str) {
     LIFECYCLE.with(|revisions| {
         *revisions.borrow_mut().entry(id.into()).or_default() += 1;
     });
+    queries::query_sources::changed(id);
 }
 
 fn with_db<T>(f: impl FnOnce(&rusqlite::Connection) -> rusqlite::Result<T>) -> Result<T, String> {
@@ -254,6 +279,17 @@ pub fn suspend_for_restore() {
     });
 }
 
+/// The old registry has already been suspended at the commit boundary.
+pub(crate) fn resume_after_restore() -> Result<(), String> {
+    let startup = db::with(read_startup).ok_or("database unavailable")?;
+    let events = startup.events?;
+    let packages = startup.registry?;
+    crate::extension_host::storage::events::publish_loaded(events);
+    publish_registry(packages);
+    Ok(())
+}
+
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 /// Reload after restoration without creating a second foreground effect.
 pub fn reload() {
     suspend_for_restore();
@@ -276,23 +312,6 @@ pub(crate) fn load_startup(startup: Startup) {
 }
 
 fn observe() {
-    effect(|| {
-        let installed = installed();
-        let running = installed
-            .iter()
-            .filter(|owner| {
-                owner.enabled
-                    && crate::extension_host::registry::pairs::dependencies_available(
-                        &owner.manifest().id,
-                    )
-            })
-            .map(|owner| owner.manifest().id.clone())
-            .collect();
-        global::<ManagementStatus>().set(ManagementStatus {
-            installed: installed.len(),
-            running,
-        });
-    });
     crate::extension_host::bridge::hardware::watch();
     crate::extension_host::runtime::emissions::observe();
     tasks::spawn_app(crate::extension_host::export::sweep_exports());
@@ -578,7 +597,7 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
     if !keep_data {
         crate::extension_host::storage::events::forget(id);
     }
-    activity_changed();
+    audit_changed();
     Ok(())
 }
 
@@ -615,15 +634,8 @@ fn append_audit(c: &rusqlite::Connection, id: &str, event: &'static str) -> rusq
     c.execute("DELETE FROM ext_audit WHERE ext=?1 AND rowid NOT IN (SELECT rowid FROM ext_audit WHERE ext=?1 ORDER BY rowid DESC LIMIT 20)", [id])?;
     Ok(())
 }
-pub(crate) fn activity_changed_dependency() {
-    global::<DataActivity>().with(|_| ());
-}
 fn audit_changed() {
     global::<Activity>().update(|v| v.0 += 1);
-}
-fn activity_changed() {
-    audit_changed();
-    global::<DataActivity>().update(|v| v.0 += 1);
 }
 fn audit(id: &str, event: &'static str) {
     if with_db(|c| {

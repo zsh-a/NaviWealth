@@ -1,3 +1,8 @@
+CREATE TABLE finance_budget (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    monthly_minor INTEGER NOT NULL CHECK (typeof(monthly_minor) = 'integer' AND monthly_minor BETWEEN 1 AND 10000000000)
+);
+
 CREATE TABLE finance_accounts (name TEXT PRIMARY KEY NOT NULL, purpose TEXT
     CHECK (purpose IN ('cash','bank','wallet','brokerage','credit','loan')));
 

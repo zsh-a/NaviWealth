@@ -612,7 +612,7 @@ mod tests {
             // between reactive publication turns.
             private_data::commit("foreground-probe", &next, &before).unwrap();
             assert!(accept(proposal.ticket).is_err());
-            crate::extension_host::activity_changed();
+            crate::extension_host::audit_changed();
             assert_eq!(load().tables["receipts"].len(), 2);
 
             // Undoing a native source revokes a pending result or existing card.
