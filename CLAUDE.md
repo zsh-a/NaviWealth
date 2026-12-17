@@ -13,6 +13,8 @@ Start with the [task map](docs/agent-map.md). Before planning, read [product sco
 ## Development
 
 - Inspect changes, callers and tests first. Preserve unrelated work. Use CodeGraph for symbols and dependencies, `rg` for text and configuration. Prefix shell commands with `rtk`. Run examples from the repository root unless noted.
+- Follow the [compatibility policy](docs/architecture/overview.md#compatibility-and-data-preservation). Default to one current implementation. Update all callers and remove obsolete code, configuration, tests, fixtures and docs in the same change. Add abstractions, adapters or fallbacks only for a concrete current need.
+- Preserve owner data across refactors. Within a generation, migrate the schema forward and keep release versions increasing. For an explicitly approved generation reset, convert older backups offline rather than adding legacy readers to the app.
 - Each [Rust workspace](docs/development/setup.md) owns a committed lockfile. Use the pinned nightly, `--locked`, rustfmt and Clippy with `-D warnings`. Return `Result` and map errors to user-facing strings at the UI boundary.
 - Follow [extension authoring](extensions/README.md). Regenerate signed installers, `roots.json` and the offline catalog with `rtk npm --prefix extensions run build`; never edit generated files by hand.
 - After changing `apps/nsh-client/App.tsx` or `apps/nsh-client/tsx/`, rebuild the mixed fixture with `rtk node tool/build-native-test-app.mjs`.

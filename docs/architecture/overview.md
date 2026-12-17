@@ -25,6 +25,17 @@ flowchart TD
 3. **Commit once.** The host rechecks authority and revision. Finance balances postings per currency. The [transaction](data.md#confirming-a-record) consumes the evidence and publishes the change only after commit.
 4. **Read the result.** Today, Records, Assets and Review query the same committed sources. A different presentation must not change the total.
 
+## Compatibility and data preservation
+
+**Keep one implementation of each behavior.** Backward compatibility with retired code and APIs is not a default requirement. When replacing a contract, move every caller to the new one and remove the old implementation, configuration, fixtures and documentation together. Keep tests for behavior that still matters; delete tests that only exercise retired paths.
+
+Before adding an abstraction, adapter or fallback, name the current caller, supported contract or failure it addresses. A hypothetical future client or a retired package is not enough.
+
+**Preserve the owner's records independently of the code that created them.** Choose the upgrade path by what changes:
+
+- **Within a generation**, migrate stored data forward and verify that existing records and backups retain their meaning. Advance app and extension versions at release without reusing published versions. A refactor alone never justifies resetting data or version numbers.
+- **Across an explicitly approved generation reset**, keep old format readers in a [standalone converter](../guides/backup-restore.md). Read an encrypted export and write a separate encrypted backup in the current format. Leave the original database, photos and backup intact. The app uses its normal [restore checks](data.md#backup-and-restore); the owner reinstalls extensions and reviews access before use.
+
 ## Where a change belongs
 
 | Change | Start with | Boundary |
