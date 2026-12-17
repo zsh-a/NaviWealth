@@ -1232,3 +1232,50 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
     assert!(!enabled.load(Ordering::Relaxed));
     Ok(())
 }
+
+#[test]
+fn settings_search_changes_only_the_selected_payment_rule() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        import::Rules,
+        repository,
+        statement::Provider,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let mut rules = Rules::default();
+    let card = Account::parse("资产:Card").unwrap();
+    rules.remember_method(
+        Provider::WechatPay,
+        "Balance",
+        Account::parse("资产:Wallet").unwrap(),
+    );
+    rules.remember_method(Provider::Alipay, "Balance", card.clone());
+    rules.remember_payee("Lunch", defaults::expense("餐饮"));
+    repository::save_rules(&db, &rules).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "payment rules")?;
+    app.press_ready("text:Payment methods")?;
+    app.type_ready("id:rule-search", "wechat")?;
+    app.press_ready("text:WeChat Pay · Balance")?;
+    app.press_ready("text:Card")?;
+    app.wait_for("id:rule-search")?;
+    assert_eq!(
+        repository::rules(&db).unwrap().methods["wechat"]["Balance"],
+        card
+    );
+    app.press_ready("label:Back")?;
+    app.clear_ready("id:settings-search")?;
+    app.type_ready("id:settings-search", "merchant")?;
+    app.press_ready("text:Merchant categories")?;
+    app.press_ready("text:Lunch")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete".into()));
+    app.press_ready("text:Delete rule")?;
+    app.wait_for("text:/^Confirm an account/")?;
+    let saved = repository::rules(&db).unwrap();
+    assert!(saved.payees.is_empty());
+    assert_eq!(saved.methods.len(), 2);
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    Ok(())
+}

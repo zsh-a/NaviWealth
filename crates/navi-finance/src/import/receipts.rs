@@ -619,27 +619,36 @@ mod tests {
         unknown.rows[0].payee = None;
         let mut future = wx("future", -1800);
         future.rows[0].at = "2026-12-10T12:10:03".parse().unwrap();
-        for report in [
+        for (i, report) in [
             wx("pending-bank", -1100),
             sms(2, -1200),
             unknown,
             future,
             wx("mismatch", -1400),
             wx("eligible", -1600),
-        ] {
-            batch.enqueue(&db, report, None).unwrap();
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            batch
+                .enqueue(&db, report, Some(&format!("{i:032x}")))
+                .unwrap();
         }
         assert!(batch.enqueue(&db, wx("mismatch", -1410), None).is_err());
         let today = "2026-12-08".parse().unwrap();
-        let ready = batch
-            .snapshot(&db)
-            .unwrap()
-            .prepare(&db, today)
-            .unwrap()
-            .unwrap();
+        use store::automatic::ReviewReason;
+        let plan = batch.snapshot(&db).unwrap().prepare(&db, today).unwrap();
+        let reasons: std::collections::BTreeMap<_, _> = plan.review.into_iter().collect();
+        assert_eq!(reasons.len(), 5);
+        assert_eq!(reasons[&format!("{:032x}", 0)], ReviewReason::Conflict);
+        assert_eq!(reasons[&format!("{:032x}", 1)], ReviewReason::Method);
+        assert_eq!(reasons[&format!("{:032x}", 2)], ReviewReason::Merchant);
+        assert_eq!(reasons[&format!("{:032x}", 3)], ReviewReason::NotEligible);
+        let ready = plan.ready.unwrap();
         let saved = ready.commit(&db).unwrap().unwrap();
         assert_eq!(saved.entries().len(), 1);
         assert_eq!(saved.entries()[0].id, "wechat:eligible");
+        assert_eq!(saved.trace_links().next().unwrap().1, "wechat:eligible");
         assert_eq!(count(&db).unwrap(), 6);
         let mut later = store::automatic::Captures::default();
         later.enqueue(&db, wx("possible", -1600), None).unwrap();
@@ -649,6 +658,7 @@ mod tests {
                 .unwrap()
                 .prepare(&db, today)
                 .unwrap()
+                .ready
                 .is_none()
         );
         store::undo(&db, &saved).unwrap();
@@ -676,6 +686,7 @@ mod tests {
                 .unwrap()
                 .prepare(&db, today)
                 .unwrap()
+                .ready
                 .unwrap();
             if stale {
                 db.execute("DELETE FROM finance_mapping_rules", []).unwrap();

@@ -243,7 +243,6 @@ pub(super) static STRINGS: Strings = Strings {
     backup_note: "保存后立即备份记录与图片。每天自动备份只上传新增图片。请保留整个 WebDAV 文件夹，单独的快照不含图片文件。",
     with_photos: "含照片",
     backup_save: "保存并备份",
-    restore: "恢复…",
     backup_never: "还没有备份",
     backup_running: "正在处理备份…",
     backup_network: "连不上 WebDAV 服务器。",

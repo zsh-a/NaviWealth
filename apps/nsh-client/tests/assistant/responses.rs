@@ -83,6 +83,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("role:option[Anthropic]")?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Responses]")?;
+    app.press_ready("text:/^Advanced · /")?;
     app.press_ready("label:Context window")?;
     app.press_ready("role:option[64K]")?;
     app.press_ready("label:Context window")?;
@@ -145,7 +146,6 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
-    app.press_ready("text:Add model")?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Responses]")?;
     // Nothing is kept until Save: switching the protocol stays a draft.
@@ -312,7 +312,6 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
     let (mut app, storage) = start(Vec::new(), Some(stub));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
-    app.press_ready("text:Add model")?;
     app.type_ready("text:Paste your key", "sk-ant-wrong")?;
     app.press_ready("Test model")?;
     app.wait_for("text:/Diagnostic code: HTTP 401/")?;
@@ -333,7 +332,6 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
                 && value.contains("sk-ant-wrong")),
         "a typed key is not kept without Save"
     );
-    app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, Not set up/")?;
     Ok(())
 }

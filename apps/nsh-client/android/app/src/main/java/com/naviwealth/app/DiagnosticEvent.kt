@@ -35,6 +35,7 @@ internal object DiagnosticVocabulary {
         "invalid_message", "invalid_parts", "sender_mismatch", "body_too_long", "manager_unavailable", "channel_blocked",
         "settings_opened", "interrupted", "parse_failed", "sink_unavailable", "not_sent", "invalid_envelope", "invalid_file",
         "invalid_path", "read_failed", "enqueue_failed", "parser_failed", "empty_receipt", "superseded", "overlay_failed",
+        "auto_record", "manual_record", "unknown_method", "unknown_merchant", "receipt_conflict", "ineligible_payment",
         "review_stale", "review_failed", "review_busy", "commit_failed", "discard_failed", "refresh_failed", "undo_failed",
         "invalid_fields", "blocked_pattern", "unsupported_title", "unsupported_line", "invalid_merchant", "ambiguous_merchant", "no_completion",
         "bank_signature_missing", "app.exit_crash", "app.exit_native_crash", "app.exit_anr", "app.exit_low_memory",

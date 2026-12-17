@@ -962,20 +962,50 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
         );
         refresh_review()?;
     } else if let Some(receipt) = result.as_ref() {
-        reflect_commit(receipt, &draft.journal, draft.receipt_batch)?;
+        reflect_commit(receipt, &draft.journal, draft.receipt_batch, false)?;
     }
     Ok(result)
+}
+
+// Session-only routing. Diagnostics never contain a merchant, amount or transaction id.
+#[derive(Default, Clone, PartialEq)]
+struct RecentLinks(std::collections::VecDeque<(String, String)>);
+pub(crate) fn linked_transaction(trace: &str) -> Option<String> {
+    global::<RecentLinks>()
+        .with_untracked(|recent| {
+            recent
+                .0
+                .iter()
+                .find(|(key, _)| key == trace)
+                .map(|(_, id)| id.clone())
+        })
+        .filter(|id| {
+            finance::transactions_snapshot()
+                .iter()
+                .any(|entry| &entry.id == id)
+        })
 }
 
 fn reflect_commit(
     receipt: &Receipt,
     journal: &[navi_finance::journal::Transaction],
     receipt_batch: bool,
+    automatic: bool,
 ) -> Result<(), String> {
+    global::<RecentLinks>().update(|recent| {
+        for (trace, id) in receipt.trace_links() {
+            recent.0.push_front((trace.into(), id));
+        }
+        recent.0.truncate(100);
+    });
     receipt_event(
         "ledger.committed",
         "success",
-        None,
+        Some(if automatic {
+            "auto_record"
+        } else {
+            "manual_record"
+        }),
         receipt.trace_ids(),
         receipt_batch,
     );

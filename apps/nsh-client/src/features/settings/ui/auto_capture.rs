@@ -1,5 +1,6 @@
 //! Settings for the three independent Android payment-capture channels.
 
+use nsh_base::button;
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
@@ -57,7 +58,6 @@ impl CaptureState {
     pub(crate) fn tint(self) -> AdaptiveColor {
         match self {
             Self::PermissionRequired | Self::WaitingForService => color::caution(),
-            Self::Running => color::positive(),
             _ => color::muted(),
         }
     }
@@ -150,8 +150,6 @@ impl Overview {
     fn tint(self) -> AdaptiveColor {
         if self.attention > 0 {
             color::caution()
-        } else if self.running > 0 {
-            color::positive()
         } else {
             color::muted()
         }
@@ -173,7 +171,7 @@ fn summary() -> String {
 pub(crate) fn auto_capture_row() -> impl IntoElement {
     entry_list_row(
         Icon::Receipt,
-        || copy("Auto-capture receipts", "凭证采集"),
+        || copy("Auto-capture receipts", "自动记账"),
         summary,
         || overview().tint(),
         || nav::push(Route::AutoCaptureSettings),
@@ -193,8 +191,10 @@ fn channel(
     set_enabled: impl Fn(bool) + Copy + 'static,
     switch_label: impl Fn() -> SharedString + Copy + 'static,
     description: impl Fn() -> &'static str + Copy + 'static,
-    recovery: impl IntoElement,
+    recovery: impl FnOnce(Signal<bool>) -> View,
 ) -> impl IntoElement {
+    let expanded = signal(false);
+
     view()
         .py_3()
         .gap_2()
@@ -204,11 +204,21 @@ fn channel(
                 .items_center()
                 .gap_3()
                 .child(
-                    view()
+                    button()
+                        .on_press(move || expanded.update(|v| *v = !*v))
+                        .expanded(move || Some(expanded.get()))
                         .flex_1()
                         .min_w(px(0.0))
+                        .items_start()
                         .gap_1()
-                        .child(text(title).typo(Type::Headline).text_color(color::ink()))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_1()
+                                .child(text(title).typo(Type::Callout).text_color(color::ink()))
+                                .child(crate::ui::surface::disclosure_chevron(expanded)),
+                        )
                         .child(
                             text(move || state().label())
                                 .typo(Type::Subhead)
@@ -217,11 +227,20 @@ fn channel(
                 )
                 .child(when(
                     move || state() != CaptureState::Unavailable,
-                    move || compact_switch(enabled, set_enabled, switch_label),
+                    move || {
+                        compact_switch(
+                            enabled,
+                            move |on| {
+                                expanded.set(on);
+                                set_enabled(on)
+                            },
+                            switch_label,
+                        )
+                    },
                 )),
         )
-        .child(note(description))
-        .child(recovery)
+        .child(when(move || expanded.get(), move || note(description)))
+        .child(recovery(expanded))
 }
 
 fn change_automatic(on: bool) {
@@ -275,117 +294,140 @@ fn automatic_recording() -> impl IntoElement {
 
 fn recent_receipts() -> impl IntoElement {
     let recent = signal(None::<Result<Vec<diagnostics::Event>, ()>>);
-    let load = move || {
+    let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    effect(move || {
+        if !matches!(nav::open().last(), Some(Route::AutoCaptureSettings)) {
+            return;
+        }
+        diagnostics::receipt_activity();
+        let request = generation.get() + 1;
+        generation.set(request);
+        let generation = generation.clone();
         spawn(async move {
             let result = diagnostics::query(Some("payment.ingest"), None, None, 100)
                 .await
-                .map(|query| {
-                    let mut seen = std::collections::BTreeSet::new();
-                    query
-                        .events
-                        .into_iter()
-                        .filter(|event| {
-                            (event.event == "queue.inserted"
-                                || (matches!(
-                                    event.event.as_str(),
-                                    "ledger.committed" | "ledger.undone"
-                                ) && event.outcome == "success"
-                                    && event.trace_id.is_some())
-                                || (event.event == "parse.finished" && event.outcome == "failed"))
-                                && event
-                                    .trace_id
-                                    .as_ref()
-                                    .is_none_or(|id| seen.insert(id.clone()))
-                        })
-                        .take(5)
-                        .collect()
-                });
-            recent.try_set(Some(result));
+                .map(|query| recent_events(query.events));
+            if generation.get() == request {
+                recent.try_set(Some(result));
+            }
         });
-    };
-    load();
-    settings_kit::section(
-        || copy("Recent receipt results", "最近凭证处理"),
-        view()
-            .gap_2()
-            .child(dynamic(move || match recent.get() {
-                None => text(copy("Reading results…", "正在读取…"))
-                    .typo(Type::Body)
-                    .text_color(color::muted())
-                    .into_element(),
-                Some(Err(())) => text(copy(
-                    "Could not read recent results.",
-                    "暂时无法读取最近结果。",
-                ))
-                .typo(Type::Body)
-                .text_color(color::muted())
+    });
+    dynamic(move || match recent.get() {
+        None => None,
+        Some(Ok(v)) if v.is_empty() => None,
+        Some(Err(())) => Some(
+            note(|| copy("Could not read recent results.", "暂时无法读取最近结果。"))
                 .into_element(),
-                Some(Ok(events)) if events.is_empty() => {
-                    text(copy("No receipt results yet.", "还没有凭证处理结果。"))
-                        .typo(Type::Body)
-                        .text_color(color::muted())
-                        .into_element()
-                }
-                Some(Ok(events)) => {
-                    let mut list = view().gap_2();
-                    for (index, event) in events.into_iter().enumerate() {
-                        let time = clock::zoned(event.ts_ms);
-                        let source = match event.source.as_deref() {
-                            Some("wechat") => copy("WeChat Pay", "微信支付"),
-                            Some("alipay") => copy("Alipay", "支付宝"),
-                            Some("bank-sms") => copy("Bank SMS", "银行短信"),
-                            _ => copy("Payment receipt", "支付凭证"),
-                        };
-                        let (label, tone) = match event.outcome.as_str() {
-                            "success" if event.event == "ledger.committed" => (
-                                copy("Recorded automatically", "已自动入账"),
-                                color::positive(),
-                            ),
-                            "success" => (copy("Queued for review", "待核对"), color::caution()),
-                            "duplicate" => (copy("Duplicate ignored", "已去重"), color::muted()),
-                            _ => (copy("Needs attention", "处理失败"), color::caution()),
-                        };
-                        if index > 0 {
-                            list = list.child(hairline(0.0));
-                        }
-                        list = list.child(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .flex_wrap()
-                                .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .gap_1()
-                                        .child(
-                                            text(source).typo(Type::Body).text_color(color::ink()),
-                                        )
-                                        .child(
-                                            text(format!(
-                                                "{} {:02}:{:02}",
-                                                time.date(),
-                                                time.hour(),
-                                                time.minute()
-                                            ))
-                                            .typo(Type::Caption)
-                                            .text_color(color::muted()),
-                                        ),
-                                )
-                                .child(text(label).typo(Type::Subhead).text_color(tone)),
-                        );
-                    }
-                    list.into_element()
-                }
-            }))
+        ),
+        Some(Ok(events)) => Some(
+            settings_kit::section(
+                || copy("Recent receipt results", "最近凭证处理"),
+                view().children(events.into_iter().enumerate().map(|(i, event)| {
+                    view()
+                        .child((i > 0).then(|| hairline(0.)))
+                        .child(activity_row(event))
+                })),
+            )
+            .into_element(),
+        ),
+    })
+}
+
+// The newest outcome wins; earlier events supply the channel, not the result.
+fn recent_events(events: Vec<diagnostics::Event>) -> Vec<diagnostics::Event> {
+    let mut recent = Vec::<diagnostics::Event>::new();
+    for event in events {
+        if let Some(previous) = recent
+            .iter_mut()
+            .find(|e| event.trace_id.is_some() && e.trace_id == event.trace_id)
+        {
+            if previous.source.is_none() {
+                previous.source = event.source;
+            }
+            continue;
+        }
+        if recent.len() < 5
+            && matches!(
+                (event.event.as_str(), event.outcome.as_str()),
+                (
+                    "ledger.committed" | "ledger.undone" | "review.discarded",
+                    "success"
+                ) | ("review.prepared", "pending")
+                    | ("queue.inserted", _)
+                    | ("parse.finished" | "ledger.committed", "failed")
+            )
+        {
+            recent.push(event);
+        }
+    }
+    recent
+}
+
+fn activity_row(event: diagnostics::Event) -> impl IntoElement {
+    let time = clock::zoned(event.ts_ms);
+    let source = event
+        .source
+        .as_deref()
+        .map(crate::i18n::statement_import::provider_name)
+        .unwrap_or_else(|| copy("Receipt", "支付凭证").into());
+    let (label, pending) = match (event.event.as_str(), event.outcome.as_str()) {
+        ("ledger.committed", "success") => (
+            match event.reason.as_deref() {
+                Some("auto_record") => copy("Recorded automatically", "已自动入账"),
+                Some("manual_record") => copy("Recorded after review", "核对后入账"),
+                _ => copy("Recorded", "已入账"),
+            },
+            false,
+        ),
+        ("ledger.undone", _) => (copy("Undone", "已撤销"), true),
+        ("review.discarded", _) => (copy("Dismissed", "已移出"), false),
+        (_, "duplicate") => (copy("Duplicate ignored", "已去重"), false),
+        ("parse.finished", _) => (copy("Not recognized", "未识别"), false),
+        (_, "failed") => (copy("Failed", "处理失败"), false),
+        _ => (copy("Review", "待核对"), true),
+    };
+    let detail = match event.reason.as_deref() {
+        None | Some("manual_record" | "auto_record" | "duplicate") => String::new(),
+        Some(code) => format!(" · {}", super::diagnostics::reason_label(code)),
+    };
+    crate::ui::compact::row(move || {
+        if pending && statement_import::receipt_count() > 0 {
+            nav::push(Route::ReceiptReview);
+        } else if let Some(trace) = &event.trace_id {
+            if event.event == "ledger.committed"
+                && event.outcome == "success"
+                && let Some(id) = statement_import::linked_transaction(trace)
+            {
+                crate::features::finance::ui::transactions::open_record(id);
+            } else {
+                nav::push(Route::DiagnosticTrace(trace.clone()));
+            }
+        } else {
+            nav::push(Route::Diagnostics(Some("payment".into())));
+        }
+    })
+    .child(
+        view()
+            .flex_1()
+            .min_w(px(0.))
+            .gap_1()
             .child(
-                Btn::ghost()
-                    .size(Size::Small)
-                    .label(|| copy("Refresh results", "刷新结果").into())
-                    .on_press(load),
+                text(format!("{source} · {label}"))
+                    .typo(Type::Callout)
+                    .text_color(color::ink()),
+            )
+            .child(
+                text(format!(
+                    "{} {:02}:{:02}{detail}",
+                    time.date(),
+                    time.hour(),
+                    time.minute()
+                ))
+                .typo(Type::Subhead)
+                .text_color(color::muted()),
             ),
     )
+    .child(crate::ui::icon(Icon::ChevronRight, 15., color::faint()))
 }
 
 pub fn auto_capture_page() -> NavPage {
@@ -393,11 +435,12 @@ pub fn auto_capture_page() -> NavPage {
     sms_capture::refresh_status();
     payment_notices::refresh_status();
     settings_kit::page_with_overlay(
-        || copy("Auto-capture receipts", "凭证采集"),
+        || copy("Auto-capture receipts", "自动记账"),
         nav::pop,
         settings_kit::groups()
             .child(view().gap_2()
-                .child(text(summary).typo(Type::Headline).text_color(|| overview().tint()))
+                .child(when(|| overview().attention>0 || overview().running>0,
+                    ||text(summary).typo(Type::Callout).text_color(|| overview().tint())))
                 .child(when(|| overview().available == 0 && !automatic::enabled(), || note(||
                     copy("Share receipts manually and review them on this phone before saving.", "你仍可手动分享凭证，在本机确认后写入账本。")
                 )))
@@ -411,6 +454,7 @@ pub fn auto_capture_page() -> NavPage {
                         .child(hairline(0.0))
                         .child(sms_channel()))
             }))
+            .child(super::rules::group())
             .child(when(|| overview().available > 0, recent_receipts))
             .child(settings_kit::section(|| copy("Review & troubleshoot", "核对与排查"),
                 view().overflow_hidden()
@@ -445,42 +489,44 @@ fn screen_channel() -> impl IntoElement {
                 "仅微信支付、支付宝的支付成功与账单详情页面，不保存或上传原始屏幕内容。",
             )
         },
-        view()
-            .gap_2()
-            .child(when(
-                || screen_state().needs_attention(),
-                || {
-                    Btn::tonal()
-                        .size(Size::Small)
-                        .label(|| {
-                            if screen_state() == CaptureState::PermissionRequired {
-                                copy("Enable in Accessibility Settings", "前往开启无障碍服务")
-                                    .into()
-                            } else {
-                                copy("Open Accessibility Settings", "查看系统无障碍设置").into()
-                            }
-                        })
-                        .on_press(accessibility::open_settings)
-                        .self_start()
-                },
-            ))
-            .child(when(
-                || screen_state() == CaptureState::Running,
-                || {
-                    view()
-                        .child(bound_switch(
-                            || accessibility::status().notify,
-                            |notify| accessibility::set_config(true, notify),
-                            || copy("Screen capture reminders", "支付页面采集提醒").into(),
-                        ))
-                        .child(note(|| {
-                            copy(
-                                "Requires Android notification permission.",
-                                "需系统通知权限。",
-                            )
-                        }))
-                },
-            )),
+        |_| {
+            view()
+                .gap_2()
+                .child(when(
+                    || screen_state().needs_attention(),
+                    || {
+                        Btn::tonal()
+                            .size(Size::Small)
+                            .label(|| {
+                                if screen_state() == CaptureState::PermissionRequired {
+                                    copy("Enable in Accessibility Settings", "前往开启无障碍服务")
+                                        .into()
+                                } else {
+                                    copy("Open Accessibility Settings", "查看系统无障碍设置").into()
+                                }
+                            })
+                            .on_press(accessibility::open_settings)
+                            .self_start()
+                    },
+                ))
+                .child(when(
+                    || screen_state() == CaptureState::Running,
+                    || {
+                        view()
+                            .child(bound_switch(
+                                || accessibility::status().notify,
+                                |notify| accessibility::set_config(true, notify),
+                                || copy("Screen capture reminders", "支付页面采集提醒").into(),
+                            ))
+                            .child(note(|| {
+                                copy(
+                                    "Requires Android notification permission.",
+                                    "需系统通知权限。",
+                                )
+                            }))
+                    },
+                ))
+        },
     )
 }
 
@@ -497,29 +543,33 @@ fn notice_channel() -> impl IntoElement {
                 "识别微信支付、支付宝支持格式的完成扣款通知（含自动续费）。系统通知使用权范围较广，仅处理指定新支付通知，不读取历史、不保存原文。",
             )
         },
-        view()
-            .gap_2()
-            .child(when(
-                || notice_state().needs_attention(),
-                || {
-                    Btn::tonal()
-                        .size(Size::Small)
-                        .label(|| copy("Notification access settings", "系统通知使用权设置").into())
-                        .on_press(payment_notices::open_settings)
-                        .self_start()
-                },
-            ))
-            .child(when(
-                || notice_state() == CaptureState::Running,
-                || {
-                    note(|| {
-                        copy(
-                            "Check the observed time and payment account before saving.",
-                            "入账前请核对通知时间及付款账户。",
-                        )
-                    })
-                },
-            )),
+        |_| {
+            view()
+                .gap_2()
+                .child(when(
+                    || notice_state().needs_attention(),
+                    || {
+                        Btn::tonal()
+                            .size(Size::Small)
+                            .label(|| {
+                                copy("Notification access settings", "系统通知使用权设置").into()
+                            })
+                            .on_press(payment_notices::open_settings)
+                            .self_start()
+                    },
+                ))
+                .child(when(
+                    || notice_state() == CaptureState::Running,
+                    || {
+                        note(|| {
+                            copy(
+                                "Check the observed time and payment account before saving.",
+                                "入账前请核对通知时间及付款账户。",
+                            )
+                        })
+                    },
+                ))
+        },
     )
 }
 
@@ -530,20 +580,72 @@ fn sms_channel() -> impl IntoElement {
         || sms_capture::status().enabled,
         sms_capture::set_enabled,
         || copy("Capture bank purchase SMS", "开启银行短信采集").into(),
-        || copy("Supported RMB purchase alerts from CMB, CCB, ICBC, BOC and ABC. Inbox history, original messages and verification codes are not retained.", "支持招行、建行、工行、中行、农行的部分人民币消费提醒。不读取历史短信，不保存原文或验证码。"),
-        view().gap_2()
-            .child(when(|| sms_capture::status().available && !sms_capture::status().permission_granted, || note(|| copy(
+        || {
+            copy(
+                "Supported RMB purchase alerts from CMB, CCB, ICBC, BOC and ABC. Inbox history, original messages and verification codes are not retained.",
+                "支持招行、建行、工行、中行、农行的部分人民币消费提醒。不读取历史短信，不保存原文或验证码。",
+            )
+        },
+        |expanded| {
+            view().gap_2()
+            .child(when(move|| expanded.get() && sms_capture::status().available && !sms_capture::status().permission_granted, || note(|| copy(
                 "Android SMS access is required. Turn on the switch to request permission, or share a supported message manually.", "需系统短信权限。开启开关以申请权限，或手动分享支持的短信。",
             ))))
             .child(when(|| sms_capture::status().available && sms_capture::status().permission_granted && sms_state() == CaptureState::Off, || note(|| copy(
                 "SMS access granted; capture remains off until you enable it.", "短信权限已授权，仍需开启采集开关。",
-            )))),
+            ))))
+        },
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_results_keep_the_decision_and_recover_the_channel() {
+        let event =
+            |trace: &str, kind: &str, outcome: &str, reason: Option<&str>, source: Option<&str>| {
+                serde_json::from_value::<diagnostics::Event>(serde_json::json!({
+                    "schema_version":1,"session_id":"demo","ts_ms":0,"runtime":"rust",
+                    "level":"INFO","module":"payment.ingest","event":kind,"outcome":outcome,
+                    "trace_id":trace,"reason":reason,"source":source
+                }))
+                .unwrap()
+            };
+        let rows = recent_events(vec![
+            event("a", "ledger.undone", "success", None, None),
+            event(
+                "a",
+                "ledger.committed",
+                "success",
+                Some("auto_record"),
+                None,
+            ),
+            event(
+                "b",
+                "ledger.committed",
+                "success",
+                Some("manual_record"),
+                None,
+            ),
+            event(
+                "c",
+                "review.prepared",
+                "pending",
+                Some("unknown_method"),
+                None,
+            ),
+            event("a", "queue.inserted", "success", None, Some("wechat")),
+            event("b", "queue.inserted", "success", None, Some("alipay")),
+            event("c", "queue.inserted", "success", None, Some("bank-sms")),
+        ]);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].event, "ledger.undone");
+        assert_eq!(rows[0].source.as_deref(), Some("wechat"));
+        assert_eq!(rows[1].reason.as_deref(), Some("manual_record"));
+        assert_eq!(rows[2].reason.as_deref(), Some("unknown_method"));
+    }
 
     #[test]
     fn one_running_channel_does_not_hide_failed_peer_permissions() {

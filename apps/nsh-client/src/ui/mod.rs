@@ -62,3 +62,28 @@ pub trait Lift: Styled + Sized {
 }
 
 impl<T: Styled + Sized> Lift for T {}
+
+pub(crate) fn byte_size(bytes: u64) -> String {
+    for (scale, label) in [(1_000_000_000, "GB"), (1_000_000, "MB"), (1000, "KB")] {
+        if bytes >= scale {
+            let places = if bytes >= 100 * scale {
+                1
+            } else if bytes >= 10 * scale {
+                10
+            } else {
+                100
+            };
+            let rounded = (u128::from(bytes) * places + u128::from(scale) / 2) / u128::from(scale);
+            let unit = rounded / places;
+            let fraction = rounded % places;
+            return if fraction == 0 {
+                format!("{unit} {label}")
+            } else if places == 100 && fraction % 10 != 0 {
+                format!("{unit}.{fraction:02} {label}")
+            } else {
+                format!("{unit}.{} {label}", fraction * 10 / places)
+            };
+        }
+    }
+    format!("{bytes} B")
+}

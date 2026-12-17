@@ -76,6 +76,9 @@ fn parse_window(input: &str) -> Option<u64> {
 }
 
 pub fn model_page() -> NavPage {
+    if untracked(settings::model_profiles).is_empty() {
+        return model_editor(nav::ModelEditor::New);
+    }
     let error = signal(None::<String>);
     settings_kit::page(
         || s().vision_model,
@@ -84,7 +87,6 @@ pub fn model_page() -> NavPage {
             .child(dynamic(move || {
                 let profiles = settings::model_profiles();
                 let active = settings::active_model_id();
-                let has_profiles = !profiles.is_empty();
                 let mut rows = view().overflow_hidden();
                 for (index, profile) in profiles.into_iter().enumerate() {
                     let selected = active.as_ref() == Some(&profile.id);
@@ -93,31 +95,13 @@ pub fn model_page() -> NavPage {
                     }
                     rows = rows.child(profile_row(profile, selected, error));
                 }
-                let add = if has_profiles {
-                    Btn::secondary()
-                } else {
-                    Btn::primary()
-                }
-                .icon(Icon::Plus)
-                .label(|| copy("Add model", "添加模型").into())
-                .on_press(move || {
-                    error.set(None);
-                    nav::push(Route::ModelProfileEdit(None));
-                });
-                if !has_profiles {
-                    return crate::ui::feedback::empty_state(Icon::Conversation, || {
-                        copy("No models yet", "尚未添加模型").into()
-                    })
-                    .body(|| {
-                        copy(
-                            "Add a model to start personal assistance and Review readings.",
-                            "添加模型后即可使用个人助理与回顾解读。",
-                        )
-                        .into()
-                    })
-                    .action(add)
-                    .into_element();
-                }
+                let add = Btn::secondary()
+                    .icon(Icon::Plus)
+                    .label(|| copy("Add model", "添加模型").into())
+                    .on_press(move || {
+                        error.set(None);
+                        nav::push(Route::ModelProfileEdit(nav::ModelEditor::New));
+                    });
                 view()
                     .gap_3()
                     .child(crate::ui::surface::group().child(rows))
@@ -162,7 +146,7 @@ fn profile_row(
         .child(
             compact::row(move || {
                 error.set(None);
-                nav::push(Route::ModelProfileEdit(Some(id.clone())));
+                nav::push(Route::ModelProfileEdit(nav::ModelEditor::Edit(id.clone())));
             })
             .accessibility_label(move || {
                 Some(format!("{} {name}", copy("Edit model", "编辑模型")).into())
@@ -222,7 +206,15 @@ fn profile_row(
 
 /// Add or edit one profile. Saving a new profile selects it only when it is
 /// the first; editing or testing an inactive profile does not switch models.
-pub fn model_editor(id: Option<String>) -> NavPage {
+pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
+    use nav::ModelEditor;
+    let duplicate = matches!(mode, ModelEditor::Copy(_));
+    let advanced = signal(matches!(mode, ModelEditor::Advanced(_)));
+    let id = match mode {
+        ModelEditor::New => None,
+        ModelEditor::Edit(id) | ModelEditor::Copy(id) => Some(id),
+        ModelEditor::Advanced(id) => id,
+    };
     let profile = id
         .as_deref()
         .and_then(|id| untracked(|| settings::model_profile(id)));
@@ -234,12 +226,17 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                 .text_color(color::muted()),
         );
     }
-    let account = profile
+    let mut account = profile
         .as_ref()
         .map(|p| p.account.clone())
         .unwrap_or_else(|| ModelAccount::new(Provider::Anthropic));
+    // Duplicating a profile must never carry credentials to another endpoint.
+    if duplicate {
+        account.api_key.clear();
+    }
     let name = signal(
         profile
+            .filter(|_| !duplicate)
             .as_ref()
             .map(|p| {
                 if p.name == account.model {
@@ -250,7 +247,7 @@ pub fn model_editor(id: Option<String>) -> NavPage {
             })
             .unwrap_or_default(),
     );
-    let editing = signal(id);
+    let editing = signal(id.filter(|_| !duplicate));
     let saved = move || editing.with(|id| id.as_deref().and_then(settings::model_profile));
     let active = move || {
         editing
@@ -568,25 +565,37 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                     )
             }),
     );
+    let profile_name = inline_field(
+        || copy("Profile name", "配置名称"),
+        text_input(name).placeholder(move || {
+            let model = model.get();
+            if model.trim().is_empty() {
+                copy("Use model name", "默认使用模型名").into()
+            } else {
+                model
+            }
+        }),
+        None,
+    );
+    let options = crate::ui::surface::reveal(
+        advanced,
+        view().gap_3().child(profile_name).child(window_field),
+        crate::ui::surface::disclosure(advanced, move || {
+            format!(
+                "{} · {}",
+                copy("Advanced", "高级设置"),
+                window_title(window_choice.get())
+            )
+            .into()
+        }),
+    );
     let form = view()
         .gap_3()
-        .child(inline_field(
-            || copy("Profile name", "配置名称"),
-            text_input(name).placeholder(move || {
-                let model = model.get();
-                if model.trim().is_empty() {
-                    copy("Use model name", "默认使用模型名").into()
-                } else {
-                    model
-                }
-            }),
-            None,
-        ))
         .child(protocol)
         .child(url)
         .child(model_field)
         .child(key)
-        .child(window_field)
+        .child(options)
         .child(test_row(test, run_test))
         .child(crate::ui::surface::reveal(
             help,
@@ -739,26 +748,27 @@ pub fn model_editor(id: Option<String>) -> NavPage {
         },
         back,
         settings_kit::groups()
-            .child(status(
+            .child(when(
+                move || saved().is_some(),
                 move || {
-                    if saved().is_some_and(|p| !p.is_ready()) {
-                        copy("Needs setup", "需完善").into()
-                    } else if active() {
-                        copy("Current default", "当前默认").into()
-                    } else if saved().is_some() {
-                        copy("Saved model", "已保存模型").into()
-                    } else {
-                        copy("Not saved", "尚未保存").into()
-                    }
-                },
-                move || {
-                    if saved().is_some_and(|p| !p.is_ready()) {
-                        color::caution()
-                    } else if active() {
-                        color::positive()
-                    } else {
-                        color::muted()
-                    }
+                    status(
+                        move || {
+                            if saved().is_some_and(|p| !p.is_ready()) {
+                                copy("Needs setup", "需完善").into()
+                            } else if active() {
+                                copy("Current default", "当前默认").into()
+                            } else {
+                                copy("Saved model", "已保存模型").into()
+                            }
+                        },
+                        move || {
+                            if saved().is_some_and(|p| !p.is_ready()) {
+                                color::caution()
+                            } else {
+                                color::muted()
+                            }
+                        },
+                    )
                 },
             ))
             .child(when(
@@ -778,6 +788,20 @@ pub fn model_editor(id: Option<String>) -> NavPage {
                     .filter(|profile| profile.account.service_key() == draft().service_key())
                     .map(|profile| untracked(|| service_access(profile.account).into_element()))
             }))
+            .child(when(
+                move || saved().is_some(),
+                move || {
+                    Btn::secondary()
+                        .icon(Icon::Copy)
+                        .label(|| copy("Copy without API key", "复制配置（不含密钥）").into())
+                        .disabled(dirty)
+                        .on_press(move || {
+                            if let Some(id) = editing.get_untracked() {
+                                nav::push(Route::ModelProfileEdit(ModelEditor::Copy(id)));
+                            }
+                        })
+                },
+            ))
             .child(remove),
         footer,
     )

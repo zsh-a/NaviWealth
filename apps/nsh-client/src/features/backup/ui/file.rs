@@ -19,15 +19,16 @@ use crate::{
     i18n::{catalog::copy, s},
     infrastructure::{clock, tasks},
     shell::{nav, nav::Route},
-    ui::{Btn, Type, Typo, color, toggle::switch_row},
+    ui::{Btn, Type, Typo, color},
 };
 
 fn last_export() -> String {
     match backup::last_export_ms() {
         Some(ms) => s().backup_last_export(&format!(
-            "{} {}",
+            "{} {} · {}",
             s().long_date(clock::day_of(ms)),
-            clock::time_label(ms)
+            clock::time_label(ms),
+            super::overview::coverage(false)
         )),
         None => s().backup_export_never().to_owned(),
     }
@@ -41,8 +42,10 @@ fn say(message: Signal<Option<Note>>, text: &str, ok: bool) {
 }
 
 /// File export and entry to the shared staged restore.
-pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
-    let photos = signal(true);
+pub(super) fn file_group(
+    flow: RestoreFlow,
+    action: Option<super::overview::Shortcut>,
+) -> impl IntoElement {
     let exporting = signal(false);
     let picking = signal(false);
     let blocked = move || exporting.get() || picking.get() || backup::status() == Status::Running;
@@ -57,28 +60,45 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
         }
         exporting.set(true);
         message.set(None);
-        let with_photos = photos.get_untracked();
-        tasks::spawn_app(async move {
-            let result = match backup_file::export(with_photos).await {
-                Ok(file) => {
-                    let missing = file.missing;
-                    backup_file::deliver(file)
-                        .await
-                        .map(|outcome| (outcome, missing))
+        spawn(async move {
+            let choice = nsh_base::alert_dialog()
+                .title(s().backup_export())
+                .action("full", s().backup_include_photos())
+                .action("data", copy("Data only", "仅导出数据"))
+                .cancel("cancel", s().cancel)
+                .action_sheet()
+                .show()
+                .await;
+            let with_photos = match choice.ok().and_then(|r| r.action).as_deref() {
+                Some("full") => true,
+                Some("data") => false,
+                _ => {
+                    exporting.set(false);
+                    return;
                 }
-                Err(failure) => Err(failure),
             };
-            exporting.try_set(false);
-            match result {
-                Ok((Delivered::Dismissed, _)) => {}
-                Ok((_, 0)) => say(message, s().backup_exported(), true),
-                Ok((_, n)) => say(
-                    message,
-                    &format!("{} {}", s().backup_exported(), missing_photos(n)),
-                    false,
-                ),
-                Err(failure) => say(message, &failure_copy(failure), false),
-            }
+            tasks::spawn_app(async move {
+                let result = match backup_file::export(with_photos).await {
+                    Ok(file) => {
+                        let missing = file.missing;
+                        backup_file::deliver(file)
+                            .await
+                            .map(|outcome| (outcome, missing))
+                    }
+                    Err(failure) => Err(failure),
+                };
+                exporting.try_set(false);
+                match result {
+                    Ok((Delivered::Dismissed, _)) => {}
+                    Ok((_, 0)) => say(message, s().backup_exported(), true),
+                    Ok((_, n)) => say(
+                        message,
+                        &format!("{} {}", s().backup_exported(), missing_photos(n)),
+                        false,
+                    ),
+                    Err(failure) => say(message, &failure_copy(failure), false),
+                }
+            });
         });
     };
 
@@ -98,10 +118,19 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
         });
     };
 
+    if let Some(action) = action {
+        use super::overview::Shortcut;
+        spawn(async move {
+            match action {
+                Shortcut::Export => export(),
+                Shortcut::Restore => restore(),
+                Shortcut::History => {}
+            }
+        });
+    }
     view()
         .gap_3()
         .child(text(last_export).typo(Type::Subhead).text_color(color::muted()))
-        .child(switch_row(photos, || s().backup_include_photos().into()))
         .child(dynamic(move || {
             let action = if backup::configured() { Btn::secondary() } else { Btn::primary() };
             action.label(|| s().backup_export().into())

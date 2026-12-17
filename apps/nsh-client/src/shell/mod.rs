@@ -58,6 +58,7 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                                 crate::features::extensions::ui::integration_credentials::credentials_page(owner)
                             }
                             Route::BackupSettings => crate::features::backup::ui::overview::backup_page(),
+                            Route::BackupHistory(selected) => crate::features::backup::ui::overview::history_page(selected),
                             Route::BackupEncryption => {
                                 crate::features::backup::ui::overview::encryption_page()
                             }
@@ -67,6 +68,8 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                             Route::AutoCaptureSettings => {
                                 crate::features::settings::ui::auto_capture::auto_capture_page()
                             }
+                            Route::PaymentRules { merchants } => crate::features::settings::ui::rules::page(merchants),
+                            Route::PaymentRule { provider,name } => crate::features::settings::ui::rules::editor(provider,name),
                             Route::Diagnostics(module) => {
                                 crate::features::settings::ui::diagnostics::page(module.as_deref())
                             }

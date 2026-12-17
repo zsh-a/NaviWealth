@@ -51,6 +51,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), ()> {
 }
 
 pub(crate) fn reset_after_restore() {
+    global::<super::RecentLinks>().set(Default::default());
     global::<Permission>().update(|p| {
         p.enabled = false;
         p.generation += 1;
@@ -136,9 +137,25 @@ async fn record(
     let snapshot = db::with(|c| captures.snapshot(c))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
-    let Some(ready) =
-        db::read(move |c| snapshot.prepare(c, today).map_err(|e| e.to_string())).await?
-    else {
+    use store::automatic::ReviewReason;
+    let plan = db::read(move |c| snapshot.prepare(c, today).map_err(|e| e.to_string())).await?;
+    for (trace, reason) in plan.review {
+        let code = match reason {
+            ReviewReason::Merchant => "unknown_merchant",
+            ReviewReason::Method => "unknown_method",
+            ReviewReason::Conflict => "receipt_conflict",
+            ReviewReason::OpenDraft => "review_busy",
+            ReviewReason::NotEligible => "ineligible_payment",
+        };
+        super::receipt_event(
+            "review.prepared",
+            "pending",
+            Some(code),
+            [trace.as_str()],
+            true,
+        );
+    }
+    let Some(ready) = plan.ready else {
         return Ok(0);
     };
     if expected.is_none() || grant() != expected {
@@ -152,7 +169,7 @@ async fn record(
     };
     // The write is final even if refreshing a view fails.
     let saved = receipt.entries().len();
-    let _ = super::reflect_commit(&receipt, ready.baseline(), true);
+    let _ = super::reflect_commit(&receipt, ready.baseline(), true, true);
     global::<Permission>().update(|p| p.last = Some(Rc::new(receipt)));
     Ok(saved)
 }

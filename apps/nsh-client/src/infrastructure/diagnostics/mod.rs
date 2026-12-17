@@ -186,7 +186,20 @@ fn emit_with_details(
             "duration_ms": duration_ms, "count": count, "source": source, "details": details,
         });
         crate::infrastructure::tasks::spawn_app(async move {
-            let _ = host_call("diagnostics.record", args).await;
+            if host_call("diagnostics.record", args).await.is_ok()
+                && module == "payment.ingest"
+                && matches!(
+                    event,
+                    "queue.inserted"
+                        | "ledger.committed"
+                        | "ledger.undone"
+                        | "review.discarded"
+                        | "review.prepared"
+                        | "parse.finished"
+                )
+            {
+                global::<ReceiptActivity>().update(|v| v.0 += 1);
+            }
         });
     }
     #[cfg(not(target_os = "android"))]
@@ -205,6 +218,14 @@ fn emit_with_details(
 async fn call<T: serde::de::DeserializeOwned>(name: &str, payload: Value) -> Result<T, ()> {
     let value = host_call(name, payload).await.map_err(|_| ())?;
     serde_json::from_value(value).map_err(|_| ())
+}
+
+#[derive(Clone, Default, PartialEq)]
+struct ReceiptActivity(u64);
+
+/// Reload recent results after the Android writer acknowledges the event.
+pub(crate) fn receipt_activity() -> u64 {
+    global::<ReceiptActivity>().with(|v| v.0)
 }
 
 pub async fn status() -> Result<Status, ()> {

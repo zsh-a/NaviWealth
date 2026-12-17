@@ -86,6 +86,9 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     )?;
     open_backup(&mut app)?;
     assert!(app.shows("No backup file exported yet"));
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
 
@@ -236,6 +239,9 @@ fn a_new_passphrase_needs_matching_confirmation_and_explicit_save() -> Result<()
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
     app.press_ready("label:Back")?;
     app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
     let bytes = std::fs::read(&exports(dir.path())[0]).unwrap();
@@ -288,6 +294,9 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     let (mut app, storage) = start_backup(dir.path(), entries);
     app.on_pick_save_path(Some(saved.clone()))?;
     open_backup(&mut app)?;
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
     let first = exports(dir.path());
@@ -300,6 +309,9 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     std::thread::sleep(Duration::from_millis(5));
     let exported_at = last_export(&storage).expect("the saved copy counts");
     app.on_pick_save_path(None)?;
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     eventually("the second export replaces the first", || {
         let current = exports(dir.path());
@@ -322,6 +334,9 @@ fn a_dismissed_share_sheet_is_not_an_export() -> Result<(), String> {
     let (mut app, storage) = start_backup(dir.path(), entries);
     app.call_fake(SHARE, "answer", &[json!({"action": "dismissed"})])?;
     open_backup(&mut app)?;
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     eventually("the share sheet", || {
         app.call_fake(SHARE, "shares", &[])
@@ -359,6 +374,9 @@ fn damaged_code_does_not_block_export_restore_or_reviewed_reinstallation() -> Re
         "answer",
         &[json!({"action":"shared","target":"Files"})],
     )?;
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
     let file = std::fs::read(&exports(dir.path())[0]).unwrap();
@@ -425,6 +443,9 @@ fn settings_follow_the_chosen_restore_and_the_safety_copy_without_secrets() -> R
     let (mut app, _) = start_backup(source.path(), entries);
     app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
     open_backup(&mut app)?;
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
     let file = std::fs::read(&exports(source.path())[0]).unwrap();
@@ -493,5 +514,30 @@ fn settings_follow_the_chosen_restore_and_the_safety_copy_without_secrets() -> R
     app.press_ready("text:Replace and restore")?;
     app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
     assert_eq!(saved_preferences(target.path())["height_cm"], 183);
+    Ok(())
+}
+
+#[test]
+fn settings_search_exports_data_only_and_reports_scope() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = pasta_today();
+    entries.extend(kept(PASSPHRASE));
+    let (mut app, storage) = start_backup(dir.path(), entries);
+    app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "export file")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Data only".into()));
+    app.press_ready("text:Export backup file")?;
+    app.wait_for("text:Backup file exported")?;
+    app.wait_for("text:/^Last exported: .*Data only/")?;
+    let bytes = std::fs::read(&exports(dir.path())[0]).unwrap();
+    assert!(
+        backup::open(&bytes, PASSPHRASE)
+            .unwrap()
+            .1
+            .photos
+            .is_empty()
+    );
+    assert!(storage.entries()["nw.1.backup"].contains("DataOnly"));
     Ok(())
 }

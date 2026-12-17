@@ -51,6 +51,14 @@ fn update_controls() -> impl IntoElement {
     view()
         .gap_3()
         .child(when(
+            || updates::checked_at_ms().is_none() && updates::enabled(),
+            || {
+                text(|| s().update_never)
+                    .typo(Type::Caption)
+                    .text_color(color::muted())
+            },
+        ))
+        .child(when(
             move || updates::checked_at_ms().is_some(),
             || {
                 text(|| {
@@ -149,8 +157,7 @@ fn summary() -> String {
         Some(release) => {
             format!("v{current} · {}", s().update_found(&release.version))
         }
-        None if updates::checked_at_ms().is_some() => s().update_uptodate(current),
-        None => format!("v{current} · {}", s().update_never),
+        None => format!("v{current}"),
     }
 }
 
@@ -160,7 +167,6 @@ fn tint() -> AdaptiveColor {
     }
     match updates::latest() {
         Some(_) => color::caution(),
-        None if updates::checked_at_ms().is_some() => color::positive(),
         None => color::muted(),
     }
 }

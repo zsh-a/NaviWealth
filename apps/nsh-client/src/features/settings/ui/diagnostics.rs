@@ -198,9 +198,31 @@ fn outcome_label(outcome: &str) -> String {
     )
 }
 
-fn reason_label(reason: &str) -> String {
+pub(super) fn reason_label(reason: &str) -> String {
     label(
         &[
+            ("auto_record", "Recorded automatically", "已自动入账"),
+            ("manual_record", "Recorded after review", "核对后入账"),
+            (
+                "unknown_method",
+                "Payment account not matched",
+                "付款账户未匹配",
+            ),
+            (
+                "unknown_merchant",
+                "Merchant category not confirmed",
+                "商户分类未确认",
+            ),
+            (
+                "receipt_conflict",
+                "Possible duplicate or conflicting information",
+                "疑似重复或信息冲突",
+            ),
+            (
+                "ineligible_payment",
+                "Check payment date and type",
+                "需检查付款日期和类型",
+            ),
             ("tree_limit", "Window too complex", "窗口内容过多"),
             (
                 "review_stale",
@@ -626,10 +648,25 @@ pub fn page(initial: Option<&str>) -> NavPage {
             .child(when(move || message.get().is_some(), move || text(move || message.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::muted())))
             .child(when(available, move || {
                 settings_kit::groups()
+                    .child(when(move||module.get().is_empty(),move||{
+                        let mut rows=view();
+                        for (i,(title,key)) in [
+                            (copy("Payment not recorded","付款没有入账"),"payment"),
+                            (copy("Model request failed","模型请求失败"),"assistant"),
+                            (copy("Backup failed","备份失败"),"backup"),
+                        ].into_iter().enumerate(){
+                            rows=rows.child((i>0).then(settings_kit::row_divider)).child(compact::row(move||{
+                                module.set(key);level.set("");time_range.set("");refresh();
+                            }).child(text(title).typo(Type::Body).text_color(color::ink()).flex_1())
+                                .child(icon(Icon::ChevronRight,15.,color::faint())));
+                        }
+                        settings_kit::section(||copy("Troubleshoot","排查问题"),rows)
+                    }))
                     .child(settings_kit::section(|| copy("Recording", "诊断记录"),
                         view().gap_2()
                             .child(text(|| copy("Module", "模块")).typo(Type::Label).text_color(color::muted()))
                             .child(filter(MODULES, module, refresh))
+                            .child(when(move||module.get()=="market",||text(copy("Price refreshes send holding symbols and currency pairs.","刷新行情时会发送持仓代码与货币对。")).typo(Type::Subhead).text_color(color::muted())))
                             .child(when(recording, move || text(move || {
                                 let active_module = status.get().and_then(|s| s.detailed_module).unwrap_or_default();
                                 format!("{} · {}", copy("Detailed module", "详细记录模块"), label(MODULES, &active_module))

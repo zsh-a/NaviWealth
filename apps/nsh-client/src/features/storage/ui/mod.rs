@@ -67,30 +67,7 @@ fn retry() {
     jobs::load()
 }
 
-fn size(bytes: u64) -> String {
-    for (scale, label) in [(1_000_000_000, "GB"), (1_000_000, "MB"), (1000, "KB")] {
-        if bytes >= scale {
-            let places = if bytes >= 100 * scale {
-                1
-            } else if bytes >= 10 * scale {
-                10
-            } else {
-                100
-            };
-            let rounded = (u128::from(bytes) * places + u128::from(scale) / 2) / u128::from(scale);
-            let unit = rounded / places;
-            let fraction = rounded % places;
-            return if fraction == 0 {
-                format!("{unit} {label}")
-            } else if places == 100 && fraction % 10 != 0 {
-                format!("{unit}.{fraction:02} {label}")
-            } else {
-                format!("{unit}.{} {label}", fraction * 10 / places)
-            };
-        }
-    }
-    format!("{bytes} B")
-}
+use crate::ui::byte_size as size;
 
 fn count(n: usize) -> String {
     format!(
@@ -103,22 +80,29 @@ fn count(n: usize) -> String {
     )
 }
 
+/// Both the search shortcut and the backup page can own the navigation path.
+/// Drop titles and record links on return, without interrupting confirmed writes.
+pub(crate) fn watch_exit() {
+    effect(|| {
+        if matches!(
+            nav::open().last(),
+            Some(Route::Settings | Route::BackupSettings)
+        ) {
+            match jobs::progress().get() {
+                Some(p) if p.phase == Phase::Analyzing && !p.stopped => jobs::stop(),
+                None => usage().set(None),
+                _ => {}
+            }
+        }
+    });
+}
+
 pub(crate) fn entry() -> impl IntoElement {
     let total = signal(None);
-    // Once Back returns to this page, retain only the space total. Details
-    // may contain meal names and thread titles from before a restore.
     effect(move || {
-        let visible = matches!(nav::open().last(), Some(Route::BackupSettings));
-        if visible
-            && jobs::progress().with(|p| {
-                p.as_ref()
-                    .is_some_and(|p| p.phase == Phase::Analyzing && !p.stopped)
-            })
+        if matches!(nav::open().last(), Some(Route::BackupSettings))
+            && jobs::progress().with(Option::is_none)
         {
-            jobs::stop();
-        }
-        if visible && jobs::progress().with(Option::is_none) {
-            usage().set(None);
             spawn(async move {
                 let Some(dir) = photos::folder() else { return };
                 let safety = crate::infrastructure::database::safety_dir();

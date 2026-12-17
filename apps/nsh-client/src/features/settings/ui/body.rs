@@ -60,7 +60,7 @@ pub(crate) fn profile_row() -> impl IntoElement {
         title,
         move || {
             let goals = goals.get();
-            if goals.is_empty() || !is_complete() {
+            if goals.is_empty() {
                 state().into()
             } else {
                 goals

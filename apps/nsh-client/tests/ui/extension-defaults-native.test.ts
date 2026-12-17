@@ -119,7 +119,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.waitFor("id:pane-today");
     await app.waitFor("id:pane-review", { state: "gone" });
     await app.press("label:Settings");
-    await app.waitFor("text:6/6 running");
+    await app.waitFor("text:6 extensions");
     expect(app.shows("label:/^Garmin, /")).toBe(false);
     expect(app.shows("label:Garmin 健康")).toBe(false);
     await app.waitUntil(() => app.layout("text:Extensions") !== null);

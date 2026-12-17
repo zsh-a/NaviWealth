@@ -285,7 +285,7 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     app.wait_for("text:No model account yet")?;
     app.wait_for("text:/.*MODEL-NONE.*/")?;
     extension_action(&mut app, "reading-model-settings")?;
-    app.wait_for("text:Model account")?;
+    app.wait_for("text:Add model")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:AI reading")?;
     app.wait_for("label:Ask about this period")?;

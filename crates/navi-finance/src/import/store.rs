@@ -652,6 +652,19 @@ impl Receipt {
     pub fn summary(&self) -> super::Summary {
         super::Summary::from_entries(&self.entries)
     }
+    /// Direct links for this device's recent captures. Never infer a transaction by amount.
+    pub fn trace_links(&self) -> impl Iterator<Item = (&str, String)> {
+        self.consumed_receipts.iter().filter_map(|e| {
+            let trace = e.trace_id.as_deref()?;
+            let (provider, reference) = super::receipts::identity(&e.report).ok()?;
+            let id = format!("{provider}:{reference}");
+            self.entries
+                .iter()
+                .any(|entry| entry.id == id)
+                .then_some((trace, id))
+        })
+    }
+
     /// Exactly the pending receipt identities consumed by the committed batch.
     pub fn trace_ids(&self) -> impl Iterator<Item = &str> {
         self.consumed_receipts

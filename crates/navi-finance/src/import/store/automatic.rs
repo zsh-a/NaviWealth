@@ -12,7 +12,7 @@ use navi_storage::sqlite::Connection;
 
 #[derive(Default)]
 pub struct Captures {
-    fresh: Vec<Report>,
+    fresh: Vec<(Report, Option<String>)>,
     // A conflicting observation may have been coalesced by the queue.
     other: Vec<Report>,
 }
@@ -27,7 +27,7 @@ impl Captures {
         receipts::identity(&report)?;
         let outcome = receipts::enqueue_traced(c, &report, trace);
         if matches!(outcome, Ok(EnqueueOutcome::Inserted)) {
-            self.fresh.push(report);
+            self.fresh.push((report, trace.map(str::to_owned)));
         } else {
             self.other.push(report);
         }
@@ -62,27 +62,42 @@ pub struct Ready {
     entries: Vec<(Report, Transaction)>,
 }
 
-fn known(report: &Report, rules: &Rules, today: Date) -> bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewReason {
+    Method,
+    Merchant,
+    Conflict,
+    OpenDraft,
+    NotEligible,
+}
+
+pub struct Plan {
+    pub ready: Option<Ready>,
+    pub review: Vec<(String, ReviewReason)>,
+}
+
+fn review_reason(report: &Report, rules: &Rules, today: Date) -> Option<ReviewReason> {
     let row = &report.rows[0];
-    let Some(method) = row
-        .payment_method
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
+    if row.amount >= 0 || row.at.date() > today {
+        return Some(ReviewReason::NotEligible);
+    }
+    // An inferred card suffix is useful in review but never grants automatic posting.
+    if !row.payment_method.as_deref().is_some_and(|method| {
+        !method.trim().is_empty()
+            && rules
+                .methods
+                .get(report.provider.key())
+                .is_some_and(|m| m.contains_key(method))
+    }) {
+        return Some(ReviewReason::Method);
+    }
+    let Some(category) = remembered_category(rules, row)
+        .filter(|_| row.payee.as_ref().is_some_and(|s| !s.trim().is_empty()))
     else {
-        return false;
+        return Some(ReviewReason::Merchant);
     };
-    // No fallback provider, inferred card suffix, category hint or default.
-    row.amount < 0
-        && row.at.date() <= today
-        && rules
-            .methods
-            .get(report.provider.key())
-            .is_some_and(|m| m.contains_key(method))
-        && row.payee.as_ref().is_some_and(|s| !s.trim().is_empty())
-        && remembered_category(rules, row).is_some_and(|category| {
-            row.category_hint.is_none()
-                || crate::import::category_of(&Rules::default(), row) == category
-        })
+    (row.category_hint.is_some() && crate::import::category_of(&Rules::default(), row) != category)
+        .then_some(ReviewReason::Conflict)
 }
 
 fn conflicts(report: &Report, other: &Report, rules: &Rules) -> bool {
@@ -106,22 +121,37 @@ fn conflicts(report: &Report, other: &Report, rules: &Rules) -> bool {
 }
 
 impl Snapshot {
-    pub fn prepare(self, reader: &Connection, today: Date) -> Result<Option<Ready>, Error> {
-        if reader.query_row(
+    pub fn prepare(self, reader: &Connection, today: Date) -> Result<Plan, Error> {
+        let mut plan = Plan {
+            ready: None,
+            review: Vec::new(),
+        };
+        let draft = reader.query_row(
             "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
             [],
             |r| r.get::<_, bool>(0),
-        )? {
-            return Ok(None);
-        }
+        )?;
         let rules = repository::rules(reader)?;
         let Captures {
             mut fresh,
             mut other,
         } = self.captures;
-        fresh.retain(|report| known(report, &rules, today));
+        fresh.retain(|(report, trace)| {
+            let reason = if draft {
+                Some(ReviewReason::OpenDraft)
+            } else {
+                review_reason(report, &rules, today)
+            };
+            if let Some(reason) = reason {
+                if let Some(trace) = trace {
+                    plan.review.push((trace.clone(), reason));
+                }
+                return false;
+            }
+            true
+        });
         if fresh.is_empty() {
-            return Ok(None);
+            return Ok(plan);
         }
         let mut query = reader.prepare("SELECT body FROM finance_receipt_queue")?;
         for body in query.query_map([], |r| r.get::<_, String>(0))? {
@@ -129,28 +159,36 @@ impl Snapshot {
             receipts::identity(&report)?;
             other.push(report);
         }
-        fresh.retain(|report| {
-            other.contains(report) && !other.iter().any(|peer| conflicts(report, peer, &rules))
+        fresh.retain(|(report, trace)| {
+            let clear =
+                other.contains(report) && !other.iter().any(|peer| conflicts(report, peer, &rules));
+            if !clear && let Some(trace) = trace {
+                plan.review.push((trace.clone(), ReviewReason::Conflict));
+            }
+            clear
         });
         if fresh.is_empty() {
-            return Ok(None);
+            return Ok(plan);
         }
         let journal = repository::transactions(reader)?;
         let index = DuplicateIndex::new(&journal);
         let mut entries = Vec::new();
-        for report in fresh {
+        for (report, trace) in fresh {
             if let Some(candidate) = prepare_indexed(&report, &rules, &index).pop()
                 && candidate.status == Status::New
                 && let Some(entry) = candidate.transaction
             {
                 entries.push((report, entry));
+            } else if let Some(trace) = trace {
+                plan.review.push((trace, ReviewReason::Conflict));
             }
         }
-        Ok((!entries.is_empty()).then_some(Ready {
+        plan.ready = (!entries.is_empty()).then_some(Ready {
             revision: self.revision,
             journal,
             entries,
-        }))
+        });
+        Ok(plan)
     }
 }
 

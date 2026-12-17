@@ -20,7 +20,9 @@ use crate::{
 
 /// Settings is an index of user tasks, not a configuration form.
 pub fn settings_page() -> NavPage {
+    crate::features::storage::ui::watch_exit();
     let query = signal(String::new());
+    let show_all = signal(false);
     use crate::extension_host as extensions;
     use navi_extensions::Slot;
     let owners = computed(|| {
@@ -61,7 +63,8 @@ pub fn settings_page() -> NavPage {
             .child(dynamic(move || {
                 let needle = query.get();
                 let providers = owners.get();
-                untracked(|| settings_results(&needle, providers, query))
+                show_all.get();
+                untracked(|| settings_results(&needle, providers, query, show_all))
             })),
     )
 }
@@ -69,13 +72,38 @@ pub fn settings_page() -> NavPage {
 // Search descriptors are cheap; only matching rows own reactive views.
 struct Setting {
     terms: String,
+    search_only: bool,
     render: Box<dyn FnOnce() -> AnyElement>,
 }
 
 fn setting(terms: impl Into<String>, render: impl FnOnce() -> AnyElement + 'static) -> Setting {
     Setting {
         terms: terms.into(),
+        search_only: false,
         render: Box::new(render),
+    }
+}
+
+fn shortcut(
+    title: &'static str,
+    glyph: Icon,
+    parent: &'static str,
+    terms: &str,
+    open: impl Fn() + 'static,
+) -> Setting {
+    Setting {
+        terms: format!("{title} {parent} {terms}"),
+        search_only: true,
+        render: Box::new(move || {
+            entry_list_row(
+                glyph,
+                move || title,
+                move || parent.into(),
+                color::muted,
+                open,
+            )
+            .into_element()
+        }),
     }
 }
 
@@ -83,8 +111,13 @@ fn settings_results(
     query: &str,
     providers: Vec<(String, String, navi_extensions::DisplayMetadata)>,
     search: Signal<String>,
+    show_all: Signal<bool>,
 ) -> View {
-    use crate::features::settings::ui;
+    use crate::features::{
+        backup::ui::overview::{Shortcut, open},
+        settings::ui,
+    };
+    let capture = copy("Auto-capture receipts", "自动记账");
     let tokens = query
         .split_whitespace()
         .map(str::to_lowercase)
@@ -95,7 +128,7 @@ fn settings_results(
             .into_iter()
             .filter(|row| {
                 if tokens.is_empty() {
-                    return true;
+                    return !row.search_only;
                 }
                 let terms = format!("{heading} {}", row.terms).to_lowercase();
                 tokens.iter().all(|term| terms.contains(term))
@@ -114,19 +147,61 @@ fn settings_results(
         copy("Records & goals", "记录与目标"),
         vec![
             setting(
-                "凭证采集 自动入账 通知 短信 支付 账单 记账 规则 Auto-capture receipts auto-record payments SMS notifications rules",
+                "凭证采集 自动入账 自动记账 通知 短信 微信支付 微信自动记账 支付宝 账单 无障碍 扫码 Auto-capture receipts auto-record payments SMS notifications WeChat Alipay accessibility",
                 || ui::auto_capture::auto_capture_row().into_element(),
+            ),
+            shortcut(
+                ui::rules::title(false),
+                Icon::Wallet,
+                capture,
+                "记账规则 付款账户 映射 绑定 payment account rules",
+                || nav::push(Route::PaymentRules { merchants: false }),
+            ),
+            shortcut(
+                ui::rules::title(true),
+                Icon::Receipt,
+                capture,
+                "记账规则 商户分类规则 记忆 payee rules merchant category",
+                || nav::push(Route::PaymentRules { merchants: true }),
+            ),
+            shortcut(
+                copy("Review captured receipts", "核对支付凭证"),
+                Icon::Receipt,
+                capture,
+                "待核对 凭证记录 review receipts",
+                || nav::push(Route::ReceiptReview),
+            ),
+            shortcut(
+                copy("Capture diagnostics", "采集诊断"),
+                Icon::Pulse,
+                capture,
+                "微信 支付宝 短信 漏记 日志 WeChat Alipay SMS logs",
+                || nav::push(Route::Diagnostics(Some("payment".into()))),
             ),
             setting(
                 "身体资料与健康目标 体重 热量 身高 生日 Body profile & goals weight calories height birthday",
                 || ui::body::profile_row().into_element(),
+            ),
+            shortcut(
+                s().daily_goal,
+                Icon::Target,
+                copy("Goals", "目标"),
+                "热量目标 卡路里 calorie intake kcal",
+                || presentation::present(Task::Goal),
+            ),
+            shortcut(
+                s().goal_weight,
+                Icon::Scale,
+                copy("Goals", "目标"),
+                "体重目标 weight goal kg",
+                || presentation::present(Task::WeightGoal),
             ),
             setting("月度总预算 支出 Monthly budget", || {
                 budget_row().into_element()
             }),
         ],
     );
-    let mut agent = vec![
+    let agent = vec![
         setting(
             format!(
                 "{} AI 模型账户 切换 服务商 Model account provider",
@@ -151,37 +226,62 @@ fn settings_results(
             )
             .into_element()
         }),
+        shortcut(
+            copy("API key & context window", "API 密钥与上下文窗口"),
+            Icon::Server,
+            s().vision_model,
+            "API Key API密钥 模型地址 模型上下文窗口 长对话 压缩 256k context window endpoint base url token",
+            || {
+                nav::push(Route::ModelProfileEdit(nav::ModelEditor::Advanced(
+                    settings::active_model_id(),
+                )))
+            },
+        ),
     ];
-    if !tokens.is_empty() {
-        agent.push(setting("API Key API 密钥 模型地址 模型上下文窗口 长对话 压缩 256k model context window endpoint base url token",||{
-            entry_list_row(Icon::Server,||copy("API key & context window","API 密钥与上下文窗口"),
-              crate::features::models::ui::model_picker::active_name,color::muted,
-              ||nav::push(Route::ModelProfileEdit(settings::active_model_id()))).into_element()
-        }));
-    }
     add(copy("Personal Agent", "个人助理"), agent);
     let mut devices = vec![setting(
         "扩展商店 安装 更新 插件 Extensions store install update",
         || extensions_row().into_element(),
     )];
-    for (name, id, display) in &providers {
+    let collapsed = tokens.is_empty() && !show_all.get_untracked() && providers.len() > 3;
+    let visible = if collapsed {
+        &providers[..3]
+    } else {
+        &providers
+    };
+    for (name, id, display) in visible {
         let label = name.clone();
         let target = id.clone();
         let glyph = crate::features::extensions::ui::manager::extension_icon(id, display, "");
         let terms = format!("{name} {id} {}", display.keywords.join(" "));
         let name = name.clone();
         devices.push(setting(terms, move || {
-            compact::row(move || nav::push(Route::ExtensionDetail(target.clone())))
-                .accessibility_label(move || Some(label.clone().into()))
-                .child(compact::glyph(glyph))
+            compact::row(move || {
+                dismiss_keyboard();
+                nav::push(Route::ExtensionDetail(target.clone()))
+            })
+            .accessibility_label(move || Some(label.clone().into()))
+            .child(compact::glyph(glyph))
+            .child(
+                text(name.clone())
+                    .typo(Type::Body)
+                    .text_color(color::ink())
+                    .flex_1()
+                    .min_w(px(0.0)),
+            )
+            .child(icon(Icon::ChevronRight, 15.0, color::faint()))
+            .into_element()
+        }));
+    }
+    if collapsed {
+        devices.push(setting("", move || {
+            compact::row(move || show_all.set(true))
+                .child(compact::glyph(Icon::ChevronDown))
                 .child(
-                    text(name.clone())
-                        .typo(Type::Body)
-                        .text_color(color::ink())
-                        .flex_1()
-                        .min_w(px(0.0)),
+                    text(copy("Show all devices & extensions", "展开全部扩展与设备"))
+                        .typo(Type::Callout)
+                        .text_color(color::accent_ink()),
                 )
-                .child(icon(Icon::ChevronRight, 15.0, color::faint()))
                 .into_element()
         }));
     }
@@ -207,10 +307,52 @@ fn settings_results(
         ),
         setting(
             format!(
-                "{} 备份 恢复 存储 图片 照片 WebDAV backup restore storage photo",
+                "{} 存储与备份 自动备份 backup storage automatic",
                 s().backup
             ),
             || crate::features::backup::ui::overview::backup_row().into_element(),
+        ),
+        shortcut(
+            copy("Manage storage", "管理存储空间"),
+            Icon::Photo,
+            s().backup,
+            "图片 照片 图片管理 图片质量 压缩 归档 空间优化 storage photos images archive quality",
+            || nav::push(Route::ManageStorage),
+        ),
+        shortcut(
+            copy("WebDAV folder", "WebDAV 文件夹"),
+            Icon::Server,
+            s().backup,
+            "WebDAV 地址 云备份 server directory",
+            || nav::push(Route::BackupWebDav),
+        ),
+        shortcut(
+            s().backup_passphrase,
+            Icon::Lock,
+            s().backup,
+            "备份口令 备份密码 加密 passphrase encryption",
+            || nav::push(Route::BackupEncryption),
+        ),
+        shortcut(
+            s().backup_export(),
+            Icon::Archive,
+            s().backup,
+            "导出备份 备份文件 本地 nwbk file export",
+            || open(Shortcut::Export),
+        ),
+        shortcut(
+            s().backup_restore_file(),
+            Icon::Archive,
+            s().backup,
+            "恢复备份 导入备份 还原 本地 nwbk restore import file",
+            || open(Shortcut::Restore),
+        ),
+        shortcut(
+            copy("Backup history", "备份历史"),
+            Icon::CloudLock,
+            s().backup,
+            "WebDAV 恢复 历史备份 restore snapshots",
+            || open(Shortcut::History),
         ),
         setting("诊断与日志 Diagnostics & logs", || {
             ui::diagnostics::row().into_element()
@@ -237,9 +379,7 @@ fn settings_results(
     }
     let page = ui::kit::groups().children(groups);
     if query.trim().is_empty() {
-        return view().gap_3().child(ui::status::status_card()).child(page)
-            .child(text(|| copy("Local storage · no NaviWealth account or sync. Market refreshes send holding symbols and currency pairs.", "本地存储，无应用账号或同步；行情刷新发送持仓代码与货币对。"))
-            .typo(Type::Subhead).text_color(color::muted()).px_1());
+        return view().gap_3().child(ui::status::status_card()).child(page);
     }
     page
 }
@@ -448,19 +588,14 @@ fn model_row() -> impl IntoElement {
     });
     let summary = move || match provider.get() {
         Some(_) => crate::features::models::ui::model_picker::active_name(),
+        None if settings::active_model_id().is_some() => copy("Needs setup", "需完善").into(),
         None => s().not_set_up.to_owned(),
     };
     entry_list_row(
         Icon::Server,
         || s().vision_model,
         summary,
-        move || {
-            if provider.get().is_some() {
-                color::positive()
-            } else {
-                color::muted()
-            }
-        },
+        color::muted,
         || nav::push(Route::ModelSettings),
     )
     .accessibility_label(move || {
@@ -480,6 +615,15 @@ fn extensions_row() -> impl IntoElement {
         || {
             let status = crate::extension_host::management_status();
             let running = status.running.len();
+            if running == status.installed {
+                return if s().lang == navi_health::recognition::Lang::Zh {
+                    format!("{running} 个扩展")
+                } else if running == 1 {
+                    "1 extension".into()
+                } else {
+                    format!("{running} extensions")
+                };
+            }
             if s().lang == navi_health::recognition::Lang::Zh {
                 format!("运行中 {running}/{}", status.installed)
             } else {

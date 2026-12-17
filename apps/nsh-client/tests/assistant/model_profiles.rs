@@ -45,6 +45,7 @@ fn open_model_manager(app: &mut Headless) -> Result<(), String> {
 
 fn add_second_model(app: &mut Headless, provider: &Provider) -> Result<(), String> {
     app.press_ready("text:Add model")?;
+    app.press_ready("text:/^Advanced · /")?;
     app.type_ready("label:Profile name", SECOND_NAME)?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Chat]")?;
@@ -369,5 +370,31 @@ fn review_generation_uses_the_same_selected_default_and_credentials() -> Result<
     let sent: Value = serde_json::from_slice(body).unwrap();
     assert_eq!(sent["model"], REVIEW_MODEL);
     assert!(!sent.to_string().contains("Profile review dinner"));
+    Ok(())
+}
+
+#[test]
+fn copy_model_keeps_the_endpoint_but_not_credentials_or_selection() -> Result<(), String> {
+    let first = Provider::new(vec![]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), first.account(), None);
+    open_model_manager(&mut app)?;
+    app.press_ready("label:/^Edit model /")?;
+    let endpoint = app
+        .screen()
+        .input_text("label:Base URL")?
+        .unwrap()
+        .to_owned();
+    app.press_ready("text:Copy without API key")?;
+    app.wait_for("text:Add model")?;
+    assert_eq!(
+        app.screen().input_text("label:Base URL")?,
+        Some(endpoint.as_str())
+    );
+    assert_eq!(app.screen().input_text("label:API key")?, Some(""));
+    app.press_ready("label:Back")?;
+    let saved = saved_preferences(dir.path());
+    assert_eq!(saved["models"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["active_model"], saved["models"][0]["id"]);
     Ok(())
 }

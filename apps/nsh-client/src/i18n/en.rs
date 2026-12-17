@@ -243,7 +243,6 @@ pub(super) static STRINGS: Strings = Strings {
     backup_note: "Saving backs up records and photos. Daily backups upload only new photos. Keep the whole WebDAV folder: snapshots link to separate image files.",
     with_photos: "With photos",
     backup_save: "Save and back up",
-    restore: "Restore…",
     backup_never: "No backup yet",
     backup_running: "Working on backup…",
     backup_network: "Couldn't reach the WebDAV server.",

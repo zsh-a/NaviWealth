@@ -236,11 +236,9 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
-    app.press_ready("text:Add model")?;
     app.type_ready("text:Paste your key", "sk-ant-secret")?;
     // A credential becomes active only through Save.
     app.press_ready("Save")?;
-    app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, Anthropic · /")?;
     app.press_ready("label:Back")?;

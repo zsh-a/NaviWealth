@@ -78,8 +78,8 @@ impl Folder {
         })
     }
 
-    pub async fn list(self) -> Result<Vec<String>, DavError> {
-        blocking(move || self.connect()?.listing().map(|xml| backup_names(&xml)))
+    pub async fn list(self) -> Result<Vec<SnapshotFile>, DavError> {
+        blocking(move || self.connect()?.listing().and_then(|xml| snapshots(&xml)))
             .await
             .map_err(|_| DavError::Network)?
     }
@@ -123,7 +123,7 @@ impl Client {
     }
 
     fn listing(&self) -> Result<String, DavError> {
-        let request = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/></d:prop></d:propfind>"#;
+        let request = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getcontentlength/></d:prop></d:propfind>"#;
         let response = self.send("PROPFIND", "", request)?;
         match response.status().as_u16() {
             207 | 200 => String::from_utf8(bounded(response.into_body(), 32 * 1024 * 1024)?)
@@ -134,10 +134,13 @@ impl Client {
     }
 
     pub fn objects(&self) -> Result<std::collections::HashSet<String>, DavError> {
-        Ok(hrefs(&self.listing()?)
-            .filter_map(|s| s.strip_suffix(".nwimg"))
-            .map(str::to_owned)
-            .collect())
+        let mut ids = std::collections::HashSet::new();
+        visit_files(&self.listing()?, |name, _| {
+            if let Some(id) = name.strip_suffix(".nwimg") {
+                ids.insert(id.to_owned());
+            }
+        })?;
+        Ok(ids)
     }
 
     fn put<B: ureq::AsSendBody>(
@@ -219,25 +222,53 @@ fn safe_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-.".contains(c))
 }
 
-/// The backup file names in a PROPFIND answer, newest first (their names
-/// carry the day, so name order is date order).
-pub fn backup_names(xml: &str) -> Vec<String> {
-    let suffix = format!(".{EXTENSION}");
-    let mut names: Vec<String> = hrefs(xml)
-        .filter(|name| name.ends_with(&suffix) && safe_name(name))
-        .map(str::to_owned)
-        .collect();
-    names.sort_unstable_by(|a, b| b.cmp(a));
-    names.dedup();
-    names
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapshotFile {
+    pub name: String,
+    pub bytes: Option<u64>,
 }
 
-fn hrefs(xml: &str) -> impl Iterator<Item = &str> {
-    xml.split("href>")
-        .skip(1)
-        .filter_map(|part| part.split('<').next())
-        .map(|href| href.trim().trim_end_matches('/'))
-        .filter_map(|href| href.rsplit('/').next())
+// Each WebDAV response owns its own length. A server can omit that property.
+fn visit_files(xml: &str, mut visit: impl FnMut(&str, Option<u64>)) -> Result<(), DavError> {
+    if xml.is_empty() {
+        return Ok(());
+    }
+    let doc = roxmltree::Document::parse(xml).map_err(|_| DavError::Status(0))?;
+    for response in doc
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name("response"))
+    {
+        let Some(href) = response
+            .children()
+            .find(|n| n.has_tag_name("href"))
+            .and_then(|n| n.text())
+        else {
+            continue;
+        };
+        let name = href.trim().rsplit('/').next().unwrap_or_default();
+
+        let bytes = response
+            .descendants()
+            .filter(|n| n.has_tag_name("getcontentlength"))
+            .find_map(|n| n.text()?.trim().parse().ok());
+        visit(name, bytes);
+    }
+    Ok(())
+}
+
+fn snapshots(xml: &str) -> Result<Vec<SnapshotFile>, DavError> {
+    let mut files = std::collections::BTreeMap::new();
+    visit_files(xml, |name, bytes| {
+        if safe_name(name) {
+            files.insert(name.to_owned(), bytes);
+        }
+    })?;
+    Ok(files
+        .into_iter()
+        .rev()
+        .map(|(name, bytes)| SnapshotFile { name, bytes })
+        .collect())
 }
 
 #[cfg(test)]
@@ -249,12 +280,17 @@ mod tests {
         let xml = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
             <d:response><d:href>/dav/NaviWealth/</d:href></d:response>
             <d:response><d:href>/dav/NaviWealth/naviwealth-2026-11-12.nwbk</d:href></d:response>
-            <D:response><D:href>https://dav.example.com/dav/NaviWealth/naviwealth-2026-11-13.nwbk</D:href></D:response>
+            <D:response xmlns:D="DAV:"><D:href>https://dav.example.com/dav/NaviWealth/naviwealth-2026-11-13.nwbk</D:href><D:propstat><D:prop><D:getcontentlength>123</D:getcontentlength></D:prop></D:propstat></D:response>
             <d:response><d:href>/dav/NaviWealth/notes.txt</d:href></d:response>
             <d:response><d:href>/dav/NaviWealth/naviwealth-..%2Fx.nwbk</d:href></d:response>
         </d:multistatus>"#;
+        assert_eq!(snapshots(xml).unwrap()[0].bytes, Some(123));
         assert_eq!(
-            backup_names(xml),
+            snapshots(xml)
+                .unwrap()
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
             ["naviwealth-2026-11-13.nwbk", "naviwealth-2026-11-12.nwbk"]
         );
     }

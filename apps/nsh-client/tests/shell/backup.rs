@@ -292,7 +292,7 @@ fn fresh_with(
 /// Picks the latest backup; a backup that fails its dry run stops there with nothing changed.
 fn check_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     open_backup(app)?;
-    app.press_ready("Restore…")?;
+    app.press_ready("Backup history")?;
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
@@ -302,7 +302,7 @@ fn check_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
 
 fn restore_latest(app: &mut Headless, dav: &Dav) -> Result<(), String> {
     open_backup(app)?;
-    app.press_ready("Restore…")?;
+    app.press_ready("Backup history")?;
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
@@ -404,7 +404,7 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
     let (mut app, storage, dir) = fresh_with(&dav, "new backup passphrase", false);
     let before = stored_meals(dir.path());
     open_backup(&mut app)?;
-    app.press_ready("Restore…")?;
+    app.press_ready("Backup history")?;
     let name = dav.files().last_key_value().unwrap().0.clone();
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
@@ -771,7 +771,7 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
 
     let (mut app, _, fresh) = fresh_with(&dav, "correct horse battery", false);
     open_backup(&mut app)?;
-    app.press_ready("Restore…")?;
+    app.press_ready("Backup history")?;
     app.wait_for(&format!("id:{name} >> text:/./"))?;
     app.wait_for("text:With photos")?;
     app.press_ready(&format!("id:{name} >> text:/./"))?;
@@ -1110,6 +1110,9 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
         "answer",
         &[json!({"action": "shared", "target": "Files"})],
     )?;
+    app.on_dialog(|_| {
+        nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
+    });
     app.press_ready("Export backup file")?;
     app.wait_for_within("text:Backup file exported", Duration::from_secs(30))?;
     let shares = app.call_fake("nsh-extra/share", "shares", &[])?;
@@ -1203,5 +1206,24 @@ fn archive_respects_latest_reference_and_retries_only_corrupt_downloads() -> Res
     app.wait_for_within("text:Downloaded 1 photo", Duration::from_secs(30))?;
     assert_eq!(std::fs::read(preview).unwrap(), originals[0]);
     assert_eq!(dav.requests().len(), before + 1);
+    Ok(())
+}
+
+#[test]
+fn settings_search_reaches_older_snapshots_without_downloading_them() -> Result<(), String> {
+    let dav = Dav::new();
+    for day in 1..=23 {
+        dav.put(&format!("naviwealth-2026-11-{day:02}.nwbk"), vec![1; 1000]);
+    }
+    let (mut app, _) = start(
+        backups(&dav, "correct horse battery", Some(today().to_string())),
+        None,
+    );
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "webdav history")?;
+    app.press_ready("text:Backup history")?;
+    app.press_ready("text:Show more")?;
+    app.wait_for("id:naviwealth-2026-11-01.nwbk")?;
+    assert!(!dav.requests().iter().any(|r| r.method == "GET"));
     Ok(())
 }

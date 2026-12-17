@@ -6,6 +6,14 @@ use nsh_core::prelude::*;
 
 use navi_health::meal::Day;
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModelEditor {
+    New,
+    Edit(String),
+    Copy(String),
+    Advanced(Option<String>),
+}
+
 /// A page over Today.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Route {
@@ -28,7 +36,7 @@ pub enum Route {
     BodyProfile,
     /// Stored model profiles and their global default.
     ModelSettings,
-    ModelProfileEdit(Option<String>),
+    ModelProfileEdit(ModelEditor),
     AppearanceSettings,
     UpdateSettings,
     AssistantStudio,
@@ -38,6 +46,7 @@ pub enum Route {
     IntegrationCredentials(crate::extension_host::capabilities::integrations::Owner),
     /// Backup and restore, from Settings.
     BackupSettings,
+    BackupHistory(Signal<Option<String>>),
     BackupEncryption,
     BackupWebDav,
     ManageStorage,
@@ -46,6 +55,13 @@ pub enum Route {
     },
     /// Local Android Accessibility auto-capture, from Settings.
     AutoCaptureSettings,
+    PaymentRules {
+        merchants: bool,
+    },
+    PaymentRule {
+        provider: Option<String>,
+        name: String,
+    },
     /// Local, payload-free operational diagnostics and individual traces.
     Diagnostics(Option<String>),
     DiagnosticTrace(String),

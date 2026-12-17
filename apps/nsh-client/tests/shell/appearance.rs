@@ -120,7 +120,7 @@ fn optional_setup_stays_in_its_own_row_and_opens_the_right_editor() -> Result<()
     app.type_ready("label:Brave Search API key", "sample-local-key")?;
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("label:/^Web search, Configured · Brave/")?;
+    app.wait_for("label:/^Web search, Brave/")?;
     app.press_ready("label:/^Web search, /")?;
     assert_eq!(
         app.screen().input_text("label:Brave Search API key")?,

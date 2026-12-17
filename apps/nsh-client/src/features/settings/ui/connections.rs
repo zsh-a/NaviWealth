@@ -54,26 +54,18 @@ pub(crate) fn status(
 
 fn search_summary() -> String {
     if assistant::search_configured() {
-        copy("Configured · Brave", "已配置 · Brave")
+        "Brave"
     } else {
         s().not_set_up
     }
     .into()
 }
-fn search_tint() -> AdaptiveColor {
-    if assistant::search_configured() {
-        color::positive()
-    } else {
-        color::muted()
-    }
-}
-
 pub(crate) fn search_row() -> impl IntoElement {
     entry_list_row(
         Icon::Search,
         || copy("Web search", "网页搜索"),
         search_summary,
-        search_tint,
+        color::muted,
         || presentation::present(Task::SearchSettings),
     )
 }
@@ -160,7 +152,7 @@ fn search_form(open: Signal<bool>) -> impl IntoElement {
     task_sheet(move || open.get(), back, || SheetMode::Compact,
         sheet_header(|| copy("Web search", "网页搜索").into(), None, || s().close.into(), back),
         view().gap_3()
-            .child(status(search_summary, search_tint))
+            .child(status(search_summary, color::muted))
             .child(secure_field(|| copy("Brave Search API key", "Brave Search API key"), key, show,
                 || copy("Optional API key", "可选 API 密钥").to_owned(), move || error.get().is_some()))
             .child(note(move || Some(match error.get().as_deref() {

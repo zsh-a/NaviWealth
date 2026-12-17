@@ -557,7 +557,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
         .unwrap()
     };
     assert!(granted("subs", "read-finance") && granted("subs", "publish-facts"));
-    app.wait_for("text:8/8 running")?;
+    app.wait_for("text:8 extensions")?;
     app.scroll("text:Personal Agent", nsh_core::geometry::Points(500.0))?;
     assert!(!app.shows("text:Data flow"));
     app.press_ready("text:Extensions")?;

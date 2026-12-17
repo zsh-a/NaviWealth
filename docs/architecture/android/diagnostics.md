@@ -10,6 +10,8 @@ Android assigns a random trace ID to an admitted capture. The receipt envelope r
 
 Trace collection, parser decision, duplicate check, handoff, queue insertion, review, discard, commit, refresh and Undo. A duplicate can reference another opaque trace. A pending receipt keeps its trace across restart and backup restore. The log itself is not part of the business backup.
 
+In **Auto-capture receipts**, the five most recent outcomes are grouped by trace. A pending `review.prepared` event explains why a payment stayed in review: an unmatched payment method, unconfirmed merchant, conflicting evidence, an open review or an ineligible payment. For a successful `ledger.committed` event, `auto_record` means automatic posting and `manual_record` means owner confirmation. A later successful `ledger.undone` takes precedence. The current session can open a directly linked transaction without putting its ID in the log.
+
 For QR payments, compare the notification and accessibility traces near the payment time. In detailed mode, `root_refreshed` reports the Android refresh result, not whether any text is available. Check `nodes_visited` and `text_entries` next. A scheduled scan with `event_type=notice` is a recheck, not another receipt. A notice with `method_found=true` contained an explicit payment method; other auto-record rules still apply.
 
 Only screen capture can show a quiet local reminder. One outstanding reminder opens the queue and clears when it is consumed. Notification and SMS captures do not generate reminders.

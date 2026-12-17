@@ -29,14 +29,22 @@ use crate::{
     },
     ui::{
         Btn, Icon, Type, Typo, color, confirm,
-        feedback::{Tone, badge},
         field::{editing_input, field, inline_field, note},
         surface::row_button,
     },
 };
 
-/// The most backups the restore list offers.
-const LISTED: usize = 10;
+pub(super) fn coverage(remote: bool) -> String {
+    match backup::coverage(remote) {
+        Some(backup::Coverage::Complete) => copy("Complete", "完整备份").into(),
+        Some(backup::Coverage::DataOnly) => copy("Data only", "仅数据").into(),
+        Some(backup::Coverage::Missing(n)) => missing_photos(n),
+        None => copy("Contents unknown", "范围未知").into(),
+    }
+}
+fn latest_remote() -> bool {
+    backup::last_backup_ms().is_some_and(|r| backup::last_export_ms().is_none_or(|l| r >= l))
+}
 
 pub fn failure_copy(failure: Failure) -> String {
     match failure {
@@ -117,9 +125,17 @@ fn backup_recommended() -> bool {
 fn latest_summary() -> String {
     match (backup::last_backup_ms(), backup::last_export_ms()) {
         (Some(remote), local) if local.is_none_or(|ms| remote >= ms) => {
-            s().backup_last(&s().short_date(clock::day_of(remote)))
+            format!(
+                "{} · {}",
+                s().backup_last(&s().short_date(clock::day_of(remote))),
+                coverage(true)
+            )
         }
-        (_, Some(local)) => s().backup_last_export(&s().short_date(clock::day_of(local))),
+        (_, Some(local)) => format!(
+            "{} · {}",
+            s().backup_last_export(&s().short_date(clock::day_of(local))),
+            coverage(false)
+        ),
         _ if backup_recommended() => copy("Create a first backup", "建议首次备份").to_owned(),
         _ => s().backup_never.to_owned(),
     }
@@ -150,13 +166,21 @@ fn cloud_summary() -> String {
 fn tint() -> AdaptiveColor {
     match backup::status() {
         Status::Failed(_) => color::danger(),
-        Status::Idle if backup_recommended() => color::caution(),
+        Status::Idle
+            if backup_recommended()
+                || matches!(
+                    backup::coverage(latest_remote()),
+                    Some(backup::Coverage::Missing(_))
+                ) =>
+        {
+            color::caution()
+        }
         Status::Idle
             if backup::last_backup_ms()
                 .max(backup::last_export_ms())
                 .is_some() =>
         {
-            color::positive()
+            color::muted()
         }
         Status::Idle if backup::configured() => color::caution(),
         _ => color::muted(),
@@ -181,19 +205,26 @@ pub(crate) struct Note {
     pub(crate) ok: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Shortcut {
+    Export,
+    Restore,
+    History,
+}
+
+/// Consume the intent once. Restoring settings may remount the whole shell.
+pub(crate) fn open(action: Shortcut) {
+    global::<Option<Shortcut>>().set(Some(action));
+    nav::push(Route::BackupSettings);
+}
+
 /// Back up or restore using either local files or the optional WebDAV account.
 /// The saved restore flow belongs to this page and stays mounted through its
 /// native sheet's closing animation.
 pub fn backup_page() -> NavPage {
-    let folder = computed(backup::folder_revision);
-    let listed = nsh_core::element::linked_signal(move || {
-        folder.get();
-        None::<Vec<String>>
-    });
-    let listing = nsh_core::element::linked_signal(move || {
-        folder.get();
-        false
-    });
+    let selected = signal(None::<String>);
+    let action = global::<Option<Shortcut>>().get_untracked();
+    global::<Option<Shortcut>>().set(None);
     // A restored theme may remount the shell before the sheet has closed.
     let message = global::<Option<Note>>();
     let restore = RestoreFlow::new(message);
@@ -213,25 +244,22 @@ pub fn backup_page() -> NavPage {
             nav::pop();
         }
     };
-    let list = move || {
-        let generation = folder.get_untracked();
-        listing.set(true);
-        message.set(None);
+    effect(move || {
+        if let Some(name) = selected.get() {
+            selected.set(None);
+            restore.remote(name);
+        }
+    });
+    let list = move || nav::push(Route::BackupHistory(selected));
+    if action == Some(Shortcut::History) {
         spawn(async move {
-            let found = backup::list().await;
-            if folder.get_untracked() != generation {
-                return;
-            }
-            listing.set(false);
-            match found {
-                Ok(names) => listed.set(Some(names.into_iter().take(LISTED).collect())),
-                Err(failure) => message.set(Some(Note {
-                    text: failure_copy(failure),
-                    ok: false,
-                })),
+            if backup::has_folder() {
+                list();
+            } else {
+                nav::push(Route::BackupWebDav);
             }
         });
-    };
+    }
     let cloud = view()
         .overflow_hidden()
         .child(when(backup::has_folder, move || {
@@ -280,10 +308,10 @@ pub fn backup_page() -> NavPage {
                                 )
                                 .child(
                                     Btn::secondary()
-                                        .label(|| s().restore.into())
-                                        .busy(move || listing.get())
+                                        .label(|| copy("Backup history","备份历史").into())
+
                                         .disabled(move || {
-                                            listing.get() || backup::status() == Status::Running
+                                            backup::status() == Status::Running
                                         })
                                         .on_press(list)
                                         .flex_1(),
@@ -339,18 +367,12 @@ pub fn backup_page() -> NavPage {
                     || backup::has_folder() && !backup::configured(),
                     move || {
                         Btn::secondary()
-                            .label(|| s().restore.into())
-                            .busy(move || listing.get())
-                            .disabled(move || listing.get() || backup::status() == Status::Running)
+                            .label(|| copy("Backup history","备份历史").into())
+
+                            .disabled(move || backup::status() == Status::Running)
                             .on_press(list)
                     },
                 ))
-                .child(dynamic(move || {
-                    listed
-                        .get()
-                        .map(|names| untracked(|| restore_list(names, restore)))
-                        .unwrap_or_else(|| view().into_element())
-                }))
         }))
         .child(when(
             backup::has_folder,
@@ -379,7 +401,7 @@ pub fn backup_page() -> NavPage {
                     let source = if Some(ms) == remote { copy("WebDAV · encrypted", "WebDAV · 加密备份") } else { copy("Local file · encrypted", "本地文件 · 加密备份") };
                     view().gap_1()
                         .child(text(s().backup_last(&format!("{} {}", s().long_date(clock::day_of(ms)), clock::time_label(ms)))).typo(Type::Title).text_color(color::ink()))
-                        .child(text(source).typo(Type::Subhead).text_color(color::muted()))
+                        .child(text(format!("{source} · {}",coverage(Some(ms)==remote))).typo(Type::Subhead).text_color(tint))
                 })
             }))
             .child(when(move || result.with(Option::is_some), move || {
@@ -403,7 +425,7 @@ pub fn backup_page() -> NavPage {
                     }))
             }))
             .child(settings_kit::section(||copy("On this phone","本机"),crate::features::storage::ui::entry()))
-            .child(settings_kit::section(|| s().backup_group_file(), file_group(restore)))
+            .child(settings_kit::section(|| s().backup_group_file(), file_group(restore,action)))
             .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), view().gap_2().child(cloud)
                 .child(text(|| copy("Only encrypted backups are uploaded to your WebDAV folder. Restore downloads the file you choose.", "仅上传加密备份至你的 WebDAV 文件夹；恢复时下载你选择的备份。"))
                     .typo(Type::Subhead).text_color(color::muted()).px_1())))
@@ -589,42 +611,102 @@ fn status_line() -> String {
     }
 }
 
-fn restore_list(names: Vec<String>, restore: RestoreFlow) -> AnyElement {
-    if names.is_empty() {
-        return text(|| s().no_backups)
-            .typo(Type::Subhead)
-            .text_color(color::muted())
-            .into_element();
-    }
-    view()
-        .children(names.into_iter().map(|name| {
-            // `11月13日 星期五 21:04`, or the name when it is not ours.
-            let when_text = backup_file::created_ms(&name)
-                .map(|ms| {
-                    format!(
-                        "{} {}",
-                        s().long_date(clock::day_of(ms)),
-                        clock::time_label(ms)
-                    )
-                })
-                .unwrap_or_else(|| name.clone());
-            let id = name.clone();
-            let photos = backup_file::has_photos(&name);
-            view().test_id(&id).child(
-                row_button(move || restore.remote(name.clone())).child(
+pub(crate) fn history_page(selected: Signal<Option<String>>) -> NavPage {
+    let files = signal(None);
+    let load = move || {
+        files.set(None);
+        spawn(async move {
+            files.try_set(Some(backup::list().await));
+        });
+    };
+    load();
+    let limit = signal(20usize);
+    settings_kit::page(
+        || copy("Backup history", "备份历史"),
+        dynamic(move || {
+            let data = files.get();
+            let list = match data {
+                None => {
+                    return text(copy("Reading backups…", "正在读取备份…"))
+                        .typo(Type::Body)
+                        .text_color(color::muted())
+                        .into_element();
+                }
+                Some(Err(e)) => {
+                    return view()
+                        .gap_3()
+                        .child(
+                            text(failure_copy(e))
+                                .typo(Type::Body)
+                                .text_color(color::danger()),
+                        )
+                        .child(
+                            Btn::tonal()
+                                .label(|| copy("Retry", "重试").into())
+                                .on_press(load),
+                        )
+                        .into_element();
+                }
+                Some(Ok(v)) if v.is_empty() => {
+                    return text(s().no_backups)
+                        .typo(Type::Body)
+                        .text_color(color::muted())
+                        .into_element();
+                }
+                Some(Ok(v)) => v,
+            };
+            let total = list.len();
+            let shown = limit.get();
+            let rows = list
+                .into_iter()
+                .take(shown)
+                .enumerate()
+                .map(move |(i, file)| {
+                    let name = file.name;
+                    let title = backup_file::created_ms(&name)
+                        .map(|ms| {
+                            format!(
+                                "{} {}",
+                                s().long_date(clock::day_of(ms)),
+                                clock::time_label(ms)
+                            )
+                        })
+                        .unwrap_or_else(|| name.clone());
+                    let mut detail = if backup_file::has_photos(&name) {
+                        s().with_photos
+                    } else {
+                        copy("No photos", "不含图片")
+                    }
+                    .to_owned();
+                    if let Some(bytes) = file.bytes {
+                        detail.push_str(&format!(" · {}", crate::ui::byte_size(bytes)));
+                    }
                     view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(text(when_text).typo(Type::Body).text_color(color::ink()))
-                        .child(when(
-                            move || photos,
-                            move || badge(s().with_photos, Tone::Neutral, None),
-                        )),
-                ),
-            )
-        }))
-        .into_element()
+                        .test_id(&name.clone())
+                        .child((i > 0).then(settings_kit::row_divider))
+                        .child(
+                            row_button(move || {
+                                nav::pop();
+                                selected.set(Some(name.clone()));
+                            })
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .flex_1()
+                                    .child(text(title).typo(Type::Body).text_color(color::ink()))
+                                    .child(
+                                        text(detail).typo(Type::Subhead).text_color(color::muted()),
+                                    ),
+                            )
+                            .child(crate::ui::icon(
+                                Icon::ChevronRight,
+                                15.,
+                                color::faint(),
+                            )),
+                        )
+                });
+            view().gap_3().child(text(copy("Select a snapshot to review before restoring. Sizes exclude shared photos.","选择备份以核对恢复内容。文件大小不含共享图片。")).typo(Type::Subhead).text_color(color::muted()))
+            .child(crate::ui::surface::group().children(rows)).child((total>shown).then(||Btn::tonal().label(||copy("Show more","查看更多").into()).on_press(move||limit.set(shown+20)))).into_element()
+        }),
+    )
 }

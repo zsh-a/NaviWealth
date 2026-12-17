@@ -42,6 +42,7 @@ pub struct Export {
     pub name: String,
     pub path: PathBuf,
     pub missing: usize,
+    photos: bool,
 }
 
 /// How handing a backup file over ended.
@@ -84,7 +85,7 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
         background(async move {
             #[cfg(target_os = "android")]
             expire_exports(&folder, SystemTime::now());
-            let file = write_snapshot(&folder, snapshot)?;
+            let file = write_snapshot(&folder, snapshot, with_photos)?;
             #[cfg(not(target_os = "android"))]
             remove_exports(&folder, |path, _| path != file.path);
             Ok(file)
@@ -99,7 +100,7 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
 }
 
 /// A complete export appears only after its encrypted bytes have been written.
-fn write_snapshot(folder: &Path, snapshot: Snapshot) -> Result<Export, Failure> {
+fn write_snapshot(folder: &Path, snapshot: Snapshot, photos: bool) -> Result<Export, Failure> {
     let sealed = snapshot.seal(folder, None)?;
     let path = folder.join(&sealed.name);
     // Android app-private directories cannot rely on hard links.
@@ -111,6 +112,7 @@ fn write_snapshot(folder: &Path, snapshot: Snapshot) -> Result<Export, Failure> 
         name: sealed.name,
         path,
         missing: sealed.missing,
+        photos,
     })
 }
 
@@ -217,7 +219,7 @@ pub async fn deliver(export: Export) -> Result<Delivered, Failure> {
         Delivered::Saved => {}
     }
     if delivered != Delivered::Dismissed {
-        backup::exported(clock::now_ms());
+        backup::exported(clock::now_ms(), export.photos, export.missing);
     }
     Ok(delivered)
 }
@@ -257,9 +259,11 @@ pub(super) async fn safety_copy(passphrase: String) -> Result<SafetyCopy, Failur
         .and_then(sealed::created_ms)
         .unwrap_or_default();
     let snapshot = Snapshot::capture(passphrase, true, clock::now_ms().max(last + 1)).await?;
-    background(async move { write_snapshot(&folder, snapshot).map(|file| SafetyCopy(Some(file))) })
-        .await
-        .map_err(|_| Failure::Storage)?
+    background(
+        async move { write_snapshot(&folder, snapshot, true).map(|file| SafetyCopy(Some(file))) },
+    )
+    .await
+    .map_err(|_| Failure::Storage)?
 }
 
 #[cfg(test)]

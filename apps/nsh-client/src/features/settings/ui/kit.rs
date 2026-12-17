@@ -223,22 +223,25 @@ pub(crate) fn entry_list_row(
 ) -> nsh_base::ButtonElement {
     let summary = computed(summary);
     let tint = computed(tint);
-    compact::row(press)
-        .accessibility_label(move || {
-            let state = summary.get();
-            Some(if state.is_empty() {
-                title().into()
-            } else {
-                format!("{}, {state}", title()).into()
-            })
+    compact::row(move || {
+        dismiss_keyboard();
+        press();
+    })
+    .accessibility_label(move || {
+        let state = summary.get();
+        Some(if state.is_empty() {
+            title().into()
+        } else {
+            format!("{}, {state}", title()).into()
         })
-        .child(compact::glyph(glyph))
-        .child(compact::title_status(
-            move || title().to_owned(),
-            move || summary.get(),
-            move || tint.get(),
-        ))
-        .child(icon(Icon::ChevronRight, 15.0, color::faint()))
+    })
+    .child(compact::glyph(glyph))
+    .child(compact::title_status(
+        move || title().to_owned(),
+        move || summary.get(),
+        move || tint.get(),
+    ))
+    .child(icon(Icon::ChevronRight, 15.0, color::faint()))
 }
 
 /// A disclosure inside a shared settings surface.

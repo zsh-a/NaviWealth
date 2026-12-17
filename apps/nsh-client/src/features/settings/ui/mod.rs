@@ -5,5 +5,6 @@ pub(crate) mod diagnostics;
 pub(crate) mod kit;
 pub(crate) mod model;
 pub(crate) mod overview;
+pub(crate) mod rules;
 pub(crate) mod status;
 pub(crate) mod updates;

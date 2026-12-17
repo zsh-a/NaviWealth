@@ -264,7 +264,6 @@ pub struct Strings {
     pub backup_note: &'static str,
     pub with_photos: &'static str,
     pub backup_save: &'static str,
-    pub restore: &'static str,
     pub backup_never: &'static str,
     pub backup_running: &'static str,
     pub backup_network: &'static str,

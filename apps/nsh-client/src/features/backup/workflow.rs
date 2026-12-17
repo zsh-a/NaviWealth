@@ -124,10 +124,11 @@ pub enum Status {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Kept {
+    remote_coverage: Option<Coverage>,
+    export_coverage: Option<Coverage>,
     folder: Folder,
     credential: Option<Slot>,
     last_backup_ms: Option<i64>,
-    missing_photos: Option<usize>,
     last_backup_day: Option<String>,
     vault: Option<[u8; 16]>,
     /// When a backup file was last handed to the share sheet or saved.
@@ -141,7 +142,6 @@ struct State {
     passphrase: String,
     status: Status,
     retry: tasks::RetryBackoff,
-    folder_revision: u64,
 }
 
 fn state() -> Signal<State> {
@@ -175,7 +175,6 @@ pub fn load() {
         passphrase,
         status: Status::Idle,
         retry: tasks::RetryBackoff::default(),
-        folder_revision: 0,
     });
 }
 
@@ -234,7 +233,36 @@ pub fn last_backup_ms() -> Option<i64> {
 }
 
 pub fn missing_photos() -> usize {
-    state().with(|s| s.kept.missing_photos.unwrap_or_default())
+    match coverage(true) {
+        Some(Coverage::Missing(n)) => n,
+        _ => 0,
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub enum Coverage {
+    Complete,
+    DataOnly,
+    Missing(usize),
+}
+impl Coverage {
+    fn new(photos: bool, missing: usize) -> Self {
+        if !photos {
+            Self::DataOnly
+        } else if missing > 0 {
+            Self::Missing(missing)
+        } else {
+            Self::Complete
+        }
+    }
+}
+pub fn coverage(remote: bool) -> Option<Coverage> {
+    state().with(|s| {
+        if remote {
+            s.kept.remote_coverage
+        } else {
+            s.kept.export_coverage
+        }
+    })
 }
 
 /// When a backup file was last exported (tracked).
@@ -332,8 +360,13 @@ pub(crate) fn restore_key(typed: &str) -> Result<String, Failure> {
 }
 
 /// Notes that a backup file left the app.
-pub(crate) fn exported(at_ms: i64) {
-    if edit(|s| s.kept.last_export_ms = Some(at_ms)).is_err() {
+pub(crate) fn exported(at_ms: i64, photos: bool, missing: usize) {
+    if edit(|s| {
+        s.kept.last_export_ms = Some(at_ms);
+        s.kept.export_coverage = Some(Coverage::new(photos, missing));
+    })
+    .is_err()
+    {
         log::warn!("backup: could not save export time");
     }
 }
@@ -393,12 +426,11 @@ fn replace_folder(folder: Folder) -> Result<(), Failure> {
         Storage::set_item(slot.key(), &folder.password).map_err(|_| Failure::Storage)?;
         Some(slot)
     };
-    next.folder_revision += 1;
     next.kept.folder = folder;
     next.kept.credential = staged;
     next.kept.last_backup_day = None;
     next.kept.last_backup_ms = None;
-    next.kept.missing_photos = None;
+    next.kept.remote_coverage = None;
     next.retry = tasks::RetryBackoff::default();
     next.status = Status::Idle;
     // Only this device can authorize a destination. A restored address is a form
@@ -508,12 +540,8 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     state().update(|s| s.status = Status::Running);
     let result = async {
         let salt = scope()?;
-        let snapshot = Snapshot::capture(
-            passphrase,
-            force || untracked(automatic_images),
-            clock::now_ms(),
-        )
-        .await?;
+        let photos = force || untracked(automatic_images);
+        let snapshot = Snapshot::capture(passphrase, photos, clock::now_ms()).await?;
         let dir = db::scratch_dir();
         let snapshot = blocking(move || snapshot.seal(&dir, Some((folder, salt))))
             .await
@@ -521,7 +549,7 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
         edit(|s| {
             s.kept.last_backup_ms = Some(clock::now_ms());
             s.kept.last_backup_day = Some(today);
-            s.kept.missing_photos = Some(snapshot.missing);
+            s.kept.remote_coverage = Some(Coverage::new(photos, snapshot.missing));
         })
     }
     .await;
@@ -529,12 +557,8 @@ pub async fn backup_now(force: bool) -> Result<(), Failure> {
     finish(result)
 }
 
-pub(crate) fn folder_revision() -> u64 {
-    state().with(|s| s.folder_revision)
-}
-
 /// The backups in the folder, newest first.
-pub async fn list() -> Result<Vec<String>, Failure> {
+pub async fn list() -> Result<Vec<super::webdav::SnapshotFile>, Failure> {
     let folder = folder();
     if !folder.is_complete() {
         return Err(Failure::NotConfigured);
