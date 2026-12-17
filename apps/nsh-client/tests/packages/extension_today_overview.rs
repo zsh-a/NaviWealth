@@ -39,7 +39,7 @@ fn ready(app: &mut Headless, action: &str) -> Result<(), String> {
 fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
-    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     today_detail(&mut app)?;
     assert_eq!(
@@ -87,10 +87,7 @@ fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), Str
     app.type_ready("label:Daily calorie goal", "1800")?;
     app.press_ready("Save")?;
     app.wait_for("text:Goal 1,800")?;
-    assert_eq!(
-        serde_json::from_str::<Value>(&storage.entries()["nw.1.settings"]).unwrap()["goal_kcal"],
-        1800.0
-    );
+    assert_eq!(saved_preferences(dir.path())["goal_kcal"], 1800.0);
     assert!(!app.shows("id:extension-action-garmin-settings"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     app.wait_for("text:Start with your first record")?;

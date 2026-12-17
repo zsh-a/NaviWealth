@@ -11,6 +11,7 @@ use crate::{
         finance::ledger as finance,
         health::{body_metrics, favorites, meals, wearable, weights},
         review::notes,
+        settings::preferences,
     },
     infrastructure::{
         backup::{format as backup, format::BackupError},
@@ -128,10 +129,6 @@ struct Kept {
     last_backup_ms: Option<i64>,
     missing_photos: Option<usize>,
     last_backup_day: Option<String>,
-    #[serde(default)]
-    automatic_paused: bool,
-    #[serde(default)]
-    automatic_images: bool,
     vault: Option<[u8; 16]>,
     /// When a backup file was last handed to the share sheet or saved.
     #[serde(default)]
@@ -204,7 +201,16 @@ pub fn configured() -> bool {
 
 /// The folder as kept, with its password (untracked), for the form.
 pub fn folder() -> Folder {
-    state().with_untracked(|s| s.kept.folder.clone())
+    let mut folder = state().with_untracked(|s| s.kept.folder.clone());
+    if folder == Folder::default() {
+        untracked(|| {
+            preferences::with(|s| {
+                folder.url.clone_from(&s.backup.url);
+                folder.username.clone_from(&s.backup.username);
+            })
+        });
+    }
+    folder
 }
 
 /// Whether any WebDAV folder configuration is saved (tracked).
@@ -271,32 +277,46 @@ pub fn save_passphrase(phrase: String, confirmation: &str) -> Result<(), Failure
     Ok(())
 }
 
-/// Automatic work can be paused independently of manual backup and restore.
+impl preferences::BackupPlan {
+    fn matches(&self, folder: &Folder) -> bool {
+        self.url == folder.url && self.username == folder.username
+    }
+
+    fn bind(&mut self, folder: &Folder) {
+        self.url.clone_from(&folder.url);
+        self.username.clone_from(&folder.username);
+    }
+}
+
+/// A saved password alone never authorizes scheduled uploads.
 pub fn automatic_enabled() -> bool {
-    configured() && state().with(|s| !s.kept.automatic_paused)
+    configured()
+        && preferences::with(|s| {
+            !s.backup.paused && state().with(|local| s.backup.matches(&local.kept.folder))
+        })
 }
 
 pub fn automatic_images() -> bool {
-    state().with(|s| s.kept.automatic_images)
+    preferences::with(|s| s.backup.images)
 }
 
 pub fn set_automatic_images(enabled: bool) -> Result<(), Failure> {
     if status() == Status::Running {
         return Err(Failure::Busy);
     }
-    edit(|s| {
-        s.kept.automatic_images = enabled;
-        s.kept.last_backup_day = None;
-    })
+    edit(|s| s.kept.last_backup_day = None)?;
+    preferences::edit(|s| s.backup.images = enabled).map_err(|_| Failure::Storage)
 }
 
 pub fn set_automatic(enabled: bool) -> Result<(), Failure> {
-    edit(|s| {
-        if enabled && s.kept.automatic_paused {
-            s.retry = tasks::RetryBackoff::default();
-        }
-        s.kept.automatic_paused = !enabled;
+    if enabled {
+        state().update(|s| s.retry = tasks::RetryBackoff::default());
+    }
+    preferences::edit(|s| {
+        state().with_untracked(|local| s.backup.bind(&local.kept.folder));
+        s.backup.paused = !enabled;
     })
+    .map_err(|_| Failure::Storage)
 }
 
 /// A restore can use the current key or the key specific to an older backup.
@@ -351,7 +371,8 @@ fn replace_folder(folder: Folder) -> Result<(), Failure> {
         return Err(Failure::Busy);
     }
     let mut next = state().get_untracked();
-    if next.kept.folder == folder {
+    if next.kept.folder == folder && untracked(|| preferences::with(|s| s.backup.matches(&folder)))
+    {
         return Ok(());
     }
     if next.kept.folder.url != folder.url || next.kept.folder.username != folder.username {
@@ -359,11 +380,6 @@ fn replace_folder(folder: Folder) -> Result<(), Failure> {
             return Err(Failure::Archived);
         }
         next.kept.vault = None;
-    }
-    // Saving the form explicitly authorizes the photo-inclusive schedule.
-    // A pre-existing records-only schedule never expands on startup.
-    if !next.kept.folder.is_complete() {
-        next.kept.automatic_images = true;
     }
     let old = next.kept.credential;
     let staged = if folder.password.is_empty() {
@@ -385,7 +401,26 @@ fn replace_folder(folder: Folder) -> Result<(), Failure> {
     next.kept.missing_photos = None;
     next.retry = tasks::RetryBackoff::default();
     next.status = Status::Idle;
-    if let Err(error) = persist(&next.kept) {
+    // Only this device can authorize a destination. A restored address is a form
+    // preset until the owner supplies its password here.
+    let save = || {
+        persist(&next.kept)?;
+        let folder = &next.kept.folder;
+        if preferences::edit(|s| {
+            let plan = &mut s.backup;
+            if plan.url.is_empty() && folder.is_complete() {
+                plan.images = true;
+            }
+            plan.bind(folder);
+        })
+        .is_err()
+        {
+            state().with_untracked(|s| persist(&s.kept))?;
+            return Err(Failure::Storage);
+        }
+        Ok(())
+    };
+    if let Err(error) = save() {
         if let Some(slot) = staged {
             Storage::remove_item(slot.key());
         }
@@ -603,7 +638,7 @@ fn check_revision(expected: (u64, i64)) -> Result<(), Failure> {
 }
 
 /// Returns the number of unavailable originals in the recovery copy.
-pub async fn restore_previewed(preview: Preview) -> Result<usize, Failure> {
+pub async fn restore_previewed(preview: Preview, restore_settings: bool) -> Result<usize, Failure> {
     let previous = claim().ok_or(Failure::Busy)?;
     let diagnostic = Operation::start("backup", "backup.restore");
     let result = async {
@@ -611,7 +646,7 @@ pub async fn restore_previewed(preview: Preview) -> Result<usize, Failure> {
         let key = kept_passphrase().unwrap_or_else(|| preview.passphrase.clone());
         let safety = crate::features::backup::backup_file::safety_copy(key).await?;
         check_revision(preview.revision)?;
-        apply(preview.bundle, preview.revision, safety).await
+        apply(preview.bundle, preview.revision, safety, restore_settings).await
     }
     .await;
     release(previous);
@@ -633,12 +668,20 @@ async fn apply(
     bundle: Staged,
     expected: (u64, i64),
     safety: super::backup_file::SafetyCopy,
+    restore_settings: bool,
 ) -> Result<usize, Failure> {
     let photos = photos::prepare_restore(bundle.photos)
         .await
         .map_err(|_| Failure::Storage)?;
     check_revision(expected)?;
-    let prepared = db::prepare_replace(bundle.database, photos.restored().clone())
+    let policy = if !restore_settings {
+        preferences::RestoreSettings::Keep
+    } else if untracked(has_folder) {
+        preferences::RestoreSettings::ImportExceptWebDav
+    } else {
+        preferences::RestoreSettings::Import
+    };
+    let prepared = db::prepare_replace(bundle.database, photos.restored().clone(), policy)
         .await
         .map_err(restore_failure)?;
     check_revision(expected)?;
@@ -662,6 +705,7 @@ async fn apply(
 }
 
 fn reload_restored() -> Result<(), String> {
+    preferences::load()?;
     crate::features::capture::workflow::load()?;
     crate::features::assistant::load()?;
     meals::load()?;

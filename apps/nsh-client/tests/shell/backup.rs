@@ -93,6 +93,19 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
 }
 
 fn backups(dav: &Dav, passphrase: &str, last_day: Option<String>) -> Vec<(String, String)> {
+    let mut entries = credentials(dav, passphrase, last_day);
+    entries.push((
+        "fixture.settings".into(),
+        json!({"backup":plan(dav)}).to_string(),
+    ));
+    entries
+}
+
+fn plan(dav: &Dav) -> Value {
+    json!({"url":dav.url, "username":"tester"})
+}
+
+fn credentials(dav: &Dav, passphrase: &str, last_day: Option<String>) -> Vec<(String, String)> {
     vec![
         (
             "nw.1.backup".into(),
@@ -200,9 +213,11 @@ fn backed_up(dav: &Dav) -> Result<Vec<u8>, String> {
     )
     .unwrap();
     drop(db);
-    let mut entries = backups(dav, "correct horse battery", None);
-
-    entries.extend(account(false));
+    let mut entries = account(false);
+    let mut settings: Value = serde_json::from_str(&entries[0].1).unwrap();
+    settings["backup"] = plan(dav);
+    entries[0].1 = settings.to_string();
+    entries.extend(credentials(dav, "correct horse battery", None));
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
     app.wait_for("Tomato pasta")?;
     wait_backup(&storage);
@@ -321,6 +336,10 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
     app.wait_for("text:Start with your first record")?;
     restore_latest(&mut app, &dav)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
+    let settings = saved_preferences(dir.path());
+    assert_eq!(settings["active_model"], FIRST_PROFILE);
+    assert_eq!(settings["models"][0]["needs_key"], true);
+    assert!(settings["models"][0].get("credential_revision").is_none());
     // The data it replaced was kept first, in the app's private storage.
     let safety: Vec<_> = std::fs::read_dir(dir.path().join("safety-v1"))
         .unwrap()
@@ -530,6 +549,23 @@ fn failed_automatic_backup_backs_off_across_resumes_but_manual_retry_stays_avail
 }
 
 #[test]
+fn a_password_without_a_matching_plan_does_not_authorize_automatic_backup() -> Result<(), String> {
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        credentials(&dav, "correct horse battery", None),
+        None,
+    );
+    open_backup(&mut app)?;
+    app.wait_for("text:/^Automatic backup off/")?;
+    assert!(dav.requests().is_empty());
+    app.press_ready("text:Automatic backup")?;
+    assert_eq!(saved_preferences(dir.path())["backup"]["url"], dav.url);
+    Ok(())
+}
+
+#[test]
 fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Result<(), String> {
     let dav = Dav::new();
     let dir = tempfile::tempdir().unwrap();
@@ -542,8 +578,7 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
     app.press_ready("text:Automatic backup")?;
     app.wait_for("text:/^Automatic backup off/")?;
     let entries = storage.entries();
-    let kept: Value = serde_json::from_str(&entries["nw.1.backup"]).unwrap();
-    assert_eq!(kept["automatic_paused"], true);
+    assert_eq!(saved_preferences(dir.path())["backup"]["paused"], true);
     drop(app);
     let clock = nsh_core::time::Clock::manual(
         std::time::SystemTime::now() + Duration::from_secs(24 * 3600),

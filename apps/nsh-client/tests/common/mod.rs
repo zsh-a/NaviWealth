@@ -277,7 +277,7 @@ pub fn account(reviews: bool) -> Vec<(String, String)> {
             "model": "claude-opus-5-5"
     }));
     let mut values = vec![
-        ("nw.1.settings".to_owned(), settings.to_string()),
+        ("fixture.settings".to_owned(), settings.to_string()),
         (FIRST_SLOT.to_owned(), "sk-test-key".to_owned()),
     ];
     if reviews {
@@ -427,6 +427,19 @@ pub fn database_in(dir: &Path) -> PathBuf {
     let path = dir.join("naviwealth-v1.sqlite");
     assert!(path.is_file(), "the app keeps its database at {path:?}");
     path
+}
+
+pub fn saved_preferences(dir: &Path) -> Value {
+    use rusqlite::OptionalExtension;
+    let connection = rusqlite::Connection::open(database_in(dir)).unwrap();
+    let raw: Option<String> = connection
+        .query_row("SELECT body FROM app_preferences WHERE id=1", [], |row| {
+            row.get(0)
+        })
+        .optional()
+        .unwrap();
+    raw.map(|raw| serde_json::from_str(&raw).unwrap())
+        .unwrap_or_default()
 }
 
 /// The stored meal bodies under `dir`, oldest first.

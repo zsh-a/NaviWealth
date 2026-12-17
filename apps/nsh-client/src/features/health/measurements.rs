@@ -983,7 +983,7 @@ mod tests {
     #[component]
     fn SessionProbe() -> impl IntoElement {
         db::open().unwrap();
-        settings::load();
+        settings::load().unwrap();
         weights::load().unwrap();
         body_metrics::load().unwrap();
         let first = pending(&Source::default()).unwrap();
@@ -1204,7 +1204,7 @@ mod tests {
     }
     fn profile_storage() -> std::sync::Arc<nsh_testing::MemoryStorage> {
         nsh_testing::MemoryStorage::new(vec![(
-            "nw.1.settings".into(),
+            "fixture.settings".into(),
             serde_json::json!({"height_cm":170,"birth_date":"2003-01-01","sex":"male"}).to_string(),
         )])
     }
@@ -1259,7 +1259,8 @@ mod tests {
 
     #[component]
     fn AlgorithmPreferenceProbe() -> impl IntoElement {
-        settings::load();
+        db::open().unwrap();
+        settings::load().unwrap();
         assert_eq!(settings::scale_algorithm(), Algorithm::Segal);
         let original = (
             settings::height_cm(),
@@ -1267,7 +1268,7 @@ mod tests {
             settings::sex(),
         );
         settings::edit(|s| s.scale_algorithm = Algorithm::Wu2015).unwrap();
-        settings::load();
+        settings::load().unwrap();
         assert_eq!(settings::scale_algorithm(), Algorithm::Wu2015);
         assert_eq!(
             (
@@ -1280,6 +1281,15 @@ mod tests {
         text("Preference preserved")
     }
 
+    #[component]
+    fn ReopenedPreferenceProbe() -> impl IntoElement {
+        db::open().unwrap();
+        settings::load().unwrap();
+        assert_eq!(settings::scale_algorithm(), Algorithm::Wu2015);
+        assert_eq!(settings::height_cm(), Some(170));
+        text("Reopened")
+    }
+
     #[test]
     fn algorithm_preference_defaults_unknown_without_replacing_body_profile() {
         for value in [
@@ -1287,13 +1297,21 @@ mod tests {
             serde_json::json!("unknown"),
             serde_json::json!(42),
         ] {
+            let dir = tempfile::tempdir().unwrap();
             let mut config =
                 nsh_engine::EngineConfig::new(nsh_engine::Root::of::<AlgorithmPreferenceProbe>());
+            config.data_dir = Some(dir.path().into());
             config.storage = Some(nsh_testing::MemoryStorage::new(vec![(
-                "nw.1.settings".into(), serde_json::json!({"height_cm":170,"birth_date":"2000-01-01","sex":"male","scale_algorithm":value}).to_string()
+                "fixture.settings".into(), serde_json::json!({"height_cm":170,"birth_date":"2000-01-01","sex":"male","scale_algorithm":value}).to_string()
             )]));
             let mut app = nsh_testing::Headless::start(config).unwrap();
             app.wait_for("Preference preserved").unwrap();
+            drop(app);
+            let mut config =
+                nsh_engine::EngineConfig::new(nsh_engine::Root::of::<ReopenedPreferenceProbe>());
+            config.data_dir = Some(dir.path().into());
+            let mut reopened = nsh_testing::Headless::start(config).unwrap();
+            reopened.wait_for("Reopened").unwrap();
         }
     }
 

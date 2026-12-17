@@ -22,10 +22,6 @@ fn second_account(provider: &Provider) -> Value {
     account
 }
 
-fn settings(storage: &MemoryStorage) -> Value {
-    serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap()
-}
-
 fn profile<'a>(settings: &'a Value, name: &str) -> &'a Value {
     settings["models"]
         .as_array()
@@ -101,11 +97,11 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Add model")?;
     add_second_model(&mut app, &second)?;
-    let unsaved = settings(&storage);
+    let unsaved = saved_preferences(dir.path());
     assert_eq!(unsaved["models"].as_array().unwrap().len(), 1);
     assert!(!storage.entries().values().any(|value| value == SECOND_KEY));
     app.press_ready("Save")?;
-    let saved = settings(&storage);
+    let saved = saved_preferences(dir.path());
     assert_eq!(saved["models"].as_array().unwrap().len(), 2);
     assert_eq!(
         saved["active_model"], FIRST_PROFILE,
@@ -128,12 +124,12 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     let grants: Value = serde_json::from_str(&storage.entries()["nw.1.assistant.access"]).unwrap();
     assert_eq!(grants[first.service_key()], "chat");
     assert_eq!(grants[second.service_key()], "reviews");
-    assert_eq!(settings(&storage)["active_model"], FIRST_PROFILE);
+    assert_eq!(saved_preferences(dir.path())["active_model"], FIRST_PROFILE);
     app.press_ready("label:Back")?; // Editor → manager.
     app.press_ready("label:Back")?; // Manage models opened from the Agent.
     app.wait_for("label:Message")?;
     choose_model(&mut app, SECOND_NAME)?;
-    assert_eq!(settings(&storage)["active_model"], second_id);
+    assert_eq!(saved_preferences(dir.path())["active_model"], second_id);
     app.wait_for("The first profile remembers the walking plan.")?;
     assert!(
         second.requests().is_empty(),
@@ -198,7 +194,7 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     app.press_ready("label:Edit model Second profile")?;
     app.on_dialog(|_| DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove model")?;
-    let saved = settings(&storage);
+    let saved = saved_preferences(dir.path());
     assert_eq!(saved["models"].as_array().unwrap().len(), 1);
     assert_eq!(saved["active_model"], FIRST_PROFILE);
     assert_eq!(storage.entries()[&first_slot], FIRST_KEY);
@@ -244,9 +240,11 @@ fn running_model_request_prevents_manual_switch_until_stopped() -> Result<(), St
         ],
         "active_model":FIRST_PROFILE,
     });
-    let (mut app, storage) = start(
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(
+        Some(dir.path()),
         vec![
-            ("nw.1.settings".into(), prefs.to_string()),
+            ("fixture.settings".into(), prefs.to_string()),
             (FIRST_SLOT.into(), FIRST_KEY.into()),
             (
                 format!("nw.1.secret.model-key.{SECOND_ID}.{SECOND_REV}"),
@@ -267,12 +265,12 @@ fn running_model_request_prevents_manual_switch_until_stopped() -> Result<(), St
         !app.screen().enabled("label:/^Switch model, /")?,
         "the model chooser cannot interrupt a running request"
     );
-    assert_eq!(settings(&storage)["active_model"], FIRST_PROFILE);
+    assert_eq!(saved_preferences(dir.path())["active_model"], FIRST_PROFILE);
     assert!(second.requests().is_empty());
     app.press_ready("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
     choose_model(&mut app, SECOND_NAME)?;
-    assert_eq!(settings(&storage)["active_model"], SECOND_ID);
+    assert_eq!(saved_preferences(dir.path())["active_model"], SECOND_ID);
     assert!(second.requests().is_empty());
     Ok(())
 }
@@ -319,10 +317,10 @@ fn review_generation_uses_the_same_selected_default_and_credentials() -> Result<
         ],
         "active_model":FIRST_PROFILE
     });
-    let (mut app, storage) = start_in(
+    let (mut app, _) = start_in(
         Some(dir.path()),
         vec![
-            ("nw.1.settings".into(), preferences.to_string()),
+            ("fixture.settings".into(), preferences.to_string()),
             (FIRST_SLOT.into(), "sk-synthetic-old".into()),
             (
                 format!("nw.1.secret.model-key.{SECOND_ID}.{SECOND_REV}"),
@@ -333,7 +331,7 @@ fn review_generation_uses_the_same_selected_default_and_credentials() -> Result<
     );
     open_model_manager(&mut app)?;
     app.press_ready("label:Use Second profile")?;
-    assert_eq!(settings(&storage)["active_model"], SECOND_ID);
+    assert_eq!(saved_preferences(dir.path())["active_model"], SECOND_ID);
     assert!(network.requests().is_empty());
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;

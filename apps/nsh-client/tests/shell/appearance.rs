@@ -59,12 +59,7 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
     assert!(app.screen().sent(&bar(StatusBarStyle::Light)));
     drop(app);
     let entries: Vec<_> = storage.entries().into_iter().collect();
-    assert!(
-        entries
-            .iter()
-            .any(|(key, value)| key == "nw.1.settings" && value.contains(r#""appearance":"Dark""#)),
-        "the choice is kept"
-    );
+    assert_eq!(saved_preferences(dir.path())["appearance"], "Dark");
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.wait_for("label:Personal Agent")?;
     assert!(
@@ -93,12 +88,7 @@ fn color_theme_selection_persists_across_restart() -> Result<(), String> {
     app.press_ready("id:theme-option-parchment")?;
     drop(app);
     let entries: Vec<_> = storage.entries().into_iter().collect();
-    assert!(
-        entries
-            .iter()
-            .any(|(key, value)| key == "nw.1.settings" && value.contains(r#""theme":"parchment""#)),
-        "chosen color theme is persisted in settings"
-    );
+    assert_eq!(saved_preferences(dir.path())["theme"], "parchment");
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Appearance, /")?;

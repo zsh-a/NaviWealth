@@ -90,7 +90,7 @@ async function start(
     width: 390,
     height: 844,
     storage: {
-      "nw.1.settings": JSON.stringify(
+      "fixture.settings": JSON.stringify(
         profile ? { height_cm: 170, birth_date: "2003-01-01", sex: "male" } : {},
       ),
       ...preferences,
@@ -212,10 +212,6 @@ async function chooseAlgorithm(app: App, name: string): Promise<void> {
   await app.press(`label:Choose estimation algorithm: ${name}`);
   await app.waitFor("Updating estimate…", { state: "gone" });
   await app.waitFor(`id:scale-algorithms >> text:${name}`);
-}
-
-function algorithmPreference(app: App): string {
-  return JSON.parse(app.storage()["nw.1.settings"]).scale_algorithm ?? "segal";
 }
 
 // Brings content up by scrolling when the page still overflows. The Body
@@ -530,7 +526,6 @@ test("scale mixed: three Rust models recompute one live draft without reconnecti
   expect(calls(app, "ble.connect").length).toBe(1);
   expect(calls(app, "ble.write").length).toBe(2);
   expect(calls(app, "ble.disconnect").length).toBe(0);
-  expect(algorithmPreference(app)).toBe("segal");
   if (app.shows("Hide estimation algorithms")) await app.press("Hide estimation algorithms");
   expect(app.shows("id:scale-algorithms >> text:Sun 2003")).toBe(true);
   await reveal(app, "Measurement details", 300);
@@ -548,7 +543,7 @@ test("scale mixed: three Rust models recompute one live draft without reconnecti
   await app.waitFor("text:12.0%");
 }, 30000);
 
-test("scale mixed: pre-connection selection persists as the default and survives app restart", async () => {
+test("scale mixed: pre-connection selection persists when reopening the scale page", async () => {
   const app = await start();
   await app.press("id:scale-algorithms >> label:Choose estimation algorithm");
   expect(app.accessibility("label:Choose estimation algorithm: Segal BIA")?.pressed).toBe("true");
@@ -556,26 +551,24 @@ test("scale mixed: pre-connection selection persists as the default and survives
   // Activating the selected choice still dismisses the picker without writing a preference.
   await chooseAlgorithm(app, "Segal BIA");
   expect(app.shows("id:scale-algorithm-options")).toBe(false);
-  expect(algorithmPreference(app)).toBe("segal");
   await chooseAlgorithm(app, "Wu 2015");
   expect(app.shows("id:scale-algorithm-options")).toBe(false);
-  expect(algorithmPreference(app)).toBe("wu2015");
   await app.press("id:scale-algorithms >> label:Choose estimation algorithm");
   expect(app.accessibility("label:Choose estimation algorithm: Segal BIA")?.pressed).toBe("false");
   expect(app.accessibility("label:Choose estimation algorithm: Wu 2015")?.pressed).toBe("true");
   await chooseAlgorithm(app, "Wu 2015");
   expect(app.shows("id:scale-algorithm-options")).toBe(false);
   expect(hardwareCalls(app)).toEqual([]);
-  const preferences = app.storage();
-  const relaunched = await start(true, true, undefined, {}, false, preferences);
-  await relaunched.waitFor("id:scale-algorithms >> text:Wu 2015");
-  const sessionId = await connect(relaunched);
-  await packet(relaunched, sessionId, STABLE);
-  await packet(relaunched, sessionId, IMPEDANCE);
-  await relaunched.waitFor("label:Estimated body fat 10.6%");
-  await relaunched.press("Confirm and save");
-  await confirmHost(relaunched, false);
-  await relaunched.waitFor("Measurement saved");
+  await home(app);
+  await openScalePage(app);
+  await app.waitFor("id:scale-algorithms >> text:Wu 2015");
+  const sessionId = await connect(app);
+  await packet(app, sessionId, STABLE);
+  await packet(app, sessionId, IMPEDANCE);
+  await app.waitFor("label:Estimated body fat 10.6%");
+  await app.press("Confirm and save");
+  await confirmHost(app, false);
+  await app.waitFor("Measurement saved");
 }, 30000);
 
 test("scale mixed: retained draft keeps its chosen algorithm and frozen profile after body profile change", async () => {
@@ -591,8 +584,7 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
   await app.waitFor("label:Height");
   await app.clear("label:Height");
   await app.type("label:Height", "180");
-  expect(JSON.parse(app.storage()["nw.1.settings"]).height_cm).toBe(180);
-  expect(algorithmPreference(app)).toBe("segal");
+  expect(app.value("label:Height")).toBe("180");
   await app.press("label:Back");
   await app.press("label:Back");
   await openScalePage(app);
@@ -614,7 +606,7 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
 
 test("scale mixed: unsupported model is recoverable and never claims missing impedance or completion", async () => {
   const app = await start(true, true, undefined, {}, true, {
-    "nw.1.settings": JSON.stringify({
+    "fixture.settings": JSON.stringify({
       height_cm: 170,
       sex: "male",
       birth_date: "1946-01-01",

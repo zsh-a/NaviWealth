@@ -4,7 +4,7 @@ use common::{provider::*, *};
 
 fn responses_account() -> Vec<(String, String)> {
     vec![
-        ("nw.1.settings".into(), model_settings(json!({"provider":"open_ai_responses", "base_url":"https://api.openai.com/v1", "model":"responses-test"})).to_string()),
+        ("fixture.settings".into(), model_settings(json!({"provider":"open_ai_responses", "base_url":"https://api.openai.com/v1", "model":"responses-test"})).to_string()),
         (FIRST_SLOT.into(), "sk-synthetic".into()),
     ]
 }
@@ -67,13 +67,14 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
         json!({"provider":"open_ai_compatible", "base_url":"https://models.example.test/custom/v1", "model":"custom-image-model"}),
     );
     entries[0].1 = settings.to_string();
-    let (mut app, storage) = start(entries, Some(stub.clone()));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), entries, Some(stub.clone()));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("label:Edit model custom-image-model")?;
     app.press_ready("label:API protocol")?;
     app.press_key("escape")?;
-    let unchanged: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let unchanged: Value = saved_preferences(dir.path());
     assert_eq!(
         active_profile(&unchanged)["account"]["provider"],
         "open_ai_compatible"
@@ -102,7 +103,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, OpenAI Responses/")?;
     let entries = storage.entries();
-    let settings: Value = serde_json::from_str(&entries["nw.1.settings"]).unwrap();
+    let settings: Value = saved_preferences(dir.path());
     assert_eq!(
         active_profile(&settings)["account"]["context_window"],
         131072
@@ -123,10 +124,10 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
         entries[&credential_slot(active_profile(&settings))],
         "sk-synthetic"
     );
-    assert!(!entries["nw.1.settings"].contains("sk-synthetic"));
+    assert!(!settings.to_string().contains("sk-synthetic"));
     app.press_ready("label:Back")?;
     drop(app);
-    let (mut app, _) = start(entries.into_iter().collect(), None);
+    let (mut app, _) = start_in(Some(dir.path()), entries.into_iter().collect(), None);
     app.press_ready("label:Settings")?;
     app.wait_for("label:/^Model account, OpenAI Responses/")?;
     Ok(())
@@ -140,7 +141,8 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
         endpoint.into(),
         response(200, check_response(Some("local-image-model"))),
     )]));
-    let (mut app, storage) = start(Vec::new(), Some(stub.clone()));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("text:Add model")?;
@@ -148,8 +150,8 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     app.press_ready("role:option[OpenAI Responses]")?;
     // Nothing is kept until Save: switching the protocol stays a draft.
     assert!(
-        !storage.entries().contains_key("nw.1.settings") || {
-            let kept: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+        saved_preferences(dir.path()).is_null() || {
+            let kept: Value = saved_preferences(dir.path());
             kept["models"].as_array().is_none_or(Vec::is_empty) && kept["account"].is_null()
         }
     );
@@ -160,7 +162,7 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     app.press_ready("Test model")?;
     app.wait_for("text:/^Model ID matched and tool call succeeded/")?;
     app.press_ready("Save")?;
-    let entered: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let entered: Value = saved_preferences(dir.path());
     assert_eq!(
         active_profile(&entered)["account"]["base_url"],
         "http://localhost:8080/v1"
@@ -172,10 +174,8 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     let request = body(&stub.requests()[0]);
     assert_eq!(request["model"], "local-image-model");
     assert_eq!(request["store"], false);
-    let entries = storage.entries();
-    let settings: Value = serde_json::from_str(&entries["nw.1.settings"]).unwrap();
     assert_eq!(
-        active_profile(&settings)["account"]["provider"],
+        active_profile(&entered)["account"]["provider"],
         "open_ai_responses"
     );
     Ok(())
@@ -350,7 +350,8 @@ fn changing_model_keeps_service_access_and_invalidates_in_flight_test() -> Resul
         "POST https://api.openai.com/v1/responses".into(),
         reply,
     )]));
-    let (mut app, storage) = start(entries, Some(stub));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), entries, Some(stub));
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("label:Edit model responses-test")?;
@@ -361,7 +362,7 @@ fn changing_model_keeps_service_access_and_invalidates_in_flight_test() -> Resul
     assert!(!app.screen().matches("text:/^Model ID matched/")?);
     app.wait_for("text:Unsaved account changes")?;
     app.press_ready("text:Save")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let saved: Value = saved_preferences(dir.path());
     assert_eq!(
         active_profile(&saved)["account"]["model"],
         "replacement-model"
@@ -383,13 +384,14 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
         "nw.1.assistant.access".into(),
         json!({(service):"chat", "another-target":"reviews"}).to_string(),
     ));
-    let (mut app, storage) = start(entries, None);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("label:Edit model responses-test")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
     app.press_ready("text:Remove model")?;
-    let kept: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let kept: Value = saved_preferences(dir.path());
     let slot = credential_slot(active_profile(&kept));
     assert_eq!(storage.entries()[&slot], "sk-synthetic");
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
@@ -397,7 +399,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     app.press_ready("label:Back")?;
     app.wait_for("label:Model account, Not set up")?;
     assert!(!storage.entries().contains_key(&slot));
-    let saved: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let saved: Value = saved_preferences(dir.path());
     assert!(saved["models"].as_array().is_none_or(Vec::is_empty));
     assert!(saved["active_model"].is_null());
     let consent: Value = serde_json::from_str(&storage.entries()["nw.1.assistant.access"]).unwrap();

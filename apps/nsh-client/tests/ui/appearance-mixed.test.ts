@@ -26,7 +26,7 @@ test("saved appearance drives the native shell and installed extension text toge
     colorScheme: "dark",
     clock: { time: Date.parse(`${day}T12:30:00Z`) },
     storage: {
-      "nw.1.settings": JSON.stringify({ appearance: "Light" }),
+      "fixture.settings": JSON.stringify({ appearance: "Light" }),
       "fixture.meals": JSON.stringify({ version: 1, meals }),
     },
     network: {},
@@ -80,7 +80,7 @@ test("Today recomputes manual BMI after a height edit without another weigh-in",
   const app = await open("../..", {
     locale: "en-US",
     reducedMotion: true,
-    storage: { "nw.1.settings": JSON.stringify({ height_cm: 170 }) },
+    storage: { "fixture.settings": JSON.stringify({ height_cm: 170 }) },
     network: {},
     host: { params: { testMode: true } },
   });

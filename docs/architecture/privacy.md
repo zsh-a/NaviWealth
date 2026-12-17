@@ -4,9 +4,9 @@ NaviWealth serves one owner on one Android phone. There is no NaviWealth account
 
 ## Storage and export
 
-The live SQLite database is **not encrypted by the app**. It relies on Android's private app directory and OS protections, without SQLCipher or Keystore. NSH KV is a 5 MiB preferences store. Credentials and the backup passphrase stay in private storage and are excluded from backups.
+The live SQLite database is **not encrypted by the app**. It relies on Android's private app directory and OS protections, without SQLCipher or Keystore. Personal settings are stored with the records. The 5 MiB NSH KV store holds device-local state. Credentials and the backup passphrase stay in private storage and are excluded from backups.
 
-- **Device backups:** `NWBK` files use Argon2id and XChaCha20-Poly1305. They include signed packages, roots, grants, audits and private extension data. The owner selects a file destination or HTTPS WebDAV folder. Daily foreground backups include encrypted images when enabled. An existing records-only schedule stays records-only until the owner opts in. WebDAV can observe object sizes and reuse within a destination; it receives neither photo names nor plaintext digests. See [backup scope](data.md#backup-and-restore).
+- **Device backups:** `NWBK` files use Argon2id and XChaCha20-Poly1305. They include personal settings, model destinations, WebDAV address and username, signed packages, roots, grants, audits and private extension data. The owner selects a file destination or HTTPS WebDAV folder. Daily foreground backups include encrypted images when enabled. An existing records-only schedule stays records-only until the owner opts in. WebDAV can observe object sizes and reuse within a destination; it receives neither photo names nor plaintext digests. See [backup scope](data.md#backup-and-restore).
 - **Explicit exports:** Readable extension data and exported diagnostic reports are separate from encrypted backups. Treat the destination as a recipient of that data.
 - **Continuity:** Losing the device without a usable backup and its passphrase loses local records.
 

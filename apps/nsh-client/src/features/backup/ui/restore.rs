@@ -27,7 +27,7 @@ enum Stage {
     Checking,
     Review(Preview),
     Restoring(Impact),
-    Closing(Option<Impact>, Option<Note>),
+    Closing(Option<Impact>),
 }
 
 impl Stage {
@@ -35,7 +35,7 @@ impl Stage {
         match self {
             Self::Review(preview) => Some(preview.impact),
             Self::Restoring(impact) => Some(*impact),
-            Self::Closing(impact, _) => *impact,
+            Self::Closing(impact) => *impact,
             _ => None,
         }
     }
@@ -48,6 +48,7 @@ pub(crate) struct RestoreFlow {
     phrase: Signal<String>,
     stage: Signal<Stage>,
     understood: Signal<bool>,
+    settings: Signal<bool>,
     error: Signal<Option<String>>,
     message: Signal<Option<Note>>,
 }
@@ -60,6 +61,7 @@ impl RestoreFlow {
             phrase: signal(String::new()),
             stage: signal(Stage::Idle),
             understood: signal(false),
+            settings: signal(true),
             error: signal(None),
             message,
         }
@@ -104,22 +106,15 @@ impl RestoreFlow {
         {
             return;
         }
-        self.stage.set(Stage::Closing(
-            self.stage.with_untracked(Stage::impact),
-            None,
-        ));
+        self.stage
+            .set(Stage::Closing(self.stage.with_untracked(Stage::impact)));
         self.source.set(None);
     }
 
     fn finish_close(self) {
-        let note = self.stage.with_untracked(|s| match s {
-            Stage::Closing(_, note) => note.clone(),
-            _ => None,
-        });
         self.stage.set(Stage::Idle);
         self.phrase.set(String::new());
         self.error.set(None);
-        self.message.set(note);
     }
 
     fn verify(self) {
@@ -145,6 +140,7 @@ impl RestoreFlow {
                 Ok(preview) => {
                     self.phrase.try_set(String::new());
                     self.understood.try_set(false);
+                    self.settings.try_set(preview.impact.backup.settings);
                     self.stage.try_set(Stage::Review(preview));
                 }
                 Err(failure) => {
@@ -171,9 +167,10 @@ impl RestoreFlow {
             return;
         };
         let impact = preview.impact;
+        let settings = self.settings.get_untracked();
         self.error.set(None);
         tasks::spawn_app(async move {
-            match backup::restore_previewed(preview).await {
+            match backup::restore_previewed(preview, settings).await {
                 Ok(missing) => {
                     self.safety.try_set(backup_file::latest_safety());
                     let text = if missing == 0 {
@@ -189,13 +186,11 @@ impl RestoreFlow {
                     // The underlying page becomes actionable only after the
                     // native Close event, not when the exit starts. Keep
                     // the reviewed contents visible during the animation.
-                    self.stage.try_set(Stage::Closing(
-                        Some(impact),
-                        Some(Note {
-                            text,
-                            ok: missing == 0,
-                        }),
-                    ));
+                    self.message.set(Some(Note {
+                        text,
+                        ok: missing == 0,
+                    }));
+                    self.stage.try_set(Stage::Closing(Some(impact)));
                     self.source.try_set(None);
                 }
                 Err(failure) => {
@@ -233,9 +228,10 @@ impl RestoreFlow {
             move || if impact.get().is_none() { SheetMode::Editor } else { SheetMode::Detail },
             sheet_header(|| s().restore_title.into(), None, || s().close.into(), close),
             view().gap_4()
+                .pointer_events(move || if checking() || restoring() { PointerEvents::None } else { PointerEvents::Auto })
                 .child(text(name).typo(Type::Subhead).text_color(color::muted()))
                 .child(dynamic(move || match impact.get() {
-                    Some(preview) => untracked(|| review(preview, self.understood).into_element()),
+                    Some(preview) => untracked(|| review(preview, self.understood, self.settings).into_element()),
                     None => view().gap_3()
                         .child(text(copy(
                             "Verify the backup to compare it with this phone before replacing any records.",
@@ -367,7 +363,7 @@ fn impact(backup: Contents, current: Contents) -> impl IntoElement {
         ))
 }
 
-fn review(preview: Impact, understood: Signal<bool>) -> impl IntoElement {
+fn review(preview: Impact, understood: Signal<bool>, settings: Signal<bool>) -> impl IntoElement {
     let missing = preview.missing;
     let photos = format!(
         "{} {}",
@@ -377,11 +373,27 @@ fn review(preview: Impact, understood: Signal<bool>) -> impl IntoElement {
     view().test_id("restore-review").gap_3()
         .child(text(copy("Check before restoring", "恢复前确认")).typo(Type::Headline).text_color(color::ink()))
         .child(impact(preview.backup, preview.current))
+        .child(when(move || preview.backup.settings, move || {
+            view().gap_1()
+                .child(row(copy("Model profiles", "模型配置"), preview.backup.models, preview.current.models))
+                .child(crate::ui::toggle::switch_row(settings, || copy("Restore personal settings", "恢复个人设置").into()))
+                .child(text(move || if settings.get() {
+                    copy("Replace your profile, goals, appearance and preferences. Keys and passwords stay on this device.",
+                        "替换身体资料、目标、外观、模型和使用偏好。密钥和密码不会从备份导入。")
+                } else {
+                    copy("Keep this phone’s settings. The monthly budget follows the ledger.",
+                        "保留本机设置。月预算仍随账本恢复。")
+                }).typo(Type::Caption).text_color(color::muted()))
+        }))
+        .child(when(move || !preview.backup.settings, || text(copy(
+            "This backup has no personal settings. This phone’s settings will be kept.",
+            "备份中没有个人设置，将保留本机设置。"
+        )).typo(Type::Subhead).text_color(color::muted())))
         .child(text(photos).typo(Type::Subhead).text_color(color::body()))
         .child(when(move || missing > 0, move || text(missing_photos(missing)).typo(Type::Subhead).text_color(color::caution())))
         .child(text(copy(
-            "This phone keeps one encrypted copy of your records and available photos from before the last restore.",
-            "本机会保留最近一次恢复前的加密副本，包含当时的记录和可用照片。"
+            "This phone keeps one encrypted copy of your records, settings and available photos from before the last restore.",
+            "本机会保留最近一次恢复前的加密副本，包含当时的记录、设置和可用照片。"
         )).typo(Type::Caption).text_color(color::muted()))
         .child(view().p_3().child(checkbox_row(understood, || copy(
             "I understand the data on this phone will be replaced", "我了解本机数据将被替换"

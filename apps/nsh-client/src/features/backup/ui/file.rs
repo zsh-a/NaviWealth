@@ -43,17 +43,19 @@ fn say(message: Signal<Option<Note>>, text: &str, ok: bool) {
 /// File export and entry to the shared staged restore.
 pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
     let photos = signal(true);
-    let busy = signal(false);
+    let exporting = signal(false);
+    let picking = signal(false);
+    let blocked = move || exporting.get() || picking.get() || backup::status() == Status::Running;
     let message = signal(None::<Note>);
     let export = move || {
-        if busy.get_untracked() {
+        if untracked(blocked) {
             return;
         }
         if !backup::has_passphrase() {
             nav::push(Route::BackupEncryption);
             return;
         }
-        busy.set(true);
+        exporting.set(true);
         message.set(None);
         let with_photos = photos.get_untracked();
         tasks::spawn_app(async move {
@@ -66,7 +68,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
                 }
                 Err(failure) => Err(failure),
             };
-            busy.try_set(false);
+            exporting.try_set(false);
             match result {
                 Ok((Delivered::Dismissed, _)) => {}
                 Ok((_, 0)) => say(message, s().backup_exported(), true),
@@ -81,10 +83,10 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
     };
 
     let restore = move || {
-        if busy.get_untracked() {
+        if untracked(blocked) {
             return;
         }
-        busy.set(true);
+        picking.set(true);
         message.set(None);
         tasks::spawn_app(async move {
             match pick().await {
@@ -92,11 +94,10 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
                 Ok(None) => (),
                 Err(error) => say(message, error, false),
             }
-            busy.try_set(false);
+            picking.try_set(false);
         });
     };
 
-    let blocked = move || busy.get() || backup::status() == Status::Running;
     view()
         .gap_3()
         .child(text(last_export).typo(Type::Subhead).text_color(color::muted()))
@@ -104,12 +105,13 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
         .child(dynamic(move || {
             let action = if backup::configured() { Btn::secondary() } else { Btn::primary() };
             action.label(|| s().backup_export().into())
-                .busy(move || busy.get())
+                .busy(move || exporting.get())
                 .disabled(blocked)
                 .on_press(export)
         }))
         .child(Btn::secondary()
             .label(|| s().backup_restore_file().into())
+            .busy(move || picking.get())
             .disabled(blocked)
             .on_press(restore))
         .child(when(move || flow.has_safety(), move || {

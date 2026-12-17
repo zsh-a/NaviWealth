@@ -266,7 +266,7 @@ fn cohort(group: &str, count: usize) {
         let model = config["model"].as_str().expect("model id");
         vec![
             (
-                "nw.1.settings".into(),
+                "fixture.settings".into(),
                 json!({"models":[{"id":FIRST_PROFILE,"name":model,"account":{"provider":"open_ai_compatible","base_url":base,"model":model}}],"active_model":FIRST_PROFILE})
                     .to_string(),
             ),

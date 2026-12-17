@@ -2,6 +2,7 @@
 //! A thread stays primary; archived context is a separately readable segment.
 
 use super::{Panel, copy, delete_confirmation, report, title};
+use crate::features::settings::preferences;
 use crate::{
     features::{assistant, assistant::model::Status},
     i18n::s,
@@ -12,7 +13,7 @@ use crate::{
         surface::{hairline, inset_hairline, row_button},
     },
 };
-use nsh_core::{prelude::*, storage::Storage};
+use nsh_core::prelude::*;
 
 fn thread_name(main: bool, name: &str) -> String {
     if main {
@@ -101,18 +102,14 @@ pub(super) fn directory(
     start: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let thread_scroll = use_context::<super::ThreadScroll>().expect("conversation scroll context");
-    order().set(
-        Storage::get_item(ORDER)
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default(),
-    );
     let archived = signal(false);
     let threads = computed(assistant::thread_list);
     let pending = computed(move || {
         threads.with(|items| items.iter().map(|t| t.pending_count).sum::<usize>())
     });
     let archive_count = computed(move || {
-        order().with(|prefs| {
+        preferences::with(|s| {
+            let prefs = &s.topics;
             threads.with(|items| {
                 items
                     .iter()
@@ -122,7 +119,7 @@ pub(super) fn directory(
         })
     });
     let topics = computed(move || {
-        let prefs = order().get();
+        let prefs = preferences::with(|s| s.topics.clone());
         let show_archive = archived.get();
         let mut rows = threads
             .get()
@@ -347,9 +344,9 @@ pub(super) fn directory(
                                                 let section = |t: &assistant::ThreadSummary| {
                                                     if archived.get() {
                                                         copy("Archived", "已归档")
-                                                    } else if order()
-                                                        .with(|p| p.pinned.contains(&t.id))
-                                                    {
+                                                    } else if preferences::with(|s| {
+                                                        s.topics.pinned.contains(&t.id)
+                                                    }) {
                                                         copy("Pinned", "置顶")
                                                     } else {
                                                         match clock::today().days_since(
@@ -524,7 +521,7 @@ fn thread_row(
                                 text(move || {
                                     thread.with(|t| {
                                         let mut parts = Vec::new();
-                                        if order().with(|p| p.pinned.contains(&t.id)) {
+                                        if preferences::with(|s| s.topics.pinned.contains(&t.id)) {
                                             parts.push(copy("Pinned", "置顶").into());
                                         }
                                         if t.updated_at_ms > 0 {
@@ -646,35 +643,21 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
     )
 }
 
-const ORDER: &str = crate::infrastructure::kv_key!("assistant.topic-order");
-#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Order {
-    pinned: std::collections::BTreeSet<String>,
-    archived: std::collections::BTreeSet<String>,
-}
-fn order() -> Signal<Order> {
-    global::<Order>()
-}
 fn organize(id: String, archive: bool) -> Result<(), String> {
-    let mut value = order().get_untracked();
-    let ids = if archive {
-        &mut value.archived
-    } else {
-        &mut value.pinned
-    };
-    if !ids.remove(&id) {
-        ids.insert(id);
-    }
     let live = assistant::thread_list();
-    value.archived.retain(|id| live.iter().any(|t| &t.id == id));
-    value.pinned.retain(|id| live.iter().any(|t| &t.id == id));
-    Storage::set_item(
-        ORDER,
-        serde_json::to_string(&value).map_err(|_| "topic_order")?,
-    )
-    .map_err(|_| s().error_transaction_storage.to_owned())?;
-    order().set(value);
-    Ok(())
+    preferences::edit(|s| {
+        let order = &mut s.topics;
+        let ids = if archive {
+            &mut order.archived
+        } else {
+            &mut order.pinned
+        };
+        if !ids.remove(&id) {
+            ids.insert(id);
+        }
+        order.archived.retain(|id| live.iter().any(|t| &t.id == id));
+        order.pinned.retain(|id| live.iter().any(|t| &t.id == id));
+    })
 }
 
 fn manage(thread: ReadSignal<assistant::ThreadSummary>, error: Signal<Option<String>>) {
@@ -683,7 +666,7 @@ fn manage(thread: ReadSignal<assistant::ThreadSummary>, error: Signal<Option<Str
         return;
     }
     haptic(nsh_core::Haptic::Selection);
-    let prefs = order().get_untracked();
+    let prefs = untracked(|| preferences::with(|s| s.topics.clone()));
     let id = selected.id;
     let title = thread_name(false, &selected.title);
     let sheet = super::Actions::new(title.clone())

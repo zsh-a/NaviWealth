@@ -232,7 +232,8 @@ fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
 
 #[test]
 fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
-    let (mut app, storage) = start(Vec::new(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Model account, /")?;
     app.press_ready("text:Add model")?;
@@ -245,7 +246,7 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
     let entries = storage.entries();
-    let settings = entries.get("nw.1.settings").cloned().unwrap_or_default();
+    let settings = saved_preferences(dir.path()).to_string();
     let value: Value = serde_json::from_str(&settings).unwrap();
     let profile = value["models"]
         .as_array()
@@ -404,7 +405,8 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
 
 #[test]
 fn settings_goals_share_the_explicit_save_sheets() -> Result<(), String> {
-    let (mut app, storage) = start(Vec::new(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile & goals, /")?;
     app.press_ready("label:/^Daily calorie goal, /")?;
@@ -424,11 +426,7 @@ fn settings_goals_share_the_explicit_save_sheets() -> Result<(), String> {
     app.wait_for("label:/^Monthly budget, .*4,500.00/")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
-    let settings = storage
-        .entries()
-        .get("nw.1.settings")
-        .cloned()
-        .unwrap_or_default();
+    let settings = saved_preferences(dir.path()).to_string();
     assert!(settings.contains("1800"), "the goal is kept: {settings}");
     assert!(!app.shows("text:Save"));
     Ok(())
@@ -437,7 +435,8 @@ fn settings_goals_share_the_explicit_save_sheets() -> Result<(), String> {
 #[test]
 fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() -> Result<(), String>
 {
-    let (mut app, storage) = start(Vec::new(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile & goals, Incomplete/")?;
     app.wait_for("label:Height")?;
@@ -455,12 +454,12 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
         Some("1991-11-19")
     );
     assert!(!app.shows("label:Age"));
-    let saved: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let saved: Value = saved_preferences(dir.path());
     assert_eq!(saved["birth_date"], "1991-11-19");
     assert!(saved.get("age_years").is_none());
     let entries = storage.entries().into_iter().collect();
     drop(app);
-    let (mut app, _) = start(entries, None);
+    let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile & goals, Complete/")?;
     assert_eq!(
@@ -472,9 +471,11 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
 
 #[test]
 fn body_profile_validates_and_clears_birth_date() -> Result<(), String> {
-    let (mut app, storage) = start(
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(
+        Some(dir.path()),
         vec![(
-            "nw.1.settings".into(),
+            "fixture.settings".into(),
             json!({"height_cm":170,"sex":"male"}).to_string(),
         )],
         None,
@@ -482,7 +483,7 @@ fn body_profile_validates_and_clears_birth_date() -> Result<(), String> {
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile & goals, Incomplete/")?;
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
-    let original = storage.entries()["nw.1.settings"].clone();
+    let original = saved_preferences(dir.path());
     for invalid in [
         "1991-02-29",
         "2030-01-01",
@@ -494,22 +495,22 @@ fn body_profile_validates_and_clears_birth_date() -> Result<(), String> {
         app.type_ready("label:Birth date", invalid)?;
         app.wait_for("text:/^Enter a real birth date/")?;
         assert_eq!(
-            storage.entries()["nw.1.settings"],
+            saved_preferences(dir.path()),
             original,
             "invalid: {invalid}"
         );
     }
     app.clear_ready("label:Birth date")?;
     app.type_ready("label:Birth date", "2000-02-29")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let saved: Value = saved_preferences(dir.path());
     assert_eq!(saved["birth_date"], "2000-02-29");
     assert!(saved.get("age_years").is_none());
-    let saved_raw = storage.entries()["nw.1.settings"].clone();
+    let saved_raw = saved_preferences(dir.path());
     app.type_ready("label:Birth date", "-bad")?;
     app.wait_for("text:/^Enter a real birth date/")?;
-    assert_eq!(storage.entries()["nw.1.settings"], saved_raw);
+    assert_eq!(saved_preferences(dir.path()), saved_raw);
     app.clear_ready("label:Birth date")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let saved: Value = saved_preferences(dir.path());
     assert!(saved.get("birth_date").is_none());
     assert!(
         saved.get("age_years").is_none(),
@@ -522,7 +523,7 @@ fn body_profile_validates_and_clears_birth_date() -> Result<(), String> {
 fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result<(), String> {
     let (mut app, _) = start(
         vec![(
-            "nw.1.settings".into(),
+            "fixture.settings".into(),
             json!({"height_cm":170,"sex":"male","birth_date":"1991-02-29"}).to_string(),
         )],
         None,
@@ -539,11 +540,13 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     use nsh_core::{platform::Lifecycle, time::Clock};
     naviwealth_app::disable_live_market_data();
     let original = json!({"height_cm":170,"sex":"male","birth_date":"1991-11-19"}).to_string();
-    let storage = MemoryStorage::new(vec![("nw.1.settings".into(), original.clone())]);
+    let storage = MemoryStorage::new(vec![("fixture.settings".into(), original.clone())]);
     let at: jiff::Timestamp = "2026-11-18T15:59:00Z".parse().unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(at.as_second() as u64);
     let mut config = mixed_config();
-    config.storage = Some(storage.clone());
+    let dir = tempfile::tempdir().unwrap();
+    config.data_dir = Some(dir.path().to_owned());
+    config.storage = Some(storage);
     config.clock = Clock::manual(now);
     let mut app = Headless::start(config).unwrap();
     app.set_environment("Shanghai", |e| {
@@ -554,12 +557,13 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile & goals, Complete/")?;
     app.wait_for("text:Age · 34")?;
+    let original = saved_preferences(dir.path());
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_system_time(now + Duration::from_secs(60))?;
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
     app.wait_for("text:Age · 35")?;
     assert_eq!(
-        storage.entries()["nw.1.settings"],
+        saved_preferences(dir.path()),
         original,
         "age is derived, not rewritten"
     );
@@ -569,7 +573,8 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
 #[test]
 fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Result<(), String> {
     use nsh_core::platform::{Locale, LocaleSettings};
-    let (mut app, storage) = start(Vec::new(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let locale = Locale::parse("zh-CN").unwrap();
     app.set_environment("Chinese", |e| {
         e.locale = locale;
@@ -582,18 +587,18 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
     app.press_ready("task-sheet >> label:关闭")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert!(
-        !storage.entries().contains_key("nw.1.settings"),
+        saved_preferences(dir.path()).is_null(),
         "opening the calendar must not save a date"
     );
     app.type_ready("label:出生日期", "2000-02-29")?;
     app.wait_for("text:/^年龄 · /")?;
     app.press_ready("label:选择出生日期")?;
     app.press_ready("id:date-2000-02-28")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let saved: Value = saved_preferences(dir.path());
     assert_eq!(saved["birth_date"], "2000-02-29");
     app.press_ready("text:选择 2000年2月28日")?;
     app.wait_for_gone("text:选择 2000年2月28日", GONE)?;
-    let saved: Value = serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap();
+    let saved: Value = saved_preferences(dir.path());
     assert_eq!(saved["birth_date"], "2000-02-28");
     Ok(())
 }

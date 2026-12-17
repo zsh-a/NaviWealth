@@ -194,12 +194,22 @@ pub fn backup_page() -> NavPage {
         folder.get();
         false
     });
-    let message = signal(None::<Note>);
+    // A restored theme may remount the shell before the sheet has closed.
+    let message = global::<Option<Note>>();
     let restore = RestoreFlow::new(message);
+    // Wait for the native sheet to release input before revealing the result.
+    let result = computed(move || {
+        if restore.is_open() {
+            None
+        } else {
+            message.get()
+        }
+    });
     let back = move || {
         if restore.is_open() {
             restore.close();
         } else {
+            message.set(None);
             nav::pop();
         }
     };
@@ -372,11 +382,25 @@ pub fn backup_page() -> NavPage {
                         .child(text(source).typo(Type::Subhead).text_color(color::muted()))
                 })
             }))
-            .child(when(move || message.with(Option::is_some), move || {
-                text(move || message.get().map(|note| note.text).unwrap_or_default())
+            .child(when(move || result.with(Option::is_some), move || {
+                text(move || result.get().map(|note| note.text).unwrap_or_default())
                     .typo(Type::Subhead).text_color(move || {
-                        if message.get().is_some_and(|note| note.ok) { color::positive() } else { color::danger() }
+                        if result.get().is_some_and(|note| note.ok) { color::positive() } else { color::danger() }
                     })
+            }))
+            .child(when(move || result.with(|note| note.as_ref().is_some_and(|n| n.ok)), || {
+                use crate::features::settings::preferences;
+                view().gap_2()
+                    .child(when(|| preferences::model_profiles().iter().any(|p| !p.is_ready()), || {
+                        Btn::secondary()
+                            .label(|| copy("Complete model credentials", "补充模型密钥").into())
+                            .on_press(|| nav::push(Route::ModelSettings))
+                    }))
+                    .child(when(|| !backup::has_folder() && preferences::with(|s| !s.backup.url.is_empty()), || {
+                        Btn::secondary()
+                            .label(|| copy("Reconnect WebDAV", "重新连接 WebDAV").into())
+                            .on_press(|| nav::push(Route::BackupWebDav))
+                    }))
             }))
             .child(settings_kit::section(||copy("On this phone","本机"),entry_list_row(Icon::Photo,||copy("Manage storage","管理存储空间"),||copy("Images and records","图片与记录").into(),color::muted,||nav::push(Route::ManageStorage))))
             .child(settings_kit::section(|| s().backup_group_file(), file_group(restore)))
@@ -393,9 +417,9 @@ pub fn backup_page() -> NavPage {
                     || copy("Data and exclusions", "包含及排除内容").into(),
                     color::muted, signal(false),
                     view().gap_2()
-                        .child(text(|| copy("Includes: ledger, holdings, meals, weights, Garmin days, conversations, saved memories, extensions and extension data.", "包含：账本、持仓、餐食、体重、Garmin 数据、对话、已保存记忆、扩展及扩展数据。"))
+                        .child(text(|| copy("Includes: ledger, holdings, meals, weights, Garmin days, conversations, saved memories, personal settings, model profiles, extensions and extension data.", "包含：账本、持仓、餐食、体重、Garmin 数据、对话、已保存记忆、个人设置、模型配置、扩展及扩展数据。"))
                             .typo(Type::Subhead).text_color(color::body()))
-                        .child(text(|| copy("Excluded: API keys, credentials, model consent and market caches. WebDAV snapshots share encrypted photos. Keep the entire folder.", "不包含：API 密钥、凭据、模型授权与行情缓存。WebDAV 快照共用加密图片，请完整保留备份文件夹。"))
+                        .child(text(|| copy("Excluded: API keys, passwords, model consent, device permissions and market caches. WebDAV snapshots share encrypted photos. Keep the entire folder.", "不包含：API 密钥、密码、模型授权、设备权限与行情缓存。WebDAV 快照共用加密图片，请完整保留备份文件夹。"))
                             .typo(Type::Subhead).text_color(color::muted())))))),
         restore.sheet(),
     )

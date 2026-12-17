@@ -91,7 +91,7 @@ test("Saved model profiles expose a clear default and separate edit actions", as
       reducedMotion: true,
       network: {},
       storage: {
-        "nw.1.settings": JSON.stringify({ models, active_model: firstID }),
+        "fixture.settings": JSON.stringify({ models, active_model: firstID }),
         [`nw.1.secret.model-key.${firstID}.${revision}`]: "synthetic-test-key",
       },
       host: { params: { testMode: true } },

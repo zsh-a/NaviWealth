@@ -62,6 +62,6 @@ Desktop GTK previews and emulator runs are development checks—they do not repl
 
 Use [the design system](DESIGN.md) and the components in `src/ui/`. The dock and `DesignSegments` share a draggable selection treatment. A drag previews the destination; release changes the selection. Vertical movement belongs to the parent scroll view. Use decimal strings for money fields.
 
-The shell owns Android shares, BLE, permission prompts and update checks. Model streaming uses the [Agent runtime](../../crates/navi-assistant/README.md). A dedicated WebDAV worker keeps credentials off redirects. SQLite stores business data; NSH KV holds preferences.
+The shell owns Android shares, BLE, permission prompts and update checks. Model streaming uses the [Agent runtime](../../crates/navi-assistant/README.md). A dedicated WebDAV worker keeps credentials off redirects. SQLite stores records and portable settings. NSH KV holds device-local state, credentials and service consent.
 
 [Build and test](../../docs/development/testing.md) · [Queries and backups](../../docs/architecture/data.md) · [Extension host](../../docs/architecture/extensions.md)

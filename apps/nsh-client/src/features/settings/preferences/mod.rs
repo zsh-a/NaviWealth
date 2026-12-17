@@ -1,8 +1,11 @@
-//! Local preferences and the selected owner-model profile. Credentials live
+//! Portable preferences and the selected owner-model profile. Credentials live
 //! in separate device-local secret slots (see `model_profiles`).
 
-use nsh_core::{prelude::*, storage::Storage};
+use crate::extension_host::registry::providers::ProviderKey;
+use crate::infrastructure::database as db;
+use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 use navi_health::{
     bodycomp::{Algorithm, Sex},
@@ -10,7 +13,8 @@ use navi_health::{
     weight::records as weight,
 };
 
-const KEY: &str = crate::infrastructure::kv_key!("settings");
+mod persistence;
+pub(crate) use persistence::{RestoreSettings, prepare_export, prepare_restore, read};
 mod model_profiles;
 pub use model_profiles::{
     ModelProfile, active_model_id, model_profile, model_profiles, model_switch_blocked,
@@ -105,6 +109,21 @@ impl Appearance {
 /// The plausible height range, in centimetres (the scale profiles agree).
 pub const HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 80..=230;
 
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub(crate) struct TopicOrder {
+    pub pinned: BTreeSet<String>,
+    pub archived: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct BackupPlan {
+    pub paused: bool,
+    pub images: bool,
+    pub url: String,
+    pub username: String,
+}
+
 /// Everything the user set.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -118,6 +137,11 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_kcal: Option<f64>,
     pub ledger: LedgerDefaults,
+    pub topics: TopicOrder,
+    pub providers: BTreeMap<ProviderKey, String>,
+    pub price_mode: Option<navi_extensions::PriceMode>,
+    pub photo_detail: bool,
+    pub backup: BackupPlan,
     /// The body profile: BMI now, scale estimates later. Never a secret.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height_cm: Option<u16>,
@@ -155,18 +179,29 @@ pub fn theme_snapshot() -> Theme {
     ACTIVE_THEME.with(|cell| cell.get())
 }
 
-/// Reads the kept settings; the root calls it once.
-pub fn load() {
-    let raw = Storage::get_item(KEY);
-    let parsed = raw
-        .as_ref()
-        .and_then(|raw| serde_json::from_str::<Settings>(raw).ok());
-    let readable = raw.is_none() || parsed.is_some();
-    let mut loaded = parsed.unwrap_or_default();
-    normalize(&mut loaded);
-    model_profiles::load(&mut loaded, readable);
+/// Publish only after SQLite is available, both on startup and after replacement.
+pub(crate) fn load() -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if let Some(raw) = nsh_core::storage::Storage::get_item("fixture.settings") {
+        let seed = serde_json::from_str::<Settings>(&raw).map_err(|e| e.to_string())?;
+        write_metadata(&seed)?;
+        nsh_core::storage::Storage::remove_item("fixture.settings");
+    }
+    let loaded = match db::with(read).ok_or("database unavailable")?? {
+        Some(mut value) => {
+            normalize(&mut value);
+            model_profiles::load(&mut value);
+            value
+        }
+        None => Settings::default(),
+    };
     ACTIVE_THEME.with(|cell| cell.set(loaded.theme));
     settings().set(loaded);
+    Ok(())
+}
+
+pub(crate) fn with<T>(f: impl FnOnce(&Settings) -> T) -> T {
+    settings().with(f)
 }
 
 fn normalize(value: &mut Settings) {
@@ -183,8 +218,9 @@ fn normalize(value: &mut Settings) {
 fn write_metadata(value: &Settings) -> Result<(), String> {
     let error =
         || crate::i18n::catalog::copy("Could not save preferences", "偏好保存失败").to_owned();
-    let json = serde_json::to_string(value).map_err(|_| error())?;
-    Storage::set_item(KEY, json).map_err(|_| error())
+    db::with(|c| persistence::write(c, value))
+        .ok_or_else(error)?
+        .map_err(|_| error())
 }
 
 fn commit(next: Settings) -> Result<(), String> {

@@ -22,7 +22,9 @@ pub struct ModelProfile {
     pub name: String,
     pub account: ModelAccount,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    credential_revision: Option<String>,
+    pub(super) credential_revision: Option<String>,
+    #[serde(default)]
+    pub(super) needs_key: bool,
 }
 
 impl ModelProfile {
@@ -40,12 +42,12 @@ impl ModelProfile {
     pub fn is_ready(&self) -> bool {
         hex_id(&self.id)
             && self.account.is_ready()
-            && (self.credential_revision.is_none()
+            && ((!self.needs_key && self.credential_revision.is_none())
                 || self.secret_key().is_some() && !self.account.api_key.trim().is_empty())
     }
 }
 
-fn hex_id(id: &str) -> bool {
+pub(super) fn hex_id(id: &str) -> bool {
     id.len() == 32
         && id
             .bytes()
@@ -82,7 +84,7 @@ fn blocked_error() -> String {
     .into()
 }
 
-pub(super) fn load(loaded: &mut Settings, readable: bool) {
+pub(super) fn load(loaded: &mut Settings) {
     let mut changed = false;
     for profile in &mut loaded.models {
         profile.account.api_key = profile
@@ -105,10 +107,8 @@ pub(super) fn load(loaded: &mut Settings, readable: bool) {
     }
     // Never sweep if the metadata could not be read or publication failed: in
     // that case a later load may still need a persisted credential reference.
-    if !readable || (changed && write_metadata(loaded).is_err()) {
-        if changed {
-            log::error!("settings: could not keep model profile selection");
-        }
+    if changed && write_metadata(loaded).is_err() {
+        log::error!("settings: could not keep model profile selection");
         return;
     }
     // A structurally invalid pointer is not evidence that another slot is
@@ -261,6 +261,7 @@ pub fn save_model_profile(
         id: id.clone(),
         name,
         account,
+        needs_key: credential_revision.is_some(),
         credential_revision,
     };
     let previous_key = previous.as_ref().and_then(ModelProfile::secret_key);
@@ -363,14 +364,13 @@ pub fn remove_model(id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{KEY, Theme, current, edit, theme_snapshot};
+    use super::super::{Theme, current, edit, theme_snapshot};
     use super::*;
     use crate::features::models::profile::Provider;
-    use nsh_core::storage::{StorageBackend, StorageChange};
+    use crate::infrastructure::database as db;
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::{Headless, MemoryStorage};
     use serde_json::{Value, json};
-    use std::{collections::BTreeMap, sync::Arc};
 
     const FIRST_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const FIRST_SECRET: &str =
@@ -389,13 +389,22 @@ mod tests {
         }
     }
 
+    fn saved() -> String {
+        db::with(|c| {
+            c.query_row("SELECT body FROM app_preferences", [], |r| r.get(0))
+                .unwrap()
+        })
+        .unwrap()
+    }
+
     fn raw_metadata() -> Value {
-        serde_json::from_str(&Storage::get_item(KEY).unwrap()).unwrap()
+        serde_json::from_str(&saved()).unwrap()
     }
 
     #[component]
     fn ProfileProbe() -> impl IntoElement {
-        super::super::load();
+        db::open().unwrap();
+        super::super::load().unwrap();
         let before = ready_account().unwrap();
         assert_eq!(before.api_key, "first-synthetic-key");
         assert_eq!(active_model_id().as_deref(), Some(FIRST_ID));
@@ -457,14 +466,15 @@ mod tests {
         );
         select_model(&second).unwrap();
         assert_eq!(ready_account().unwrap(), local);
-        super::super::load();
+        db::open().unwrap();
+        super::super::load().unwrap();
         assert_eq!(active_model_id().as_deref(), Some(second.as_str()));
         assert_eq!(ready_account().unwrap().api_key, "");
         assert_eq!(
             model_profile(FIRST_ID).unwrap().account.api_key,
             "replacement-synthetic-key"
         );
-        let raw = Storage::get_item(KEY).unwrap();
+        let raw = saved();
         assert!(!raw.contains("first-synthetic-key") && !raw.contains("replacement-synthetic-key"));
         remove_model(&second).unwrap();
         assert_eq!(active_model_id().as_deref(), Some(FIRST_ID));
@@ -483,7 +493,7 @@ mod tests {
         let old = account("https://first.example.test/v1", "first-model", "");
         let storage = MemoryStorage::new([
             (
-                KEY.into(),
+                "fixture.settings".into(),
                 json!({"models":[{"id":FIRST_ID,"name":"First","account":old,"credential_revision":FIRST_ID}],"active_model":FIRST_ID,"height_cm":170}).to_string(),
             ),
             (FIRST_SECRET.into(), "first-synthetic-key".into()),
@@ -495,28 +505,14 @@ mod tests {
         app.wait_for("Model and secret slots verified").unwrap();
     }
 
-    struct RejectMetadata(Arc<MemoryStorage>);
-
-    impl StorageBackend for RejectMetadata {
-        fn load(&self) -> Result<BTreeMap<String, String>, String> {
-            self.0.load()
-        }
-
-        fn write(&self, change: StorageChange) -> Result<(), String> {
-            if matches!(&change, StorageChange::Set(key, _) if key == KEY) {
-                Err("metadata write rejected".into())
-            } else {
-                self.0.write(change)
-            }
-        }
-    }
-
     #[component]
     fn RefusalProbe() -> impl IntoElement {
-        super::super::load();
+        db::open().unwrap();
+        super::super::load().unwrap();
         let original = ready_account().unwrap();
         assert_eq!(original.api_key, "first-synthetic-key");
-        let bytes = Storage::get_item(KEY).unwrap();
+        db::with(|c| c.execute_batch("PRAGMA query_only=ON").unwrap());
+        let bytes = saved();
         let original_keys = Storage::get_all_keys();
         let before = current();
         assert!(
@@ -542,7 +538,7 @@ mod tests {
         assert!(remove_model(FIRST_ID).is_err());
         assert_eq!(active_model_id().as_deref(), Some(FIRST_ID));
         assert_eq!(ready_account().unwrap(), original);
-        assert_eq!(Storage::get_item(KEY).unwrap(), bytes);
+        assert_eq!(saved(), bytes);
         assert_eq!(Storage::get_all_keys(), original_keys);
         assert_eq!(
             Storage::get_item(FIRST_SECRET).as_deref(),
@@ -556,7 +552,7 @@ mod tests {
         let first = account("https://first.example.test/v1", "first-model", "");
         let second = account("http://localhost:8080/v1", "second-model", "");
         let storage = MemoryStorage::new([
-            (KEY.into(), json!({
+            ("fixture.settings".into(), json!({
                 "models":[
                     {"id":FIRST_ID,"name":"First","account":first,"credential_revision":FIRST_ID},
                     {"id":SECOND_ID,"name":"Second","account":second},
@@ -566,7 +562,7 @@ mod tests {
             (FIRST_SECRET.into(), "first-synthetic-key".into()),
         ]);
         let mut config = EngineConfig::new(Root::of::<RefusalProbe>());
-        config.storage = Some(Arc::new(RejectMetadata(storage)));
+        config.storage = Some(storage);
         let mut app = Headless::start(config).unwrap();
         app.wait_for("Failed model metadata writes leave active profile intact")
             .unwrap();

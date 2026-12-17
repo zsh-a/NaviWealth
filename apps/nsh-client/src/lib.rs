@@ -130,7 +130,6 @@ pub fn App(props: AppProps) -> impl IntoElement {
         use_host_public_search_transport();
     }
     tasks::mark_root();
-    settings::load();
     let appearance = computed(settings::appearance);
     effect(move || set_color_scheme(appearance.get().scheme()));
     let reading = signal(false);

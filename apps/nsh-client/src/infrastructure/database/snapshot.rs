@@ -60,6 +60,7 @@ pub(super) fn snapshot_copy(connection: &Connection, path: &Path) -> Result<Conn
             .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
     }
+    crate::features::settings::preferences::prepare_export(&copy)?;
     copy.execute("VACUUM", [])
         .map_err(|error| error.to_string())?;
     Ok(copy)

@@ -404,3 +404,94 @@ fn damaged_code_does_not_block_export_restore_or_reviewed_reinstallation() -> Re
     assert_eq!(count(&restored, retained), 42);
     Ok(())
 }
+
+#[test]
+fn settings_follow_the_chosen_restore_and_the_safety_copy_without_secrets() -> Result<(), String> {
+    let source = tempfile::tempdir().unwrap();
+    let mut settings = model_settings(json!({
+        "provider":"open_ai_compatible", "base_url":"https://model.example.test/v1",
+        "model":"example", "context_window":262144
+    }));
+    settings["theme"] = json!("jade");
+    settings["height_cm"] = json!(170);
+    settings["scale_algorithm"] = json!("wu2015");
+    settings["goal_kcal"] = json!(1850.0);
+    settings["photo_detail"] = json!(true);
+    settings["price_mode"] = json!("week");
+    settings["backup"] = json!({"paused":true,"images":true,"url":"https://files.example.test/backup", "username":"owner"});
+    let mut entries = kept(PASSPHRASE);
+    entries.push(("fixture.settings".into(), settings.to_string()));
+    entries.push((FIRST_SLOT.into(), "synthetic-private-key".into()));
+    let (mut app, _) = start_backup(source.path(), entries);
+    app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
+    open_backup(&mut app)?;
+    app.press_ready("Export backup file")?;
+    app.wait_for("text:Backup file exported")?;
+    let file = std::fs::read(&exports(source.path())[0]).unwrap();
+    drop(app);
+    let (_, bundle) = backup::open(&file, PASSPHRASE).unwrap();
+    for secret in ["synthetic-private-key", "credential_revision", PASSPHRASE] {
+        assert!(
+            !bundle
+                .database
+                .windows(secret.len())
+                .any(|w| w == secret.as_bytes())
+        );
+    }
+
+    let target = tempfile::tempdir().unwrap();
+    let mut local = kept(PASSPHRASE);
+    local.push((
+        "fixture.settings".into(),
+        json!({"height_cm":183}).to_string(),
+    ));
+    let (mut app, storage) = start_backup(target.path(), local);
+    open_backup(&mut app)?;
+    for restore in [false, true] {
+        pick_backup(&mut app, file.clone());
+        app.press_ready("Restore from file…")?;
+        app.press_ready("text:Verify backup")?;
+        app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+        app.wait_for("text:Model profiles")?;
+        if !restore {
+            app.press_ready("text:Restore personal settings")?;
+            app.wait_for("text:/^Keep this phone/")?;
+        }
+        assert_eq!(saved_preferences(target.path())["height_cm"], 183);
+        app.press_ready("text:I understand the data on this phone will be replaced")?;
+        app.press_ready("text:Replace and restore")?;
+        app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
+        if !restore {
+            assert_eq!(saved_preferences(target.path())["height_cm"], 183);
+            app.wait_for_gone("id:restore-review", GONE)?;
+        }
+    }
+    let restored = saved_preferences(target.path());
+    for field in [
+        "height_cm",
+        "theme",
+        "photo_detail",
+        "scale_algorithm",
+        "price_mode",
+        "backup",
+        "goal_kcal",
+        "active_model",
+    ] {
+        assert_eq!(restored[field], settings[field], "{field}");
+    }
+    let profile = &restored["models"][0];
+    assert_eq!(profile["account"], settings["models"][0]["account"]);
+    assert_eq!(profile["needs_key"], true);
+    assert!(profile.get("credential_revision").is_none());
+    assert!(!storage.entries().contains_key(FIRST_SLOT));
+    app.wait_for("text:Complete model credentials")?;
+    app.wait_for("text:Reconnect WebDAV")?;
+    app.press_ready("text:Restore previous state")?;
+    app.press_ready("text:Verify backup")?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
+    app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
+    assert_eq!(saved_preferences(target.path())["height_cm"], 183);
+    Ok(())
+}

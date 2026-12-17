@@ -2629,3 +2629,63 @@ fn malformed_or_missing_linked_review_refuses_restore_before_replacing_data() {
     assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
     assert_eq!(store::sessions(&current).unwrap()[0].id, "keep-me");
 }
+
+#[test]
+fn settings_restore_binds_only_matching_device_credentials_and_prunes_stale_choices() {
+    use crate::features::settings::preferences::{RestoreSettings, prepare_restore, read};
+    use serde_json::{Value, json};
+
+    let source = navi_storage::memory(MIGRATIONS).unwrap();
+    let current = navi_storage::memory(MIGRATIONS).unwrap();
+    let store = |db: &Connection, settings: &Value| {
+        db.execute(
+            "INSERT OR REPLACE INTO app_preferences VALUES (1, ?1)",
+            [settings.to_string()],
+        )
+        .unwrap();
+    };
+    let id = "a".repeat(32);
+    let slot = "b".repeat(32);
+    let mut settings = json!({
+        "models":[{"name":"Home", "id":id, "credential_revision":slot, "needs_key":true,
+            "account":{"provider":"open_ai_compatible", "base_url":"https://home.example/v1", "model":"local"}}],
+        "active_model":id,
+        "ledger":{"own":"资产:已删除"},
+        "topics":{"pinned":["missing"], "archived":["gone"]},
+        "providers":{"today":"unknown"},
+        "backup":{"url":"https://dav.example/files", "username":"owner", "images":false,"paused":true}
+    });
+    store(&current, &settings);
+    store(&source, &settings);
+    // An incoming slot reference is invalid even if the local slot exists.
+    assert!(prepare_restore(&source, &current, RestoreSettings::Import).is_err());
+    settings["models"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("credential_revision");
+    settings["backup"]["images"] = json!(true);
+    settings["backup"]["paused"] = json!(false);
+    store(&source, &settings);
+    prepare_restore(&source, &current, RestoreSettings::ImportExceptWebDav).unwrap();
+    let chosen = serde_json::to_value(read(&source).unwrap().unwrap()).unwrap();
+    assert_eq!(chosen["models"][0]["credential_revision"], slot);
+    assert_eq!(chosen["backup"]["images"], false);
+    assert_eq!(chosen["backup"]["paused"], true);
+    assert!(chosen["ledger"]["own"].is_null());
+    assert_eq!(chosen["topics"], json!({"pinned":[], "archived":[]}));
+    assert_eq!(chosen["providers"], json!({}));
+
+    settings["models"][0]["account"]["base_url"] = json!("https://other.example/v1");
+    store(&source, &settings);
+    prepare_restore(&source, &current, RestoreSettings::Import).unwrap();
+    let chosen = serde_json::to_value(read(&source).unwrap().unwrap()).unwrap();
+    assert!(chosen["models"][0].get("credential_revision").is_none());
+    assert_eq!(chosen["models"][0]["needs_key"], true);
+
+    settings["models"][0]["account"]["base_url"] = json!("https://user:password@other.example/v1");
+    store(&source, &settings);
+    assert!(prepare_restore(&source, &current, RestoreSettings::Import).is_err());
+    let live = serde_json::to_value(read(&current).unwrap().unwrap()).unwrap();
+    assert_eq!(live["models"][0]["credential_revision"], slot);
+    assert_eq!(live["ledger"]["own"], "资产:已删除");
+}

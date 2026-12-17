@@ -1,8 +1,11 @@
 /// Baseline one creates the final tables directly. Append future changes here.
-pub(super) const MIGRATIONS: &[&str] = &[concat!(
-    include_str!("schema/system.sql"),
-    include_str!("schema/health.sql"),
-    include_str!("../../../../../crates/navi-finance/src/schema.sql"),
-    include_str!("../../features/assistant/persistence/schema.sql"),
-    include_str!("schema/extensions.sql"),
-)];
+pub(super) const MIGRATIONS: &[&str] = &[
+    concat!(
+        include_str!("schema/system.sql"),
+        include_str!("schema/health.sql"),
+        include_str!("../../../../../crates/navi-finance/src/schema.sql"),
+        include_str!("../../features/assistant/persistence/schema.sql"),
+        include_str!("schema/extensions.sql"),
+    ),
+    include_str!("schema/preferences.sql"),
+];

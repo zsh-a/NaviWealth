@@ -103,7 +103,17 @@ impl ModelAccount {
         let mut errors = Vec::new();
         let base = self.normalized_base_url();
         let scheme_ok = base.starts_with("https://") || base.starts_with("http://");
-        if !scheme_ok || self.host().is_empty() || base.contains(char::is_whitespace) {
+        if !scheme_ok
+            || self.host().is_empty()
+            || base.contains(char::is_whitespace)
+            || !url::Url::parse(&base).is_ok_and(|url| {
+                url.host().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+            })
+        {
             errors.push(AccountError::BaseUrl);
         }
         let model = self.model.trim();

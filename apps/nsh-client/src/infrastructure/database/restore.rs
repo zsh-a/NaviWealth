@@ -1,4 +1,5 @@
 use super::*;
+use crate::features::settings::preferences::{self, RestoreSettings};
 use navi_storage::Replacement;
 /// Only a fully validated current-generation snapshot can replace the live tables.
 pub(crate) struct PreparedRestore {
@@ -8,12 +9,13 @@ pub(crate) struct PreparedRestore {
 pub(crate) async fn prepare_replace(
     file: Vec<u8>,
     photos: std::collections::HashMap<String, String>,
+    restore_settings: RestoreSettings,
 ) -> Result<PreparedRestore, RestoreError> {
     let dir = scratch_dir();
-    read_task(move |_| {
+    read_task(move |current| {
         let source = Scratch::new(&dir, "restore").map_err(|_| RestoreError::Storage)?;
         fs::write(&source.path, file).map_err(|_| RestoreError::Storage)?;
-        prepare_source(&source.path, &photos)?;
+        prepare_source(&source.path, &photos, current, restore_settings)?;
         Ok(PreparedRestore { source })
     })
     .await
@@ -35,6 +37,8 @@ pub struct Contents {
     pub events: i64,
     pub memories: i64,
     pub packages: i64,
+    pub models: i64,
+    pub settings: bool,
 }
 
 pub(super) fn contents_of(c: &Connection) -> Result<Contents, RestoreError> {
@@ -55,7 +59,10 @@ pub(super) fn contents_of(c: &Connection) -> Result<Contents, RestoreError> {
             |r| r.get(0),
         )
         .map_err(|_| RestoreError::Storage)?;
+    let settings = preferences::read(c).map_err(|_| RestoreError::Unreadable)?;
     Ok(Contents {
+        models: settings.as_ref().map_or(0, |s| s.model_count()),
+        settings: settings.is_some(),
         accounts,
         transactions: count("finance_transactions")?,
         meals: count("meals")?,
@@ -108,8 +115,13 @@ fn inspect_on(
         .execute("VACUUM INTO ?1", [candidate.path.to_string_lossy()])
         .map_err(|_| RestoreError::Storage)?;
     let destination = Connection::open(&candidate.path).map_err(|_| RestoreError::Storage)?;
-    let missing = restore_file_with_photos(&destination, &source.path, photos)?;
-    Ok((contents_of(&destination)?, missing))
+    let (missing, settings) = restore_file_with_photos(&destination, &source.path, photos)?;
+    let mut after = contents_of(&destination)?;
+    after.settings = settings;
+    if !settings {
+        after.models = 0;
+    }
+    Ok((after, missing))
 }
 
 /// Where the safety copy taken before a restore is kept: the app's private storage.
@@ -128,18 +140,20 @@ pub(super) fn restore_file_with_photos(
     connection: &Connection,
     path: &Path,
     photos: &std::collections::HashMap<String, String>,
-) -> Result<usize, RestoreError> {
-    let missing = prepare_source(path, photos)?;
+) -> Result<(usize, bool), RestoreError> {
+    let impact = prepare_source(path, photos, connection, RestoreSettings::Import)?;
     if replace_tables(connection, path)? == Replacement::Reopen {
         return Err(RestoreError::Storage);
     }
-    Ok(missing)
+    Ok(impact)
 }
 
 fn prepare_source(
     path: &Path,
     photos: &std::collections::HashMap<String, String>,
-) -> Result<usize, RestoreError> {
+    current: &Connection,
+    restore_settings: RestoreSettings,
+) -> Result<(usize, bool), RestoreError> {
     let mut restored = Connection::open(path).map_err(|_| RestoreError::Unreadable)?;
     restored
         .pragma_update(None, "trusted_schema", false)
@@ -160,6 +174,8 @@ fn prepare_source(
     crate::features::assistant::persistence::prune_unlinked_drafts(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
     validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
+    let settings = preferences::prepare_restore(&restored, current, restore_settings)
+        .map_err(|_| RestoreError::Unreadable)?;
     let missing = remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
     // The live grant is reset by the same transaction that replaces the ledger.
     restored
@@ -175,7 +191,7 @@ fn prepare_source(
     // remains atomic with all business records.
     crate::features::assistant::persistence::recover(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
-    Ok(missing)
+    Ok((missing, settings))
 }
 
 fn replace_tables(connection: &Connection, path: &Path) -> Result<Replacement, RestoreError> {

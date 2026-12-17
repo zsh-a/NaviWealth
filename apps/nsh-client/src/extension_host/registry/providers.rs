@@ -1,13 +1,12 @@
 //! Owner-selected feature providers. Tabs and independent feature families
 //! share one registry; their semantic subroutes resolve the same selection.
+use crate::features::settings::preferences;
 use navi_extensions::{EntryPointKind, PageTab, Permission, Scope};
-use nsh_core::{prelude::*, storage::Storage};
+#[cfg(test)]
+use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 use crate::shell::{nav, nav::Tab};
-
-const KEY: &str = crate::infrastructure::kv_key!("extensions.providers");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -133,18 +132,6 @@ fn entry(kind: EntryPointKind) -> (ProviderKey, &'static [Permission]) {
     }
 }
 
-#[derive(Clone, PartialEq)]
-struct Selection(BTreeMap<ProviderKey, String>);
-impl Default for Selection {
-    fn default() -> Self {
-        Self(
-            Storage::get_item(KEY)
-                .and_then(|raw| serde_json::from_str(&raw).ok())
-                .unwrap_or_default(),
-        )
-    }
-}
-
 pub fn from_tab(tab: Tab) -> PageTab {
     match tab {
         Tab::Today => PageTab::Today,
@@ -160,9 +147,8 @@ pub fn selectable_entry(kind: EntryPointKind) -> Option<ProviderKey> {
 }
 
 pub fn selected(key: ProviderKey) -> Option<String> {
-    Some(global::<Selection>().with(|choices| {
-        choices
-            .0
+    Some(preferences::with(|s| {
+        s.providers
             .get(&key)
             .cloned()
             .unwrap_or_else(|| key.default_id().into())
@@ -219,16 +205,13 @@ pub fn choose(key: ProviderKey, id: Option<&str>) -> Result<(), String> {
     if id.is_some_and(|id| ready(key, id).is_none()) {
         return Err("extension is not available for this feature".into());
     }
-    let mut choices = global::<Selection>().get_untracked();
-    if let Some(id) = id.filter(|id| *id != key.default_id()) {
-        choices.0.insert(key, id.to_owned());
-    } else {
-        choices.0.remove(&key);
-    }
-    let body = serde_json::to_string(&choices.0).map_err(|error| error.to_string())?;
-    Storage::set_item(KEY, body).map_err(|_| "could not save feature provider")?;
-    global::<Selection>().set(choices);
-    Ok(())
+    preferences::edit(|s| {
+        if let Some(id) = id.filter(|id| *id != key.default_id()) {
+            s.providers.insert(key, id.to_owned());
+        } else {
+            s.providers.remove(&key);
+        }
+    })
 }
 
 pub fn active(tab: PageTab, id: &str) -> bool {
@@ -252,7 +235,7 @@ mod tests {
     use crate::infrastructure::{database as db, tasks};
     use navi_extensions::Package;
     use nsh_engine::{EngineConfig, Root};
-    use nsh_testing::{Headless, MemoryStorage};
+    use nsh_testing::Headless;
     use std::rc::Rc;
 
     #[component]
@@ -475,6 +458,14 @@ mod tests {
                     .iter()
                     .any(|extension| extension.manifest().id == id)
             );
+            assert!(
+                db::with(preferences::read)
+                    .unwrap()
+                    .unwrap()
+                    .unwrap()
+                    .providers
+                    .is_empty()
+            );
             status.set("Default provider policy checked");
         });
         text(move || status.get())
@@ -482,11 +473,8 @@ mod tests {
 
     #[test]
     fn apk_defaults_overrides_revocation_and_disabling() {
-        let mut config = EngineConfig::new(Root::of::<ProviderPolicyProbe>());
-        let storage = MemoryStorage::new(Vec::new());
-        config.storage = Some(storage.clone());
+        let config = EngineConfig::new(Root::of::<ProviderPolicyProbe>());
         let mut app = Headless::start(config).unwrap();
         app.wait_for("Default provider policy checked").unwrap();
-        assert_eq!(storage.entries().get(KEY).map(String::as_str), Some("{}"));
     }
 }

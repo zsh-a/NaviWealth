@@ -112,26 +112,12 @@ fn write_photo(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     }
 }
 
-const DETAIL_KEY: &str = crate::infrastructure::kv_key!("photo-detail");
-
-#[derive(Default, Clone, PartialEq)]
-struct Detail(bool);
-
-pub(crate) fn load() {
-    global::<Detail>().set(Detail(
-        nsh_core::storage::Storage::get_item(DETAIL_KEY).as_deref() == Some("true"),
-    ));
-}
-
 pub(crate) fn detailed() -> bool {
-    global::<Detail>().with(|v| v.0)
+    crate::features::settings::preferences::with(|s| s.photo_detail)
 }
 
 pub(crate) fn set_detailed(enabled: bool) -> Result<(), String> {
-    nsh_core::storage::Storage::set_item(DETAIL_KEY, enabled.to_string())
-        .map_err(|e| e.to_string())?;
-    global::<Detail>().set(Detail(enabled));
-    Ok(())
+    crate::features::settings::preferences::edit(|s| s.photo_detail = enabled)
 }
 
 pub(crate) struct Capture(Vec<u8>);

@@ -1,6 +1,7 @@
 //! The chart has a bounded wire size, not a bounded search range. Resolve dates,
 //! neighbours and extremes against the owner's full local series before sampling.
 use super::portfolio::{count, page, period_window, sample_indices};
+use crate::features::settings::preferences;
 use crate::{
     features::finance::ledger,
     infrastructure::{clock, database},
@@ -16,7 +17,6 @@ use navi_finance::{
     holdings::Security,
     market,
 };
-use nsh_core::storage::Storage;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn instrument(s: &Security, binding: Option<&SecurityBinding>) -> ValuationInstrument {
@@ -55,14 +55,8 @@ pub(super) async fn securities(request: PageRequest) -> Result<ValuationSecuriti
     .await
 }
 
-const MODE_KEY: &str = crate::infrastructure::kv_key!("finance.price-chart.mode");
-
 pub(super) fn remember(mode: PriceMode) -> Result<(), String> {
-    Storage::set_item(
-        MODE_KEY,
-        serde_json::to_string(&mode).map_err(|e| e.to_string())?,
-    )
-    .map_err(|_| "Could not save chart preference.".to_owned())?;
+    preferences::edit(|s| s.price_mode = Some(mode))?;
     crate::features::finance::history::invalidate();
     Ok(())
 }
@@ -101,7 +95,7 @@ pub(super) async fn series(
     let today = clock::today().0;
     let refresh = super::valuation::status(crate::features::finance::history::price_status(id))?;
     let requested = mode
-        .or_else(|| Storage::get_item(MODE_KEY).and_then(|s| serde_json::from_str(&s).ok()))
+        .or_else(|| preferences::with(|s| s.price_mode))
         .unwrap_or(PriceMode::Line);
     let id = id.to_owned();
     let cursor = cursor

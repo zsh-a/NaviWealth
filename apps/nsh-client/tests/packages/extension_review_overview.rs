@@ -276,7 +276,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     let clock = nsh_core::time::Clock::manual(
         std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64),
     );
-    let (mut app, storage) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock);
+    let (mut app, _) = start_in_with_clock(Some(dir.path()), Vec::new(), None, clock);
     ready(&mut app, "id:extension-action-spending")?;
     app.wait_for("id:native-records-record-day")?;
     app.wait_for("text:Today coffee")?;
@@ -323,7 +323,11 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
     app.wait_for("id:provider-unavailable")?;
-    assert!(!storage.entries().contains_key("nw.1.extensions.providers"));
+    assert!(
+        saved_preferences(dir.path())["providers"]
+            .get("records")
+            .is_none()
+    );
     Ok(())
 }
 
@@ -338,7 +342,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         vec![(
-            "nw.1.settings".into(),
+            "fixture.settings".into(),
             json!({"goal_kg":68.0,"goal_kcal":1800.0}).to_string(),
         )],
         None,

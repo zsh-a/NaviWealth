@@ -8,13 +8,10 @@ use navi_finance::{
     repository,
 };
 
-fn kept(storage: &MemoryStorage) -> Value {
-    serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap()
-}
-
 #[test]
 fn todays_goal_line_edits_the_goal() -> Result<(), String> {
-    let (mut app, storage) = start(Vec::new(), None);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("id:extension-action-calorie-goal")?;
     app.press_ready("id:extension-action-calorie-goal")?;
     app.wait_for("label:Daily calorie goal")?;
@@ -27,7 +24,7 @@ fn todays_goal_line_edits_the_goal() -> Result<(), String> {
     app.type_ready("label:Daily calorie goal", "2100")?;
     app.press_ready("Save")?;
     app.wait_for("Daily goal saved")?;
-    assert_eq!(kept(&storage)["goal_kcal"], 2100.0);
+    assert_eq!(saved_preferences(dir.path())["goal_kcal"], 2100.0);
     Ok(())
 }
 
