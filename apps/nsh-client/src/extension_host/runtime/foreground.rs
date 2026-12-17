@@ -558,7 +558,7 @@ mod tests {
                 timer(std::time::Duration::from_millis(10)).await;
             }
             let package = Package::from_source_json(br#"{
-              "manifest":{"id":"foreground-probe","name":"Foreground probe","version":"1","api":"4","slots":[],
+              "manifest":{"id":"foreground-probe","name":"Foreground probe","version":"1.0.0","api":"4","slots":[],
                 "permissions":["observe-events"],"subscriptions":["record-confirmed"],
                 "private_data":{"version":1,"tables":[{"name":"receipts","fields":[{"name":"day","type":"day"}],"indexes":[]}]}},
               "script":"export function onForegroundEvent(event) { return {suggestions:[{key:'remember',title:'Keep receipt',subtitle:'A local receipt',operations:[{type:'insert',table:'receipts',row:{id:event.id,values:{day:event.day}}}]}]}; }"}"#).unwrap();

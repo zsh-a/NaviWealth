@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::shell::{nav, nav::Tab};
 
-const KEY: &str = "extension.providers.v4";
+const KEY: &str = crate::infrastructure::kv_key!("extensions.providers");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -312,7 +312,7 @@ mod tests {
         );
 
         let package = Package::from_source_json(
-            br#"{"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"4","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}"}"#,
+            br#"{"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1.0.0","api":"4","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}"}"#,
         )
         .unwrap();
         crate::extension_host::registry().update(|r| {
@@ -388,6 +388,45 @@ mod tests {
             );
             crate::extension_host::set_enabled(id, true).await.unwrap();
             assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
+            // A different signer cannot inherit APK status through a core ID.
+            let original = Package::parse(navi_extensions::examples::TODAY_OVERVIEW).unwrap();
+            let mut manifest = original.manifest;
+            let installed = manifest.version.clone();
+            for version in ["0.9.0".to_owned(), format!("{installed}+local")] {
+                manifest.version = version;
+                let candidate =
+                    Package::from_source(manifest.clone(), original.script.clone()).unwrap();
+                assert!(
+                    crate::extension_host::prepare_package(candidate)
+                        .await
+                        .is_err()
+                );
+            }
+            manifest.version = "99.0.0".into();
+            let candidate = Package::from_source(manifest, original.script).unwrap();
+            let prepared = crate::extension_host::prepare_package(candidate)
+                .await
+                .unwrap();
+            assert!(
+                prepared
+                    .added_permissions()
+                    .contains(&Permission::ReadToday)
+            );
+            crate::extension_host::commit_pairs(prepared, vec![], vec![])
+                .await
+                .unwrap();
+            let replacement = crate::extension_host::get(id).unwrap();
+            assert!(!replacement.bundled());
+            assert!(!replacement.granted.contains(&Permission::ReadToday));
+            // The tab can render its own UI. Its data access is independently gated.
+            assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
+            crate::extension_host::uninstall(id, true).unwrap();
+            let fallback = crate::extension_host::get(id).unwrap();
+            assert!(fallback.bundled());
+            assert!(!fallback.enabled);
+            crate::extension_host::set_enabled(id, true).await.unwrap();
+            assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
+
             // Optional packages enter through reviewed installation only.
             let optional = ProviderKey::GarminHealth;
             let id = optional.default_id();

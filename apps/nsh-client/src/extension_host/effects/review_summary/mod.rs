@@ -78,51 +78,38 @@ struct HealthSnapshot {
     body: Option<BodySnapshot>,
 }
 
-#[cfg(test)]
-pub(in crate::extension_host) fn snapshot(manifest: &Manifest) -> Option<ReviewSnapshot> {
-    snapshot_for(manifest, None)
-}
-
 /// A direct native query knows its selected period and requested projection
 /// up front. Read just those sections rather than constructing every Review
 /// capability across the entire declared history on each interaction.
-pub(super) fn snapshot_for(manifest: &Manifest, query: Option<&Query>) -> Option<ReviewSnapshot> {
-    let spec = manifest.inputs.review.as_ref()?;
+pub(super) async fn snapshot_for(
+    manifest: &Manifest,
+    query: &Query,
+) -> Result<ReviewSnapshot, String> {
+    let spec = manifest
+        .inputs
+        .review
+        .as_ref()
+        .ok_or("review snapshot not available")?;
     let today = clock::today();
     let strings = s();
     let week_start = strings.week_start();
     let selection = match query {
-        Some(
-            Query::ReviewSummary { selection }
-            | Query::ReviewBodyDetail { selection, .. }
-            | Query::ReviewFinanceDetail { selection, .. }
-            | Query::ReviewEventDetail { selection, .. }
-            | Query::ReviewReading { selection, .. },
-        ) => Some(*selection),
-        _ => None,
+        Query::ReviewSummary { selection }
+        | Query::ReviewBodyDetail { selection, .. }
+        | Query::ReviewFinanceDetail { selection, .. }
+        | Query::ReviewEventDetail { selection, .. }
+        | Query::ReviewReading { selection, .. } => *selection,
+        _ => return Err("expected a review query".into()),
     };
-    let (earliest, latest) = if let Some(selection) = selection {
-        let periods = Periods::new(selection, today, week_start);
-        (periods.previous_full.0, periods.current.1.min(today))
-    } else {
-        // Legacy full snapshot callers retain their declared window.
-        (
-            health_review::period_days_starting(
-                Period::Month,
-                today,
-                i32::from(spec.max_back) + 1,
-                week_start,
-            )[0],
-            today,
-        )
-    };
+    let periods = Periods::new(selection, today, week_start);
+    let (earliest, latest) = (periods.previous_full.0, periods.current.1.min(today));
     let includes = |section| {
         spec.sections.contains(&section)
             && match query {
-                None | Some(Query::ReviewSummary { .. }) => true,
-                Some(Query::ReviewFinanceDetail { .. }) => section == ReviewSection::Finance,
-                Some(Query::ReviewBodyDetail { .. }) => section == ReviewSection::Health,
-                Some(Query::ReviewEventDetail { detail, .. }) => {
+                Query::ReviewSummary { .. } => true,
+                Query::ReviewFinanceDetail { .. } => section == ReviewSection::Finance,
+                Query::ReviewBodyDetail { .. } => section == ReviewSection::Health,
+                Query::ReviewEventDetail { detail, .. } => {
                     section == ReviewSection::Events
                         || (section == ReviewSection::Health
                             && matches!(detail, ReviewEventQuery::SleepAssociation { .. }))
@@ -130,11 +117,13 @@ pub(super) fn snapshot_for(manifest: &Manifest, query: Option<&Query>) -> Option
                 _ => false,
             }
     };
-    let body_details = spec.health_details
-        && (query.is_none() || matches!(query, Some(Query::ReviewBodyDetail { .. })));
-    let reading_details = spec.reading_details
-        && (query.is_none() || matches!(query, Some(Query::ReviewReading { .. })));
-    Some(ReviewSnapshot {
+    let body_details = spec.health_details && matches!(query, Query::ReviewBodyDetail { .. });
+    let reading = if spec.reading_details && matches!(query, Query::ReviewReading { .. }) {
+        Some(ReadingSnapshot::current(selection, &periods).await?)
+    } else {
+        None
+    };
+    Ok(ReviewSnapshot {
         today,
         week_start,
         lang: strings.lang,
@@ -152,10 +141,7 @@ pub(super) fn snapshot_for(manifest: &Manifest, query: Option<&Query>) -> Option
         events: includes(ReviewSection::Events)
             .then(|| EventSnapshot::current(spec.event_details, spec.event_associations)),
         notes: includes(ReviewSection::Notes).then(|| notes::between(earliest, latest)),
-        reading: reading_details.then(|| {
-            let periods = selection.map(|selection| Periods::new(selection, today, week_start));
-            ReadingSnapshot::current(selection.zip(periods.as_ref()))
-        }),
+        reading,
     })
 }
 
@@ -309,13 +295,6 @@ impl FinanceSnapshot {
 }
 
 impl ReviewSnapshot {
-    pub(super) async fn prepare_native_reading(&mut self) -> Result<(), String> {
-        if let Some(reading) = self.reading.as_mut() {
-            reading.prepare_native().await?;
-        }
-        Ok(())
-    }
-
     pub(in crate::extension_host) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
         let periods = Periods::new(selection, self.today, self.week_start);
         let (from, to) = periods.current;
@@ -1169,7 +1148,7 @@ mod tests {
 
     #[test]
     fn review_summary_matches_native_elapsed_finance_and_full_health_periods() {
-        let manifest = Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","notes"]}}}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","notes"]}}}"#).unwrap();
         let cash = Account::parse("资产:现金").unwrap();
         let food = Account::parse("支出:餐饮").unwrap();
         let travel = Account::parse("支出:交通").unwrap();
@@ -1421,7 +1400,7 @@ mod tests {
         entries: Vec<Transaction>,
         rates: Vec<FxRate>,
     ) -> (Manifest, ReviewSnapshot, ReviewSelection) {
-        let manifest = Manifest::parse(r#"{"id":"finance-detail","name":"Finance detail","version":"1","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"],"finance_details":true}}}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"finance-detail","name":"Finance detail","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"],"finance_details":true}}}"#).unwrap();
         let snapshot = ReviewSnapshot {
             today: day("2026-12-03"),
             week_start: WeekStart::Monday,

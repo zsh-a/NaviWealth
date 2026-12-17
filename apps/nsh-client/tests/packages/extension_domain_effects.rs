@@ -49,7 +49,7 @@ export function Page(props){
       button("Prepare lunch batch",()=>prepare(false)),button("Invalid batch",()=>prepare(true)),label(error())
     ];});
 }"#;
-    let bytes=json!({"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"4","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script}).to_string();
+    let bytes=json!({"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1.0","api":"4","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script}).to_string();
     install(
         &mut app,
         "batch-proposer",
@@ -86,7 +86,7 @@ export function Page(props){
     let origin = draft.extension_origin.as_ref().unwrap();
     assert_eq!(
         (&origin.id[..], &origin.version[..]),
-        ("batch-proposer", "2.1")
+        ("batch-proposer", "2.1.0")
     );
     assert!(draft.model.is_empty());
     // Pending drafts are durable, not replayed. Restart before confirmation
@@ -107,13 +107,13 @@ export function Page(props){
         entries[0].source,
         Source::Extension {
             id: "batch-proposer".into(),
-            version: "2.1".into()
+            version: "2.1.0".into()
         }
     );
     assert_eq!(entries[0].own_postings().next().unwrap().amount, -3505);
     let meal = navi_health::store::meals(&db).unwrap().pop().unwrap();
     assert_eq!(meal.extension_origin.as_ref().unwrap().id, "batch-proposer");
-    assert_eq!(meal.extension_origin.as_ref().unwrap().version, "2.1");
+    assert_eq!(meal.extension_origin.as_ref().unwrap().version, "2.1.0");
     assert!(meal.model.is_none() && meal.prompt_version.is_none());
     assert_eq!(meal.foods[0].source, FoodSource::ExtensionEstimate);
     assert_eq!(count("weights"), 1);
@@ -161,7 +161,7 @@ export function Page(props){
     insert(root,button("Fail state",()=>advance(true)));
     insert(root,()=>label(error()));return root;
 }"#;
-    let bytes = json!({"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"4","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script}).to_string();
+    let bytes = json!({"manifest":{"id":"state-probe","name":"State probe","version":"2.1.0","api":"4","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;

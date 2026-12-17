@@ -32,7 +32,7 @@ fn incomplete_settings_explain_what_is_missing_without_saving_them() -> Result<(
     app.wait_for(
         "text:Fill in the folder, account, password and a passphrase of at least 8 characters.",
     )?;
-    assert!(!storage.entries().contains_key("backup.v2"));
+    assert!(!storage.entries().contains_key("nw.1.backup"));
     Ok(())
 }
 
@@ -44,7 +44,7 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     let key = "correct horse battery";
     let (mut app, storage) = start_in(
         Some(dir.path()),
-        vec![("secret.backup-passphrase.v2".into(), key.into())],
+        vec![("nw.1.secret.backup-passphrase".into(), key.into())],
         None,
     );
     open_backup(&mut app)?;
@@ -52,8 +52,12 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     app.type_ready("label:WebDAV folder", &dav.url)?;
     app.type_ready("label:Account", "tester")?;
     app.type_ready("label:App password", "secret-pass")?;
-    assert!(!storage.entries().contains_key("secret.webdav-password.v2"));
-    assert!(!storage.entries().contains_key("backup.v2"));
+    assert!(
+        !storage
+            .entries()
+            .contains_key("nw.1.secret.webdav-password")
+    );
+    assert!(!storage.entries().contains_key("nw.1.backup"));
     assert!(dav.requests().is_empty());
     app.press_ready("text:Save and back up")?;
     app.wait_for("label:/^WebDAV folder, Configured/")?;
@@ -65,16 +69,20 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
         Duration::from_secs(30),
     )?;
     assert_eq!(
-        storage.entries()["secret.webdav-password.v2"],
+        storage.entries()["nw.1.secret.webdav-password"],
         "secret-pass"
     );
-    assert!(!storage.entries()["backup.v2"].contains("secret-pass"));
+    assert!(!storage.entries()["nw.1.backup"].contains("secret-pass"));
     app.press_ready("label:/^WebDAV folder, /")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove WebDAV configuration")?;
     app.wait_for("text:Not set up")?;
-    assert!(!storage.entries().contains_key("secret.webdav-password.v2"));
-    assert_eq!(storage.entries()["secret.backup-passphrase.v2"], key);
+    assert!(
+        !storage
+            .entries()
+            .contains_key("nw.1.secret.webdav-password")
+    );
+    assert_eq!(storage.entries()["nw.1.secret.backup-passphrase"], key);
     assert!(!dav.files().is_empty(), "removal keeps existing backups");
     Ok(())
 }
@@ -82,19 +90,19 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
 fn backups(dav: &Dav, passphrase: &str, last_day: Option<String>) -> Vec<(String, String)> {
     vec![
         (
-            "backup.v2".into(),
+            "nw.1.backup".into(),
             json!({"folder":{"url":dav.url,"username":"tester"},
             "last_backup_ms":null,"last_backup_day":last_day})
             .to_string(),
         ),
-        ("secret.webdav-password.v2".into(), "secret-pass".into()),
-        ("secret.backup-passphrase.v2".into(), passphrase.into()),
+        ("nw.1.secret.webdav-password".into(), "secret-pass".into()),
+        ("nw.1.secret.backup-passphrase".into(), passphrase.into()),
     ]
 }
 
 fn wait_backup(storage: &MemoryStorage) {
     for _ in 0..200 {
-        if storage.entries()["backup.v2"].contains(&today().to_string()) {
+        if storage.entries()["nw.1.backup"].contains(&today().to_string()) {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -384,7 +392,7 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
     app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
     assert_eq!(stored_meals(dir.path()), before);
     assert_eq!(
-        storage.entries()["secret.backup-passphrase.v2"],
+        storage.entries()["nw.1.secret.backup-passphrase"],
         "new backup passphrase"
     );
     assert!(
@@ -396,7 +404,7 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     assert_eq!(
-        storage.entries()["secret.backup-passphrase.v2"],
+        storage.entries()["nw.1.secret.backup-passphrase"],
         "new backup passphrase"
     );
     let safety = std::fs::read_dir(dir.path().join("safety-v1"))
@@ -463,12 +471,12 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
     app.press_ready("label:Back")?;
     let tomorrow = today().plus_days(1).to_string();
     for _ in 0..200 {
-        if storage.entries()["backup.v2"].contains(&tomorrow) {
+        if storage.entries()["nw.1.backup"].contains(&tomorrow) {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(storage.entries()["backup.v2"].contains(&tomorrow));
+    assert!(storage.entries()["nw.1.backup"].contains(&tomorrow));
     assert_eq!(dav.files().len(), 1);
     assert!(
         dav.files()
@@ -532,7 +540,7 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
     app.press_ready("text:Automatic backup")?;
     app.wait_for("text:/^Automatic backup off/")?;
     let entries = storage.entries();
-    let kept: Value = serde_json::from_str(&entries["backup.v2"]).unwrap();
+    let kept: Value = serde_json::from_str(&entries["nw.1.backup"]).unwrap();
     assert_eq!(kept["automatic_paused"], true);
     drop(app);
     let clock = nsh_core::time::Clock::manual(

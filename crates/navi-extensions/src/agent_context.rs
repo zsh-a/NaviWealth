@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn context_reuses_native_permissions_dates_and_closed_arguments() {
-        let manifest = Manifest::parse(r#"{"id":"day-context","name":"Day","version":"1","api":"4","slots":[],"inputs":{"transactions_days":7},"permissions":["assistant-tools","read-finance"],"agent_contexts":[{"id":"spending","label":"Spending","kind":"spending"}]}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"day-context","name":"Day","version":"1.0.0","api":"4","slots":[],"inputs":{"transactions_days":7},"permissions":["assistant-tools","read-finance"],"agent_contexts":[{"id":"spending","label":"Spending","kind":"spending"}]}"#).unwrap();
         let context = &manifest.agent_contexts[0];
         assert!(
             context
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn asset_context_uses_only_the_declared_semantic_feature_and_bounded_pages() {
-        let manifest = Manifest::parse(r#"{"id":"history-context","name":"History","version":"1","api":"4","slots":["extension-page"],"permissions":["assistant-tools","read-asset-history"],"entry_points":[{"kind":"asset-history","route":"my-history"}],"routes":[{"id":"my-history","title":"History","params":{"from":"text","to":"text"}}],"agent_contexts":[{"id":"summary","label":"Summary","kind":"asset-history"},{"id":"breakdown","label":"Breakdown","kind":"asset-history-breakdown"}]}"#).unwrap();
+        let manifest = Manifest::parse(r#"{"id":"history-context","name":"History","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["assistant-tools","read-asset-history"],"entry_points":[{"kind":"asset-history","route":"my-history"}],"routes":[{"id":"my-history","title":"History","params":{"from":"text","to":"text"}}],"agent_contexts":[{"id":"summary","label":"Summary","kind":"asset-history"},{"id":"breakdown","label":"Breakdown","kind":"asset-history-breakdown"}]}"#).unwrap();
         let page = json!({"offset":0,"limit":16});
         for (context, args) in [
             (

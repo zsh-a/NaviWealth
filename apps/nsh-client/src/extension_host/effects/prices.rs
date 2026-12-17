@@ -55,7 +55,7 @@ pub(super) async fn securities(request: PageRequest) -> Result<ValuationSecuriti
     .await
 }
 
-const MODE_KEY: &str = "finance.price-chart.mode";
+const MODE_KEY: &str = crate::infrastructure::kv_key!("finance.price-chart.mode");
 
 pub(super) fn remember(mode: PriceMode) -> Result<(), String> {
     Storage::set_item(

@@ -985,7 +985,7 @@ mod tests {
 
     fn reader(index: bool) -> Manifest {
         Manifest::parse(&json!({
-            "id":"record-index-test","name":"Record index fixture","version":"1","api":"4",
+            "id":"record-index-test","name":"Record index fixture","version":"1.0.0","api":"4",
             "slots":["extension-page"],"permissions":["read-records"],
             "inputs":{"records":{"days":100,"kinds":["transaction","meal","weight","garmin","draft"],"day_index":index}}
         }).to_string()).unwrap()
@@ -1410,7 +1410,7 @@ mod tests {
         // Parked integration coverage remains available with historical data;
         // a provider that is not installed has no live connection status.
         Storage::set_item(
-            "integration.state.garmin-health.v2",
+            "nw.1.integration.state.garmin-health",
             json!({"state":{},"coverage":[{"from":today.plus_days(-20).to_string(),"to":today.to_string()}],"last_success_ms":clock::now_ms()}).to_string(),
         ).unwrap();
         let refreshed = snapshot(&manifest, &Scope::Page).unwrap();

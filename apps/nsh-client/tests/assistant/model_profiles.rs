@@ -23,7 +23,7 @@ fn second_account(provider: &Provider) -> Value {
 }
 
 fn settings(storage: &MemoryStorage) -> Value {
-    serde_json::from_str(&storage.entries()["settings.v2"]).unwrap()
+    serde_json::from_str(&storage.entries()["nw.1.settings"]).unwrap()
 }
 
 fn profile<'a>(settings: &'a Value, name: &str) -> &'a Value {
@@ -38,7 +38,7 @@ fn profile<'a>(settings: &'a Value, name: &str) -> &'a Value {
 fn credential_slot(profile: &Value) -> String {
     let id = profile["id"].as_str().unwrap();
     let revision = profile["credential_revision"].as_str().unwrap();
-    format!("secret.model-key.v3.{id}.{revision}")
+    format!("nw.1.secret.model-key.{id}.{revision}")
 }
 
 fn open_model_manager(app: &mut Headless) -> Result<(), String> {
@@ -125,7 +125,7 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     assert!(second.requests().is_empty());
     app.press_ready("label:Model access")?;
     app.press_ready("role:option[Reviews only]")?;
-    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
+    let grants: Value = serde_json::from_str(&storage.entries()["nw.1.assistant.access"]).unwrap();
     assert_eq!(grants[first.service_key()], "chat");
     assert_eq!(grants[second.service_key()], "reviews");
     assert_eq!(settings(&storage)["active_model"], FIRST_PROFILE);
@@ -175,7 +175,7 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     );
     assert_eq!(first.requests().len(), 1);
     let stored_consent: Value =
-        serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
+        serde_json::from_str(&storage.entries()["nw.1.assistant.access"]).unwrap();
     assert_eq!(stored_consent[first.service_key()], "chat");
     assert_eq!(stored_consent[second.service_key()], "shared");
     let contexts = records(dir.path(), "assistant_sessions");
@@ -204,7 +204,7 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     assert_eq!(storage.entries()[&first_slot], FIRST_KEY);
     assert!(!storage.entries().contains_key(&second_slot));
     let stored_consent: Value =
-        serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
+        serde_json::from_str(&storage.entries()["nw.1.assistant.access"]).unwrap();
     assert_eq!(stored_consent, json!({(first.service_key()):"chat"}));
     app.press_ready("label:Back")?; // Manager → Settings.
     app.press_ready("label:Back")?; // Settings → home.
@@ -246,14 +246,14 @@ fn running_model_request_prevents_manual_switch_until_stopped() -> Result<(), St
     });
     let (mut app, storage) = start(
         vec![
-            ("settings.v2".into(), prefs.to_string()),
+            ("nw.1.settings".into(), prefs.to_string()),
             (FIRST_SLOT.into(), FIRST_KEY.into()),
             (
-                format!("secret.model-key.v3.{SECOND_ID}.{SECOND_REV}"),
+                format!("nw.1.secret.model-key.{SECOND_ID}.{SECOND_REV}"),
                 SECOND_KEY.into(),
             ),
             (
-                "assistant.access.v2".into(),
+                "nw.1.assistant.access".into(),
                 json!({(first.service_key()):"chat"}).to_string(),
             ),
         ],
@@ -322,10 +322,10 @@ fn review_generation_uses_the_same_selected_default_and_credentials() -> Result<
     let (mut app, storage) = start_in(
         Some(dir.path()),
         vec![
-            ("settings.v2".into(), preferences.to_string()),
+            ("nw.1.settings".into(), preferences.to_string()),
             (FIRST_SLOT.into(), "sk-synthetic-old".into()),
             (
-                format!("secret.model-key.v3.{SECOND_ID}.{SECOND_REV}"),
+                format!("nw.1.secret.model-key.{SECOND_ID}.{SECOND_REV}"),
                 REVIEW_KEY.into(),
             ),
         ],

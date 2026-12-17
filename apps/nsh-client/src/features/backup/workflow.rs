@@ -28,9 +28,9 @@ use crate::{
     },
 };
 
-const KEY: &str = "backup.v2";
-const KEY_PASSWORD: &str = "secret.webdav-password.v2";
-const KEY_PASSPHRASE: &str = "secret.backup-passphrase.v2";
+const KEY: &str = crate::infrastructure::kv_key!("backup");
+const KEY_PASSWORD: &str = crate::infrastructure::kv_key!("secret.webdav-password");
+const KEY_PASSPHRASE: &str = crate::infrastructure::kv_key!("secret.backup-passphrase");
 
 /// Why a backup or restore did not happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +45,6 @@ pub enum Failure {
     Older,
     Newer,
     Storage,
-    IncompatibleExtensions,
     /// A backup file needs a passphrase of at least 8 characters, typed or kept.
     NoPassphrase,
     PassphraseMismatch,
@@ -70,7 +69,6 @@ pub(crate) fn record_result<T>(diagnostic: Operation, result: &Result<T, Failure
         }
         Failure::ChangedSinceCheck => "backup.changed",
         Failure::NotConfigured | Failure::Unavailable => "backup.unavailable",
-        Failure::IncompatibleExtensions => "backup.incompatible",
         Failure::Busy => "backup.busy",
     };
     diagnostic.finish_as("failed", reason);
@@ -347,16 +345,12 @@ fn finish(result: Result<(), Failure>) -> Result<(), Failure> {
     result
 }
 
-/// Both ordinary export paths validate the same captured package bytes before
+/// Both ordinary export paths remove unusable installations from the copy before
 /// encryption. The private safety copy has a separate raw snapshot path.
 pub(crate) async fn export_snapshot(include_photos: bool) -> Result<Bundle, Failure> {
-    let (database, names) =
-        db::export_snapshot(include_photos)
-            .await
-            .map_err(|error| match error {
-                db::SnapshotError::IncompatibleExtensions => Failure::IncompatibleExtensions,
-                db::SnapshotError::Storage => Failure::Storage,
-            })?;
+    let (database, names) = db::export_snapshot(include_photos)
+        .await
+        .map_err(|_| Failure::Storage)?;
     let photos = if include_photos {
         photos::read_for_backup(names).await
     } else {

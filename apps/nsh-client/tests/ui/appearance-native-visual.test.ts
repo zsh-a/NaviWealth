@@ -27,7 +27,7 @@ test("Today device appearance and readable figures", async () => {
     colorScheme: "dark",
     reducedMotion: true,
     storage: {
-      "settings.v2": JSON.stringify({ appearance: "Light" }),
+      "nw.1.settings": JSON.stringify({ appearance: "Light" }),
       "fixture.meals": JSON.stringify({ version: 1, meals }),
     },
     network: {},

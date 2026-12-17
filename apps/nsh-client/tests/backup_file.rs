@@ -6,7 +6,7 @@ use common::*;
 use naviwealth_app::infrastructure::backup::{bundle::Bundle, format as backup};
 
 const PASSPHRASE: &str = "correct horse battery";
-const KEPT: &str = "secret.backup-passphrase.v2";
+const KEPT: &str = "nw.1.secret.backup-passphrase";
 const SHARE: &str = "nsh-extra/share";
 
 fn start_backup(dir: &Path, entries: Vec<(String, String)>) -> (Headless, Arc<MemoryStorage>) {
@@ -46,7 +46,7 @@ fn eventually(what: &str, done: impl Fn() -> bool) {
 }
 
 fn last_export(storage: &MemoryStorage) -> Option<i64> {
-    let kept: Value = serde_json::from_str(storage.entries().get("backup.v2")?).ok()?;
+    let kept: Value = serde_json::from_str(storage.entries().get("nw.1.backup")?).ok()?;
     kept["last_export_ms"].as_i64()
 }
 
@@ -90,7 +90,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
             .any(|w| w == b"Tomato pasta")
     );
     backup::open(&file, PASSPHRASE).expect("the kept passphrase opens it");
-    assert!(storage.entries()["backup.v2"].contains("last_export_ms"));
+    assert!(storage.entries()["nw.1.backup"].contains("last_export_ms"));
     app.wait_for("text:/^Last exported: /")?;
     // The settings row says when, with automatic backups off.
     app.press_ready("label:Back")?;
@@ -260,7 +260,7 @@ fn backing_out_of_unsaved_backup_credentials_keeps_the_saved_passphrase() -> Res
     app.type_ready("label:WebDAV folder", "https://example.test/dav/")?;
     app.back()?;
     app.wait_for("label:/^WebDAV folder, /")?;
-    assert!(!storage.entries().contains_key("backup.v2"));
+    assert!(!storage.entries().contains_key("nw.1.backup"));
     Ok(())
 }
 
@@ -319,30 +319,18 @@ fn a_dismissed_share_sheet_is_not_an_export() -> Result<(), String> {
 }
 
 #[test]
-fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<(), String> {
+fn damaged_code_does_not_block_export_restore_or_reviewed_reinstallation() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, storage) = start_backup(dir.path(), kept(PASSPHRASE));
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let package = json!({"manifest":{"id":"export-gate","name":"Backup gate","version":"1","api":"4","slots":["today-cards"]},"script":"export function Contribution(){return null;}"});
-    let package = navi_extensions::Package::from_source_json(package.to_string().as_bytes())
-        .unwrap()
-        .encode()
-        .unwrap();
-    let obsolete = json!({"package":"invalid-package"});
-    db.execute(
-        "INSERT INTO ext_packages VALUES('export-gate',?1)",
-        [obsolete.to_string()],
-    )
-    .unwrap();
+    let (mut app, _) = start_backup(dir.path(), kept(PASSPHRASE));
     open_backup(&mut app)?;
-    app.press_ready("Export backup file")?;
-    app.wait_for("text:Replace incompatible extension packages before exporting a backup.")?;
-    assert!(exports(dir.path()).is_empty());
-    assert!(last_export(&storage).is_none());
-
-    db.execute(
-        "UPDATE ext_packages SET body=?1 WHERE ext='export-gate'",
-        [package.to_string()],
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    db.execute_batch(
+        r#"
+        INSERT INTO ext_packages VALUES('export-gate','invalid-package');
+        INSERT INTO ext_state VALUES('export-gate',1);
+        INSERT INTO ext_grants VALUES('export-gate','read-finance',1);
+        INSERT INTO ext_storage VALUES('export-gate','{"kept":42}');
+    "#,
     )
     .unwrap();
     app.call_fake(
@@ -352,9 +340,46 @@ fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<()
     )?;
     app.press_ready("Export backup file")?;
     app.wait_for("text:Backup file exported")?;
-    let files = exports(dir.path());
-    assert_eq!(files.len(), 1);
-    backup::open(&std::fs::read(&files[0]).unwrap(), PASSPHRASE).unwrap();
-    assert!(last_export(&storage).is_some());
+    let file = std::fs::read(&exports(dir.path())[0]).unwrap();
+    let count =
+        |c: &rusqlite::Connection, sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    let packages = "SELECT count(*) FROM ext_packages WHERE ext='export-gate'";
+    let grants = "SELECT count(*) FROM ext_grants WHERE ext='export-gate' AND granted=1";
+    let retained = "SELECT json_extract(body,'$.kept') FROM ext_storage WHERE ext='export-gate'";
+    assert_eq!(count(&db, packages), 1, "export only repairs its copy");
+    drop(app);
+    let (mut app, _) = start_backup(dir.path(), Vec::new());
+    app.wait_for("label:Settings")?;
+    assert_eq!(count(&db, packages), 0);
+    assert_eq!(count(&db, grants), 0);
+    assert_eq!(count(&db, retained), 42);
+    drop(app);
+
+    let fresh = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_backup(fresh.path(), Vec::new());
+    open_backup(&mut app)?;
+    pick_backup(&mut app, file);
+    app.press_ready("Restore from file…")?;
+    app.type_ready("label:Restore passphrase", PASSPHRASE)?;
+    app.press_ready("text:Verify backup")?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
+    app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
+    let restored = rusqlite::Connection::open(database_in(fresh.path())).unwrap();
+    assert_eq!(count(&restored, packages), 0);
+    assert_eq!(count(&restored, grants), 0);
+    assert_eq!(count(&restored, retained), 42);
+    drop(app);
+    let (mut app, _) = start_backup(fresh.path(), Vec::new());
+    app.open_extension_manager()?;
+    let source = json!({"manifest":{"id":"export-gate","name":"Backup gate","version":"1.0.0","api":"4","slots":["today-cards"]},"script":"export function Contribution(){return null;}"});
+    pick_extension_source(&mut app, "gate.nshpkg", source.to_string().as_bytes());
+    app.press_ready("Import from file")?;
+    app.press_ready("Install and enable")?;
+    app.wait_for("text:Backup gate")?;
+    assert_eq!(count(&restored, packages), 1);
+    assert_eq!(count(&restored, grants), 0);
+    assert_eq!(count(&restored, retained), 42);
     Ok(())
 }

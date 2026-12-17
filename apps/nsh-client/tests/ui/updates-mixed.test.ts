@@ -39,22 +39,22 @@ test("the NSH updater drives automatic and manual checks and keeps the last succ
   await app.waitFor("text:Open the release page");
   expect(requests).toBe(1);
 
-  const kept = app.storage()["updates.v3"];
+  const kept = app.storage()["nw.1.updates"];
   expect(JSON.parse(kept).release.url).toBe(latest.url);
   answer = { ...latest, url: "https://github.com/zsh-a/NaviWealth/releases/tag/asset-catalog" };
   await app.press("Check for updates");
   await app.waitFor("text:The check failed. Showing the last answer.");
-  expect(app.storage()["updates.v3"]).toBe(kept);
+  expect(app.storage()["nw.1.updates"]).toBe(kept);
 
   answer = new Error("temporarily unavailable");
   await app.press("Check for updates");
   await app.waitFor("text:The check failed. Showing the last answer.");
   await app.waitFor("text:Open the release page");
-  expect(app.storage()["updates.v3"]).toBe(kept);
+  expect(app.storage()["nw.1.updates"]).toBe(kept);
   expect(requests).toBe(3);
 
   app.dispose();
-  const reopened = await start(check, { "updates.v3": kept });
+  const reopened = await start(check, { "nw.1.updates": kept });
   await reopened.press("label:Settings");
   await reopened.press("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
   await reopened.waitFor("text:Open the release page");

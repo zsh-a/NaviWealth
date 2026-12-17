@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::infrastructure::{clock, tasks};
 
-const KEY: &str = "updates.v3";
+const KEY: &str = crate::infrastructure::kv_key!("updates");
 const FRESH_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -109,7 +109,7 @@ pub(crate) mod tests {
     pub(crate) fn package() -> Package {
         let source = json!({
             "manifest":{
-                "id":"source-test","name":"Source","version":"1","api":"4",
+                "id":"source-test","name":"Source","version":"1.0.0","api":"4",
                 "slots":["extension-page"],"permissions":["source-tasks"],
                 "source_tasks":[{"id":"search","label":"Search","source":"public-search"}]
             },

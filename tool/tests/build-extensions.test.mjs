@@ -242,6 +242,10 @@ test("freshness checks verified module contents without resigning an immutable r
   const changed = { ...candidate, manifest: { ...manifest, name: `${manifest.name} changed` } };
   assert.throws(() => checkPackage(changed, bytes, root, "events", true), /stale/);
   assert.throws(() => checkPackage(changed, bytes, root, "events", false), /bump the extension version/);
+  for (const version of ["0.9.0", candidate.manifest.version + "+local"]) {
+    const invalid = { ...changed, manifest: { ...changed.manifest, version } };
+    assert.throws(() => checkPackage(invalid, bytes, root, "events", false), /bump the extension version/);
+  }
   const updated = { ...changed, manifest: { ...changed.manifest, version: "99.0.0" } };
   assert.equal(checkPackage(updated, bytes, root, "events", false), false);
   assert.throws(() => checkPackage(candidate, bytes, null, "events", false), /public root/);

@@ -165,7 +165,7 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     let dir = tempfile::tempdir().unwrap();
     let profile =
         json!({"height_cm": 175, "birth_date": "1993-01-01", "sex": "male", "goal_kg": 72.0});
-    let profile = vec![("settings.v2".to_owned(), profile.to_string())];
+    let profile = vec![("nw.1.settings".to_owned(), profile.to_string())];
     let (app, _) = start_in(Some(dir.path()), profile.clone(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -342,7 +342,7 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     let dir = tempfile::tempdir().unwrap();
     // The current profile is different from the one used by this measurement.
     let settings = vec![(
-        "settings.v2".into(),
+        "nw.1.settings".into(),
         json!({"height_cm":180,"birth_date":"1981-01-01","sex":"female"}).to_string(),
     )];
     let (app, _) = start_in(Some(dir.path()), settings.clone(), None);

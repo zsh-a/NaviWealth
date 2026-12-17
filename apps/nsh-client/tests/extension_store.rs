@@ -38,18 +38,6 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
         }
         app.clear_ready("id:extension-store-search")?;
     }
-    for retired in [
-        "asset-history",
-        "budget-spending",
-        "ccb",
-        "caffeine",
-        "recorded-net-worth",
-        "supplement-tracker",
-    ] {
-        app.type_ready("id:extension-store-search", retired)?;
-        app.wait_for("text:No matching extensions")?;
-        app.clear_ready("id:extension-store-search")?;
-    }
     app.type_ready("id:extension-store-search", "no matching extension!")?;
     app.wait_for("text:No matching extensions")?;
     app.clear_ready("id:extension-store-search")?;

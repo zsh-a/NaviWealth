@@ -1044,7 +1044,7 @@ pub(crate) mod tests {
     use serde_json::json;
 
     pub(crate) fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"valuation","name":"Valuation","version":"1","api":"4","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[{"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}}],"entry_points":[{"kind":"valuation-maintenance","route":"valuation"}]}"#).unwrap()
+        Manifest::parse(r#"{"id":"valuation","name":"Valuation","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[{"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}}],"entry_points":[{"kind":"valuation-maintenance","route":"valuation"}]}"#).unwrap()
     }
 
     pub(crate) fn feature(security: &str, currency: &str, section: &str) -> Scope {
@@ -1062,7 +1062,7 @@ pub(crate) mod tests {
 
     fn historical_manifest() -> Manifest {
         Manifest::parse(r#"{
-          "id":"valuation","name":"Valuation","version":"1","api":"4",
+          "id":"valuation","name":"Valuation","version":"1.0.0","api":"4",
           "slots":["extension-page"],"permissions":["read-valuation-records"],
           "routes":[
             {"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}},

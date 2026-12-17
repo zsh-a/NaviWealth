@@ -2,7 +2,7 @@
   "manifest": {
     "id": "file-task-probe",
     "name": "File task probe",
-    "version": "1",
+    "version": "1.0.0",
     "api": "4",
     "slots": [
       "extension-page"

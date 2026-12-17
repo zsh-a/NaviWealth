@@ -148,7 +148,10 @@ fn live() -> Signal<Live> {
 struct DraftQuarantine(HashSet<String>);
 
 fn quarantine_key(source: &Source) -> String {
-    format!("measurement.draft-quarantine.{}.v2", source.extension)
+    format!(
+        crate::infrastructure::kv_key!("measurement.draft-quarantine.{}"),
+        source.extension
+    )
 }
 
 fn drafts_quarantined(source: &Source) -> bool {
@@ -1200,7 +1203,7 @@ mod tests {
     }
     fn profile_storage() -> std::sync::Arc<nsh_testing::MemoryStorage> {
         nsh_testing::MemoryStorage::new(vec![(
-            "settings.v2".into(),
+            "nw.1.settings".into(),
             serde_json::json!({"height_cm":170,"birth_date":"2003-01-01","sex":"male"}).to_string(),
         )])
     }
@@ -1286,7 +1289,7 @@ mod tests {
             let mut config =
                 nsh_engine::EngineConfig::new(nsh_engine::Root::of::<AlgorithmPreferenceProbe>());
             config.storage = Some(nsh_testing::MemoryStorage::new(vec![(
-                "settings.v2".into(), serde_json::json!({"height_cm":170,"birth_date":"2000-01-01","sex":"male","scale_algorithm":value}).to_string()
+                "nw.1.settings".into(), serde_json::json!({"height_cm":170,"birth_date":"2000-01-01","sex":"male","scale_algorithm":value}).to_string()
             )]));
             let mut app = nsh_testing::Headless::start(config).unwrap();
             app.wait_for("Preference preserved").unwrap();

@@ -10,7 +10,7 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
-pub(super) const SELECTED: &str = "assistant.thread.selected";
+pub(super) const SELECTED: &str = crate::infrastructure::kv_key!("assistant.thread.selected");
 thread_local! {
     static RECEIPTS: RefCell<HashMap<String, capture::CaptureUndo>> = RefCell::new(HashMap::new());
 }

@@ -268,8 +268,8 @@ pub async fn prepare_package(package: Package) -> Result<Prepared, String> {
     let id = &package.manifest.id;
     let previous = baseline(id);
     let mode = if let Some(old) = &previous {
-        if old.package.manifest.version == package.manifest.version {
-            return Err("This version is already active".into());
+        if !navi_extensions::newer(&package.manifest.version, &old.package.manifest.version)? {
+            return Err("This extension is already at this version or newer".into());
         }
         ReviewMode::Update
     } else {
@@ -280,7 +280,7 @@ pub async fn prepare_package(package: Package) -> Result<Prepared, String> {
     pairs::check_candidate(&package.manifest)?;
     crate::extension_host::storage::private_data::compatible(
         id,
-        previous.as_ref().map(|old| &old.package.manifest),
+        previous.as_ref().map(|old| old.package.as_ref()),
         package.manifest.private_data.as_ref(),
     )?;
     // Validate the exact package metadata without importing executable code.
@@ -413,7 +413,7 @@ async fn commit_reviewed<T>(
             }
             if pairs::decisions_in(&tx,&old.package.manifest)?!=old.pair_choices{return Err(rusqlite::Error::InvalidQuery);}
         }
-        crate::extension_host::storage::private_data::install(&tx, &id, actual.as_ref().map(|old| &old.manifest), package.manifest.private_data.as_ref())
+        crate::extension_host::storage::private_data::install(&tx, &id, actual.as_ref(), package.manifest.private_data.as_ref())
             .map_err(|message| rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(message))))?;
         crate::features::health::measurements::discard_source_drafts(&tx, &id)?;
         if let Some(body) = body {
@@ -479,7 +479,7 @@ mod tests {
 
     #[test]
     fn wider_review_periods_sections_or_detail_access_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"review-reader","name":"Review reader","version":"1","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"]}}}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"review-reader","name":"Review reader","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"]}}}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::ReadReview
         ));
@@ -560,7 +560,7 @@ mod tests {
 
     #[test]
     fn source_task_changes_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"source-example","name":"Source example","version":"1","api":"4","slots":["extension-page"],"permissions":["source-tasks"],"source_tasks":[{"id":"search","label":"Find public references","source":"public-search"}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"source-example","name":"Source example","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["source-tasks"],"source_tasks":[{"id":"search","label":"Find public references","source":"public-search"}]}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::SourceTasks
         ));
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn bluetooth_profile_expansion_requires_a_new_grant() {
-        let original = Manifest::parse(r#"{"id":"device","name":"Device","version":"1","api":"4","slots":["extension-page"],"permissions":["use-ble","write-measurement-drafts"],"ble":{"profiles":[{"id":"device","service":"00000001-0000-1000-8000-00805f9b34fb","write":"00000002-0000-1000-8000-00805f9b34fb","notify":"00000003-0000-1000-8000-00805f9b34fb","name_prefixes":["Device"]}]}}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"device","name":"Device","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["use-ble","write-measurement-drafts"],"ble":{"profiles":[{"id":"device","service":"00000001-0000-1000-8000-00805f9b34fb","write":"00000002-0000-1000-8000-00805f9b34fb","notify":"00000003-0000-1000-8000-00805f9b34fb","name_prefixes":["Device"]}]}}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::UseBle
         ));
@@ -603,7 +603,7 @@ mod tests {
 
     #[test]
     fn file_task_changes_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"file-example","name":"File example","version":"1","api":"4","slots":["extension-page"],"permissions":["file-tasks"],"file_tasks":[{"id":"note","label":"Read note","extensions":["txt"],"max_bytes":8192}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"file-example","name":"File example","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["file-tasks"],"file_tasks":[{"id":"note","label":"Read note","extensions":["txt"],"max_bytes":8192}]}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::FileTasks
         ));
@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn wider_agent_context_and_task_exposure_requires_fresh_grant() {
-        let original = Manifest::parse(r#"{"id":"agent-test","name":"Agent","version":"1","api":"4","slots":["extension-page"],"permissions":["assistant-tools","read-today","model-tasks"],"agent_contexts":[{"id":"day","label":"Day","kind":"today-summary"}],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"agent-test","name":"Agent","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["assistant-tools","read-today","model-tasks"],"agent_contexts":[{"id":"day","label":"Day","kind":"today-summary"}],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
         let mut changed = original.clone();
         changed.model_tasks[0].agent = true;
         assert!(!retains_grant(
@@ -651,7 +651,7 @@ mod tests {
 
     #[test]
     fn model_task_changes_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"model-test","name":"Model","version":"1","api":"4","slots":["extension-page"],"permissions":["model-tasks"],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[{"name":"note","type":"text"}],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"model-test","name":"Model","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["model-tasks"],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[{"name":"note","type":"text"}],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::ModelTasks
         ));
@@ -672,7 +672,7 @@ mod tests {
 
     #[test]
     fn service_contract_changes_require_fresh_publishing_authorization() {
-        let narrow = Manifest::parse(r#"{"id":"provider","name":"Provider","version":"1","api":"4","slots":[],"permissions":["publish-services"],"services":[{"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]}]}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"provider","name":"Provider","version":"1.0.0","api":"4","slots":[],"permissions":["publish-services"],"services":[{"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]}]}"#).unwrap();
         let mut changed = narrow.clone();
         changed.services[0].version = "2.0.0".into();
         assert!(!crate::extension_host::default_install_grant(
@@ -694,7 +694,7 @@ mod tests {
 
     #[test]
     fn growing_foreground_subscriptions_requires_a_fresh_off_by_default_grant() {
-        let narrow = Manifest::parse(r#"{"id":"observer","name":"Observer","version":"1","api":"4","slots":[],"permissions":["observe-events"],"subscriptions":["record-confirmed"]}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"observer","name":"Observer","version":"1.0.0","api":"4","slots":[],"permissions":["observe-events"],"subscriptions":["record-confirmed"]}"#).unwrap();
         let mut wide = narrow.clone();
         wide.subscriptions
             .push(navi_extensions::ForegroundEventKind::PageOpened);
@@ -707,7 +707,7 @@ mod tests {
 
     #[test]
     fn widening_record_categories_or_window_requires_new_grant() {
-        let narrow = Manifest::parse(r#"{"id":"records-reader","name":"Records","version":"1","api":"4","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":30,"kinds":["meal"]}}}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"records-reader","name":"Records","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":30,"kinds":["meal"]}}}"#).unwrap();
         let mut wide = narrow.clone();
         wide.inputs.records.as_mut().unwrap().days = 90;
         assert!(!crate::extension_host::default_install_grant(
@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn extending_portfolio_history_requires_a_fresh_grant() {
-        let narrow = Manifest::parse(r#"{"id":"history","name":"History","version":"1","api":"4","slots":["extension-page"],"permissions":["read-portfolio-history"],"inputs":{"portfolio_history_days":30}}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"history","name":"History","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-portfolio-history"],"inputs":{"portfolio_history_days":30}}"#).unwrap();
         let mut wide = narrow.clone();
         wide.inputs.portfolio_history_days = Some(90);
         assert!(!crate::extension_host::default_install_grant(
@@ -756,7 +756,7 @@ mod tests {
 
     #[test]
     fn widening_or_changing_record_draft_kinds_requires_a_fresh_grant() {
-        let budget = Manifest::parse(r#"{"id":"scoped-draft","name":"Scoped draft","version":"1","api":"4","slots":["today-cards"],"permissions":["propose-records"],"draft_kinds":["budget"]}"#).unwrap();
+        let budget = Manifest::parse(r#"{"id":"scoped-draft","name":"Scoped draft","version":"1.0.0","api":"4","slots":["today-cards"],"permissions":["propose-records"],"draft_kinds":["budget"]}"#).unwrap();
         let mut wider = budget.clone();
         wider.draft_kinds.push(DraftKind::Weight);
         assert!(retains_grant(&budget, &budget, Permission::ProposeRecords));

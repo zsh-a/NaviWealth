@@ -200,6 +200,7 @@ dependencies = [
  "base64",
  "jiff",
  "nsh-package",
+ "semver",
  "serde",
  "serde_json",
  "thiserror",

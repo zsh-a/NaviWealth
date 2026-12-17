@@ -266,7 +266,7 @@ fn start_root(
 
 pub const FIRST_PROFILE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 pub const FIRST_SLOT: &str =
-    "secret.model-key.v3.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    "nw.1.secret.model-key.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 pub fn model_settings(account: Value) -> Value {
     json!({"models":[{"id":FIRST_PROFILE,"account":account,"name":account["model"],"credential_revision":FIRST_PROFILE}],"active_model":FIRST_PROFILE})
 }
@@ -277,13 +277,13 @@ pub fn account(reviews: bool) -> Vec<(String, String)> {
             "model": "claude-opus-5-5"
     }));
     let mut values = vec![
-        ("settings.v2".to_owned(), settings.to_string()),
+        ("nw.1.settings".to_owned(), settings.to_string()),
         (FIRST_SLOT.to_owned(), "sk-test-key".to_owned()),
     ];
     if reviews {
         let service = json!(["anthropic", "https://api.anthropic.com/v1"]).to_string();
         values.push((
-            "assistant.access.v2".into(),
+            "nw.1.assistant.access".into(),
             json!({(service):"reviews"}).to_string(),
         ));
     }
@@ -589,8 +589,8 @@ pub const GARMIN_CN: &str = "https://personal.connectapi.garmin.cn";
 
 /// Garmin as a garmin.cn account sees it: the global host does not know
 /// the key, the China host gives a token and today's numbers.
-pub const GARMIN_CREDENTIAL: &str = "integration.credential.garmin-health.v2";
-pub const GARMIN_STATE: &str = "integration.state.garmin-health.v2";
+pub const GARMIN_CREDENTIAL: &str = "nw.1.secret.integration.garmin-health";
+pub const GARMIN_STATE: &str = "nw.1.integration.state.garmin-health";
 
 pub fn garmin_preferences(secret: &str, state: Value) -> Vec<(String, String)> {
     let metadata = json!({

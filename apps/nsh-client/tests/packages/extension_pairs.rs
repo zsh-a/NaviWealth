@@ -5,7 +5,7 @@ use common::*;
 use nsh_testing::DialogAnswer;
 
 fn provider() -> Value {
-    json!({"manifest":{"id":"provider","name":"Provider package","version":"1","api":"4","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}"})
+    json!({"manifest":{"id":"provider","name":"Provider package","version":"1.0.0","api":"4","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}"})
 }
 fn reader(version: &str, days: u16) -> Value {
     json!({"manifest":{"id":"reader","name":"Reader package","version":version,"api":"4","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
@@ -72,7 +72,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     app.press_ready("text:Pair private")?;
     app.wait_for("text:Logged · Pair private")?;
     manager(&mut app)?;
-    pick(&mut app, reader("1", 1));
+    pick(&mut app, reader("1.0.0", 1));
     app.press_ready("Import from file")?;
     app.wait_for("text:Review extension")?;
     app.wait_for("text:New shared access")?;
@@ -125,21 +125,21 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     app.press_ready("text:Read from Provider package")?;
     assert!(!granted(&db));
     app.wait_for("text:Waiting for dependency")?;
-    pick(&mut app, reader("2", 1));
+    pick(&mut app, reader("2.0.0", 1));
     app.open_extension_section("Package")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Existing shared access")?;
     app.wait_for("text:Keep revoked")?;
     app.press_ready("Apply update")?;
-    app.wait_for("text:v2 · Local package")?;
+    app.wait_for("text:v2.0.0 · Local package")?;
     assert!(!granted(&db));
-    pick(&mut app, reader("3", 2));
+    pick(&mut app, reader("3.0.0", 2));
     app.open_extension_section("Package")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Removed shared access")?;
     app.wait_for("text:New shared access")?;
     app.press_ready("Apply update")?;
-    app.wait_for("text:v3 · Local package")?;
+    app.wait_for("text:v3.0.0 · Local package")?;
     assert!(!granted(&db));
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Read from Provider package")?;

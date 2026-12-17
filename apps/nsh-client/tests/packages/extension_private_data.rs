@@ -73,7 +73,7 @@ export function Contribution(props){return Rows(props,false);}
 "#;
     let package = json!({
         "manifest":{
-            "id":"private-fixture","name":"Private fixture","version":"1","api":"4",
+            "id":"private-fixture","name":"Private fixture","version":"1.0.0","api":"4",
             "slots":["today-cards","extension-page"],
             "private_data":{"version":1,"tables":[{
                 "name":"entries",

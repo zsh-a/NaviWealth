@@ -90,7 +90,7 @@ async function start(
     width: 390,
     height: 844,
     storage: {
-      "settings.v2": JSON.stringify(
+      "nw.1.settings": JSON.stringify(
         profile ? { height_cm: 170, birth_date: "2003-01-01", sex: "male" } : {},
       ),
       ...preferences,
@@ -215,7 +215,7 @@ async function chooseAlgorithm(app: App, name: string): Promise<void> {
 }
 
 function algorithmPreference(app: App): string {
-  return JSON.parse(app.storage()["settings.v2"]).scale_algorithm ?? "segal";
+  return JSON.parse(app.storage()["nw.1.settings"]).scale_algorithm ?? "segal";
 }
 
 // Brings content up by scrolling when the page still overflows. The Body
@@ -591,7 +591,7 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
   await app.waitFor("label:Height");
   await app.clear("label:Height");
   await app.type("label:Height", "180");
-  expect(JSON.parse(app.storage()["settings.v2"]).height_cm).toBe(180);
+  expect(JSON.parse(app.storage()["nw.1.settings"]).height_cm).toBe(180);
   expect(algorithmPreference(app)).toBe("segal");
   await app.press("label:Back");
   await app.press("label:Back");
@@ -614,7 +614,7 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
 
 test("scale mixed: unsupported model is recoverable and never claims missing impedance or completion", async () => {
   const app = await start(true, true, undefined, {}, true, {
-    "settings.v2": JSON.stringify({
+    "nw.1.settings": JSON.stringify({
       height_cm: 170,
       sex: "male",
       birth_date: "1946-01-01",

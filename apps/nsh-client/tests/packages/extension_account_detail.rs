@@ -103,7 +103,7 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "manifest":{"id":"account-contributor","name":"Account contributor","version":"1","api":"4","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
+        "manifest":{"id":"account-contributor","name":"Account contributor","version":"1.0.0","api":"4","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";

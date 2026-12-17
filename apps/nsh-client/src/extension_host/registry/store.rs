@@ -8,10 +8,11 @@ use std::{
     time::Duration,
 };
 
+use super::providers::is_core_package;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures::future::{Either, select};
-use navi_extensions::{API_VERSION, MAX_PACKAGE_BYTES, Package, valid_extension_id};
+use navi_extensions::{API_VERSION, MAX_PACKAGE_BYTES, Package, newer, valid_extension_id};
 use nsh_core::{
     platform::{HttpCache, HttpRequest},
     prelude::*,
@@ -24,7 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::extension_host::Prepared;
 
 const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/extension-store-v3/";
-const CACHE: &str = "extension.store.catalog.v3";
+const CACHE: &str = crate::infrastructure::kv_key!("extensions.store.catalog");
 const MAX_CATALOG_BYTES: usize = 64 * 1024;
 const MAX_ENVELOPE_BYTES: usize = 96 * 1024;
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -70,10 +71,6 @@ fn valid_text(value: &str, limit: usize) -> bool {
         && !value.chars().any(char::is_control)
 }
 
-fn is_core(id: &str) -> bool {
-    crate::extension_host::registry::providers::is_core_package(id)
-}
-
 fn filename(id: &str, version: &str, sha256: &str) -> String {
     format!("{id}-{}-{sha256}.nshpkg", version.replace('+', "_"))
 }
@@ -87,7 +84,7 @@ fn digest(bytes: &[u8]) -> String {
 
 fn validate_entry(entry: &StoreEntry) -> Result<(), String> {
     if !valid_extension_id(&entry.id)
-        || is_core(&entry.id)
+        || is_core_package(&entry.id)
         || !valid_text(&entry.name, 40)
         || !matches!(
             entry.category.as_str(),
@@ -95,8 +92,7 @@ fn validate_entry(entry: &StoreEntry) -> Result<(), String> {
         )
         || !valid_text(&entry.description_en, 240)
         || !valid_text(&entry.description_zh, 240)
-        || entry.version.len() > 40
-        || Version::parse(&entry.version).is_err()
+        || navi_extensions::package_version(&entry.version).is_err()
         || entry.min_app_version.len() > 40
         || Version::parse(&entry.min_app_version).is_err()
         || entry.api.is_empty()
@@ -193,13 +189,6 @@ fn verify_catalog(raw: &[u8], key: &VerifyingKey) -> Result<Catalog, String> {
         return Err("Store catalog has no publication revision".into());
     }
     Ok(catalog)
-}
-
-fn newer(offered: &str, installed: &str) -> Result<bool, String> {
-    let offered = Version::parse(offered).map_err(|_| "Invalid Store version")?;
-    let installed = Version::parse(installed)
-        .map_err(|_| "Installed version is not semantic; use a reviewed file import")?;
-    Ok(offered.cmp_precedence(&installed).is_gt())
 }
 
 fn accept_catalog(current: Option<&Catalog>, offered: &Catalog) -> Result<(), String> {
@@ -373,7 +362,7 @@ fn plan(
             if self.done.contains(id) || (!target && self.installed.contains_key(id)) {
                 return Ok(());
             }
-            if !target && is_core(id) {
+            if !target && is_core_package(id) {
                 return if self.check_install {
                     Err(format!("Required core extension is missing: {id}"))
                 } else {

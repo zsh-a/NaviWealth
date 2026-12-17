@@ -176,7 +176,7 @@ pub(super) fn detail_body(
         .child(dynamic(move || {
             view().children(pair_section(pairs.get(), error))
         }));
-    let version_label = stored(version_title(&id, &manifest.version));
+    let version_label = stored(version_title(&ext));
     let package_body = view()
         .gap_3()
         .child(if custom { open_page.take() } else { None })
@@ -478,8 +478,9 @@ pub(super) fn detail_body(
         .into_element()
 }
 
-fn version_title(id: &str, version: &str) -> String {
-    if is_core_extension(id) {
+fn version_title(ext: &Extension) -> String {
+    let version = &ext.manifest().version;
+    if ext.bundled() {
         format!("v{version}")
     } else {
         format!("v{version} · {}", copy("Local package", "本地扩展"))
@@ -502,6 +503,10 @@ pub(super) fn audit_label(event: &str) -> &'static str {
         "grant-added" => copy("Permission granted", "授予权限"),
         "grant-revoked" => copy("Permission revoked", "撤销权限"),
         "installed" => copy("Installed", "已安装"),
+        "invalid-package-removed" => copy(
+            "Damaged package removed; records kept",
+            "已移除损坏的扩展包，记录已保留",
+        ),
         "uninstalled" => copy("Uninstalled", "已卸载"),
         "event-recorded" => copy("Event recorded", "记录事件"),
         "event-updated" => copy("Event edited", "修改追踪记录"),

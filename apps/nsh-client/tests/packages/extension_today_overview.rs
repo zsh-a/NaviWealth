@@ -88,7 +88,7 @@ fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), Str
     app.press_ready("Save")?;
     app.wait_for("text:Goal 1,800")?;
     assert_eq!(
-        serde_json::from_str::<Value>(&storage.entries()["settings.v2"]).unwrap()["goal_kcal"],
+        serde_json::from_str::<Value>(&storage.entries()["nw.1.settings"]).unwrap()["goal_kcal"],
         1800.0
     );
     assert!(!app.shows("id:extension-action-garmin-settings"));

@@ -4,7 +4,7 @@ use navi_finance::catalog::{self, Catalog, Entry, SecurityBinding};
 use nsh_core::{platform::HttpRequest, prelude::*, storage::Storage};
 use std::rc::Rc;
 const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/securities-catalog/";
-const CHECKED: &str = "catalog.checked.v2";
+const CHECKED: &str = crate::infrastructure::kv_key!("finance.catalog.checked");
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Status {
     #[default]

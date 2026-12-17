@@ -1116,7 +1116,7 @@ fn first_grant_covers_follow_up_messages() -> Result<(), String> {
         Reply::Text("Second answer."),
     ]);
     let mut entries = provider.account();
-    entries.retain(|(key, _)| key != "assistant.access.v2");
+    entries.retain(|(key, _)| key != "nw.1.assistant.access");
     let (mut app, _) = start(entries, None);
     app.press_ready("label:Personal Agent")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Agree and send".into()));

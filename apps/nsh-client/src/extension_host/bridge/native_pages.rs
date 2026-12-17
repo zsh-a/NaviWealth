@@ -1386,9 +1386,6 @@ mod tests {
         .unwrap();
         let status = signal("Checking native page queries");
         tasks::spawn_app(async move {
-            let review_owner = page_extension("review-overview", &review).unwrap();
-            let manifest = review_owner.manifest();
-            let full = effects::review_snapshot(manifest).unwrap();
             for (period, back) in [
                 (ReviewPeriod::Month, 0),
                 (ReviewPeriod::Week, 0),
@@ -1399,30 +1396,37 @@ mod tests {
                     back,
                     currency: ReviewCurrency::Cny,
                 };
-                for query in [
+                let summary = query_data(
+                    "review-overview",
+                    review.clone(),
                     Query::ReviewSummary { selection },
+                )
+                .await
+                .unwrap();
+                let body = query_data(
+                    "review-overview",
+                    review.clone(),
                     Query::ReviewBodyDetail {
                         selection,
                         days: 90,
                     },
-                ] {
-                    let expected = match &query {
-                        Query::ReviewSummary { selection } => {
-                            serde_json::to_value(full.summary(*selection))
-                        }
-                        Query::ReviewBodyDetail { selection, days } => {
-                            serde_json::to_value(full.body_detail(*selection, *days).unwrap())
-                        }
-                        _ => unreachable!(),
-                    }
-                    .unwrap();
-                    let actual = query_data("review-overview", review.clone(), query)
-                        .await
-                        .unwrap();
-                    assert_eq!(
-                        actual, expected,
-                        "selected native Review query must retain domain values"
-                    );
+                )
+                .await
+                .unwrap();
+                assert_eq!(body["health"], summary["health"]);
+                assert_eq!(body["current"], summary["current"]);
+                assert_eq!(
+                    body["health"]["current"]["weight_days"],
+                    u32::from(back == 0)
+                );
+                assert_eq!(
+                    summary["finance"]["spending"]["current_minor"],
+                    if back == 0 { "12345" } else { "0" }
+                );
+                if back == 0 {
+                    assert_eq!(summary["notes"]["items"][0]["text"], "Selected note");
+                } else {
+                    assert_eq!(summary["notes"]["items"], serde_json::json!([]));
                 }
             }
             let assets = Scope::Tab {

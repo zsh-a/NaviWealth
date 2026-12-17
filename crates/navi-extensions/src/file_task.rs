@@ -82,7 +82,7 @@ pub(crate) mod tests {
     pub(crate) fn package() -> Package {
         let source = json!({
             "manifest":{
-                "id":"file-test","name":"File","version":"1","api":"4",
+                "id":"file-test","name":"File","version":"1.0.0","api":"4",
                 "slots":["extension-page"],"permissions":["file-tasks"],
                 "file_tasks":[{"id":"inspect","label":"Inspect","extensions":["csv","txt"],"max_bytes":65536}]
             },

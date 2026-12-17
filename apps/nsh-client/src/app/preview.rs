@@ -142,7 +142,7 @@ pub fn apply() {
     let has = |flag: &str| flags.split(',').any(|f| f.trim() == flag);
     {
         use navi_extensions::{Permission::*, examples};
-        if has("event-review") || has("extension-upgrade") || has("events") {
+        if has("event-review") || has("events") {
             seed_optional_extension(examples::GENERAL_EVENTS, &[WriteEvents, PublishFacts]);
         }
         if has("subscription-scopes")
@@ -161,9 +161,6 @@ pub fn apply() {
             );
             seed_garmin_health();
         }
-    }
-    if has("extension-upgrade") {
-        seed_extension_upgrade();
     }
     if has("subscription-scopes") {
         seed_subscription_scopes();
@@ -839,44 +836,6 @@ fn seed_optional_extension(bytes: &[u8], grants: &[navi_extensions::Permission])
     })
     .expect("preview database")
     .expect("preview package install");
-    if changed {
-        extensions::reload();
-    }
-}
-
-/// Visual fixture for the real optional version review. Only a fresh preview
-/// event namespace is eligible; retained records, owner definitions or version
-/// history are never overwritten by the fixture.
-fn seed_extension_upgrade() {
-    use crate::{extension_host as extensions, infrastructure::database as db};
-    use navi_extensions::{Package, Permission, examples};
-    let mut manifest = Package::parse(examples::GENERAL_EVENTS).unwrap().manifest;
-    let current = manifest.version.clone();
-    manifest.version = "0.9.0".into();
-    manifest.owner_defined_kinds = false;
-    manifest.event_review = None;
-    manifest.permissions.retain(|permission| {
-        !matches!(permission, Permission::ReadHealth | Permission::ModelCalls)
-    });
-    let old = Package::from_source(manifest, String::new())
-        .unwrap()
-        .encode()
-        .unwrap();
-    let changed = db::with(|c| -> rusqlite::Result<bool> {
-        let tx = c.unchecked_transaction()?;
-        let pristine: bool = tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM ext_events WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_event_kinds WHERE ext='events')", [], |r| r.get(0))?;
-        if !pristine { return Ok(false); }
-        let body: String = tx.query_row("SELECT body FROM ext_packages WHERE ext='events'", [], |r| r.get(0))?;
-        if Package::decode(&body).map_err(|_| rusqlite::Error::InvalidQuery)?.manifest.version != current {
-            return Ok(false);
-        }
-        let replaced = tx.execute("UPDATE ext_packages SET body=?1 WHERE ext='events'", [old])? > 0;
-        if replaced {
-            tx.execute("DELETE FROM ext_grants WHERE ext='events' AND permission IN ('read-health','model-calls')", [])?;
-        }
-        tx.commit()?;
-        Ok(replaced)
-    }).is_some_and(|result| result.unwrap_or(false));
     if changed {
         extensions::reload();
     }

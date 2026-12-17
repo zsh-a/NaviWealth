@@ -9,6 +9,7 @@ From the repository root, inspect `./tool/check.sh --plan`, then run `./tool/che
 | Documentation and automation | `./tool/check.sh --ci docs` | Links, images, anchors, index, architecture and tooling regressions |
 | Rust domain | `./tool/check.sh --rust navi-finance trade` | Substitute crate and test filter. Includes formatting and strict Clippy. |
 | Client core | `./tool/check.sh --ci rust-core` | Library and isolated native tests |
+| Cross-generation backup | `uv run --python /usr/bin/python3 tool/tests/backup_roundtrip.py` | Convert the frozen 0.31.72 file and restore it with the Rust client |
 | Conversation or navigation | `./tool/check.sh --ci rust-assistant` | Assistant and shell groups |
 | Other business workflows | `./tool/check.sh --ci rust-business` | Remaining headless groups |
 | Extension host | `./tool/check.sh --ci rust-extensions` | Installed package flows |
@@ -17,6 +18,8 @@ From the repository root, inspect `./tool/check.sh --plan`, then run `./tool/che
 | Signed Store installation | `./tool/check.sh --ci store` | Isolated Store verification with a test public key |
 | Mixed UI | `./tool/check.sh --ci mixed` | Rust and TSX surfaces together |
 | Android host | `./tool/check.sh --ci android-host` | JVM tests and lint |
+
+The core CI job also runs the [backup conversion check](../../tool/tests/backup_roundtrip.py). Its encrypted fixture is a synthetic 0.31.72 export augmented with scale and event records, an invalid installer and an old grant. Keep it independent of the current serializer. The test rejects tampering and a wrong passphrase, then checks the ledger, measurements, conversation, proposal, draft, photos and event after restore. Neither code nor grants may transfer. Use Python 3.11+ with SQLite serialization support.
 
 ## Flow registration
 

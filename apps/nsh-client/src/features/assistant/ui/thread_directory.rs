@@ -646,7 +646,7 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
     )
 }
 
-const ORDER: &str = "assistant.topic-order";
+const ORDER: &str = crate::infrastructure::kv_key!("assistant.topic-order");
 #[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Order {
     pinned: std::collections::BTreeSet<String>,

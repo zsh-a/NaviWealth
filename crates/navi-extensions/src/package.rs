@@ -234,6 +234,38 @@ fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), 
     Ok((root.to_base64(), manifest.to_vec(), verified.source))
 }
 
+/// The three release components map to NSH's 60-bit build number.
+/// Prerelease precedence is decided by SemVer, never by this number.
+pub fn package_version(value: &str) -> Result<semver::Version, String> {
+    if value.len() > 40 {
+        return Err("extension version exceeds 40 bytes".into());
+    }
+    let v =
+        semver::Version::parse(value).map_err(|_| "expected an exact SemVer extension version")?;
+    if v.major.max(v.minor).max(v.patch) >= 1 << 20 {
+        return Err("version component exceeds NSH build numbering range".into());
+    }
+    Ok(v)
+}
+
+pub fn newer(offered: &str, installed: &str) -> Result<bool, String> {
+    Ok(package_version(offered)?
+        .cmp_precedence(&package_version(installed)?)
+        .is_gt())
+}
+
+#[test]
+fn updates_require_strict_semver_precedence() {
+    for invalid in ["1", "v1.0.0", "1.0", "1.0.0-01", "0.1048576.0"] {
+        assert!(package_version(invalid).is_err());
+    }
+    assert!(newer("1.0.0-rc.10", "1.0.0-rc.2").unwrap());
+    assert!(newer("1.0.0", "1.0.0-rc.10").unwrap());
+    for other in ["0.99.0", "1.0.0", "1.0.0+build.1"] {
+        assert!(!newer(other, "1.0.0").unwrap());
+    }
+}
+
 /// Build a native named module using the official NSH signed package encoder.
 /// Build numbers follow the numeric release components.
 pub fn build_package(
@@ -248,27 +280,8 @@ pub fn build_package(
     };
     source.validate()?;
     let manifest = &source.manifest;
-    let mut build = 0u64;
-    let core = manifest
-        .version
-        .split(['-', '+'])
-        .next()
-        .unwrap_or_default();
-    let mut parts = core.split('.');
-    for _ in 0..3 {
-        let part = parts
-            .next()
-            .unwrap_or("0")
-            .parse::<u64>()
-            .map_err(|_| "version needs numeric release components")?;
-        if part >= 1 << 20 {
-            return Err("version component exceeds NSH build numbering range".into());
-        }
-        build = (build << 20) | part;
-    }
-    if parts.next().is_some() {
-        return Err("version has too many numeric release components".into());
-    }
+    let version = package_version(&manifest.version)?;
+    let build = (version.major << 40) | (version.minor << 20) | version.patch;
     let contents = Contents::new(
         App {
             id: format!("{APP_PREFIX}{}", manifest.id),

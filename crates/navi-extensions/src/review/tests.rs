@@ -3,7 +3,7 @@ use crate::{Command, Effect, Inputs, Interaction, Permission, Query, QueryKind, 
 use serde_json::{Value, json};
 
 pub(crate) fn manifest() -> Manifest {
-    Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1","api":"4","slots":["extension-page"],"page_tab":"review","permissions":["read-review"],"inputs":{"review":{"max_back":120,"sections":["finance","health","events","notes"]}}}"#).unwrap()
+    Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1.0.0","api":"4","slots":["extension-page"],"page_tab":"review","permissions":["read-review"],"inputs":{"review":{"max_back":120,"sections":["finance","health","events","notes"]}}}"#).unwrap()
 }
 
 fn summary() -> ReviewSummary {

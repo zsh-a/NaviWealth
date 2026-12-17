@@ -53,8 +53,8 @@ pub(crate) use store::{
     PendingItem, PendingKind, SearchHit, TaskArtifact, TaskStatus, TaskSummary, ThreadSummary,
 };
 
-const CONSENT: &str = "assistant.access.v2";
-const SEARCH_KEY: &str = "secret.assistant-search-key.v2";
+const CONSENT: &str = crate::infrastructure::kv_key!("assistant.access");
+const SEARCH_KEY: &str = crate::infrastructure::kv_key!("secret.assistant-search-key");
 static IDS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Default, PartialEq)]

@@ -151,7 +151,7 @@ fn readonly_worker_keeps_one_revision_across_queries() {
 #[test]
 fn typed_extension_namespaces_restore_atomically() {
     use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
-    let package = Package::from_source_json(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"4","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}"}"#).unwrap();
+    let package = Package::from_source_json(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1.0.0","api":"4","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}"}"#).unwrap();
     let data = PrivateDatabase::new(package.manifest.private_data.clone().unwrap()).unwrap()
         .transact(&[serde_json::from_value::<PrivateOperation>(serde_json::json!({"type":"insert","table":"items","row":{"id":"one","values":{"title":"Kept item"}}})).unwrap()]).unwrap();
     let source = navi_storage::memory(MIGRATIONS).unwrap();
@@ -210,6 +210,60 @@ fn typed_extension_namespaces_restore_atomically() {
     assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
     assert_eq!(kept(&target), data);
     drop(corrupt);
+}
+
+#[test]
+fn corrupt_override_keeps_its_private_rows_but_never_activates_the_apk_fallback() {
+    use crate::extension_host::registry::registry_snapshot;
+    let db = navi_storage::memory(MIGRATIONS).unwrap();
+    db.execute_batch(
+        "INSERT INTO ext_packages VALUES('today-overview','damaged');
+        INSERT INTO ext_state VALUES('today-overview',1);
+        INSERT INTO ext_grants VALUES('today-overview','read-finance',1);",
+    )
+    .unwrap();
+    let schema = serde_json::from_value(serde_json::json!({"version":1,"tables":[{
+        "name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]
+    }]}))
+    .unwrap();
+    let data = navi_extensions::PrivateDatabase::new(schema).unwrap();
+    let body = serde_json::to_string(&data).unwrap();
+    db.execute(
+        "INSERT INTO ext_private_data VALUES('today-overview',?1)",
+        [&body],
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("export.sqlite");
+    let copy = snapshot::snapshot_copy(&db, &path, snapshot::SnapshotKind::Export).unwrap();
+    drop(copy);
+    let dest = navi_storage::memory(MIGRATIONS).unwrap();
+    restore_file(&dest, &path).unwrap();
+    assert!(
+        !dest
+            .query_row(
+                "SELECT enabled FROM ext_state WHERE ext='today-overview'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap()
+    );
+    assert_eq!(
+        dest.query_row(
+            "SELECT body FROM ext_private_data WHERE ext='today-overview'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        body
+    );
+    assert_eq!(
+        dest.query_row("SELECT count(*) FROM ext_grants", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert!(registry_snapshot::builtin("today-overview").is_some());
 }
 
 #[test]
@@ -871,7 +925,7 @@ fn event_backups_preserve_typed_values_and_refuse_reinterpretation() {
         .execute("UPDATE ext_events SET body=?1", [&body])
         .unwrap();
     // An active manifest cannot give the same kind id a different unit.
-    let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"4","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
+    let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1.0.0","api":"4","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
     let package = navi_extensions::Package::from_source(manifest, String::new())
         .unwrap()
         .encode()
@@ -985,9 +1039,9 @@ fn suggestion_dismissal_is_restored_atomically() {
 fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
     use serde_json::json;
     let contract = json!({"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
-    let provider = json!({"manifest":{"id":"provider","name":"Provider","version":"1","api":"4","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}"});
+    let provider = json!({"manifest":{"id":"provider","name":"Provider","version":"1.0.0","api":"4","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}"});
     let dep = json!({"provider":"provider","services":[contract.clone()]});
-    let reader = json!({"manifest":{"id":"reader","name":"Reader","version":"1","api":"4","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}"});
+    let reader = json!({"manifest":{"id":"reader","name":"Reader","version":"1.0.0","api":"4","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}"});
     let source = navi_storage::memory(MIGRATIONS).unwrap();
     source
         .execute(
@@ -1033,10 +1087,10 @@ fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
 fn pair_backups_validate_exact_declarations() {
     let current = navi_storage::memory(MIGRATIONS).unwrap();
     let provider = signed(
-        r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"4","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}"}"#,
+        r#"{"manifest":{"id":"provider","name":"Provider","version":"1.0.0","api":"4","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}"}"#,
     );
     let reader = signed(
-        r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"4","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}"}"#,
+        r#"{"manifest":{"id":"reader","name":"Reader","version":"2.0.0","api":"4","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}"}"#,
     );
     current
         .execute(
@@ -1122,13 +1176,13 @@ fn hook_candidates_restore_only_with_exact_statement_rows_and_delete_atomically(
     repository::save(&source, &transaction).unwrap();
     let row = crate::extension_host::hook_contract::exact_row(&transaction).unwrap();
     let receipt = "a".repeat(32);
-    let package=signed(&serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"4","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}"}).to_string());
+    let package=signed(&serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1.0.0","api":"4","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}"}).to_string());
     source
         .execute("INSERT INTO ext_packages VALUES('hook',?1)", [package])
         .unwrap();
     source.execute_batch("INSERT INTO ext_state VALUES('hook',1); INSERT INTO ext_grants VALUES('hook','read-finance',1),('hook','import-hook',1);").unwrap();
     let batch = StoredHookBatch {
-        version: "1".into(),
+        version: "1.0.0".into(),
         rows: vec![row],
         suggestions: vec![HookSuggestion {
             key: "change".into(),
@@ -1708,6 +1762,51 @@ fn corrupt_assistant_backup_changes_neither_business_data_nor_chat() {
             .unwrap(),
         80.0
     );
+}
+
+#[test]
+#[ignore = "run tool/tests/backup_roundtrip.py with PyNaCl"]
+fn restore_converted_03172() {
+    use crate::infrastructure::backup::format;
+
+    let old = include_bytes!("../../../../../tool/tests/fixtures/synthetic-0.31.72.nwbk");
+    assert!(format::open(old, "synthetic baseline").is_err());
+    let bytes = fs::read(std::env::var_os("NW_CONVERTED_BACKUP").unwrap()).unwrap();
+    let (header, bundle) = format::open(&bytes, "synthetic baseline").unwrap();
+    assert_eq!(header.schema, 1);
+    assert_eq!(bundle.photos.len(), 3);
+
+    let dest = navi_storage::memory(MIGRATIONS).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("converted.sqlite");
+    fs::write(&path, &bundle.database).unwrap();
+    let photos = bundle
+        .photos
+        .into_iter()
+        .map(|(name, _)| (name.clone(), name))
+        .collect();
+    restore_file_with_photos(&dest, &path, &photos).unwrap();
+
+    assert_eq!(
+        navi_finance::repository::transactions(&dest).unwrap(),
+        [spending("backup", 4150)]
+    );
+    let contents = contents_of(&dest).unwrap();
+    assert_eq!(contents.weights, 2);
+    assert_eq!(contents.conversations, 1);
+    assert_eq!(
+        crate::features::assistant::persistence::photo_names(&dest)
+            .unwrap()
+            .len(),
+        3
+    );
+    let count = |sql: &str| dest.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(count("SELECT count(*) FROM scale_measurements"), 1);
+    assert_eq!(count("SELECT count(*) FROM assistant_proposals"), 1);
+    assert_eq!(count("SELECT count(*) FROM capture_drafts"), 1);
+    assert_eq!(count("SELECT count(*) FROM ext_events"), 1);
+    assert_eq!(count("SELECT count(*) FROM ext_packages"), 0);
+    assert_eq!(count("SELECT count(*) FROM ext_grants"), 0);
 }
 
 fn spending(id: &str, amount: i64) -> navi_finance::journal::Transaction {

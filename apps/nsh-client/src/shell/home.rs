@@ -386,18 +386,14 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
     });
     let recovery = native_slot.is_none();
     // System settings must also remain reachable when an independent Today
-    // provider chooses its own navigation or the default read grant is revoked.
+    // provider chooses its own navigation, even under the default ID.
     let settings_id = id.clone();
     let settings_escape = move || {
         tab == Tab::Today
             && !recovery
-            && settings_id.as_ref().is_some_and(|id| {
-                id != key.default_id()
-                    || !extensions::get(id).is_some_and(|ext| {
-                        ext.granted
-                            .contains(&navi_extensions::Permission::ReadToday)
-                    })
-            })
+            && settings_id
+                .as_ref()
+                .is_some_and(|id| !extensions::get(id).is_some_and(|ext| ext.bundled()))
     };
     nav::set_reading(tab, false);
     let scroll = crate::ui::surface::form_scroll();
@@ -461,7 +457,10 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
                             key.default_grants()
                                 .iter()
                                 .copied()
-                                .filter(|grant| !ext.granted.contains(grant))
+                                .filter(|grant| {
+                                    ext.manifest().permissions.contains(grant)
+                                        && !ext.granted.contains(grant)
+                                })
                                 .collect()
                         })
                         .unwrap_or_default();

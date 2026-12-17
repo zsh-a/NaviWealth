@@ -16,16 +16,8 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
                 return Err(rusqlite::Error::InvalidQuery);
             }
         }
-        for bundle in crate::extension_host::registry::registry_snapshot::bundled()
-            .map_err(|_| rusqlite::Error::InvalidQuery)?
-        {
-            let manifest = &bundle.manifest;
-            manifests
-                .entry(manifest.id.clone())
-                .or_insert_with(|| manifest.clone());
-        }
-        navi_extensions::check_dependency_graph(manifests.values())
-            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        // A removed override may retain its private database. The APK
+        // fallback does not own that schema; only installed code must match.
         let mut private_owners = std::collections::HashSet::new();
         let mut private = connection.prepare("SELECT ext,body FROM ext_private_data")?;
         for row in
@@ -54,6 +46,16 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
         {
             return Err(rusqlite::Error::InvalidQuery);
         }
+        for bundle in crate::extension_host::registry::registry_snapshot::bundled()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?
+        {
+            let manifest = &bundle.manifest;
+            manifests
+                .entry(manifest.id.clone())
+                .or_insert_with(|| manifest.clone());
+        }
+        navi_extensions::check_dependency_graph(manifests.values())
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
         let mut pairs =
             connection.prepare("SELECT reader,provider,body,granted FROM ext_pair_grants")?;
         let mut pair_count = 0usize;
@@ -193,6 +195,7 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
                         | "grant-revoked"
                         | "installed"
                         | "uninstalled"
+                        | "invalid-package-removed"
                         | "event-recorded"
                         | "event-updated"
                         | "event-removed"

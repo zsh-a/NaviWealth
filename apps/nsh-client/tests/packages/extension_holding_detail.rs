@@ -112,7 +112,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"4","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
+        "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1.0.0","api":"4","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";

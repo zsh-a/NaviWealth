@@ -318,7 +318,7 @@ mod tests {
     }
     fn manifest(advanced: bool) -> Manifest {
         let manifest = format!(
-            r#"{{"id":"body-review","name":"Body review","version":"1","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{{"review":{{"max_back":120,"sections":["health"],"health_details":{advanced}}}}}}}"#,
+            r#"{{"id":"body-review","name":"Body review","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{{"review":{{"max_back":120,"sections":["health"],"health_details":{advanced}}}}}}}"#,
         );
         Manifest::parse(&manifest).unwrap()
     }
@@ -563,14 +563,24 @@ mod tests {
             let ordinary = manifest(false);
             let advanced = manifest(true);
             let today = clock::today();
-            let before = super::super::snapshot(&ordinary).unwrap();
-            let before_advanced = super::super::snapshot(&advanced).unwrap();
+            let snapshot = |manifest: &Manifest| {
+                futures::executor::block_on(super::super::snapshot_for(
+                    manifest,
+                    &navi_extensions::Query::ReviewBodyDetail {
+                        selection: selection(),
+                        days: 30,
+                    },
+                ))
+                .unwrap()
+            };
+            let before = snapshot(&ordinary);
+            let before_advanced = snapshot(&advanced);
             assert!(before.health.as_ref().unwrap().body.is_none());
             assert!(before.body_detail(selection(), 30).is_err());
             settings::save_goal_kg(Some(70.0));
-            assert!(before == super::super::snapshot(&ordinary).unwrap());
-            assert!(before_advanced != super::super::snapshot(&advanced).unwrap());
-            let advanced_goal = super::super::snapshot(&advanced).unwrap();
+            assert!(before == snapshot(&ordinary));
+            assert!(before_advanced != snapshot(&advanced));
+            let advanced_goal = snapshot(&advanced);
             assert!(body_metrics::set(
                 today,
                 navi_health::bodycomp::BodyMetrics {
@@ -581,8 +591,8 @@ mod tests {
                     model: "segal_3a_male_lt20".into(),
                 }
             ));
-            assert!(before == super::super::snapshot(&ordinary).unwrap());
-            assert!(advanced_goal != super::super::snapshot(&advanced).unwrap());
+            assert!(before == snapshot(&ordinary));
+            assert!(advanced_goal != snapshot(&advanced));
             let weight_target = ReviewBodyTarget::WeightDay {
                 day: today.to_string(),
             };

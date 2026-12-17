@@ -5,7 +5,7 @@ use crate::{
     features::{
         finance::ledger as finance,
         health::{meals, wearable},
-        review::today_projection as today,
+        review::{review_context, review_reading, today_projection as today},
         settings::preferences as settings,
     },
     infrastructure::clock,
@@ -19,7 +19,6 @@ pub(super) struct TodaySnapshot {
     day: Day,
     entries: Arc<Vec<navi_finance::journal::Transaction>>,
     summary: TodaySummary,
-    reading_key: Option<String>,
     /// Read on the reactive thread; `project` may run elsewhere.
     monthly_budget: Option<i64>,
 }
@@ -52,22 +51,6 @@ impl TodaySnapshot {
                     summary.sanitize();
                     summary
                 });
-        let reading_key = (!first_use && account_ready)
-            .then(|| crate::features::review::review_context::review_key(day));
-        let reading_cached = reading_key
-            .as_deref()
-            .and_then(crate::features::review::review_reading::cached);
-        let review_ready = reading_key.is_some()
-            && reading_cached.as_ref().is_some_and(|status| {
-                matches!(
-                    crate::features::review::review_reading::effective(
-                        status.clone(),
-                        account_ready
-                    ),
-                    crate::features::review::review_reading::Status::Idle
-                )
-            });
-        let reading_key = reading_key.filter(|_| reading_cached.is_none());
         let entries = finance::transactions_snapshot();
         let summary = TodaySummary {
             day: day.to_string(),
@@ -80,7 +63,7 @@ impl TodaySnapshot {
             receipt_action: None,
             statement_pending: crate::features::import::statement_import::statement_pending(),
             has_favorites: crate::features::health::favorites::any(),
-            review_ready,
+            review_ready: false,
             account_ready,
             ledger_present: !entries.is_empty(),
             spending_count: 0,
@@ -103,7 +86,6 @@ impl TodaySnapshot {
             day,
             entries,
             summary,
-            reading_key,
             monthly_budget: settings::monthly_budget(),
         }
     }
@@ -114,17 +96,11 @@ impl TodaySnapshot {
             self.summary.statement_pending,
         )
         .await?;
-        if let Some(key) = self.reading_key.take() {
-            let status = crate::infrastructure::database::read(move |c| {
-                Ok(crate::features::review::review_reading::stored_in(c, &key).unwrap_or_default())
-            })
-            .await?;
+        if !self.summary.first_use && self.summary.account_ready {
+            let key = review_context::review_key(self.day);
             self.summary.review_ready = matches!(
-                crate::features::review::review_reading::effective(
-                    status.unwrap_or(crate::features::review::review_reading::Status::Idle),
-                    self.summary.account_ready
-                ),
-                crate::features::review::review_reading::Status::Idle
+                review_reading::projected_status(key, self.summary.account_ready).await?,
+                review_reading::Status::Idle
             );
         }
         Ok(())
@@ -141,12 +117,7 @@ impl TodaySnapshot {
 #[cfg(test)]
 fn snapshot() -> TodaySummary {
     let mut captured = TodaySnapshot::current();
-    if let Some(key) = captured.reading_key.take() {
-        captured.summary.review_ready = matches!(
-            crate::features::review::review_reading::peek_status(&key),
-            crate::features::review::review_reading::Status::Idle
-        );
-    }
+    futures::executor::block_on(captured.prepare_native()).unwrap();
     captured.project()
 }
 
@@ -158,7 +129,6 @@ mod tests {
             capture::workflow as capture,
             health::{body_metrics, weights},
             models::profile::{ModelAccount, Provider},
-            review::review_reading,
         },
         infrastructure::{database as db, tasks},
     };
@@ -428,7 +398,7 @@ mod tests {
                 rusqlite::params![key,r#"{"text":[{"Text":"Kept observation"}],"highlights":[],"questions":[]}"#,"[]","fixture",1]).unwrap();
         }).unwrap();
         assert!(!checked().review_ready);
-        assert!(review_reading::snapshot().is_empty());
+        assert!(review_reading::cache_is_empty());
         let status = signal("Checking root context");
         tasks::spawn_app(async move {
             assert_eq!(snapshot().day, clock::today().to_string());

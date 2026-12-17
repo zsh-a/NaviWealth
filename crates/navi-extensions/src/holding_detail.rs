@@ -519,7 +519,7 @@ pub(crate) mod tests {
     use serde_json::json;
 
     pub(crate) fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"holding-reader","name":"Holdings","version":"1","api":"4","slots":["extension-page","holding-details"],"page_tab":"assets","permissions":["read-portfolio","read-holding-details"],"routes":[{"id":"holding","title":"Holding","params":{"id":"text"}},{"id":"other","title":"Other","params":{"id":"text"}}],"entry_points":[{"kind":"holding-detail","route":"holding"}]}"#).unwrap()
+        Manifest::parse(r#"{"id":"holding-reader","name":"Holdings","version":"1.0.0","api":"4","slots":["extension-page","holding-details"],"page_tab":"assets","permissions":["read-portfolio","read-holding-details"],"routes":[{"id":"holding","title":"Holding","params":{"id":"text"}},{"id":"other","title":"Other","params":{"id":"text"}}],"entry_points":[{"kind":"holding-detail","route":"holding"}]}"#).unwrap()
     }
 
     pub(crate) fn feature(id: &str) -> Scope {

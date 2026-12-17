@@ -51,27 +51,23 @@ pub(super) fn tab_choice(
     id: String,
     error: Signal<Option<String>>,
 ) -> AnyElement {
-    let bundled = id == extensions::registry::providers::ProviderKey::tab(tab).default_id();
-    provider_choice(
-        extensions::registry::providers::ProviderKey::tab(tab),
-        id,
-        error,
-        move |chosen| {
-            if chosen {
-                if bundled {
-                    format!("{} · {}", copy("Main page", "主页"), tab_label(tab))
-                } else {
-                    copy("Use built-in provider", "使用内置提供者").to_owned()
-                }
+    let key = extensions::registry::providers::ProviderKey::tab(tab);
+    let is_default = id == key.default_id();
+    provider_choice(key, id, error, move |chosen| {
+        if chosen {
+            if is_default {
+                format!("{} · {}", copy("Main page", "主页"), tab_label(tab))
             } else {
-                format!(
-                    "{} · {}",
-                    copy("Use as main page", "设为主页"),
-                    tab_label(tab)
-                )
+                copy("Use default provider", "使用默认提供者").to_owned()
             }
-        },
-    )
+        } else {
+            format!(
+                "{} · {}",
+                copy("Use as main page", "设为主页"),
+                tab_label(tab)
+            )
+        }
+    })
 }
 pub(super) fn entry_choice(
     key: extensions::registry::providers::ProviderKey,
@@ -79,10 +75,10 @@ pub(super) fn entry_choice(
     error: Signal<Option<String>>,
 ) -> AnyElement {
     use extensions::registry::providers::ProviderKey;
-    let bundled = id == key.default_id();
+    let is_default = id == key.default_id();
     provider_choice(key, id, error, move |chosen| {
         if chosen {
-            return if bundled {
+            return if is_default {
                 match key {
                     ProviderKey::ValuationMaintenance => {
                         copy("Default for prices and rates", "价格与汇率的默认扩展")
@@ -92,8 +88,6 @@ pub(super) fn entry_choice(
                     }
                     _ => unreachable!("standalone feature choice"),
                 }
-            } else if key.is_core() {
-                copy("Use built-in provider", "使用内置提供者")
             } else {
                 copy("Use default provider", "使用默认提供者")
             }

@@ -122,7 +122,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     assert!(
         !storage
             .entries()
-            .get("backup.v2")
+            .get("nw.1.backup")
             .is_some_and(|v| v.contains("last_export_ms"))
     );
 
@@ -295,7 +295,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     assert!(
         !storage
             .entries()
-            .get("backup.v2")
+            .get("nw.1.backup")
             .is_some_and(|v| v.contains("last_export_ms"))
     );
     let installed = || {

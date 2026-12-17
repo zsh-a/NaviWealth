@@ -67,6 +67,8 @@ npm --prefix extensions run test:tooling  # independent Node tests (builder, Sto
 npm --prefix extensions run test          # freshness + Rust package contract tests
 ```
 
+Use exact SemVer for `manifest.version` (up to 40 bytes; each release component below 1,048,576). For example, `1.0.0-rc.2` → `1.0.0` → `1.0.1` are updates. Changing only `+build` metadata is not an update. The host applies the same rule to files, Store packages and Agent proposals.
+
 Generated `.nshpkg` files and `roots.json` live in [`crates/navi-extensions/examples/`](../crates/navi-extensions/examples/)—do not edit them by hand. Freshness checks compare verified compiled source and manifest so unchanged revisions keep identical bytes and public roots; any published behavior change requires a version bump. Private signing keys are ephemeral and never committed.
 
 ### Standalone authoring & live desktop preview (`extension-dev.mjs`)

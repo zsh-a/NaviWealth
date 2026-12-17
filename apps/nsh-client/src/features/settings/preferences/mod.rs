@@ -10,7 +10,7 @@ use navi_health::{
     weight::records as weight,
 };
 
-const KEY: &str = "settings.v2";
+const KEY: &str = crate::infrastructure::kv_key!("settings");
 mod model_profiles;
 pub use model_profiles::{
     ModelProfile, active_model_id, model_profile, model_profiles, model_switch_blocked,

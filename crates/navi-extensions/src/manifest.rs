@@ -555,15 +555,7 @@ impl Manifest {
                 "name must be 1–40 characters".into(),
             ));
         }
-        if m.version.is_empty()
-            || m.version.len() > 40
-            || !m
-                .version
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
-        {
-            return Err(ManifestError::Invalid("invalid version".into()));
-        }
+        crate::package_version(&m.version).map_err(ManifestError::Invalid)?;
         if m.slots.is_empty()
             && m.record_kinds.is_empty()
             && !m.owner_defined_kinds
@@ -1214,7 +1206,7 @@ mod tests {
     #[test]
     fn semantic_holding_entry_requires_assets_route_and_both_permissions() {
         use serde_json::json;
-        let wire = json!({"api":"4","id":"holdings","name":"Holdings","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-holding-details"],
+        let wire = json!({"api":"4","id":"holdings","name":"Holdings","version":"1.0.0","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-holding-details"],
           "routes":[{"id":"holding","title":"Holding","params":{"id":"text"}}],"entry_points":[{"kind":"holding-detail","route":"holding"}]});
         let manifest = Manifest::parse(&wire.to_string()).unwrap();
         assert_eq!(
@@ -1244,7 +1236,7 @@ mod tests {
     #[test]
     fn semantic_account_entry_requires_assets_route_and_both_permissions() {
         use serde_json::{Value, json};
-        let wire = json!({"api":"4","id":"accounts","name":"Accounts","version":"1","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-account-details"],
+        let wire = json!({"api":"4","id":"accounts","name":"Accounts","version":"1.0.0","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio","read-account-details"],
             "routes":[{"id":"account","title":"Account","params":{"id":"text"}}],"entry_points":[{"kind":"account-detail","route":"account"}]});
         let manifest = Manifest::parse(&wire.to_string()).unwrap();
         assert_eq!(
@@ -1274,7 +1266,7 @@ mod tests {
     #[test]
     fn semantic_records_day_entry_requires_exact_tab_route_and_confirmed_grant() {
         use serde_json::{Value, json};
-        let wire = json!({"api":"4","id":"records","name":"Records","version":"1","slots":["extension-page"],"page_tab":"records","permissions":["read-records"],
+        let wire = json!({"api":"4","id":"records","name":"Records","version":"1.0.0","slots":["extension-page"],"page_tab":"records","permissions":["read-records"],
             "inputs":{"records":{"days":3660,"day_index":true,"kinds":["transaction","meal","weight","garmin","event"]}},
             "routes":[{"id":"day","title":"单日记录","title_en":"Day","toolbar":["search","more"],"params":{"day":"day","filter":"text"}}],
             "entry_points":[{"kind":"records-day","route":"day"}]});
@@ -1329,7 +1321,7 @@ mod tests {
     fn route_declarations_and_values_are_bounded_and_exact() {
         use serde_json::json;
         let source = json!({
-            "api":"4","id":"route-test","name":"Routes","version":"1","slots":["extension-page"],
+            "api":"4","id":"route-test","name":"Routes","version":"1.0.0","slots":["extension-page"],
             "routes":[{"id":"detail","title":"Details","params":{
                 "label":"text","count":"integer","active":"boolean","day":"day"
             }},{"id":"empty","title":"Empty","params":{}}]
@@ -1407,7 +1399,7 @@ mod tests {
     #[test]
     fn dependency_declarations_are_exact_bounded_and_acyclic() {
         let parse = |id: &str, provider: &str, days: u16| {
-            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1","api":"4","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
+            Manifest::parse(&serde_json::json!({"id":id,"name":"Reader","version":"1.0.0","api":"4","slots":["today-cards"],"dependencies":[{"provider":provider,"record_kinds":["coffee"],"events_days":days}]}).to_string())
         };
         assert!(parse("a", "a", 1).is_err());
         assert!(parse("a", "b", 0).is_err());
@@ -1462,7 +1454,7 @@ mod tests {
             ))
             .is_err()
         );
-        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0","api":"4","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
+        let empty = r#"{"id":"tracking","name":"Tracking","version":"1.0.0","api":"4","slots":[],"permissions":["write-events"],"owner_defined_kinds":true}"#;
         assert!(Manifest::parse(empty).is_ok());
         assert!(Manifest::parse(&empty.replace("\"write-events\"", "")).is_err());
     }

@@ -323,7 +323,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
     app.wait_for("id:provider-unavailable")?;
-    assert!(!storage.entries().contains_key("extension.providers.v3"));
+    assert!(!storage.entries().contains_key("nw.1.extensions.providers"));
     Ok(())
 }
 
@@ -338,7 +338,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         vec![(
-            "settings.v2".into(),
+            "nw.1.settings".into(),
             json!({"goal_kg":68.0,"goal_kcal":1800.0}).to_string(),
         )],
         None,
@@ -969,7 +969,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
         .unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
     let settings = vec![(
-        "settings.v2".into(),
+        "nw.1.settings".into(),
         json!({"monthly_budget_minor":5000}).to_string(),
     )];
     let (mut app, _) = start_in_with_clock(

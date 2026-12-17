@@ -157,17 +157,13 @@ fn status_tint(ext: &Extension) -> AdaptiveColor {
     }
 }
 
-fn is_core_extension(id: &str) -> bool {
-    extensions::registry::providers::is_core_package(id)
-}
-
 fn extension_icon(id: &str, category: &str) -> Icon {
     match id {
         "today-overview" => Icon::TabToday,
         "records-overview" => Icon::TabRecords,
         "asset-overview" => Icon::TabAssets,
         "review-overview" => Icon::TabReview,
-        "valuation-maintenance" | "asset-history" | "recorded-net-worth" => Icon::Chart,
+        "valuation-maintenance" => Icon::Chart,
         "events" | "subs" => Icon::Calendar,
         "statement-importers" => Icon::Receipt,
         "afu-wl-scale" => Icon::Scale,
@@ -229,7 +225,7 @@ fn installed_group(
             .filter(|ext| {
                 let group = if package_notice(ext).is_some() {
                     PackageGroup::Attention
-                } else if is_core_extension(&ext.manifest().id) {
+                } else if ext.bundled() {
                     PackageGroup::BuiltIn
                 } else {
                     PackageGroup::AddOns
@@ -263,13 +259,12 @@ fn installed_group(
                 move || items.get(),
                 |ext| ext.manifest().id.clone(),
                 move |ext, index| {
-                    let core = ext.with(|e| is_core_extension(&e.manifest().id));
                     view()
                         .child(when(
                             move || index.get() > 0,
                             crate::features::settings::ui::overview::row_divider,
                         ))
-                        .child(installed_row(ext, core, busy, error))
+                        .child(installed_row(ext, busy, error))
                 },
             ));
             if section == PackageGroup::BuiltIn {
@@ -295,7 +290,6 @@ fn installed_group(
 /// add-on keeps a separate quick toggle beside the package detail target.
 fn installed_row(
     ext: ReadSignal<Extension>,
-    core: bool,
     busy: Signal<bool>,
     error: Signal<Option<String>>,
 ) -> AnyElement {
@@ -314,7 +308,7 @@ fn installed_row(
             color::caution,
         ))
         .child(icon(Icon::ChevronRight, 15.0, color::faint()));
-    if core {
+    if ext.with(Extension::bundled) {
         return row.test_id(&format!("extension-{id}")).into_element();
     }
     view()

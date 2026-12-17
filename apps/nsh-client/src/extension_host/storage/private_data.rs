@@ -1,7 +1,7 @@
 //! Host-owned persistence for a package's declared private tables. One SQLite
 //! row holds its complete bounded namespace, including its effective schema.
 //! The same transaction publishes a new namespace and its action receipt.
-use navi_extensions::{MAX_PRIVATE_BYTES, Manifest, PrivateDatabase, PrivateSchema};
+use navi_extensions::{MAX_PRIVATE_BYTES, Package, PrivateDatabase, PrivateSchema};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::extension_host::{append_audit, with_db};
@@ -38,12 +38,13 @@ fn write(c: &Connection, id: &str, data: &PrivateDatabase) -> rusqlite::Result<(
 fn next_schema(
     c: &Connection,
     id: &str,
-    previous: Option<&Manifest>,
+    previous: Option<&Package>,
     schema: Option<&PrivateSchema>,
 ) -> Result<Option<PrivateDatabase>, String> {
     let stored = read(c, id)?;
-    if let Some(previous) = previous {
-        match (&stored, &previous.private_data) {
+    // A disabled APK fallback does not own a removed override's tables.
+    if let Some(previous) = previous.filter(|p| !crate::extension_host::access::bundled(p)) {
+        match (&stored, &previous.manifest.private_data) {
             (None, None) => {}
             (Some(data), Some(schema)) if data.schema.definition_eq(schema) => {}
             _ => return Err("Private data does not match the installed schema".into()),
@@ -61,7 +62,7 @@ fn next_schema(
 /// The migration is recomputed inside the install transaction on confirmation.
 pub(in crate::extension_host) fn compatible(
     id: &str,
-    previous: Option<&Manifest>,
+    previous: Option<&Package>,
     schema: Option<&PrivateSchema>,
 ) -> Result<(), String> {
     crate::extension_host::db::with(|c| next_schema(c, id, previous, schema).map(drop))
@@ -73,7 +74,7 @@ pub(in crate::extension_host) fn compatible(
 pub(in crate::extension_host) fn install(
     c: &Connection,
     id: &str,
-    previous: Option<&Manifest>,
+    previous: Option<&Package>,
     schema: Option<&PrivateSchema>,
 ) -> Result<(), String> {
     if let Some(data) = next_schema(c, id, previous, schema)? {

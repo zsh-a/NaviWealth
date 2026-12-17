@@ -31,7 +31,7 @@ export function Page({extension,scope}) {
 }
 "#;
     json!({"manifest":{
-        "id":"route-fixture","name":"Route fixture","version":"1","api":"4",
+        "id":"route-fixture","name":"Route fixture","version":"1.0.0","api":"4",
         "slots":["extension-page"],"page_tab":"review",
         "routes":[{"id":"detail","title":"Declared detail","params":{"label":"text","depth":"integer","pinned":"boolean","day":"day"}}]
     },"script":script}).to_string().into_bytes()
@@ -113,7 +113,7 @@ fn declared_pages_open_from_root_and_tab_back_restores_exact_parent_and_depth_is
     // Resetting an alternative selects the actual bundled Review provider.
     app.open_extension_manager()?;
     app.press_ready("text:Route fixture")?;
-    app.press_ready("Use built-in provider")?;
+    app.press_ready("Use default provider")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }

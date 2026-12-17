@@ -31,8 +31,6 @@ pub(crate) use records::record_photo;
 mod review_summary;
 mod snapshots;
 mod today;
-#[cfg(test)]
-pub(super) use review_summary::snapshot as review_snapshot;
 
 pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
     let days = review_summary::selected_days(selection);
@@ -279,11 +277,7 @@ pub(super) async fn query(
         | Query::ReviewBodyDetail { .. }
         | Query::ReviewEventDetail { .. }
         | Query::ReviewReading { .. } => {
-            let mut snapshot = review_summary::snapshot_for(manifest, Some(request))
-                .ok_or("review snapshot not available")?;
-            if matches!(request, Query::ReviewReading { .. }) {
-                snapshot.prepare_native_reading().await?;
-            }
+            let snapshot = review_summary::snapshot_for(manifest, request).await?;
             let request = request.clone();
             nsh_core::prelude::blocking(move || {
                 cancellation.check()?;

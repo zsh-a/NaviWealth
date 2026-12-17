@@ -57,6 +57,12 @@ jobs:
       - name: Core Rust tests
         if: matrix.phase == 'core'
         run: bash tool/check.sh --ci rust-core
+      - name: Convert and restore the frozen 0.31.72 backup
+        if: matrix.phase == 'core'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/backup-test"
+          "$RUNNER_TEMP/backup-test/bin/pip" install PyNaCl==1.6.2
+          "$RUNNER_TEMP/backup-test/bin/python" tool/tests/backup_roundtrip.py
       - name: Signed Store installation
         if: matrix.phase == 'core'
         run: bash tool/check.sh --ci store

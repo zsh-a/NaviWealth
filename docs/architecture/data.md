@@ -8,6 +8,8 @@ SQLite holds committed facts. The app projects those facts into immutable snapsh
 
 Use the [standalone converter](../guides/backup-restore.md) before restoring a 0.31.72 export. The app never opens the old database or adopts old settings, grants or credentials. Opening or restoring a conversation never executes its proposals.
 
+NSH preferences use the generation prefix `nw.1.`. Each feature owns its suffix. Credentials live in separate `nw.1.secret.` slots; cleanup enumerates only the current feature’s slots.
+
 ## Confirming a record
 
 1. Recheck the selected account, evidence and source revision at the write boundary. The app thread owns the short transaction. Finance validates exact postings; health validates dated observations.
@@ -18,6 +20,8 @@ Use the [standalone converter](../guides/backup-restore.md) before restoring a 0
 ## Query runtime
 
 [Query sources](../../apps/nsh-client/src/extension_host/queries/query_sources.rs) bind a typed request to its exact source revisions and permitted scope. A pull to refresh advances the active tab's read sequence without changing grants, remounting the page or refreshing network data.
+
+Review requires a selected week or month and a projection. Load only the requested sections for that period and its comparison span. A reading checks the selected key in memory and, on a miss, reads that one saved result without populating the live cache.
 
 The [event catalog](../../apps/nsh-client/src/extension_host/storage/events.rs) separates record visibility from current tracker settings. Records match the saved owner, kind ID and value type. Today uses the presence of records for its first-use state. Review summaries and event lists include pinned trackers even without records; reading facts use names, archive state and publication grants, not pins.
 
@@ -54,6 +58,8 @@ Recompute civil dates at foreground entry, timezone changes and day boundaries. 
 - **Include** ledger, holdings, manual prices and FX, valuation snapshots, health observations, notes, conversations, attempts, linked drafts, receipts, all memory versions including revoked ones, signed packages, roots, grants, audits and private extension data.
 - **Exclude** credentials and passphrases, unlinked capture and scale drafts, operational logs and refetchable catalog and market caches. Take photo references from the exported snapshot, never a later live view.
 - **Transport:** daily foreground WebDAV uploads omit photos. Manual backups can include them. WebDAV uses conditional writes to timestamped objects and never prunes remote backups. Android shares a sealed file with a 24-hour handoff cache.
+
+Export checks installed packages on the isolated copy. If a package fails verification, remove its code, access decisions and pending work from that copy. Keep its records, storage and private tables. Startup applies the same repair to the live registry. This does not relax restore validation or rewrite the pre-restore safety copy.
 
 The [restore workflow](../../apps/nsh-client/src/features/backup/workflow.rs) decrypts and rehearses replacement on a scratch database. Validate integrity, schema, IDs, references, summaries, versions and photo names. Remap collisions across messages and drafts; a missing incoming photo must never resolve to an unrelated local file.
 

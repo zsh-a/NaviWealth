@@ -71,39 +71,8 @@ pub struct ServiceCallResult {
     pub value: Map<String, Value>,
 }
 
-fn decimal_component(value: &str) -> bool {
-    !value.is_empty()
-        && value.bytes().all(|b| b.is_ascii_digit())
-        && (value.len() == 1 || !value.starts_with('0'))
-}
-
-fn identifier_list(value: &str, prerelease: bool) -> bool {
-    value.split('.').all(|part| {
-        !part.is_empty()
-            && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            && (!prerelease || !part.bytes().all(|b| b.is_ascii_digit()) || decimal_component(part))
-    })
-}
-
-/// Exact SemVer 2.0 syntax. No range, wildcard, or implicit compatibility.
-pub(crate) fn exact_semver(version: &str) -> bool {
-    if version.is_empty() || version.len() > 40 {
-        return false;
-    }
-    let (version, build) = version
-        .split_once('+')
-        .map_or((version, None), |(v, b)| (v, Some(b)));
-    if build.is_some_and(|build| !identifier_list(build, false)) {
-        return false;
-    }
-    let (core, pre) = version
-        .split_once('-')
-        .map_or((version, None), |(v, p)| (v, Some(p)));
-    if pre.is_some_and(|pre| !identifier_list(pre, true)) {
-        return false;
-    }
-    let components = core.split('.').collect::<Vec<_>>();
-    components.len() == 3 && components.into_iter().all(decimal_component)
+fn exact_semver(version: &str) -> bool {
+    version.len() <= 40 && semver::Version::parse(version).is_ok()
 }
 
 fn valid_fields(fields: &[PrivateField]) -> bool {
@@ -462,7 +431,7 @@ mod tests {
 
     fn reader(spec: &ServiceSpec) -> Manifest {
         Manifest::parse(&json!({
-            "id":"reader","name":"Reader","version":"1","api":"4","slots":["extension-page","review-sections"],
+            "id":"reader","name":"Reader","version":"1.0.0","api":"4","slots":["extension-page","review-sections"],
             "dependencies":[{"provider":"tasks","services":[spec]}]
         }).to_string()).unwrap()
     }
@@ -715,7 +684,7 @@ mod tests {
     fn service_only_package_requires_publish_grant_and_module() {
         let spec = spec();
         let bundle = json!({
-            "manifest":{"id":"tasks","name":"Tasks","version":"1","api":"4","slots":[],
+            "manifest":{"id":"tasks","name":"Tasks","version":"1.0.0","api":"4","slots":[],
                 "permissions":["publish-services"],"services":[spec],"private_data":schema()},
             "script":"export function callService() {return {}}"
         });

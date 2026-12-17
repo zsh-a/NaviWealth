@@ -333,7 +333,7 @@ fn multi_slot_native_reads_preserve_private_storage_and_review_uses_selected_per
     seed_subscriptions(dir.path(), true);
     let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{"type":"tool_use","id":"scoped-reading","name":"emit_result","input":{"reading":[{"text":"Scoped count: ","fact":null},{"text":null,"fact":"ext:scoped-test.selected"}],"highlights":[],"questions":[]}}]});
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network(200, reply)));
-    let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"4","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
+    let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1.0.0","api":"4","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
         "script":r#"import { element,insert } from "nsh:rt";
 export function Contribution({scope,granted}) {
     const label=element("text");
@@ -865,7 +865,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
-        "manifest": {"id":"water","name":"Water logging","version":"1","api":"4","slots":[],"permissions":["write-events","publish-facts"],
+        "manifest": {"id":"water","name":"Water logging","version":"1.0.0","api":"4","slots":[],"permissions":["write-events","publish-facts"],
             "record_kinds":[{"id":"glass","name":"Water glass","value":{"type":"quantity","unit":"glasses","step":2},"pinned":true}]},
         "script":""
     });

@@ -11,6 +11,7 @@ description = "NaviWealth app extensions: native manifests and domain capability
 [dependencies]
 base64 = "0.22"
 nsh-package = "=0.10.0"
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 jiff = { version = "1.0", default-features = false, features = ["std"] }

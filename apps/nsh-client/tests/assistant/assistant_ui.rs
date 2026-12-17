@@ -131,7 +131,7 @@ fn review_access_does_not_authorize_assistant_and_cancel_keeps_input() -> Result
         app.screen().input_text("label:Message")?,
         Some("Review my recent spending")
     );
-    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
+    let grants: Value = serde_json::from_str(&storage.entries()["nw.1.assistant.access"]).unwrap();
     assert_eq!(
         grants.as_object().unwrap().values().next(),
         Some(&json!("reviews"))
@@ -248,13 +248,13 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
         storage
             .entries()
             .iter()
-            .any(|(key, value)| key.starts_with("secret.") && value == "test-brave-secret")
+            .any(|(key, value)| key.starts_with("nw.1.secret.") && value == "test-brave-secret")
     );
     assert!(
         storage
             .entries()
             .iter()
-            .filter(|(key, _)| !key.starts_with("secret."))
+            .filter(|(key, _)| !key.starts_with("nw.1.secret."))
             .all(|(_, value)| !value.contains("test-brave-secret"))
     );
     Ok(())
@@ -444,7 +444,7 @@ fn model_access_can_be_granted_and_revoked_without_sending() -> Result<(), Strin
         app.press_ready("label:Model access")?;
         app.press_ready(&format!("role:option[{option}]"))?;
         let grants: Value =
-            serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
+            serde_json::from_str(&storage.entries()["nw.1.assistant.access"]).unwrap();
         assert_eq!(
             grants
                 .as_object()

@@ -2,7 +2,7 @@
 //! SQLite stores reviewed overrides and independent enable/grant decisions.
 use crate::extension_host::access;
 use navi_extensions::{Package, Permission, examples};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::OnceLock,
@@ -57,6 +57,9 @@ pub(in crate::extension_host) fn load(connection: &Connection) -> Result<Loaded,
         .collect::<BTreeMap<_, _>>();
     let read = || -> rusqlite::Result<Loaded> {
         let tx = connection.unchecked_transaction()?;
+        read_installed(&tx, |package| {
+            packages.insert(package.manifest.id.clone(), package);
+        })?;
         let mut choices = BTreeMap::new();
         let mut granted = BTreeSet::new();
         {
@@ -68,21 +71,6 @@ pub(in crate::extension_host) fn load(connection: &Connection) -> Result<Loaded,
             let mut q = tx.prepare("SELECT ext,permission FROM ext_grants WHERE granted=1")?;
             for row in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
                 granted.insert(row?);
-            }
-            let mut q = tx.prepare("SELECT ext,body FROM ext_packages")?;
-            let mut rows = q.query([])?;
-            while let Some(row) = rows.next()? {
-                let id: String = row.get(0)?;
-                let body: String = row.get(1)?;
-                match Package::decode_for(&body, &id) {
-                    Ok(package) => {
-                        packages.insert(id, package);
-                    }
-                    Err(_) => {
-                        log::warn!("extensions: refusing invalid local package");
-                        choices.insert(id, false);
-                    }
-                }
             }
         }
         tx.commit()?;
@@ -112,4 +100,56 @@ pub(in crate::extension_host) fn load(connection: &Connection) -> Result<Loaded,
             .collect())
     };
     read().map_err(|e| e.to_string())
+}
+
+/// Remove executable state together. Owner records and private tables survive
+/// unless the owner separately chooses to erase them on uninstall.
+pub(in crate::extension_host) fn remove_installation(
+    tx: &Transaction<'_>,
+    id: &str,
+) -> rusqlite::Result<()> {
+    crate::features::health::measurements::discard_source_drafts(tx, id)?;
+    tx.execute("DELETE FROM ext_packages WHERE ext=?1", [id])?;
+    tx.execute("DELETE FROM ext_state WHERE ext=?1", [id])?;
+    if builtin(id).is_some() {
+        tx.execute("INSERT INTO ext_state VALUES(?1,0)", [id])?;
+    }
+    tx.execute("DELETE FROM ext_grants WHERE ext=?1", [id])?;
+    tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
+    tx.execute("DELETE FROM ext_pair_grants WHERE reader=?1", [id])?;
+    tx.execute(
+        "UPDATE ext_pair_grants SET granted=0 WHERE provider=?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Startup repairs the registry before publishing it. Export applies the same
+/// policy to its isolated copy, never to the live database or a restore input.
+pub(crate) fn read_installed(
+    tx: &Transaction<'_>,
+    mut accept: impl FnMut(Package),
+) -> rusqlite::Result<()> {
+    let mut invalid = Vec::new();
+    {
+        let mut q = tx.prepare("SELECT ext,body FROM ext_packages")?;
+        let mut rows = q.query([])?;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let body = row.get_ref(1)?;
+            match body
+                .as_str()
+                .ok()
+                .and_then(|s| Package::decode_for(s, &id).ok())
+            {
+                Some(package) => accept(package),
+                None => invalid.push(id),
+            }
+        }
+    }
+    for id in invalid {
+        remove_installation(tx, &id)?;
+        crate::extension_host::append_audit(tx, &id, "invalid-package-removed")?;
+    }
+    Ok(())
 }

@@ -77,7 +77,7 @@ struct Attempt {
     rows: usize,
     failed: bool,
 }
-const ATTEMPTS: &str = "history.attempts.v2";
+const ATTEMPTS: &str = crate::infrastructure::kv_key!("finance.history.attempts");
 const RETRY_SECS: i64 = 300;
 #[derive(Clone, Default, PartialEq)]
 struct Recent(Option<Rc<Vec<Attempt>>>);

@@ -74,12 +74,12 @@ thread_local! {
 
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL, facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL)";
 
-pub(crate) fn stored(key: &str) -> Option<Status> {
+fn stored(key: &str) -> Option<Status> {
     db::with(|c| stored_in(c, key))?.ok().flatten()
 }
 
 /// Decode the selected persisted reading on a consistent storage worker.
-pub(crate) fn stored_in(c: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Status>> {
+fn stored_in(c: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Status>> {
     let mut q = c.prepare("SELECT body, facts, by FROM review_readings WHERE period=?1")?;
     let mut rows = q.query([key])?;
     Ok(match rows.next()? {
@@ -92,7 +92,7 @@ pub(crate) fn stored_in(c: &rusqlite::Connection, key: &str) -> rusqlite::Result
     })
 }
 
-pub(crate) fn cached(key: &str) -> Option<Status> {
+fn cached(key: &str) -> Option<Status> {
     readings().with(|readings| readings.0.get(key).cloned())
 }
 
@@ -104,10 +104,9 @@ fn decoded(body: &str, facts: &str, by: String) -> Option<Status> {
     })
 }
 
-/// Tracked in-memory status source. A selected-period query can use
-/// `stored` for its one read-only fallback, never warming this cache.
-pub(crate) fn snapshot() -> HashMap<String, Status> {
-    readings().with(|cached| cached.0.clone())
+#[cfg(test)]
+pub(crate) fn cache_is_empty() -> bool {
+    readings().with(|cached| cached.0.is_empty())
 }
 
 fn keep(key: &str, reading: &Reading, facts: &[Fact], by: &str) {
@@ -139,7 +138,7 @@ fn set(key: &str, status: Status) {
 
 /// The reading for `key` (tracked); a kept reading loads on first use.
 pub fn status(key: &str) -> Status {
-    if let Some(status) = readings().with(|r| r.0.get(key).cloned()) {
+    if let Some(status) = cached(key) {
         return effective(status, settings::ready_account().is_some());
     }
     let loaded = untracked(|| stored(key)).unwrap_or(Status::Idle);
@@ -149,21 +148,30 @@ pub fn status(key: &str) -> Status {
     effective(loaded, settings::ready_account().is_some())
 }
 
-/// Observe one period without altering the reactive cache or creating its
-/// lazy persistence table. Today uses this for its reading invitation.
-#[cfg(test)]
-pub(crate) fn peek_status(key: &str) -> Status {
-    let cached = readings().with(|readings| readings.0.get(key).cloned());
-    let status = cached
-        .or_else(|| untracked(|| stored(key)))
-        .unwrap_or(Status::Idle);
-    effective(status, settings::ready_account().is_some())
+/// Today and Review read one period without warming the reactive cache.
+/// A missing table is normal before the first reading is saved.
+pub(crate) async fn projected_status(key: String, model_ready: bool) -> Result<Status, String> {
+    if let Some(status) = cached(&key) {
+        return Ok(effective(status, model_ready));
+    }
+    db::read(move |c| {
+        if !c
+            .table_exists(None, "review_readings")
+            .map_err(|e| e.to_string())?
+        {
+            return Ok(Status::Idle);
+        }
+        stored_in(c, &key)
+            .map(|row| row.unwrap_or(Status::Idle))
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 /// A setup failure no longer describes the current situation after the
 /// owner has configured a valid account. Both native and extension views
 /// allow a new explicit Generate at that point.
-pub(crate) fn effective(status: Status, ready: bool) -> Status {
+fn effective(status: Status, ready: bool) -> Status {
     if ready && matches!(status, Status::Failed { setup: true, .. }) {
         Status::Idle
     } else {

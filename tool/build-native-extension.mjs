@@ -105,7 +105,7 @@ export function checkPackage(expected, bytes, root, label, check, immutableRevis
     if (isDeepStrictEqual(actual, expected)) return true;
     // Signing time and ephemeral keys are not build inputs. A changed released
     // revision, however, must have a new version before it can be signed again.
-    if (!check && immutableRevision && actual.manifest.version === expected.manifest.version) {
+    if (!check && immutableRevision && packageCommand("newer", expected.manifest.version, actual.manifest.version).trim() !== "true") {
       throw new Error(`${label}: module or manifest changed; bump the extension version before signing`);
     }
   } else if (bytes || root) {

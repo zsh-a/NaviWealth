@@ -52,7 +52,8 @@ Persist the validated report. Resume and restore show it without running the par
 
 ## Distribution and upgrades
 
-- **APK:** [resolve](../../apps/nsh-client/src/extension_host/registry/registry_snapshot.rs) six signed defaults directly from the app. Store enablement and grants separately. Only a reviewed installation or override writes package bytes to SQLite. Keep one active revision per ID. Disabling a built-in keeps it available; removing an override reveals the default.
+- **APK:** [resolve](../../apps/nsh-client/src/extension_host/registry/registry_snapshot.rs) six signed defaults directly from the app. Store enablement and grants separately. Only a reviewed installation or override writes package bytes to SQLite. Keep one active revision per ID. Disabling a built-in keeps it available; removing an override reveals the disabled default. An ID identifies the provider role, not the code’s origin. Only the exact APK package receives built-in access. A replacement appears as an installed add-on, and the shell keeps Settings reachable even if a replacement Today page omits it.
+- **Updates:** use exact SemVer. Store, file and Agent candidates must outrank the active revision. Build metadata alone does not advance precedence. To remove a replacement, uninstall it rather than installing an older version over it.
 - **Store:** verify the format-3 Ed25519 catalog against the build's pinned key, then check package identity, compatibility, size, digest and signature before review. The offline catalog is for discovery only. Without a valid Store key, use file import.
 - **File or generated draft:** check bundled roots and the installed public key for this same extension before asking for a companion public root. Same-key updates get a short review when mounts, dependencies, record definitions and schema are unchanged and no additional grants are requested. Sign a generated draft locally with an ephemeral root. Both still need installation review.
 

@@ -31,7 +31,7 @@ pub(crate) use crate::extension_host::{
     runtime::hooks::{after_commit, cancel_undo},
     storage::{
         events::{has_visible_events, selected_event, writable_kind},
-        publications::{ReadingFactState, reading_fact_state},
+        publications::reading_fact_state,
     },
 };
 pub use crate::extension_host::{
@@ -537,22 +537,10 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
     }
     with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        crate::features::health::measurements::discard_source_drafts(&tx, id)?;
+        registry::registry_snapshot::remove_installation(&tx, id)?;
         if keep_data {
             append_audit(&tx, id, "uninstalled")?;
         }
-        tx.execute("DELETE FROM ext_packages WHERE ext=?1", [id])?;
-        tx.execute("DELETE FROM ext_state WHERE ext=?1", [id])?;
-        if builtin.is_some() {
-            tx.execute("INSERT INTO ext_state VALUES(?1,0)", [id])?;
-        }
-        tx.execute("DELETE FROM ext_grants WHERE ext=?1", [id])?;
-        tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
-        tx.execute("DELETE FROM ext_pair_grants WHERE reader=?1", [id])?;
-        tx.execute(
-            "UPDATE ext_pair_grants SET granted=0 WHERE provider=?1",
-            [id],
-        )?;
         if !keep_data {
             tx.execute("DELETE FROM ext_storage WHERE ext=?1", [id])?;
             tx.execute("DELETE FROM ext_private_data WHERE ext=?1", [id])?;

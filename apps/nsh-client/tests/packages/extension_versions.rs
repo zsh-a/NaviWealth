@@ -79,6 +79,40 @@ fn update_review(app: &mut Headless, package: Value) -> Result<(), String> {
 }
 
 #[test]
+fn replacement_of_a_default_tab_is_an_installed_add_on() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    manager(&mut app)?;
+    app.press_ready("text:Built-in features · 6")?;
+    app.press_ready("id:extension-today-overview")?;
+    let source = json!({"manifest":{"id":"today-overview","name":"Local Today","version":"99.0.0","api":"4","slots":["extension-page"],"page_tab":"today","permissions":["read-today"]},
+        "script":"import { element,append,text } from 'nsh:rt'; export function Page(){const label=element('text');append(label,text('Custom home'));return label;}"});
+    update_review(&mut app, source)?;
+    app.press_ready("text:/^Read Today overview/")?;
+    app.press_ready("Apply update")?;
+    app.wait_for("text:v99.0.0 · Local package")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Built-in features · 5")?;
+    app.wait_for("text:Installed add-ons · 1")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Custom home")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(granted(&db, "today-overview", "read-today"), Some(true));
+    manager(&mut app)?;
+    app.press_ready("text:Local Today")?;
+    app.open_extension_section("Package")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.press_ready("Uninstall extension")?;
+    app.wait_for("text:Needs attention · 1")?;
+    app.press_ready("id:extension-today-overview")?;
+    app.press_ready("text:Enable")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Built-in features · 6")?;
+    Ok(())
+}
+
+#[test]
 fn update_replaces_the_package_and_preserves_data_and_common_grants() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -347,7 +381,7 @@ fn exact_service_pair_remains_dormant_across_incompatible_provider_revision() ->
             "manifest":{"id":"service-versioned","name":"Versioned service","version":version,"api":"4","slots":[],"permissions":["publish-services"],"services":[contract(version)]},
             "script":format!("export function callService() {{ return {{count:{count}}}; }}")})
     };
-    let reader = json!({"manifest":{"id":"service-reader","name":"Service reader","version":"1","api":"4","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Page({extension,scope}) {const label=element('text');const count=signal(null);NativePages.query(extension,scope,{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}).then(result=>count.set(result.value.count));insert(label,()=>count()===null?'Loading':'Service count '+count());return label;}"});
+    let reader = json!({"manifest":{"id":"service-reader","name":"Service reader","version":"1.0.0","api":"4","slots":["extension-page"],"dependencies":[{"provider":"service-versioned","services":[contract("1.0.0")]}]},"script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Page({extension,scope}) {const label=element('text');const count=signal(null);NativePages.query(extension,scope,{type:'service-call',provider:'service-versioned',service:'count',version:'1.0.0',input:{}}).then(result=>count.set(result.value.count));insert(label,()=>count()===null?'Loading':'Service count '+count());return label;}"});
     const PUBLISH: &str = "text:/^Publish declared read-only services/";
     manager(&mut app)?;
     pick(&mut app, package("1.0.0", 1));

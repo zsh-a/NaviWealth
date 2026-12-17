@@ -58,7 +58,7 @@ internal object DiagnosticVocabulary {
         "extensions.command_failed", "extensions.command_slow", "extensions.command_private", "extensions.query_queue_full",
         "extensions.query_wait_slow", "extensions.query_work_slow", "extensions.query_failed", "backup.webdav",
         "backup.export", "backup.restore", "backup.network", "backup.authentication", "backup.server", "backup.storage",
-        "backup.invalid_backup", "backup.password", "backup.changed", "backup.unavailable", "backup.incompatible",
+        "backup.invalid_backup", "backup.password", "backup.changed", "backup.unavailable",
         "backup.busy", "database.initialize", "database.worker_failed", "database.init_failed",
         "database.finance_load_slow", "database.finance_reflect_slow", "database.finance_save_slow",
         "keyboard.frames", "keyboard.late_frames", "keyboard.worst_frame", "keyboard.refresh_interval",

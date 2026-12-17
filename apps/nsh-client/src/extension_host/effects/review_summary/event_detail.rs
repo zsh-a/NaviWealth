@@ -299,7 +299,7 @@ mod tests {
 
     fn reader(details: bool, associations: bool) -> Manifest {
         Manifest::parse(&json!({
-            "id":"event-review","name":"Event review","version":"1","api":"4","slots":["extension-page"],
+            "id":"event-review","name":"Event review","version":"1.0.0","api":"4","slots":["extension-page"],
             "permissions":["read-review"],
             "inputs":{"review":{"max_back":12,"sections":["events","health"],"event_details":details,"event_associations":associations}}
         }).to_string()).unwrap()
@@ -331,7 +331,7 @@ mod tests {
             .collect::<Vec<_>>();
         let package = Package::from_source_json(
             &serde_json::to_vec(&json!({"manifest":{
-            "id":id,"name":format!("{id} current"),"version":"1","api":"4","slots":["today-cards"],
+            "id":id,"name":format!("{id} current"),"version":"1.0.0","api":"4","slots":["today-cards"],
             "permissions":["write-events"],"record_kinds":kinds,"owner_defined_kinds":true
         },"script":"export function Contribution() {}"}))
             .unwrap(),
@@ -452,7 +452,17 @@ mod tests {
         events::update_owner_kind(&empty, "Archived empty".into(), false, true).unwrap();
         events::load().unwrap();
 
-        let mut snapshot = super::super::snapshot(&advanced).unwrap();
+        let association = ReviewEventQuery::SleepAssociation {
+            event: occurrence.clone(),
+        };
+        let capture = |manifest: &Manifest, detail| {
+            futures::executor::block_on(super::super::snapshot_for(
+                manifest,
+                &navi_extensions::Query::ReviewEventDetail { selection, detail },
+            ))
+            .unwrap()
+        };
+        let mut snapshot = capture(&advanced, association.clone());
         snapshot.health.as_mut().unwrap().garmin = vec![
             (
                 from,
@@ -601,9 +611,6 @@ mod tests {
         assert_eq!(page.items[0].name, "Old custom name");
         assert_eq!(page.items[0].time, "10:12:34");
 
-        let association = ReviewEventQuery::SleepAssociation {
-            event: occurrence.clone(),
-        };
         let observed = snapshot.event_detail(selection, &association).unwrap();
         observed
             .check(&advanced, &clock::today().to_string())
@@ -628,24 +635,30 @@ mod tests {
             json!({"status":"complete","logged_days":2,"other_days":2,"logged_minutes":390,"other_minutes":510})
         );
         assert!(
-            super::super::snapshot(&details_only)
-                .unwrap()
+            capture(&details_only, association.clone())
                 .event_detail(selection, &association)
                 .is_err()
         );
         assert!(
-            super::super::snapshot(&summary_only)
-                .unwrap()
-                .event_detail(
-                    selection,
-                    &ReviewEventQuery::Kinds {
-                        page: PageRequest {
-                            offset: 0,
-                            limit: 16
-                        }
+            capture(
+                &summary_only,
+                ReviewEventQuery::Kinds {
+                    page: PageRequest {
+                        offset: 0,
+                        limit: 16
                     }
-                )
-                .is_err()
+                }
+            )
+            .event_detail(
+                selection,
+                &ReviewEventQuery::Kinds {
+                    page: PageRequest {
+                        offset: 0,
+                        limit: 16
+                    }
+                }
+            )
+            .is_err()
         );
         let detail = ReviewEventQuery::SleepAssociation { event: quantity };
         let insufficient = snapshot.event_detail(selection, &detail).unwrap();
@@ -712,7 +725,7 @@ mod tests {
             )
             .is_err()
         );
-        let before = super::super::snapshot(&advanced).unwrap();
+        let before = capture(&advanced, association.clone());
         extensions::registry().update(|registry| {
             registry
                 .0
@@ -721,7 +734,7 @@ mod tests {
                 .unwrap()
                 .enabled = false
         });
-        let after = super::super::snapshot(&advanced).unwrap();
+        let after = capture(&advanced, association.clone());
         assert!(before != after);
         assert!(
             event_target(

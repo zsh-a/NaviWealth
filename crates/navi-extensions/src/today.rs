@@ -258,7 +258,7 @@ mod tests {
     }
 
     fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"today","name":"Today","version":"1","api":"4","slots":["today-cards","extension-page"],"page_tab":"today","permissions":["read-today"]}"#).unwrap()
+        Manifest::parse(r#"{"id":"today","name":"Today","version":"1.0.0","api":"4","slots":["today-cards","extension-page"],"page_tab":"today","permissions":["read-today"]}"#).unwrap()
     }
 
     #[test]

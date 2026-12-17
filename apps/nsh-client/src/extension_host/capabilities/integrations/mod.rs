@@ -89,16 +89,16 @@ fn jobs() -> Rc<RefCell<BTreeMap<String, Job>>> {
     global::<Jobs>().get_untracked().0
 }
 fn credential_key(id: &str) -> String {
-    format!("integration.credential.{id}.v2")
+    format!(crate::infrastructure::kv_key!("secret.integration.{}"), id)
 }
 fn metadata_key(id: &str) -> String {
-    format!("integration.state.{id}.v2")
+    format!(crate::infrastructure::kv_key!("integration.state.{}"), id)
 }
 fn credential(id: &str, spec: &IntegrationSpec) -> Option<Credential> {
     let saved: Credential = serde_json::from_str(&Storage::get_item(&credential_key(id))?).ok()?;
     (saved.origins == spec.origins && !saved.secret.is_empty()).then_some(saved)
 }
-const METADATA_EPOCH_KEY: &str = "integration.runtime.restore-epoch.v2";
+const METADATA_EPOCH_KEY: &str = crate::infrastructure::kv_key!("integration.restore-epoch");
 fn metadata_epoch() -> u64 {
     Storage::get_item(METADATA_EPOCH_KEY)
         .and_then(|value| value.parse().ok())

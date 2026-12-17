@@ -136,7 +136,7 @@ mod tests {
                 ExtensionReceipt {
                     id: "key-probe".into(),
                     name: "Key probe".into(),
-                    version: "1".into(),
+                    version: "1.0.0".into(),
                 },
                 &task,
                 SourceInput {

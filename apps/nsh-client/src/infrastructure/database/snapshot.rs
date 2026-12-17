@@ -10,35 +10,23 @@ pub async fn snapshot() -> Result<Vec<u8>, String> {
     .await?
 }
 
-/// Normal exports must be accepted by the current package gate. The raw
-/// pre-restore safety copy deliberately keeps even incompatible package bytes.
-#[derive(Debug)]
-pub(crate) enum SnapshotError {
-    Storage,
-    IncompatibleExtensions,
-}
-
 pub(crate) async fn export_snapshot(
     include_photos: bool,
-) -> Result<(Vec<u8>, HashSet<String>), SnapshotError> {
+) -> Result<(Vec<u8>, HashSet<String>), String> {
     let dir = scratch_dir();
     read_task(move |c| {
-        let temp = Scratch::new(&dir, "snapshot").map_err(|_| SnapshotError::Storage)?;
-        let copy = snapshot_copy(c, &temp.path).map_err(|_| SnapshotError::Storage)?;
-        if !valid_package_bodies(&copy).map_err(|_| SnapshotError::Storage)? {
-            return Err(SnapshotError::IncompatibleExtensions);
-        }
+        let temp = Scratch::new(&dir, "snapshot").map_err(|e| e.to_string())?;
+        let copy = snapshot_copy(c, &temp.path, SnapshotKind::Export)?;
         let names = if include_photos {
-            snapshot_photo_names(&copy).map_err(|_| SnapshotError::Storage)?
+            snapshot_photo_names(&copy)?
         } else {
             HashSet::new()
         };
         drop(copy);
-        let bytes = std::fs::read(&temp.path).map_err(|_| SnapshotError::Storage)?;
+        let bytes = std::fs::read(&temp.path).map_err(|e| e.to_string())?;
         Ok((bytes, names))
     })
-    .await
-    .map_err(|_| SnapshotError::Storage)?
+    .await?
 }
 
 pub(super) fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>, String> {
@@ -58,25 +46,21 @@ pub(super) fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>,
     Ok(names)
 }
 
-pub(super) fn valid_package_bodies(connection: &Connection) -> rusqlite::Result<bool> {
-    let mut query = connection.prepare("SELECT ext,body FROM ext_packages")?;
-    let mut rows = query.query([])?;
-    while let Some(row) = rows.next()? {
-        let id: String = row.get(0)?;
-        let body: String = row.get(1)?;
-        if navi_extensions::Package::decode_for(&body, &id).is_err() {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
 pub(super) fn snapshot_file(connection: &Connection, path: &Path) -> Result<Vec<u8>, String> {
-    drop(snapshot_copy(connection, path)?);
+    drop(snapshot_copy(connection, path, SnapshotKind::Safety)?);
     std::fs::read(path).map_err(|error| error.to_string())
 }
 
-pub(super) fn snapshot_copy(connection: &Connection, path: &Path) -> Result<Connection, String> {
+pub(super) enum SnapshotKind {
+    Safety,
+    Export,
+}
+
+pub(super) fn snapshot_copy(
+    connection: &Connection,
+    path: &Path,
+    kind: SnapshotKind,
+) -> Result<Connection, String> {
     // Prepare the copy directly rather than first reading its entire file.
     connection
         .execute("VACUUM INTO ?1", [path.to_string_lossy()])
@@ -88,6 +72,12 @@ pub(super) fn snapshot_copy(connection: &Connection, path: &Path) -> Result<Conn
     }
     crate::features::assistant::persistence::prune_unlinked_drafts(&copy)?;
     crate::features::assistant::persistence::validate_conversation_drafts(&copy)?;
+    if matches!(kind, SnapshotKind::Export) {
+        let tx = copy.unchecked_transaction().map_err(|e| e.to_string())?;
+        crate::extension_host::registry::registry_snapshot::read_installed(&tx, drop)
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+    }
     copy.execute("VACUUM", [])
         .map_err(|error| error.to_string())?;
     Ok(copy)

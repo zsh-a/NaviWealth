@@ -69,13 +69,13 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     let (mut app, storage) = start_in(
         Some(dir.path()),
         vec![(
-            "settings.v2".into(),
+            "nw.1.settings".into(),
             json!({"monthly_budget_minor":200_000}).to_string(),
         )],
         None,
     );
     let budget = || {
-        serde_json::from_str::<Value>(&storage.entries()["settings.v2"]).unwrap()["monthly_budget_minor"].clone()
+        serde_json::from_str::<Value>(&storage.entries()["nw.1.settings"]).unwrap()["monthly_budget_minor"].clone()
     };
     app.press_ready("label:Review")?;
     assert!(!app.shows("Use default page"));
@@ -106,7 +106,7 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     app.wait_for("text:Alternate Review fixture")?;
     assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     manager(&mut app, "review-provider-probe", "Alternate Review probe")?;
-    app.press_ready("Use built-in provider")?;
+    app.press_ready("Use default provider")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
     }

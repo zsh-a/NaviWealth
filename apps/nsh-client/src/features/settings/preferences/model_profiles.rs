@@ -14,7 +14,7 @@ use crate::{
 use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
-const SECRET_PREFIX: &str = "secret.model-key.v3.";
+const SECRET_PREFIX: &str = crate::infrastructure::kv_key!("secret.model-key.");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelProfile {
@@ -382,10 +382,10 @@ mod tests {
 
     const FIRST_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const FIRST_SECRET: &str =
-        "secret.model-key.v3.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        "nw.1.secret.model-key.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const SECOND_ID: &str = "1234567890abcdef1234567890abcdef";
     const ORPHAN_KEY: &str =
-        "secret.model-key.v3.1234567890abcdef1234567890abcdef.abcdef1234567890abcdef1234567890";
+        "nw.1.secret.model-key.1234567890abcdef1234567890abcdef.abcdef1234567890abcdef1234567890";
 
     fn account(url: &str, model: &str, key: &str) -> ModelAccount {
         ModelAccount {

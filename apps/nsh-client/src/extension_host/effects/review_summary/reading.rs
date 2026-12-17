@@ -3,7 +3,6 @@
 //! lines, prompts, raw replies or the owner's configured model credentials.
 use super::{Periods, ReviewSnapshot, currency, selection_period, span};
 use crate::{
-    extension_host as extensions,
     features::{
         review::{
             notes,
@@ -25,73 +24,34 @@ use navi_extensions::{
     ReviewSection, ReviewSelection,
 };
 use nsh_core::{platform::Lifecycle, prelude::*};
-use std::collections::HashMap;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct ReadingSnapshot {
-    statuses: HashMap<String, Status>,
     has_data: bool,
-    model_ready: bool,
-    // Dependency-only fingerprint: a newly settled or revoked fact provider
-    // must invalidate the accepted reading status, including Preparing.
-    fact_state: Vec<extensions::ReadingFactState>,
-    selected: Option<SelectedReading>,
-}
-#[derive(Clone, PartialEq)]
-struct SelectedReading {
-    key: String,
-    status: Option<Status>,
+    selection: ReviewSelection,
+    status: Status,
     pending: bool,
 }
 
 impl ReadingSnapshot {
-    pub(super) fn current(selection: Option<(ReviewSelection, &Periods)>) -> Self {
-        let selected = selection.map(|(selection, periods)| {
-            let key = review_context::key(selection_period(selection), &periods.days);
-            SelectedReading {
-                status: review_reading::cached(&key),
-                pending: review_facts::pending(&periods.days),
-                key,
-            }
-        });
-        Self {
-            statuses: if selected.is_some() {
-                HashMap::new()
-            } else {
-                review_reading::snapshot()
-            },
-            has_data: review_context::has_review_data(),
-            model_ready: settings::ready_account().is_some(),
-            fact_state: extensions::reading_fact_state(),
-            selected,
-        }
-    }
-
-    pub(super) async fn prepare_native(&mut self) -> Result<(), String> {
-        if let Some(selected) = self.selected.as_mut()
-            && selected.status.is_none()
-            && self.has_data
+    pub(super) async fn current(
+        selection: ReviewSelection,
+        periods: &Periods,
+    ) -> Result<Self, String> {
+        let has_data = review_context::has_review_data();
+        let status = if has_data && !(selection.period == ReviewPeriod::Week && selection.back == 0)
         {
-            let key = selected.key.clone();
-            // The lazily-created table may not exist yet. As with the old
-            // read-only lookup, an absent/unreadable row means no saved reading.
-            let status = crate::infrastructure::database::read(move |c| {
-                Ok(review_reading::stored_in(c, &key).unwrap_or_default())
-            })
-            .await?;
-            selected.status = Some(status.unwrap_or(Status::Idle));
-        }
-        Ok(())
-    }
-
-    fn status(&self, key: &str) -> Status {
-        let status = self
-            .statuses
-            .get(key)
-            .cloned()
-            .or_else(|| review_reading::stored(key))
-            .unwrap_or(Status::Idle);
-        review_reading::effective(status, self.model_ready)
+            let key = review_context::key(selection_period(selection), &periods.days);
+            review_reading::projected_status(key, settings::ready_account().is_some()).await?
+        } else {
+            Status::Idle
+        };
+        Ok(Self {
+            has_data,
+            selection,
+            status,
+            pending: review_facts::pending(&periods.days),
+        })
     }
 }
 
@@ -222,34 +182,16 @@ impl ReviewSnapshot {
             .reading
             .as_ref()
             .ok_or("review reading details are not declared")?;
+        if selection != reading.selection {
+            return Err("reading snapshot does not match selected period".into());
+        }
         let periods = Periods::new(selection, self.today, self.week_start);
         let status = if !reading.has_data {
             ReviewReadingStatus::Empty
         } else if selection.period == ReviewPeriod::Week && selection.back == 0 {
             ReviewReadingStatus::InProgress
         } else {
-            let key = review_context::key(selection_period(selection), &periods.days);
-            if let Some(selected) = reading
-                .selected
-                .as_ref()
-                .filter(|selected| selected.key == key)
-            {
-                project_status(
-                    review_reading::effective(
-                        selected.status.clone().unwrap_or(Status::Idle),
-                        reading.model_ready,
-                    ),
-                    selected.pending,
-                    page,
-                )?
-            } else {
-                // Legacy synchronous snapshot callers know no exact period.
-                project_status(
-                    reading.status(&key),
-                    review_facts::pending(&periods.days),
-                    page,
-                )?
-            }
+            project_status(reading.status.clone(), reading.pending, page)?
         };
         Ok(ReviewReadingDetail {
             selection,
@@ -577,7 +519,7 @@ mod tests {
         #[component]
         fn Probe() -> impl IntoElement {
             crate::infrastructure::database::open().unwrap();
-            let manifest=Manifest::parse(r#"{"id":"reading-test","name":"Reading","version":"1","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","events"],"reading_details":true}}}"#).unwrap();
+            let manifest=Manifest::parse(r#"{"id":"reading-test","name":"Reading","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","events"],"reading_details":true}}}"#).unwrap();
             let selection = ReviewSelection {
                 period: ReviewPeriod::Month,
                 back: 1,
@@ -587,31 +529,46 @@ mod tests {
                 offset: 0,
                 limit: 16,
             };
-            let snapshot = || super::super::snapshot(&manifest).unwrap();
+            let snapshot = |selection| {
+                futures::executor::block_on(super::super::snapshot_for(
+                    &manifest,
+                    &navi_extensions::Query::ReviewReading { selection, page },
+                ))
+                .unwrap()
+            };
             assert_eq!(
-                snapshot().reading_detail(selection, &page).unwrap().status,
+                snapshot(selection)
+                    .reading_detail(selection, &page)
+                    .unwrap()
+                    .status,
                 ReviewReadingStatus::Empty
             );
             assert!(crate::features::health::weights::set(clock::today(), 72.0));
             assert_eq!(
-                snapshot().reading_detail(selection, &page).unwrap().status,
+                snapshot(selection)
+                    .reading_detail(selection, &page)
+                    .unwrap()
+                    .status,
                 ReviewReadingStatus::Idle
             );
+            let current_week = ReviewSelection {
+                period: ReviewPeriod::Week,
+                back: 0,
+                ..selection
+            };
+            assert!(
+                snapshot(selection)
+                    .reading_detail(current_week, &page)
+                    .is_err()
+            );
             assert_eq!(
-                snapshot()
-                    .reading_detail(
-                        ReviewSelection {
-                            period: ReviewPeriod::Week,
-                            back: 0,
-                            ..selection
-                        },
-                        &page
-                    )
+                snapshot(current_week)
+                    .reading_detail(current_week, &page)
                     .unwrap()
                     .status,
                 ReviewReadingStatus::InProgress
             );
-            assert!(review_reading::snapshot().is_empty());
+            assert!(review_reading::cache_is_empty());
             let (reading, facts) = reading_fixture();
             let periods = Periods::new(selection, clock::today(), s().week_start());
             let key = review_context::key(selection_period(selection), &periods.days);
@@ -621,13 +578,15 @@ mod tests {
                 connection.execute("CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL, facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL)",[]).unwrap();
                 connection.execute("INSERT INTO review_readings(period,body,facts,by,created_at_ms) VALUES(?1,?2,?3,?4,?5)",rusqlite::params![key,body,facts,"saved-model",1]).unwrap();
             }).unwrap();
-            let detail = snapshot().reading_detail(selection, &page).unwrap();
+            let detail = snapshot(selection)
+                .reading_detail(selection, &page)
+                .unwrap();
             detail
                 .check(&manifest, &clock::today().to_string())
                 .unwrap();
             assert!(matches!(detail.status,ReviewReadingStatus::Done{by,..} if by=="saved-model"));
             assert!(
-                review_reading::snapshot().is_empty(),
+                review_reading::cache_is_empty(),
                 "extension reads do not warm the cache"
             );
             assert!(
@@ -678,10 +637,10 @@ mod tests {
                 reading_target(&manifest, idle, &ReviewReadingTarget::Generate, || true).is_ok()
             );
             assert!(matches!(
-                snapshot().reading_detail(idle, &page).unwrap().status,
+                snapshot(idle).reading_detail(idle, &page).unwrap().status,
                 ReviewReadingStatus::Failed { setup: true, .. }
             ));
-            let failed = snapshot();
+            let failed = snapshot(idle);
             let account = crate::features::models::profile::ModelAccount {
                 provider: crate::features::models::profile::Provider::OpenAiCompatible,
                 base_url: "https://example.test/v1".into(),
@@ -690,7 +649,7 @@ mod tests {
                 api_key: String::new(),
             };
             settings::save_model_profile(None, "fixture-model", account).unwrap();
-            let ready = snapshot();
+            let ready = snapshot(idle);
             assert!(failed != ready);
             assert_eq!(
                 ready.reading_detail(idle, &page).unwrap().status,
