@@ -109,7 +109,7 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
     };
     view()
         .gap_3()
-        .child(photo.map(|name| {
+        .child(photo.clone().map(|name| {
             let source = photos::resource(move || Some(name.clone()), photos::MediaSize::Detail);
             when(move || source.with(Option::is_some), {
                 move || {
@@ -122,6 +122,9 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                 }
             })
         }))
+        .child(crate::features::backup::ui::storage::original_control(
+            move || photo.clone(),
+        ))
         .child(detail_kit::identity(
             Icon::Utensils,
             meal_title(&meal),

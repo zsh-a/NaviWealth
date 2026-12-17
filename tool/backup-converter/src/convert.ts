@@ -107,9 +107,14 @@ export async function convert(
   let plain, database;
   try {
     progress?.("unlock");
-    plain = open(file, password, 2);
+    const previous = file[4] === 3;
+    plain = open(file, password, previous ? 3 : 2);
     const { raw, photos, count } = unpack(plain);
     progress?.("migrate");
+    if (previous) {
+      progress?.("verify");
+      return { bytes: seal(raw, photos, password), counts: { photos: count } };
+    }
     const migrated = rebuild(sqlite, schema, raw);
     database = migrated.database;
     progress?.("verify");

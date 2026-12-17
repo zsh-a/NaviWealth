@@ -630,6 +630,13 @@ pub(super) fn image_inputs(names: &[String]) -> Result<Vec<navi_assistant::Image
     names
         .iter()
         .map(|name| {
+            if photos::archived(name) {
+                return Err(copy(
+                    "Download the original in Manage storage before sending.",
+                    "图片已归档，请先在「管理存储空间」下载原图再发送。",
+                )
+                .to_owned());
+            }
             let data = photos::bytes(name).ok_or_else(|| {
                 copy(
                     "A referenced image is missing. Attach it again or start a new conversation.",

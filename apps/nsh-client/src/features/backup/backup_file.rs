@@ -1,5 +1,5 @@
 //! Backup files the owner keeps themselves, so recovery never depends on a
-//! WebDAV folder. An export seals the same bundle as a WebDAV backup with
+//! WebDAV folder. An export embeds any included originals, seals with
 //! the backup passphrase and stages it for the system share sheet or a
 //! desktop save dialog. Android uses its cache and retains handoff files
 //! briefly so the receiving app can read from its granted URI. A picked file restores
@@ -13,7 +13,6 @@
 #[cfg(any(target_os = "android", test))]
 use std::time::{Duration, SystemTime};
 use std::{
-    borrow::Cow,
     fs,
     path::{Path, PathBuf},
 };
@@ -21,9 +20,14 @@ use std::{
 use nsh_core::{file_dialog::SaveDialog, prelude::*};
 use nsh_extra::share::{self, ShareAction, ShareRequest};
 
+use super::snapshot::Snapshot;
 use crate::{
     features::backup::{workflow as backup, workflow::Failure},
-    infrastructure::{backup::format as sealed, clock, database as db, diagnostics::Operation},
+    infrastructure::{
+        backup::{PARTIAL, format as sealed, temporary},
+        clock, database as db,
+        diagnostics::Operation,
+    },
 };
 
 /// Desktop handoff folder.
@@ -76,7 +80,7 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
     let diagnostic = Operation::start("backup", "backup.export");
     let result = async {
         let folder = export_dir().await?;
-        let snapshot = backup::seal_snapshot(passphrase, with_photos, clock::now_ms()).await?;
+        let snapshot = Snapshot::capture(passphrase, with_photos, clock::now_ms()).await?;
         background(async move {
             #[cfg(target_os = "android")]
             expire_exports(&folder, SystemTime::now());
@@ -95,41 +99,31 @@ pub async fn export(with_photos: bool) -> Result<Export, Failure> {
 }
 
 /// A complete export appears only after its encrypted bytes have been written.
-fn write_snapshot(folder: &Path, snapshot: backup::SealedSnapshot) -> Result<Export, Failure> {
-    let backup::SealedSnapshot {
-        name,
-        bytes,
-        missing,
-    } = snapshot;
-    let path = folder.join(&name);
-    fs::create_dir_all(folder).map_err(|_| Failure::Storage)?;
-    let partial = path.with_extension("partial");
-    let result = fs::write(&partial, bytes).and_then(|()| fs::rename(&partial, &path));
-    if result.is_err() {
-        let _ = fs::remove_file(partial);
+fn write_snapshot(folder: &Path, snapshot: Snapshot) -> Result<Export, Failure> {
+    let sealed = snapshot.seal(folder, None)?;
+    let path = folder.join(&sealed.name);
+    // Android app-private directories cannot rely on hard links.
+    if path.try_exists().map_err(|_| Failure::Storage)? {
+        return Err(Failure::Storage);
     }
-    result.map_err(|_| Failure::Storage)?;
+    sealed.path.persist(&path).map_err(|_| Failure::Storage)?;
     Ok(Export {
-        name,
+        name: sealed.name,
         path,
-        missing,
+        missing: sealed.missing,
     })
 }
 
 fn is_export_name(name: &str) -> bool {
-    let complete = match name.strip_suffix(".partial") {
-        Some(stem) => Cow::Owned(format!("{stem}.{}", sealed::EXTENSION)),
-        None => Cow::Borrowed(name),
-    };
-    let Some(day) = complete
-        .strip_prefix("naviwealth-")
-        .and_then(|s| s.get(..10))
-    else {
+    if temporary(name, PARTIAL) {
+        return true;
+    }
+    let Some(day) = name.strip_prefix("naviwealth-").and_then(|s| s.get(..10)) else {
         return false;
     };
-    sealed::created_ms(&complete).is_some_and(|ms| {
+    sealed::created_ms(name).is_some_and(|ms| {
         day.parse::<jiff::civil::Date>().is_ok()
-            && sealed::file_name(day, ms, sealed::has_photos(&complete)) == complete
+            && sealed::file_name(day, ms, sealed::has_photos(name)) == name
     })
 }
 
@@ -262,18 +256,10 @@ pub(super) async fn safety_copy(passphrase: String) -> Result<SafetyCopy, Failur
         .as_deref()
         .and_then(sealed::created_ms)
         .unwrap_or_default();
-    let snapshot = backup::seal_snapshot(passphrase, true, clock::now_ms().max(last + 1)).await?;
+    let snapshot = Snapshot::capture(passphrase, true, clock::now_ms().max(last + 1)).await?;
     background(async move { write_snapshot(&folder, snapshot).map(|file| SafetyCopy(Some(file))) })
         .await
         .map_err(|_| Failure::Storage)?
-}
-
-pub(super) async fn read_safety(name: String) -> Result<Vec<u8>, Failure> {
-    let path = db::safety_dir().join(name);
-    background(async move { fs::read(path) })
-        .await
-        .map_err(|_| Failure::Storage)?
-        .map_err(|_| Failure::Storage)
 }
 
 #[cfg(test)]
@@ -285,12 +271,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let now = SystemTime::now();
         let old = sealed::file_name("2026-12-01", 1_796_083_200_000, true);
-        let partial = Path::new(&old).with_extension("partial");
+        let partial = Path::new(".nwbk-Ab3x99");
         let recent = sealed::file_name("2026-12-02", 1_796_169_600_000, false);
         let unrelated = "my-personal-copy-1796083200000.nwbk";
         for (path, last_modified) in [
             (Path::new(&old), now - SHARE_RETENTION),
-            (partial.as_path(), now - SHARE_RETENTION),
+            (partial, now - SHARE_RETENTION),
             (Path::new(&recent), now - Duration::from_secs(60)),
             (Path::new(unrelated), now - SHARE_RETENTION),
         ] {

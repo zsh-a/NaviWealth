@@ -19,6 +19,16 @@ use nsh_core::prelude::*;
 use rusqlite::Connection;
 
 const FILE: &str = "naviwealth-v1.sqlite";
+pub(crate) fn disk_size(root: &Path) -> io::Result<u64> {
+    let mut bytes = 0;
+    for suffix in ["", "-wal", "-shm"] {
+        let path = root.join(format!("{FILE}{suffix}"));
+        if path.try_exists()? {
+            bytes += fs::metadata(path)?.len();
+        }
+    }
+    Ok(bytes)
+}
 
 mod migrations;
 use migrations::*;
@@ -248,17 +258,29 @@ fn is_scratch_name(name: &str) -> bool {
         && SCRATCH_SIDECARS.contains(&suffix)
 }
 
+const SAFETY_DIR: &str = "safety-v1";
+
 fn sweep_scratch(dir: &Path) {
+    use super::backup::{PARTIAL, STAGED_MEDIA, temporary};
+
     // An app process using this directory may already be backing up or restoring.
     let Ok(_lock) = scratch_lock(dir) else {
         return;
     };
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry.file_name().to_str().is_some_and(is_scratch_name) {
-            let _ = fs::remove_file(entry.path());
+    let safety = dir.join(SAFETY_DIR);
+    for folder in [dir, &safety] {
+        let Ok(entries) = fs::read_dir(folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if temporary(&name, PARTIAL) || (folder == dir && is_scratch_name(&name)) {
+                let _ = fs::remove_file(entry.path());
+            } else if folder == dir && temporary(&name, STAGED_MEDIA) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
         }
     }
 }
@@ -294,7 +316,7 @@ impl Drop for Scratch {
     }
 }
 
-fn scratch_dir() -> PathBuf {
+pub(crate) fn scratch_dir() -> PathBuf {
     data_dir().unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"))
 }
 

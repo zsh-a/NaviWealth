@@ -1,25 +1,14 @@
-//! The backup file: a [`Bundle`] (the database, and meal photos in backups
-//! made by hand) encrypted with a key derived from the user's passphrase.
-//! Plain Rust, no I/O.
-//!
-//! Layout: `NWBK`, a version byte, the header's length (u32 LE), the header
-//! (JSON: KDF parameters, salt, nonce, when, schema version), then the
-//! ciphertext. The key is Argon2id(passphrase, salt); the cipher is
-//! XChaCha20-Poly1305 with the magic, version and header as associated
-//! data, so a changed header fails like a wrong passphrase.
-
+//! NWBK 4: authenticated 1 MiB secretstream frames and one shorter FINAL frame.
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
-use chacha20poly1305::{
-    XChaCha20Poly1305, XNonce,
-    aead::{Aead, KeyInit, Payload},
-};
+use dryoc::dryocstream::{DryocStream, Pull, Tag};
 use serde::{Deserialize, Serialize};
+use std::io::{self, Read, Write};
 
 use crate::infrastructure::backup::{bundle as backup_bundle, bundle::Bundle};
 
 const MAGIC: &[u8; 4] = b"NWBK";
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 /// The shortest passphrase accepted.
 pub const MIN_PASSPHRASE: usize = 8;
 /// The file name extension.
@@ -40,6 +29,8 @@ pub struct Header {
     pub created_at_ms: i64,
     /// The database's schema version (its migrations count).
     pub schema: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vault: Option<[u8; 16]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -56,130 +47,231 @@ pub enum BackupError {
     ShortPassphrase,
     #[error("no randomness available")]
     Random,
+    #[error("storage failure")]
+    Storage,
+    #[error("image read failure")]
+    PhotoRead,
 }
 
-fn cipher(
-    passphrase: &str,
-    salt: &[u8],
-    memory_kib: u32,
-    passes: u32,
-    lanes: u32,
-) -> Result<XChaCha20Poly1305, BackupError> {
+impl From<io::Error> for BackupError {
+    fn from(e: io::Error) -> Self {
+        if let Some(error) = e.get_ref().and_then(|source| source.downcast_ref::<Self>()) {
+            return error.clone();
+        }
+        match e.kind() {
+            io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => Self::NotABackup,
+            _ => Self::Storage,
+        }
+    }
+}
+
+pub(crate) fn derive(passphrase: &str, salt: &[u8; 16]) -> Result<[u8; 32], BackupError> {
     let params =
-        Params::new(memory_kib, passes, lanes, Some(32)).map_err(|_| BackupError::NotABackup)?;
-    let mut key = [0_u8; 32];
+        Params::new(MEMORY_KIB, PASSES, 1, Some(32)).map_err(|_| BackupError::NotABackup)?;
+    let mut key = [0; 32];
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(passphrase.as_bytes(), salt, &mut key)
         .map_err(|_| BackupError::NotABackup)?;
-    Ok(XChaCha20Poly1305::new((&key).into()))
+    Ok(key)
 }
 
-fn associated(version: u8, header: &[u8]) -> Vec<u8> {
-    let mut data = MAGIC.to_vec();
-    data.push(version);
-    data.extend_from_slice(header);
-    data
+const CHUNK: usize = 1024 * 1024;
+const OVERHEAD: usize = 17;
+
+fn associated(json: &[u8]) -> Vec<u8> {
+    let mut aad = MAGIC.to_vec();
+    aad.push(VERSION);
+    aad.extend_from_slice(json);
+    aad
 }
 
-/// Encrypts `bundle` (its database at schema `schema`) with `passphrase`.
+pub(crate) struct Snapshot<'a> {
+    pub database: &'a [u8],
+    pub names: &'a [String],
+    pub schema: u32,
+    pub now: i64,
+    pub vault: Option<[u8; 16]>,
+}
+
+impl Snapshot<'_> {
+    pub(crate) fn write(
+        &self,
+        mut dest: impl Write,
+        passphrase: &str,
+        load: impl FnMut(&str) -> Result<Vec<u8>, BackupError>,
+    ) -> Result<(), BackupError> {
+        if passphrase.chars().count() < MIN_PASSPHRASE {
+            return Err(BackupError::ShortPassphrase);
+        }
+        let mut salt = [0; 16];
+        getrandom::fill(&mut salt).map_err(|_| BackupError::Random)?;
+        let (mut stream, nonce): (_, [u8; 24]) =
+            DryocStream::init_push(&derive(passphrase, &salt)?);
+        let header = Header {
+            kdf: "argon2id".into(),
+            memory_kib: MEMORY_KIB,
+            passes: PASSES,
+            lanes: 1,
+            salt: B64.encode(salt),
+            nonce: B64.encode(nonce),
+            created_at_ms: self.now,
+            schema: self.schema,
+            vault: self.vault,
+        };
+        let json = serde_json::to_vec(&header).map_err(|_| BackupError::NotABackup)?;
+        dest.write_all(MAGIC)?;
+        dest.write_all(&[VERSION])?;
+        dest.write_all(&(json.len() as u32).to_le_bytes())?;
+        dest.write_all(&json)?;
+        let aad = associated(&json);
+        let mut send = |bytes: &[u8], tag| -> Result<(), BackupError> {
+            let sealed = stream
+                .push_to_vec(bytes, Some(&aad), tag)
+                .map_err(|_| BackupError::Storage)?;
+            dest.write_all(&sealed)?;
+            Ok(())
+        };
+        let mut buffer = Vec::with_capacity(CHUNK);
+        backup_bundle::encode(self.database, self.names, load, |mut bytes| {
+            while !bytes.is_empty() {
+                let n = bytes.len().min(CHUNK - buffer.len());
+                buffer.extend_from_slice(&bytes[..n]);
+                bytes = &bytes[n..];
+                if buffer.len() == CHUNK {
+                    send(&buffer, Tag::Message)?;
+                    buffer.clear();
+                }
+            }
+            Ok(())
+        })?;
+        send(&buffer, Tag::Final)?;
+        dest.flush()?;
+        Ok(())
+    }
+}
+
 pub fn seal(
     bundle: &Bundle,
     passphrase: &str,
     schema: u32,
-    now_ms: i64,
+    now: i64,
 ) -> Result<Vec<u8>, BackupError> {
-    if passphrase.chars().count() < MIN_PASSPHRASE {
-        return Err(BackupError::ShortPassphrase);
-    }
-    let mut salt = [0_u8; 16];
-    let mut nonce = [0_u8; 24];
-    getrandom::fill(&mut salt).map_err(|_| BackupError::Random)?;
-    getrandom::fill(&mut nonce).map_err(|_| BackupError::Random)?;
-    let header = Header {
-        kdf: "argon2id".into(),
-        memory_kib: MEMORY_KIB,
-        passes: PASSES,
-        lanes: 1,
-        salt: B64.encode(salt),
-        nonce: B64.encode(nonce),
-        created_at_ms: now_ms,
+    let (names, photos) = bundle.parts();
+    let mut out = Vec::new();
+    Snapshot {
+        database: &bundle.database,
+        names: &names,
         schema,
-    };
-    let header_bytes = serde_json::to_vec(&header).map_err(|_| BackupError::NotABackup)?;
-    let ciphertext = cipher(passphrase, &salt, MEMORY_KIB, PASSES, 1)?
-        .encrypt(
-            &XNonce::from(nonce),
-            Payload {
-                msg: &backup_bundle::pack(bundle)?,
-                aad: &associated(VERSION, &header_bytes),
-            },
-        )
-        .map_err(|_| BackupError::NotABackup)?;
-    let mut file = MAGIC.to_vec();
-    file.push(VERSION);
-    file.extend_from_slice(&(header_bytes.len() as u32).to_le_bytes());
-    file.extend_from_slice(&header_bytes);
-    file.extend_from_slice(&ciphertext);
-    Ok(file)
+        now,
+        vault: None,
+    }
+    .write(&mut out, passphrase, |name| Ok(photos[name].clone()))?;
+    Ok(out)
 }
 
-/// The header of a backup file, readable without the passphrase.
-pub fn header(file: &[u8]) -> Result<Header, BackupError> {
-    split(file).map(|(header, _, _)| header)
-}
-
-fn split(file: &[u8]) -> Result<(Header, &[u8], &[u8]), BackupError> {
-    if file.len() < 9 || &file[..4] != MAGIC {
+fn prefix(mut input: impl Read) -> Result<(Header, Vec<u8>), BackupError> {
+    let mut prefix = [0; 9];
+    input.read_exact(&mut prefix)?;
+    if &prefix[..4] != MAGIC {
         return Err(BackupError::NotABackup);
     }
-    if file[4] > VERSION {
+    if prefix[4] > VERSION {
         return Err(BackupError::Newer);
     }
-    if file[4] < VERSION {
+    if prefix[4] < VERSION {
         return Err(BackupError::Older);
     }
-    let len = u32::from_le_bytes(file[5..9].try_into().unwrap_or_default()) as usize;
-    let header_bytes = file.get(9..9 + len).ok_or(BackupError::NotABackup)?;
-    let header: Header =
-        serde_json::from_slice(header_bytes).map_err(|_| BackupError::NotABackup)?;
-    if header.kdf != "argon2id" {
+    let size = u32::from_le_bytes(prefix[5..].try_into().unwrap());
+    if size > 65536 {
         return Err(BackupError::NotABackup);
     }
-    Ok((header, header_bytes, &file[9 + len..]))
+    let mut bytes = vec![0; size as usize];
+    input.read_exact(&mut bytes)?;
+    let header: Header = serde_json::from_slice(&bytes).map_err(|_| BackupError::NotABackup)?;
+    if header.kdf != "argon2id"
+        || header.memory_kib != MEMORY_KIB
+        || header.passes != PASSES
+        || header.lanes != 1
+    {
+        return Err(BackupError::NotABackup);
+    }
+    Ok((header, associated(&bytes)))
 }
 
-/// The bundle in `file`, decrypted with `passphrase`.
-pub fn open(file: &[u8], passphrase: &str) -> Result<(Header, Bundle), BackupError> {
-    let (header, header_bytes, ciphertext) = split(file)?;
-    // A forged header must not make the device spend unbounded memory.
-    if header.memory_kib > 256 * 1024 || header.passes > 10 || header.lanes > 4 {
-        return Err(BackupError::NotABackup);
+pub fn header(file: &[u8]) -> Result<Header, BackupError> {
+    Ok(prefix(file)?.0)
+}
+
+struct Reader<R> {
+    stream: DryocStream<Pull>,
+    input: R,
+    aad: Vec<u8>,
+    current: io::Cursor<Vec<u8>>,
+    finished: bool,
+}
+
+impl<R: Read> Read for Reader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.current.read(buf)?;
+        if n != 0 || self.finished || buf.is_empty() {
+            return Ok(n);
+        }
+        let mut bytes = Vec::with_capacity(CHUNK + OVERHEAD);
+        (&mut self.input)
+            .take((CHUNK + OVERHEAD) as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() < OVERHEAD {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let (data, tag) = self
+            .stream
+            .pull_to_vec(&bytes, Some(&self.aad))
+            .map_err(|_| {
+                io::Error::new(io::ErrorKind::InvalidData, BackupError::WrongPassphrase)
+            })?;
+        self.finished = data.len() < CHUNK;
+        if tag
+            != if self.finished {
+                Tag::Final
+            } else {
+                Tag::Message
+            }
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.current = io::Cursor::new(data);
+        self.current.read(buf)
     }
-    let salt = B64
-        .decode(&header.salt)
-        .map_err(|_| BackupError::NotABackup)?;
-    let nonce = XNonce::try_from(
-        B64.decode(&header.nonce)
-            .map_err(|_| BackupError::NotABackup)?
-            .as_slice(),
-    )
-    .map_err(|_| BackupError::NotABackup)?;
-    let plain = cipher(
-        passphrase,
-        &salt,
-        header.memory_kib,
-        header.passes,
-        header.lanes,
-    )?
-    .decrypt(
-        &nonce,
-        Payload {
-            msg: ciphertext,
-            aad: &associated(file[4], header_bytes),
+}
+
+pub(crate) fn reader(
+    mut input: impl Read,
+    passphrase: &str,
+) -> Result<(Header, impl Read), BackupError> {
+    let (header, aad) = prefix(&mut input)?;
+    fn field<const N: usize>(s: &str) -> Result<[u8; N], BackupError> {
+        B64.decode(s)
+            .ok()
+            .and_then(|v| v.try_into().ok())
+            .ok_or(BackupError::NotABackup)
+    }
+    let key = derive(passphrase, &field(&header.salt)?)?;
+    let stream = DryocStream::init_pull(&key, &field::<24>(&header.nonce)?);
+    Ok((
+        header,
+        Reader {
+            input,
+            stream,
+            aad,
+            current: io::Cursor::default(),
+            finished: false,
         },
-    )
-    .map_err(|_| BackupError::WrongPassphrase)?;
-    let bundle = backup_bundle::unpack(&plain)?;
+    ))
+}
+
+pub fn open(file: &[u8], passphrase: &str) -> Result<(Header, Bundle), BackupError> {
+    let (header, input) = reader(file, passphrase)?;
+    let bundle = Bundle::read(input)?;
     Ok((header, bundle))
 }
 
@@ -241,7 +333,7 @@ mod tests {
         let sealed = seal(&db(b"db"), "correct horse", 3, 1).unwrap();
         let mut tampered = sealed.clone();
         // The header is authenticated: change its timestamp digit.
-        let at = tampered.windows(4).position(|w| w == b"\":1,").unwrap() + 2;
+        let at = tampered.windows(4).rposition(|w| w == b"\":1,").unwrap() + 2;
         tampered[at] = b'2';
         assert_eq!(
             open(&tampered, "correct horse"),
@@ -280,10 +372,64 @@ mod tests {
 
     #[test]
     fn refuses_other_generations_before_decryption() {
-        for version in [1, 2] {
+        for version in [1, 2, 3] {
             let mut file = b"NWBK\0\0\0\0\0".to_vec();
             file[4] = version;
             assert_eq!(header(&file), Err(BackupError::Older));
         }
+    }
+
+    #[test]
+    fn alias_and_frame_boundaries_are_authenticated() {
+        let photo = vec![17; CHUNK + 120];
+        let original = Bundle {
+            database: b"db".to_vec(),
+            photos: vec![("one.jpg".into(), photo.clone()), ("two.jpg".into(), photo)],
+        };
+        let sealed = seal(&original, "correct horse", 1, 42).unwrap();
+        assert!(sealed.len() < CHUNK + 1024);
+        assert_eq!(open(&sealed, "correct horse").unwrap().1, original);
+        let start = 9 + u32::from_le_bytes(sealed[5..9].try_into().unwrap()) as usize;
+        let first = start + CHUNK + OVERHEAD;
+        assert!(open(&sealed[..first], "correct horse").is_err());
+        let mut extra = sealed;
+        extra.push(0);
+        assert!(open(&extra, "correct horse").is_err());
+    }
+
+    #[test]
+    #[ignore = "large-library verification: writes and authenticates 130 MiB"]
+    fn large_photo_library_streams_past_128_mib() {
+        use std::io::{Seek, SeekFrom};
+        let mut file = tempfile::tempfile().unwrap();
+        let names = (0..65).map(|i| format!("{i}")).collect::<Vec<_>>();
+        Snapshot {
+            database: b"db",
+            names: &names,
+            schema: 1,
+            now: 1234,
+            vault: None,
+        }
+        .write(&mut file, "large library", |s| {
+            Ok(vec![s.parse().unwrap(); CHUNK * 2])
+        })
+        .unwrap();
+        assert!(file.metadata().unwrap().len() > 128 * 1024 * 1024);
+        file.seek(SeekFrom::Start(0)).unwrap();
+        let (_, input) = reader(file, "large library").unwrap();
+        let mut count = 0;
+        let database = backup_bundle::decode(input, |name, image| {
+            let backup_bundle::Image::Bytes(bytes) = image else {
+                panic!("unexpected alias")
+            };
+            assert_eq!(bytes.len(), 2 * CHUNK);
+            assert_eq!(name, names[count]);
+            assert!(bytes.iter().all(|&v| v == count as u8));
+            count += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count, names.len());
+        assert_eq!(database, b"db");
     }
 }

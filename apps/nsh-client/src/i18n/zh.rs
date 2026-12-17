@@ -225,7 +225,7 @@ pub(super) static STRINGS: Strings = Strings {
     review_note_hint: "写下这段时间值得记住的事…",
 
     garmin_no_data: "这天没有 Garmin 数据",
-    backup: "备份与恢复",
+    backup: "存储与备份",
     backup_auto_enabled: "自动备份已启用",
     backup_auto_disabled: "自动备份未启用",
     update: "更新",
@@ -240,7 +240,7 @@ pub(super) static STRINGS: Strings = Strings {
     backup_passphrase: "备份密码",
     backup_passphrase_kept: "已保存在本机",
     backup_passphrase_note: "至少 8 位。没有它任何备份都打不开，请妥善保存。",
-    backup_note: "启用后，自动备份会在每天打开或返回 App 时运行一次，不包含照片。「立即备份」和「保存并备份」包含记录及对话照片。不包含 API 密钥、密码和行情缓存；已有备份会保留。",
+    backup_note: "保存后立即备份记录与图片。每天自动备份只上传新增图片。请保留整个 WebDAV 文件夹，单独的快照不含图片文件。",
     with_photos: "含照片",
     backup_save: "保存并备份",
     restore: "恢复…",

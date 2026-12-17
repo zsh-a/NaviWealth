@@ -11,6 +11,7 @@ import java.io.File
 class MainActivity : Activity() {
     private val engineId = Diagnostics.newTrace()
     private lateinit var nsh: NaviStandalone
+    private lateinit var backups: BackupPicker
     private lateinit var ble: BleBridge
     private lateinit var shares: IncomingShare
     private lateinit var accessibility: AccessibilityBridge
@@ -26,6 +27,7 @@ class MainActivity : Activity() {
         nsh.handle("storage.exportCache") { _, reply ->
             reply.resolve(File(cacheDir, "naviwealth-exports").absolutePath)
         }
+        backups = BackupPicker(this, nsh)
         ble = BleBridge(this, nsh)
         shares = IncomingShare(this, nsh)
         accessibility = AccessibilityBridge(this, nsh)
@@ -60,6 +62,7 @@ class MainActivity : Activity() {
         super.onStop()
     }
     override fun onDestroy() {
+        if (::backups.isInitialized) backups.destroy()
         if (::ble.isInitialized) ble.destroy()
         if (::shares.isInitialized) shares.destroy()
         if (::bankSms.isInitialized) bankSms.destroy()
@@ -83,6 +86,11 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     @Deprecated("Android 12 and earlier back handling")
     override fun onBackPressed() { if (!nsh.handleBack()) super.onBackPressed() }
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == BackupPicker.REQUEST) backups.result(resultCode, data)
+        else super.onActivityResult(requestCode, resultCode, data)
+    }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (::ble.isInitialized) ble.onPermissionResult(code)

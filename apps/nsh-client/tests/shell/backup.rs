@@ -20,7 +20,7 @@ fn only(database: Vec<u8>) -> Bundle {
 /// Settings now carries backup as one row; its form lives on its own page.
 fn open_backup(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Backup & restore, /")?;
+    app.press_ready("label:/^Storage & backup, /")?;
     app.wait_for("text:WebDAV folder")
 }
 
@@ -216,10 +216,7 @@ fn backed_up(dav: &Dav) -> Result<Vec<u8>, String> {
             .any(|w| w == b"Tomato pasta")
     );
     let (_, bundle) = backup::open(body, "correct horse battery").unwrap();
-    assert!(
-        bundle.photos.is_empty(),
-        "the daily backup carries no photos"
-    );
+    assert!(bundle.photos.is_empty(), "this ledger has no attachments");
     assert!(!backup::has_photos(name));
     // Market caches ride along in no backup: they are re-fetched on demand.
     let cache_db = dir.path().join("bundle-db.sqlite");
@@ -717,9 +714,24 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
         "files: {:?}",
         dav.files().keys().collect::<Vec<_>>()
     );
-    let (name, body) = dav.files().into_iter().next_back().unwrap();
-    let (_, bundle) = backup::open(&body, "correct horse battery").unwrap();
-    assert_eq!(bundle.photos, vec![("m1.jpg".to_owned(), photo())]);
+    let objects = dav.files();
+    let name = objects.keys().find(|n| backup::has_photos(n)).unwrap();
+    let (header, bundle) = backup::open(&objects[name], "correct horse battery").unwrap();
+    assert!(header.vault.is_some());
+    let id = std::str::from_utf8(&bundle.photos[0].1).unwrap();
+    assert_eq!(bundle.photos[0].0, "m1.jpg");
+    let object = &objects[&format!("{id}.nwimg")];
+    assert!(!object.windows(photo().len()).any(|w| w == photo()));
+    let checkpoint = dav.requests().len();
+    app.press_ready("Back up now")?;
+    app.wait_until("second snapshot", Duration::from_secs(30), |_| {
+        dav.files().len() == 3
+    })?;
+    assert!(
+        !dav.requests()[checkpoint..]
+            .iter()
+            .any(|r| r.method == "PUT" && r.path.ends_with(".nwimg"))
+    );
     drop(app);
 
     let (mut app, _, fresh) = fresh_with(&dav, "correct horse battery", false);
@@ -1002,5 +1014,82 @@ fn rejected_database_dry_run_never_prepares_or_overwrites_photos() -> Result<(),
         b"kept"
     );
     assert_eq!(std::fs::read_dir(photo_dir(dir.path())).unwrap().count(), 1);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn archive_requires_confirmation_and_a_verified_original_before_releasing_space()
+-> Result<(), String> {
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
+    let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
+    meals["meals"][0]["photo"] = json!("meal.png");
+    entries.push(("fixture.meals".into(), meals.to_string()));
+    let (app, storage) = start_in(Some(dir.path()), entries, None);
+    drop(app);
+    let folder = photo_dir(dir.path());
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("meal.png");
+    let pixels = image::RgbImage::from_fn(960, 720, |x, y| {
+        image::Rgb([(x * y) as u8, (x + y) as u8, (x ^ y) as u8])
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    pixels.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let bytes = png.into_inner();
+    std::fs::write(&path, &bytes).unwrap();
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    open_backup(&mut app)?;
+    app.press_ready("text:Manage storage")?;
+    app.wait_for("text:Preserve more detail")?;
+    app.press_ready("text:/.*Tomato pasta/")?;
+    app.answer_dialogs_myself();
+    app.press_ready("text:Archive to WebDAV")?;
+    app.wait_until("review estimated savings", Duration::from_secs(15), |s| {
+        !s.dialogs().is_empty()
+    })?;
+    assert!(dav.files().is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Archive".into()))?;
+    app.wait_for_within("text:Download all originals", Duration::from_secs(30))?;
+    assert!(std::fs::metadata(&path).unwrap().len() < bytes.len() as u64);
+    let objects = dav.files();
+    let name = objects.keys().find(|n| n.ends_with(".nwimg")).unwrap();
+    let preview = std::fs::read(&path).unwrap();
+
+    // A portable export must contain the original, not the preview or an ID.
+    app.press_ready("label:Back")?;
+    app.call_fake(
+        "nsh-extra/share",
+        "answer",
+        &[json!({"action": "shared", "target": "Files"})],
+    )?;
+    app.press_ready("Export backup file")?;
+    app.wait_for_within("text:Backup file exported", Duration::from_secs(30))?;
+    let shares = app.call_fake("nsh-extra/share", "shares", &[])?;
+    let file = std::fs::read(shares[0]["files"][0].as_str().unwrap()).unwrap();
+    let (header, bundle) = backup::open(&file, "correct horse battery").unwrap();
+    assert!(header.vault.is_none());
+    assert_eq!(bundle.photos[0].1, bytes);
+    app.press_ready("text:Manage storage")?;
+    app.wait_for("text:Download all originals")?;
+    dav.put(name, b"damaged".to_vec());
+    app.press_ready("text:Download all originals")?;
+    app.wait_for_within(
+        "text:Not a readable NaviWealth backup.",
+        Duration::from_secs(30),
+    )?;
+    assert_eq!(std::fs::read(&path).unwrap(), preview);
+    dav.put(name, objects[name].clone());
+    app.press_ready("text:Download all originals")?;
+    app.wait_until("rehydrated photo", Duration::from_secs(30), |_| {
+        std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64)
+    })?;
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
     Ok(())
 }

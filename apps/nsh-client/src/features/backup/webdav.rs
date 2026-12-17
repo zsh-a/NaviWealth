@@ -26,6 +26,7 @@ pub struct Folder {
 pub enum DavError {
     /// The request did not complete.
     Network,
+    Storage,
     /// 401 / 403: the account or password is wrong.
     Unauthorized,
     /// Any other unexpected status.
@@ -61,120 +62,155 @@ impl Folder {
         format!("Basic {}", B64.encode(pair))
     }
 
-    async fn send(
+    pub fn connect(self) -> Result<Client, DavError> {
+        let base = self.base().ok_or(DavError::Status(0))?;
+        let agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .allow_non_standard_methods(true)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(300)))
+            .build()
+            .into();
+        Ok(Client {
+            agent,
+            base,
+            auth: self.auth(),
+        })
+    }
+
+    pub async fn list(self) -> Result<Vec<String>, DavError> {
+        blocking(move || self.connect()?.listing().map(|xml| backup_names(&xml)))
+            .await
+            .map_err(|_| DavError::Network)?
+    }
+}
+
+/// One blocking worker owns a connection pool for the whole operation.
+/// Only listings and individual media objects need bounded Vec buffers;
+/// snapshots travel directly between the socket and the stream codec.
+pub struct Client {
+    agent: ureq::Agent,
+    base: String,
+    auth: String,
+}
+
+impl Client {
+    fn send(
         &self,
-        method: &'static str,
-        url: String,
-        body: Vec<u8>,
-        extra: &[(&str, &str)],
-    ) -> Result<(u16, Vec<u8>), DavError> {
+        method: &str,
+        name: &str,
+        body: impl ureq::AsSendBody,
+    ) -> Result<ureq::http::Response<ureq::Body>, DavError> {
         let mut request = ureq::http::Request::builder()
             .method(method)
-            .uri(url)
-            .header("Authorization", self.auth());
-        for (name, value) in extra {
-            request = request.header(*name, *value);
-        }
-        let request = request.body(body).map_err(|_| DavError::Status(0))?;
-        // Run off the engine thread. Both Android and headless NSH fetch
-        // restrict extension methods; keep this adapter the same on both.
-        blocking(move || {
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .allow_non_standard_methods(true)
-                .max_redirects(0)
-                .max_redirects_will_error(false)
-                .timeout_global(Some(Duration::from_secs(60)))
-                .build()
-                .into();
-            let mut response = agent.run(request).map_err(|error| {
-                log::warn!("webdav: {method} failed: {error}");
-                DavError::Network
-            })?;
-            let status = response.status().as_u16();
-            if matches!(status, 401 | 403) {
-                return Err(DavError::Unauthorized);
-            }
-            // Bound hostile or accidentally huge downloads to 128 MiB.
-            let limit = 128 * 1024 * 1024;
-            let mut bytes = Vec::new();
-            response
-                .body_mut()
-                .as_reader()
-                .take(limit + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|_| DavError::Network)?;
-            if bytes.len() as u64 > limit {
-                return Err(DavError::Status(413));
-            }
-            Ok((status, bytes))
-        })
-        .await
-        .map_err(|_| DavError::Network)?
-    }
-
-    /// Puts `bytes` as `name` in the folder, creating the folder if the
-    /// server says it is missing.
-    pub async fn put(&self, name: &str, bytes: Vec<u8>) -> Result<(), DavError> {
-        if !safe_name(name) {
-            return Err(DavError::Status(0));
-        }
-        let base = self.base().ok_or(DavError::Status(0))?;
-        let kind = [
-            ("Content-Type", "application/octet-stream"),
-            ("If-None-Match", "*"),
-        ];
-        let (status, _) = self
-            .send("PUT", format!("{base}{name}"), bytes.clone(), &kind)
-            .await?;
-        let status = if matches!(status, 404 | 409) {
-            let (made, _) = self.send("MKCOL", base.clone(), Vec::new(), &[]).await?;
-            if !matches!(made, 200..=299 | 405) {
-                return Err(DavError::Status(made));
-            }
-            self.send("PUT", format!("{base}{name}"), bytes, &kind)
-                .await?
-                .0
-        } else {
-            status
+            .uri(format!("{}{name}", self.base))
+            .header("Authorization", &self.auth);
+        request = match method {
+            "PUT" => request
+                .header("Content-Type", "application/octet-stream")
+                .header("If-None-Match", "*"),
+            "PROPFIND" => request
+                .header("Depth", "1")
+                .header("Content-Type", "application/xml"),
+            _ => request,
         };
-        if (200..=299).contains(&status) {
-            Ok(())
-        } else {
-            Err(DavError::Status(status))
+        let request = request.body(body).map_err(|_| DavError::Status(0))?;
+        let response = self.agent.run(request).map_err(|_| DavError::Network)?;
+        match response.status().as_u16() {
+            401 | 403 => Err(DavError::Unauthorized),
+            _ => Ok(response),
         }
     }
 
-    /// The backups in the folder, newest name first.
-    pub async fn list(&self) -> Result<Vec<String>, DavError> {
-        let base = self.base().ok_or(DavError::Status(0))?;
-        let body = br#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/></d:prop></d:propfind>"#;
-        let headers = [("Depth", "1"), ("Content-Type", "application/xml")];
-        let (status, answer) = self.send("PROPFIND", base, body.to_vec(), &headers).await?;
-        match status {
-            207 | 200 => Ok(backup_names(&String::from_utf8_lossy(&answer))),
-            404 => Ok(Vec::new()),
+    fn listing(&self) -> Result<String, DavError> {
+        let request = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getlastmodified/></d:prop></d:propfind>"#;
+        let response = self.send("PROPFIND", "", request)?;
+        match response.status().as_u16() {
+            207 | 200 => String::from_utf8(bounded(response.into_body(), 32 * 1024 * 1024)?)
+                .map_err(|_| DavError::Status(0)),
+            404 => Ok(String::new()),
             status => Err(DavError::Status(status)),
         }
     }
 
-    /// The backup `name`'s bytes.
-    pub async fn get(&self, name: &str) -> Result<Vec<u8>, DavError> {
+    pub fn objects(&self) -> Result<std::collections::HashSet<String>, DavError> {
+        Ok(hrefs(&self.listing()?)
+            .filter_map(|s| s.strip_suffix(".nwimg"))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    fn put<B: ureq::AsSendBody>(
+        &self,
+        name: &str,
+        body: impl Fn() -> Result<B, DavError>,
+    ) -> Result<(), DavError> {
+        let send = || self.send("PUT", name, body()?).map(|r| r.status().as_u16());
+        let mut status = send()?;
+        if matches!(status, 404 | 409) {
+            let made = self.send("MKCOL", "", ())?.status().as_u16();
+            if !matches!(made, 200..=299 | 405) {
+                return Err(DavError::Status(made));
+            }
+            status = send()?;
+        }
+        if !(200..300).contains(&status) {
+            return Err(DavError::Status(status));
+        }
+        Ok(())
+    }
+
+    pub fn publish(&self, name: &str, path: &std::path::Path) -> Result<(), DavError> {
         if !safe_name(name) {
             return Err(DavError::Status(0));
         }
-        let base = self.base().ok_or(DavError::Status(0))?;
-        let (status, body) = self
-            .send("GET", format!("{base}{name}"), Vec::new(), &[])
-            .await?;
-        if status == 200 {
-            Ok(body)
-        } else {
-            Err(DavError::Status(status))
+        self.put(name, || {
+            std::fs::File::open(path).map_err(|_| DavError::Storage)
+        })
+    }
+
+    pub fn upload(&self, id: &str, bytes: &[u8]) -> Result<(), DavError> {
+        match self.put(&format!("{id}.nwimg"), || Ok(bytes)) {
+            // Concurrent upload: the caller authenticates the object either way.
+            Err(DavError::Status(412)) => Ok(()),
+            result => result,
         }
+    }
+
+    fn get(&self, name: &str) -> Result<ureq::Body, DavError> {
+        let response = self.send("GET", name, ())?;
+        match response.status().as_u16() {
+            200 => Ok(response.into_body()),
+            status => Err(DavError::Status(status)),
+        }
+    }
+
+    pub fn snapshot(&self, name: &str) -> Result<impl Read + use<>, DavError> {
+        if !safe_name(name) {
+            return Err(DavError::Status(0));
+        }
+        Ok(self.get(name)?.into_reader())
+    }
+
+    pub fn image(&self, id: &str) -> Result<Vec<u8>, DavError> {
+        bounded(
+            self.get(&format!("{id}.nwimg"))?,
+            crate::infrastructure::photos::MAX_PHOTO_BYTES as u64 + 40,
+        )
     }
 }
 
+fn bounded(body: ureq::Body, limit: u64) -> Result<Vec<u8>, DavError> {
+    let mut bytes = Vec::new();
+    body.into_reader()
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| DavError::Network)?;
+    if bytes.len() as u64 > limit {
+        return Err(DavError::Status(413));
+    }
+    Ok(bytes)
+}
 fn safe_name(name: &str) -> bool {
     name.starts_with("naviwealth-")
         && name.ends_with(&format!(".{EXTENSION}"))
@@ -187,18 +223,21 @@ fn safe_name(name: &str) -> bool {
 /// carry the day, so name order is date order).
 pub fn backup_names(xml: &str) -> Vec<String> {
     let suffix = format!(".{EXTENSION}");
-    let mut names: Vec<String> = xml
-        .split("href>")
-        .skip(1)
-        .filter_map(|part| part.split('<').next())
-        .map(|href| href.trim().trim_end_matches('/'))
-        .filter_map(|href| href.rsplit('/').next())
+    let mut names: Vec<String> = hrefs(xml)
         .filter(|name| name.ends_with(&suffix) && safe_name(name))
         .map(str::to_owned)
         .collect();
     names.sort_unstable_by(|a, b| b.cmp(a));
     names.dedup();
     names
+}
+
+fn hrefs(xml: &str) -> impl Iterator<Item = &str> {
+    xml.split("href>")
+        .skip(1)
+        .filter_map(|part| part.split('<').next())
+        .map(|href| href.trim().trim_end_matches('/'))
+        .filter_map(|href| href.rsplit('/').next())
 }
 
 #[cfg(test)]

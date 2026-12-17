@@ -291,25 +291,14 @@ async fn open_capture(text: String, images: impl IntoIterator<Item = Arc<Vec<u8>
     let mut draft = capture::new();
     draft.input = text;
     for (serial, bytes) in images.into_iter().enumerate() {
-        let prepared = blocking(move || photos::prepare_capture(&bytes))
-            .await
-            .ok()
-            .flatten();
-        let Some((upload, _)) = prepared else {
+        let Some(image) = photos::capture(Arc::unwrap_or_clone(bytes)).await else {
             log::warn!("incoming: a shared image could not be prepared");
             continue;
         };
-        let extension = if upload.starts_with(b"\x89PNG") {
-            "png"
-        } else {
-            "jpg"
-        };
-        let name = format!("{}-shared-{serial}.{extension}", draft.id);
-        if let Err(failure) = photos::keep(&name, &upload) {
-            log::error!("incoming: image could not be kept: {failure}");
-            continue;
+        match image.save(&format!("{}-shared-{serial}", draft.id)) {
+            Ok(name) => draft.attachments.push(name),
+            Err(failure) => log::error!("incoming: image could not be kept: {failure}"),
         }
-        draft.attachments.push(name);
     }
     if draft.input.is_empty() && draft.attachments.is_empty() {
         return Opened::Unsupported;

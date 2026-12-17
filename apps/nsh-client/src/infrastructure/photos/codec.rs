@@ -14,8 +14,7 @@ use image::{
 };
 use thiserror::Error;
 
-pub const UPLOAD_EDGE: u32 = 1280;
-pub const KEEP_EDGE: u32 = 960;
+pub const KEEP_EDGE: u32 = 1280;
 /// Capture also reads labels and screenshots, whose small text needs more pixels.
 pub const CAPTURE_EDGE: u32 = 4096;
 pub const CAPTURE_PIXELS: u32 = 4 * 1024 * 1024;
@@ -32,21 +31,59 @@ pub enum PhotoError {
     Encode,
 }
 
-/// Returns upload and local-storage JPEGs. The source metadata is never copied.
-pub fn prepare(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), PhotoError> {
-    let image = decode(bytes)?;
-    let upload = encode(&fit(&image, UPLOAD_EDGE), 82)?;
-    let keep = encode(&fit(&image, KEEP_EDGE), 80)?;
-    if upload.len() > MAX_PHOTO_BYTES || keep.len() > MAX_PHOTO_BYTES {
-        return Err(PhotoError::Size);
+/// A dense photograph benefits from resampling; small strokes, barcodes and
+/// long screen captures need pixels. Never classify a low-colour graphic as
+/// a photograph just because its source happened to be JPEG.
+fn photographic(rgb: &RgbImage) -> bool {
+    let (w, h) = rgb.dimensions();
+    if w.max(h) * 9 > w.min(h) * 16 || w.min(h) < 320 {
+        return false;
     }
-    Ok((upload, keep))
+    let mut flat = 0;
+    let mut edges = 0;
+    let mut samples = 0;
+    for y in (0..h).step_by(13) {
+        for x in (1..w).step_by(13) {
+            let a = rgb.get_pixel(x, y).0;
+            let b = rgb.get_pixel(x - 1, y).0;
+            let contrast = a
+                .into_iter()
+                .zip(b)
+                .map(|(a, b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            flat += usize::from(contrast < 3);
+            edges += usize::from(contrast > 75);
+            samples += 1;
+        }
+    }
+    flat * 100 < samples * 55 && edges * 100 < samples * 3
 }
 
-/// Preserves legible text for capture and retry, without copying source metadata.
-/// Prefer lossless PNG; photographic noise may require high-quality JPEG instead.
-/// The stored copy matches the upload so a retry never adds another compression pass.
-pub fn prepare_capture(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), PhotoError> {
+pub fn compact(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
+    let image = decode(bytes)?;
+    let bytes = encode(&fit(&image, KEEP_EDGE), 82)?;
+    if bytes.len() > MAX_PHOTO_BYTES {
+        return Err(PhotoError::Size);
+    }
+    Ok(bytes)
+}
+
+/// Optimize existing photographs only once. Text, already-sized pictures
+/// and savings below 10% are deliberately left alone.
+pub(crate) fn reduced(bytes: &[u8], preview: bool) -> Option<Vec<u8>> {
+    let image = decode(bytes).ok()?;
+    if !preview
+        && (image.width().max(image.height()) <= KEEP_EDGE || !photographic(&image.to_rgb8()))
+    {
+        return None;
+    }
+    let (edge, quality) = if preview { (480, 76) } else { (KEEP_EDGE, 82) };
+    let encoded = encode(&fit(&image, edge), quality).ok()?;
+    (encoded.len() * 10 < bytes.len() * 9).then_some(encoded)
+}
+
+pub fn capture(bytes: &[u8], detailed: bool) -> Result<Vec<u8>, PhotoError> {
     let image = decode(bytes)?;
     let scale = (CAPTURE_EDGE as f64 / image.width().max(image.height()) as f64)
         .min((CAPTURE_PIXELS as f64 / (image.width() as f64 * image.height() as f64)).sqrt())
@@ -62,6 +99,12 @@ pub fn prepare_capture(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), PhotoError> {
     };
     loop {
         let rgb = image.to_rgb8();
+        if !detailed && photographic(&rgb) {
+            let jpeg = encode(&fit(&image, KEEP_EDGE), 82)?;
+            if jpeg.len() <= MAX_PHOTO_BYTES {
+                return Ok(jpeg);
+            }
+        }
         let mut png = encode_png(&rgb, CompressionType::Default)?;
         if png.len() > MAX_PHOTO_BYTES {
             // PNG filters and compression levels can rank differently on
@@ -69,11 +112,11 @@ pub fn prepare_capture(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u8>), PhotoError> {
             png = encode_png(&rgb, CompressionType::Fast)?;
         }
         if png.len() <= MAX_PHOTO_BYTES {
-            return Ok((png.clone(), png));
+            return Ok(png);
         }
         let jpeg = encode(&image, 95)?;
         if jpeg.len() <= MAX_PHOTO_BYTES {
-            return Ok((jpeg.clone(), jpeg));
+            return Ok(jpeg);
         }
         if image.width().max(image.height()) <= 960 {
             return Err(PhotoError::Size);
@@ -166,6 +209,10 @@ fn encode(image: &DynamicImage, quality: u8) -> Result<Vec<u8>, PhotoError> {
 mod tests {
     use super::*;
 
+    fn prepare_capture(bytes: &[u8]) -> Result<Vec<u8>, PhotoError> {
+        capture(bytes, false)
+    }
+
     fn png(width: u32, height: u32) -> Vec<u8> {
         let mut bytes = Cursor::new(Vec::new());
         DynamicImage::new_rgb8(width, height)
@@ -176,12 +223,10 @@ mod tests {
 
     #[test]
     fn preparation_resizes_and_strips_metadata() {
-        let (upload, keep) = prepare(&png(2000, 1500)).unwrap();
+        let upload = compact(&png(2000, 1500)).unwrap();
         assert_eq!(&upload[..2], &[0xff, 0xd8]);
         let upload_image = image::load_from_memory(&upload).unwrap();
-        let keep_image = image::load_from_memory(&keep).unwrap();
         assert_eq!((upload_image.width(), upload_image.height()), (1280, 960));
-        assert_eq!((keep_image.width(), keep_image.height()), (960, 720));
         assert!(!upload.windows(6).any(|part| part == b"Exif\0\0"));
     }
 
@@ -212,10 +257,9 @@ mod tests {
         DynamicImage::ImageRgb8(screenshot.clone())
             .write_to(&mut input, image::ImageFormat::Png)
             .unwrap();
-        let (upload, keep) = prepare_capture(input.get_ref()).unwrap();
+        let upload = prepare_capture(input.get_ref()).unwrap();
         assert!(upload.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(upload.len() < input.get_ref().len());
-        assert_eq!(upload, keep, "retry uses the exact prepared image");
         assert_eq!(
             image::load_from_memory(&upload).unwrap().to_rgb8(),
             screenshot
@@ -240,13 +284,34 @@ mod tests {
             image::Rgb([shade, shade, shade])
         });
         let baseline = encode_png(&receipt, CompressionType::Fast).unwrap();
-        let (prepared, retry) = prepare_capture(&baseline).unwrap();
-        assert_eq!(prepared, retry);
+        let prepared = prepare_capture(&baseline).unwrap();
         assert!(prepared.len() < baseline.len());
         assert_eq!(
             image::load_from_memory(&prepared).unwrap().to_rgb8(),
             receipt
         );
+    }
+
+    #[test]
+    fn ordinary_widescreen_photos_shrink_once_unless_detail_is_requested() {
+        let mut seed = 17_u32;
+        let photo = RgbImage::from_fn(1600, 900, |_, _| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let grain = (seed >> 26) as u8;
+            image::Rgb([grain + 90, grain + 110, grain + 125])
+        });
+        let input = encode_png(&photo, CompressionType::Fast).unwrap();
+        let regular = capture(&input, false).unwrap();
+        assert!(regular.starts_with(&[0xff, 0xd8]));
+        assert_eq!(
+            image::load_from_memory(&regular).unwrap().width(),
+            KEEP_EDGE
+        );
+        assert!(reduced(&regular, false).is_none());
+        let detailed = capture(&input, true).unwrap();
+        assert_eq!(image::load_from_memory(&detailed).unwrap().width(), 1600);
+        let optimized = reduced(&detailed, false).unwrap();
+        assert!(optimized.len() * 10 < detailed.len() * 9);
     }
 
     #[test]
@@ -267,7 +332,7 @@ mod tests {
             .write_to(&mut input, image::ImageFormat::Png)
             .unwrap();
         assert!(input.get_ref().len() > MAX_PHOTO_BYTES);
-        let (upload, keep) = prepare_capture(input.get_ref()).unwrap();
+        let upload = prepare_capture(input.get_ref()).unwrap();
         assert!(
             upload.starts_with(&[0xff, 0xd8]),
             "input {} output {} prefix {:?}",
@@ -275,7 +340,6 @@ mod tests {
             upload.len(),
             &upload[..8]
         );
-        assert_eq!(upload, keep);
         assert!(upload.len() <= MAX_PHOTO_BYTES);
         let output = image::load_from_memory(&upload).unwrap();
         assert_eq!((output.width(), output.height()), (1000, 750));
@@ -283,7 +347,7 @@ mod tests {
 
     #[test]
     fn capture_bounds_dimensions_pixels_and_rejects_bad_input() {
-        let (upload, _) = prepare_capture(&png(1600, 6000)).unwrap();
+        let upload = prepare_capture(&png(1600, 6000)).unwrap();
         let output = image::load_from_memory(&upload).unwrap();
         assert!(output.width().max(output.height()) <= CAPTURE_EDGE);
         assert!(
@@ -296,8 +360,8 @@ mod tests {
 
     #[test]
     fn invalid_input_is_rejected() {
-        assert_eq!(prepare(b"not an image"), Err(PhotoError::Decode));
-        assert_eq!(prepare(&[]), Err(PhotoError::Size));
+        assert_eq!(compact(b"not an image"), Err(PhotoError::Decode));
+        assert_eq!(compact(&[]), Err(PhotoError::Size));
     }
 
     #[test]
@@ -313,11 +377,11 @@ mod tests {
         tagged.extend_from_slice(&((exif.len() + 2) as u16).to_be_bytes());
         tagged.extend_from_slice(exif);
         tagged.extend_from_slice(&original[2..]);
-        let (upload, _) = prepare(&tagged).unwrap();
+        let upload = compact(&tagged).unwrap();
         let upright = image::load_from_memory(&upload).unwrap();
         assert_eq!((upright.width(), upright.height()), (4, 8));
         assert!(!upload.windows(6).any(|part| part == b"Exif\0\0"));
-        let (capture, _) = prepare_capture(&tagged).unwrap();
+        let capture = prepare_capture(&tagged).unwrap();
         let upright = image::load_from_memory(&capture).unwrap();
         assert_eq!((upright.width(), upright.height()), (4, 8));
         assert!(!capture.windows(6).any(|part| part == b"Exif\0\0"));

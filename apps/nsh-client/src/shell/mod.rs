@@ -62,6 +62,7 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                                 crate::features::backup::ui::overview::encryption_page()
                             }
                             Route::BackupWebDav => crate::features::backup::ui::overview::webdav_page(),
+                            Route::ManageStorage => crate::features::backup::ui::storage::page(),
                             Route::AutoCaptureSettings => {
                                 crate::features::settings::ui::auto_capture::auto_capture_page()
                             }

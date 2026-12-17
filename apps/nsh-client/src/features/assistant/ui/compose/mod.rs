@@ -791,29 +791,20 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>, camera: boo
     };
     crate::infrastructure::tasks::spawn_app(async move {
         for file in request.await.into_iter().take(remaining) {
-            let bytes = file.data.to_vec();
-            let prepared = blocking(move || photos::prepare_capture(&bytes))
-                .await
-                .ok()
-                .flatten();
+            let prepared = photos::capture(file.data.to_vec()).await;
             if assistant::selected_segment() != selected {
                 break;
             }
-            let Some((upload, _)) = prepared else {
+            let Some(upload) = prepared else {
                 error.try_set(Some(s().failure_photo.0.into()));
                 continue;
             };
             let serial = NEXT_PHOTO.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let extension = if upload.starts_with(b"\x89PNG") {
-                "png"
-            } else {
-                "jpg"
-            };
-            let name = format!("conversation-{}-{serial}.{extension}", clock::now_ms());
-            if photos::keep(&name, &upload).is_err() {
+            let Ok(name) = upload.save(&format!("conversation-{}-{serial}", clock::now_ms()))
+            else {
                 error.try_set(Some(s().error_transaction_storage.into()));
                 continue;
-            }
+            };
             report(error, assistant::add_attachment(name));
         }
         picking.try_set(false);

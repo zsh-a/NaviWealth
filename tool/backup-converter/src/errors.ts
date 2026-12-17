@@ -1,7 +1,7 @@
 const errors = {
   version: [
-    "请选择 0.31.72 导出的 NWBK 2 备份。",
-    "Choose an NWBK 2 backup exported from 0.31.72.",
+    "请选择 NWBK 2 或 NWBK 3 格式的备份。",
+    "Choose an NWBK 2 or NWBK 3 backup.",
   ],
   current: [
     "这是新版备份，请直接在新版应用中恢复。",
@@ -12,8 +12,8 @@ const errors = {
     "Wrong passphrase or damaged backup. Check the original passphrase and file.",
   ],
   corrupt: [
-    "备份不完整或数据校验失败。请用 0.31.72 重新导出。",
-    "The backup is incomplete or failed validation. Export again from 0.31.72.",
+    "备份不完整或数据校验失败。请从原应用重新导出。",
+    "The backup is incomplete or failed validation. Export again from the original app.",
   ],
   scale: [
     "体脂秤原始读数与电阻不匹配，请在旧版核对测量记录。",

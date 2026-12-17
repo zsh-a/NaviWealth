@@ -116,7 +116,7 @@ fn inspect_on(
 pub fn safety_dir() -> PathBuf {
     data_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"))
-        .join("safety-v1")
+        .join(super::SAFETY_DIR)
 }
 
 #[cfg(test)]

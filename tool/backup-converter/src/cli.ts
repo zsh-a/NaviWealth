@@ -19,7 +19,7 @@ async function prompt() {
     terminal: true,
     historySize: 0,
   });
-  process.stderr.write("0.31.72 备份口令 / Passphrase: ");
+  process.stderr.write("原备份口令 / Passphrase: ");
   try {
     return await terminal.question("");
   } finally {

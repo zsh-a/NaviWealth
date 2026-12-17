@@ -206,7 +206,10 @@ fn settings_results(
             },
         ),
         setting(
-            format!("{} 备份 恢复 WebDAV backup restore", s().backup),
+            format!(
+                "{} 备份 恢复 存储 图片 照片 WebDAV backup restore storage photo",
+                s().backup
+            ),
             || crate::features::backup::ui::overview::backup_row().into_element(),
         ),
         setting("诊断与日志 Diagnostics & logs", || {

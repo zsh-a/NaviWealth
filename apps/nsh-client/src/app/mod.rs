@@ -61,6 +61,7 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     )?;
     updates::load();
     backup::load();
+    photos::load();
     crate::extension_host::load_startup(extensions);
     #[cfg(all(debug_assertions, target_os = "linux"))]
     if _test_mode {

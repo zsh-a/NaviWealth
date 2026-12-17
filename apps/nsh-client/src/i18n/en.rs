@@ -225,7 +225,7 @@ pub(super) static STRINGS: Strings = Strings {
     review_note_hint: "What stood out this period?",
 
     garmin_no_data: "No Garmin data for this day",
-    backup: "Backup & restore",
+    backup: "Storage & backup",
     backup_auto_enabled: "Automatic backup on",
     backup_auto_disabled: "Automatic backup off",
     update: "Update",
@@ -240,7 +240,7 @@ pub(super) static STRINGS: Strings = Strings {
     backup_passphrase: "Backup passphrase",
     backup_passphrase_kept: "Saved on this phone",
     backup_passphrase_note: "At least 8 characters. Without it no backup can be opened — keep it somewhere safe.",
-    backup_note: "When enabled, automatic backups run once a day on open or resume, without photos. Back up now and Save and back up include record and conversation photos. API keys, passwords and market caches are excluded. Existing backups are kept.",
+    backup_note: "Saving backs up records and photos. Daily backups upload only new photos. Keep the whole WebDAV folder: snapshots link to separate image files.",
     with_photos: "With photos",
     backup_save: "Save and back up",
     restore: "Restore…",

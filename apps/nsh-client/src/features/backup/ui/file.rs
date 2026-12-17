@@ -3,7 +3,7 @@
 //! file. Export uses the explicitly saved key; restore opens the same staged
 //! sheet as WebDAV and can use an older key without changing preferences.
 
-use nsh_core::{file_dialog::FileFilter, picker::FilePickRequest, prelude::*};
+use nsh_core::prelude::*;
 
 use crate::{
     features::backup::{
@@ -17,7 +17,7 @@ use crate::{
         workflow::Status,
     },
     i18n::{catalog::copy, s},
-    infrastructure::{backup::format::EXTENSION, clock, tasks},
+    infrastructure::{clock, tasks},
     shell::{nav, nav::Route},
     ui::{Btn, Type, Typo, color, toggle::switch_row},
 };
@@ -87,10 +87,10 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
         busy.set(true);
         message.set(None);
         tasks::spawn_app(async move {
-            let request = FilePickRequest::default()
-                .filter(FileFilter::new("NaviWealth backup", [EXTENSION]));
-            if let Some(file) = pick_files(request).await.into_iter().next() {
-                flow.local(file);
+            match pick().await {
+                Ok(Some(file)) => flow.local(file),
+                Ok(None) => (),
+                Err(error) => say(message, &failure_copy(error), false),
             }
             busy.try_set(false);
         });
@@ -135,4 +135,31 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
                     })
             },
         ))
+}
+
+#[cfg(not(target_os = "android"))]
+async fn pick() -> Result<Option<backup::LocalFile>, backup::Failure> {
+    use crate::infrastructure::backup::format::EXTENSION;
+    use nsh_core::{file_dialog::FileFilter, picker::FilePickRequest};
+    let request =
+        FilePickRequest::default().filter(FileFilter::new("NaviWealth backup", [EXTENSION]));
+    Ok(pick_files(request).await.into_iter().next())
+}
+
+#[cfg(target_os = "android")]
+async fn pick() -> Result<Option<backup::LocalFile>, backup::Failure> {
+    use backup::Failure;
+    let info = host_call("storage.pickBackup", serde_json::Value::Null)
+        .await
+        .map_err(|_| Failure::Storage)?;
+    if info == false {
+        return Ok(None);
+    }
+    let name = info["name"].as_str().ok_or(Failure::Storage)?.to_owned();
+    let path = tempfile::TempPath::try_from_path(info["path"].as_str().ok_or(Failure::Storage)?)
+        .map_err(|_| Failure::Storage)?;
+    Ok(Some(backup::LocalFile {
+        name,
+        path: path.into(),
+    }))
 }

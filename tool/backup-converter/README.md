@@ -4,9 +4,9 @@ Before replacing the app, export a backup **with photos** from 0.31.72. Resolve 
 
 1. Open the [backup converter](https://zsh-a.github.io/NaviWealth/convert/) in a recent browser. To disconnect first, select **Save offline**, open the downloaded HTML file and turn off networking.
 2. Select the original `.nwbk` file, enter its passphrase and choose **Convert and download**. The browser processes it locally in a dedicated worker. If the download is blocked, choose **Download again**.
-3. Check the counts. In the new app, choose **Settings → Backup & restore → Restore from file** and select the new `-1.0.0.nwbk` file. Review the preview before replacing the data. The passphrase stays the same.
+3. Check the counts. In the new app, choose **Settings → Storage & backup → Restore from file** and select the new `-1.0.0.nwbk` file. Review the preview before replacing the data. The passphrase stays the same.
 
-The converter accepts NWBK 2 / schema 67 and writes NWBK 3 / schema 1. Installed code, grants, device connection state and the old preference-based monthly budget do not migrate. Reinstall extensions and review their access. If a large backup runs out of memory, use a computer with more free memory. Both interfaces process the entire file in memory.
+The converter migrates NWBK 2 / schema 67 to NWBK 4 / schema 1. For existing NWBK 3 / schema 1 files it only replaces the encryption envelope. The following exclusions apply to the schema 67 migration. Installed code, grants, device connection state and the old preference-based monthly budget do not migrate. Reinstall extensions and review their access. If a large backup runs out of memory, use a computer with more free memory. Both interfaces process the entire file in memory.
 
 ## Build or run locally
 

@@ -115,7 +115,7 @@ fn optional_setup_stays_in_its_own_row_and_opens_the_right_editor() -> Result<()
     app.press_ready("label:Model account, Not set up")?;
     app.wait_for("label:Back")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Backup & restore, No backup yet")?;
+    app.press_ready("label:Storage & backup, No backup yet")?;
     app.press_ready("label:Back")?;
     for group in [
         "text:Records & goals",

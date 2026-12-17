@@ -194,7 +194,7 @@ fn bundled_ccb_preserves_payment_evidence_across_share_picker_restore_and_undo()
     let (mut app, _) = start_in(Some(target.path()), Vec::new(), Some(network.clone()));
     app.press_ready("label:Settings")?;
     app.wait_for("text:6/6 running")?;
-    app.press_ready("label:/^Backup & restore, /")?;
+    app.press_ready("label:/^Storage & backup, /")?;
     pick(&mut app, "statement.nwbk", &sealed);
     app.press_ready("Restore from file…")?;
     app.wait_for("label:Restore passphrase")?;

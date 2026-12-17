@@ -33,7 +33,7 @@ async function convert(page: Page) {
   const bytes = readFileSync(await file.path());
   await sodium.ready;
   const key = new TextEncoder().encode(password);
-  const after = unpack(open(bytes, key, 3));
+  const after = unpack(open(bytes, key, 4));
   const before = unpack(open(readFileSync(fixture), key, 2));
   assert.deepEqual(after.photos, before.photos);
   assert.equal(after.count, 3);

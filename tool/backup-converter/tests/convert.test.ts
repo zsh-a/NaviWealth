@@ -19,7 +19,7 @@ const original = readFileSync(root + "tool/tests/fixtures/synthetic-0.31.72.nwbk
 const password = "synthetic baseline";
 const key = new TextEncoder().encode(password);
 
-test("accepts only authenticated NWBK 2 files", async () => {
+test("rejects invalid or unauthenticated NWBK 2 files", async () => {
   const changed = Uint8Array.from(original);
   changed[changed.length - 1] ^= 1;
   await assert.rejects(convert(sqlite, schema, original, "wrong"), { message: "auth" });
@@ -34,7 +34,7 @@ test("preserves all photo bytes, authenticates output and uses fresh randomness"
   const first = await convert(sqlite, schema, original, password);
   const second = await convert(sqlite, schema, original, password);
   assert.notDeepEqual(first.bytes, second.bytes);
-  const after = unpack(open(first.bytes, key, 3));
+  const after = unpack(open(first.bytes, key, 4));
   assert.deepEqual(after.photos, before.photos);
   assert.equal(first.counts.photos, 3);
   await assert.rejects(convert(sqlite, schema, first.bytes, password), { message: "current" });
@@ -42,6 +42,32 @@ test("preserves all photo bytes, authenticates output and uses fresh randomness"
   invalid[8 + before.raw.length + 6] = 47;
   assert.throws(() => unpack(invalid), { message: "corrupt" });
   assert.throws(() => unpack(invalid.subarray(0, 8 + before.raw.length)), { message: "corrupt" });
+});
+
+test("rewraps authenticated NWBK 3 without re-migrating the database or photos", async () => {
+  const migrated = await convert(sqlite, schema, original, password);
+  const payload = open(migrated.bytes, key, 4);
+  const salt = sodium.randombytes_buf(16);
+  const nonce = sodium.randombytes_buf(24);
+  const header = Buffer.from(JSON.stringify({
+    kdf: "argon2id", memory_kib: 32768, passes: 3, lanes: 1, schema: 1,
+    salt: Buffer.from(salt).toString("base64"),
+    nonce: Buffer.from(nonce).toString("base64"),
+    created_at_ms: Date.now(),
+  }));
+  const prefix = Buffer.from("NWBK\x03");
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(header.length);
+  const secret = sodium.crypto_pwhash(32, key, salt, 3, 32 * 1024 * 1024, sodium.crypto_pwhash_ALG_ARGON2ID13);
+  const body = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+    payload, Buffer.concat([prefix, header]), null, nonce, secret,
+  );
+  const previous = Buffer.concat([prefix, length, header, body]);
+  const result = await convert(sqlite, schema, previous, password);
+  assert.deepEqual(open(result.bytes, key, 4), payload);
+  assert.equal(result.counts.photos, 3);
+  previous[previous.length - 1] ^= 1;
+  await assert.rejects(convert(sqlite, schema, previous, password), { message: "auth" });
 });
 
 test("raw scale evidence must agree with normalized ohms", () => {

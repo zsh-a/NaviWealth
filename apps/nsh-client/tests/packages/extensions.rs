@@ -815,7 +815,7 @@ fn encrypted_restore_reloads_packages_and_grants_against_the_restored_ledger() -
     let (mut app, _) = start_in(Some(target.path()), Vec::new(), None);
     app.wait_for("text:¥246.00")?;
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Backup & restore, /")?;
+    app.press_ready("label:/^Storage & backup, /")?;
     app.on_pick(move |_| {
         vec![PickedFile::new(
             "extensions.nwbk",

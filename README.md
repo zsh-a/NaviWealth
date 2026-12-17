@@ -48,7 +48,7 @@ NaviWealth 把收支、餐食和体重放在同一条时间线上。付款后可
 
 从 0.31.72 升级到 1.0 前，请先[导出并转换旧备份](docs/guides/backup-restore.md#从-03172-升级到-10)。
 
-可以导出加密文件或备份到自己的 WebDAV 目录。每日自动备份不含照片，换机前请[手动备份照片和记录](docs/guides/backup-restore.md)。
+可以导出加密文件或备份到自己的 WebDAV 目录。WebDAV 支持增量备份照片。换机前请[手动备份照片和记录](docs/guides/backup-restore.md)。
 
 ## 开发与贡献
 

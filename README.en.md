@@ -48,7 +48,7 @@ Records and conversations stay on the phone without cross-device sync. With your
 
 Before upgrading from 0.31.72 to 1.0, [export your data and convert the backup](tool/backup-converter/README.md).
 
-Export an encrypted backup or use your own WebDAV folder. Daily backups omit photos. Before changing phones, [make a manual backup with photos](docs/guides/backup-restore.md).
+Export an encrypted backup or use your own WebDAV folder. WebDAV can back up photos incrementally. Before changing phones, [make a manual backup with photos](docs/guides/backup-restore.md).
 
 ## Contribute
 

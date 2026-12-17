@@ -435,7 +435,7 @@ pub fn apply() {
         if let Ok(paths) = env::var("NW_PREVIEW_ASSISTANT_IMAGES") {
             for (index, path) in paths.split(':').take(4).enumerate() {
                 if let Ok(source) = std::fs::read(path)
-                    && let Some((bytes, _)) = photos::prepare_capture(&source)
+                    && let Some(bytes) = photos::prepare_capture(&source, false)
                 {
                     let name = format!("{}-preview-{index}.png", draft.id);
                     photos::keep(&name, &bytes).expect("preview image");
@@ -627,7 +627,7 @@ pub fn apply() {
         Some(r) if r.starts_with("assistant-photo:") => {
             let path = r.trim_start_matches("assistant-photo:");
             if let Ok(bytes) = std::fs::read(path)
-                && let Some((upload, _)) = photos::prepare_capture(&bytes)
+                && let Some(upload) = photos::prepare_capture(&bytes, false)
             {
                 let extension = if upload.starts_with(b"\x89PNG") {
                     "png"
@@ -1107,7 +1107,7 @@ fn seed_meals() {
         .unwrap_or_default();
     let photo = |index: usize, id: &str| -> Option<String> {
         let bytes = std::fs::read(photo_paths.get(index)?).ok()?;
-        let (_, keep) = photos::prepare(&bytes)?;
+        let keep = photos::compact(&bytes)?;
         let name = format!("{id}.jpg");
         photos::keep(&name, &keep).ok()?;
         Some(name)

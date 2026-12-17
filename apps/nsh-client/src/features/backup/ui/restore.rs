@@ -1,6 +1,6 @@
 //! One staged restore for both WebDAV and local files. No settings or records
 //! change during verification; the final replacement requires acknowledgement.
-use nsh_core::{picker::PickedFile, prelude::*};
+use nsh_core::prelude::*;
 
 use crate::{
     features::{
@@ -89,7 +89,7 @@ impl RestoreFlow {
     pub(crate) fn remote(self, name: String) {
         self.open(Source::Remote(name));
     }
-    pub(crate) fn local(self, file: PickedFile) {
+    pub(crate) fn local(self, file: backup::LocalFile) {
         self.open(Source::Local(file));
     }
 

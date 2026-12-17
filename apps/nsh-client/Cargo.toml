@@ -55,6 +55,10 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 # Backups: Argon2id from the passphrase, XChaCha20-Poly1305 over the database.
 argon2 = "0.6"
 chacha20poly1305 = "0.11"
+dryoc = { version = "2.1.1", default-features = false, features = ["std"] }
+hmac = "0.13"
+tempfile = "3"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 getrandom = { version = "0.4", features = ["std"] }
 thiserror = "2"
 # WebDAV needs HTTP extension methods such as PROPFIND and MKCOL.
@@ -68,9 +72,7 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 webpki-roots = "1"
 
 [dev-dependencies]
-tempfile = "3"
 rusqlite = { version = "0.44", features = ["bundled"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 nsh-engine = { version = "=0.10.0", default-features = false, features = ["js", "websocket", "updater"] }
 nsh-testing = { version = "=0.10.0", default-features = false }
 

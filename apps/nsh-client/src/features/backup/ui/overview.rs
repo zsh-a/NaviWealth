@@ -40,6 +40,16 @@ const LISTED: usize = 10;
 
 pub fn failure_copy(failure: Failure) -> String {
     match failure {
+        Failure::RemoteOnly => copy(
+            "Restore this snapshot from its WebDAV folder to include the linked images.",
+            "请从原 WebDAV 文件夹恢复这份快照，以读取关联的图片。",
+        )
+        .into(),
+        Failure::Archived => copy(
+            "Download archived photos in Manage storage before changing the account or passphrase.",
+            "请先在「管理存储空间」下载已归档的图片，再更换账号、文件夹或口令。",
+        )
+        .into(),
         Failure::NotConfigured => s().backup_not_configured.to_owned(),
         Failure::Busy => s().backup_running.to_owned(),
         Failure::Network => s().backup_network.to_owned(),
@@ -48,12 +58,17 @@ pub fn failure_copy(failure: Failure) -> String {
         Failure::WrongPassphrase => s().backup_wrong_passphrase.to_owned(),
         Failure::NotABackup => s().backup_not_backup.to_owned(),
         Failure::Older => copy(
-            "Keep this file. Convert a backup exported from 0.31.72 on your computer, then select the new file.",
-            "请保留原文件。在电脑上转换 0.31.72 导出的备份后，再选择新文件。",
-        ).into(),
+            "Keep this file. Use the offline backup converter, then select the new file.",
+            "请保留原文件。使用离线工具转换备份后，再选择新文件。",
+        )
+        .into(),
         Failure::Newer => s().backup_newer.to_owned(),
         Failure::Storage => s().backup_storage.to_owned(),
-        Failure::PhotoRead => copy("Could not read a photo. No backup was created.", "有照片无法读取，未创建备份。").to_owned(),
+        Failure::PhotoRead => copy(
+            "Could not read a photo. No backup was created.",
+            "有照片无法读取，未创建备份。",
+        )
+        .to_owned(),
         Failure::NoPassphrase => s().backup_no_passphrase().to_owned(),
         Failure::PassphraseMismatch => {
             copy("The passphrases do not match.", "两次输入的口令不一致。").to_owned()
@@ -207,53 +222,143 @@ pub fn backup_page() -> NavPage {
             }
         });
     };
-    let cloud = view().overflow_hidden()
-        .child(when(backup::has_folder, move || view().py_3().gap_2()
-            .child(text(move || {
-                if backup::configured() { cloud_summary() }
-                else { copy("Backup passphrase required", "需要备份口令").into() }
-            }).typo(Type::Subhead).text_color(|| match backup::status() {
-                Status::Failed(_) => color::danger(),
-                Status::Idle if backup::missing_photos() > 0 => color::caution(),
-                Status::Idle if backup::last_backup_ms().is_some() => color::positive(),
-                Status::Idle if backup::configured() => color::caution(),
-                _ => color::muted(),
-            }))
-            .child(when(backup::configured, move || {
-                view().gap_2()
-                    .child(view().flex_row().gap_2()
-                        .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col())
-                        .child(Btn::primary().label(|| copy("Back up now", "立即备份").into())
-                            .busy(|| backup::status() == Status::Running)
-                            .disabled(|| backup::status() == Status::Running)
-                            .on_press(|| tasks::spawn_app(async { let _ = backup::backup_now(true).await; })).flex_1())
-                        .child(Btn::secondary().label(|| s().restore.into())
+    let cloud = view()
+        .overflow_hidden()
+        .child(when(backup::has_folder, move || {
+            view()
+                .py_3()
+                .gap_2()
+                .child(
+                    text(move || {
+                        if backup::configured() {
+                            cloud_summary()
+                        } else {
+                            copy("Backup passphrase required", "需要备份口令").into()
+                        }
+                    })
+                    .typo(Type::Subhead)
+                    .text_color(|| match backup::status() {
+                        Status::Failed(_) => color::danger(),
+                        Status::Idle if backup::missing_photos() > 0 => color::caution(),
+                        Status::Idle if backup::last_backup_ms().is_some() => color::positive(),
+                        Status::Idle if backup::configured() => color::caution(),
+                        _ => color::muted(),
+                    }),
+                )
+                .child(when(backup::configured, move || {
+                    view()
+                        .gap_2()
+                        .child(
+                            view()
+                                .flex_row()
+                                .gap_2()
+                                .style_when(
+                                    || font_scale() > 1.2 || window().width.0 < 350.0,
+                                    |s| s.flex_col(),
+                                )
+                                .child(
+                                    Btn::primary()
+                                        .label(|| copy("Back up now", "立即备份").into())
+                                        .busy(|| backup::status() == Status::Running)
+                                        .disabled(|| backup::status() == Status::Running)
+                                        .on_press(|| {
+                                            tasks::spawn_app(async {
+                                                let _ = backup::backup_now(true).await;
+                                            })
+                                        })
+                                        .flex_1(),
+                                )
+                                .child(
+                                    Btn::secondary()
+                                        .label(|| s().restore.into())
+                                        .busy(move || listing.get())
+                                        .disabled(move || {
+                                            listing.get() || backup::status() == Status::Running
+                                        })
+                                        .on_press(list)
+                                        .flex_1(),
+                                ),
+                        )
+                        .child(crate::ui::toggle::bound_switch(
+                            backup::automatic_enabled,
+                            move |enabled| {
+                                if let Err(failure) = backup::set_automatic(enabled) {
+                                    message.set(Some(Note {
+                                        text: failure_copy(failure),
+                                        ok: false,
+                                    }));
+                                }
+                            },
+                            || copy("Automatic backup", "自动备份").into(),
+                        ))
+                        .child(when(backup::automatic_enabled, move || {
+                            crate::ui::toggle::bound_switch(
+                                backup::automatic_images,
+                                move |enabled| {
+                                    if let Err(failure) = backup::set_automatic_images(enabled) {
+                                        message.set(Some(Note {
+                                            text: failure_copy(failure),
+                                            ok: false,
+                                        }));
+                                    }
+                                },
+                                || copy("Include photos automatically", "自动备份图片").into(),
+                            )
+                        }))
+                        .child(
+                            text(|| {
+                                if !backup::automatic_enabled() {
+                                    copy("Manual backups include photos.", "手动备份包含图片。")
+                                } else if backup::automatic_images() {
+                                    copy(
+                                        "Once daily on open or resume. Only new photos are uploaded.",
+                                        "每天打开或返回应用时备份一次，只上传新增的图片。",
+                                    )
+                                } else {
+                                    copy(
+                                        "Daily backups omit photos. Back up now includes them.",
+                                        "每日备份不含图片。「立即备份」会包含图片。",
+                                    )
+                                }
+                            })
+                            .typo(Type::Caption)
+                            .text_color(color::muted()),
+                        )
+                }))
+                .child(when(
+                    || backup::has_folder() && !backup::configured(),
+                    move || {
+                        Btn::secondary()
+                            .label(|| s().restore.into())
                             .busy(move || listing.get())
                             .disabled(move || listing.get() || backup::status() == Status::Running)
-                            .on_press(list).flex_1()))
-                    .child(crate::ui::toggle::bound_switch(backup::automatic_enabled, move |enabled| {
-                        if let Err(failure) = backup::set_automatic(enabled) {
-                            message.set(Some(Note { text: failure_copy(failure), ok:false }));
-                        }
+                            .on_press(list)
                     },
-                        || copy("Automatic backup", "自动备份").into()))
-                    .child(text(|| copy("Once a day when opening or returning to the app, without photos.", "每天打开或返回 App 时备份一次，不含照片。"))
-                        .typo(Type::Caption).text_color(color::muted()))
-            }))
-            .child(when(|| backup::has_folder() && !backup::configured(), move || {
-                Btn::secondary().label(|| s().restore.into())
-                    .busy(move || listing.get())
-                    .disabled(move || listing.get() || backup::status() == Status::Running)
-                    .on_press(list)
-            }))
-            .child(dynamic(move || {
-                listed.get().map(|names| untracked(|| restore_list(names, restore)))
-                    .unwrap_or_else(|| view().into_element())
-            }))))
-        .child(when(backup::has_folder, crate::features::settings::ui::overview::row_divider))
-        .child(entry_list_row(Icon::Server, || copy("WebDAV folder", "WebDAV 文件夹"),
-            || if backup::has_folder() { copy("Configured", "已配置").into() } else { s().not_set_up.to_owned() },
-            color::muted, || nav::push(Route::BackupWebDav)));
+                ))
+                .child(dynamic(move || {
+                    listed
+                        .get()
+                        .map(|names| untracked(|| restore_list(names, restore)))
+                        .unwrap_or_else(|| view().into_element())
+                }))
+        }))
+        .child(when(
+            backup::has_folder,
+            crate::features::settings::ui::overview::row_divider,
+        ))
+        .child(entry_list_row(
+            Icon::Server,
+            || copy("WebDAV folder", "WebDAV 文件夹"),
+            || {
+                if backup::has_folder() {
+                    copy("Configured", "已配置").into()
+                } else {
+                    s().not_set_up.to_owned()
+                }
+            },
+            color::muted,
+            || nav::push(Route::BackupWebDav),
+        ));
     settings_kit::page_with_overlay(
         || s().backup,
         back,
@@ -273,6 +378,7 @@ pub fn backup_page() -> NavPage {
                         if message.get().is_some_and(|note| note.ok) { color::positive() } else { color::danger() }
                     })
             }))
+            .child(settings_kit::section(||copy("On this phone","本机"),entry_list_row(Icon::Photo,||copy("Manage storage","管理存储空间"),||copy("Images and records","图片与记录").into(),color::muted,||nav::push(Route::ManageStorage))))
             .child(settings_kit::section(|| s().backup_group_file(), file_group(restore)))
             .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), view().gap_2().child(cloud)
                 .child(text(|| copy("Only encrypted backups are uploaded to your WebDAV folder. Restore downloads the file you choose.", "仅上传加密备份至你的 WebDAV 文件夹；恢复时下载你选择的备份。"))
@@ -289,7 +395,7 @@ pub fn backup_page() -> NavPage {
                     view().gap_2()
                         .child(text(|| copy("Includes: ledger, holdings, meals, weights, Garmin days, conversations, saved memories, extensions and extension data.", "包含：账本、持仓、餐食、体重、Garmin 数据、对话、已保存记忆、扩展及扩展数据。"))
                             .typo(Type::Subhead).text_color(color::body()))
-                        .child(text(|| copy("Excluded: API keys, credentials, model consent and market caches. Manual backups can include record and conversation photos; daily automatic backups omit photos.", "不包含：API 密钥、凭据、模型授权与行情缓存。手动备份可包含记录及对话照片，每日自动备份不包含照片。"))
+                        .child(text(|| copy("Excluded: API keys, credentials, model consent and market caches. WebDAV snapshots share encrypted photos. Keep the entire folder.", "不包含：API 密钥、凭据、模型授权与行情缓存。WebDAV 快照共用加密图片，请完整保留备份文件夹。"))
                             .typo(Type::Subhead).text_color(color::muted())))))),
         restore.sheet(),
     )

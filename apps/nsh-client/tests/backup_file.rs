@@ -15,7 +15,7 @@ fn start_backup(dir: &Path, entries: Vec<(String, String)>) -> (Headless, Arc<Me
 
 fn open_backup(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Backup & restore, /")?;
+    app.press_ready("label:/^Storage & backup, /")?;
     app.wait_for("Export backup file")
 }
 
@@ -35,7 +35,7 @@ fn pick_backup(app: &mut Headless, bytes: Vec<u8>) {
 }
 
 /// Waits for work that ends without anything new on screen.
-fn eventually(what: &str, done: impl Fn() -> bool) {
+fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     for _ in 0..200 {
         if done() {
             return;
@@ -94,7 +94,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
     app.wait_for("text:/^Last exported: /")?;
     // The settings row says when, with automatic backups off.
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Backup & restore, Last exported: /")?;
+    app.wait_for("label:/^Storage & backup, Last exported: /")?;
     drop(app);
 
     // A fresh install: no WebDAV, no kept passphrase.
@@ -187,7 +187,7 @@ fn a_wrong_passphrase_or_malformed_file_keeps_current_records() -> Result<(), St
     pick_backup(&mut app, b"NWBK\x02\x00\x00\x00\x00".to_vec());
     app.press_ready("Restore from file…")?;
     app.press_ready("text:Verify backup")?;
-    app.wait_for("text:/^Keep this file. Convert a backup/")?;
+    app.wait_for("text:/^Keep this file. Use the offline backup converter/")?;
     assert_eq!(stored_meals(dir.path()), before);
     app.press_ready("task-sheet >> label:Close")?;
 
@@ -308,8 +308,14 @@ fn a_dismissed_share_sheet_is_not_an_export() -> Result<(), String> {
     app.call_fake(SHARE, "answer", &[json!({"action": "dismissed"})])?;
     open_backup(&mut app)?;
     app.press_ready("Export backup file")?;
-    eventually("the share sheet", || !exports(dir.path()).is_empty());
-    std::thread::sleep(Duration::from_millis(100));
+    eventually("the share sheet", || {
+        app.call_fake(SHARE, "shares", &[])
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len()
+            == 1
+    });
     app.wait_for("No backup file exported yet")?;
     let shares = app.call_fake(SHARE, "shares", &[])?;
     assert_eq!(shares.as_array().unwrap().len(), 1);

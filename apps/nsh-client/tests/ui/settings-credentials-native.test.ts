@@ -32,7 +32,7 @@ test("V5 model and backup credential decisions", async () => {
     await app.press("label:Back");
     await app.press("label:Back");
     await reveal(app, "text:Personal Agent", 540);
-    await app.press("label:/^Backup & restore, /");
+    await app.press("label:/^Storage & backup, /");
     await app.waitFor("text:Export backup file");
     await snap("backup");
     await app.press("text:Export backup file");

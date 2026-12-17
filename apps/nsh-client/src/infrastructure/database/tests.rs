@@ -1515,8 +1515,16 @@ fn summarize_chat(chat: &mut crate::features::assistant::persistence::Session) {
 #[test]
 fn scratch_sweep_reclaims_interrupted_files_without_touching_active_or_unrelated_files() {
     let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(SAFETY_DIR)).unwrap();
+    let staged = dir.path().join("restore-media-3zZ897");
+    fs::create_dir(&staged).unwrap();
+    fs::write(staged.join("0"), b"photo").unwrap();
+    let unrelated = dir.path().join("restore-media-a.keep");
+    fs::create_dir(&unrelated).unwrap();
     for name in [
         "snapshot-123.sqlite",
+        ".nwbk-1K2a4c",
+        "safety-v1/.nwbk-Z2b37M",
         "snapshot-123.sqlite-wal",
         "restore-456.sqlite-shm",
         "restore-456.sqlite-journal",
@@ -1532,6 +1540,7 @@ fn scratch_sweep_reclaims_interrupted_files_without_touching_active_or_unrelated
     fs::write(&active_journal, b"active journal").unwrap();
 
     sweep_scratch(dir.path());
+    assert!(staged.exists());
     assert!(active.path.exists());
     assert!(dir.path().join("snapshot-123.sqlite").exists());
     let active_path = active.path.clone();
@@ -1540,8 +1549,12 @@ fn scratch_sweep_reclaims_interrupted_files_without_touching_active_or_unrelated
     assert!(!active_journal.exists());
 
     sweep_scratch(dir.path());
+    assert!(!staged.exists());
+    assert!(unrelated.exists());
     for name in [
         "snapshot-123.sqlite",
+        ".nwbk-1K2a4c",
+        "safety-v1/.nwbk-Z2b37M",
         "snapshot-123.sqlite-wal",
         "restore-456.sqlite-shm",
         "restore-456.sqlite-journal",

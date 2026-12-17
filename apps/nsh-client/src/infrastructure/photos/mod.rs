@@ -14,6 +14,11 @@ use nsh_core::prelude::*;
 #[cfg(unix)]
 use sha2::{Digest, Sha256};
 
+mod codec;
+mod library;
+pub(crate) use codec::{MAX_PHOTO_BYTES, reduced};
+pub(crate) use library::{Asset, Library, archived, inventory};
+pub(crate) use media::{cache_size, clear_cache, invalidate_names};
 mod media;
 pub use media::{MediaSize, resource};
 
@@ -107,17 +112,60 @@ fn write_photo(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     }
 }
 
-/// Meal preparation uses the shared health core.
-pub fn prepare(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
-    navi_health::photo::prepare(bytes).ok()
+const DETAIL_KEY: &str = crate::infrastructure::kv_key!("photo-detail");
+
+#[derive(Default, Clone, PartialEq)]
+struct Detail(bool);
+
+pub(crate) fn load() {
+    global::<Detail>().set(Detail(
+        nsh_core::storage::Storage::get_item(DETAIL_KEY).as_deref() == Some("true"),
+    ));
 }
 
-/// Capture preparation preserves screenshot and label detail.
-pub fn prepare_capture(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
-    navi_health::photo::prepare_capture(bytes).ok()
+pub(crate) fn detailed() -> bool {
+    global::<Detail>().with(|v| v.0)
 }
 
-fn folder() -> Option<PathBuf> {
+pub(crate) fn set_detailed(enabled: bool) -> Result<(), String> {
+    nsh_core::storage::Storage::set_item(DETAIL_KEY, enabled.to_string())
+        .map_err(|e| e.to_string())?;
+    global::<Detail>().set(Detail(enabled));
+    Ok(())
+}
+
+pub(crate) struct Capture(Vec<u8>);
+
+impl Capture {
+    pub fn save(self, stem: &str) -> Result<String, String> {
+        let extension = if self.0.starts_with(b"\x89PNG") {
+            "png"
+        } else {
+            "jpg"
+        };
+        let name = format!("{stem}.{extension}");
+        keep(&name, &self.0)?;
+        Ok(name)
+    }
+}
+
+pub(crate) async fn capture(bytes: Vec<u8>) -> Option<Capture> {
+    let detail = untracked(detailed);
+    blocking(move || prepare_capture(&bytes, detail).map(Capture))
+        .await
+        .ok()
+        .flatten()
+}
+
+pub fn prepare_capture(bytes: &[u8], detailed: bool) -> Option<Vec<u8>> {
+    codec::capture(bytes, detailed).ok()
+}
+
+pub fn compact(bytes: &[u8]) -> Option<Vec<u8>> {
+    codec::compact(bytes).ok()
+}
+
+pub(crate) fn folder() -> Option<PathBuf> {
     data_dir().map(|dir| dir.join("photos-v1"))
 }
 
@@ -130,9 +178,9 @@ fn path_of(name: &str) -> Option<PathBuf> {
     }
 }
 
-/// Keeps `jpeg` as `name` and shows it at once. A small write, done in
+/// Keeps `image` as `name` and shows it at once. A small write, done in
 /// place so it is never cut short by the page that asked for it closing.
-pub fn keep(name: &str, jpeg: &[u8]) -> Result<(), String> {
+pub fn keep(name: &str, image: &[u8]) -> Result<(), String> {
     if !crate::infrastructure::backup::bundle::is_photo_name(name) {
         return Err("invalid photo name".into());
     }
@@ -145,14 +193,14 @@ pub fn keep(name: &str, jpeg: &[u8]) -> Result<(), String> {
             .and_then(|_| {
                 let files = files();
                 let _guard = files.lock()?;
-                write_photo(path, jpeg, true)
+                write_photo(path, image, true)
             });
         if let Err(error) = written {
             log::error!("photos: could not keep {name}: {error}");
             return Err(error.to_string());
         }
     }
-    media::publish_stored(name, path.is_none().then(|| Arc::from(jpeg)));
+    media::publish_stored(name, path.is_none().then(|| Arc::from(image)));
     Ok(())
 }
 
@@ -168,29 +216,53 @@ pub fn bytes(name: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Records-only backups can leave references without originals.
-/// Any other read failure must stop the backup.
-pub async fn read_for_backup(names: HashSet<String>) -> io::Result<Vec<(String, Vec<u8>)>> {
-    let dir = folder().ok_or_else(|| io::Error::other("photo storage is unavailable"))?;
-    blocking(move || {
-        let mut names: Vec<_> = names.into_iter().collect();
-        names.sort_unstable();
-        let mut photos = Vec::with_capacity(names.len());
-        for name in names {
-            if !crate::infrastructure::backup::bundle::is_photo_name(&name) {
-                return Err(io::Error::other("invalid photo name"));
-            }
-            match std::fs::read(dir.join(&name)) {
-                Ok(bytes) if bytes.is_empty() => return Err(io::Error::other("empty photo")),
-                Ok(bytes) => photos.push((name, bytes)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            }
+/// A failed read of a preview link must never turn it into an original.
+pub(crate) fn backing(path: &Path) -> io::Result<PathBuf> {
+    if path.symlink_metadata()?.is_symlink() {
+        std::fs::read_link(path)
+    } else {
+        Ok(PathBuf::from(
+            path.file_name().ok_or(io::ErrorKind::InvalidInput)?,
+        ))
+    }
+}
+
+/// Android's backing object name is already the content digest. Reuse it
+/// for remote lookups; a new upload is always checked against actual bytes.
+pub(crate) fn stored_digest(link: &Path) -> Option<[u8; 32]> {
+    if link.parent()? != Path::new(".blobs") {
+        return None;
+    }
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(link.file_name()?.to_str()?)
+        .ok()?
+        .try_into()
+        .ok()
+}
+
+pub(crate) fn archive_id(link: &Path) -> Option<String> {
+    if link.parent()? != Path::new(".archive") {
+        return None;
+    }
+    Some(link.file_name()?.to_str()?.to_owned())
+}
+
+pub(crate) fn has_archive() -> io::Result<bool> {
+    let Some(dir) = folder() else {
+        return Ok(false);
+    };
+    if !dir.try_exists()? {
+        return Ok(false);
+    }
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_type()?.is_symlink()
+            && archive_id(&std::fs::read_link(entry.path())?).is_some()
+        {
+            return Ok(true);
         }
-        Ok(photos)
-    })
-    .await
-    .map_err(|_| io::Error::other("photo backup interrupted"))?
+    }
+    Ok(false)
 }
 
 /// New photo files prepared before the database commits. Existing files are
@@ -217,10 +289,20 @@ impl RestoredPhotos {
         media::invalidate_names(&self.names);
     }
 
+    #[cfg(test)]
     fn write_in(
         files: &PhotoFiles,
         dir: Option<PathBuf>,
         photos: Vec<(String, Vec<u8>)>,
+    ) -> io::Result<Self> {
+        Self::stage(files, dir, photos, Ok)
+    }
+
+    fn stage<T>(
+        files: &PhotoFiles,
+        dir: Option<PathBuf>,
+        photos: Vec<(String, T)>,
+        read: impl Fn(T) -> io::Result<Vec<u8>>,
     ) -> io::Result<Self> {
         let mut prepared = Self {
             restored: HashMap::new(),
@@ -246,7 +328,8 @@ impl RestoredPhotos {
         }
         std::fs::create_dir_all(&dir)?;
         prepared.dir = Some(dir.clone());
-        for (original, bytes) in photos {
+        for (original, source) in photos {
+            let bytes = read(source)?;
             let mut name = original.clone();
             loop {
                 let path = dir.join(&name);
@@ -257,7 +340,8 @@ impl RestoredPhotos {
                         break;
                     }
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                        if std::fs::read(&path)? == bytes {
+                        if archive_id(&backing(&path)?).is_none() && std::fs::read(&path)? == bytes
+                        {
                             break;
                         }
                         let mut random = [0u8; 16];
@@ -300,10 +384,10 @@ impl Drop for RestoredPhotos {
 
 /// Prepare all photo bytes off the engine thread. A failed write leaves current
 /// records and photos intact; a crash can leave only unreferenced new files.
-pub async fn prepare_restore(photos: Vec<(String, Vec<u8>)>) -> io::Result<RestoredPhotos> {
+pub async fn prepare_restore(photos: Vec<(String, PathBuf)>) -> io::Result<RestoredPhotos> {
     let dir = folder();
     let files = files();
-    blocking(move || RestoredPhotos::write_in(&files, dir, photos))
+    blocking(move || RestoredPhotos::stage(&files, dir, photos, std::fs::read))
         .await
         .map_err(|_| io::Error::other("photo preparation was interrupted"))?
 }
@@ -387,8 +471,12 @@ fn sweep_blobs(dir: &Path) -> io::Result<()> {
     let mut duplicate_count = 0;
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
-        if let Ok(target) = std::fs::read_link(entry.path())
-            && target.parent() == Some(Path::new(BLOBS))
+        if !entry.file_type()?.is_symlink() {
+            continue;
+        }
+        let target = std::fs::read_link(entry.path())?;
+        if target.parent() == Some(Path::new(BLOBS))
+            || target.parent() == Some(Path::new(".archive"))
         {
             duplicate_count += usize::from(!live.insert(target));
             if let Ok(metadata) = std::fs::metadata(entry.path()) {
@@ -396,14 +484,17 @@ fn sweep_blobs(dir: &Path) -> io::Result<()> {
             }
         }
     }
-    let blob_dir = dir.join(BLOBS);
-    if blob_dir.is_dir() {
-        for entry in std::fs::read_dir(&blob_dir)?.flatten() {
-            if !live.contains(&Path::new(BLOBS).join(entry.file_name())) {
-                let _ = std::fs::remove_file(entry.path());
+    for sub in [BLOBS, ".archive"] {
+        let blob_dir = dir.join(sub);
+        if blob_dir.is_dir() {
+            for entry in std::fs::read_dir(&blob_dir)? {
+                let entry = entry?;
+                if !live.contains(&Path::new(sub).join(entry.file_name())) {
+                    std::fs::remove_file(entry.path())?;
+                }
             }
+            let _ = std::fs::remove_dir(blob_dir);
         }
-        let _ = std::fs::remove_dir(blob_dir);
     }
     log::debug!("photos: {logical_bytes} logical image bytes, {duplicate_count} shared references");
     Ok(())
@@ -428,32 +519,6 @@ mod tests {
             )
             .unwrap();
         out
-    }
-
-    fn size_of(jpeg: &[u8]) -> (u32, u32) {
-        let image = image::load_from_memory(jpeg).unwrap();
-        (image.width(), image.height())
-    }
-
-    #[test]
-    fn large_photos_are_scaled_and_become_jpeg() {
-        let (upload, keep) = prepare(&png(2000, 1500)).unwrap();
-        assert_eq!(&upload[..2], &[0xff, 0xd8]);
-        assert_eq!(size_of(&upload), (1280, 960));
-        assert_eq!(size_of(&keep), (960, 720));
-    }
-
-    #[test]
-    fn small_photos_keep_their_size() {
-        let (upload, keep) = prepare(&png(400, 300)).unwrap();
-        assert_eq!(size_of(&upload), (400, 300));
-        assert_eq!(size_of(&keep), (400, 300));
-    }
-
-    #[test]
-    fn unreadable_bytes_are_refused() {
-        assert!(prepare(b"not an image").is_none());
-        assert!(prepare(&[]).is_none());
     }
 
     #[test]

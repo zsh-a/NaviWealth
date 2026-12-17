@@ -1,12 +1,4 @@
-//! What a backup holds before it is encrypted: the database and, for
-//! backups made by hand, the meal photos. Plain Rust, no I/O.
-//!
-//! Layout: `NWBD`, the database's length (u32 LE) and bytes, the photo
-//! count (u32 LE), then per photo its name's length (u16 LE), the name
-//! (UTF-8) and the photo's length (u32 LE) and bytes.
-
-use crate::infrastructure::backup::format::BackupError;
-
+//! Streaming NWBD: database, then named image objects or earlier object indices.
 const MAGIC: &[u8; 4] = b"NWBD";
 /// The longest photo name kept (the app's own names are far shorter).
 const MAX_NAME: usize = 128;
@@ -15,7 +7,7 @@ const MAX_NAME: usize = 128;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Bundle {
     pub database: Vec<u8>,
-    /// Photo file names and their JPEG bytes.
+    /// Photo file names and their encoded bytes.
     pub photos: Vec<(String, Vec<u8>)>,
 }
 
@@ -30,72 +22,150 @@ pub fn is_photo_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-fn validate_photos(photos: &[(String, Vec<u8>)]) -> Result<(), BackupError> {
-    let mut seen = std::collections::HashSet::new();
-    if photos
-        .iter()
-        .any(|(name, bytes)| !is_photo_name(name) || bytes.is_empty() || !seen.insert(name))
-    {
-        return Err(BackupError::NotABackup);
+use super::format::BackupError::{self, NotABackup};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+};
+
+pub(super) fn encode(
+    database: &[u8],
+    names: &[String],
+    mut load: impl FnMut(&str) -> Result<Vec<u8>, BackupError>,
+    mut write: impl FnMut(&[u8]) -> Result<(), BackupError>,
+) -> Result<(), BackupError> {
+    fn size(n: usize) -> Result<[u8; 4], BackupError> {
+        Ok(u32::try_from(n).map_err(|_| NotABackup)?.to_le_bytes())
+    }
+    write(MAGIC)?;
+    write(&size(database.len())?)?;
+    write(database)?;
+    write(&size(names.len())?)?;
+    let mut seen = HashSet::new();
+    let mut objects = HashMap::new();
+    for (i, name) in names.iter().enumerate() {
+        if !is_photo_name(name) || !seen.insert(name) {
+            return Err(NotABackup);
+        }
+        let bytes = load(name)?;
+        if bytes.is_empty() || bytes.len() > MAX_IMAGE {
+            return Err(NotABackup);
+        }
+        write(&(name.len() as u16).to_le_bytes())?;
+        write(name.as_bytes())?;
+        // A zero length introduces a backward reference, never an empty image.
+        let index = *objects.entry(Sha256::digest(&bytes)).or_insert(i);
+        if index == i {
+            write(&size(bytes.len())?)?;
+            write(&bytes)?;
+        } else {
+            write(&0u32.to_le_bytes())?;
+            write(&size(index)?)?;
+        }
     }
     Ok(())
 }
 
-/// Never produce a partial backup by filtering out an invalid original.
-pub fn pack(bundle: &Bundle) -> Result<Vec<u8>, BackupError> {
-    let photos = &bundle.photos;
-    validate_photos(photos)?;
-    let size = 12
-        + bundle.database.len()
-        + photos
-            .iter()
-            .map(|(n, b)| 6 + n.len() + b.len())
-            .sum::<usize>();
-    let mut out = Vec::with_capacity(size);
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&(bundle.database.len() as u32).to_le_bytes());
-    out.extend_from_slice(&bundle.database);
-    out.extend_from_slice(&(photos.len() as u32).to_le_bytes());
-    for (name, bytes) in photos {
-        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        out.extend_from_slice(name.as_bytes());
-        out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-        out.extend_from_slice(bytes);
+const MAX_IMAGE: usize = crate::infrastructure::photos::MAX_PHOTO_BYTES;
+pub(crate) enum Image {
+    Bytes(Vec<u8>),
+    Alias(usize),
+}
+
+pub(crate) fn decode(
+    mut input: impl Read,
+    mut save: impl FnMut(String, Image) -> Result<(), BackupError>,
+) -> Result<Vec<u8>, BackupError> {
+    fn field<const N: usize>(input: &mut impl Read) -> Result<[u8; N], BackupError> {
+        let mut bytes = [0; N];
+        input.read_exact(&mut bytes)?;
+        Ok(bytes)
     }
+    fn take(input: &mut impl Read, len: usize) -> Result<Vec<u8>, BackupError> {
+        let mut bytes = Vec::new();
+        input.take(len as u64).read_to_end(&mut bytes)?;
+        if bytes.len() != len {
+            return Err(NotABackup);
+        }
+        Ok(bytes)
+    }
+    if &field::<4>(&mut input)? != MAGIC {
+        return Err(NotABackup);
+    }
+    let length = u32::from_le_bytes(field(&mut input)?) as usize;
+    let database = take(&mut input, length)?;
+    let count = u32::from_le_bytes(field(&mut input)?);
+    let mut seen = HashSet::new();
+    for i in 0..count {
+        let length = u16::from_le_bytes(field(&mut input)?) as usize;
+        if length > MAX_NAME {
+            return Err(NotABackup);
+        }
+        let name = String::from_utf8(take(&mut input, length)?).map_err(|_| NotABackup)?;
+        if !is_photo_name(&name) || !seen.insert(name.clone()) {
+            return Err(NotABackup);
+        }
+        let length = u32::from_le_bytes(field(&mut input)?) as usize;
+        let image = if length == 0 {
+            let index = u32::from_le_bytes(field(&mut input)?);
+            if index >= i {
+                return Err(NotABackup);
+            }
+            Image::Alias(index as usize)
+        } else if length <= MAX_IMAGE {
+            Image::Bytes(take(&mut input, length)?)
+        } else {
+            return Err(NotABackup);
+        };
+        save(name, image)?;
+    }
+    if input.read(&mut [0])? != 0 {
+        return Err(NotABackup);
+    }
+    Ok(database)
+}
+
+impl Bundle {
+    pub(super) fn parts(&self) -> (Vec<String>, HashMap<&str, &Vec<u8>>) {
+        (
+            self.photos.iter().map(|(n, _)| n.clone()).collect(),
+            self.photos.iter().map(|(n, b)| (n.as_str(), b)).collect(),
+        )
+    }
+    pub(super) fn read(input: impl Read) -> Result<Self, BackupError> {
+        let mut photos: Vec<(String, Vec<u8>)> = Vec::new();
+        let database = decode(input, |name, image| {
+            let bytes = match image {
+                Image::Bytes(bytes) => bytes,
+                Image::Alias(i) => photos[i].1.clone(),
+            };
+            photos.push((name, bytes));
+            Ok(())
+        })?;
+        Ok(Bundle { database, photos })
+    }
+}
+
+#[cfg(test)]
+fn pack(bundle: &Bundle) -> Result<Vec<u8>, BackupError> {
+    let (names, photos) = bundle.parts();
+    let mut out = Vec::new();
+    encode(
+        &bundle.database,
+        &names,
+        |n| Ok(photos[n].clone()),
+        |bytes| {
+            out.extend_from_slice(bytes);
+            Ok(())
+        },
+    )?;
     Ok(out)
 }
 
-/// The bundle in `bytes`; anything truncated, oversized or named unlike the
-/// app's photos is refused.
-pub fn unpack(bytes: &[u8]) -> Result<Bundle, BackupError> {
-    let mut at: usize = 0;
-    let mut take = |len: usize| -> Result<&[u8], BackupError> {
-        let end = at.checked_add(len).ok_or(BackupError::NotABackup)?;
-        let slice = bytes.get(at..end).ok_or(BackupError::NotABackup)?;
-        at = end;
-        Ok(slice)
-    };
-    if take(4)? != MAGIC {
-        return Err(BackupError::NotABackup);
-    }
-    let u32_of = |b: &[u8]| u32::from_le_bytes(b.try_into().unwrap_or_default()) as usize;
-    let db_len = u32_of(take(4)?);
-    let database = take(db_len)?.to_vec();
-    let count = u32_of(take(4)?);
-    let mut photos = Vec::new();
-    for _ in 0..count {
-        let name_len = u16::from_le_bytes(take(2)?.try_into().unwrap_or_default()) as usize;
-        let name = std::str::from_utf8(take(name_len)?)
-            .map_err(|_| BackupError::NotABackup)?
-            .to_owned();
-        let len = u32_of(take(4)?);
-        photos.push((name, take(len)?.to_vec()));
-    }
-    if take(1).is_ok() {
-        return Err(BackupError::NotABackup);
-    }
-    validate_photos(&photos)?;
-    Ok(Bundle { database, photos })
+#[cfg(test)]
+fn unpack(bytes: &[u8]) -> Result<Bundle, BackupError> {
+    Bundle::read(bytes)
 }
 
 #[cfg(test)]

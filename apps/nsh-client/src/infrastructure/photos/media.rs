@@ -26,10 +26,7 @@ impl MediaSize {
             Self::Thumbnail => (256, 256 * 256),
             Self::Card => (768, 768 * 768),
             Self::Detail => (1280, 1280 * 1280),
-            Self::Original => (
-                navi_health::photo::CAPTURE_EDGE,
-                navi_health::photo::CAPTURE_PIXELS,
-            ),
+            Self::Original => (super::codec::CAPTURE_EDGE, super::codec::CAPTURE_PIXELS),
         }
     }
 }
@@ -259,7 +256,14 @@ pub(super) fn publish_stored(name: &str, memory: Option<Arc<[u8]>>) {
     invalidate(&runtime, name);
 }
 
-pub(super) fn invalidate_names(names: &[String]) {
+pub(crate) fn cache_size() -> u64 {
+    runtime().0.borrow().cache.bytes as u64
+}
+pub(crate) fn clear_cache() {
+    runtime().0.borrow_mut().cache = Cache::new(CACHE_BYTES);
+}
+
+pub(crate) fn invalidate_names(names: &[String]) {
     let runtime = runtime();
     for name in names {
         invalidate(&runtime, name);
@@ -327,7 +331,7 @@ fn pump(runtime: &Runtime) {
                     None => memory?,
                 };
                 let (edge, max_pixels) = size.limits();
-                let rgba = navi_health::photo::display_pixels(&bytes, edge, max_pixels).ok()?;
+                let rgba = super::codec::display_pixels(&bytes, edge, max_pixels).ok()?;
                 Some(Pixels {
                     width: rgba.width(),
                     height: rgba.height(),
