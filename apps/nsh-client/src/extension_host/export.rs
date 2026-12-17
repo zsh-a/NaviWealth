@@ -76,13 +76,6 @@ impl Budget {
 }
 
 #[derive(Serialize)]
-struct ArchivedVersion {
-    archived_at_ms: i64,
-    manifest: navi_extensions::Manifest,
-    package: Package,
-}
-
-#[derive(Serialize)]
 struct Dismissal {
     key: String,
     at_ms: i64,
@@ -98,7 +91,6 @@ struct DataExport {
     private_tables: Option<navi_extensions::PrivateDatabase>,
     event_records: Vec<StoredEvent>,
     owner_kinds: Vec<OwnerKind>,
-    archived_versions: Vec<ArchivedVersion>,
     dismissed_suggestions: Vec<Dismissal>,
 }
 
@@ -185,25 +177,6 @@ fn scoped_data(
         }
         owner_kinds.push(kind);
     }
-    let mut archived_versions = Vec::new();
-    let mut q = c.prepare("SELECT version,body,archived_at_ms FROM ext_versions WHERE ext=?1 ORDER BY archived_at_ms,version").map_err(read_error)?;
-    let mut rows = q.query([id]).map_err(read_error)?;
-    while let Some(row) = rows.next().map_err(read_error)? {
-        let version: String = row.get(0).map_err(read_error)?;
-        let body: String = row.get(1).map_err(read_error)?;
-        let archived_at_ms: i64 = row.get(2).map_err(read_error)?;
-        budget.account(&body)?;
-        let package =
-            Package::parse_revision(body.as_bytes(), id, Some(&version)).map_err(read_error)?;
-        if archived_at_ms < 0 {
-            return Err(read_error("archive identity"));
-        }
-        archived_versions.push(ArchivedVersion {
-            archived_at_ms,
-            manifest: package.manifest.clone(),
-            package,
-        });
-    }
     let mut dismissed_suggestions = Vec::new();
     let mut q = c
         .prepare("SELECT key,at FROM ext_dismissals WHERE ext=?1 ORDER BY key")
@@ -217,14 +190,13 @@ fn scoped_data(
     }
     let bytes = serde_json::to_vec(&DataExport {
         format: "naviwealth-extension-data",
-        version: 2,
+        version: 3,
         manifest: package.manifest.clone(),
         package,
         private_storage,
         private_tables,
         event_records,
         owner_kinds,
-        archived_versions,
         dismissed_suggestions,
     })
     .map_err(read_error)?;
@@ -237,20 +209,15 @@ fn scoped_data(
 fn snapshot(id: &str, mode: ExportMode) -> Result<Vec<u8>, String> {
     db::with(|c| {
         let tx = c.unchecked_transaction().map_err(read_error)?;
-        let body: String = tx
-            .query_row(
-                "SELECT body FROM ext_packages WHERE ext=?1 AND body IS NOT NULL",
-                [id],
-                |r| r.get(0),
-            )
-            .map_err(read_error)?;
-        let package = Package::parse_revision(body.as_bytes(), id, None).map_err(read_error)?;
+        let package = super::registry::registry_snapshot::current(&tx, id)
+            .map_err(read_error)?
+            .ok_or_else(|| read_error("not installed"))?;
         let bytes = match mode {
             ExportMode::Package => package.bytes().to_vec(),
             ExportMode::Root => package.root().as_bytes().to_vec(),
             ExportMode::Data => {
                 let mut budget = Budget::default();
-                budget.account(&body)?;
+                budget.account(&package.encode().map_err(read_error)?)?;
                 scoped_data(&tx, id, package, budget)?
             }
         };

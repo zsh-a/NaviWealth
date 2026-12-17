@@ -3,7 +3,7 @@
     "id": "source-task-probe",
     "name": "Source task probe",
     "version": "1",
-    "api": "3",
+    "api": "4",
     "slots": [
       "extension-page"
     ],

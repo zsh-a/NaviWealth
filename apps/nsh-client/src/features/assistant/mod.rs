@@ -53,8 +53,8 @@ pub(crate) use store::{
     PendingItem, PendingKind, SearchHit, TaskArtifact, TaskStatus, TaskSummary, ThreadSummary,
 };
 
-const CONSENT: &str = "assistant.access.v1";
-const SEARCH_KEY: &str = "secret.assistant-search-key.v1";
+const CONSENT: &str = "assistant.access.v2";
+const SEARCH_KEY: &str = "secret.assistant-search-key.v2";
 static IDS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Default, PartialEq)]
@@ -118,14 +118,8 @@ pub(crate) fn copy(en: &str, zh: &str) -> String {
     }
 }
 
-pub fn migrate_pending_meals() -> Result<(), String> {
-    conversation::migrate_pending_meals()
-}
-
 fn prepare_load() -> Result<(), String> {
-    local(store::recover_running)?;
-    conversation::migrate_drafts()?;
-    conversation::migrate_proposals()
+    local(store::recover_running)
 }
 
 struct LoadedConversations {
@@ -728,14 +722,6 @@ pub(crate) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
                 .unwrap_or_else(|| copy("Question", "待回答问题")),
         ),
         PendingKind::Memory { text, .. } => (ArtifactKind::MemoryProposal, text.clone()),
-        PendingKind::Capture { text } => (ArtifactKind::RecordProposal, text.clone()),
-        PendingKind::Records { proposal } => (
-            ArtifactKind::RecordProposal,
-            proposal["text"]
-                .as_str()
-                .unwrap_or("Record proposal")
-                .to_owned(),
-        ),
         PendingKind::Extension { proposal } => (
             ArtifactKind::ExtensionProposal,
             proposal.package.manifest.name.clone(),

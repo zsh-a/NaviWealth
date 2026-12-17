@@ -1,10 +1,7 @@
 use super::*;
-/// Health-only backups (schema 1–6) replace Health records and preserve the
-/// current ledger. Backups from schema 7 onward replace both domains. The
-/// whole replacement is atomic and validated before touching current rows.
+/// Only a fully validated current-generation snapshot can replace the live tables.
 pub(crate) struct PreparedRestore {
     source: Scratch,
-    tables: Vec<(&'static str, &'static str)>,
 }
 
 pub(crate) async fn prepare_replace(
@@ -12,19 +9,18 @@ pub(crate) async fn prepare_replace(
     photos: std::collections::HashMap<String, String>,
 ) -> Result<PreparedRestore, RestoreError> {
     let dir = scratch_dir();
-    read_task(move |current| {
+    read_task(move |_| {
         let source = Scratch::new(&dir, "restore").map_err(|_| RestoreError::Storage)?;
         fs::write(&source.path, file).map_err(|_| RestoreError::Storage)?;
-        let tables = prepare_source(current, &source.path, &photos)?;
-        Ok(PreparedRestore { source, tables })
+        prepare_source(&source.path, &photos)?;
+        Ok(PreparedRestore { source })
     })
     .await
     .map_err(|_| RestoreError::Storage)?
 }
 
 pub(crate) fn replace_prepared(prepared: PreparedRestore) -> Result<(), RestoreError> {
-    with(|c| replace_tables(c, &prepared.source.path, &prepared.tables))
-        .unwrap_or(Err(RestoreError::Storage))
+    with(|c| replace_tables(c, &prepared.source.path)).unwrap_or(Err(RestoreError::Storage))
 }
 
 /// What a database holds, for a restore's impact: counts the owner recognizes.
@@ -39,33 +35,13 @@ pub struct Contents {
 
 pub(super) fn contents_of(c: &Connection) -> rusqlite::Result<Contents> {
     let count = |table: &str| -> rusqlite::Result<i64> {
-        let exists: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
-            [table],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            return Ok(0);
-        }
         c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
     };
-    // The permanent, empty Main shell is not user data; bounded context
-    // rollovers must not inflate the restore preview's conversation count.
-    let threaded: bool = c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='assistant_threads')",
+    let conversations = c.query_row(
+        "SELECT COUNT(DISTINCT thread_id) FROM assistant_thread_segments",
         [],
-        |row| row.get(0),
+        |r| r.get(0),
     )?;
-    let conversations = if threaded {
-        c.query_row(
-            "SELECT COUNT(*) FROM assistant_threads t WHERE EXISTS(
-                SELECT 1 FROM assistant_thread_segments m WHERE m.thread_id=t.id)",
-            [],
-            |row| row.get(0),
-        )?
-    } else {
-        count("assistant_sessions")?
-    };
     Ok(Contents {
         accounts: count("finance_accounts")?,
         transactions: count("finance_transactions")?,
@@ -124,7 +100,7 @@ pub(super) fn inspect_on(
 pub fn safety_dir() -> PathBuf {
     data_dir()
         .unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"))
-        .join("safety")
+        .join("safety-v1")
 }
 
 #[cfg(test)]
@@ -137,15 +113,14 @@ pub(super) fn restore_file_with_photos(
     path: &Path,
     photos: &std::collections::HashMap<String, String>,
 ) -> Result<(), RestoreError> {
-    let tables = prepare_source(connection, path, photos)?;
-    replace_tables(connection, path, &tables)
+    prepare_source(path, photos)?;
+    replace_tables(connection, path)
 }
 
-pub(super) fn prepare_source(
-    connection: &Connection,
+fn prepare_source(
     path: &Path,
     photos: &std::collections::HashMap<String, String>,
-) -> Result<Vec<(&'static str, &'static str)>, RestoreError> {
+) -> Result<(), RestoreError> {
     let mut restored = Connection::open(path).map_err(|_| RestoreError::Unreadable)?;
     restored
         .pragma_update(None, "trusted_schema", false)
@@ -163,34 +138,9 @@ pub(super) fn prepare_source(
         return Err(RestoreError::Newer);
     }
     migrate(&mut restored).map_err(|_| RestoreError::Unreadable)?;
-    bundled_defaults::upgrade(&restored).map_err(|_| RestoreError::Unreadable)?;
-    if version < SIGNED_EXTENSIONS_SCHEMA {
-        crate::features::assistant::persistence::discard_incompatible_extension_proposals(
-            &restored,
-        )
-        .map_err(|_| RestoreError::Unreadable)?;
-    }
     crate::features::assistant::persistence::prune_unlinked_drafts(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
     validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
-    if (28..30).contains(&version) {
-        // Older extension backups do not carry every current namespace:
-        // retain event/owner-kind configuration and version history that
-        // their schema could not represent, before atomic replacement.
-        preserve_event_namespaces(connection, &restored, version)
-            .map_err(|_| RestoreError::Storage)?;
-    }
-    if (28..32).contains(&version) {
-        preserve_pair_namespaces(connection, &restored, version)
-            .map_err(|_| RestoreError::Unreadable)?;
-    }
-    if (28..30).contains(&version) {
-        preserve_extension_versions(connection, &restored).map_err(|_| RestoreError::Unreadable)?;
-    }
-    if (28..34).contains(&version) {
-        preserve_private_namespaces(connection, &restored).map_err(|_| RestoreError::Unreadable)?;
-        validate_extensions(&restored).map_err(|_| RestoreError::Unreadable)?;
-    }
     remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
     // Scale review drafts are never imported. Clearing the source first lets the
     // normal table replacement invalidate current drafts in the same transaction.
@@ -203,44 +153,11 @@ pub(super) fn prepare_source(
     crate::features::assistant::persistence::recover(&restored)
         .map_err(|_| RestoreError::Unreadable)?;
     drop(restored);
-    let mut tables = HEALTH_TABLES.to_vec();
-    tables.push(("scale_drafts", "session_id, body"));
-    if version >= 7 {
-        tables.extend_from_slice(navi_finance::repository::TABLES);
-    }
-    // Backups made before the assistant existed preserve today's conversations
-    // and memories, like old health-only backups preserve the current ledger.
-    if version >= 22 {
-        tables.extend_from_slice(crate::features::assistant::persistence::TABLES);
-        tables.push(("capture_drafts", "id, created_at_ms, body"));
-    }
-    if version >= 28 {
-        tables.extend_from_slice(EXTENSION_TABLES);
-        tables.push(VERSION_TABLE);
-        tables.push(PAIR_TABLE);
-        tables.push(PRIVATE_DATA_TABLE);
-    }
-    if version >= 29 {
-        tables.push(EVENT_TABLE);
-    }
-    if version >= 30 {
-        tables.push(OWNER_KIND_TABLE);
-    }
-    if version >= 31 {
-        tables.push(DISMISSAL_TABLE);
-    }
-    // Older snapshots cannot identify pending receipt-bound hook candidates.
-    // Clear them on every restore unless the verified source contains them.
-    tables.push(HOOK_TABLE);
-    Ok(tables)
+    Ok(())
 }
 
-pub(super) fn replace_tables(
-    connection: &Connection,
-    path: &Path,
-    tables: &[(&str, &str)],
-) -> Result<(), RestoreError> {
-    navi_storage::replace_tables(connection, path, tables).map_err(|error| {
+fn replace_tables(connection: &Connection, path: &Path) -> Result<(), RestoreError> {
+    navi_storage::replace_tables(connection, path, restore_tables()).map_err(|error| {
         let failure = match error {
             navi_storage::Error::Sql(rusqlite::Error::SqliteFailure(error, _))
                 if error.code == rusqlite::ErrorCode::ConstraintViolation =>

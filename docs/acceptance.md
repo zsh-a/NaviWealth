@@ -1,10 +1,10 @@
 # Acceptance on the owner's phone
 
-All four checks are open. Start with a signed in-place upgrade. For each check, keep a private record of the build, phone, Android version, starting state, actions, observations and failures. Only evidence from the relevant device, transport or model can close a check.
+All four checks are open. Start by exporting the data before the signed upgrade. For each check, keep a private record of the build, phone, Android version, starting state, actions, observations and failures. Only evidence from the relevant device, transport or model can close a check.
 
 ## 1. Upgrade and daily use
 
-- Upgrade the installed signed `com.naviwealth.app` in place. Verify [migrations](../apps/nsh-client/src/infrastructure/database/migrations.rs), records, photos, preferences, installed packages and pending receipts.
+- Before replacing 0.31.72, [export and convert a backup with photos](guides/backup-restore.md). Upgrade the signed `com.naviwealth.app` in place. Check that the new database starts empty, the original files survive startup, and the converted backup restores records, photos and pending receipts without executing anything. Reinstall optional extensions, review access and verify retained data.
 - Prepare a verified encrypted backup with photos before testing a clean install. Exercise both WebDAV and the Files picker/share sheet. Compare balances, holdings, prices, snapshots, conversations, memories and extensions with the source.
 - Check HTTPS and TLS for each configured model protocol, quotes, FX, catalog, Garmin, WebDAV, updates and Store downloads. Obtain permission before any live model request.
 - Exercise keyboard placement, Back across retained pages, and shares from WeChat, Alipay, Gallery and Files on cold start and warm resume. Interrupt tasks and verify that restart never replays tools.

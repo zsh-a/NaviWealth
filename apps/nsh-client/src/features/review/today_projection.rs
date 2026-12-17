@@ -121,9 +121,9 @@ fn snapshot(day: Day) -> Option<Snapshot> {
 pub(crate) fn snapshot_for(weight: Weight) -> Option<Snapshot> {
     // Read the mirror to track replacements, but trust frozen composition
     // only after its evidence validates against both persisted records.
-    let legacy = body_metrics::on(weight.day).map(|entry| entry.metrics);
+    let saved = body_metrics::on(weight.day).map(|entry| entry.metrics);
     let (metrics, measurement) = match measurements::evidence_on(weight.day) {
-        measurements::MeasurementEvidence::Legacy => (legacy, None),
+        measurements::MeasurementEvidence::Unattributed => (saved, None),
         measurements::MeasurementEvidence::Confirmed(m) => (m.metrics.clone(), Some(m)),
         measurements::MeasurementEvidence::Rejected => (None, None),
     };

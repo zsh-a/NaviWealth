@@ -79,27 +79,6 @@ fn write_meal(connection: &Connection, meal: &Meal, replace: bool) -> Result<(),
     Ok(())
 }
 
-/// Moves the legacy inventory atomically, preserving records already in SQLite.
-pub fn import_legacy_meals(connection: &Connection, meals: &[Meal]) -> Result<(), Error> {
-    let tx = connection.unchecked_transaction()?;
-    for meal in meals {
-        if !meal.is_valid() {
-            return Err(Error::Invalid("legacy meal"));
-        }
-        tx.execute(
-            "INSERT OR IGNORE INTO meals (id, day, logged_at_ms, body) VALUES (?1, ?2, ?3, ?4)",
-            params![
-                meal.id,
-                meal.day.to_string(),
-                meal.logged_at_ms,
-                serde_json::to_string(meal)?
-            ],
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
-}
-
 /// Removes and returns the committed record for Undo. Validation failure leaves it intact.
 pub fn remove_meal(connection: &Connection, id: &str) -> Result<Option<Meal>, Error> {
     remove_meal_matching(connection, id, None)
@@ -331,21 +310,5 @@ mod tests {
         log_favorite(&c, &f, &meal("new")).unwrap();
         assert_eq!(meals(&c).unwrap().len(), 1);
         assert_eq!(favorites(&c).unwrap()[0].used_at_ms, 2);
-    }
-
-    #[test]
-    fn legacy_import_preserves_existing_rows_and_rolls_back_invalid_batches() {
-        let c = database();
-        let kept = meal("kept");
-        save_meal(&c, &kept).unwrap();
-        let mut changed = kept.clone();
-        changed.logged_at_ms = 2;
-        import_legacy_meals(&c, &[changed, meal("new")]).unwrap();
-        assert_eq!(meals(&c).unwrap()[0], kept);
-        let mut invalid = meal("invalid");
-        invalid.foods.clear();
-        assert!(save_meal(&c, &invalid).is_err());
-        assert!(import_legacy_meals(&c, &[meal("rolled-back"), invalid]).is_err());
-        assert_eq!(meals(&c).unwrap().len(), 2);
     }
 }

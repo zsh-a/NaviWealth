@@ -103,7 +103,7 @@ fn generated_account_detail_scopes_history_and_reuses_native_tasks() -> Result<(
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "manifest":{"id":"account-contributor","name":"Account contributor","version":"1","api":"3","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
+        "manifest":{"id":"account-contributor","name":"Account contributor","version":"1","api":"4","slots":["account-details"],"permissions":["read-portfolio","read-account-details"]},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
@@ -139,7 +139,7 @@ export function Contribution(props){
     );
     app.press_ready("label:Back")?;
     choose_asset(&mut app)?;
-    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-account-details'",[],|r|r.get::<_,bool>(0)).unwrap());
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='asset-overview' AND permission='read-account-details'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     app.press_ready("Disable")?;
     back_to_assets(&mut app)?;
     app.wait_for("id:provider-unavailable")?;

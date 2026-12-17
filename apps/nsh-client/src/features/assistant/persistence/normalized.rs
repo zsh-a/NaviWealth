@@ -320,8 +320,7 @@ pub fn session(connection: &Connection, id: &str) -> Result<Option<Session>, Str
         .transpose()
 }
 
-/// Whole inventory is only used by explicit complete backup validation and
-/// migration tests; the app's normal history list uses metadata.
+/// Test-only inventory. The history list reads metadata without hydrating messages.
 #[cfg(test)]
 pub fn sessions(connection: &Connection) -> Result<Vec<Session>, String> {
     summaries(connection)?
@@ -725,18 +724,6 @@ pub(crate) fn linked_capture_ids_indexed(
         .collect()
 }
 
-pub(crate) fn session_ids_with_record_proposals(
-    connection: &Connection,
-) -> Result<Vec<String>, String> {
-    let mut q=connection.prepare(
-        "SELECT DISTINCT session_id FROM assistant_proposals WHERE json_extract(body,'$.kind.kind')='records'"
-    ).map_err(|e|e.to_string())?;
-    q.query_map([], |r| r.get(0))
-        .map_err(|e| e.to_string())?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|e| e.to_string())
-}
-
 pub(crate) fn photo_references(connection: &Connection) -> Result<HashSet<String>, String> {
     let mut q = connection
         .prepare(
@@ -755,82 +742,6 @@ pub(crate) fn photo_references(connection: &Connection) -> Result<HashSet<String
             Ok(name)
         })
         .collect()
-}
-
-/// Remove retired package drafts by their own normalized rows, leaving the
-/// composer text (but not its removed revision target) and transcript intact.
-pub(crate) fn discard_incompatible_extension_proposals(
-    connection: &Connection,
-) -> Result<(), String> {
-    atomic(connection, || {
-        let ids = {
-            let mut q=connection.prepare(
-                "SELECT DISTINCT session_id FROM assistant_proposals WHERE json_extract(body,'$.kind.kind')='extension'
-                 LIMIT ?1"
-            ).map_err(|e|e.to_string())?;
-            q.query_map([MAX_SESSIONS + 1], |r| r.get::<_, String>(0))
-                .map_err(|e| e.to_string())?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(|e| e.to_string())?
-        };
-        for id in ids {
-            let mut pending: Vec<Value> = read_rows(connection, "assistant_proposals", &id, 8)?;
-            let mut discarded = HashSet::new();
-            pending.retain(|action| {
-                let kind = &action["kind"];
-                if kind["kind"] == "extension"
-                    && serde_json::from_value::<navi_extensions::Package>(
-                        kind["proposal"]["package"].clone(),
-                    )
-                    .is_err()
-                    && let Some(id) = action["id"].as_str()
-                {
-                    discarded.insert(id.to_owned());
-                    false
-                } else {
-                    true
-                }
-            });
-            if discarded.is_empty() {
-                continue;
-            }
-            let mut composer: Composer = read_single(connection, "assistant_composers", &id)?;
-            if composer
-                .editing_extension
-                .as_ref()
-                .is_some_and(|id| discarded.contains(id))
-            {
-                composer.editing_extension = None;
-            }
-            write_rows(connection, "assistant_proposals", &id, &pending)?;
-            for source_id in discarded {
-                super::tasks::resolve_artifact(
-                    connection,
-                    &id,
-                    &source_id,
-                    ArtifactStatus::Unavailable,
-                    crate::infrastructure::clock::now_ms(),
-                )?;
-            }
-            write_single(
-                connection,
-                "assistant_composers",
-                &id,
-                &encode(&composer, MAX_SESSION_BYTES)?,
-            )?;
-            let h = header(connection, &id)?.ok_or("Missing assistant session")?;
-            let bytes = actual_bytes(connection, &id, &h.title)?;
-            connection
-                .execute(
-                    "UPDATE assistant_sessions SET stored_bytes=?2 WHERE id=?1",
-                    params![id, bytes],
-                )
-                .map_err(|e| e.to_string())?;
-            session(connection, &id)?.ok_or("Missing assistant session")?;
-            log::warn!("assistant: discarded incompatible pending extension package");
-        }
-        Ok(())
-    })
 }
 
 /// Validate byte metadata and reject unknown/extra child rows before accepting

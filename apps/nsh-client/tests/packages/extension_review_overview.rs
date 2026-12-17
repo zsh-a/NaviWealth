@@ -338,7 +338,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
         vec![(
-            "settings.v1".into(),
+            "settings.v2".into(),
             json!({"goal_kg":68.0,"goal_kcal":1800.0}).to_string(),
         )],
         None,
@@ -352,7 +352,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     manager(&mut app)?;
     app.open_installed_extension("text:回顾总览")?;
     app.wait_for("Open extension page")?;
-    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='review-overview' AND permission='read-review'", [], |row| row.get::<_, bool>(0)).unwrap());
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='review-overview' AND permission='read-review'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     assert!(!app.shows("label:/^Permissions, /"));
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -969,7 +969,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
         .unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
     let settings = vec![(
-        "settings.v1".into(),
+        "settings.v2".into(),
         json!({"monthly_budget_minor":5000}).to_string(),
     )];
     let (mut app, _) = start_in_with_clock(
@@ -1137,10 +1137,10 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
         .to_timestamp(day(2026, 12, 5).0.at(12, 0, 0, 0))
         .unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(fixed.as_second() as u64);
-    let entries = vec![
-        ("secret.garmin-key.v1".into(),"GCDC-fixture-key".into()),
-        ("garmin.v1".into(),json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true}).to_string()),
-    ];
+    let entries = garmin_preferences(
+        "GCDC-fixture-key",
+        json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true}),
+    );
     for (day, seconds, burned, steps) in [
         ("2026-11-24", 25200, 2100, 8000),
         ("2026-11-17", 21600, 2000, 6000),
@@ -1213,7 +1213,7 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
 
 fn event_provider(owner: &str, name: &str, prefix: &str, contributes: bool) -> Vec<u8> {
     let kinds:Vec<_>=(1..=12).map(|i|json!({"id":format!("habit-{i:02}"),"name":format!("{prefix}{i:02}"),"value":{"type":"quantity","unit":"ml","step":1},"pinned":true})).collect();
-    let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"3","slots":[],"permissions":["write-events"],"record_kinds":kinds});
+    let mut manifest = json!({"id":owner,"name":name,"version":"1.0.0","api":"4","slots":[],"permissions":["write-events"],"record_kinds":kinds});
     let mut package = json!({"manifest":manifest.clone(),"script":""});
     if contributes {
         manifest["slots"] = json!(["review-sections"]);

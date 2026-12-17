@@ -104,7 +104,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
         environment.locale = locale;
         environment.locale_settings = LocaleSettings::of(locale);
     })?;
-    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     app.press_ready("label:Review")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for("text:Nov 23 – 29")?;

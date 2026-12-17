@@ -4,10 +4,8 @@ use common::{provider::*, *};
 
 fn responses_account() -> Vec<(String, String)> {
     vec![
-        ("settings.v1".into(), json!({
-            "account": {"provider":"open_ai_responses", "base_url":"https://api.openai.com/v1", "model":"responses-test"},
-        }).to_string()),
-        ("secret.model-key.v1".into(), "sk-synthetic".into()),
+        ("settings.v2".into(), model_settings(json!({"provider":"open_ai_responses", "base_url":"https://api.openai.com/v1", "model":"responses-test"})).to_string()),
+        (FIRST_SLOT.into(), "sk-synthetic".into()),
     ]
 }
 
@@ -23,7 +21,7 @@ fn active_profile(settings: &Value) -> &Value {
 fn credential_slot(profile: &Value) -> String {
     let id = profile["id"].as_str().unwrap();
     let revision = profile["credential_revision"].as_str().unwrap();
-    format!("secret.model-key.v2.{id}.{revision}")
+    format!("secret.model-key.v3.{id}.{revision}")
 }
 
 fn output_response(output: Value) -> Value {
@@ -65,7 +63,9 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
         response(200, check_response(Some("responses-test"))),
     )]));
     let mut entries = responses_account();
-    let settings: Value = json!({"account": {"provider":"open_ai_compatible", "base_url":"https://models.example.test/custom/v1", "model":"custom-image-model"}});
+    let settings: Value = model_settings(
+        json!({"provider":"open_ai_compatible", "base_url":"https://models.example.test/custom/v1", "model":"custom-image-model"}),
+    );
     entries[0].1 = settings.to_string();
     let (mut app, storage) = start(entries, Some(stub.clone()));
     app.press_ready("label:Settings")?;
@@ -73,7 +73,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("label:Edit model custom-image-model")?;
     app.press_ready("label:API protocol")?;
     app.press_key("escape")?;
-    let unchanged: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let unchanged: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert_eq!(
         active_profile(&unchanged)["account"]["provider"],
         "open_ai_compatible"
@@ -102,7 +102,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("label:Back")?;
     app.wait_for("label:/^Model account, OpenAI Responses/")?;
     let entries = storage.entries();
-    let settings: Value = serde_json::from_str(&entries["settings.v1"]).unwrap();
+    let settings: Value = serde_json::from_str(&entries["settings.v2"]).unwrap();
     assert_eq!(
         active_profile(&settings)["account"]["context_window"],
         131072
@@ -123,7 +123,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
         entries[&credential_slot(active_profile(&settings))],
         "sk-synthetic"
     );
-    assert!(!entries["settings.v1"].contains("sk-synthetic"));
+    assert!(!entries["settings.v2"].contains("sk-synthetic"));
     app.press_ready("label:Back")?;
     drop(app);
     let (mut app, _) = start(entries.into_iter().collect(), None);
@@ -148,8 +148,8 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     app.press_ready("role:option[OpenAI Responses]")?;
     // Nothing is kept until Save: switching the protocol stays a draft.
     assert!(
-        !storage.entries().contains_key("settings.v1") || {
-            let kept: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+        !storage.entries().contains_key("settings.v2") || {
+            let kept: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
             kept["models"].as_array().is_none_or(Vec::is_empty) && kept["account"].is_null()
         }
     );
@@ -160,7 +160,7 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     app.press_ready("Test model")?;
     app.wait_for("text:/^Model ID matched and tool call succeeded/")?;
     app.press_ready("Save")?;
-    let entered: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let entered: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert_eq!(
         active_profile(&entered)["account"]["base_url"],
         "http://localhost:8080/v1"
@@ -173,7 +173,7 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     assert_eq!(request["model"], "local-image-model");
     assert_eq!(request["store"], false);
     let entries = storage.entries();
-    let settings: Value = serde_json::from_str(&entries["settings.v1"]).unwrap();
+    let settings: Value = serde_json::from_str(&entries["settings.v2"]).unwrap();
     assert_eq!(
         active_profile(&settings)["account"]["provider"],
         "open_ai_responses"
@@ -343,7 +343,7 @@ fn changing_model_keeps_service_access_and_invalidates_in_flight_test() -> Resul
     let mut entries = responses_account();
     let service = json!(["openai_responses", "https://api.openai.com/v1"]).to_string();
     let grants = json!({(service):"chat"}).to_string();
-    entries.push(("assistant.access.v1".into(), grants.clone()));
+    entries.push(("assistant.access.v2".into(), grants.clone()));
     let mut reply = response(200, check_response(Some("responses-test")));
     reply.delay = Duration::from_millis(600);
     let stub = Arc::new(StubNetwork::new([(
@@ -361,12 +361,12 @@ fn changing_model_keeps_service_access_and_invalidates_in_flight_test() -> Resul
     assert!(!app.screen().matches("text:/^Model ID matched/")?);
     app.wait_for("text:Unsaved account changes")?;
     app.press_ready("text:Save")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert_eq!(
         active_profile(&saved)["account"]["model"],
         "replacement-model"
     );
-    assert_eq!(storage.entries()["assistant.access.v1"], grants);
+    assert_eq!(storage.entries()["assistant.access.v2"], grants);
     assert_eq!(
         storage.entries()[&credential_slot(active_profile(&saved))],
         "sk-synthetic"
@@ -380,7 +380,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     let mut entries = responses_account();
     let service = json!(["openai_responses", "https://api.openai.com/v1"]).to_string();
     entries.push((
-        "assistant.access.v1".into(),
+        "assistant.access.v2".into(),
         json!({(service):"chat", "another-target":"reviews"}).to_string(),
     ));
     let (mut app, storage) = start(entries, None);
@@ -389,7 +389,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     app.press_ready("label:Edit model responses-test")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
     app.press_ready("text:Remove model")?;
-    let kept: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let kept: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     let slot = credential_slot(active_profile(&kept));
     assert_eq!(storage.entries()[&slot], "sk-synthetic");
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
@@ -397,10 +397,10 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     app.press_ready("label:Back")?;
     app.wait_for("label:Model account, Not set up")?;
     assert!(!storage.entries().contains_key(&slot));
-    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert!(saved["models"].as_array().is_none_or(Vec::is_empty));
     assert!(saved["active_model"].is_null());
-    let consent: Value = serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    let consent: Value = serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
     assert_eq!(consent, json!({"another-target":"reviews"}));
     Ok(())
 }

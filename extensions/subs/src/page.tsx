@@ -1,12 +1,11 @@
 import { NativePages } from "naviwealth/native";
+import { type NativePageProps, section } from "naviwealth-sdk/runtime";
 import {
   type NativeData,
-  type NativePageProps,
-  section,
   setPreference,
   useExtensionData,
   usePreference,
-} from "naviwealth-sdk/runtime";
+} from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,

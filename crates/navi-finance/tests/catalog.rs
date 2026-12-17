@@ -1,7 +1,6 @@
 use navi_finance::{
     catalog::{self, Manifest, SecurityBinding},
     holdings::{self, Security},
-    repository,
 };
 use navi_storage::sqlite::Connection;
 
@@ -11,9 +10,8 @@ const SAMPLE: &str =
 fn db() -> Connection {
     let c = Connection::open_in_memory().unwrap();
     c.execute_batch("PRAGMA foreign_keys=ON").unwrap();
-    c.execute_batch(repository::SCHEMA).unwrap();
-    c.execute_batch(holdings::store::SCHEMA).unwrap();
-    c.execute_batch(catalog::SCHEMA).unwrap();
+    c.execute_batch(navi_finance::SCHEMA).unwrap();
+
     c
 }
 #[test]
@@ -107,23 +105,11 @@ fn update_verification_and_atomic_install_retain_old_catalog() {
 }
 
 #[test]
-fn legacy_text_is_replaced_with_gzip_without_changing_search() {
+fn catalog_round_trips_as_gzip_without_changing_search() {
     let c = db();
-    let metadata = catalog::header(SAMPLE).unwrap();
-    c.execute(
-        "INSERT INTO securities_catalog VALUES(1,?1,?2,?3)",
-        navi_storage::sqlite::params![metadata.version, metadata.checksum, SAMPLE],
-    )
-    .unwrap();
-    let search = || catalog::current(&c).unwrap().unwrap().search("payh", 10);
-    let original = search();
+    let original = catalog::install(&c, SAMPLE).unwrap().search("payh", 10);
     assert!(!original.is_empty());
-    c.execute_batch("CREATE TRIGGER fail_catalog BEFORE UPDATE ON securities_catalog BEGIN SELECT RAISE(ABORT,'storage full'); END;").unwrap();
-    assert!(catalog::compress_legacy(&c).is_err());
-    assert_eq!(search(), original);
-    c.execute_batch("DROP TRIGGER fail_catalog").unwrap();
-    catalog::compress_legacy(&c).unwrap();
-    catalog::compress_legacy(&c).unwrap();
+    let search = || catalog::current(&c).unwrap().unwrap().search("payh", 10);
     let stored: Vec<u8> = c
         .query_row("SELECT body FROM securities_catalog", [], |row| row.get(0))
         .unwrap();
@@ -184,10 +170,10 @@ fn explicit_binding_preserves_security_and_rejects_foreign_currency() {
 #[test]
 fn relink_removes_provider_marks_atomically_but_keeps_manual_prices() {
     let c = db();
-    c.execute_batch(navi_finance::market::SCHEMA).unwrap();
+
     let sec = Security::new("s-1", "Bank").unwrap();
     c.execute(
-        "INSERT INTO finance_accounts VALUES(?1)",
+        "INSERT INTO finance_accounts(name) VALUES(?1)",
         [sec.account.as_str()],
     )
     .unwrap();
@@ -331,12 +317,10 @@ fn verified_prepared_install_is_atomic_on_write_failure() {
 #[test]
 fn unbind_archives_provider_marks_and_preserves_manual_prices() {
     let c = db();
-    c.execute_batch(navi_finance::currency::SCHEMA).unwrap();
-    c.execute_batch(navi_finance::market::SCHEMA).unwrap();
-    c.execute_batch(navi_finance::history::SCHEMA).unwrap();
+
     let sec = Security::new("s-2", "Index").unwrap();
     c.execute(
-        "INSERT INTO finance_accounts VALUES(?1)",
+        "INSERT INTO finance_accounts(name) VALUES(?1)",
         [sec.account.as_str()],
     )
     .unwrap();

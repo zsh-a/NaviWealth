@@ -86,7 +86,6 @@ fn exercise() -> Result<(), String> {
     draft.input = "New HSBC account with HKD 500 and a 5000 budget".into();
     draft.transcript.push(model::Turn::Owner {
         text: draft.input.clone(),
-        photo: false,
         images: Vec::new(),
     });
     draft.records = parse(json!([

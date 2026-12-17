@@ -23,8 +23,8 @@ use sha2::{Digest, Sha256};
 
 use crate::extension_host::Prepared;
 
-const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/extension-store/";
-const CACHE: &str = "extension.store.catalog.v2";
+const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/extension-store-v3/";
+const CACHE: &str = "extension.store.catalog.v3";
 const MAX_CATALOG_BYTES: usize = 64 * 1024;
 const MAX_ENVELOPE_BYTES: usize = 96 * 1024;
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -134,7 +134,7 @@ fn parse_catalog(raw: &[u8]) -> Result<Catalog, String> {
     }
     let catalog: Catalog =
         serde_json::from_slice(raw).map_err(|_| "Invalid extension Store catalog")?;
-    if catalog.format != 2 || catalog.entries.is_empty() || catalog.entries.len() > 64 {
+    if catalog.format != 3 || catalog.entries.is_empty() || catalog.entries.len() > 64 {
         return Err("Unsupported extension Store catalog".into());
     }
     let mut ids = BTreeSet::new();
@@ -253,35 +253,15 @@ fn state() -> Signal<State> {
     global::<State>()
 }
 
-// Retired official listings must not reappear from an older signed directory.
-fn curated(catalog: &Catalog) -> Vec<StoreEntry> {
-    let mut unavailable =
-        BTreeSet::from(["budget-spending", "caffeine", "supplement-tracker", "ccb"]);
-    loop {
-        let before = unavailable.len();
-        for entry in &catalog.entries {
-            if entry
-                .dependencies
-                .iter()
-                .any(|id| unavailable.contains(id.as_str()))
-            {
-                unavailable.insert(&entry.id);
-            }
-        }
-        if unavailable.len() == before {
-            break;
-        }
-    }
-    catalog
-        .entries
-        .iter()
-        .filter(|entry| !unavailable.contains(entry.id.as_str()))
-        .cloned()
-        .collect()
-}
-
 pub fn entries() -> Vec<StoreEntry> {
-    state().with(|state| curated(state.verified.as_ref().unwrap_or_else(|| offline())))
+    state().with(|state| {
+        state
+            .verified
+            .as_ref()
+            .unwrap_or_else(|| offline())
+            .entries
+            .clone()
+    })
 }
 
 pub fn entry(id: &str) -> Option<StoreEntry> {
@@ -486,7 +466,7 @@ pub async fn prepare(id: &str) -> Result<Prepared, String> {
         state().with_untracked(|s| {
             s.verified
                 .as_ref()
-                .and_then(|catalog| curated(catalog).into_iter().find(|entry| entry.id == id))
+                .and_then(|catalog| catalog.entries.iter().find(|entry| entry.id == id).cloned())
         })
     };
     let entry = verified_entry().ok_or("The extension is not in the verified Store catalog")?;
@@ -652,7 +632,7 @@ mod tests {
         next.issued_at -= 1;
         assert!(accept_catalog(Some(&current), &next).is_err());
         next.issued_at = current.issued_at + 1;
-        next.entries[0].version = "1.0.0".into();
+        next.entries[0].version = "0.9.0".into();
         assert!(accept_catalog(Some(&current), &next).is_err());
         next.entries[0].version = current.entries[0].version.clone();
         next.entries[0].sha256 = "0".repeat(64);
@@ -709,7 +689,7 @@ mod tests {
             ids(plan(&catalog.entries, "subs", &installed, true).unwrap()),
             ["subs"]
         );
-        installed.insert("subs".into(), "1.0.0".into());
+        installed.insert("subs".into(), "0.9.0".into());
         assert_eq!(
             ids(plan(&catalog.entries, "subs", &installed, true).unwrap()),
             ["subs"]
@@ -734,34 +714,12 @@ mod tests {
     }
 
     #[test]
-    fn older_signed_directory_cannot_restore_retired_listings() {
+    fn a_valid_signature_does_not_admit_a_previous_catalog_format() {
         let key = SigningKey::from_bytes(&[7; 32]);
         let mut value = public_catalog();
-        let entries = value["entries"].as_array_mut().unwrap();
-        let mut retired = entries[0].clone();
-        retired["id"] = json!("ccb");
-        retired["package"] = json!(filename(
-            "ccb",
-            retired["version"].as_str().unwrap(),
-            retired["sha256"].as_str().unwrap()
-        ));
-        entries.push(retired);
-        let mut dependent = entries[0].clone();
-        dependent["id"] = json!("dependent-example");
-        dependent["package"] = json!(filename(
-            "dependent-example",
-            dependent["version"].as_str().unwrap(),
-            dependent["sha256"].as_str().unwrap()
-        ));
-        dependent["dependencies"] = json!(["ccb"]);
-        entries.push(dependent);
-        let verified = verify_catalog(
-            &signed(&serde_json::to_vec(&value).unwrap(), &key),
-            &key.verifying_key(),
-        )
-        .unwrap();
-        assert_eq!(verified.entries.len(), offline().entries.len() + 2);
-        assert_eq!(curated(&verified), offline().entries);
+        value["format"] = json!(2);
+        let payload = serde_json::to_vec(&value).unwrap();
+        assert!(verify_catalog(&signed(&payload, &key), &key.verifying_key()).is_err());
     }
 
     #[test]

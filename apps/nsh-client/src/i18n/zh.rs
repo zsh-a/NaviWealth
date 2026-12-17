@@ -197,8 +197,6 @@ pub(super) static STRINGS: Strings = Strings {
     age_years: "年龄",
     birth_date: "出生日期",
     pick_birth_date: "选择出生日期",
-    legacy_age: "旧版保存的年龄",
-    birth_date_legacy_note: "请填写出生日期，让年龄自动更新。填写前，体脂秤仍使用此旧年龄估算。",
     error_birth_date: "请输入真实的出生日期（YYYY-MM-DD），当前年龄须为 5–120 岁，也可留空。无效修改不会保存。",
     sex: "性别",
     male: "男",

@@ -1,13 +1,7 @@
 use super::*;
 use crate::features::capture::model::AskAnswer;
 
-const CHAT_SCHEMA: &[&str] = &[
-    SCHEMA,
-    NORMALIZED_SCHEMA,
-    MEMORY_SCHEMA,
-    THREAD_SCHEMA,
-    TASK_SCHEMA,
-];
+const CHAT_SCHEMA: &[&str] = &[SCHEMA];
 
 fn chat() -> Session {
     Session {
@@ -31,33 +25,6 @@ fn chat() -> Session {
         action_outcomes: Vec::new(),
         ..Session::default()
     }
-}
-
-#[test]
-fn legacy_session_migrates_atomically_into_split_rows() {
-    let mut connection = navi_storage::memory(&[SCHEMA]).unwrap();
-    let mut original = chat();
-    original.composer = "Unsent draft".into();
-    original.attachments = vec!["seed.jpg".into()];
-    connection
-        .execute(
-            "INSERT INTO assistant_sessions VALUES(?1,?2,?3)",
-            params![
-                original.id,
-                original.updated_at_ms,
-                serde_json::to_string(&original).unwrap()
-            ],
-        )
-        .unwrap();
-    navi_storage::migrate(&mut connection, CHAT_SCHEMA).unwrap();
-    let kept = session(&connection, &original.id).unwrap().unwrap();
-    assert_eq!(kept, original);
-    assert!(
-        connection
-            .prepare("SELECT body FROM assistant_sessions")
-            .is_err()
-    );
-    validate(&connection).unwrap();
 }
 
 #[test]
@@ -133,71 +100,6 @@ fn metadata_list_does_not_hydrate_inactive_transcripts() {
     assert!(session(&connection, &original.id).unwrap().is_some());
     assert!(session(&connection, &inactive.id).is_err());
     assert!(validate(&connection).is_err());
-}
-
-#[test]
-fn native_turn_views_keep_only_visible_thinking_and_bind_legacy_retries() {
-    let mut original = summarized_chat();
-    original.messages[0].history_start = Some(0);
-    original.messages.push(Message {
-        id: "retry".into(),
-        role: Role::Tool,
-        text: "正在重试上一条消息".into(),
-        ..Message::default()
-    });
-    original.history[1]["content"] = serde_json::json!([
-        {"type":"thinking","thinking":"餐食".repeat(800),"thinkingSignature":"opaque"},
-        {"type":"thinking","redacted":true,"thinking":"private","thinkingSignature":"encrypted"}
-    ]);
-    original.context_summary = None;
-    original.messages[0].images = vec!["photo.jpg".into()];
-    original.status = Status::Failed;
-    let mut old = serde_json::to_value(&original).unwrap();
-    old["messages"][0]["run_steps"] = serde_json::json!([{"thinking":"旧缓存"}]);
-    let mut c = navi_storage::memory(&[SCHEMA]).unwrap();
-    c.execute(
-        "INSERT INTO assistant_sessions VALUES(?1,?2,?3)",
-        params![original.id, original.updated_at_ms, old.to_string()],
-    )
-    .unwrap();
-    navi_storage::migrate(
-        &mut c,
-        &[
-            SCHEMA,
-            NORMALIZED_SCHEMA,
-            MEMORY_SCHEMA,
-            THREAD_SCHEMA,
-            TASK_SCHEMA,
-            ATTEMPT_METADATA_SCHEMA,
-        ],
-    )
-    .unwrap();
-    let session = session(&c, &original.id).unwrap().unwrap();
-    let (owner, retry, start) = session.retry_attempt().unwrap();
-    assert_eq!(owner.request_images, owner.images);
-    assert_eq!(retry.id, "retry");
-    assert_eq!(start, 0);
-    assert_eq!(session.history, original.history);
-    assert!(session.messages[0].run_steps.is_empty());
-    let [
-        RunStep::Round {
-            number: 1,
-            outcome: RoundOutcome::Stop,
-        },
-        RunStep::Thinking(preview),
-    ] = session.messages[1].run_steps.as_slice()
-    else {
-        panic!(
-            "expected one round and one visible thinking block, got {:?}",
-            session.messages[1].run_steps
-        )
-    };
-    assert!(preview.len() <= MAX_THINKING_BYTES);
-    assert!(
-        "餐食"
-            .repeat(800)
-            .starts_with(preview.strip_suffix('…').unwrap())
-    );
 }
 
 #[test]
@@ -495,7 +397,10 @@ fn pending_proposals_remain_unapproved_and_invalid_shapes_are_refused() {
     session.pending.push(session.pending[0].clone());
     assert!(save_session(&connection, &session).is_err());
     session.pending.pop();
-    session.pending[0].kind = PendingKind::Capture { text: " ".into() };
+    session.pending[0].kind = PendingKind::Memory {
+        text: " ".into(),
+        rule: None,
+    };
     assert!(save_session(&connection, &session).is_err());
 }
 
@@ -538,7 +443,6 @@ fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
         kept.messages.last().unwrap().extension_receipt,
         original.messages.last().unwrap().extension_receipt
     );
-    discard_incompatible_extension_proposals(&connection).unwrap();
     assert_eq!(
         session(&connection, &kept.id).unwrap().unwrap().pending,
         kept.pending
@@ -548,33 +452,6 @@ fn extension_proposals_and_receipts_are_schema_valid_even_without_runtime() {
         serde_json::json!("Y29ycnVwdCBzaWduZWQgYnl0ZXM=");
     write_fixture_unchecked(&connection, &malformed).unwrap();
     assert!(validate(&connection).is_err());
-
-    let mut obsolete = serde_json::to_value(&kept).unwrap();
-    obsolete["pending"][0]["kind"]["proposal"]["package"] = serde_json::json!({
-        "format": 2,
-        "manifest": {"id":"event-contribution-probe","name":"Event contribution probe","version":"1.0.0","api":"3","slots":[]},
-        "script":"",
-        "contracts":[]
-    });
-    let mut signed = serde_json::to_value(&kept.pending[0]).unwrap();
-    signed["id"] = serde_json::json!("valid-signed-proposal");
-    obsolete["pending"].as_array_mut().unwrap().extend([
-        serde_json::json!({"id":"memo","kind":{"kind":"memory","text":"Keep me"}}),
-        signed,
-    ]);
-    obsolete["editing_extension"] = serde_json::json!("extension-proposal");
-    obsolete["composer"] = serde_json::json!("Unsent revision text");
-    write_fixture_unchecked(&connection, &obsolete).unwrap();
-    assert!(validate(&connection).is_err(), "backup gate is strict");
-    discard_incompatible_extension_proposals(&connection).unwrap();
-    let recovered = session(&connection, &kept.id).unwrap().unwrap();
-    assert_eq!(recovered.messages, kept.messages);
-    assert_eq!(recovered.pending.len(), 2);
-    assert_eq!(recovered.pending[0].id, "memo");
-    assert_eq!(recovered.pending[1].id, "valid-signed-proposal");
-    assert_eq!(recovered.pending[1].kind, kept.pending[0].kind);
-    assert!(recovered.editing_extension.is_none());
-    assert_eq!(recovered.composer, "Unsent revision text");
 }
 
 #[test]
@@ -636,7 +513,8 @@ fn completed_proposal_outcomes_survive_restart_and_cannot_also_be_pending() {
     );
     chat.pending.push(PendingAction {
         id: "confirmed-1".into(),
-        kind: PendingKind::Capture {
+        kind: PendingKind::Memory {
+            rule: None,
             text: "Lunch 20 CNY".into(),
         },
     });
@@ -701,38 +579,6 @@ fn aggregate_limit_is_checked_before_loading_or_appending_history() {
         "Assistant conversation storage limit exceeded"
     );
 }
-#[test]
-fn legacy_sessions_default_composer_images_and_receipts() {
-    let mut value = serde_json::to_value(chat()).unwrap();
-    for name in [
-        "composer",
-        "attachments",
-        "editing_capture",
-        "record_actions",
-    ] {
-        value.as_object_mut().unwrap().remove(name);
-    }
-    for name in [
-        "images",
-        "request_images",
-        "history_start",
-        "record_targets",
-        "capture_id",
-        "editing_capture",
-        "created_at_ms",
-    ] {
-        value["messages"][0].as_object_mut().unwrap().remove(name);
-    }
-    let legacy: Session = serde_json::from_value(value).unwrap();
-    validate_session(&legacy).unwrap();
-    assert!(legacy.composer.is_empty());
-    assert!(legacy.attachments.is_empty());
-    assert!(legacy.record_actions.is_empty());
-    assert!(legacy.messages[0].images.is_empty());
-    assert!(legacy.messages[0].request_images.is_empty());
-    assert!(legacy.messages[0].history_start.is_none());
-    assert!(legacy.messages[0].record_targets.is_empty());
-}
 
 #[test]
 fn unsent_content_survives_recovery_and_photo_paths_are_validated() {
@@ -761,10 +607,6 @@ fn unsent_content_survives_recovery_and_photo_paths_are_validated() {
 fn capture_receipts_commit_with_business_writes_and_terminal_states_are_guarded() {
     let connection = navi_storage::memory(&[
         SCHEMA,
-        NORMALIZED_SCHEMA,
-        MEMORY_SCHEMA,
-        THREAD_SCHEMA,
-        TASK_SCHEMA,
         "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);
          CREATE TABLE records(id TEXT PRIMARY KEY);",
     ])
@@ -884,10 +726,6 @@ fn capture_receipts_commit_with_business_writes_and_terminal_states_are_guarded(
 fn deleting_chat_removes_only_unshared_capture_drafts() {
     let connection = navi_storage::memory(&[
         SCHEMA,
-        NORMALIZED_SCHEMA,
-        MEMORY_SCHEMA,
-        THREAD_SCHEMA,
-        TASK_SCHEMA,
         "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY,created_at_ms INTEGER,body TEXT);",
     ])
     .unwrap();

@@ -42,10 +42,8 @@ fn exercise() -> Result<(), String> {
     let before = finance::transactions();
     let mut draft = capture::new();
     draft.input = "Fund and Cash".into();
-    draft.photo = Some("scale.png".into());
     draft.transcript.push(model::Turn::Owner {
         text: draft.input.clone(),
-        photo: true,
         images: vec!["scale.png".into(), "lunch.png".into()],
     });
     parsed(
@@ -318,7 +316,6 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
         created_at_ms: 1,
         input: "Weight and daily note".into(),
         correction: String::new(),
-        photo: None,
         attachments: Vec::new(),
         answers: Vec::new(),
         records: vec![
@@ -333,7 +330,6 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
         status: Status::Ready,
         model: "fixture".into(),
         extension_origin: None,
-        legacy_meal: None,
     };
     let session = Session {
         id: "batch-chat".into(),

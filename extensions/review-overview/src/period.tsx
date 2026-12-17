@@ -1,5 +1,5 @@
 import { chinese } from "naviwealth-sdk/i18n";
-import type { QueryResource } from "naviwealth-sdk/runtime";
+import type { QueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, IconAction, PillSwitch, useSwitchHint } from "naviwealth-sdk/ui";
 import { fontScale, View, windowSize } from "nsh";

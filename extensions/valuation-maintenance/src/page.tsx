@@ -1,7 +1,7 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { ActionRow, Caption, Choice, Stack } from "naviwealth-sdk/assets/ui";
-import { useInfiniteQuery } from "naviwealth-sdk/runtime";
+import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { QueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";

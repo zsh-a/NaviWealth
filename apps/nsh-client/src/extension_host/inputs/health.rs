@@ -26,8 +26,8 @@ fn bounds(today: Day, days: u16, scope: &Scope) -> Option<(Day, Day)> {
 
 /// This is the same day-specific evidence rule used by the body detail:
 /// never estimate composition from a manually entered weight or today's profile.
-fn composition(day: Day, legacy: Option<BodyMetrics>) -> Option<BodyDay> {
-    let metrics = measurements::evidence_snapshot().composition(day, legacy)?;
+fn composition(day: Day, saved: Option<BodyMetrics>) -> Option<BodyDay> {
+    let metrics = measurements::evidence_snapshot().composition(day, saved)?;
     Some(BodyDay {
         day: day.to_string(),
         body_fat_percent: metrics.body_fat_percent,
@@ -248,12 +248,12 @@ pub(super) fn record(
         Scope::Body { day } if spec.kinds.contains(&HealthRecordKind::Body) => {
             let day = day.parse().ok().filter(|d| allowed(*d))?;
             let weight = weights::on(day)?;
-            let legacy = body_metrics::on(day).map(|m| m.metrics);
+            let saved = body_metrics::on(day).map(|m| m.metrics);
             Some(RecordInput::Body {
                 day: day.to_string(),
                 kg: weight.kg,
                 logged_at_ms: weight.logged_at_ms,
-                composition: composition(day, legacy),
+                composition: composition(day, saved),
             })
         }
         Scope::Garmin { day } if spec.kinds.contains(&HealthRecordKind::Garmin) => {

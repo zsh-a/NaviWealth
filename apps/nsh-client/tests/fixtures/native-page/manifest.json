@@ -2,7 +2,7 @@
   "id": "native-page-fixture",
   "name": "Native page fixture",
   "version": "1.0.0",
-  "api": "3",
+  "api": "4",
   "slots": ["extension-page"],
   "page_tab": "today",
   "permissions": ["read-today"],

@@ -8,7 +8,7 @@ import {
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
-import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
+import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";

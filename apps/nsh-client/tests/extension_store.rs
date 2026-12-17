@@ -2,7 +2,7 @@
 mod common;
 use common::*;
 
-const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/extension-store/";
+const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/extension-store-v3/";
 const TEST_PUBLIC_KEY: &str = "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=";
 
 #[test]
@@ -83,16 +83,10 @@ fn signed_network() -> Arc<StubNetwork> {
     );
     let mut catalog: Value =
         serde_json::from_str(include_str!("../../../extensions/store-offline.json")).unwrap();
-    // The signed dependency fixture targets the host compiled from this checkout,
-    // which has the tracking bridge before its release version is assigned.
-    // The Store planner tests the shipping version requirement separately.
-    let tracking = catalog["entries"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|e| e["id"] == "events")
-        .unwrap();
-    tracking["min_app_version"] = json!(env!("CARGO_PKG_VERSION"));
+    // Exercise signed installs before the development APK is versioned for release.
+    for entry in catalog["entries"].as_array_mut().unwrap() {
+        entry["min_app_version"] = json!(env!("CARGO_PKG_VERSION"));
+    }
     catalog["issued_at"] = json!(1);
     // A test-only reader exercises dependency review without distributing it.
     let probe = navi_extensions::Package::from_source_json(include_bytes!(
@@ -116,7 +110,7 @@ fn signed_network() -> Arc<StubNetwork> {
         "description_zh": "测试依赖读取",
         "version": probe.manifest.version,
         "api": probe.manifest.api,
-        "min_app_version": "0.31.24",
+        "min_app_version": env!("CARGO_PKG_VERSION"),
         "dependencies": ["events"],
         "package": asset,
         "bytes": probe.bytes().len(),
@@ -255,74 +249,5 @@ fn signed_install_dependency_review_and_open_feature() -> Result<(), String> {
     app.press_ready("label:Records")?;
     app.press_ready("text:4,321 steps")?;
     app.wait_for("id:native-garmin-day")?;
-    Ok(())
-}
-
-#[test]
-#[ignore = "requires the dedicated signed Store test build pin"]
-fn signed_store_replaces_incompatible_optional_at_same_version() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    install_optional_fixtures(dir.path(), &[OptionalFixture::GarminHealth]);
-    let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    drop(app);
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let original: String = db
-        .query_row(
-            "SELECT body FROM ext_packages WHERE ext='garmin-health'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let mut obsolete: Value = serde_json::from_str(&original).unwrap();
-    obsolete["package"] = json!("invalid-package");
-    let obsolete = obsolete.to_string();
-    db.execute(
-        "UPDATE ext_packages SET body=?1 WHERE ext='garmin-health'",
-        [&obsolete],
-    )
-    .unwrap();
-    db.execute(
-        r#"INSERT OR REPLACE INTO ext_storage VALUES('garmin-health','{"keep":7}')"#,
-        [],
-    )
-    .unwrap();
-    let granted = || {
-        db.query_row(
-        "SELECT granted FROM ext_grants WHERE ext='garmin-health' AND permission='read-health-series'",
-        [], |r| r.get::<_, bool>(0)).unwrap()
-    };
-    assert!(granted());
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(signed_network()));
-    app.open_extension_manager()?;
-    app.press_ready("text:Review Store replacement")?;
-    app.press_ready("text:Review Garmin 健康")?;
-    app.wait_for("text:Review extension")?;
-    app.wait_for("text:/This replaces unreadable package code.*/")?;
-    app.press_ready("text:Install and enable")?;
-    app.wait_for("id:extension-garmin-health")?;
-    assert!(
-        !granted(),
-        "a replacement never reuses stale permission grants"
-    );
-    let body: String = db
-        .query_row(
-            "SELECT body FROM ext_packages WHERE ext='garmin-health'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        navi_extensions::Package::decode(&body)?,
-        navi_extensions::Package::decode(&original)?
-    );
-    assert_eq!(
-        db.query_row(
-            "SELECT body FROM ext_storage WHERE ext='garmin-health'",
-            [],
-            |r| r.get::<_, String>(0)
-        )
-        .unwrap(),
-        r#"{"keep":7}"#
-    );
     Ok(())
 }

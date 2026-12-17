@@ -45,7 +45,6 @@ pub fn new() -> Draft {
         created_at_ms: clock::now_ms(),
         input: String::new(),
         correction: String::new(),
-        photo: None,
         attachments: Vec::new(),
         answers: Vec::new(),
         records: Vec::new(),
@@ -54,7 +53,6 @@ pub fn new() -> Draft {
         status: Status::Editing,
         model: String::new(),
         extension_origin: None,
-        legacy_meal: None,
     }
 }
 
@@ -79,8 +77,8 @@ fn read_drafts(c: &rusqlite::Connection) -> Result<Vec<Draft>, String> {
         .map_err(|e| e.to_string())?;
     let mut list = Vec::new();
     for row in rows {
-        let mut draft: Draft =
-            Draft::decode(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let mut draft: Draft = serde_json::from_str::<Draft>(&row.map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
         if draft.status == Status::Analyzing {
             draft.status = Status::Failed;
         }
@@ -138,7 +136,7 @@ pub fn restore_edit(expected: &Draft, previous: &Draft) -> Result<(), String> {
                 |r| r.get::<_, String>(0),
             )
             .ok()
-            .and_then(|body| Draft::decode(&body).ok());
+            .and_then(|body| serde_json::from_str::<Draft>(&body).ok());
         if current.as_ref() != Some(expected) {
             return Err(copy(
                 "The draft changed. Your newer changes were kept.",

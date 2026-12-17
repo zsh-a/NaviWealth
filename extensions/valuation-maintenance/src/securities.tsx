@@ -1,7 +1,7 @@
 import { chartMillionths, currencySymbol, formatMillionths } from "naviwealth-sdk/assets/money";
 import { Sparkline } from "naviwealth-sdk/assets/trend";
 import { assetDate, Caption, Stack } from "naviwealth-sdk/assets/ui";
-import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
+import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline, pressed } from "naviwealth-sdk/ui";
 import { fontScale, View, windowSize } from "nsh";

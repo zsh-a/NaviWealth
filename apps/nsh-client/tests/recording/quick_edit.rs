@@ -9,7 +9,7 @@ use navi_finance::{
 };
 
 fn kept(storage: &MemoryStorage) -> Value {
-    serde_json::from_str(&storage.entries()["settings.v1"]).unwrap()
+    serde_json::from_str(&storage.entries()["settings.v2"]).unwrap()
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
     let settings = json!({"monthly_budget_minor": 300_000}).to_string();
     let (mut app, storage) = start_in(
         Some(dir.path()),
-        vec![("settings.v1".into(), settings)],
+        vec![("settings.v2".into(), settings)],
         None,
     );
     review_finance(&mut app)?;

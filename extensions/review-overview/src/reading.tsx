@@ -3,7 +3,7 @@ import {
   type QueryResource,
   useInfiniteQuery,
   useQuery,
-} from "naviwealth-sdk/runtime";
+} from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,

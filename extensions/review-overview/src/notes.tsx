@@ -1,4 +1,4 @@
-import { useQuery } from "naviwealth-sdk/runtime";
+import { useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, ContinuousList, DateField, QueryContent } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View } from "nsh";

@@ -47,7 +47,7 @@ fn enter(app: &mut Headless) -> Result<(), String> {
 #[test]
 fn optional_reader_needs_permission_and_an_explicit_file() -> Result<(), String> {
     let fixture = json!({
-        "manifest":{"id":"transit-reader","name":"Transit reader","version":"1.0.0","api":"3","slots":[],
+        "manifest":{"id":"transit-reader","name":"Transit reader","version":"1.0.0","api":"4","slots":[],
                     "permissions":["import-file"],"importer":{"extensions":["csv"]}},
         "script":r#"export function parseStatement({text}){
             const [header,day,minor]=text.trim().split(",");
@@ -119,7 +119,7 @@ fn optional_reader_needs_permission_and_an_explicit_file() -> Result<(), String>
     app.press_ready("text:Parse files you pick into statement drafts")?;
     assert!(!db.query_row("SELECT granted FROM ext_grants WHERE ext='transit-reader' AND permission='import-file'",[],|r|r.get::<_,bool>(0)).unwrap());
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("id:extension-transit-reader", GONE)?;
     drop(app);

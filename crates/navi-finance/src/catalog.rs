@@ -1,12 +1,11 @@
 //! Verified public listing data and explicit links to the owner's stable securities.
-use navi_storage::sqlite::{Connection, OptionalExtension, params, types::Value};
+use navi_storage::sqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     io::{Read, Write},
 };
 
-pub const SCHEMA: &str = "CREATE TABLE finance_security_bindings(security TEXT PRIMARY KEY NOT NULL REFERENCES finance_securities(id),market TEXT NOT NULL,symbol TEXT NOT NULL,currency TEXT NOT NULL); CREATE TABLE securities_catalog(singleton INTEGER PRIMARY KEY CHECK(singleton=1),version TEXT NOT NULL,checksum TEXT NOT NULL,body TEXT NOT NULL);";
 pub const BINDING_TABLES: &[&str] = &["finance_security_bindings"];
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_DOWNLOAD: usize = 8 * 1024 * 1024;
@@ -112,8 +111,7 @@ pub fn bind(c: &Connection, b: &SecurityBinding) -> Result<(), Error> {
         let old = bindings(c)?
             .into_iter()
             .find(|old| old.security == b.security);
-        let has_quotes: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='finance_market_quotes')", [], |r| r.get(0))?;
-        if old.as_ref() != Some(b) && has_quotes {
+        if old.as_ref() != Some(b) {
             for q in crate::market::load(c)
                 .map_err(|_| Error::Invalid)?
                 .into_iter()
@@ -154,30 +152,23 @@ pub fn unbind(c: &Connection, security: &str) -> Result<bool, Error> {
         let Some(old) = old else {
             return Ok(false);
         };
-        let has_quotes: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='finance_market_quotes')",
-            [],
-            |r| r.get(0),
-        )?;
-        if has_quotes {
-            for q in crate::market::load(c)
-                .map_err(|_| Error::Invalid)?
-                .into_iter()
-                .filter(|q| q.security == security)
-            {
-                crate::history::record(
-                    c,
-                    "market_quote_unbound",
-                    security,
-                    &q.day().to_string(),
-                    &serde_json::json!({"binding": &old, "quote": q}),
-                )?;
-            }
-            c.execute(
-                "DELETE FROM finance_market_quotes WHERE security=?1",
-                [security],
+        for q in crate::market::load(c)
+            .map_err(|_| Error::Invalid)?
+            .into_iter()
+            .filter(|q| q.security == security)
+        {
+            crate::history::record(
+                c,
+                "market_quote_unbound",
+                security,
+                &q.day().to_string(),
+                &serde_json::json!({"binding": &old, "quote": q}),
             )?;
         }
+        c.execute(
+            "DELETE FROM finance_market_quotes WHERE security=?1",
+            [security],
+        )?;
         c.execute(
             "DELETE FROM finance_security_bindings WHERE security=?1",
             [security],
@@ -448,38 +439,14 @@ pub fn install(c: &Connection, raw: &str) -> Result<Catalog, Error> {
 }
 
 pub fn current(c: &Connection) -> Result<Option<Catalog>, Error> {
-    let body: Option<Value> = c
+    let body: Option<Vec<u8>> = c
         .query_row(
             "SELECT body FROM securities_catalog WHERE singleton=1",
             [],
             |r| r.get(0),
         )
         .optional()?;
-    match body {
-        Some(Value::Blob(gzip)) => parse(&decompress(&gzip)?).map(Some),
-        Some(Value::Text(raw)) => parse(&raw).map(Some),
-        None => Ok(None),
-        _ => Err(Error::Invalid),
-    }
-}
-
-/// Rewrite an old TEXT row after it has been loaded. SQLite preserves BLOB
-/// values in this column, so backup schemas need no change.
-pub fn compress_legacy(c: &Connection) -> Result<(), Error> {
-    let raw: Option<String> = c
-        .query_row(
-            "SELECT body FROM securities_catalog WHERE singleton=1 AND typeof(body)='text'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(raw) = raw {
-        c.execute(
-            "UPDATE securities_catalog SET body=?1 WHERE singleton=1 AND body=?2",
-            params![compress(&raw)?, raw],
-        )?;
-    }
-    Ok(())
+    body.map(|gzip| parse(&decompress(&gzip)?)).transpose()
 }
 
 fn compress(raw: &str) -> Result<Vec<u8>, Error> {

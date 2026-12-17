@@ -198,11 +198,11 @@ impl Provider {
 
     pub fn account(&self) -> Vec<(String, String)> {
         vec![
-            ("settings.v1".into(), json!({"account": {
+            ("settings.v2".into(), super::model_settings(json!({
                 "provider":if self.responses {"open_ai_responses"} else {"open_ai_compatible"}, "base_url":self.base, "model":"assistant-fixture"
-            }}).to_string()),
-            ("secret.model-key.v1".into(), "synthetic-owner-key".into()),
-            ("assistant.access.v1".into(), json!({(self.service_key()):"chat"}).to_string()),
+            })).to_string()),
+            (super::FIRST_SLOT.into(), "synthetic-owner-key".into()),
+            ("assistant.access.v2".into(), json!({(self.service_key()):"chat"}).to_string()),
         ]
     }
 

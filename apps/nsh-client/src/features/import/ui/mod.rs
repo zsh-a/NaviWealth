@@ -326,9 +326,6 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         if let Some(draft) = data::current() {
                             return review_body(draft, filter, open_panel, error).into_element();
                         }
-                        if let Some(name) = data::retained_name() {
-                            return recovery_body(&name, busy, error).into_element();
-                        }
                         entry_body(pick, busy, review_receipts, readers_open).into_element()
                     }))))
             .child(when(move || panel.get().is_none() && confirmation.get().is_none(), || view().px(px(space::GUTTER)).child(crate::ui::toast::toast_inline())))

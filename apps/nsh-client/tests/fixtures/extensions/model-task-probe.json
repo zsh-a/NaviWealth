@@ -3,7 +3,7 @@
     "id": "model-task-probe",
     "name": "Model task probe",
     "version": "1",
-    "api": "3",
+    "api": "4",
     "slots": [
       "extension-page"
     ],

@@ -236,10 +236,10 @@ mod tests {
         assert!(back.api_key.is_empty());
     }
     #[test]
-    fn legacy_openai_serialization_and_consent_remain_stable() {
-        let legacy = r#"{"provider":"open_ai_compatible","base_url":"https://api.openai.com/v1","model":"test-model"}"#;
-        let account: ModelAccount = serde_json::from_str(legacy).unwrap();
-        assert_eq!(serde_json::to_string(&account).unwrap(), legacy);
+    fn openai_serialization_and_consent_use_the_same_identity() {
+        let serialized = r#"{"provider":"open_ai_compatible","base_url":"https://api.openai.com/v1","model":"test-model"}"#;
+        let account: ModelAccount = serde_json::from_str(serialized).unwrap();
+        assert_eq!(serde_json::to_string(&account).unwrap(), serialized);
         assert_eq!(
             account.fingerprint(),
             r#"["openai","https://api.openai.com/v1","test-model"]"#

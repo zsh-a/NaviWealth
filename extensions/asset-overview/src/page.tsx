@@ -3,12 +3,8 @@ import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { Page as AssetScreen, Caption } from "naviwealth-sdk/assets/ui";
 import { Contribution } from "naviwealth-sdk/contributions";
 import { shiftDay } from "naviwealth-sdk/dates";
-import {
-  type NativePageProps,
-  useInfiniteQuery,
-  usePageGroup,
-  useQuery,
-} from "naviwealth-sdk/runtime";
+import { useInfiniteQuery, usePageGroup, useQuery } from "naviwealth-sdk/queries";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { QueryContent, Screen } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";

@@ -2,7 +2,7 @@
   "manifest": {
     "id": "event-contribution-probe",
     "version": "1.0.0",
-    "api": "3",
+    "api": "4",
     "name": "Event contribution probe",
     "slots": [
       "today-cards"

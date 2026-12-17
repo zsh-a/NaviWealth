@@ -7,12 +7,7 @@ use navi_finance::{
     repository,
 };
 fn db() -> navi_storage::sqlite::Connection {
-    let c = navi_storage::memory(&[
-        repository::SCHEMA,
-        repository::BALANCE_SCHEMA,
-        store::SCHEMA,
-    ])
-    .unwrap();
+    let c = navi_storage::memory(&[navi_finance::SCHEMA]).unwrap();
     repository::ensure_defaults(&c).unwrap();
     repository::create_account(&c, &cash()).unwrap();
     c
@@ -173,8 +168,7 @@ impl Early for Trade {
 #[test]
 fn settlements_honor_current_purpose_and_archive_state_without_affecting_replay() {
     let db = db();
-    db.execute_batch(repository::PURPOSE_SCHEMA).unwrap();
-    db.execute_batch(repository::ARCHIVE_SCHEMA).unwrap();
+
     repository::set_account_purpose(&db, &cash(), Some(AccountPurpose::Bank)).unwrap();
     let security = Security::new("etf", "ETF").unwrap();
     let today = date(2026, 11, 15);
@@ -472,10 +466,7 @@ fn daily_range_matches_individual_valuations_across_changes_gaps_and_overflow() 
 fn trade_update_restore_rename_and_quote_withdrawal_preserve_invariants() {
     use navi_finance::holdings::SCALE;
     let c = db();
-    c.execute_batch(navi_finance::catalog::SCHEMA).unwrap();
-    c.execute_batch(navi_finance::currency::SCHEMA).unwrap();
-    c.execute_batch(navi_finance::market::SCHEMA).unwrap();
-    c.execute_batch(navi_finance::history::SCHEMA).unwrap();
+
     let today = date(2026, 11, 20);
     let sec = Security::new("etf", "CSI 300").unwrap();
     let other = Security::new("bond", "Treasury").unwrap();

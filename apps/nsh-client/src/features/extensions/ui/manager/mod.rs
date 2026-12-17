@@ -385,8 +385,8 @@ impl ReviewUi {
         match result {
             Ok(review) => {
                 self.selected_pairs.try_set(Vec::new());
-                self.selected.try_set(
-                    if review.mode() == ReviewMode::Install && !review.replacing_incompatible() {
+                self.selected
+                    .try_set(if review.mode() == ReviewMode::Install {
                         capabilities(&review.added_permissions())
                             .into_iter()
                             .filter(|group| {
@@ -400,8 +400,7 @@ impl ReviewUi {
                             .collect()
                     } else {
                         Vec::new()
-                    },
-                );
+                    });
                 self.prepared.try_set(Some(review));
             }
             Err(error) => {
@@ -478,27 +477,6 @@ impl ReviewUi {
             });
             self.checked(result);
         });
-    }
-    fn bundled(self, id: String) {
-        if self.begin() {
-            spawn(async move {
-                self.checked(extensions::prepare_bundled(&id).await);
-            });
-        }
-    }
-    fn bundled_recovery(self, id: String) {
-        if self.begin() {
-            spawn(async move {
-                self.checked(extensions::prepare_bundled_recovery(&id).await);
-            });
-        }
-    }
-    fn rollback(self, id: String, version: String) {
-        if self.begin() {
-            spawn(async move {
-                self.checked(extensions::prepare_rollback(&id, &version).await);
-            });
-        }
     }
     fn refresh_store(self) {
         if !self.begin() {
@@ -653,7 +631,6 @@ impl ReviewUi {
                 p.as_ref().map(|p| match p.mode() {
                     ReviewMode::Install => copy("Review extension", "审查扩展"),
                     ReviewMode::Update => copy("Review update", "审查更新"),
-                    ReviewMode::Rollback => copy("Review rollback", "审查回滚"),
                 })
             })
             .or_else(|| {
@@ -743,31 +720,22 @@ pub fn management_page() -> NavPage {
 }
 
 fn installed_body(ui: ReviewUi) -> AnyElement {
-    view().gap_4()
-                    .child(when(|| !extensions::recoverable_packages().is_empty(), move || view().gap_2()
-                        .child(text(copy("Needs attention", "需要处理")).typo(Type::Headline).text_color(color::ink()))
-                        .child(each(
-                        extensions::recoverable_packages,
-                        |(id, _)| id.clone(),
-                        move |entry, _| {
-                            let (id, name) = entry.get_untracked();
-                            let bundled = name.is_some();
-                            let offered = store::is_configured() && store::entry(&id).is_some();
-                            card().p_3().gap_2()
-                                .child(text(name.unwrap_or_else(|| id.clone())).typo(Type::Body).text_color(color::ink()))
-                                .child(note(copy("Package missing or incompatible. Review a replacement before enabling it.", "扩展包缺失或不兼容，请审查替换版本后再启用。")))
-                                .child(Btn::tonal()
-                                    .label(move || if bundled {copy("Review replacement", "审查替换版本")} else {copy("Import replacement", "导入替换版本")}.into())
-                                    .busy(move || ui.busy.get())
-                                    .on_press({let id = id.clone(); move || if bundled {ui.bundled_recovery(id.clone())} else {ui.pick(Some(id.clone()))}}))
-                                .children((!bundled && offered).then(|| Btn::secondary()
-                                    .label(|| copy("Review Store replacement", "审查商店替换版本").into())
-                                    .disabled(move || ui.busy.get())
-                                    .on_press(move || ui.start_store(id.clone(), None))))
-                        },
-                    ))))
-                    .child(management(ui.busy, ui.error))
-                    .child(Btn::ghost().icon(Icon::Conversation).label(||copy("Create with AI","用 AI 制作").into()).disabled(move||ui.busy.get()).on_press(||crate::features::assistant::ui::ask(copy("Create an extension that ","制作一个扩展，用来")))).into_element()
+    view()
+        .gap_4()
+        .child(management(ui.busy, ui.error))
+        .child(
+            Btn::ghost()
+                .icon(Icon::Conversation)
+                .label(|| copy("Create with AI", "用 AI 制作").into())
+                .disabled(move || ui.busy.get())
+                .on_press(|| {
+                    crate::features::assistant::ui::ask(copy(
+                        "Create an extension that ",
+                        "制作一个扩展，用来",
+                    ))
+                }),
+        )
+        .into_element()
 }
 
 /// The shell can recover a disabled, revoked or removed provider without

@@ -46,11 +46,7 @@ pub use crate::extension_host::{
             PairDecision, dependencies_available, incoming as incoming_pairs,
             outgoing as outgoing_pairs, set_pair_granted,
         },
-        versions::{
-            Prepared, ReviewMode, bundled_update, commit_pairs, commit_with_pairs, history,
-            prepare_bundled, prepare_bundled_recovery, prepare_package, prepare_rollback,
-            recoverable_packages,
-        },
+        versions::{Prepared, ReviewMode, commit_pairs, commit_with_pairs, prepare_package},
     },
     runtime::hooks::{hook_suggestions, resolve_hook},
     storage::{
@@ -113,7 +109,6 @@ struct Registry(Vec<Extension>);
 pub(crate) struct ManagementStatus {
     pub installed: usize,
     pub running: BTreeSet<String>,
-    pub recoverable: usize,
 }
 
 pub(crate) fn management_status() -> ManagementStatus {
@@ -205,16 +200,14 @@ fn extensions_from(
 }
 
 fn publish_registry(loaded: crate::extension_host::registry::registry_snapshot::Loaded) {
-    crate::extension_host::registry::versions::publish_index(loaded.index);
-    registry().set(Registry(extensions_from(loaded.installed)));
+    registry().set(Registry(extensions_from(loaded)));
 }
 
 #[cfg(test)]
 fn stored() -> Result<Vec<Extension>, String> {
     let loaded = db::with(crate::extension_host::registry::registry_snapshot::load)
         .ok_or("database unavailable")??;
-    crate::extension_host::registry::versions::publish_index(loaded.index);
-    Ok(extensions_from(loaded.installed))
+    Ok(extensions_from(loaded))
 }
 
 pub(crate) struct Startup {
@@ -257,9 +250,6 @@ pub fn suspend_for_restore() {
     crate::extension_host::runtime::foreground::reset();
     batch(|| {
         registry().set(Registry::default());
-        crate::extension_host::registry::versions::publish_index(
-            crate::extension_host::registry::registry_snapshot::Index::default(),
-        );
         crate::extension_host::storage::events::clear();
     });
 }
@@ -298,11 +288,9 @@ fn observe() {
             })
             .map(|owner| owner.manifest().id.clone())
             .collect();
-        let recoverable = crate::extension_host::registry::versions::recoverable_count();
         global::<ManagementStatus>().set(ManagementStatus {
             installed: installed.len(),
             running,
-            recoverable,
         });
     });
     crate::extension_host::bridge::hardware::watch();
@@ -543,18 +531,21 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
         .into_iter()
         .map(|pair| pair.reader)
         .collect::<Vec<_>>();
-    let metadata = with_db(|c| {
+    let builtin = registry::registry_snapshot::builtin(id);
+    if extension.bundled() {
+        return Err("Disable built-in extensions instead".into());
+    }
+    with_db(|c| {
         let tx = c.unchecked_transaction()?;
         crate::features::health::measurements::discard_source_drafts(&tx, id)?;
         if keep_data {
-            crate::extension_host::registry::versions::archive(&tx, &extension.package)?;
             append_audit(&tx, id, "uninstalled")?;
-        } else {
-            tx.execute("DELETE FROM ext_versions WHERE ext=?1", [id])?;
         }
-        tx.execute("UPDATE ext_packages SET body=NULL WHERE ext=?1", [id])?;
-        tx.execute("DELETE FROM ext_bundled WHERE ext=?1", [id])?;
+        tx.execute("DELETE FROM ext_packages WHERE ext=?1", [id])?;
         tx.execute("DELETE FROM ext_state WHERE ext=?1", [id])?;
+        if builtin.is_some() {
+            tx.execute("INSERT INTO ext_state VALUES(?1,0)", [id])?;
+        }
         tx.execute("DELETE FROM ext_grants WHERE ext=?1", [id])?;
         tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1", [id])?;
         tx.execute("DELETE FROM ext_pair_grants WHERE reader=?1", [id])?;
@@ -570,10 +561,7 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
             tx.execute("DELETE FROM ext_event_kinds WHERE ext=?1", [id])?;
             tx.execute("DELETE FROM ext_dismissals WHERE ext=?1", [id])?;
         }
-        let metadata =
-            crate::extension_host::registry::registry_snapshot::after_change(&tx, id, false)?;
-        tx.commit()?;
-        Ok(metadata)
+        tx.commit()
     })?;
     revise(id);
     for reader in readers {
@@ -581,9 +569,22 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
     }
     forget_inputs(id);
     clear(id);
-    batch(|| {
-        crate::extension_host::registry::versions::replace_index(id, metadata);
-        registry().update(|r| r.0.retain(|e| e.manifest().id != id));
+    registry().update(|r| {
+        r.0.retain(|e| e.manifest().id != id);
+        if let Some(package) = builtin {
+            let granted = package
+                .manifest
+                .permissions
+                .iter()
+                .copied()
+                .filter(|p| access::inherent(package, *p))
+                .collect();
+            r.0.push(Extension {
+                package: Rc::new(package.clone()),
+                enabled: false,
+                granted,
+            });
+        }
     });
     crate::extension_host::storage::events::invalidate_namespace(id);
     if !keep_data {

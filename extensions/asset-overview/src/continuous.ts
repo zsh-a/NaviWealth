@@ -1,4 +1,4 @@
-import type { InfiniteQueryResource } from "naviwealth-sdk/runtime";
+import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
 
 /** View of a typed paged collection, independent of its native envelope. */
 export type AssetPages<T> = Pick<

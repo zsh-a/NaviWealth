@@ -118,30 +118,15 @@ impl Package {
         })
     }
 
-    /// Build tooling compares the authenticated identity and bytes of a prior
-    /// revision, even when its old capability declarations are no longer
-    /// loadable. This does not construct a runnable or installable Package.
-    pub fn inspect_signed_revision(
-        bytes: &[u8],
-        root: &str,
-    ) -> Result<(serde_json::Value, String), String> {
-        let (_, manifest, script) = verify_module(bytes, root)?;
-        let manifest = serde_json::from_slice(&manifest).map_err(|error| error.to_string())?;
-        Ok((manifest, script))
-    }
-
     pub fn decode(body: &str) -> Result<Self, String> {
         serde_json::from_str(body).map_err(|error| error.to_string())
     }
 
-    /// Verify persisted signed bytes and the identity of their active/archive row.
-    pub fn parse_revision(bytes: &[u8], id: &str, version: Option<&str>) -> Result<Self, String> {
-        let body = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+    /// A stored installer must match the namespace it would control.
+    pub fn decode_for(body: &str, id: &str) -> Result<Self, String> {
         let package = Self::decode(body)?;
-        if package.manifest.id != id
-            || version.is_some_and(|version| package.manifest.version != version)
-        {
-            return Err("package identity does not match revision".into());
+        if package.manifest.id != id {
+            return Err("package identity does not match namespace".into());
         }
         Ok(package)
     }
@@ -250,8 +235,7 @@ fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), 
 }
 
 /// Build a native named module using the official NSH signed package encoder.
-/// Build numbers follow the numeric release components (the registry retains
-/// its explicit owner-reviewed semantic-version policy and archived rollback).
+/// Build numbers follow the numeric release components.
 pub fn build_package(
     manifest_bytes: &[u8],
     script: &str,
@@ -309,7 +293,7 @@ mod tests {
     use super::*;
 
     fn source() -> ModuleSource {
-        serde_json::from_str(r#"{"manifest":{"id":"probe","name":"Probe","version":"1.2.3","api":"3","slots":["extension-page"]},"script":"export function Page(){return null;}"}"#).unwrap()
+        serde_json::from_str(r#"{"manifest":{"id":"probe","name":"Probe","version":"1.2.3","api":"4","slots":["extension-page"]},"script":"export function Page(){return null;}"}"#).unwrap()
     }
 
     #[test]
@@ -345,13 +329,7 @@ mod tests {
         assert!(Package::parse_with_root(&changed, package.root()).is_err());
         let unrelated = SecretKey::generate().unwrap().public().to_base64();
         assert!(Package::parse_with_root(package.bytes(), &unrelated).is_err());
-        assert!(
-            Package::parse_revision(package.encode().unwrap().as_bytes(), "other", None).is_err()
-        );
-        assert!(
-            Package::parse_revision(package.encode().unwrap().as_bytes(), "probe", Some("1.2.4"))
-                .is_err()
-        );
+        assert!(Package::decode_for(&package.encode().unwrap(), "other").is_err());
     }
 
     #[test]
@@ -395,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn obsolete_signed_revision_is_inspectable_but_never_installable() {
+    fn obsolete_signed_revision_is_rejected() {
         let root = SecretKey::generate().unwrap();
         let release = SecretKey::generate().unwrap();
         let certificate = nsh_package::certify(
@@ -421,12 +399,6 @@ mod tests {
         let bytes = nsh_package::build(&signed, &release, &certificate).unwrap();
         let public = root.public().to_base64();
         assert!(Package::parse_with_root(&bytes, &public).is_err());
-        assert_eq!(
-            Package::inspect_signed_revision(&bytes, &public).unwrap(),
-            (obsolete, source.script)
-        );
-        let unrelated = SecretKey::generate().unwrap().public().to_base64();
-        assert!(Package::inspect_signed_revision(&bytes, &unrelated).is_err());
     }
 
     #[test]

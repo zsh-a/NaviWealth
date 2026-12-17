@@ -1,4 +1,5 @@
-import type { NativePageProps, QueryResource } from "naviwealth-sdk/runtime";
+import type { QueryResource } from "naviwealth-sdk/queries";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, DesignText, Note, QueryContent, Row } from "naviwealth-sdk/ui";
 import { fontScale, signal, View, windowSize } from "nsh";

@@ -1,18 +1,12 @@
-//! Reviewed package revisions. The current body and its archived siblings are
-//! switched atomically; data and permission decisions are not version snapshots.
-
+//! Review a single replacement and atomically publish it with its access choices.
 use crate::{
     extension_host::{
         Extension, access, activity_changed, append_audit, clear, forget_inputs, get, registry,
-        registry::{
-            pairs, registry_snapshot,
-            registry_snapshot::{Index, RevisionIndex},
-        },
+        registry::{pairs, registry_snapshot},
         revise, revision,
         storage::events,
-        with_db,
     },
-    infrastructure::{clock, diagnostics::Operation},
+    infrastructure::diagnostics::Operation,
 };
 use navi_extensions::{Dependency, Manifest, Package, Permission};
 use nsh_core::prelude::*;
@@ -23,7 +17,6 @@ use std::rc::Rc;
 pub enum ReviewMode {
     Install,
     Update,
-    Rollback,
 }
 
 #[derive(Clone, PartialEq)]
@@ -50,45 +43,11 @@ pub struct Prepared {
     mode: ReviewMode,
     previous: Option<Baseline>,
     token: (u64, u64),
-    recovery: Option<IncompatibleRevisions>,
-}
-
-/// Invalid bodies remain inert in SQLite. A reviewed reinstall can replace
-/// them, but must not infer any authorization from an unreadable manifest.
-#[derive(Clone, PartialEq)]
-struct IncompatibleRevisions {
-    active: Option<String>,
-    archived: Vec<(String, String)>,
-}
-
-fn incompatible_revisions(
-    c: &rusqlite::Connection,
-    id: &str,
-) -> rusqlite::Result<Option<IncompatibleRevisions>> {
-    let active: Option<(Option<String>, Option<String>)> = c
-        .query_row("SELECT p.body,b.root FROM ext_packages p LEFT JOIN ext_bundled b ON p.ext=b.ext WHERE p.ext=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()?;
-    let active = active.and_then(|(body, root)| {
-        body.filter(|body| registry_snapshot::decode_active(body, id, root.as_deref()).is_err())
-    });
-    let mut q = c.prepare("SELECT version,body FROM ext_versions WHERE ext=?1 ORDER BY version")?;
-    let archived = q
-        .query_map([id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .into_iter()
-        .filter(|(version, body)| {
-            Package::parse_revision(body.as_bytes(), id, Some(version)).is_err()
-        })
-        .collect::<Vec<_>>();
-    Ok((active.is_some() || !archived.is_empty())
-        .then_some(IncompatibleRevisions { active, archived }))
 }
 
 /// Increasing the window or adding a data category is a new authorization,
 /// even if the capability name exists in the old manifest. Narrowing retains
-/// the owner's previous choice; rolling back to a wider version does not.
+/// the owner's previous choice.
 pub(crate) fn retains_grant(old: &Manifest, new: &Manifest, permission: Permission) -> bool {
     if !old.permissions.contains(&permission) {
         return false;
@@ -193,9 +152,6 @@ pub(crate) fn retains_grant(old: &Manifest, new: &Manifest, permission: Permissi
 impl Prepared {
     pub fn package(&self) -> &Package {
         &self.package
-    }
-    pub fn replacing_incompatible(&self) -> bool {
-        self.recovery.is_some()
     }
     pub fn mode(&self) -> ReviewMode {
         self.mode
@@ -308,104 +264,20 @@ impl Prepared {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VersionInfo {
-    pub version: String,
-    pub archived_at_ms: Option<i64>,
-    pub retired: bool,
-}
-pub(in crate::extension_host) fn publish_index(index: Index) {
-    global::<Index>().set(index);
-}
-
-pub(in crate::extension_host) fn replace_index(id: &str, revision: RevisionIndex) {
-    global::<Index>().update(|index| {
-        index.0.insert(id.to_owned(), revision);
-    });
-}
-
-pub fn history(id: &str) -> Vec<VersionInfo> {
-    let mut versions = get(id)
-        .map(|ext| {
-            vec![VersionInfo {
-                version: ext.manifest().version.clone(),
-                archived_at_ms: None,
-                retired: false,
-            }]
-        })
-        .unwrap_or_default();
-    global::<Index>().with(|index| {
-        if let Some(entry) = index.0.get(id) {
-            versions.extend(entry.history.iter().cloned());
-        }
-    });
-    versions
-}
-fn archived(id: &str, version: &str) -> Result<Option<Package>, String> {
-    let body: Option<String> = with_db(|c| {
-        c.query_row(
-            "SELECT body FROM ext_versions WHERE ext=?1 AND version=?2",
-            params![id, version],
-            |r| r.get(0),
-        )
-        .optional()
-    })?;
-    body.map(|body| Package::parse_revision(body.as_bytes(), id, Some(version)))
-        .transpose()
-}
-
-fn candidate_allowed(
-    package: &Package,
-    mode: ReviewMode,
-    previous: Option<&Baseline>,
-    recovery: Option<&IncompatibleRevisions>,
-) -> Result<(), String> {
-    registry_snapshot::check_runnable(package)?;
-    let version = &package.manifest.version;
-    if previous.is_some_and(|old| old.package.manifest.version == *version) {
-        return Err("This version is already active".into());
-    }
-    let saved = if recovery.is_some_and(|old| old.archived.iter().any(|(v, _)| v == version)) {
-        None
-    } else {
-        archived(&package.manifest.id, version)?
-    };
-    match mode {
-        ReviewMode::Update if saved.is_some() => {
-            Err("This version is already in history; use rollback".into())
-        }
-        ReviewMode::Rollback if saved.as_ref() != Some(package) => {
-            Err("Archived version changed; review again".into())
-        }
-        ReviewMode::Install if saved.as_ref().is_some_and(|old| old != package) => {
-            Err("This version label already belongs to different code".into())
-        }
-        _ => Ok(()),
-    }
-}
-
-async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
+pub async fn prepare_package(package: Package) -> Result<Prepared, String> {
     let id = &package.manifest.id;
     let previous = baseline(id);
-    let mode = if rollback {
-        if previous.is_none() {
-            return Err("extension not installed".into());
+    let mode = if let Some(old) = &previous {
+        if old.package.manifest.version == package.manifest.version {
+            return Err("This version is already active".into());
         }
-        ReviewMode::Rollback
-    } else if previous.is_some() {
         ReviewMode::Update
     } else {
         ReviewMode::Install
     };
     let token = revision(id);
-    let recovery = if mode == ReviewMode::Install {
-        with_db(|c| incompatible_revisions(c, id))?
-    } else {
-        None
-    };
     events::compatible(&package.manifest)?;
     pairs::check_candidate(&package.manifest)?;
-    candidate_allowed(&package, mode, previous.as_ref(), recovery.as_ref())?;
     crate::extension_host::storage::private_data::compatible(
         id,
         previous.as_ref().map(|old| &old.package.manifest),
@@ -419,120 +291,11 @@ async fn review(package: Package, rollback: bool) -> Result<Prepared, String> {
         mode,
         previous,
         token,
-        recovery,
     };
     if !prepared.still_current() {
         return Err("Extension changed; review again".into());
     }
     Ok(prepared)
-}
-
-pub async fn prepare_package(package: Package) -> Result<Prepared, String> {
-    review(package, false).await
-}
-pub async fn prepare_rollback(id: &str, version: &str) -> Result<Prepared, String> {
-    let package = archived(id, version)?.ok_or("Archived version not found")?;
-    review(package, true).await
-}
-
-fn bundle(id: &str) -> Option<&'static registry_snapshot::Bundle> {
-    registry_snapshot::bundled()
-        .ok()?
-        .iter()
-        .find(|bundle| bundle.package.manifest.id == id)
-}
-
-fn bundled_candidate(id: &str) -> Option<&'static Package> {
-    let current = get(id)?;
-    let package = &bundle(id)?.package;
-    let installed = semver::Version::parse(&current.manifest().version).ok()?;
-    let offered = semver::Version::parse(&package.manifest.version).ok()?;
-    if offered <= installed
-        || global::<Index>().with(|index| {
-            index.0.get(id).is_some_and(|entry| {
-                entry
-                    .history
-                    .iter()
-                    .any(|rev| rev.version == package.manifest.version)
-            })
-        })
-    {
-        return None;
-    }
-    Some(package)
-}
-pub fn bundled_update(id: &str) -> Option<String> {
-    bundled_candidate(id).map(|p| p.manifest.version.clone())
-}
-
-/// Recovery inventory is classified on startup and reviewed mutations, never
-/// by reading signed bodies in a Settings render.
-pub(in crate::extension_host) fn recoverable_count() -> usize {
-    global::<Index>().with(|index| index.0.values().filter(|entry| entry.recoverable).count())
-}
-
-pub fn recoverable_packages() -> Vec<(String, Option<String>)> {
-    global::<Index>().with(|index| {
-        index
-            .0
-            .iter()
-            .filter(|(_, entry)| entry.recoverable)
-            .map(|(id, _)| {
-                (
-                    id.clone(),
-                    bundle(id).map(|bundle| bundle.package.manifest.name.clone()),
-                )
-            })
-            .collect()
-    })
-}
-
-pub async fn prepare_bundled_recovery(id: &str) -> Result<Prepared, String> {
-    if !global::<Index>().with(|index| index.0.get(id).is_some_and(|entry| entry.recoverable)) {
-        return Err("No recoverable built-in package".into());
-    }
-    let package = bundle(id)
-        .ok_or("Built-in package unavailable")?
-        .package
-        .clone();
-    review(package, false).await
-}
-
-pub async fn prepare_bundled(id: &str) -> Result<Prepared, String> {
-    let package = bundled_candidate(id)
-        .ok_or("No newer built-in version")?
-        .clone();
-    review(package, false).await
-}
-
-fn sql_package(
-    body: Option<String>,
-    id: &str,
-    version: Option<&str>,
-) -> rusqlite::Result<Option<Package>> {
-    body.map(|body| {
-        Package::parse_revision(body.as_bytes(), id, version)
-            .map_err(|_| rusqlite::Error::InvalidQuery)
-    })
-    .transpose()
-}
-pub(in crate::extension_host) fn archive(
-    c: &rusqlite::Connection,
-    package: &Package,
-) -> rusqlite::Result<()> {
-    let body = package
-        .encode()
-        .map_err(|_| rusqlite::Error::InvalidQuery)?;
-    c.execute(
-        "INSERT INTO ext_versions(ext,version,body,archived_at_ms) VALUES(?1,?2,?3,?4)",
-        params![
-            package.manifest.id,
-            package.manifest.version,
-            body,
-            clock::now_ms()
-        ],
-    )?;
-    Ok(())
 }
 
 /// Commit only the exact reviewed package. Added permissions are selections
@@ -574,12 +337,6 @@ async fn commit_reviewed<T>(
     }
     events::compatible(&package.manifest)?;
     pairs::check_candidate(&package.manifest)?;
-    candidate_allowed(
-        &package,
-        prepared.mode,
-        prepared.previous.as_ref(),
-        prepared.recovery.as_ref(),
-    )?;
     let allowed = prepared.added_permissions();
     if added_grants
         .iter()
@@ -621,23 +378,14 @@ async fn commit_reviewed<T>(
         })
         .collect();
     let enabled = prepared.previous.as_ref().is_none_or(|old| old.enabled);
-    let body = package.encode()?;
-    // Do not publish the package until the durable transaction commits.
-    let written = crate::extension_host::db::with(|c| -> rusqlite::Result<(T, RevisionIndex)> {
+    let body = if access::bundled(&package) {
+        None
+    } else {
+        Some(package.encode()?)
+    };
+    let written = crate::extension_host::db::with(|c| -> rusqlite::Result<T> {
         let tx = c.unchecked_transaction()?;
-        if prepared.mode == ReviewMode::Install && incompatible_revisions(&tx, &id)? != prepared.recovery {
-            return Err(rusqlite::Error::InvalidQuery);
-        }
-        let active = tx.query_row("SELECT body FROM ext_packages WHERE ext=?1", [&id], |r| {
-            r.get::<_, Option<String>>(0)
-        })
-        .optional()?
-        .flatten();
-        let actual = if prepared.recovery.as_ref().is_some_and(|old| old.active.is_some() && old.active == active) {
-            None
-        } else {
-            sql_package(active, &id, None)?
-        };
+        let actual = registry_snapshot::current(&tx, &id)?;
         if actual.as_ref() != prepared.previous.as_ref().map(|old| old.package.as_ref()) {
             return Err(rusqlite::Error::InvalidQuery);
         }
@@ -647,7 +395,7 @@ async fn commit_reviewed<T>(
                     r.get(0)
                 })
                 .optional()?
-                .unwrap_or(false);
+                .unwrap_or_else(||access::bundled(&old.package));
             let mut q =
                 tx.prepare("SELECT permission FROM ext_grants WHERE ext=?1 AND granted=1")?;
             let keys = q
@@ -665,56 +413,13 @@ async fn commit_reviewed<T>(
             }
             if pairs::decisions_in(&tx,&old.package.manifest)?!=old.pair_choices{return Err(rusqlite::Error::InvalidQuery);}
         }
-        // The owner reviewed the replacement and its loss of incompatible
-        // revision history. Keep all valid archived packages and owned data.
-        if let Some(recovery) = &prepared.recovery {
-            for (version, _) in &recovery.archived {
-                tx.execute("DELETE FROM ext_versions WHERE ext=?1 AND version=?2", params![id, version])?;
-            }
-        }
-        let target = sql_package(
-            tx.query_row(
-                "SELECT body FROM ext_versions WHERE ext=?1 AND version=?2",
-                params![id, package.manifest.version],
-                |r| r.get(0),
-            )
-            .optional()?,
-            &id,
-            Some(&package.manifest.version),
-        )?;
-        match prepared.mode {
-            ReviewMode::Update if target.is_some() => return Err(rusqlite::Error::InvalidQuery),
-            ReviewMode::Rollback if target.as_ref() != Some(&package) => {
-                return Err(rusqlite::Error::InvalidQuery);
-            }
-            ReviewMode::Install if target.as_ref().is_some_and(|old| old != &package) => {
-                return Err(rusqlite::Error::InvalidQuery);
-            }
-            _ => {}
-        }
         crate::extension_host::storage::private_data::install(&tx, &id, actual.as_ref().map(|old| &old.manifest), package.manifest.private_data.as_ref())
             .map_err(|message| rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(message))))?;
         crate::features::health::measurements::discard_source_drafts(&tx, &id)?;
-        if let Some(old) = &prepared.previous {
-            archive(&tx, &old.package)?;
-        } else if let Some(body) = prepared.recovery.as_ref().and_then(|old| old.active.as_ref())
-            && let Ok(old) = Package::parse_revision(body.as_bytes(), &id, None)
-            && super::retirement::retired(&old,None)
-        {
-            tx.execute("INSERT OR IGNORE INTO ext_versions(ext,version,body,archived_at_ms) VALUES(?1,?2,?3,?4)",
-                params![id, old.manifest.version, body, clock::now_ms()])?;
-        }
-        if target.is_some() {
-            tx.execute(
-                "DELETE FROM ext_versions WHERE ext=?1 AND version=?2",
-                params![id, package.manifest.version],
-            )?;
-        }
-        tx.execute("INSERT INTO ext_packages VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",params![id,body])?;
-        if prepared.mode != ReviewMode::Rollback && access::bundled(&package) {
-            tx.execute("INSERT OR REPLACE INTO ext_bundled(ext,root) VALUES(?1,?2)", params![id, package.root()])?;
+        if let Some(body) = body {
+            tx.execute("INSERT INTO ext_packages VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",params![id,body])?;
         } else {
-            tx.execute("DELETE FROM ext_bundled WHERE ext=?1", [&id])?;
+            tx.execute("DELETE FROM ext_packages WHERE ext=?1", [&id])?;
         }
         tx.execute("DELETE FROM ext_import_hook_batches WHERE ext=?1",[&id])?;
         tx.execute("INSERT INTO ext_state VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET enabled=excluded.enabled",params![id,enabled])?;
@@ -726,26 +431,19 @@ async fn commit_reviewed<T>(
             )?;
         }
         pairs::store_decisions(&tx,&id,&pair_choices)?;
-        if prepared.recovery.is_some() {
-            // A replacement cannot prove continuity with the unreadable
-            // provider. Readers must explicitly grant their pairs again.
-            tx.execute("UPDATE ext_pair_grants SET granted=0 WHERE provider=?1", [&id])?;
-        }
         append_audit(
             &tx,
             &id,
             match prepared.mode {
                 ReviewMode::Install => "installed",
                 ReviewMode::Update => "updated",
-                ReviewMode::Rollback => "rolled-back",
             },
         )?;
         let completion = finish(&tx)?;
-        let metadata = registry_snapshot::after_change(&tx, &id, true)?;
         tx.commit()?;
-        Ok((completion, metadata))
+        Ok(completion)
     }).ok_or("database unavailable")?;
-    let (completion, metadata) = written.map_err(|error| match error {
+    let completion = written.map_err(|error| match error {
         rusqlite::Error::InvalidQuery => "Extension changed; review again".into(),
         other => other.to_string(),
     })?;
@@ -760,7 +458,6 @@ async fn commit_reviewed<T>(
         granted,
     };
     batch(|| {
-        replace_index(&id, metadata);
         registry().update(|r| {
             if let Some(ext) = r.0.iter_mut().find(|ext| ext.manifest().id == id) {
                 *ext = next;
@@ -782,7 +479,7 @@ mod tests {
 
     #[test]
     fn wider_review_periods_sections_or_detail_access_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"review-reader","name":"Review reader","version":"1","api":"3","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"]}}}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"review-reader","name":"Review reader","version":"1","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"]}}}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::ReadReview
         ));
@@ -863,7 +560,7 @@ mod tests {
 
     #[test]
     fn source_task_changes_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"source-example","name":"Source example","version":"1","api":"3","slots":["extension-page"],"permissions":["source-tasks"],"source_tasks":[{"id":"search","label":"Find public references","source":"public-search"}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"source-example","name":"Source example","version":"1","api":"4","slots":["extension-page"],"permissions":["source-tasks"],"source_tasks":[{"id":"search","label":"Find public references","source":"public-search"}]}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::SourceTasks
         ));
@@ -882,7 +579,7 @@ mod tests {
 
     #[test]
     fn bluetooth_profile_expansion_requires_a_new_grant() {
-        let original = Manifest::parse(r#"{"id":"device","name":"Device","version":"1","api":"3","slots":["extension-page"],"permissions":["use-ble","write-measurement-drafts"],"ble":{"profiles":[{"id":"device","service":"00000001-0000-1000-8000-00805f9b34fb","write":"00000002-0000-1000-8000-00805f9b34fb","notify":"00000003-0000-1000-8000-00805f9b34fb","name_prefixes":["Device"]}]}}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"device","name":"Device","version":"1","api":"4","slots":["extension-page"],"permissions":["use-ble","write-measurement-drafts"],"ble":{"profiles":[{"id":"device","service":"00000001-0000-1000-8000-00805f9b34fb","write":"00000002-0000-1000-8000-00805f9b34fb","notify":"00000003-0000-1000-8000-00805f9b34fb","name_prefixes":["Device"]}]}}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::UseBle
         ));
@@ -906,7 +603,7 @@ mod tests {
 
     #[test]
     fn file_task_changes_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"file-example","name":"File example","version":"1","api":"3","slots":["extension-page"],"permissions":["file-tasks"],"file_tasks":[{"id":"note","label":"Read note","extensions":["txt"],"max_bytes":8192}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"file-example","name":"File example","version":"1","api":"4","slots":["extension-page"],"permissions":["file-tasks"],"file_tasks":[{"id":"note","label":"Read note","extensions":["txt"],"max_bytes":8192}]}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::FileTasks
         ));
@@ -929,7 +626,7 @@ mod tests {
 
     #[test]
     fn wider_agent_context_and_task_exposure_requires_fresh_grant() {
-        let original = Manifest::parse(r#"{"id":"agent-test","name":"Agent","version":"1","api":"3","slots":["extension-page"],"permissions":["assistant-tools","read-today","model-tasks"],"agent_contexts":[{"id":"day","label":"Day","kind":"today-summary"}],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"agent-test","name":"Agent","version":"1","api":"4","slots":["extension-page"],"permissions":["assistant-tools","read-today","model-tasks"],"agent_contexts":[{"id":"day","label":"Day","kind":"today-summary"}],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
         let mut changed = original.clone();
         changed.model_tasks[0].agent = true;
         assert!(!retains_grant(
@@ -954,7 +651,7 @@ mod tests {
 
     #[test]
     fn model_task_changes_require_fresh_authorization() {
-        let original = Manifest::parse(r#"{"id":"model-test","name":"Model","version":"1","api":"3","slots":["extension-page"],"permissions":["model-tasks"],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[{"name":"note","type":"text"}],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
+        let original = Manifest::parse(r#"{"id":"model-test","name":"Model","version":"1","api":"4","slots":["extension-page"],"permissions":["model-tasks"],"model_tasks":[{"id":"reflect","label":"Reflect","instructions":"Summarize.","input":[{"name":"note","type":"text"}],"output":[{"name":"summary","type":"text"}],"max_output_tokens":128}]}"#).unwrap();
         assert!(!crate::extension_host::default_install_grant(
             Permission::ModelTasks
         ));
@@ -975,7 +672,7 @@ mod tests {
 
     #[test]
     fn service_contract_changes_require_fresh_publishing_authorization() {
-        let narrow = Manifest::parse(r#"{"id":"provider","name":"Provider","version":"1","api":"3","slots":[],"permissions":["publish-services"],"services":[{"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]}]}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"provider","name":"Provider","version":"1","api":"4","slots":[],"permissions":["publish-services"],"services":[{"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]}]}"#).unwrap();
         let mut changed = narrow.clone();
         changed.services[0].version = "2.0.0".into();
         assert!(!crate::extension_host::default_install_grant(
@@ -997,7 +694,7 @@ mod tests {
 
     #[test]
     fn growing_foreground_subscriptions_requires_a_fresh_off_by_default_grant() {
-        let narrow = Manifest::parse(r#"{"id":"observer","name":"Observer","version":"1","api":"3","slots":[],"permissions":["observe-events"],"subscriptions":["record-confirmed"]}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"observer","name":"Observer","version":"1","api":"4","slots":[],"permissions":["observe-events"],"subscriptions":["record-confirmed"]}"#).unwrap();
         let mut wide = narrow.clone();
         wide.subscriptions
             .push(navi_extensions::ForegroundEventKind::PageOpened);
@@ -1010,7 +707,7 @@ mod tests {
 
     #[test]
     fn widening_record_categories_or_window_requires_new_grant() {
-        let narrow = Manifest::parse(r#"{"id":"records-reader","name":"Records","version":"1","api":"3","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":30,"kinds":["meal"]}}}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"records-reader","name":"Records","version":"1","api":"4","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":30,"kinds":["meal"]}}}"#).unwrap();
         let mut wide = narrow.clone();
         wide.inputs.records.as_mut().unwrap().days = 90;
         assert!(!crate::extension_host::default_install_grant(
@@ -1034,7 +731,7 @@ mod tests {
 
     #[test]
     fn extending_portfolio_history_requires_a_fresh_grant() {
-        let narrow = Manifest::parse(r#"{"id":"history","name":"History","version":"1","api":"3","slots":["extension-page"],"permissions":["read-portfolio-history"],"inputs":{"portfolio_history_days":30}}"#).unwrap();
+        let narrow = Manifest::parse(r#"{"id":"history","name":"History","version":"1","api":"4","slots":["extension-page"],"permissions":["read-portfolio-history"],"inputs":{"portfolio_history_days":30}}"#).unwrap();
         let mut wide = narrow.clone();
         wide.inputs.portfolio_history_days = Some(90);
         assert!(!crate::extension_host::default_install_grant(
@@ -1059,7 +756,7 @@ mod tests {
 
     #[test]
     fn widening_or_changing_record_draft_kinds_requires_a_fresh_grant() {
-        let budget = Manifest::parse(r#"{"id":"scoped-draft","name":"Scoped draft","version":"1","api":"3","slots":["today-cards"],"permissions":["propose-records"],"draft_kinds":["budget"]}"#).unwrap();
+        let budget = Manifest::parse(r#"{"id":"scoped-draft","name":"Scoped draft","version":"1","api":"4","slots":["today-cards"],"permissions":["propose-records"],"draft_kinds":["budget"]}"#).unwrap();
         let mut wider = budget.clone();
         wider.draft_kinds.push(DraftKind::Weight);
         assert!(retains_grant(&budget, &budget, Permission::ProposeRecords));

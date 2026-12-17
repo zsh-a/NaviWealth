@@ -38,9 +38,9 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     reading.set(true);
     finance::publish_loaded(ledger);
     crate::features::finance::catalog::publish_loaded(catalog);
-    crate::features::assistant::migrate_pending_meals()?;
+    #[cfg(debug_assertions)]
+    seed_test_meals()?;
     // Three concurrent WAL readers, without a barrier between each batch.
-    // Conversation migration adopts capture drafts and must follow capture.
     futures::try_join!(
         async {
             capture::load_async().await?;
@@ -59,7 +59,6 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
             wearable::load_async().await
         },
     )?;
-    crate::extension_host::capabilities::integrations::migrate_legacy_connection();
     updates::load();
     backup::load();
     crate::extension_host::load_startup(extensions);
@@ -148,4 +147,28 @@ pub enum Tab {
 
 impl Tab {
     pub const ALL: [Tab; 4] = [Tab::Today, Tab::Records, Tab::Assets, Tab::Review];
+}
+
+/// Debug-only synthetic input for mixed and headless renderer tests.
+#[cfg(debug_assertions)]
+fn seed_test_meals() -> Result<(), String> {
+    use nsh_core::storage::Storage;
+    #[derive(serde::Deserialize)]
+    struct Fixture {
+        meals: Vec<navi_health::meal::Meal>,
+    }
+    let Some(raw) = Storage::get_item("fixture.meals") else {
+        return Ok(());
+    };
+    let fixture: Fixture = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    db::with(|c| -> Result<(), String> {
+        let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+        for meal in fixture.meals {
+            navi_health::store::insert_meal(&tx, &meal).map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    })
+    .ok_or("database unavailable")??;
+    Storage::remove_item("fixture.meals");
+    Ok(())
 }

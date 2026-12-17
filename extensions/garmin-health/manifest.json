@@ -1,8 +1,8 @@
 {
   "id": "garmin-health",
   "name": "Garmin 健康",
-  "version": "1.0.43",
-  "api": "3",
+  "version": "1.0.0",
+  "api": "4",
   "slots": ["today-cards", "review-sections", "settings", "extension-page"],
   "inputs": {
     "health": {

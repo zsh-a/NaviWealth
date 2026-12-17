@@ -4,7 +4,7 @@ use navi_finance::catalog::{self, Catalog, Entry, SecurityBinding};
 use nsh_core::{platform::HttpRequest, prelude::*, storage::Storage};
 use std::rc::Rc;
 const BASE: &str = "https://github.com/zsh-a/NaviWealth/releases/download/securities-catalog/";
-const CHECKED: &str = "catalog.checked.v1";
+const CHECKED: &str = "catalog.checked.v2";
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Status {
     #[default]
@@ -46,12 +46,7 @@ pub(crate) fn read_catalog(
     seed: Option<String>,
 ) -> Result<Option<Catalog>, String> {
     let catalog = match catalog::current(c) {
-        Ok(Some(current)) => {
-            if let Err(error) = catalog::compress_legacy(c) {
-                log::warn!("catalog: could not compress the existing offline copy: {error}");
-            }
-            Ok(Some(current))
-        }
+        Ok(Some(current)) => Ok(Some(current)),
         // A seed beside the database bootstraps an empty install — tests and
         // manual recovery drop one there; the rolling release replaces it.
         Ok(None) => match seed {

@@ -11,19 +11,19 @@ const SECOND_KEY: &str = "synthetic-second-key";
 const SECOND_NAME: &str = "Second profile";
 const SECOND_MODEL: &str = "assistant-second";
 
-fn legacy_account(provider: &Provider) -> Value {
+fn first_account(provider: &Provider) -> Value {
     let settings: Value = serde_json::from_str(&provider.account()[0].1).unwrap();
-    settings["account"].clone()
+    settings["models"][0]["account"].clone()
 }
 
 fn second_account(provider: &Provider) -> Value {
-    let mut account = legacy_account(provider);
+    let mut account = first_account(provider);
     account["model"] = json!(SECOND_MODEL);
     account
 }
 
 fn settings(storage: &MemoryStorage) -> Value {
-    serde_json::from_str(&storage.entries()["settings.v1"]).unwrap()
+    serde_json::from_str(&storage.entries()["settings.v2"]).unwrap()
 }
 
 fn profile<'a>(settings: &'a Value, name: &str) -> &'a Value {
@@ -38,7 +38,7 @@ fn profile<'a>(settings: &'a Value, name: &str) -> &'a Value {
 fn credential_slot(profile: &Value) -> String {
     let id = profile["id"].as_str().unwrap();
     let revision = profile["credential_revision"].as_str().unwrap();
-    format!("secret.model-key.v2.{id}.{revision}")
+    format!("secret.model-key.v3.{id}.{revision}")
 }
 
 fn open_model_manager(app: &mut Headless) -> Result<(), String> {
@@ -108,12 +108,8 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     let saved = settings(&storage);
     assert_eq!(saved["models"].as_array().unwrap().len(), 2);
     assert_eq!(
-        saved["active_model"], "legacy",
+        saved["active_model"], FIRST_PROFILE,
         "adding a model never silently switches the destination"
-    );
-    assert!(
-        saved["account"].is_null(),
-        "single-account metadata retired after migration"
     );
     let first_slot = credential_slot(profile(&saved, "assistant-fixture"));
     let second_profile = profile(&saved, SECOND_NAME);
@@ -129,10 +125,10 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     assert!(second.requests().is_empty());
     app.press_ready("label:Model access")?;
     app.press_ready("role:option[Reviews only]")?;
-    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
     assert_eq!(grants[first.service_key()], "chat");
     assert_eq!(grants[second.service_key()], "reviews");
-    assert_eq!(settings(&storage)["active_model"], "legacy");
+    assert_eq!(settings(&storage)["active_model"], FIRST_PROFILE);
     app.press_ready("label:Back")?; // Editor → manager.
     app.press_ready("label:Back")?; // Manage models opened from the Agent.
     app.wait_for("label:Message")?;
@@ -179,7 +175,7 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     );
     assert_eq!(first.requests().len(), 1);
     let stored_consent: Value =
-        serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+        serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
     assert_eq!(stored_consent[first.service_key()], "chat");
     assert_eq!(stored_consent[second.service_key()], "shared");
     let contexts = records(dir.path(), "assistant_sessions");
@@ -204,11 +200,11 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     app.press_ready("text:Remove model")?;
     let saved = settings(&storage);
     assert_eq!(saved["models"].as_array().unwrap().len(), 1);
-    assert_eq!(saved["active_model"], "legacy");
+    assert_eq!(saved["active_model"], FIRST_PROFILE);
     assert_eq!(storage.entries()[&first_slot], FIRST_KEY);
     assert!(!storage.entries().contains_key(&second_slot));
     let stored_consent: Value =
-        serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+        serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
     assert_eq!(stored_consent, json!({(first.service_key()):"chat"}));
     app.press_ready("label:Back")?; // Manager → Settings.
     app.press_ready("label:Back")?; // Settings → home.
@@ -243,21 +239,21 @@ fn running_model_request_prevents_manual_switch_until_stopped() -> Result<(), St
     let second = Provider::new(Vec::new());
     let prefs = json!({
         "models": [
-            {"id":"legacy", "name":"First profile", "account":legacy_account(&first), "credential_revision":"legacy"},
+            {"id":FIRST_PROFILE, "name":"First profile", "account":first_account(&first), "credential_revision":FIRST_PROFILE},
             {"id":SECOND_ID, "name":SECOND_NAME, "account":second_account(&second), "credential_revision":SECOND_REV},
         ],
-        "active_model":"legacy",
+        "active_model":FIRST_PROFILE,
     });
     let (mut app, storage) = start(
         vec![
-            ("settings.v1".into(), prefs.to_string()),
-            ("secret.model-key.v1".into(), FIRST_KEY.into()),
+            ("settings.v2".into(), prefs.to_string()),
+            (FIRST_SLOT.into(), FIRST_KEY.into()),
             (
-                format!("secret.model-key.v2.{SECOND_ID}.{SECOND_REV}"),
+                format!("secret.model-key.v3.{SECOND_ID}.{SECOND_REV}"),
                 SECOND_KEY.into(),
             ),
             (
-                "assistant.access.v1".into(),
+                "assistant.access.v2".into(),
                 json!({(first.service_key()):"chat"}).to_string(),
             ),
         ],
@@ -271,7 +267,7 @@ fn running_model_request_prevents_manual_switch_until_stopped() -> Result<(), St
         !app.screen().enabled("label:/^Switch model, /")?,
         "the model chooser cannot interrupt a running request"
     );
-    assert_eq!(settings(&storage)["active_model"], "legacy");
+    assert_eq!(settings(&storage)["active_model"], FIRST_PROFILE);
     assert!(second.requests().is_empty());
     app.press_ready("text:Stop")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -318,18 +314,18 @@ fn review_generation_uses_the_same_selected_default_and_credentials() -> Result<
     )]));
     let preferences = json!({
         "models": [
-            {"id":"legacy", "name":"First profile", "account":{"provider":"anthropic", "base_url":"https://api.anthropic.com/v1", "model":"old-review"}, "credential_revision":"legacy"},
+            {"id":FIRST_PROFILE, "name":"First profile", "account":{"provider":"anthropic", "base_url":"https://api.anthropic.com/v1", "model":"old-review"}, "credential_revision":FIRST_PROFILE},
             {"id":SECOND_ID, "name":SECOND_NAME, "account":{"provider":"anthropic", "base_url":REVIEW_URL, "model":REVIEW_MODEL}, "credential_revision":SECOND_REV},
         ],
-        "active_model":"legacy"
+        "active_model":FIRST_PROFILE
     });
     let (mut app, storage) = start_in(
         Some(dir.path()),
         vec![
-            ("settings.v1".into(), preferences.to_string()),
-            ("secret.model-key.v1".into(), "sk-synthetic-old".into()),
+            ("settings.v2".into(), preferences.to_string()),
+            (FIRST_SLOT.into(), "sk-synthetic-old".into()),
             (
-                format!("secret.model-key.v2.{SECOND_ID}.{SECOND_REV}"),
+                format!("secret.model-key.v3.{SECOND_ID}.{SECOND_REV}"),
                 REVIEW_KEY.into(),
             ),
         ],

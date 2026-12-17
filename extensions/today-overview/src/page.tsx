@@ -1,9 +1,11 @@
 import { DesignNotices } from "naviwealth/native";
 import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
+import { command } from "naviwealth-sdk/commands";
 import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
 import { civilDate } from "naviwealth-sdk/format";
 import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
-import { command, type NativePageProps, section, useQuery } from "naviwealth-sdk/runtime";
+import { useQuery } from "naviwealth-sdk/queries";
+import { type NativePageProps, section } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,

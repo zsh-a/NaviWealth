@@ -9,14 +9,6 @@ use jiff::{Timestamp, civil::Date};
 use navi_storage::sqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA: &str = r#"
-CREATE TABLE finance_daily_bars(revision INTEGER PRIMARY KEY,market TEXT NOT NULL,symbol TEXT NOT NULL,currency TEXT NOT NULL,provider TEXT NOT NULL,day TEXT NOT NULL,open INTEGER NOT NULL CHECK(open>0),high INTEGER NOT NULL CHECK(high>=open AND high>=close),low INTEGER NOT NULL CHECK(low>0 AND low<=open AND low<=close),close INTEGER NOT NULL CHECK(close>0),volume INTEGER CHECK(volume>=0),fetched_at TEXT NOT NULL,received_at TEXT NOT NULL);
-CREATE INDEX finance_daily_bars_identity ON finance_daily_bars(market,symbol,currency,provider,day,fetched_at,revision);
-CREATE TABLE finance_price_audit(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,item_key TEXT NOT NULL,day TEXT NOT NULL,body TEXT NOT NULL,received_at TEXT NOT NULL);
-INSERT INTO finance_price_audit(kind,item_key,day,body,received_at) SELECT 'manual_quote',security,day,json_object('security',security,'day',day,'price',price,'baseline',json('true')),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM finance_quotes;
-INSERT INTO finance_price_audit(kind,item_key,day,body,received_at) SELECT 'fx_rate',currency,day,json_object('currency',currency,'day',day,'rate',rate,'source',source,'baseline',json('true')),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM finance_fx_rates;
-INSERT INTO finance_price_audit(kind,item_key,day,body,received_at) SELECT 'market_quote',security,day,json_object('security',security,'symbol',symbol,'currency',currency,'provider',provider,'price',price,'observed_at',observed_at,'fetched_at',fetched_at,'previous_close_only',json(CASE previous_close_only WHEN 1 THEN 'true' ELSE 'false' END),'baseline',json('true')),strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM finance_market_quotes;
-"#;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid daily price history or stale binding")]
@@ -80,9 +72,6 @@ impl DailyBar {
         Ok(())
     }
 }
-fn exists(c: &Connection) -> Result<bool, Error> {
-    Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='finance_daily_bars')", [], |r|r.get(0))?)
-}
 /// All immutable revisions, ordered by fetch time. Equal payload retries add no revision.
 pub fn revisions(
     c: &Connection,
@@ -93,9 +82,6 @@ pub fn revisions(
     let symbol = market::canonical_binding(b).ok_or(Error::Invalid)?;
     if from > to {
         return Err(Error::Invalid);
-    }
-    if !exists(c)? {
-        return Ok(vec![]);
     }
     let mut q=c.prepare("SELECT market,symbol,currency,provider,day,open,high,low,close,volume,fetched_at FROM finance_daily_bars WHERE market=?1 AND symbol=?2 AND currency=?3 AND day>=?4 AND day<=?5 ORDER BY day,revision")?;
     let mut rows = q.query(params![
@@ -364,9 +350,6 @@ pub fn audit_page(
 }
 
 pub fn validate(c: &Connection) -> Result<(), Error> {
-    if !exists(c)? {
-        return Ok(());
-    }
     let mut q = c.prepare("SELECT DISTINCT market,symbol,currency FROM finance_daily_bars")?;
     let ids = q
         .query_map([], |r| {
@@ -486,21 +469,18 @@ pub(crate) fn record(
     day: &str,
     body: &serde_json::Value,
 ) -> Result<(), navi_storage::sqlite::Error> {
-    let has:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='finance_price_audit')",[],|r|r.get(0))?;
-    if has {
-        let previous:Option<String>=c.query_row("SELECT body FROM finance_price_audit WHERE kind=?1 AND item_key=?2 AND day=?3 ORDER BY id DESC LIMIT 1",params![kind,key,day],|r|r.get(0)).optional()?;
-        if let Some(previous) = previous
-            && let Ok(mut previous) = serde_json::from_str::<serde_json::Value>(&previous)
-        {
-            if let Some(object) = previous.as_object_mut() {
-                object.remove("baseline");
-            }
-            if previous == *body {
-                return Ok(());
-            }
+    let previous:Option<String>=c.query_row("SELECT body FROM finance_price_audit WHERE kind=?1 AND item_key=?2 AND day=?3 ORDER BY id DESC LIMIT 1",params![kind,key,day],|r|r.get(0)).optional()?;
+    if let Some(previous) = previous
+        && let Ok(mut previous) = serde_json::from_str::<serde_json::Value>(&previous)
+    {
+        if let Some(object) = previous.as_object_mut() {
+            object.remove("baseline");
         }
-        c.execute("INSERT INTO finance_price_audit(kind,item_key,day,body,received_at) VALUES(?1,?2,?3,?4,?5)",params![kind,key,day,body.to_string(),Timestamp::now().to_string()])?;
+        if previous == *body {
+            return Ok(());
+        }
     }
+    c.execute("INSERT INTO finance_price_audit(kind,item_key,day,body,received_at) VALUES(?1,?2,?3,?4,?5)",params![kind,key,day,body.to_string(),Timestamp::now().to_string()])?;
     Ok(())
 }
 
@@ -589,9 +569,6 @@ pub fn chart_closes(
     to: Date,
 ) -> Result<Vec<CloseGroup>, Error> {
     let symbol = market::canonical_binding(binding).ok_or(Error::Invalid)?;
-    if !exists(c)? {
-        return Ok(Vec::new());
-    }
     timestamp_order(c)?;
     let mut stmt=c.prepare("WITH ranked AS (
         SELECT market,symbol,currency,provider,day,open,high,low,close,volume,fetched_at,
@@ -628,9 +605,6 @@ pub fn close_groups_page(
 ) -> Result<ArchivePage<CloseGroup>, Error> {
     if limit == 0 {
         return Err(Error::Invalid);
-    }
-    if !exists(c)? {
-        return Ok(ArchivePage::empty());
     }
     let binding = current_listing(c, security)?;
     if security.is_some() && binding.is_none() {
@@ -674,9 +648,6 @@ pub fn close_versions_page(
     if limit == 0 {
         return Err(Error::Invalid);
     }
-    if !exists(c)? {
-        return Ok(ArchivePage::empty());
-    }
     if security.is_some()
         && current_listing(c, security)?
             .as_ref()
@@ -711,9 +682,6 @@ pub fn daily_history(
     security: Option<&str>,
     limit: i64,
 ) -> Result<Vec<Vec<DailyBar>>, Error> {
-    if !exists(c)? {
-        return Ok(vec![]);
-    }
     let binding = current_listing(c, security)?;
     if security.is_some() && binding.is_none() {
         return Ok(vec![]);

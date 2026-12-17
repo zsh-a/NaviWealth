@@ -7,12 +7,7 @@ use navi_finance::{
 };
 
 fn db() -> navi_storage::sqlite::Connection {
-    let c = navi_storage::memory(&[
-        repository::SCHEMA,
-        repository::BALANCE_SCHEMA,
-        navi_finance::holdings::store::SCHEMA,
-    ])
-    .unwrap();
+    let c = navi_storage::memory(&[navi_finance::SCHEMA]).unwrap();
     repository::ensure_defaults(&c).unwrap();
     c
 }
@@ -76,7 +71,7 @@ fn backfilled_opening_rechecks_history_before_posting() {
 #[test]
 fn archiving_preserves_balances_history_and_undo_and_blocks_new_use() {
     let c = db();
-    c.execute_batch(repository::ARCHIVE_SCHEMA).unwrap();
+
     let card = Account::parse("负债:信用卡").unwrap();
     let spend = |id| journal::spend(entry(id), &card, &defaults::expense("餐饮"), 1250).unwrap();
     let original = spend("coffee");
@@ -120,7 +115,7 @@ fn archiving_preserves_balances_history_and_undo_and_blocks_new_use() {
 #[test]
 fn purposes_are_optional_owned_metadata_and_follow_the_account_identity() {
     let db = db();
-    db.execute_batch(repository::PURPOSE_SCHEMA).unwrap();
+
     let old = Account::parse("资产:储蓄卡").unwrap();
     repository::create_account(&db, &old).unwrap();
     assert!(repository::account_purposes(&db).unwrap().is_empty());

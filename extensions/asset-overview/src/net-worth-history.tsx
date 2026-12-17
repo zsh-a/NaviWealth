@@ -14,7 +14,7 @@ import {
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
-import { useInfiniteQuery, usePageGroup } from "naviwealth-sdk/runtime";
+import { useInfiniteQuery, usePageGroup } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,

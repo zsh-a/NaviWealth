@@ -5,9 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 pub mod opening;
 mod purposes;
-pub use purposes::{
-    PURPOSE_SCHEMA, account_purposes, create_if_new_with_purpose, set_account_purpose,
-};
+pub use purposes::{account_purposes, create_if_new_with_purpose, set_account_purpose};
 
 use navi_storage::sqlite::{self, Connection, params};
 
@@ -16,38 +14,6 @@ use crate::{
     import::Rules,
     journal::{Posting, Source, Transaction},
 };
-
-/// Appended as one migration by the composition root. Account names are the
-/// current domain identity (`type:name`); renames update references atomically.
-pub const SCHEMA: &str = "
-CREATE TABLE finance_accounts (name TEXT PRIMARY KEY NOT NULL);
-CREATE TABLE finance_transactions (
-    id TEXT PRIMARY KEY NOT NULL CHECK(length(trim(id)) > 0),
-    at TEXT NOT NULL,
-    payee TEXT NOT NULL,
-    note TEXT NOT NULL,
-    source TEXT NOT NULL,
-    source_provider TEXT,
-    source_id TEXT,
-    CHECK ((source_provider IS NULL) = (source_id IS NULL)),
-    UNIQUE (source_provider, source_id)
-);
-CREATE INDEX finance_transactions_by_at ON finance_transactions(at, id);
-CREATE TABLE finance_postings (
-    transaction_id TEXT NOT NULL REFERENCES finance_transactions(id) ON DELETE CASCADE,
-    position INTEGER NOT NULL CHECK(position >= 0),
-    account TEXT NOT NULL REFERENCES finance_accounts(name),
-    amount INTEGER NOT NULL CHECK(typeof(amount) = 'integer' AND amount != 0),
-    PRIMARY KEY (transaction_id, position)
-);
-CREATE INDEX finance_postings_by_account ON finance_postings(account);
-CREATE TABLE finance_mapping_rules (
-    kind TEXT NOT NULL CHECK(kind IN ('method', 'payee')),
-    provider TEXT NOT NULL,
-    pattern TEXT NOT NULL,
-    account TEXT NOT NULL REFERENCES finance_accounts(name),
-    PRIMARY KEY (kind, provider, pattern)
-);";
 
 /// Parents before children, for atomic backup replacement.
 pub const TABLES: &[(&str, &str)] = &[
@@ -101,25 +67,9 @@ pub const TABLES: &[(&str, &str)] = &[
     ),
 ];
 
-pub const BALANCE_SCHEMA: &str = "CREATE TABLE finance_balance_checks (
-    id TEXT PRIMARY KEY NOT NULL,
-    account TEXT NOT NULL REFERENCES finance_accounts(name),
-    day TEXT NOT NULL,
-    actual INTEGER NOT NULL CHECK(typeof(actual) = 'integer'),
-    checked_at TEXT NOT NULL
-);";
-
-pub const ARCHIVE_SCHEMA: &str = "CREATE TABLE finance_archived_accounts (
-    account TEXT PRIMARY KEY NOT NULL REFERENCES finance_accounts(name)
-);";
-
 /// Archive membership only affects future selection. The account and all of
 /// its history remain available to balances, reports, replay and Undo.
 pub fn archived_accounts(connection: &Connection) -> Result<Vec<Account>, Error> {
-    // Standalone and pre-migration ledgers have no archived accounts.
-    if !connection.table_exists(None, "finance_archived_accounts")? {
-        return Ok(Vec::new());
-    }
     let mut query = connection.prepare(
         "SELECT x.account, a.name FROM finance_archived_accounts x
          LEFT JOIN finance_accounts a ON a.name=x.account ORDER BY x.account",
@@ -346,15 +296,11 @@ pub fn rename_account(
         return Err(Error::AccountExists);
     }
     keep_account(tx, new)?;
-    if tx.column_exists(None, "finance_accounts", "purpose")? {
-        tx.execute("UPDATE finance_accounts SET purpose=(SELECT purpose FROM finance_accounts WHERE name=?1) WHERE name=?2", params![old.as_str(), new.as_str()])?;
-    }
-    if tx.table_exists(None, "finance_archived_accounts")? {
-        tx.execute(
-            "UPDATE finance_archived_accounts SET account=?1 WHERE account=?2",
-            params![new.as_str(), old.as_str()],
-        )?;
-    }
+    tx.execute("UPDATE finance_accounts SET purpose=(SELECT purpose FROM finance_accounts WHERE name=?1) WHERE name=?2", params![old.as_str(), new.as_str()])?;
+    tx.execute(
+        "UPDATE finance_archived_accounts SET account=?1 WHERE account=?2",
+        params![new.as_str(), old.as_str()],
+    )?;
     for (table, column) in [
         ("finance_postings", "account"),
         ("finance_mapping_rules", "account"),
@@ -783,36 +729,15 @@ pub fn validated_ledger(
 ) -> Result<(Vec<Transaction>, crate::holdings::Book), Error> {
     let entries = transactions(connection)?;
     account_purposes(connection)?;
-    let has_fx: i64 = connection.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='finance_fx_rates'",
-        [],
-        |r| r.get(0),
-    )?;
-    if has_fx != 0 {
-        crate::currency::validate(connection).map_err(|_| Error::Invalid("exchange rate"))?;
-    }
+    crate::currency::validate(connection).map_err(|_| Error::Invalid("exchange rate"))?;
     crate::history::validate(connection).map_err(|_| Error::Invalid("price history"))?;
-    let has_snapshots: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='finance_valuation_snapshots')", [], |r| r.get(0))?;
-    if has_snapshots {
-        crate::valuation::validate(connection)
-            .map_err(|_| Error::Invalid("valuation snapshots"))?;
-    }
+    crate::valuation::validate(connection).map_err(|_| Error::Invalid("valuation snapshots"))?;
     rules(connection)?;
     crate::import::store::validate(connection)?;
     crate::import::receipts::validate(connection)?;
-    let has_catalog: i64 = connection.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='finance_security_bindings'", [], |r| r.get(0))?;
-    if has_catalog != 0 {
-        crate::catalog::validate(connection).map_err(|_| Error::Invalid("security binding"))?;
-    }
+    crate::catalog::validate(connection).map_err(|_| Error::Invalid("security binding"))?;
     balance_checks(connection)?;
-    let has_market: i64 = connection.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='finance_market_quotes'",
-        [],
-        |r| r.get(0),
-    )?;
-    if has_market != 0 {
-        crate::market::validate(connection).map_err(|_| Error::Invalid("market quote"))?;
-    }
+    crate::market::validate(connection).map_err(|_| Error::Invalid("market quote"))?;
     let book = crate::holdings::store::load(connection)
         .map_err(|_| Error::Invalid("holdings do not match the journal"))?;
     crate::holdings::store::validate_loaded(&book, &accounts(connection)?, &entries)
@@ -842,13 +767,7 @@ mod tests {
     }
 
     fn removal_db() -> Connection {
-        navi_storage::memory(&[
-            SCHEMA,
-            BALANCE_SCHEMA,
-            crate::holdings::store::SCHEMA,
-            crate::import::store::SCHEMA,
-        ])
-        .unwrap()
+        navi_storage::memory(&[crate::SCHEMA]).unwrap()
     }
 
     fn check(id: &str, actual: i64) -> BalanceCheck {
@@ -1135,21 +1054,13 @@ mod tests {
     fn saves_edits_and_deletes_survive_reopen_with_exact_minor_units() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite");
-        let db = navi_storage::open(
-            &path,
-            &[SCHEMA, BALANCE_SCHEMA, crate::holdings::store::SCHEMA],
-        )
-        .unwrap();
+        let db = navi_storage::open(&path, &[crate::SCHEMA]).unwrap();
         ensure_defaults(&db).unwrap();
         save(&db, &entry("one", 3151)).unwrap();
         save(&db, &entry("two", 1)).unwrap();
         save(&db, &entry("one", 9999)).unwrap();
         drop(db);
-        let db = navi_storage::open(
-            &path,
-            &[SCHEMA, BALANCE_SCHEMA, crate::holdings::store::SCHEMA],
-        )
-        .unwrap();
+        let db = navi_storage::open(&path, &[crate::SCHEMA]).unwrap();
         let rows = transactions(&db).unwrap();
         assert_eq!(rows, [entry("one", 9999), entry("two", 1)]);
         assert_eq!(journal::balances(&rows)[&defaults::expense("餐饮")], 10000);
@@ -1165,8 +1076,7 @@ mod tests {
 
     #[test]
     fn invalid_or_failed_edits_leave_original_postings_and_accounts_intact() {
-        let db = navi_storage::memory(&[SCHEMA, BALANCE_SCHEMA, crate::holdings::store::SCHEMA])
-            .unwrap();
+        let db = navi_storage::memory(&[crate::SCHEMA]).unwrap();
         save(&db, &entry("one", 3150)).unwrap();
         let mut invalid = entry("one", 5000);
         invalid.postings[0].amount = 5001;
@@ -1181,8 +1091,7 @@ mod tests {
 
     #[test]
     fn statement_identity_is_unique_across_transaction_ids_and_rules_round_trip() {
-        let db = navi_storage::memory(&[SCHEMA, BALANCE_SCHEMA, crate::holdings::store::SCHEMA])
-            .unwrap();
+        let db = navi_storage::memory(&[crate::SCHEMA]).unwrap();
         let mut one = entry("one", 3150);
         one.source = Source::Statement {
             provider: "alipay".into(),
@@ -1212,8 +1121,7 @@ mod tests {
 
     #[test]
     fn malformed_balances_references_and_source_metadata_are_rejected() {
-        let db = navi_storage::memory(&[SCHEMA, BALANCE_SCHEMA, crate::holdings::store::SCHEMA])
-            .unwrap();
+        let db = navi_storage::memory(&[crate::SCHEMA]).unwrap();
         save(&db, &entry("one", 3150)).unwrap();
         db.execute(
             "UPDATE finance_postings SET amount=3149 WHERE position=0",

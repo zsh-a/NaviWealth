@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::shell::{nav, nav::Tab};
 
-const KEY: &str = "extension.providers.v3";
+const KEY: &str = "extension.providers.v4";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -286,16 +286,15 @@ mod tests {
             }
             assert_eq!(extension.manifest().permissions, declarations);
         }
-        for permission in [Permission::AssistantTools, Permission::ModelTasks] {
-            assert!(
-                !crate::extension_host::with_db(|connection| connection.query_row(
-                    "SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission=?1",
-                    [permission.key()],
-                    |row| row.get::<_, bool>(0)
-                ))
-                .unwrap()
-            );
-        }
+        assert_eq!(
+            crate::extension_host::with_db(|c| c.query_row(
+                "SELECT count(*) FROM ext_packages",
+                [],
+                |r| r.get::<_, i64>(0)
+            ))
+            .unwrap(),
+            0
+        );
         assert!(!crate::extension_host::default_install_grant(
             Permission::ReadToday
         ));
@@ -313,7 +312,7 @@ mod tests {
         );
 
         let package = Package::from_source_json(
-            br#"{"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"3","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}"}"#,
+            br#"{"manifest":{"id":"alternative-assets","name":"Alternative Assets","version":"1","api":"4","slots":["extension-page"],"page_tab":"assets"},"script":"export function Page() {}"}"#,
         )
         .unwrap();
         crate::extension_host::registry().update(|r| {
@@ -374,49 +373,24 @@ mod tests {
                 .contains(&Permission::ReadAccountDetails)
         );
 
-        // Recovery restores the base feature, not optional AI access.
         let id = ProviderKey::Today.default_id();
-        crate::extension_host::uninstall(id, true).unwrap();
-        assert_eq!(available(ProviderKey::Today), None);
-        assert!(
-            !crate::extension_host::stored()
-                .unwrap()
-                .iter()
-                .any(|ext| ext.manifest().id == id)
-        );
-        assert!(
-            crate::extension_host::recoverable_packages()
-                .iter()
-                .any(|(candidate, bundled)| candidate == id && bundled.is_some())
-        );
-        let status = signal("Checking recovery");
+        let status = signal("Checking providers");
         tasks::spawn_app(async move {
-            let prepared = crate::extension_host::prepare_bundled_recovery(id)
-                .await
-                .unwrap();
-            assert_eq!(prepared.package().manifest.id, id);
-            assert!(prepared.retained_permissions().is_empty());
-            assert_eq!(
-                prepared.added_permissions(),
-                [Permission::AssistantTools, Permission::ModelTasks,]
-            );
-            crate::extension_host::commit_pairs(prepared, Vec::new(), Vec::new())
-                .await
-                .unwrap();
-            assert_eq!(
-                crate::extension_host::get(id).unwrap().granted,
-                [Permission::ReadToday, Permission::ReadRecords]
-            );
-            assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
+            crate::extension_host::set_enabled(id, false).await.unwrap();
+            assert_eq!(available(ProviderKey::Today), None);
             assert!(
-                !crate::extension_host::recoverable_packages()
+                !crate::extension_host::stored()
+                    .unwrap()
                     .iter()
-                    .any(|(candidate, _)| candidate == id)
+                    .find(|ext| ext.manifest().id == id)
+                    .unwrap()
+                    .enabled
             );
+            crate::extension_host::set_enabled(id, true).await.unwrap();
+            assert_eq!(available(ProviderKey::Today).as_deref(), Some(id));
             // Optional packages enter through reviewed installation only.
             let optional = ProviderKey::GarminHealth;
             let id = optional.default_id();
-            assert!(crate::extension_host::bundled_update(id).is_none());
             let package = Package::parse(navi_extensions::examples::GARMIN_HEALTH).unwrap();
             let prepared = crate::extension_host::prepare_package(package)
                 .await
@@ -462,18 +436,13 @@ mod tests {
                     .iter()
                     .any(|extension| extension.manifest().id == id)
             );
-            assert!(
-                !crate::extension_host::recoverable_packages()
-                    .iter()
-                    .any(|(candidate, _)| candidate == id)
-            );
             status.set("Default provider policy checked");
         });
         text(move || status.get())
     }
 
     #[test]
-    fn seeded_defaults_overrides_revocation_and_reviewed_recovery() {
+    fn apk_defaults_overrides_revocation_and_disabling() {
         let mut config = EngineConfig::new(Root::of::<ProviderPolicyProbe>());
         let storage = MemoryStorage::new(Vec::new());
         config.storage = Some(storage.clone());

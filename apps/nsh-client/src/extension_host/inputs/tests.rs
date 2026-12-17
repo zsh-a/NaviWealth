@@ -66,7 +66,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     let measurement = navi_health::measurement::Measurement {
         weight_grams: 58_050,
         resistance_ohm: Some(506.0),
-        raw_impedances: vec![],
+
         metrics: Some(metrics.clone()),
         profile,
         algorithm_version: navi_health::measurement::ALGORITHM_VERSION.into(),
@@ -132,7 +132,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
 
     let manifest = Manifest::parse(
         r#"{
-        "id":"health-probe","name":"Projection","version":"1","api":"3",
+        "id":"health-probe","name":"Projection","version":"1","api":"4",
         "slots":["today-cards","review-sections","record-details","settings","extension-page"],
         "permissions":["read-health-series","read-health-records","read-finance","write-events"],
         "record_kinds":[{"id":"water","name":"Water","value":{"type":"occurrence"}}],

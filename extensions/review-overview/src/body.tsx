@@ -1,5 +1,5 @@
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/assets/trend";
-import { useQuery } from "naviwealth-sdk/runtime";
+import { useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,

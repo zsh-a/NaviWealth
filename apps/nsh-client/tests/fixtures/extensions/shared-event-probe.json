@@ -2,7 +2,7 @@
   "manifest": {
     "id": "shared-event-probe",
     "version": "1.0.0",
-    "api": "3",
+    "api": "4",
     "name": "Shared event probe",
     "slots": [
       "today-cards",

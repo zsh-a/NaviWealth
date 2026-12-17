@@ -11,7 +11,7 @@ pub use std::{
 
 pub use image::{ImageFormat, RgbImage};
 pub use navi_health::{
-    meal::{Day, Meal, MealSlot, encode_meals},
+    meal::{Day, Meal, MealSlot},
     nutrition::{ExtraNutrients, Food, FoodSource, Nutrients},
 };
 pub use nsh_core::{ImageData, picker::PickedFile, platform::HttpRequest};
@@ -264,22 +264,26 @@ fn start_root(
     (app, storage)
 }
 
+pub const FIRST_PROFILE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub const FIRST_SLOT: &str =
+    "secret.model-key.v3.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+pub fn model_settings(account: Value) -> Value {
+    json!({"models":[{"id":FIRST_PROFILE,"account":account,"name":account["model"],"credential_revision":FIRST_PROFILE}],"active_model":FIRST_PROFILE})
+}
 pub fn account(reviews: bool) -> Vec<(String, String)> {
-    let settings = json!({
-        "account": {
+    let settings = model_settings(json!({
             "provider": "anthropic",
             "base_url": "https://api.anthropic.com/v1",
             "model": "claude-opus-5-5"
-        },
-    });
+    }));
     let mut values = vec![
-        ("settings.v1".to_owned(), settings.to_string()),
-        ("secret.model-key.v1".to_owned(), "sk-test-key".to_owned()),
+        ("settings.v2".to_owned(), settings.to_string()),
+        (FIRST_SLOT.to_owned(), "sk-test-key".to_owned()),
     ];
     if reviews {
         let service = json!(["anthropic", "https://api.anthropic.com/v1"]).to_string();
         values.push((
-            "assistant.access.v1".into(),
+            "assistant.access.v2".into(),
             json!({(service):"reviews"}).to_string(),
         ));
     }
@@ -420,7 +424,7 @@ pub fn picks_a_photo(app: &mut Headless) {
 
 /// NSH uses the configured app data directory as supplied.
 pub fn database_in(dir: &Path) -> PathBuf {
-    let path = dir.join("naviwealth.sqlite");
+    let path = dir.join("naviwealth-v1.sqlite");
     assert!(path.is_file(), "the app keeps its database at {path:?}");
     path
 }
@@ -474,7 +478,14 @@ pub fn today() -> Day {
         .date())
 }
 
-/// A saved 300 kcal pasta lunch today, as the legacy entry that moves in.
+pub fn encode_meals(meals: &[Meal]) -> String {
+    json!({"meals":meals}).to_string()
+}
+pub fn decode_meals(raw: &str) -> Vec<Meal> {
+    serde_json::from_value(serde_json::from_str::<Value>(raw).unwrap()["meals"].clone()).unwrap()
+}
+
+/// A saved 300 kcal pasta lunch today.
 pub fn pasta_today() -> Vec<(String, String)> {
     let meal = Meal {
         id: "m1".to_owned(),
@@ -503,7 +514,7 @@ pub fn pasta_today() -> Vec<(String, String)> {
         prompt_version: None,
         extension_origin: None,
     };
-    vec![("meals.v1".to_owned(), encode_meals(&[meal]))]
+    vec![("fixture.meals".to_owned(), encode_meals(&[meal]))]
 }
 
 /// A simple saved meal fixture for editing, without the retired creation form.
@@ -531,7 +542,7 @@ pub fn food_meal(name: &str, grams: f64, per_100g: Nutrients) -> Meal {
 }
 
 pub fn meal_entries(meals: &[Meal]) -> Vec<(String, String)> {
-    vec![("meals.v1".to_owned(), encode_meals(meals))]
+    vec![("fixture.meals".to_owned(), encode_meals(meals))]
 }
 
 pub fn open_meal_editor(app: &mut Headless, meal: &str) -> Result<(), String> {
@@ -578,6 +589,24 @@ pub const GARMIN_CN: &str = "https://personal.connectapi.garmin.cn";
 
 /// Garmin as a garmin.cn account sees it: the global host does not know
 /// the key, the China host gives a token and today's numbers.
+pub const GARMIN_CREDENTIAL: &str = "integration.credential.garmin-health.v2";
+pub const GARMIN_STATE: &str = "integration.state.garmin-health.v2";
+
+pub fn garmin_preferences(secret: &str, state: Value) -> Vec<(String, String)> {
+    let metadata = json!({
+        "state": state,
+        "coverage": state.get("covered").cloned().unwrap_or_else(||json!([])),
+        "last_success_ms": state.get("last_sync_ms"),
+    });
+    vec![
+        (
+            GARMIN_CREDENTIAL.into(),
+            json!({"secret":secret,"origins":[GARMIN_COM,GARMIN_CN]}).to_string(),
+        ),
+        (GARMIN_STATE.into(), metadata.to_string()),
+    ]
+}
+
 pub fn garmin_cn() -> Arc<StubNetwork> {
     garmin_cn_with_delay(Duration::from_millis(20))
 }
@@ -700,7 +729,7 @@ pub enum OptionalFixture {
 
 pub fn install_optional_fixtures(dir: &Path, features: &[OptionalFixture]) {
     use navi_extensions::{Package, Permission::*, examples};
-    let path = dir.join("naviwealth.sqlite");
+    let path = dir.join("naviwealth-v1.sqlite");
     let db = if path.is_file() {
         rusqlite::Connection::open(path).unwrap()
     } else {

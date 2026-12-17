@@ -1,7 +1,7 @@
 import type { JSX } from "nsh";
 import { signal } from "nsh";
+import { command } from "../commands";
 import type { NaviExtension } from "../index";
-import { command } from "../runtime";
 import { DesignText } from "../ui";
 import { AssetActions, AssetContributions } from "./ui";
 export interface AssetPageProps {

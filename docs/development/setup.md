@@ -69,7 +69,7 @@ See [Extension Development](../../extensions/README.md) and [`apps/nsh-client/RE
 Cross-compile in WSL2 while running the emulator—and therefore the `adb` server—on Windows over WSL2 mirrored networking loopback (`wslinfo --networking-mode` must print `mirrored`).
 
 One-time setup:
-- **Windows:** Android Studio → Device Manager → create an API 35+ **Google APIs x86_64** AVD (not Google Play, which hides `adb root`) and launch it before running `adb` from WSL.
+- **Windows:** Android Studio → Device Manager → create an API 45+ **Google APIs x86_64** AVD (not Google Play, which hides `adb root`) and launch it before running `adb` from WSL.
 - **WSL:** Install JDK 17 and Android SDK components (`cmdline-tools/latest`, `platform-tools`, `platforms;android-35`, `build-tools;35.0.1`, `ndk;27.2.12479018`) matching `.github/workflows/nsh-client.yml`. Export `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME` and add `$JAVA_HOME/bin`, `$ANDROID_HOME/platform-tools` and `$ANDROID_HOME/cmdline-tools/latest/bin` to `PATH` in `~/.zshenv`.
 - Run `nsh component add android` to install the NSH Android runtime.
 

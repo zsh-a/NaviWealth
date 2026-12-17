@@ -233,66 +233,6 @@ fn explicit_canonical_readers_keep_provider_identity_and_reject_a_wrong_reader()
 }
 
 #[test]
-fn canonical_import_reuses_legacy_rules_and_fingerprint_after_resuming_an_old_draft()
--> Result<(), String> {
-    use navi_finance::statement::Provider;
-    let dir = tempfile::tempdir().unwrap();
-    let db = prepared_db(dir.path());
-    let file = text().replace("id-one,order-one", ",");
-    let wallet = Account::parse("资产:Old wallet").unwrap();
-    let mut rules = Rules::default();
-    rules.remember_method(Provider::Alipay, "余额", wallet.clone());
-    repository::save_rules(&db, &rules).unwrap();
-    let legacy_body = serde_json::json!({"name":"legacy.csv", "text":file, "rules":rules, "baseline_rules":rules, "journal":[], "selected":{"0":false}, "corrections":{}}).to_string();
-    db.execute(
-        "INSERT INTO finance_import_drafts VALUES(1,?1)",
-        [&legacy_body],
-    )
-    .unwrap();
-    // The old fingerprint is the original canonical row description, not parser version.
-    let at = format!("{}T12:00:00", today());
-    let legacy_id = format!("fp:{at}|-3150|余额|Statement lunch · 午餐 · 餐饮美食 · 余额#1");
-
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    enter(&mut app)?;
-    app.wait_for("Retained statement draft")?;
-    assert!(store::active(&db).unwrap().is_none());
-    assert!(!app.shows("id:import-summary"));
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
-    app.press_ready("text:Reparse draft")?;
-    app.wait_for("Retained statement draft")?;
-    let before: String = db
-        .query_row("SELECT body FROM finance_import_drafts", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(before, legacy_body);
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Reparse".into()));
-    app.press_ready("text:Reparse draft")?;
-    app.wait_for("text:/^legacy.csv · /")?;
-    app.press_ready("id:import-summary >> text:Import 1")?;
-    app.press_ready("task-sheet >> text:Confirm import")?;
-    app.wait_for("1 record saved")?;
-    app.press_ready("Done")?;
-    assert_eq!(
-        repository::transactions(&db).unwrap()[0].id,
-        format!("alipay:{legacy_id}")
-    );
-
-    pick(&mut app, "same.csv", &file);
-    app.press_records_utility("statement-import")?;
-    app.press_ready("Choose statement file")?;
-    app.wait_for("text:/Already imported/")?;
-    let draft = store::active(&db).unwrap().unwrap();
-    let duplicate = &draft.review()[0];
-    assert_eq!(duplicate.id, legacy_id);
-    assert_eq!(duplicate.status, navi_finance::import::Status::Duplicate);
-    assert_eq!(draft.rules.methods["alipay"]["余额"], wallet);
-    assert_eq!(repository::transactions(&db).unwrap().len(), 1);
-    Ok(())
-}
-
-#[test]
 fn signed_canonical_reports_preserve_native_corpus_rows_and_issues() -> Result<(), String> {
     use navi_finance::statement::Provider;
     let expected: serde_json::Value = serde_json::from_str(include_str!(

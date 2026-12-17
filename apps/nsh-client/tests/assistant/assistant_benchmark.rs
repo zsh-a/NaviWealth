@@ -266,12 +266,12 @@ fn cohort(group: &str, count: usize) {
         let model = config["model"].as_str().expect("model id");
         vec![
             (
-                "settings.v1".into(),
-                json!({"account":{"provider":"open_ai_compatible","base_url":base,"model":model}})
+                "settings.v2".into(),
+                json!({"models":[{"id":FIRST_PROFILE,"name":model,"account":{"provider":"open_ai_compatible","base_url":base,"model":model}}],"active_model":FIRST_PROFILE})
                     .to_string(),
             ),
             (
-                "assistant.access.v1".into(),
+                "assistant.access.v2".into(),
                 json!({(json!(["openai", base]).to_string()):"chat"}).to_string(),
             ),
         ]

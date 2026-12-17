@@ -386,7 +386,6 @@ pub fn apply() {
         draft.transcript = vec![
             Turn::Owner {
                 text: draft.input.clone(),
-                photo: false,
                 images: Vec::new(),
             },
             Turn::Assistant {
@@ -853,7 +852,7 @@ fn seed_extension_upgrade() {
     use navi_extensions::{Package, Permission, examples};
     let mut manifest = Package::parse(examples::GENERAL_EVENTS).unwrap().manifest;
     let current = manifest.version.clone();
-    manifest.version = "1.0.0".into();
+    manifest.version = "0.9.0".into();
     manifest.owner_defined_kinds = false;
     manifest.event_review = None;
     manifest.permissions.retain(|permission| {
@@ -865,7 +864,7 @@ fn seed_extension_upgrade() {
         .unwrap();
     let changed = db::with(|c| -> rusqlite::Result<bool> {
         let tx = c.unchecked_transaction()?;
-        let pristine: bool = tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM ext_events WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_event_kinds WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_versions WHERE ext='events')", [], |r| r.get(0))?;
+        let pristine: bool = tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM ext_events WHERE ext='events') AND NOT EXISTS(SELECT 1 FROM ext_event_kinds WHERE ext='events')", [], |r| r.get(0))?;
         if !pristine { return Ok(false); }
         let body: String = tx.query_row("SELECT body FROM ext_packages WHERE ext='events'", [], |r| r.get(0))?;
         if Package::decode(&body).map_err(|_| rusqlite::Error::InvalidQuery)?.manifest.version != current {
@@ -1014,7 +1013,6 @@ fn seed_drafts() {
         let image = meal.photo.unwrap();
         draft.transcript.push(Turn::Owner {
             text: draft.input.clone(),
-            photo: true,
             images: vec![image],
         });
         draft.status = if index == 0 {

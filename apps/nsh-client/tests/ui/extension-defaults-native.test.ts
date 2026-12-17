@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { choosePeriod, shownPeriod } from "./review-flow";
 
 // Exercise the same native extension views in headless or Android development hosts.
-// The fixture enters through the real local meal migration; it does not
+// The fixture enters through the debug-only SQLite meal seed; it does not
 // use desktop-only preview routes, model requests, or production app data.
 // The host clock and fixture dates must agree even when the test runner
 // and the device are on different sides of local midnight.
@@ -42,7 +42,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       colorScheme,
       reducedMotion: false,
       clock: { time: fixtureTime },
-      storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+      storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
       network: {},
       host: { params: { testMode: true } },
     });

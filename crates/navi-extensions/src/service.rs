@@ -462,7 +462,7 @@ mod tests {
 
     fn reader(spec: &ServiceSpec) -> Manifest {
         Manifest::parse(&json!({
-            "id":"reader","name":"Reader","version":"1","api":"3","slots":["extension-page","review-sections"],
+            "id":"reader","name":"Reader","version":"1","api":"4","slots":["extension-page","review-sections"],
             "dependencies":[{"provider":"tasks","services":[spec]}]
         }).to_string()).unwrap()
     }
@@ -715,7 +715,7 @@ mod tests {
     fn service_only_package_requires_publish_grant_and_module() {
         let spec = spec();
         let bundle = json!({
-            "manifest":{"id":"tasks","name":"Tasks","version":"1","api":"3","slots":[],
+            "manifest":{"id":"tasks","name":"Tasks","version":"1","api":"4","slots":[],
                 "permissions":["publish-services"],"services":[spec],"private_data":schema()},
             "script":"export function callService() {return {}}"
         });

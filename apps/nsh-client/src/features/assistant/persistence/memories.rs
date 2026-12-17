@@ -238,7 +238,7 @@ mod tests {
 
     #[test]
     fn revisions_distinguish_effective_time_recording_time_and_revocation() {
-        let c = navi_storage::memory(&[SCHEMA, MEMORY_SCHEMA]).unwrap();
+        let c = navi_storage::memory(&[SCHEMA]).unwrap();
         let snapshot = |n, text: &str, day: &str| Memory {
             id: "coffee".into(),
             revision: format!("r{n}"),

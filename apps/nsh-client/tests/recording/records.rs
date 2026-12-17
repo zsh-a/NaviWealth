@@ -3,7 +3,6 @@
 //! in extension_domain_effects.
 use crate::common;
 use common::*;
-use navi_health::meal::decode_meals;
 
 fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     let selector = format!("id:extension-action-{id}");
@@ -160,7 +159,7 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     older.day = older.day.plus_days(-90);
     older.logged_at_ms -= 90 * 86_400_000;
     meals.push(older);
-    let (mut app, _) = start(vec![("meals.v1".into(), encode_meals(&meals))], None);
+    let (mut app, _) = start(vec![("fixture.meals".into(), encode_meals(&meals))], None);
     app.press_ready("label:Records")?;
     app.wait_for("label:Records calendar · Records: 49")?;
     app.press_ready("label:Record type: Meal")?;

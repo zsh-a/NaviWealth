@@ -1,4 +1,4 @@
-//! The app's SQLite database, `naviwealth.sqlite` in its data directory.
+//! The app's SQLite database, `naviwealth-v1.sqlite` in its data directory.
 //! The file sits in the app's private storage, which Android encrypts at
 //! rest; the database itself is not encrypted (Personal Local Scope). Hosts that keep
 //! no files for the app (headless tests without a data directory) get an
@@ -18,10 +18,7 @@ use std::{
 use nsh_core::prelude::*;
 use rusqlite::Connection;
 
-mod bundled_defaults;
-
-const FILE: &str = "naviwealth.sqlite";
-const SIGNED_EXTENSIONS_SCHEMA: u32 = 59;
+const FILE: &str = "naviwealth-v1.sqlite";
 
 mod migrations;
 use migrations::*;
@@ -63,8 +60,6 @@ fn prepare(dir: Option<&Path>) -> Result<Connection, String> {
         None => navi_storage::memory(MIGRATIONS),
     }
     .map_err(|error| error.to_string())?;
-    bundled_defaults::upgrade(&connection).map_err(|error| error.to_string())?;
-    crate::features::assistant::persistence::discard_incompatible_extension_proposals(&connection)?;
     Ok(connection)
 }
 
@@ -178,23 +173,37 @@ const HEALTH_TABLES: &[(&str, &str)] = &[
     ("review_notes", "day, text, updated_at_ms"),
     ("body_metrics", "day, body, fetched_at_ms"),
     ("scale_measurements", "day, session_id, body"),
+    ("scale_drafts", "session_id, body"),
 ];
 
 const EXTENSION_TABLES: &[(&str, &str)] = &[
     ("ext_grants", "ext, permission, granted"),
     ("ext_state", "ext, enabled"),
     ("ext_packages", "ext, body"),
-    ("ext_bundled", "ext, root"),
     ("ext_storage", "ext, body"),
     ("ext_audit", "ext, at, event"),
+    ("ext_pair_grants", "reader, provider, body, granted"),
+    ("ext_private_data", "ext, body"),
+    ("ext_events", "id, ext, body"),
+    ("ext_event_kinds", "ext, id, body"),
+    ("ext_dismissals", "ext, key, at"),
+    ("ext_import_hook_batches", "ext, receipt, body"),
 ];
-const EVENT_TABLE: (&str, &str) = ("ext_events", "id, ext, body");
-const VERSION_TABLE: (&str, &str) = ("ext_versions", "ext, version, body, archived_at_ms");
-const OWNER_KIND_TABLE: (&str, &str) = ("ext_event_kinds", "ext, id, body");
-const DISMISSAL_TABLE: (&str, &str) = ("ext_dismissals", "ext, key, at");
-const PAIR_TABLE: (&str, &str) = ("ext_pair_grants", "reader, provider, body, granted");
-const HOOK_TABLE: (&str, &str) = ("ext_import_hook_batches", "ext, receipt, body");
-const PRIVATE_DATA_TABLE: (&str, &str) = ("ext_private_data", "ext, body");
+
+/// Validate the exact table set that will be replaced, in dependency order.
+fn restore_tables() -> &'static [(&'static str, &'static str)] {
+    static TABLES: std::sync::OnceLock<Vec<(&str, &str)>> = std::sync::OnceLock::new();
+    TABLES.get_or_init(|| {
+        [
+            HEALTH_TABLES,
+            navi_finance::repository::TABLES,
+            crate::features::assistant::persistence::TABLES,
+            &[("capture_drafts", "id, created_at_ms, body")],
+            EXTENSION_TABLES,
+        ]
+        .concat()
+    })
+}
 
 /// Why a restore was refused; nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,15 +306,13 @@ const PUBLIC_CACHES: &[&str] = &[
 
 /// Device-local recognition evidence and concurrency guards are not records.
 /// Statement import reviews keep their existing finance backup contract.
-const PRIVATE_TABLES: &[&str] = &["meal_drafts", "scale_drafts", "weight_revisions"];
+const PRIVATE_TABLES: &[&str] = &["scale_drafts", "weight_revisions"];
 
 mod snapshot;
 pub(crate) use snapshot::*;
 
 mod restore;
 pub(crate) use restore::*;
-mod namespaces;
-use namespaces::*;
 mod photos;
 use photos::*;
 mod extensions;

@@ -141,7 +141,7 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     let dir = tempfile::tempdir().unwrap();
     let db = seed(dir.path());
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-valuation-snapshots'", [], |r| r.get::<_, bool>(0)).unwrap());
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='asset-overview' AND permission='read-valuation-snapshots'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     app.wait_for("text:Net worth history")?;

@@ -197,8 +197,6 @@ pub(super) static STRINGS: Strings = Strings {
     age_years: "Age",
     birth_date: "Birth date",
     pick_birth_date: "Choose birth date",
-    legacy_age: "Legacy age",
-    birth_date_legacy_note: "Enter your birth date to keep age current. Until then, scale estimates use this saved age.",
     error_birth_date: "Enter a real birth date as YYYY-MM-DD for an age of 5–120 years, or leave it empty. Invalid changes are not saved.",
     sex: "Sex",
     male: "Male",

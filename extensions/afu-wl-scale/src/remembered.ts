@@ -1,5 +1,6 @@
 import { NativePages } from "naviwealth/native";
-import { type NativeData, type NativePageProps, setPreference } from "naviwealth-sdk/runtime";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
+import { type NativeData, setPreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { Accessor } from "nsh";
 import type { Identity } from "./protocol";

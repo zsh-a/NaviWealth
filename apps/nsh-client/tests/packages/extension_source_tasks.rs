@@ -58,7 +58,7 @@ fn source_stop_invalid_response_and_background_discard_without_persistence() -> 
     let (mut app, _) = start_in(
         Some(dir.path()),
         vec![(
-            "secret.assistant-search-key.v1".into(),
+            "secret.assistant-search-key.v2".into(),
             "source-fixture-key".into(),
         )],
         Some(network.clone()),

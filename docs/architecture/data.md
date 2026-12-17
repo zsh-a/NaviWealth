@@ -4,9 +4,9 @@ SQLite holds committed facts. The app projects those facts into immutable snapsh
 
 ## Opening the database
 
-[Database startup](../../apps/nsh-client/src/infrastructure/database/) runs migrations and prepares the ledger and catalog on a worker. Read-only projections use a WAL transaction per operation. The shell waits for authoritative stores before enabling interaction.
+[Database startup](../../apps/nsh-client/src/infrastructure/database/) initializes `naviwealth-v1.sqlite` from a single baseline on a worker. Photos live in `photos-v1/`; the orphan sweep only sees that directory. The shell waits for the ledger, catalog and signed package registry. Read-only projections use a WAL transaction per operation.
 
-Load capture state before linking pending meal and capture drafts to conversations. Migration never submits a model request. Verify built-in archives alongside database preparation. Publish the registry only after checking installed archives, grants and version metadata. Install, rollback, uninstall and restore update that index after commit.
+Use the [standalone converter](../guides/backup-restore.md) before restoring a 0.31.72 export. The app never opens the old database or adopts old settings, grants or credentials. Opening or restoring a conversation never executes its proposals.
 
 ## Confirming a record
 
@@ -49,13 +49,13 @@ Recompute civil dates at foreground entry, timezone changes and day boundaries. 
 
 ## Backup and restore
 
-`NWBK` v2 authenticates the header and encrypts SQLite plus optional referenced photos with XChaCha20-Poly1305. Argon2id derives the key from the passphrase (32 MiB, three passes). Database-only v1 files remain readable.
+`NWBK` v3 authenticates the header and encrypts SQLite plus optional referenced photos with XChaCha20-Poly1305. Argon2id derives the key from the passphrase (32 MiB, three passes).
 
 - **Include** ledger, holdings, manual prices and FX, valuation snapshots, health observations, notes, conversations, attempts, linked drafts, receipts, all memory versions including revoked ones, signed packages, roots, grants, audits and private extension data.
 - **Exclude** credentials and passphrases, unlinked capture and scale drafts, operational logs and refetchable catalog and market caches. Take photo references from the exported snapshot, never a later live view.
 - **Transport:** daily foreground WebDAV uploads omit photos. Manual backups can include them. WebDAV uses conditional writes to timestamped objects and never prunes remote backups. Android shares a sealed file with a 24-hour handoff cache.
 
-The [restore workflow](../../apps/nsh-client/src/features/backup/workflow.rs) decrypts and rehearses replacement on a scratch database. Validate integrity, schema, IDs, references, summaries, versions and photo names. Preserve assistant data when the incoming format has no assistant namespace. Remap collisions across messages and drafts; a missing incoming photo must never resolve to an unrelated local file.
+The [restore workflow](../../apps/nsh-client/src/features/backup/workflow.rs) decrypts and rehearses replacement on a scratch database. Validate integrity, schema, IDs, references, summaries, versions and photo names. Remap collisions across messages and drafts; a missing incoming photo must never resolve to an unrelated local file.
 
 Show before/after counts. After owner acknowledgement, save an encrypted safety copy, recheck the live revision and replace data atomically. Failure leaves live records intact. Reset automatic posting, never replay tools, and reclaim orphaned photos and interrupted scratch files on startup.
 

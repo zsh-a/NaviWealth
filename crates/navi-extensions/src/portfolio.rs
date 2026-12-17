@@ -847,7 +847,7 @@ pub(crate) mod tests {
             AssetTool, Command, Effect, Inputs, Interaction, Manifest, Permission, Query,
             QueryKind, Scope, Slot,
         };
-        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"3","slots":["extension-page"],"permissions":["read-portfolio"]}"#).unwrap();
+        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"4","slots":["extension-page"],"permissions":["read-portfolio"]}"#).unwrap();
         let grants = [Permission::ReadPortfolio];
         let page = PageRequest {
             offset: 0,
@@ -1017,7 +1017,7 @@ pub(crate) mod tests {
             bytes > 64 * 1024 && bytes < MAX_PORTFOLIO_RESULT_BYTES,
             "{bytes}"
         );
-        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"3","slots":["extension-page"],"permissions":["read-portfolio","read-finance"],"inputs":{"transactions_days":7}}"#).unwrap();
+        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"4","slots":["extension-page"],"permissions":["read-portfolio","read-finance"],"inputs":{"transactions_days":7}}"#).unwrap();
         let inputs = Inputs {
             today: "2026-12-06".into(),
             scope: Scope::Page,

@@ -1,5 +1,6 @@
+import { command } from "naviwealth-sdk/commands";
 import { Contribution } from "naviwealth-sdk/contributions";
-import { command, type NativePageProps } from "naviwealth-sdk/runtime";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, IconAction, Screen } from "naviwealth-sdk/ui";
 import { fontScale, signal, windowSize } from "nsh";

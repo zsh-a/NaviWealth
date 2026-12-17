@@ -187,40 +187,6 @@ pub fn summarize<'a>(meals: impl IntoIterator<Item = &'a Meal>, day: Day) -> Day
         })
 }
 
-#[derive(Serialize, Deserialize)]
-struct Stored<T> {
-    version: u32,
-    meals: Vec<T>,
-}
-
-/// The legacy key-value form of `meals` (`meals.v1`), read once to move
-/// meals into the database.
-pub fn encode_meals(meals: &[Meal]) -> String {
-    serde_json::to_string(&Stored {
-        version: 1,
-        meals: meals.to_vec(),
-    })
-    .unwrap_or_else(|_| "{\"version\":1,\"meals\":[]}".to_owned())
-}
-
-/// The meals in `raw`; a meal that cannot be read or is not valid is left
-/// out (logged) instead of losing the others.
-pub fn decode_meals(raw: &str) -> Vec<Meal> {
-    let Ok(stored) = serde_json::from_str::<Stored<serde_json::Value>>(raw) else {
-        log::warn!("meals: unreadable storage, starting empty");
-        return Vec::new();
-    };
-    if stored.version != 1 {
-        log::warn!("meals: unknown storage version {}", stored.version);
-        return Vec::new();
-    }
-    stored
-        .meals
-        .into_iter()
-        .filter_map(|value| checked(serde_json::from_value::<Meal>(value)))
-        .collect()
-}
-
 /// One meal's stored form: a database row's body.
 pub fn encode_meal(meal: &Meal) -> String {
     serde_json::to_string(meal).unwrap_or_default()
@@ -314,25 +280,6 @@ mod tests {
             .collect();
         assert_eq!(ids, ["a", "b"]);
         assert_eq!(summarize(&meals, day("2026-11-13")), DaySummary::default());
-    }
-
-    #[test]
-    fn storage_round_trips_and_drops_only_bad_meals() {
-        let kept = meal("a", "2026-11-12", 10, 200.0);
-        let raw = encode_meals(std::slice::from_ref(&kept));
-        assert_eq!(decode_meals(&raw), vec![kept.clone()]);
-
-        let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
-        let mut broken = serde_json::to_value(meal("b", "2026-11-12", 11, 200.0)).unwrap();
-        broken["foods"][0]["grams"] = serde_json::json!(-5);
-        value["meals"].as_array_mut().unwrap().push(broken);
-        value["meals"]
-            .as_array_mut()
-            .unwrap()
-            .push(serde_json::json!({"id": 3}));
-        assert_eq!(decode_meals(&value.to_string()), vec![kept]);
-        assert!(decode_meals("not json").is_empty());
-        assert!(decode_meals("{\"version\":9,\"meals\":[]}").is_empty());
     }
 
     #[test]

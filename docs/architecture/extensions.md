@@ -6,7 +6,7 @@ A bundled tab and an installed tool use the same [SDK contracts](../../extension
 
 ## From package to page
 
-NaviWealth uses signed NSH packages with named exports. The [module source
+NaviWealth accepts only API 4 signed NSH packages with named exports. The [module source
 resolver](../../third_party/nsh-engine/VENDORED.md) serves the selected revision
 on demand, including installations made while the app is running. NSH 0.10
 launch extensions use a different entry point and are selected at startup;
@@ -42,7 +42,7 @@ An unavailable alternative falls back to an authorized canonical provider. If no
 
 Automatic detection and explicit reader selection both dispatch to `parseStatement`. Rust decodes UTF-8, GB18030 or XLSX on a worker. The reader gets bounded content, never a path. Only [the bundled reader](../../extensions/statement-importers/) can issue canonical provider identities. Other importers use their own provenance.
 
-Persist the validated report. Resume and restore show it without running the parser again. A raw draft needs explicit parsing before any write. Native review owns account mapping, refund and transfer classification, duplicate detection, correction and atomic Undo. A parser cannot obtain [automatic posting](android/capture.md#auto-record-known-payments) authority.
+Persist the validated report. Resume and restore show it without running the parser again. Native review owns account mapping, refund and transfer classification, duplicate detection, correction and atomic Undo. A parser cannot obtain [automatic posting](android/capture.md#auto-record-known-payments) authority.
 
 ### Connect a service or device
 
@@ -52,8 +52,8 @@ Persist the validated report. Resume and restore show it without running the par
 
 ## Distribution and upgrades
 
-- **APK:** the [bundled updater](../../apps/nsh-client/src/infrastructure/database/bundled_defaults.rs) authenticates the installed revision against its saved root on startup and restore. Archive the previous revision and replace it atomically. Preserve disabled state and unchanged or narrower optional grants. Drop removed grants; new or expanded optional access starts off. Respect uninstalls, rollbacks and independent installs. Private schema, record kind or dependency changes require review.
-- **Store:** verify the Ed25519 catalog against the build's pinned key, then check package identity, compatibility, size, digest and signature before review. The offline catalog is for discovery only. Without a valid Store key, use file import.
+- **APK:** [resolve](../../apps/nsh-client/src/extension_host/registry/registry_snapshot.rs) six signed defaults directly from the app. Store enablement and grants separately. Only a reviewed installation or override writes package bytes to SQLite. Keep one active revision per ID. Disabling a built-in keeps it available; removing an override reveals the default.
+- **Store:** verify the format-3 Ed25519 catalog against the build's pinned key, then check package identity, compatibility, size, digest and signature before review. The offline catalog is for discovery only. Without a valid Store key, use file import.
 - **File or generated draft:** check bundled roots and the installed public key for this same extension before asking for a companion public root. Same-key updates get a short review when mounts, dependencies, record definitions and schema are unchanged and no additional grants are requested. Sign a generated draft locally with an ephemeral root. Both still need installation review.
 
 [Build a package](../../extensions/README.md) · [SDK recipes](../development/extensions.md) · [Publish the Store](../development/release.md#extension-store-publishing)

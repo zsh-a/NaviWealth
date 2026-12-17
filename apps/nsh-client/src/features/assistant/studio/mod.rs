@@ -216,10 +216,6 @@ pub struct Workspace {
     pub routines: Vec<Plan>,
     pub skills: Vec<skills::Skill>,
     pub skill_scope: Option<skills::Scope>,
-
-    // Do not reject a saved conversation containing the retired thread mute.
-    #[serde(skip_serializing)]
-    pub muted_until: Option<Day>,
 }
 impl Workspace {
     pub fn empty(&self) -> bool {

@@ -54,18 +54,6 @@ pub(super) fn pending(error: Signal<Option<String>>) -> impl IntoElement {
                             copy("Save memory", "保存记忆")
                         },
                     ),
-                    assistant::PendingKind::Capture { text } => (
-                        Icon::Pencil,
-                        copy("Review a new record", "核对新记录"),
-                        text,
-                        copy("Open record draft", "打开记录草稿"),
-                    ),
-                    assistant::PendingKind::Records { .. } => (
-                        Icon::Pencil,
-                        copy("Review proposed records", "核对记录提议"),
-                        String::new(),
-                        copy("Review and edit", "核对并编辑"),
-                    ),
                     assistant::PendingKind::Questions { .. } => unreachable!(),
                     assistant::PendingKind::Extension { .. } => unreachable!(),
                 };

@@ -99,7 +99,7 @@ export function buildCatalog(root = repo) {
   }
   if (entries.length === 0 || entries.length > 64) throw new Error("Store catalog must contain 1–64 entries");
   validateDependencies(entries);
-  const catalog = { format: 2, issued_at: 0, entries };
+  const catalog = { format: 3, issued_at: 0, entries };
   if (Buffer.byteLength(json(catalog)) > MAX_CATALOG_BYTES) throw new Error("Store catalog over 64 KiB");
   return { catalog, packages };
 }

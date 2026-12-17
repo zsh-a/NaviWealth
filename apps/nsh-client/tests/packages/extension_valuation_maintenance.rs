@@ -194,7 +194,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     provider(&mut app)?;
-    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[],|r|r.get::<_,bool>(0)).unwrap());
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     app.press_ready("Disable")?;
     back_to_assets(&mut app)?;
     action(&mut app, "tool-prices-and-rates")?;

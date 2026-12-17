@@ -1,21 +1,11 @@
 use jiff::{Timestamp, civil::date};
 use navi_finance::{
-    catalog,
     currency::{self, Currency, FxRate},
     holdings::{self, Kind, Quote, Security, Trade, store},
-    market, repository, valuation,
+    repository, valuation,
 };
 fn fixture() -> navi_storage::sqlite::Connection {
-    let c = navi_storage::memory(&[
-        repository::SCHEMA,
-        repository::BALANCE_SCHEMA,
-        store::SCHEMA,
-        catalog::SCHEMA,
-        market::SCHEMA,
-        currency::SCHEMA,
-        valuation::SCHEMA,
-    ])
-    .unwrap();
+    let c = navi_storage::memory(&[navi_finance::SCHEMA]).unwrap();
     repository::ensure_defaults(&c).unwrap();
     c
 }
@@ -157,7 +147,7 @@ fn migrated_snapshots_page_by_observation_time_and_id() {
     let newer = valuation::record_current(&c, day, later).unwrap();
     let tied = valuation::record_current(&c, day, later).unwrap();
     let backdated = valuation::record_current(&c, day, at).unwrap();
-    c.execute_batch(valuation::HISTORY_INDEXES).unwrap();
+
     assert!(!valuation::record_if_absent(&c, day, later).unwrap());
     let first = valuation::summaries(&c, day, day, None, 1).unwrap();
     assert_eq!(first[0].id, tied.id);
@@ -178,7 +168,7 @@ fn migrated_snapshots_page_by_observation_time_and_id() {
 #[test]
 fn latest_day_gaps_follow_insertion_revision_and_period_not_archive_time() {
     let c = fixture();
-    c.execute_batch(valuation::HISTORY_INDEXES).unwrap();
+
     let day = date(2026, 11, 15);
     let previous = day.yesterday().unwrap();
     let tomorrow = day.tomorrow().unwrap();

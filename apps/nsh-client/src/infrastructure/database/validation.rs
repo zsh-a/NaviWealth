@@ -1,14 +1,7 @@
 use super::*;
 pub(super) fn validate_restored(connection: &Connection) -> Result<(), String> {
     use navi_health::weight::records::valid_kg;
-    for (table, columns) in HEALTH_TABLES
-        .iter()
-        .chain(navi_finance::repository::TABLES)
-        .chain(crate::features::assistant::persistence::TABLES)
-        .chain(&[("capture_drafts", "id, created_at_ms, body")])
-        .chain(EXTENSION_TABLES)
-        .chain(&[EVENT_TABLE, VERSION_TABLE, OWNER_KIND_TABLE])
-    {
+    for (table, columns) in restore_tables() {
         let kind: String = connection
             .query_row(
                 "SELECT type FROM sqlite_schema WHERE name = ?1",

@@ -6,20 +6,8 @@ use crate::{
     repository::Error,
     statement::{CanonicalSource, Kind, Provider, Report},
 };
-pub use group::{LINK_SCHEMA, linked};
+pub use group::linked;
 use navi_storage::sqlite::{Connection, OptionalExtension, params};
-
-pub const SCHEMA: &str = "CREATE TABLE finance_receipt_queue (
-    ordinal INTEGER PRIMARY KEY,
-    provider TEXT NOT NULL,
-    reference TEXT NOT NULL,
-    body TEXT NOT NULL,
-    UNIQUE(provider, reference)
-);";
-
-/// Opaque, optional diagnostic correlation, separate from payment evidence.
-pub const TRACE_SCHEMA: &str = "ALTER TABLE finance_receipt_queue ADD COLUMN trace_id TEXT
-    CHECK(trace_id IS NULL OR (length(trace_id)=32 AND trace_id NOT GLOB '*[^0-9a-f]*'));";
 
 const MAX_PENDING: usize = 2048;
 const BATCH_SIZE: usize = 100;
@@ -153,7 +141,7 @@ fn enqueue_inner(
     if body.len() > 16 * 1024 {
         return Err(Error::Invalid("payment receipt too large"));
     }
-    if connection.table_exists(None, "finance_receipt_links")? && connection.query_row(
+    if connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM finance_receipt_links WHERE provider=?1 AND reference=?2 AND body=?3)",
         params![provider, reference, body], |row| row.get::<_,bool>(0))? {
         return Ok(EnqueueOutcome::Duplicate { rule: DuplicateRule::Reference, related_trace: None });
@@ -341,9 +329,6 @@ pub(super) fn remove(
     provider: &str,
     reference: &str,
 ) -> Result<Option<Evidence>, Error> {
-    if !connection.table_exists(None, "finance_receipt_queue")? {
-        return Ok(None);
-    }
     let body: Option<(String, Option<String>)> = connection
         .query_row(
             "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body, trace_id",
@@ -369,9 +354,6 @@ pub(super) fn consume_matching(
     amount: i64,
     currency: &str,
 ) -> Result<Option<Evidence>, Error> {
-    if !connection.table_exists(None, "finance_receipt_queue")? {
-        return Ok(None);
-    }
     let body: Option<String> = connection
         .query_row(
             "SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
@@ -391,9 +373,6 @@ pub(super) fn consume_matching(
 
 pub fn validate(connection: &Connection) -> Result<(), Error> {
     group::validate(connection)?;
-    if !connection.table_exists(None, "finance_receipt_queue")? {
-        return Ok(());
-    }
     if count(connection)? > MAX_PENDING {
         return Err(Error::Invalid("receipt queue full"));
     }
@@ -427,14 +406,7 @@ mod tests {
     use crate::{account::Account, import::store, repository, statement};
 
     fn db() -> Connection {
-        navi_storage::memory(&[
-            repository::SCHEMA,
-            store::SCHEMA,
-            SCHEMA,
-            TRACE_SCHEMA,
-            LINK_SCHEMA,
-        ])
-        .unwrap()
+        navi_storage::memory(&[crate::SCHEMA]).unwrap()
     }
 
     fn receipt(source: CanonicalSource, reference: &str, amount: i64) -> Report {

@@ -1,7 +1,7 @@
 import { type Accessor, cleanup, computed, context, effect, List, linkedSignal, View } from "nsh";
 import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
-import type { InfiniteQueryResource, QueryResource } from "../runtime";
+import type { InfiniteQueryResource, QueryResource } from "../queries";
 import { Action } from "./actions";
 import { Footnote, Note } from "./layout";
 import { palette } from "./primitives";

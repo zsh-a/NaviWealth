@@ -1,4 +1,4 @@
-import type { NativeData } from "naviwealth-sdk/runtime";
+import type { NativeData } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { tr } from "./i18n";
 import { snapshot, yuan } from "./model";

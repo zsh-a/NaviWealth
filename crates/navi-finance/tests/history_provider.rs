@@ -74,7 +74,7 @@ fn fx_has_exact_dates_and_never_uses_future_or_wrong_currency() {
 #[test]
 fn fetched_fx_batch_persists_atomically_and_preserves_manual() {
     use navi_finance::currency::{self, FxRate};
-    let db = navi_storage::memory(&[currency::SCHEMA]).unwrap();
+    let db = navi_storage::memory(&[navi_finance::SCHEMA]).unwrap();
     let day = d("2026-10-02");
     let rate = FxRate {
         currency: Currency::USD,

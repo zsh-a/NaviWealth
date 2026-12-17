@@ -48,11 +48,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             let package = Package::parse_with_root(&fs::read(input)?, &fs::read_to_string(root)?)?;
             println!("{}", serde_json::to_string(&serde_json::json!({ "manifest": package.manifest_json(), "script": package.script }))?);
         }
-        [command, input, root] if command == "inspect-revision" => {
-            let (manifest, script) = Package::inspect_signed_revision(&fs::read(input)?, &fs::read_to_string(root)?)?;
-            println!("{}", serde_json::to_string(&serde_json::json!({ "manifest": manifest, "script": script }))?);
-        }
-        _ => return Err("Usage: navi-extension-package keygen <directory> | pack <manifest.json> <module.js> <key-directory> <output.nshpkg> | inspect <input.nshpkg> <root.pub> | inspect-revision <input.nshpkg> <root.pub>".into()),
+        _ => return Err("Usage: navi-extension-package keygen <directory> | pack <manifest.json> <module.js> <key-directory> <output.nshpkg> | inspect <input.nshpkg> <root.pub>".into()),
     }
     Ok(())
 }

@@ -17,7 +17,7 @@ test("Records uses one marked native date sheet and a retained timeline date anc
       colorScheme,
       reducedMotion: true,
       storage: {
-        "meals.v1": JSON.stringify({
+        "fixture.meals": JSON.stringify({
           version: 1,
           meals: [{
             id: "date-picker-meal",

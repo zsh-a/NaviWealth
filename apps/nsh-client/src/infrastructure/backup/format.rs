@@ -4,8 +4,7 @@
 //!
 //! Layout: `NWBK`, a version byte, the header's length (u32 LE), the header
 //! (JSON: KDF parameters, salt, nonce, when, schema version), then the
-//! ciphertext. Version 2 encrypts a bundle; version 1 files, the database
-//! alone, still open. The key is Argon2id(passphrase, salt); the cipher is
+//! ciphertext. The key is Argon2id(passphrase, salt); the cipher is
 //! XChaCha20-Poly1305 with the magic, version and header as associated
 //! data, so a changed header fails like a wrong passphrase.
 
@@ -20,9 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::infrastructure::backup::{bundle as backup_bundle, bundle::Bundle};
 
 const MAGIC: &[u8; 4] = b"NWBK";
-const VERSION: u8 = 2;
-/// The oldest version still opened.
-const OLDEST: u8 = 1;
+const VERSION: u8 = 3;
 /// The shortest passphrase accepted.
 pub const MIN_PASSPHRASE: usize = 8;
 /// The file name extension.
@@ -49,6 +46,8 @@ pub struct Header {
 pub enum BackupError {
     #[error("not a NaviWealth backup")]
     NotABackup,
+    #[error("this backup needs offline conversion")]
+    Older,
     #[error("a backup from a newer version of the app")]
     Newer,
     #[error("wrong passphrase, or the file was changed")]
@@ -136,8 +135,8 @@ fn split(file: &[u8]) -> Result<(Header, &[u8], &[u8]), BackupError> {
     if file[4] > VERSION {
         return Err(BackupError::Newer);
     }
-    if file[4] < OLDEST {
-        return Err(BackupError::NotABackup);
+    if file[4] < VERSION {
+        return Err(BackupError::Older);
     }
     let len = u32::from_le_bytes(file[5..9].try_into().unwrap_or_default()) as usize;
     let header_bytes = file.get(9..9 + len).ok_or(BackupError::NotABackup)?;
@@ -149,8 +148,7 @@ fn split(file: &[u8]) -> Result<(Header, &[u8], &[u8]), BackupError> {
     Ok((header, header_bytes, &file[9 + len..]))
 }
 
-/// The bundle in `file`, decrypted with `passphrase` (a version 1 file
-/// holds the database alone).
+/// The bundle in `file`, decrypted with `passphrase`.
 pub fn open(file: &[u8], passphrase: &str) -> Result<(Header, Bundle), BackupError> {
     let (header, header_bytes, ciphertext) = split(file)?;
     // A forged header must not make the device spend unbounded memory.
@@ -181,14 +179,7 @@ pub fn open(file: &[u8], passphrase: &str) -> Result<(Header, Bundle), BackupErr
         },
     )
     .map_err(|_| BackupError::WrongPassphrase)?;
-    let bundle = if file[4] == 1 {
-        Bundle {
-            database: plain,
-            photos: Vec::new(),
-        }
-    } else {
-        backup_bundle::unpack(&plain)?
-    };
+    let bundle = backup_bundle::unpack(&plain)?;
     Ok((header, bundle))
 }
 
@@ -288,27 +279,11 @@ mod tests {
     }
 
     #[test]
-    fn a_version_one_backup_still_opens_as_its_database() {
-        // Seal the old way: the database alone, version byte 1.
-        let mut sealed = seal(&db(b"x"), "correct horse", 3, 7).unwrap();
-        let (header, _, _) = split(&sealed).unwrap();
-        let header_bytes = serde_json::to_vec(&header).unwrap();
-        let salt = B64.decode(&header.salt).unwrap();
-        let nonce = B64.decode(&header.nonce).unwrap();
-        let ciphertext = cipher("correct horse", &salt, header.memory_kib, header.passes, 1)
-            .unwrap()
-            .encrypt(
-                &XNonce::try_from(nonce.as_slice()).unwrap(),
-                Payload {
-                    msg: b"old database",
-                    aad: &associated(1, &header_bytes),
-                },
-            )
-            .unwrap();
-        sealed.truncate(9 + header_bytes.len());
-        sealed[4] = 1;
-        sealed.extend_from_slice(&ciphertext);
-        let (_, opened) = open(&sealed, "correct horse").unwrap();
-        assert_eq!(opened, db(b"old database"));
+    fn refuses_other_generations_before_decryption() {
+        for version in [1, 2] {
+            let mut file = b"NWBK\0\0\0\0\0".to_vec();
+            file[4] = version;
+            assert_eq!(header(&file), Err(BackupError::Older));
+        }
     }
 }

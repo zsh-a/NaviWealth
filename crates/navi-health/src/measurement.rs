@@ -6,20 +6,11 @@ pub const ALGORITHM_VERSION: &str = "segal_bia_v1";
 pub const WU2015_ALGORITHM_VERSION: &str = "wu2015_ffm_v1";
 pub const SUN2003_ALGORITHM_VERSION: &str = "sun2003_ffm_tbw_v1";
 
-// Historical version IDs and the original ADC conversion exist only to
-// validate saved observations in existing databases and encrypted backups.
-const LEGACY_SEGAL: &str = "afu_wl_scale27_bia_v1";
-const LEGACY_WU: &str = "afu_wl_scale27_wu2015_ffm_v1";
-const LEGACY_SUN: &str = "afu_wl_scale27_sun2003_ffm_tbw_v1";
-
-fn algorithm_version(algorithm: Algorithm, legacy: bool) -> &'static str {
-    match (algorithm, legacy) {
-        (Algorithm::Segal, false) => ALGORITHM_VERSION,
-        (Algorithm::Wu2015, false) => WU2015_ALGORITHM_VERSION,
-        (Algorithm::Sun2003, false) => SUN2003_ALGORITHM_VERSION,
-        (Algorithm::Segal, true) => LEGACY_SEGAL,
-        (Algorithm::Wu2015, true) => LEGACY_WU,
-        (Algorithm::Sun2003, true) => LEGACY_SUN,
+fn algorithm_version(algorithm: Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::Segal => ALGORITHM_VERSION,
+        Algorithm::Wu2015 => WU2015_ALGORITHM_VERSION,
+        Algorithm::Sun2003 => SUN2003_ALGORITHM_VERSION,
     }
 }
 
@@ -54,11 +45,10 @@ impl UserProfile {
 /// An immutable candidate; the host binds it to a session and confirms it.
 /// Original grams are retained even when the UI rounds weight to one decimal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Measurement {
     pub weight_grams: u32,
     pub resistance_ohm: Option<f64>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub raw_impedances: Vec<f64>,
     pub metrics: Option<BodyMetrics>,
     pub profile: UserProfile,
     pub algorithm_version: String,
@@ -71,35 +61,18 @@ impl Measurement {
         profile: &UserProfile,
         algorithm: Algorithm,
     ) -> Option<Self> {
-        (profile.valid() && valid_grams(weight_grams) && valid_resistance(resistance_ohm)).then(
-            || {
-                estimate(
-                    weight_grams,
-                    resistance_ohm,
-                    Vec::new(),
-                    profile,
-                    algorithm,
-                    false,
-                )
-            },
-        )
+        (profile.valid() && valid_grams(weight_grams) && valid_resistance(resistance_ohm))
+            .then(|| estimate(weight_grams, resistance_ohm, profile, algorithm))
     }
 
-    /// Recognizes exact historical and current algorithm versions.
+    /// Recognizes exact algorithm versions.
     pub fn algorithm(&self) -> Option<Algorithm> {
         match self.algorithm_version.as_str() {
-            ALGORITHM_VERSION | LEGACY_SEGAL => Some(Algorithm::Segal),
-            WU2015_ALGORITHM_VERSION | LEGACY_WU => Some(Algorithm::Wu2015),
-            SUN2003_ALGORITHM_VERSION | LEGACY_SUN => Some(Algorithm::Sun2003),
+            ALGORITHM_VERSION => Some(Algorithm::Segal),
+            WU2015_ALGORITHM_VERSION => Some(Algorithm::Wu2015),
+            SUN2003_ALGORITHM_VERSION => Some(Algorithm::Sun2003),
             _ => None,
         }
-    }
-
-    fn legacy(&self) -> bool {
-        matches!(
-            self.algorithm_version.as_str(),
-            LEGACY_SEGAL | LEGACY_WU | LEGACY_SUN
-        )
     }
 
     /// Reestimate original evidence with the original profile, never today's.
@@ -108,10 +81,8 @@ impl Measurement {
             estimate(
                 self.weight_grams,
                 self.resistance_ohm,
-                self.raw_impedances.clone(),
                 &self.profile,
                 algorithm,
-                self.legacy(),
             )
         })
     }
@@ -147,29 +118,14 @@ impl Measurement {
         let Some(algorithm) = self.algorithm() else {
             return false;
         };
-        self.profile.valid()
-            && valid_grams(self.weight_grams)
-            && valid_resistance(self.resistance_ohm)
-            && (if self.legacy() {
-                self.weight_grams <= 0x3ffff
-                    && self.raw_impedances.len() <= 5
-                    && self.raw_impedances.iter().all(|v| {
-                        v.is_finite() && (0.0..=f64::from(u16::MAX)).contains(v) && v.fract() == 0.0
-                    })
-                    && self.resistance_ohm
-                        == legacy_resistance(self.weight_grams, &self.raw_impedances)
-            } else {
-                self.raw_impedances.is_empty()
-            })
-            && *self
-                == estimate(
-                    self.weight_grams,
-                    self.resistance_ohm,
-                    self.raw_impedances.clone(),
-                    &self.profile,
-                    algorithm,
-                    self.legacy(),
-                )
+        Self::from_evidence(
+            self.weight_grams,
+            self.resistance_ohm,
+            &self.profile,
+            algorithm,
+        )
+        .as_ref()
+            == Some(self)
     }
 }
 
@@ -182,31 +138,11 @@ pub struct MeasurementSummary {
     pub water_mass_kg: Option<f64>,
 }
 
-fn legacy_resistance(weight_grams: u32, raw_impedances: &[f64]) -> Option<f64> {
-    let weight_kg = f64::from(weight_grams) / 1000.0;
-    if raw_impedances.len() == 5 {
-        raw_impedances.last().copied()
-    } else {
-        raw_impedances.first().map(|raw| {
-            if *raw >= 1500.0 {
-                rounded_2((*raw - 1000.0 - weight_kg * 4.0) / 6.0)
-            } else {
-                *raw
-            }
-        })
-    }
-    .filter(|r| {
-        r.is_finite() && (bodycomp::MIN_RESISTANCE_OHM..=bodycomp::MAX_RESISTANCE_OHM).contains(r)
-    })
-}
-
 fn estimate(
     weight_grams: u32,
     resistance_ohm: Option<f64>,
-    raw_impedances: Vec<f64>,
     profile: &UserProfile,
     algorithm: Algorithm,
-    legacy: bool,
 ) -> Measurement {
     let weight_kg = f64::from(weight_grams) / 1000.0;
     let metrics = resistance_ohm.and_then(|r| {
@@ -222,10 +158,9 @@ fn estimate(
     Measurement {
         weight_grams,
         resistance_ohm,
-        raw_impedances,
         metrics,
         profile: profile.clone(),
-        algorithm_version: algorithm_version(algorithm, legacy).into(),
+        algorithm_version: algorithm_version(algorithm).into(),
     }
 }
 
@@ -313,7 +248,7 @@ mod tests {
                 .filter(|other| *other != algorithm)
             {
                 let mut altered = valid.clone();
-                altered.algorithm_version = algorithm_version(other, false).into();
+                altered.algorithm_version = algorithm_version(other).into();
                 assert!(!altered.valid());
                 assert!(altered.reestimate(other).is_none());
             }
@@ -324,7 +259,7 @@ mod tests {
             altered.metrics.as_mut().unwrap().body_fat_percent += 0.1;
             assert!(!altered.valid());
             let mut altered = valid.clone();
-            altered.raw_impedances.push(517.0);
+            altered.algorithm_version = "unknown".into();
             assert!(!altered.valid());
         }
         assert!(
@@ -338,34 +273,6 @@ mod tests {
                 Algorithm::Segal
             )
             .is_none()
-        );
-    }
-
-    #[test]
-    fn historical_version_and_raw_evidence_are_validated_exactly() {
-        let json = r#"{"weight_grams":58050,"resistance_ohm":517.0,"raw_impedances":[517.0,472.0],"metrics":{"body_fat_percent":11.8,"muscle_percent":83.7,"water_percent":61.7,"resistance_ohm":517.0,"model":"segal_3a_male_lt20"},"profile":{"height_cm":170,"age_years":23,"sex":"male"},"algorithm_version":"afu_wl_scale27_bia_v1"}"#;
-        let reading: Measurement = serde_json::from_str(json).unwrap();
-        assert!(reading.valid());
-        assert_eq!(serde_json::to_string(&reading).unwrap(), json);
-        let mut tampered = reading.clone();
-        tampered.raw_impedances[0] = 518.0;
-        assert!(!tampered.valid());
-        let mut invalid = reading.clone();
-        invalid.algorithm_version = "unknown".into();
-        assert!(!invalid.valid());
-        assert_eq!(
-            reading
-                .reestimate(Algorithm::Wu2015)
-                .unwrap()
-                .raw_impedances,
-            reading.raw_impedances
-        );
-        assert_eq!(
-            reading
-                .reestimate(Algorithm::Wu2015)
-                .unwrap()
-                .algorithm_version,
-            LEGACY_WU
         );
     }
 }

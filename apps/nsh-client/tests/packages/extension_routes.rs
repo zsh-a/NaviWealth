@@ -31,7 +31,7 @@ export function Page({extension,scope}) {
 }
 "#;
     json!({"manifest":{
-        "id":"route-fixture","name":"Route fixture","version":"1","api":"3",
+        "id":"route-fixture","name":"Route fixture","version":"1","api":"4",
         "slots":["extension-page"],"page_tab":"review",
         "routes":[{"id":"detail","title":"Declared detail","params":{"label":"text","depth":"integer","pinned":"boolean","day":"day"}}]
     },"script":script}).to_string().into_bytes()

@@ -23,7 +23,7 @@ test("record deletion refreshes the loaded native prefix without losing older ro
     locale: "en-US",
     clock: { time: fixtureTime },
     reducedMotion: true,
-    storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
     network: {},
     host: { params: { testMode: true } },
   });

@@ -1,7 +1,7 @@
 import { mount, signal, Text, View, type Accessor } from "nsh";
 import { Button } from "nsh/base";
 import { InteractiveTrend, type ChartPoint } from "naviwealth-sdk/assets/trend";
-import { type QueryResource } from "naviwealth-sdk/runtime";
+import { type QueryResource } from "naviwealth-sdk/queries";
 import { QueryContent, useSwitchHint } from "naviwealth-sdk/ui";
 
 type Series = { period: string; points: ChartPoint[] };

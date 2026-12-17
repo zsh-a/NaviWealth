@@ -14,7 +14,7 @@ pub(crate) const AUTHORING_GUIDE: &str = "\nExtension authoring: use inspect_ext
 
 const NATIVE_PACKAGE_GUIDE: &str = r#"Prepare one metadata-checked extension proposal for explicit owner review. Optional proposal_id revises a pending extension in this conversation with the same package ID. This tool never installs or executes a package.
 
-source_json is UTF-8 JSON containing exactly {manifest,script}. The host validates the source metadata and signs an inert .nshpkg for review. Both fields are required. Manifest fields: id (lowercase ASCII letters, digits and hyphens), name, version, api:"3", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, dependencies, event_review, import_committed, tools, agent_contexts, model_tasks, page_tab, routes, entry_points, draft_kinds.
+source_json is UTF-8 JSON containing exactly {manifest,script}. The host validates the source metadata and signs an inert .nshpkg for review. Both fields are required. Manifest fields: id (lowercase ASCII letters, digits and hyphens), name, version, api:"4", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, dependencies, event_review, import_committed, tools, agent_contexts, model_tasks, page_tab, routes, entry_points, draft_kinds.
 For ordinary habit tracking use record-only packages: slots:[], script:"", permissions:["write-events"], record_kinds:[{id,name,value,pinned}]. Value is {type:"occurrence"}, {type:"quantity",unit,step}, {type:"scale"}, or {type:"duration",step_minutes}. Native quick logs and Review display these records.
 
 Executable packages supply standalone ES module JavaScript, not JSX or TypeScript (there is no on-device compiler). Import built-in modules via "nsh", "nsh:rt", "nsh/base", "naviwealth/native". Export Page({extension,scope}) for extension-page / tab / feature routes and Contribution({extension,scope}) for today-cards, review-sections, account-details, holding-details, record-details or settings. Return native NSH elements, not JSON view trees. Example:
@@ -49,7 +49,7 @@ pub(crate) fn specs() -> [ToolSpec; 2] {
         ToolSpec {
             name: "propose_extension".into(),
             description: NATIVE_PACKAGE_GUIDE.into(),
-            parameters: json!({"type":"object","required":["summary","source_json"],"properties":{"summary":{"type":"string","maxLength":400},"source_json":{"type":"string","maxLength":150000,"description":"JSON text of one native extension source draft, containing only manifest and script.","examples":[r#"{"manifest":{"id":"example","name":"Example","version":"1.0.0","api":"3","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"done","name":"Done","value":{"type":"occurrence"},"pinned":true}]},"script":""}"#]},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
+            parameters: json!({"type":"object","required":["summary","source_json"],"properties":{"summary":{"type":"string","maxLength":400},"source_json":{"type":"string","maxLength":150000,"description":"JSON text of one native extension source draft, containing only manifest and script.","examples":[r#"{"manifest":{"id":"example","name":"Example","version":"1.0.0","api":"4","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"done","name":"Done","value":{"type":"occurrence"},"pinned":true}]},"script":""}"#]},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
         },
     ]
 }

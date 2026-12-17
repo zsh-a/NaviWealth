@@ -19,7 +19,7 @@ test("official listing is generated from the four curated optional manifests and
   assert.deepEqual(catalog.entries.map((entry) => entry.id).sort(), ["afu-wl-scale", "events", "garmin-health", "subs"]);
   assert.ok(catalog.entries.every((entry) => entry.dependencies.length === 0));
   assert.equal(packages.size, 4);
-  assert.equal(catalog.format, 2);
+  assert.equal(catalog.format, 3);
   for (const entry of catalog.entries) {
     const bytes = packages.get(entry.package);
     assert.equal(Buffer.from(entry.root, "base64").length, 32);

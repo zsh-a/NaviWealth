@@ -4,23 +4,7 @@ use crate::common;
 
 use common::*;
 
-const CREDENTIAL: &str = "integration.credential.garmin-health.v1";
-const STATE: &str = "integration.state.garmin-health.v1";
-
-fn prefs(secret: &str, state: Value) -> Vec<(String, String)> {
-    let metadata = json!({
-        "state": state,
-        "coverage": state.get("covered").cloned().unwrap_or_else(||json!([])),
-        "last_success_ms": state.get("last_sync_ms"),
-    });
-    vec![
-        (
-            CREDENTIAL.into(),
-            json!({"secret":secret,"origins":[GARMIN_COM,GARMIN_CN]}).to_string(),
-        ),
-        (STATE.into(), metadata.to_string()),
-    ]
-}
+use common::{GARMIN_CREDENTIAL as CREDENTIAL, GARMIN_STATE as STATE, garmin_preferences as prefs};
 
 fn stored_secret(storage: &MemoryStorage) -> Option<String> {
     serde_json::from_str::<Value>(storage.entries().get(CREDENTIAL)?)
@@ -169,7 +153,7 @@ fn revoking_management_discards_inflight_sync_and_disabling_hides_settings() -> 
     app.press_ready("text:Extensions")?;
     app.press_ready("text:Garmin 健康")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Garmin 健康", GONE)?;
     app.press_ready("label:Back")?;
@@ -338,13 +322,7 @@ fn an_existing_garmin_connection_backfills_energy_for_the_last_thirty_days() -> 
     let stub = garmin_cn();
     let (mut app, storage) = start_in(
         Some(dir.path()),
-        vec![
-            ("secret.garmin-key.v1".into(), "GCDC-test-key".into()),
-            (
-                "garmin.v1".into(),
-                json!({"region": "china", "last_sync_ms": 0}).to_string(),
-            ),
-        ],
+        prefs("GCDC-test-key", json!({"region":"china","last_sync_ms":0})),
         Some(stub.clone()),
     );
     app.wait_for("text:2,314 kcal")?;
@@ -356,8 +334,6 @@ fn an_existing_garmin_connection_backfills_energy_for_the_last_thirty_days() -> 
     let metadata: Value = serde_json::from_str(&storage.entries()[STATE]).unwrap();
     assert_eq!(metadata["state"]["energy_history_synced"], true);
     assert_eq!(stored_secret(&storage).as_deref(), Some("GCDC-test-key"));
-    assert!(!storage.entries().contains_key("secret.garmin-key.v1"));
-    assert!(!storage.entries().contains_key("garmin.v1"));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let older_burn: u32 = db
         .query_row(

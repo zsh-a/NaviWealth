@@ -59,22 +59,12 @@ pub(super) fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>,
 }
 
 pub(super) fn valid_package_bodies(connection: &Connection) -> rusqlite::Result<bool> {
-    let mut query = connection.prepare(
-        "SELECT ext,body,NULL FROM ext_packages WHERE body IS NOT NULL
-         UNION ALL SELECT ext,body,version FROM ext_versions",
-    )?;
-    let rows = query.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, Option<String>>(2)?,
-        ))
-    })?;
-    for row in rows {
-        let (id, body, version) = row?;
-        if navi_extensions::Package::parse_revision(body.as_bytes(), &id, version.as_deref())
-            .is_err()
-        {
+    let mut query = connection.prepare("SELECT ext,body FROM ext_packages")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let body: String = row.get(1)?;
+        if navi_extensions::Package::decode_for(&body, &id).is_err() {
             return Ok(false);
         }
     }

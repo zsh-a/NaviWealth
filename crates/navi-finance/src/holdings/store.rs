@@ -4,13 +4,6 @@ use super::*;
 use crate::repository;
 use navi_storage::sqlite::{Connection, Transaction as SqlTransaction, params};
 
-pub const SCHEMA:&str="
-CREATE TABLE finance_securities(id TEXT PRIMARY KEY NOT NULL,name TEXT NOT NULL,name_key TEXT NOT NULL UNIQUE,account TEXT NOT NULL UNIQUE REFERENCES finance_accounts(name));
-CREATE TABLE finance_trades(id TEXT PRIMARY KEY NOT NULL,security TEXT NOT NULL REFERENCES finance_securities(id),at TEXT NOT NULL,kind TEXT NOT NULL,
-quantity INTEGER NOT NULL CHECK(typeof(quantity)='integer'),price INTEGER NOT NULL CHECK(typeof(price)='integer'),amount INTEGER NOT NULL CHECK(typeof(amount)='integer'),fee INTEGER NOT NULL CHECK(typeof(fee)='integer'),cash TEXT REFERENCES finance_accounts(name));
-CREATE INDEX finance_trades_by_security ON finance_trades(security,at,id);
-CREATE TABLE finance_quotes(security TEXT NOT NULL REFERENCES finance_securities(id),day TEXT NOT NULL,price INTEGER NOT NULL CHECK(typeof(price)='integer'),PRIMARY KEY(security,day));";
-
 /// The mirror is read before commit, so refresh cannot turn a committed
 /// operation into an apparent failure that invites a duplicate retry.
 pub struct Saved {
@@ -152,16 +145,10 @@ fn saved(tx: &SqlTransaction<'_>) -> Result<Saved, Error> {
     book.validate_values()?;
     // Retained network marks participate in valuation after every trade,
     // including backdated changes. Reject overflow before committing either
-    // the trade or its cash postings. Older standalone stores lack this table.
-    let has_market: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='finance_market_quotes')",
-        [], |r| r.get(0),
-    )?;
-    if has_market {
-        crate::market::valued_book(tx, book.clone())
-            .map_err(|_| Error::Invalid)?
-            .validate_values()?;
-    }
+    // the trade or its cash postings.
+    crate::market::valued_book(tx, book.clone())
+        .map_err(|_| Error::Invalid)?
+        .validate_values()?;
     Ok(Saved {
         book,
         entries: repository::transactions(tx)?,

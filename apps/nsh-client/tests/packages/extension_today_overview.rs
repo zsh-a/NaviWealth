@@ -42,16 +42,18 @@ fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), Str
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     today_detail(&mut app)?;
-    for permission in ["read-today", "read-records"] {
-        assert!(
-            db.query_row(
-                "SELECT granted FROM ext_grants WHERE ext='today-overview' AND permission=?1",
-                [permission],
-                |r| r.get::<_, bool>(0)
-            )
-            .unwrap()
-        );
-    }
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM ext_packages", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM ext_grants", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
     app.wait_for("text:Allow AI to use this extension")?;
     assert!(!app.shows("label:/^Permissions, /"));
     back_to_today(&mut app)?;
@@ -86,7 +88,7 @@ fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), Str
     app.press_ready("Save")?;
     app.wait_for("text:Goal 1,800")?;
     assert_eq!(
-        serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["goal_kcal"],
+        serde_json::from_str::<Value>(&storage.entries()["settings.v2"]).unwrap()["goal_kcal"],
         1800.0
     );
     assert!(!app.shows("id:extension-action-garmin-settings"));
@@ -192,7 +194,6 @@ fn seed(dir: &Path) -> rusqlite::Connection {
         created_at_ms: ms,
         input: "Pending lunch private tail".into(),
         correction: String::new(),
-        photo: None,
         attachments: vec![],
         answers: vec![],
         records: vec![Record::Weight {
@@ -204,7 +205,6 @@ fn seed(dir: &Path) -> rusqlite::Connection {
         status: Status::Ready,
         model: String::new(),
         extension_origin: None,
-        legacy_meal: None,
     };
     db.execute(
         "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
@@ -230,10 +230,7 @@ fn generated_today_exact_totals_record_preview_contributions_and_native_commands
     // Yesterday exhausted the monthly budget. Today's CNY expenses still count.
     setting["monthly_budget_minor"] = json!(9900);
     prefs[0].1 = setting.to_string();
-    prefs.extend([
-        ("secret.garmin-key.v1".into(),"GCDC-fixture-key".into()),
-        ("garmin.v1".into(),json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true}).to_string()),
-    ]);
+    prefs.extend(garmin_preferences("GCDC-fixture-key", json!({"region":"china","last_sync_ms":fixed.as_millisecond(),"energy_history_synced":true})));
     let network = garmin_cn();
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),
@@ -249,7 +246,7 @@ fn generated_today_exact_totals_record_preview_contributions_and_native_commands
     })?;
     manager(&mut app)?;
     let foreign = json!({
-        "manifest":{"id":"today-fixture-card","name":"Foreign Today","version":"1.0.0","api":"3","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":1}},
+        "manifest":{"id":"today-fixture-card","name":"Foreign Today","version":"1.0.0","api":"4","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":1}},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";

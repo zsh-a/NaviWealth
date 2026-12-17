@@ -998,8 +998,7 @@ fn draft_session(draft: &Draft) -> Session {
         session.composer = draft.input.clone();
         session.attachments = draft.staged_images();
     } else {
-        // Keep owner corrections and questions visible without replaying legacy
-        // provider tool identities through the new agent runtime.
+        // Preserve corrections and questions as messages without replaying tool calls.
         for turn in &draft.transcript {
             let (role, text, images) = match turn {
                 Turn::Owner { text, images, .. } => (Role::User, text.clone(), images.clone()),
@@ -1063,12 +1062,6 @@ fn draft_session(draft: &Draft) -> Session {
                 created_at_ms: draft.created_at_ms,
                 ..Default::default()
             });
-        }
-        if let Some(first) = session.messages.iter_mut().find(|m| m.role == Role::User)
-            && first.images.is_empty()
-            && let Some(photo) = &draft.photo
-        {
-            first.images.push(photo.clone());
         }
         session.composer = draft.correction.clone();
         session.attachments = draft.staged_images();
@@ -1194,141 +1187,6 @@ fn adopt_draft(draft: &Draft) -> Result<Session, String> {
     Ok(session)
 }
 
-/// Unify retained photo drafts before the app loads its capture and assistant
-/// mirrors. No model work, photo copying or business write is performed.
-/// An invalid row or collision leaves the old inventory untouched.
-pub(super) fn migrate_pending_meals() -> Result<(), String> {
-    use crate::features::capture::{
-        legacy_meal::{MealOrigin, PendingMeal, PendingStatus},
-        model::{MealImage, Record, Status as DraftStatus},
-    };
-    use navi_health::recognition::Recognition;
-    local(|connection| {
-        let tx = connection
-            .unchecked_transaction()
-            .map_err(|e| e.to_string())?;
-        let rows = {
-            let mut query = tx
-                .prepare("SELECT id,created_at_ms,body FROM meal_drafts ORDER BY created_at_ms")
-                .map_err(|e| e.to_string())?;
-            query
-                .query_map([], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, String>(2)?,
-                    ))
-                })
-                .map_err(|e| e.to_string())?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?
-        };
-        if rows.is_empty() {
-            return Ok(());
-        }
-        for (source_id, at, body) in rows {
-            let meal: PendingMeal = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-            if !meal.is_valid() || meal.id != source_id || meal.created_at_ms != at {
-                return Err("invalid meal draft".into());
-            }
-            let has_foods = !meal.foods.is_empty();
-            let slot = match meal.slot {
-                navi_health::meal::MealSlot::Breakfast => copy("Breakfast", "早餐"),
-                navi_health::meal::MealSlot::Lunch => copy("Lunch", "午餐"),
-                navi_health::meal::MealSlot::Dinner => copy("Dinner", "晚餐"),
-                navi_health::meal::MealSlot::Snack => copy("Snack", "加餐"),
-            };
-            let input = format!("{} {} · {}", copy("Meal photo", "餐食照片"), meal.day, slot);
-            let status_text = match meal.status {
-                PendingStatus::Analyzing => copy(
-                    "The earlier recognition was interrupted. Send again to continue.",
-                    "上次识别已中断，重新发送即可继续。",
-                ),
-                PendingStatus::Failed => copy(
-                    "The earlier recognition failed. Send again to continue.",
-                    "上次识别失败，重新发送即可继续。",
-                ),
-                PendingStatus::NoFood => copy(
-                    "The earlier recognition found no food. Send again with a description.",
-                    "上次识别未发现食物，补充描述后重新发送。",
-                ),
-                PendingStatus::Ready => String::new(),
-            };
-            let draft = Draft {
-                id: source_id.clone(),
-                created_at_ms: at,
-                input: input.clone(),
-                correction: String::new(),
-                photo: None,
-                attachments: Vec::new(),
-                answers: Vec::new(),
-                records: vec![Record::Meal {
-                    day: meal.day,
-                    slot: meal.slot,
-                    estimate: Recognition {
-                        title: meal.title.clone(),
-                        foods: meal.foods,
-                        skipped: meal.skipped,
-                    },
-                    source_image: MealImage::Number(1),
-                }],
-                evidence: Vec::new(),
-                transcript: vec![Turn::Owner {
-                    text: input.clone(),
-                    photo: true,
-                    images: vec![meal.photo],
-                }],
-                status: if has_foods {
-                    DraftStatus::Ready
-                } else {
-                    DraftStatus::Failed
-                },
-                model: meal.model.clone().unwrap_or_default(),
-                extension_origin: None,
-                legacy_meal: Some(MealOrigin {
-                    status: meal.status,
-                    model: meal.model,
-                    prompt_version: meal.prompt_version,
-                }),
-            };
-            let mut session = draft_session(&draft);
-            if let Some(card) = session.messages.last_mut() {
-                card.text = status_text;
-            }
-            if !has_foods {
-                // The owner sees the original date/slot and image; normal Send
-                // (with model consent) explicitly revises this exact card.
-                session.composer = input;
-                session.editing_capture = Some(draft.id.clone());
-            }
-            tx.execute(
-                "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
-                rusqlite::params![
-                    draft.id,
-                    at,
-                    serde_json::to_string(&draft).map_err(|e| e.to_string())?
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-            store::create_session(&tx, &session)?;
-            tx.execute("DELETE FROM meal_drafts WHERE id=?1", [source_id])
-                .map_err(|e| e.to_string())?;
-        }
-        store::validate_conversation_drafts(&tx)?;
-        tx.commit().map_err(|e| e.to_string())
-    })
-}
-
-pub(super) fn migrate_drafts() -> Result<(), String> {
-    let linked = local(store::linked_capture_ids)?;
-    for draft in capture::all() {
-        if !linked.contains(&draft.id) {
-            adopt_draft(&draft)?;
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn clear_receipts() {
     RECEIPTS.with(|r| r.borrow_mut().clear());
 }
@@ -1354,77 +1212,6 @@ pub fn set_question_answers(expected: &str, answers: &[AskAnswer]) -> Result<(),
     local(|c| store::save_session(c, &session))?;
     publish(session);
     Ok(())
-}
-
-pub(super) fn import_proposal(
-    session: &mut Session,
-    index: usize,
-    value: Value,
-) -> Result<(), String> {
-    let source = session.pending[index].id.clone();
-    let mut draft = capture::new();
-    draft.id = format!("{source}-record");
-    record_proposal::apply(&value, &mut draft)?;
-    session.messages.push(Message {
-        id: id(),
-        role: Role::Assistant,
-        text: value["text"].as_str().unwrap_or_default().into(),
-        capture_id: Some(draft.id.clone()),
-        created_at_ms: clock::now_ms(),
-        ..Default::default()
-    });
-    session.pending.remove(index);
-    session.updated_at_ms = clock::now_ms();
-    local(|c| {
-        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
-        let body = serde_json::to_string(&draft).map_err(|_| "assistant_storage")?;
-        tx.execute(
-            "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
-            rusqlite::params![draft.id, draft.created_at_ms, body],
-        )
-        .map_err(|_| "assistant_storage")?;
-        store::save_session(&tx, session)?;
-        store::resolve_artifact(
-            &tx,
-            &session.id,
-            &source,
-            ArtifactStatus::Completed,
-            session.updated_at_ms,
-        )?;
-        store::register_followup_artifact(
-            &tx,
-            &session.id,
-            &source,
-            ArtifactKind::Capture,
-            &draft.id,
-            &draft.input,
-            session.updated_at_ms,
-        )?;
-        tx.commit().map_err(|_| "assistant_storage".into())
-    })
-}
-
-pub(super) fn migrate_proposals() -> Result<(), String> {
-    let ids = local(store::session_ids_with_record_proposals)?;
-    if ids.is_empty() {
-        return Ok(());
-    }
-    for id in ids {
-        let mut session = local(|c| store::session(c, &id))?.ok_or("session_missing")?;
-        while let Some((index, value)) =
-            session
-                .pending
-                .iter()
-                .enumerate()
-                .find_map(|(i, p)| match &p.kind {
-                    PendingKind::Records { proposal } => Some((i, proposal.clone())),
-                    _ => None,
-                })
-        {
-            import_proposal(&mut session, index, value)?;
-        }
-    }
-    capture::load()
 }
 
 #[cfg(test)]

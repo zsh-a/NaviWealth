@@ -107,7 +107,7 @@ fn write_photo(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     }
 }
 
-/// Legacy meal preparation uses the shared health core.
+/// Meal preparation uses the shared health core.
 pub fn prepare(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     navi_health::photo::prepare(bytes).ok()
 }
@@ -118,7 +118,7 @@ pub fn prepare_capture(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
 }
 
 fn folder() -> Option<PathBuf> {
-    data_dir().map(|dir| dir.join("meal-photos"))
+    data_dir().map(|dir| dir.join("photos-v1"))
 }
 
 fn path_of(name: &str) -> Option<PathBuf> {
@@ -345,16 +345,11 @@ pub fn sweep_orphans() {
     };
     let files = files();
     spawn(async move {
-        let _ = blocking(move || sweep_files(files, &dir, referenced, candidates)).await;
+        let _ = blocking(move || sweep_files(files, &dir, candidates)).await;
     });
 }
 
-fn sweep_files(
-    files: PhotoFiles,
-    dir: &Path,
-    referenced: HashSet<String>,
-    candidates: Vec<PathBuf>,
-) {
+fn sweep_files(files: PhotoFiles, dir: &Path, candidates: Vec<PathBuf>) {
     let Ok(restoring) = files.lock() else {
         return;
     };
@@ -367,22 +362,6 @@ fn sweep_files(
 
     #[cfg(unix)]
     {
-        // Migrate legacy files one at a time. Each replacement keeps its
-        // original name and bytes, including if it shares data with another.
-        for name in referenced {
-            if !crate::infrastructure::backup::bundle::is_photo_name(&name) {
-                continue;
-            }
-            let path = dir.join(name);
-            let Ok(_guard) = files.lock() else {
-                return;
-            };
-            if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file())
-                && let Ok(bytes) = std::fs::read(&path)
-            {
-                let _ = write_photo(&path, &bytes, true);
-            }
-        }
         if let Ok(_guard) = files.lock()
             && let Err(error) = sweep_blobs(dir)
         {
@@ -390,7 +369,7 @@ fn sweep_files(
         }
     }
     #[cfg(not(unix))]
-    let _ = (dir, referenced);
+    let _ = dir;
 }
 
 #[cfg(unix)]
@@ -533,18 +512,10 @@ mod tests {
         let second = dir.path().join("other-old.jpg");
         let third = dir.path().join("new.jpg");
         let bytes = png(200, 100);
-        std::fs::write(&first, &bytes).unwrap();
-        std::fs::write(&second, &bytes).unwrap();
+        write_photo(&first, &bytes, false).unwrap();
+        write_photo(&second, &bytes, false).unwrap();
         let inode = |path| std::fs::metadata(path).unwrap().ino();
-        assert_ne!(inode(&first), inode(&second));
-
         let files = PhotoFiles::default();
-        sweep_files(
-            files.clone(),
-            dir.path(),
-            HashSet::from(["old.jpg".to_owned(), "other-old.jpg".to_owned()]),
-            Vec::new(),
-        );
         write_photo(&third, &bytes, true).unwrap();
         assert_eq!(inode(&first), inode(&second));
         assert_eq!(inode(&first), inode(&third));

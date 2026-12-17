@@ -187,7 +187,7 @@ pub(crate) mod tests {
     pub(crate) fn package() -> Package {
         let source = json!({
             "manifest":{
-                "id":"model-test","name":"Model","version":"1","api":"3",
+                "id":"model-test","name":"Model","version":"1","api":"4",
                 "slots":["extension-page"],"permissions":["model-tasks"],
                 "model_tasks":[{
                     "id":"summarize","label":"Summarize","instructions":"Summarize this text.",

@@ -20,13 +20,13 @@ test("authoring commands require explicit build destinations and do not accept u
 
 test("inspect reports actual signed byte sizes, permissions and declared export contract", () => {
   const manifest = {
-    id: "test-package", name: "Example", version: "1", api: "3",
+    id: "test-package", name: "Example", version: "1", api: "4",
     slots: ["extension-page", "today-cards"], permissions: ["read-today"],
     routes: [{id: "detail"}],
   };
   const script = "你好";
   assert.deepEqual(describe({manifest, script}, Buffer.alloc(100)), {
-    id: "test-package", name: "Example", version: "1", api: "3",
+    id: "test-package", name: "Example", version: "1", api: "4",
     permissions: ["read-today"], slots: ["extension-page", "today-cards"], page_tab: null,
     routes: ["detail"], required_exports: ["Page", "Contribution"], module_bytes: 6, package_bytes: 100,
   });

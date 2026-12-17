@@ -578,7 +578,7 @@ fn remember_current_category_during_receipt_review_only_takes_effect_on_confirma
     );
     repository::save_rules(&db, &rules).unwrap();
     let mut settings = account(true);
-    settings.push(("finance.auto_record_known.v1".into(), "on".into()));
+    settings.push(("finance.auto_record_known.v2".into(), "on".into()));
     let (mut app, _) = start_in(Some(dir.path()), settings, None);
     let text = format!(
         "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:15\n实付金额：¥12.50\n交易单号：teach\n交易对方：Cafe\n支付方式：零钱",

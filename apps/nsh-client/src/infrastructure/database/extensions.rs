@@ -7,31 +7,32 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
             MAX_STORAGE, OwnerKind, Package, StoredEvent, is_owner_kind_id, valid_extension_id,
         };
         let mut manifests = std::collections::HashMap::new();
-        let mut namespace_ids = std::collections::HashSet::new();
         let mut q = connection.prepare("SELECT ext, body FROM ext_packages")?;
-        for row in q.query_map([], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-        })? {
+        for row in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             let (id, body) = row?;
-            if !valid_extension_id(&id) || !namespace_ids.insert(id.clone()) {
+            let package =
+                Package::decode_for(&body, &id).map_err(|_| rusqlite::Error::InvalidQuery)?;
+            if manifests.insert(id, package.manifest).is_some() {
                 return Err(rusqlite::Error::InvalidQuery);
             }
-            if let Some(body) = body {
-                let package = Package::parse_revision(body.as_bytes(), &id, None)
-                    .map_err(|_| rusqlite::Error::InvalidQuery)?;
-                manifests.insert(id, package.manifest);
-            }
         }
-        bundled_defaults::validate(connection)?;
+        for bundle in crate::extension_host::registry::registry_snapshot::bundled()
+            .map_err(|_| rusqlite::Error::InvalidQuery)?
+        {
+            let manifest = &bundle.manifest;
+            manifests
+                .entry(manifest.id.clone())
+                .or_insert_with(|| manifest.clone());
+        }
         navi_extensions::check_dependency_graph(manifests.values())
             .map_err(|_| rusqlite::Error::InvalidQuery)?;
-        let mut private_schemas = std::collections::HashMap::new();
+        let mut private_owners = std::collections::HashSet::new();
         let mut private = connection.prepare("SELECT ext,body FROM ext_private_data")?;
         for row in
             private.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
         {
             let (id, body) = row?;
-            if !namespace_ids.contains(&id) || body.len() > navi_extensions::MAX_PRIVATE_BYTES {
+            if !valid_extension_id(&id) || body.len() > navi_extensions::MAX_PRIVATE_BYTES {
                 return Err(rusqlite::Error::InvalidQuery);
             }
             let data: navi_extensions::PrivateDatabase =
@@ -42,14 +43,15 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
                     .private_data
                     .as_ref()
                     .is_none_or(|schema| !data.schema.definition_eq(schema))
-            }) || private_schemas.insert(id, data.schema).is_some()
+            }) || !private_owners.insert(id)
             {
                 return Err(rusqlite::Error::InvalidQuery);
             }
         }
-        if manifests.iter().any(|(id, manifest)| {
-            manifest.private_data.is_some() != private_schemas.contains_key(id)
-        }) {
+        if manifests
+            .iter()
+            .any(|(id, manifest)| manifest.private_data.is_some() != private_owners.contains(id))
+        {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let mut pairs =
@@ -196,7 +198,6 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
                         | "event-removed"
                         | "event-restored"
                         | "updated"
-                        | "rolled-back"
                         | "event-kind-added"
                         | "event-kind-updated"
                         | "suggestion-dismissed"
@@ -272,46 +273,6 @@ pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String>
             {
                 return Err(rusqlite::Error::InvalidQuery);
             }
-        }
-        let mut retained_private = std::collections::HashSet::new();
-        let mut versions =
-            connection.prepare("SELECT ext,version,body,archived_at_ms FROM ext_versions")?;
-        let mut seen = std::collections::HashSet::new();
-        for row in versions.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)?,
-            ))
-        })? {
-            let (ext, version, body, at) = row?;
-            let package = Package::parse_revision(body.as_bytes(), &ext, Some(&version))
-                .map_err(|_| rusqlite::Error::InvalidQuery)?;
-            if !manifests.contains_key(&ext)
-                && private_schemas.get(&ext).is_some_and(|schema| {
-                    package
-                        .manifest
-                        .private_data
-                        .as_ref()
-                        .is_some_and(|candidate| schema.definition_eq(candidate))
-                })
-            {
-                retained_private.insert(ext.clone());
-            }
-            if at < 0
-                || jiff::Timestamp::from_millisecond(at).is_err()
-                || manifests.get(&ext).is_some_and(|m| m.version == version)
-                || !seen.insert((ext, version))
-            {
-                return Err(rusqlite::Error::InvalidQuery);
-            }
-        }
-        if private_schemas
-            .keys()
-            .any(|id| !manifests.contains_key(id) && !retained_private.contains(id))
-        {
-            return Err(rusqlite::Error::InvalidQuery);
         }
         let mut kinds = connection.prepare("SELECT ext,id,body FROM ext_event_kinds")?;
         let mut owner_kinds = std::collections::HashMap::new();

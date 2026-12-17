@@ -35,7 +35,6 @@ impl fmt::Display for Currency {
     }
 }
 pub const RATE_SCALE: i64 = 1_000_000;
-pub const SCHEMA: &str = "CREATE TABLE finance_fx_rates(currency TEXT NOT NULL, day TEXT NOT NULL, rate INTEGER NOT NULL CHECK(rate > 0), source TEXT NOT NULL, PRIMARY KEY(currency,day));";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FxRate {
     pub currency: Currency,
@@ -292,7 +291,7 @@ mod tests {
 
     #[test]
     fn dated_rates_missing_future_and_rounding_are_explicit() {
-        let db = navi_storage::memory(&[SCHEMA]).unwrap();
+        let db = navi_storage::memory(&[crate::SCHEMA]).unwrap();
         let day = date(2026, 7, 1);
         assert!(rate_on(&db, Currency::USD, day).unwrap().is_none());
         save_rate(

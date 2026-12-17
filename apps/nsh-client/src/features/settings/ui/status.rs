@@ -33,7 +33,6 @@ fn attention(title: &'static str, detail: &'static str, route: Route) -> impl In
 pub fn status_card() -> impl IntoElement {
     dynamic(|| {
         let backup_status = backup::status();
-        let extensions = crate::extension_host::management_status();
         let capture_attention = crate::features::settings::ui::auto_capture::needs_attention();
         untracked(move || {
             let mut needs: Vec<AnyElement> = Vec::new();
@@ -56,19 +55,6 @@ pub fn status_card() -> impl IntoElement {
                             "已开启的采集渠道需要授权或连接服务",
                         ),
                         Route::AutoCaptureSettings,
-                    )
-                    .into_element(),
-                );
-            }
-            if extensions.recoverable > 0 {
-                needs.push(
-                    attention(
-                        copy("Check extensions", "检查扩展"),
-                        copy(
-                            "An extension package needs replacement",
-                            "有扩展需要替换安装包",
-                        ),
-                        Route::Extensions,
                     )
                     .into_element(),
                 );

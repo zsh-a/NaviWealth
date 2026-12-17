@@ -38,12 +38,8 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
         if !unchanged() {
             return None;
         }
-        let legacy = body_metrics::on(day).map(|entry| entry.metrics);
-        match measurements::evidence_on(day) {
-            measurements::MeasurementEvidence::Legacy => legacy,
-            measurements::MeasurementEvidence::Confirmed(m) => m.metrics,
-            measurements::MeasurementEvidence::Rejected => None,
-        }
+        let saved = body_metrics::on(day).map(|entry| entry.metrics);
+        measurements::evidence_snapshot().composition(day, saved)
     };
     let bmi_text = move || -> Option<String> {
         let kg = typed()

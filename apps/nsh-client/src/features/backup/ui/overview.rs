@@ -47,6 +47,10 @@ pub fn failure_copy(failure: Failure) -> String {
         Failure::Server(status) => s().backup_server(status),
         Failure::WrongPassphrase => s().backup_wrong_passphrase.to_owned(),
         Failure::NotABackup => s().backup_not_backup.to_owned(),
+        Failure::Older => copy(
+            "Keep this file. Convert a backup exported from 0.31.72 on your computer, then select the new file.",
+            "请保留原文件。在电脑上转换 0.31.72 导出的备份后，再选择新文件。",
+        ).into(),
         Failure::Newer => s().backup_newer.to_owned(),
         Failure::Storage => s().backup_storage.to_owned(),
         Failure::IncompatibleExtensions => copy(

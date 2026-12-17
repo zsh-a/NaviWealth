@@ -6,7 +6,7 @@ use common::*;
 use naviwealth_app::infrastructure::backup::{bundle::Bundle, format as backup};
 
 const PASSPHRASE: &str = "correct horse battery";
-const KEPT: &str = "secret.backup-passphrase.v1";
+const KEPT: &str = "secret.backup-passphrase.v2";
 const SHARE: &str = "nsh-extra/share";
 
 fn start_backup(dir: &Path, entries: Vec<(String, String)>) -> (Headless, Arc<MemoryStorage>) {
@@ -46,7 +46,7 @@ fn eventually(what: &str, done: impl Fn() -> bool) {
 }
 
 fn last_export(storage: &MemoryStorage) -> Option<i64> {
-    let kept: Value = serde_json::from_str(storage.entries().get("backup.v1")?).ok()?;
+    let kept: Value = serde_json::from_str(storage.entries().get("backup.v2")?).ok()?;
     kept["last_export_ms"].as_i64()
 }
 
@@ -90,7 +90,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
             .any(|w| w == b"Tomato pasta")
     );
     backup::open(&file, PASSPHRASE).expect("the kept passphrase opens it");
-    assert!(storage.entries()["backup.v1"].contains("last_export_ms"));
+    assert!(storage.entries()["backup.v2"].contains("last_export_ms"));
     app.wait_for("text:/^Last exported: /")?;
     // The settings row says when, with automatic backups off.
     app.press_ready("label:Back")?;
@@ -184,6 +184,13 @@ fn a_wrong_passphrase_or_malformed_file_keeps_current_records() -> Result<(), St
     assert_eq!(stored_meals(dir.path()), before);
     app.press_ready("task-sheet >> label:Close")?;
 
+    pick_backup(&mut app, b"NWBK\x02\x00\x00\x00\x00".to_vec());
+    app.press_ready("Restore from file…")?;
+    app.press_ready("text:Verify backup")?;
+    app.wait_for("text:/^Keep this file. Convert a backup/")?;
+    assert_eq!(stored_meals(dir.path()), before);
+    app.press_ready("task-sheet >> label:Close")?;
+
     // The right passphrase typed for one file never replaces the kept one,
     // and an unreadable database inside still changes nothing.
     let sealed = backup::seal(&bundle, PASSPHRASE, 1, 42).unwrap();
@@ -253,7 +260,7 @@ fn backing_out_of_unsaved_backup_credentials_keeps_the_saved_passphrase() -> Res
     app.type_ready("label:WebDAV folder", "https://example.test/dav/")?;
     app.back()?;
     app.wait_for("label:/^WebDAV folder, /")?;
-    assert!(!storage.entries().contains_key("backup.v1"));
+    assert!(!storage.entries().contains_key("backup.v2"));
     Ok(())
 }
 
@@ -316,7 +323,7 @@ fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<()
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_backup(dir.path(), kept(PASSPHRASE));
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let package = json!({"manifest":{"id":"export-gate","name":"Backup gate","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}"});
+    let package = json!({"manifest":{"id":"export-gate","name":"Backup gate","version":"1","api":"4","slots":["today-cards"]},"script":"export function Contribution(){return null;}"});
     let package = navi_extensions::Package::from_source_json(package.to_string().as_bytes())
         .unwrap()
         .encode()
@@ -338,17 +345,6 @@ fn ordinary_backup_rejects_obsolete_package_bodies_until_replaced() -> Result<()
         [package.to_string()],
     )
     .unwrap();
-    db.execute(
-        "INSERT INTO ext_versions VALUES('export-gate','0',?1,1)",
-        [obsolete.to_string()],
-    )
-    .unwrap();
-    app.press_ready("Export backup file")?;
-    app.wait_for("text:Replace incompatible extension packages before exporting a backup.")?;
-    assert!(exports(dir.path()).is_empty());
-
-    db.execute("DELETE FROM ext_versions WHERE ext='export-gate'", [])
-        .unwrap();
     app.call_fake(
         SHARE,
         "answer",

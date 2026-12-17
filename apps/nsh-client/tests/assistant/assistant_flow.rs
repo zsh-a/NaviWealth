@@ -350,37 +350,6 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
 }
 
 #[test]
-fn legacy_text_proposal_still_opens_as_an_unsent_draft_after_upgrade() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    let (app, storage) = start_in(Some(dir.path()), vec![], None);
-    drop(app);
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let legacy = json!({"id":"legacy-chat","title":"Lunch","created_at_ms":1,"updated_at_ms":2,
-        "messages":[],"history":[],"status":"idle",
-        "pending":[{"id":"legacy-proposal","kind":{"kind":"capture","text":"Lunch cost 20 CNY, paid in cash."}}]});
-    common::provider::write_assistant_record(&db, &legacy);
-    let (mut app, _) = start_in(
-        Some(dir.path()),
-        storage.entries().into_iter().collect(),
-        None,
-    );
-    app.press_ready("label:Personal Agent")?;
-    app.press_ready("text:Open record draft")?;
-    settle();
-    assert!(records(dir.path(), "capture_drafts").is_empty());
-    assert_eq!(
-        records(dir.path(), "assistant_sessions")[0]["composer"],
-        "Lunch cost 20 CNY, paid in cash."
-    );
-    assert!(
-        navi_finance::repository::transactions(&db)
-            .unwrap()
-            .is_empty()
-    );
-    Ok(())
-}
-
-#[test]
 fn structured_records_survive_restart_then_edit_save_and_undo_without_recognition()
 -> Result<(), String> {
     let mut money = money_record("35.00");
@@ -1147,7 +1116,7 @@ fn first_grant_covers_follow_up_messages() -> Result<(), String> {
         Reply::Text("Second answer."),
     ]);
     let mut entries = provider.account();
-    entries.retain(|(key, _)| key != "assistant.access.v1");
+    entries.retain(|(key, _)| key != "assistant.access.v2");
     let (mut app, _) = start(entries, None);
     app.press_ready("label:Personal Agent")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Agree and send".into()));

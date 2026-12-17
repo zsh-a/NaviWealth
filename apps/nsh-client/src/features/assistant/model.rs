@@ -585,13 +585,6 @@ pub enum PendingKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rule: Option<MemoryRule>,
     },
-    /// Legacy text-only proposals remain readable in old chats and backups.
-    Capture {
-        text: String,
-    },
-    Records {
-        proposal: Value,
-    },
     Extension {
         proposal: Box<crate::features::extensions::extension_proposal::ExtensionDraft>,
     },

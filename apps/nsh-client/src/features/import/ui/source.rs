@@ -29,59 +29,6 @@ pub(super) fn open_error(failure: data::OpenFailure) -> &'static str {
     }
 }
 
-pub(super) fn recovery_body(
-    name: &str,
-    busy: Signal<bool>,
-    error: Signal<Option<String>>,
-) -> impl IntoElement {
-    let recover = if data::canonical_available() {
-        Btn::primary()
-            .label(|| tr::copy("Reparse draft", "重新解析草稿").into())
-            .busy(move || busy.get())
-            .on_press(move || {
-                if busy.get_untracked() { return; }
-                busy.set(true);
-                error.set(None);
-                tasks::spawn_app(async move {
-                    if destructive(
-                        tr::copy("Reparse draft?", "重新解析草稿？"),
-                        tr::copy("Unconfirmed mappings, row edits and selections will be reset only if parsing succeeds. Saved records and mappings are unchanged.", "重新解析成功后，会清除本次的账户关联、编辑和选择。已保存的交易和关联不变。"),
-                        s().cancel,
-                        tr::copy("Reparse", "重新解析"),
-                    ).await && let Err(failure) = data::reparse_retained().await {
-                        error.try_set(Some(open_error(failure).into()));
-                    }
-                    busy.try_set(false);
-                });
-            }).into_element()
-    } else {
-        Btn::primary()
-            .label(|| tr::copy("Manage extensions", "管理扩展").into())
-            .on_press(|| nav::push(nav::Route::Extensions))
-            .into_element()
-    };
-    view().gap_4()
-        .child(empty_state(Icon::Receipt, || tr::copy("Retained statement draft", "保留的账单草稿").into())
-            .body(|| tr::copy("Reparse the saved file, then review its transactions before confirming.", "请重新解析保留的文件，核对交易后再确认。").into()))
-        .child(text(name.to_owned()).typo(Type::Subhead).text_color(color::body()))
-        .child(recover)
-        .child(Btn::ghost()
-            .label(|| tr::copy("Discard draft", "放弃草稿").into())
-            .disabled(move || busy.get())
-            .on_press(move || {
-                tasks::spawn_app(async move {
-                    if destructive(
-                        tr::copy("Discard import?", "放弃导入？"),
-                        tr::copy("The retained file and its unconfirmed edits will be removed. Saved records are unchanged.", "保留的文件及未确认的修改将被删除，已保存的记录不受影响。"),
-                        s().cancel,
-                        tr::copy("Discard", "放弃"),
-                    ).await {
-                        fail(error, data::discard());
-                    }
-                });
-            }))
-}
-
 pub(super) fn entry_body(
     pick: impl Fn(data::Reader) + Copy + 'static,
     busy: Signal<bool>,

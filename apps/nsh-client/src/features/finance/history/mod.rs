@@ -77,7 +77,7 @@ struct Attempt {
     rows: usize,
     failed: bool,
 }
-const ATTEMPTS: &str = "history.attempts.v1";
+const ATTEMPTS: &str = "history.attempts.v2";
 const RETRY_SECS: i64 = 300;
 #[derive(Clone, Default, PartialEq)]
 struct Recent(Option<Rc<Vec<Attempt>>>);

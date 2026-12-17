@@ -34,11 +34,9 @@ pub(super) fn detail_body(
     let update_id = id.clone();
     let ai_id = id.clone();
     let ai_version = manifest.version.clone();
-    let bundled_id = id.clone();
     let store_id = id.clone();
     let can_download = store::is_configured();
     let manage_id = id.clone();
-    let version_id = id.clone();
     let enabled = ext.enabled;
     let kinds = extensions::package_kinds(&id);
     let pinned = kinds
@@ -225,28 +223,27 @@ pub(super) fn detail_body(
                     .on_press(move || ui.refresh_store())
             },
         ))
-        .child(dynamic(move || version_history(version_id.clone(), ui)))
         .child(detail_kit::facts(
             copy("Mounts", "挂载位置"),
             mounts(manifest, Some(pinned)),
         ))
         .child(detail_kit::facts(
-            copy("Compatibility and tests", "兼容与测试"),
+            copy("Package details", "扩展包详情"),
             vec![
                 (
                     copy("Host API", "宿主 API").into(),
                     format!("v{}", manifest.api),
                 ),
                 (
-                    copy("Package manifest", "扩展清单").into(),
-                    copy("Passed", "通过").into(),
+                    copy("Version", "版本").into(),
+                    version_label.get(),
                 ),
             ],
         ))
-        .child(detail_kit::delete_action(|| copy("Uninstall extension", "卸载扩展").into(), move || busy.get(), move || {
+        .children((!ext.bundled()).then(||detail_kit::delete_action(|| copy("Uninstall extension", "卸载扩展").into(), move || busy.get(), move || {
             let id = uninstall_id.clone();
             let dialog = nsh_base::alert_dialog().title(copy("Uninstall extension?", "卸载扩展？"))
-                .description(copy("Its contributions will disappear. You can keep its private data and reviewed versions for a future installation.", "卸载后挂载的内容会消失；可以保留数据和已审查版本供重新安装时使用。"))
+                .description(copy("Its contributions will disappear. You can keep its private data for a future installation.", "卸载后挂载的内容会消失；可以保留数据供重新安装时使用。"))
                 .cancel("cancel", copy("Cancel", "取消"))
                 .action("export", copy("Export first", "先导出"))
                 .action("keep", copy("Uninstall and keep data", "卸载并保留数据"))
@@ -263,7 +260,7 @@ pub(super) fn detail_body(
                 };
                 match extensions::uninstall(&id, keep) { Ok(()) => nav::pop(), Err(e) => { error.try_set(Some(e)); } };
             });
-        }));
+        })));
     let data_body = view()
         .gap_3()
         .child(dynamic(move || {
@@ -366,27 +363,6 @@ pub(super) fn detail_body(
         .child(identity)
         .child(open_page)
         .child(dynamic(move || {
-            view().children(extensions::bundled_update(&bundled_id).map(|version| {
-                let bundled_id = bundled_id.clone();
-                view()
-                    .gap_2()
-                    .child(
-                        text(format!(
-                            "{} · v{version}",
-                            copy("Built-in update available", "有内置更新")
-                        ))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted()),
-                    )
-                    .child(
-                        Btn::tonal()
-                            .label(|| copy("Review built-in update", "审查内置更新").into())
-                            .busy(move || busy.get())
-                            .on_press(move || ui.bundled(bundled_id.clone())),
-                    )
-            }))
-        }))
-        .child(dynamic(move || {
             let Some(entry) = store::entry(&store_id).filter(|_| can_download) else {
                 return view().into_element();
             };
@@ -456,11 +432,10 @@ pub(super) fn detail_body(
         .children(has_permissions.then(crate::features::settings::ui::kit::row_divider))
         .child(setting_details_row(
             Icon::Archive,
-            || copy("Package & versions", "扩展包与版本"),
+            || copy("Package", "扩展包"),
             move || {
                 summary_id.with(|id| {
-                    let update = extensions::bundled_update(id).is_some()
-                        || (can_download && store::update_available(id));
+                    let update = can_download && store::update_available(id);
                     if update {
                         copy("Update available", "有可用更新").into()
                     } else {
@@ -470,9 +445,7 @@ pub(super) fn detail_body(
             },
             move || {
                 summary_id.with(|id| {
-                    if extensions::bundled_update(id).is_some()
-                        || (can_download && store::update_available(id))
-                    {
+                    if can_download && store::update_available(id) {
                         color::caution()
                     } else {
                         color::muted()
@@ -513,71 +486,6 @@ fn version_title(id: &str, version: &str) -> String {
     }
 }
 
-fn version_history(id: String, ui: ReviewUi) -> impl IntoElement {
-    let mut rows = view();
-    let mut previous_day = None;
-    for version in extensions::history(&id) {
-        let revision = version.version;
-        if let Some(ms) = version.archived_at_ms {
-            let day = clock::day_of(ms);
-            if previous_day.replace(day) != Some(day) {
-                rows = rows.child(
-                    text(format!("{} · {day}", copy("Archived", "已归档")))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted())
-                        .pt_3()
-                        .role(AccessibilityRole::Header),
-                );
-            }
-        }
-        let current = version.archived_at_ms.is_none();
-        let title = if current {
-            version_title(&id, &revision)
-        } else {
-            format!("v{revision}")
-        };
-        let action = if current || version.retired {
-            text(if current {
-                copy("Current", "当前")
-            } else {
-                copy("Requires retired host", "需要旧版宿主")
-            })
-            .typo(Type::Subhead)
-            .text_color(if current {
-                color::positive()
-            } else {
-                color::muted()
-            })
-            .into_element()
-        } else {
-            let target = id.clone();
-            let label = format!("{} v{revision}", copy("Rollback to", "回滚到"));
-            Btn::ghost()
-                .label(|| copy("Rollback", "回滚").into())
-                .disabled(move || ui.busy.get())
-                .on_press(move || ui.rollback(target.clone(), revision.clone()))
-                .accessibility_label(move || Some(label.clone().into()))
-                .into_element()
-        };
-        rows = rows.child(
-            view()
-                .flex_row()
-                .items_center()
-                .flex_wrap()
-                .gap_2()
-                .min_h(px(compact::ROW))
-                .child(
-                    text(title)
-                        .typo(Type::Body)
-                        .text_color(color::ink())
-                        .flex_1()
-                        .min_w(px(96.0)),
-                )
-                .child(action),
-        );
-    }
-    rows
-}
 pub(super) fn audit_label(event: &str) -> &'static str {
     match event {
         "contract-passed" => copy("Contract check passed", "契约检查通过"),
@@ -600,7 +508,6 @@ pub(super) fn audit_label(event: &str) -> &'static str {
         "event-removed" => copy("Event removed", "删除事件"),
         "event-restored" => copy("Event restored", "恢复事件"),
         "updated" => copy("Version updated", "版本更新"),
-        "rolled-back" => copy("Version rolled back", "版本回滚"),
         "event-kind-added" => copy("Event kind added", "新增事件类型"),
         "event-kind-updated" => copy("Event kind updated", "修改事件类型"),
         "suggestion-dismissed" => copy("Suggestion dismissed", "已关闭建议"),

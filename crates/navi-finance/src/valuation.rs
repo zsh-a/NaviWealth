@@ -11,13 +11,8 @@ use navi_storage::sqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const SCHEMA: &str = "CREATE TABLE finance_valuation_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT,day TEXT NOT NULL,captured_at TEXT NOT NULL,body TEXT NOT NULL);";
 // Timestamps are stored in canonical UTC. Removing Z makes a whole second
 // sort before a fractional instant in the same second.
-pub const HISTORY_INDEXES: &str = "
-CREATE INDEX finance_snapshot_by_time ON finance_valuation_snapshots(rtrim(captured_at,'Z') DESC, id DESC, captured_at, json_extract(body,'$.net'),json_extract(body,'$.missing'));
-CREATE INDEX finance_snapshot_by_day ON finance_valuation_snapshots(day,id DESC,
-    CASE WHEN json_array_length(body,'$.missing')=0 THEN json_extract(body,'$.net') END);";
 pub const TABLES: &[&str] = &["finance_valuation_snapshots"];
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

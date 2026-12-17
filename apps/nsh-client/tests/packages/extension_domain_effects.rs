@@ -49,7 +49,7 @@ export function Page(props){
       button("Prepare lunch batch",()=>prepare(false)),button("Invalid batch",()=>prepare(true)),label(error())
     ];});
 }"#;
-    let bytes=json!({"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"3","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script}).to_string();
+    let bytes=json!({"manifest":{"id":"batch-proposer","name":"Batch proposer","version":"2.1","api":"4","slots":["extension-page"],"permissions":["propose-records"],"draft_kinds":["money","meal","weight"]},"script":script}).to_string();
     install(
         &mut app,
         "batch-proposer",
@@ -161,7 +161,7 @@ export function Page(props){
     insert(root,button("Fail state",()=>advance(true)));
     insert(root,()=>label(error()));return root;
 }"#;
-    let bytes = json!({"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"3","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script}).to_string();
+    let bytes = json!({"manifest":{"id":"state-probe","name":"State probe","version":"2.1","api":"4","slots":["extension-page"],"permissions":["read-portfolio"]},"script":script}).to_string();
     install(&mut app, "state-probe", "State probe", bytes.as_bytes())?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Read current portfolio (account balances and holdings)")?;
@@ -309,7 +309,6 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
         created_at_ms: now,
         input: "SECRET_UNSENT_DRAFT".into(),
         correction: String::new(),
-        photo: None,
         attachments: vec![],
         answers: vec![],
         records: vec![Record::Weight {
@@ -321,7 +320,6 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
         status: Status::Ready,
         model: String::new(),
         extension_origin: None,
-        legacy_meal: None,
     };
     db.execute(
         "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
@@ -553,7 +551,6 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
             created_at_ms: ms - index,
             input: format!("PRIVATE_CALENDAR_DRAFT_{index}"),
             correction: String::new(),
-            photo: None,
             attachments: vec![],
             answers: vec![],
             records: vec![Record::Weight {
@@ -565,7 +562,6 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
             status: Status::Ready,
             model: String::new(),
             extension_origin: None,
-            legacy_meal: None,
         };
         db.execute(
             "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES(?1,?2,?3)",
@@ -577,13 +573,10 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
         )
         .unwrap();
     }
-    let entries = vec![
-        ("secret.garmin-key.v1".into(), "GCDC-fixture-key".into()),
-        (
-            "garmin.v1".into(),
-            json!({"region":"china","last_sync_ms":ms,"energy_history_synced":true}).to_string(),
-        ),
-    ];
+    let entries = garmin_preferences(
+        "GCDC-fixture-key",
+        json!({"region":"china","last_sync_ms":ms,"energy_history_synced":true}),
+    );
     let network = garmin_cn();
     let (mut app, _) = start_in_with_clock(
         Some(dir.path()),

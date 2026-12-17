@@ -436,7 +436,7 @@ mod tests {
         let measurement = navi_health::measurement::Measurement {
             weight_grams: 58_050,
             resistance_ohm: Some(506.0),
-            raw_impedances: vec![],
+
             metrics: Some(metrics),
             profile,
             algorithm_version: navi_health::measurement::ALGORITHM_VERSION.into(),

@@ -218,8 +218,6 @@ pub struct Strings {
     pub age_years: &'static str,
     pub birth_date: &'static str,
     pub pick_birth_date: &'static str,
-    pub legacy_age: &'static str,
-    pub birth_date_legacy_note: &'static str,
     pub error_birth_date: &'static str,
     pub sex: &'static str,
     pub male: &'static str,

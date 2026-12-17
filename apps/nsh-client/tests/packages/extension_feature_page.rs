@@ -69,13 +69,13 @@ fn installed_feature_owns_review_only_when_selected_and_uses_native_budget_confi
     let (mut app, storage) = start_in(
         Some(dir.path()),
         vec![(
-            "settings.v1".into(),
+            "settings.v2".into(),
             json!({"monthly_budget_minor":200_000}).to_string(),
         )],
         None,
     );
     let budget = || {
-        serde_json::from_str::<Value>(&storage.entries()["settings.v1"]).unwrap()["monthly_budget_minor"].clone()
+        serde_json::from_str::<Value>(&storage.entries()["settings.v2"]).unwrap()["monthly_budget_minor"].clone()
     };
     app.press_ready("label:Review")?;
     assert!(!app.shows("Use default page"));

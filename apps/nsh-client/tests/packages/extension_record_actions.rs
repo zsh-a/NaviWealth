@@ -61,7 +61,7 @@ export function Page(props){{
     );
     let bytes = json!({
         "manifest":{
-            "id":"native-record-fixture","name":"Record actions fixture","version":"2.1","api":"3",
+            "id":"native-record-fixture","name":"Record actions fixture","version":"2.1","api":"4",
             "slots":["extension-page"],"permissions":["read-records"],
             "inputs":{"records":{"days":7,"kinds":["meal","weight","garmin"]}}
         },

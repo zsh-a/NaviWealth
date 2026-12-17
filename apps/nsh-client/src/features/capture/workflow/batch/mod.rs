@@ -545,7 +545,7 @@ fn commit_in(
         [&draft.id],
         |r| r.get::<_, String>(0),
     )?;
-    let mut persisted = Draft::decode(&original)?;
+    let mut persisted = serde_json::from_str::<Draft>(&original)?;
     // The composer can reopen with an unsent correction which the owner clears
     // before confirming. Only the validated result and evidence are consumed.
     if !persisted.transcript.is_empty() && draft.correction.trim().is_empty() {
@@ -588,22 +588,14 @@ fn commit_in(
                     title: estimate.title.clone(),
                     foods: estimate.foods.clone(),
                     photo: draft.meal_photo(*source_image)?,
-                    model: if draft.extension_origin.is_some() {
-                        None
-                    } else {
-                        draft.legacy_meal.as_ref().map_or_else(
-                            || Some(draft.model.clone()),
-                            |origin| origin.model.clone(),
-                        )
-                    },
-                    prompt_version: if draft.extension_origin.is_some() {
-                        None
-                    } else {
-                        draft.legacy_meal.as_ref().map_or_else(
-                            || Some(PROMPT_VERSION.into()),
-                            |origin| origin.prompt_version.clone(),
-                        )
-                    },
+                    model: draft
+                        .extension_origin
+                        .is_none()
+                        .then(|| draft.model.clone()),
+                    prompt_version: draft
+                        .extension_origin
+                        .is_none()
+                        .then(|| PROMPT_VERSION.into()),
                     extension_origin: draft.extension_origin.as_ref().map(|origin| {
                         navi_health::meal::MealExtensionOrigin {
                             id: origin.id.clone(),

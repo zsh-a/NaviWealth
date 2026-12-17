@@ -13,7 +13,7 @@ static SHARE_BACKEND: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn package(version: &str) -> Value {
     json!({
         "manifest": {
-            "id": ID, "name": "Export test", "version": version, "api": "3",
+            "id": ID, "name": "Export test", "version": version, "api": "4",
             "slots": ["today-cards"], "permissions": ["write-events"], "owner_defined_kinds": true,
             "record_kinds": [{"id":"coffee","name":"Coffee marker","value":{"type":"occurrence"},"pinned":true}],
             "private_data": {"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}
@@ -122,7 +122,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     assert!(
         !storage
             .entries()
-            .get("backup.v1")
+            .get("backup.v2")
             .is_some_and(|v| v.contains("last_export_ms"))
     );
 
@@ -182,12 +182,12 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     let (mut app, storage) = start_in(Some(dir.path()), account(false), None);
     install(&mut app)?;
     pick(&mut app, package("2.0.0").to_string().into_bytes());
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Review update")?;
     app.press_ready("Apply update")?;
     app.wait_for("text:v2.0.0 · Local package")?;
-    // Scope fixtures: the real imported package and its real archived revision,
+    // Scope fixtures: the current signed package,
     // plus historical owner rows that need not be recreated through date controls.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute(
@@ -250,7 +250,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
         Some("Export readable data?") => DialogAnswer::Press("Export readable data".into()),
         title => panic!("unexpected dialog: {title:?}"),
     });
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for("text:Extension data exported")?;
     let paths = shared_paths(&mut app)?;
@@ -263,7 +263,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     );
     let data: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(data["format"], "naviwealth-extension-data");
-    assert_eq!(data["version"], 2);
+    assert_eq!(data["version"], 3);
     assert_eq!(data["manifest"]["version"], "2.0.0");
     assert_eq!(
         serde_json::from_value::<Package>(data["package"].clone())
@@ -282,14 +282,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     // The typed export preserves the default false pin explicitly.
     assert_eq!(data["owner_kinds"][0]["kind"]["name"], "Own custom kind");
     assert_eq!(data["owner_kinds"][0]["archived"], true);
-    assert_eq!(data["archived_versions"][0]["manifest"]["version"], "1.0.0");
-    assert_eq!(
-        serde_json::from_value::<Package>(data["archived_versions"][0]["package"].clone())
-            .unwrap()
-            .manifest
-            .version,
-        "1.0.0"
-    );
+    assert!(data.get("archived_versions").is_none());
     assert_eq!(
         data["dismissed_suggestions"],
         json!([{"key":"dismiss-own","at_ms":1}])
@@ -302,12 +295,12 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
     assert!(
         !storage
             .entries()
-            .get("backup.v1")
+            .get("backup.v2")
             .is_some_and(|v| v.contains("last_export_ms"))
     );
     let installed = || {
         db.query_row(
-            "SELECT body IS NOT NULL FROM ext_packages WHERE ext=?1",
+            "SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext=?1)",
             [ID],
             |r| r.get::<_, bool>(0),
         )
@@ -318,7 +311,7 @@ fn scoped_data_requires_consent_and_export_first_never_uninstalls() -> Result<()
 
     // A separate destructive confirmation is required; the shared handoff survives it.
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Export test", GONE)?;
     assert!(!installed());

@@ -5,7 +5,7 @@ use crate::infrastructure::clock;
 use nsh_core::{prelude::*, storage::Storage};
 use std::rc::Rc;
 
-const KEY: &str = "finance.auto_record_known.v1";
+const KEY: &str = "finance.auto_record_known.v2";
 
 #[derive(Clone, PartialEq)]
 struct Permission {

@@ -762,7 +762,7 @@ mod tests {
 
     fn manifest() -> Manifest {
         Manifest::parse(r#"{
-            "id":"asset-test","name":"Asset Test","version":"1","api":"3",
+            "id":"asset-test","name":"Asset Test","version":"1","api":"4",
             "slots":["extension-page"],"page_tab":"assets",
             "permissions":["read-asset-history","read-portfolio"],
             "entry_points":[{"kind":"asset-history","route":"history"},{"kind":"archived-accounts","route":"archive"},{"kind":"closed-holdings","route":"closed"},

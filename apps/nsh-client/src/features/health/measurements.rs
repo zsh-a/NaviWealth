@@ -54,12 +54,12 @@ impl Source {
     }
 }
 
+#[cfg(test)]
 impl Default for Source {
     fn default() -> Self {
-        // Provenance of confirmations produced before independent extensions.
         Self {
             extension: "local-measurement".into(),
-            version: "legacy".into(),
+            version: "1.0.0".into(),
         }
     }
 }
@@ -80,7 +80,6 @@ pub struct Start {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Preview {
-    #[serde(default)]
     pub source: Source,
     pub session_id: String,
     pub token: String,
@@ -149,7 +148,7 @@ fn live() -> Signal<Live> {
 struct DraftQuarantine(HashSet<String>);
 
 fn quarantine_key(source: &Source) -> String {
-    format!("measurement.draft-quarantine.{}.v1", source.extension)
+    format!("measurement.draft-quarantine.{}.v2", source.extension)
 }
 
 fn drafts_quarantined(source: &Source) -> bool {
@@ -202,13 +201,13 @@ fn weight_on(c: &Connection, day: Day) -> rusqlite::Result<Option<f64>> {
 /// Distinguishes absent scale provenance from evidence that cannot be trusted.
 #[derive(Clone, PartialEq)]
 pub enum MeasurementEvidence {
-    Legacy,
+    Unattributed,
     Confirmed(Measurement),
     Rejected,
 }
 
 /// All persisted provenance is decoded and validated once per committed
-/// revision. Missing rows are legacy only after a successful authoritative load.
+/// revision. Distinguish an absent source from an unreadable one.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct EvidenceSnapshot(Option<Arc<BTreeMap<Day, MeasurementEvidence>>>);
 
@@ -219,17 +218,17 @@ impl EvidenceSnapshot {
             .map_or(MeasurementEvidence::Rejected, |rows| {
                 rows.get(&day)
                     .cloned()
-                    .unwrap_or(MeasurementEvidence::Legacy)
+                    .unwrap_or(MeasurementEvidence::Unattributed)
             })
     }
 
     pub(crate) fn composition(
         &self,
         day: Day,
-        legacy: Option<navi_health::bodycomp::BodyMetrics>,
+        saved: Option<navi_health::bodycomp::BodyMetrics>,
     ) -> Option<navi_health::bodycomp::BodyMetrics> {
         match self.0.as_ref()?.get(&day) {
-            None | Some(MeasurementEvidence::Legacy) => legacy,
+            None | Some(MeasurementEvidence::Unattributed) => saved,
             Some(MeasurementEvidence::Confirmed(measurement)) => measurement.metrics.clone(),
             Some(MeasurementEvidence::Rejected) => None,
         }
@@ -300,7 +299,7 @@ pub(crate) fn publish_update(update: EvidenceUpdate) {
             }
             signal.update(|snapshot| {
                 if let Some(rows) = snapshot.0.as_mut() {
-                    if evidence == MeasurementEvidence::Legacy {
+                    if evidence == MeasurementEvidence::Unattributed {
                         Arc::make_mut(rows).remove(&day);
                     } else {
                         Arc::make_mut(rows).insert(day, evidence);
@@ -321,7 +320,7 @@ pub fn evidence_on(day: Day) -> MeasurementEvidence {
 pub fn measurement_on(day: Day) -> Option<navi_health::measurement::Measurement> {
     match evidence_on(day) {
         MeasurementEvidence::Confirmed(measurement) => Some(measurement),
-        MeasurementEvidence::Legacy | MeasurementEvidence::Rejected => None,
+        MeasurementEvidence::Unattributed | MeasurementEvidence::Rejected => None,
     }
 }
 
@@ -357,7 +356,7 @@ fn read_day_evidence(c: &Connection, day: Day) -> rusqlite::Result<MeasurementEv
         )
         .optional()?;
     Ok(match row {
-        None => MeasurementEvidence::Legacy,
+        None => MeasurementEvidence::Unattributed,
         Some((id, body, kg, metrics)) => {
             validate_evidence(&key, &id, &body, kg, metrics.as_deref())
                 .map_or(MeasurementEvidence::Rejected, |saved| {
@@ -971,7 +970,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_database_is_rejected_rather_than_legacy() {
+    fn unavailable_database_is_rejected_rather_than_unattributed() {
         let config =
             nsh_engine::EngineConfig::new(nsh_engine::Root::of::<UnavailableDatabaseProbe>());
         let mut app = nsh_testing::Headless::start(config).unwrap();
@@ -1201,8 +1200,8 @@ mod tests {
     }
     fn profile_storage() -> std::sync::Arc<nsh_testing::MemoryStorage> {
         nsh_testing::MemoryStorage::new(vec![(
-            "settings.v1".into(),
-            serde_json::json!({"height_cm":170,"age_years":23,"sex":"male"}).to_string(),
+            "settings.v2".into(),
+            serde_json::json!({"height_cm":170,"birth_date":"2003-01-01","sex":"male"}).to_string(),
         )])
     }
     fn probe_with_storage(
@@ -1287,7 +1286,7 @@ mod tests {
             let mut config =
                 nsh_engine::EngineConfig::new(nsh_engine::Root::of::<AlgorithmPreferenceProbe>());
             config.storage = Some(nsh_testing::MemoryStorage::new(vec![(
-                "settings.v1".into(), serde_json::json!({"height_cm":170,"birth_date":"2000-01-01","sex":"male","scale_algorithm":value}).to_string()
+                "settings.v2".into(), serde_json::json!({"height_cm":170,"birth_date":"2000-01-01","sex":"male","scale_algorithm":value}).to_string()
             )]));
             let mut app = nsh_testing::Headless::start(config).unwrap();
             app.wait_for("Preference preserved").unwrap();
@@ -1303,7 +1302,7 @@ mod tests {
         app.press("Stable").unwrap();
         app.wait_for("Review").unwrap();
         let db = Connection::open_with_flags(
-            dir.path().join("naviwealth.sqlite"),
+            dir.path().join("naviwealth-v1.sqlite"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
         )
         .unwrap();
@@ -1377,7 +1376,7 @@ mod tests {
     fn measurement_on_in(c: &Connection, day: Day) -> Option<Measurement> {
         match evidence_on_in(c, day) {
             MeasurementEvidence::Confirmed(measurement) => Some(measurement),
-            MeasurementEvidence::Legacy | MeasurementEvidence::Rejected => None,
+            MeasurementEvidence::Unattributed | MeasurementEvidence::Rejected => None,
         }
     }
     fn draft(c: &Connection, with_impedance: bool) -> Draft {
@@ -1504,8 +1503,8 @@ mod tests {
             p.measurement.weight_grams
         );
         assert_eq!(
-            recalculated.measurement.raw_impedances,
-            p.measurement.raw_impedances
+            recalculated.measurement.resistance_ohm,
+            p.measurement.resistance_ohm
         );
         assert_eq!(recalculated.measurement.profile, p.measurement.profile);
         assert_eq!(recalculated.measured_at_ms, p.measured_at_ms);
@@ -1633,8 +1632,8 @@ mod tests {
             original.evidence(day) == MeasurementEvidence::Confirmed(d.preview.measurement.clone())
         );
         reconcile_weight_in_transaction(&c, &day.to_string(), Some(70.0)).unwrap();
-        assert!(read_snapshot(&c).unwrap().evidence(day) == MeasurementEvidence::Legacy);
-        // An unreadable source never grants legacy fallback.
+        assert!(read_snapshot(&c).unwrap().evidence(day) == MeasurementEvidence::Unattributed);
+        // An unreadable source cannot validate the independent body metrics.
         assert!(EvidenceSnapshot::default().evidence(day) == MeasurementEvidence::Rejected);
     }
 
@@ -1667,20 +1666,20 @@ mod tests {
         assert_eq!(measurement_on_in(&c, day), None);
         assert!(matches!(
             evidence_on_in(&c, day),
-            MeasurementEvidence::Legacy
+            MeasurementEvidence::Unattributed
         ));
         keep(&c, &d);
         assert_eq!(measurement_on_in(&c, day), None);
         assert!(matches!(
             evidence_on_in(&c, day),
-            MeasurementEvidence::Legacy
+            MeasurementEvidence::Unattributed
         ));
         c.execute("INSERT INTO weights VALUES(?1,58.1,1)", [day.to_string()])
             .unwrap();
         assert_eq!(measurement_on_in(&c, day), None);
         assert!(matches!(
             evidence_on_in(&c, day),
-            MeasurementEvidence::Legacy
+            MeasurementEvidence::Unattributed
         ));
         c.execute(
             "INSERT INTO body_metrics VALUES(?1,?2,1)",
@@ -1693,7 +1692,7 @@ mod tests {
         assert_eq!(measurement_on_in(&c, day), None);
         assert!(matches!(
             evidence_on_in(&c, day),
-            MeasurementEvidence::Legacy
+            MeasurementEvidence::Unattributed
         ));
         c.execute("DELETE FROM scale_drafts", []).unwrap();
         let d = draft(&c, true);
@@ -1702,7 +1701,7 @@ mod tests {
         assert_eq!(measurement_on_in(&c, day.plus_days(1)), None);
         assert!(matches!(
             evidence_on_in(&c, day.plus_days(1)),
-            MeasurementEvidence::Legacy
+            MeasurementEvidence::Unattributed
         ));
     }
     #[test]

@@ -81,8 +81,8 @@ async fn choose_export(id: String, busy: Signal<bool>, status: Signal<Option<Exp
             let confirmation = nsh_base::alert_dialog()
                 .title(copy("Export readable data?", "导出可读数据？"))
                 .description(copy(
-                    "This unencrypted JSON file contains the package, private storage, event records and kinds, prior versions and dismissed suggestions. It may contain personal information. Anyone with the file can read it. Use encrypted backup for recovery.",
-                    "此 JSON 文件未加密，包含扩展包、自有数据、事件记录与类型、历史版本和已忽略建议，可能含个人信息。任何获得文件的人都可读取。恢复数据请使用加密备份。",
+                    "This unencrypted JSON file contains the package, private storage, event records and kinds and dismissed suggestions. It may contain personal information. Anyone with the file can read it. Use encrypted backup for recovery.",
+                    "此 JSON 文件未加密，包含扩展包、自有数据、事件记录与类型和已忽略建议，可能含个人信息。任何获得文件的人都可读取。恢复数据请使用加密备份。",
                 ))
                 .cancel("cancel", copy("Cancel", "取消"))
                 .action("export", copy("Export readable data", "导出可读数据"))

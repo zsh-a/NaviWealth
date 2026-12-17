@@ -19,12 +19,8 @@ const MAX_QUESTIONS: usize = 3;
 const MAX_OPTIONS: usize = 4;
 
 /// One-based number in the stable list of images actually sent in this thread.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MealImage {
-    /// Only pre-v7 stored drafts omit this field. New responses must choose
-    /// an explicit number or null, including when just one image was sent.
-    #[default]
-    Legacy,
     None,
     Number(u8),
 }
@@ -51,7 +47,6 @@ pub enum Record {
         day: Day,
         slot: MealSlot,
         estimate: Recognition,
-        #[serde(default)]
         source_image: MealImage,
     },
     Weight {
@@ -357,8 +352,6 @@ pub enum Turn {
     Owner {
         text: String,
         #[serde(default)]
-        photo: bool,
-        #[serde(default)]
         images: Vec<String>,
     },
     Assistant {
@@ -391,7 +384,6 @@ pub struct Draft {
     pub input: String,
     /// The composed but unsent next message.
     pub correction: String,
-    pub photo: Option<String>,
     /// Images composed for the next owner message, not sent yet.
     #[serde(default)]
     pub attachments: Vec<String>,
@@ -408,9 +400,6 @@ pub struct Draft {
     /// Reviewed package revision that authored this draft, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extension_origin: Option<crate::features::extensions::extension_proposal::ExtensionReceipt>,
-    /// Exact recognition provenance from a migrated single-meal draft.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub legacy_meal: Option<crate::features::capture::legacy_meal::MealOrigin>,
 }
 
 impl Draft {
@@ -441,18 +430,10 @@ impl Draft {
         true
     }
 
-    /// Every image referenced by this draft, including staged and legacy images.
+    /// All sent and staged images in first-use order.
     pub fn image_names(&self) -> Vec<String> {
-        let mut names = Vec::new();
-        for name in self
-            .photo
-            .iter()
-            .chain(self.transcript.iter().flat_map(|turn| match turn {
-                Turn::Owner { images, .. } | Turn::ToolAnswer { images, .. } => images.as_slice(),
-                Turn::Assistant { .. } | Turn::AskUser { .. } => &[],
-            }))
-            .chain(self.attachments.iter())
-        {
+        let mut names = self.sent_images();
+        for name in &self.attachments {
             if !names.contains(name) {
                 names.push(name.clone());
             }
@@ -460,7 +441,7 @@ impl Draft {
         names
     }
 
-    /// The next message's images. The legacy primary photo is initial input only.
+    /// The next message's images.
     pub fn staged_images(&self) -> Vec<String> {
         let mut names = Vec::new();
         for name in &self.attachments {
@@ -468,31 +449,17 @@ impl Draft {
                 names.push(name.clone());
             }
         }
-        if self.transcript.is_empty()
-            && let Some(name) = &self.photo
-            && !names.contains(name)
-        {
-            names.insert(0, name.clone());
-        }
         names
     }
 
     pub fn has_staged_images(&self) -> bool {
-        !self.staged_images().is_empty()
+        !self.attachments.is_empty()
     }
 
-    /// Images belonging to one message; old drafts used a boolean reference.
-    pub fn turn_images(&self, index: usize) -> Vec<String> {
+    fn turn_images(&self, index: usize) -> &[String] {
         match self.transcript.get(index) {
-            Some(Turn::Owner { photo, images, .. }) => {
-                if images.is_empty() && *photo {
-                    self.photo.iter().cloned().collect()
-                } else {
-                    images.clone()
-                }
-            }
-            Some(Turn::ToolAnswer { images, .. }) => images.clone(),
-            _ => Vec::new(),
+            Some(Turn::Owner { images, .. } | Turn::ToolAnswer { images, .. }) => images,
+            _ => &[],
         }
     }
 
@@ -502,8 +469,8 @@ impl Draft {
         let mut names = Vec::new();
         for index in 0..self.transcript.len() {
             for name in self.turn_images(index) {
-                if !names.contains(&name) {
-                    names.push(name);
+                if !names.contains(name) {
+                    names.push(name.clone());
                 }
             }
         }
@@ -518,7 +485,6 @@ impl Draft {
                 .cloned()
                 .map(Some)
                 .ok_or(InvalidCapture),
-            MealImage::Legacy => Err(InvalidCapture),
         }
     }
 
@@ -536,82 +502,6 @@ impl Draft {
             Some(Turn::AskUser { request }) => Some(request),
             _ => None,
         }
-    }
-
-    /// Decode persisted drafts at the storage boundary. In-memory drafts
-    /// have one transcript and explicit record/image associations.
-    pub(crate) fn decode(body: &str) -> serde_json::Result<Self> {
-        // Deserialize the typed body directly: flattening via Serde's generic
-        // content buffer loses decimal values with arbitrary_precision enabled.
-        let draft: Self = serde_json::from_str(body)?;
-        let question = if body.contains("\"question\"") {
-            #[derive(Deserialize)]
-            struct EarlierDraft {
-                #[serde(default)]
-                question: String,
-            }
-            serde_json::from_str::<EarlierDraft>(body)?.question
-        } else {
-            String::new()
-        };
-        Ok(draft.normalize(question))
-    }
-
-    fn normalize(mut self, question: String) -> Self {
-        if !question.trim().is_empty() && self.transcript.is_empty() {
-            self.transcript.push(Turn::Owner {
-                text: self.input.clone(),
-                photo: self.photo.is_some(),
-                images: self.staged_images(),
-            });
-            self.attachments.clear();
-            let reply = json!({"records":[],
-                "questions":[{"text":question,"options":[]}]})
-            .to_string();
-            self.transcript.push(Turn::Assistant {
-                reply,
-                records: 0,
-                provider_output: None,
-                questions: vec![Question {
-                    text: question,
-                    options: Vec::new(),
-                }],
-            });
-        }
-        if self.records.iter().any(|r| {
-            matches!(
-                r,
-                Record::Meal {
-                    source_image: MealImage::Legacy,
-                    ..
-                }
-            )
-        }) {
-            if self.transcript.is_empty()
-                && self.status == Status::Ready
-                && self.attachments.is_empty()
-                && let Some(name) = &self.photo
-            {
-                self.transcript.push(Turn::Owner {
-                    text: self.input.clone(),
-                    photo: true,
-                    images: vec![name.clone()],
-                });
-            }
-            let unambiguous = self.records.len() == 1 && self.sent_images().len() == 1;
-            for record in &mut self.records {
-                if let Record::Meal { source_image, .. } = record
-                    && *source_image == MealImage::Legacy
-                {
-                    *source_image = if unambiguous {
-                        MealImage::Number(1)
-                    } else {
-                        MealImage::None
-                    };
-                }
-            }
-        }
-        self
     }
 }
 
@@ -942,16 +832,14 @@ mod tests {
     }
 
     #[test]
-    fn meal_photo_numbers_validate_and_migrate_without_guessing() {
+    fn meal_photo_numbers_require_explicit_associations() {
         let mut draft = empty_draft();
         draft.transcript.push(Turn::Owner {
             text: "two pictures".into(),
-            photo: true,
             images: vec!["scale.png".into(), "rice.png".into()],
         });
         draft.transcript.push(Turn::Owner {
             text: "same lunch".into(),
-            photo: true,
             images: vec!["rice.png".into()],
         });
         draft.attachments.push("not-sent.png".into());
@@ -981,50 +869,6 @@ mod tests {
         }
         item["meal"].as_object_mut().unwrap().remove("source_image");
         assert!(parse_meal(item).is_err());
-
-        let mut old = empty_draft();
-        old.status = Status::Ready;
-        old.records = unlinked;
-        let mut json = serde_json::to_value(&old).unwrap();
-        json["records"][0]["Meal"]
-            .as_object_mut()
-            .unwrap()
-            .remove("source_image");
-        let upgraded = Draft::decode(&json.to_string()).unwrap();
-        assert!(matches!(
-            upgraded.records[0],
-            Record::Meal {
-                source_image: MealImage::Number(1),
-                ..
-            }
-        ));
-        assert_eq!(
-            upgraded
-                .meal_photo(MealImage::Number(1))
-                .unwrap()
-                .as_deref(),
-            Some("overview.jpg")
-        );
-        // An explicit null in the new protocol survives a reopen, even with one image.
-        assert!(matches!(
-            Draft::decode(&serde_json::to_string(&old).unwrap())
-                .unwrap()
-                .records[0],
-            Record::Meal {
-                source_image: MealImage::None,
-                ..
-            }
-        ));
-        let extra = json["records"][0].clone();
-        json["records"].as_array_mut().unwrap().push(extra);
-        let ambiguous = Draft::decode(&json.to_string()).unwrap();
-        assert!(ambiguous.records.iter().all(|r| matches!(
-            r,
-            Record::Meal {
-                source_image: MealImage::None,
-                ..
-            }
-        )));
     }
 
     fn ask_input() -> Value {
@@ -1181,28 +1025,25 @@ mod tests {
     fn empty_draft() -> Draft {
         serde_json::from_value(json!({
             "id":"capture", "created_at_ms":0, "input":"Lunch", "correction":"",
-            "photo":"overview.jpg", "records":[], "status":"Editing", "model":"test"
+            "attachments":["overview.jpg"], "records":[], "status":"Editing", "model":"test"
         }))
         .unwrap()
     }
 
     #[test]
-    fn old_drafts_and_new_image_turns_keep_their_evidence_after_restart() {
+    fn sent_and_staged_images_keep_their_evidence_after_restart() {
         let mut draft = empty_draft();
         assert_eq!(draft.staged_images(), ["overview.jpg"]);
-        draft.transcript.push(
-            serde_json::from_value(json!({"Owner":{
-                "text":"Lunch", "photo":true
-            }}))
-            .unwrap(),
-        );
+        draft.transcript.push(Turn::Owner {
+            text: "Lunch".into(),
+            images: std::mem::take(&mut draft.attachments),
+        });
         assert_eq!(draft.turn_images(0), ["overview.jpg"]);
         assert!(!draft.has_staged_images());
         draft.attachments = vec!["label.png".into(), "label.png".into()];
         assert_eq!(draft.staged_images(), ["label.png"]);
         draft.transcript.push(Turn::Owner {
             text: String::new(),
-            photo: true,
             images: draft.staged_images(),
         });
         draft.attachments.clear();
@@ -1211,16 +1052,6 @@ mod tests {
         assert_eq!(restored.image_names(), ["overview.jpg", "label.png"]);
         assert_eq!(restored.turn_images(1), ["label.png"]);
         assert!(!restored.has_staged_images());
-    }
-
-    #[test]
-    fn legacy_question_retains_original_input_and_image_before_assistant() {
-        let mut stored = serde_json::to_value(empty_draft()).unwrap();
-        stored["question"] = json!("How much did you eat?");
-        let draft = Draft::decode(&stored.to_string()).unwrap();
-        assert_eq!(draft.turn_images(0), ["overview.jpg"]);
-        assert_eq!(draft.pending_questions().len(), 1);
-        assert!(!draft.has_staged_images());
     }
 
     #[test]
@@ -1288,67 +1119,5 @@ mod tests {
             parse_items(vec![weight, other]).is_err(),
             "one weight per day cannot silently overwrite another in the batch"
         );
-    }
-
-    #[test]
-    fn legacy_question_migrates_into_the_thread() {
-        let mut stored = serde_json::to_value(empty_draft()).unwrap();
-        stored["question"] = json!("这笔钱使用哪个账户？");
-        let draft = Draft::decode(&stored.to_string()).unwrap();
-        assert!(
-            serde_json::to_value(&draft)
-                .unwrap()
-                .get("question")
-                .is_none()
-        );
-        match draft.transcript.last() {
-            Some(Turn::Assistant {
-                reply,
-                records,
-                questions,
-                ..
-            }) => {
-                assert_eq!(*records, 0);
-                assert_eq!(questions.len(), 1);
-                let stored: Value = serde_json::from_str(reply).unwrap();
-                assert_eq!(stored["questions"][0]["text"], questions[0].text);
-            }
-            other => panic!("expected an assistant turn, got {other:?}"),
-        }
-        assert_eq!(
-            Draft::decode(&serde_json::to_string(&draft).unwrap()).unwrap(),
-            draft
-        );
-    }
-    #[test]
-    fn legacy_turns_default_native_provider_output_to_none() {
-        let input = ask_input();
-        let mut blocks = ask_blocks(&input);
-        blocks.as_array_mut().unwrap().extend([
-            json!({"type":"redacted_thinking","data":"opaque"}),
-            json!({"type":"text","text":"Clarification"}),
-        ]);
-        let request = AskUser::parse("call-portion", &input, blocks.clone()).unwrap();
-        assert_eq!(
-            request.blocks, blocks,
-            "validation never rewrites stored blocks"
-        );
-        let mut encoded = serde_json::to_value(&request).unwrap();
-        assert!(encoded.get("provider_output").is_none());
-        let restored: AskUser = serde_json::from_value(encoded.clone()).unwrap();
-        assert!(restored.provider_output.is_none());
-        encoded["provider_output"] = json!([{"type":"reasoning","encrypted_content":"opaque"}]);
-        let restored: AskUser = serde_json::from_value(encoded.clone()).unwrap();
-        assert_eq!(serde_json::to_value(restored).unwrap(), encoded);
-        let legacy = json!({"Assistant":{"reply":"{}","records":0,"questions":[]}});
-        let turn: Turn = serde_json::from_value(legacy.clone()).unwrap();
-        assert!(matches!(
-            &turn,
-            Turn::Assistant {
-                provider_output: None,
-                ..
-            }
-        ));
-        assert_eq!(serde_json::to_value(turn).unwrap(), legacy);
     }
 }

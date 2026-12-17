@@ -4,7 +4,7 @@ use crate::common;
 use common::{provider::*, *};
 
 fn supplement_package(version: &str) -> Value {
-    json!({"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"3","slots":[],"permissions":["write-events"],
+    json!({"manifest":{"id":"supplements","name":"Supplements","version":version,"api":"4","slots":[],"permissions":["write-events"],
         "record_kinds":[{"id":"vitd","name":"Vitamin D","value":{"type":"occurrence"},"pinned":true},{"id":"fishoil","name":"Fish oil","value":{"type":"occurrence"},"pinned":true}]},"script":""})
 }
 
@@ -18,7 +18,7 @@ fn proposal(call_id: &'static str, package: Value) -> Reply {
 
 fn installed(db: &rusqlite::Connection, id: &str) -> bool {
     db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext=?1 AND body IS NOT NULL)",
+        "SELECT EXISTS(SELECT 1 FROM ext_packages WHERE ext=?1)",
         [id],
         |r| r.get(0),
     )
@@ -146,7 +146,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     // conversation; publishing facts is a newly requested, opt-in grant.
     app.open_extension_manager()?;
     app.press_ready("text:Supplements")?;
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("text:Edit with AI")?;
     let input = app
         .screen()
@@ -179,7 +179,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
     );
     assert_eq!(
         db.query_row(
-            "SELECT count(*) FROM ext_versions WHERE ext='supplements' AND version='1.0.0'",
+            "SELECT count(*) FROM ext_packages WHERE ext='supplements'",
             [],
             |r| r.get::<_, i64>(0)
         )
@@ -191,7 +191,7 @@ fn ai_proposal_restarts_then_confirms_package_and_receipt_in_one_transaction() -
 }
 
 fn native_card_package() -> Value {
-    json!({"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"3","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
+    json!({"manifest":{"id":"transaction-count","name":"Transaction count","version":"1.0.0","api":"4","slots":["today-cards"],"permissions":["read-finance"],"inputs":{"transactions_days":7}},
         "script":r#"import { element,append,insert } from "nsh:rt";
 import { signal } from "nsh";
 import { NativePages } from "naviwealth/native";

@@ -4,7 +4,7 @@ use crate::Slot;
 fn integration_status_and_actions_require_declared_owner_grant_and_scope() {
     let manifest = Manifest::parse(
             r#"{
-            "id":"health-provider","name":"Health provider","version":"1.0.0","api":"3",
+            "id":"health-provider","name":"Health provider","version":"1.0.0","api":"4",
             "slots":["extension-page","today-cards","review-sections","settings"],
             "permissions":["run-integration","write-health-observations"],
             "integration":{"origins":["https://service.example"],"credential":{"label":"Key","placeholder":"Your key","hint":"Owner API key"},"foreground":true,"tasks":["sync","backfill"],"health_observations":true}
@@ -92,7 +92,7 @@ fn duplicate_native_page_commands_are_not_supported() {
 #[test]
 fn portfolio_quote_retry_and_missing_rate_require_accepted_current_action_and_grant() {
     let manifest = Manifest::parse(
-            r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"3","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio"]}"#,
+            r#"{"id":"portfolio","name":"Portfolio","version":"1","api":"4","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio"]}"#,
         )
         .unwrap();
     let action = Interaction::Action {
@@ -160,7 +160,7 @@ fn portfolio_quote_retry_and_missing_rate_require_accepted_current_action_and_gr
 
 fn manifest() -> Manifest {
     Manifest::parse(
-            r#"{"id":"test","name":"Test","version":"1","api":"3","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
+            r#"{"id":"test","name":"Test","version":"1","api":"4","slots":["extension-page","review-sections","record-details"],"inputs":{"transactions_days":10},"permissions":["read-finance","propose-records"],"draft_kinds":["budget"]}"#,
         ).unwrap()
 }
 

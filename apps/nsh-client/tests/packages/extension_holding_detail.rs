@@ -112,7 +112,7 @@ fn generated_holding_detail_keeps_price_history_and_native_tasks() -> Result<(),
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
     let child = json!({
-        "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"3","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
+        "manifest":{"id":"holding-contributor","name":"Holding contributor","version":"1","api":"4","slots":["holding-details"],"permissions":["read-portfolio","read-holding-details"]},
         "script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
@@ -148,7 +148,7 @@ export function Contribution(props){
     );
     app.press_ready("label:Back")?;
     choose_asset(&mut app)?;
-    assert!(db.query_row("SELECT granted FROM ext_grants WHERE ext='asset-overview' AND permission='read-holding-details'",[],|r|r.get::<_,bool>(0)).unwrap());
+    assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='asset-overview' AND permission='read-holding-details'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     app.press_ready("Disable")?;
     back_to_assets(&mut app)?;
     app.wait_for("id:provider-unavailable")?;

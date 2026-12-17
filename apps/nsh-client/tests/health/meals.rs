@@ -64,7 +64,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     let model = Provider::new(vec![propose(vec![meal])]);
     let dir = tempfile::tempdir().unwrap();
     let mut settings = model.account();
-    settings.retain(|(key, _)| key != "assistant.access.v1");
+    settings.retain(|(key, _)| key != "assistant.access.v2");
     let (mut app, _) = start_in(Some(dir.path()), settings, None);
     app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
@@ -123,7 +123,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
 fn declining_consent_sends_nothing() -> Result<(), String> {
     let model = Provider::new(Vec::new());
     let mut settings = model.account();
-    settings.retain(|(key, _)| key != "assistant.access.v1");
+    settings.retain(|(key, _)| key != "assistant.access.v2");
     let (mut app, _) = start(settings, None);
     app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
@@ -185,7 +185,10 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
         prompt_version: None,
         extension_origin: None,
     };
-    let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
+    let (mut app, _) = start(
+        vec![("fixture.meals".to_owned(), encode_meals(&[meal]))],
+        None,
+    );
     app.wait_for("text:300 kcal")?;
     app.press_ready("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
@@ -199,56 +202,9 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
 }
 
 #[test]
-fn legacy_meals_move_into_the_database_and_survive_a_restart() -> Result<(), String> {
-    let first = Meal {
-        id: "m1".to_owned(),
-        day: today(),
-        logged_at_ms: jiff::Timestamp::now().as_millisecond(),
-        slot: MealSlot::Lunch,
-        title: Some("Tomato pasta".to_owned()),
-        foods: vec![Food {
-            id: 1,
-            name: "Pasta".to_owned(),
-            grams: 300.0,
-            per_100g: Nutrients::new(100.0, 4.0, 20.0, 1.0),
-            source: FoodSource::Manual,
-            confidence: None,
-            estimated_grams: None,
-        }],
-        photo: None,
-        model: None,
-        prompt_version: None,
-        extension_origin: None,
-    };
-    let second = Meal {
-        id: "m2".to_owned(),
-        logged_at_ms: first.logged_at_ms + 1,
-        title: Some("Second".to_owned()),
-        ..first.clone()
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let entries = vec![("meals.v1".to_owned(), encode_meals(&[first, second]))];
-
-    let (mut app, storage) = start_in(Some(dir.path()), entries, None);
-    // Both meals fit the preview. The day link still gives the full count.
-    app.wait_for("id:extension-action-all-today-records >> text:Day details (2)")?;
-    assert!(
-        !storage.entries().contains_key("meals.v1"),
-        "the legacy entry goes once the meals are in the database"
-    );
-    assert_eq!(stored_meals(dir.path()).len(), 2);
-    drop(app);
-
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    // Both meals fit the preview. The day link still gives the full count.
-    app.wait_for("id:extension-action-all-today-records >> text:Day details (2)")?;
-    Ok(())
-}
-
-#[test]
 fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let mut seed = navi_health::meal::decode_meals(&pasta_today()[0].1);
+    let mut seed = decode_meals(&pasta_today()[0].1);
     seed.push(food_meal(
         "Rice",
         250.0,
@@ -289,7 +245,7 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
     let entries = storage.entries();
-    let settings = entries.get("settings.v1").cloned().unwrap_or_default();
+    let settings = entries.get("settings.v2").cloned().unwrap_or_default();
     let value: Value = serde_json::from_str(&settings).unwrap();
     let profile = value["models"]
         .as_array()
@@ -298,7 +254,7 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
         .find(|profile| profile["id"] == value["active_model"])
         .unwrap();
     let slot = format!(
-        "secret.model-key.v2.{}.{}",
+        "secret.model-key.v3.{}.{}",
         profile["id"].as_str().unwrap(),
         profile["credential_revision"].as_str().unwrap()
     );
@@ -364,7 +320,7 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
 #[test]
 fn portions_keep_one_selected_factor_when_grams_round_to_the_same_value() -> Result<(), String> {
     let mut seed = pasta_today();
-    let mut meals = navi_health::meal::decode_meals(&seed[0].1);
+    let mut meals = decode_meals(&seed[0].1);
     meals[0].foods[0].grams = 2.0;
     meals[0].foods[0].estimated_grams = Some(2.0);
     seed[0].1 = encode_meals(&meals);
@@ -430,7 +386,10 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
         prompt_version: None,
         extension_origin: None,
     };
-    let (mut app, _) = start(vec![("meals.v1".to_owned(), encode_meals(&[meal]))], None);
+    let (mut app, _) = start(
+        vec![("fixture.meals".to_owned(), encode_meals(&[meal]))],
+        None,
+    );
     app.wait_for("text:300 kcal")?;
     app.press_ready("Tomato pasta")?;
     app.press_ready("text:Edit")?;
@@ -467,7 +426,7 @@ fn settings_goals_share_the_explicit_save_sheets() -> Result<(), String> {
     app.wait_for("label:Personal Agent")?;
     let settings = storage
         .entries()
-        .get("settings.v1")
+        .get("settings.v2")
         .cloned()
         .unwrap_or_default();
     assert!(settings.contains("1800"), "the goal is kept: {settings}");
@@ -496,7 +455,7 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
         Some("1991-11-19")
     );
     assert!(!app.shows("label:Age"));
-    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert_eq!(saved["birth_date"], "1991-11-19");
     assert!(saved.get("age_years").is_none());
     let entries = storage.entries().into_iter().collect();
@@ -512,19 +471,18 @@ fn body_profile_saves_in_its_own_page_and_shows_only_completion_in_settings() ->
 }
 
 #[test]
-fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> Result<(), String> {
+fn body_profile_validates_and_clears_birth_date() -> Result<(), String> {
     let (mut app, storage) = start(
         vec![(
-            "settings.v1".into(),
-            json!({"height_cm":170,"age_years":35,"sex":"male"}).to_string(),
+            "settings.v2".into(),
+            json!({"height_cm":170,"sex":"male"}).to_string(),
         )],
         None,
     );
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile & goals, Incomplete/")?;
-    app.wait_for("text:/^Legacy age: 35/")?;
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
-    let original = storage.entries()["settings.v1"].clone();
+    let original = storage.entries()["settings.v2"].clone();
     for invalid in [
         "1991-02-29",
         "2030-01-01",
@@ -536,22 +494,22 @@ fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> R
         app.type_ready("label:Birth date", invalid)?;
         app.wait_for("text:/^Enter a real birth date/")?;
         assert_eq!(
-            storage.entries()["settings.v1"],
+            storage.entries()["settings.v2"],
             original,
             "invalid: {invalid}"
         );
     }
     app.clear_ready("label:Birth date")?;
     app.type_ready("label:Birth date", "2000-02-29")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert_eq!(saved["birth_date"], "2000-02-29");
     assert!(saved.get("age_years").is_none());
-    let saved_raw = storage.entries()["settings.v1"].clone();
+    let saved_raw = storage.entries()["settings.v2"].clone();
     app.type_ready("label:Birth date", "-bad")?;
     app.wait_for("text:/^Enter a real birth date/")?;
-    assert_eq!(storage.entries()["settings.v1"], saved_raw);
+    assert_eq!(storage.entries()["settings.v2"], saved_raw);
     app.clear_ready("label:Birth date")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert!(saved.get("birth_date").is_none());
     assert!(
         saved.get("age_years").is_none(),
@@ -564,9 +522,8 @@ fn body_profile_requests_birth_date_without_inventing_one_from_legacy_age() -> R
 fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result<(), String> {
     let (mut app, _) = start(
         vec![(
-            "settings.v1".into(),
-            json!({"height_cm":170,"age_years":35,"sex":"male","birth_date":"1991-02-29"})
-                .to_string(),
+            "settings.v2".into(),
+            json!({"height_cm":170,"sex":"male","birth_date":"1991-02-29"}).to_string(),
         )],
         None,
     );
@@ -574,7 +531,6 @@ fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result
     app.press_ready("label:/^Body profile & goals, Incomplete/")?;
     assert_eq!(app.screen().input_text("label:Height")?, Some("170"));
     assert_eq!(app.screen().input_text("label:Birth date")?, Some(""));
-    app.wait_for("text:/^Legacy age: 35/")?;
     Ok(())
 }
 
@@ -582,9 +538,8 @@ fn body_profile_malformed_birth_date_does_not_discard_other_settings() -> Result
 fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), String> {
     use nsh_core::{platform::Lifecycle, time::Clock};
     naviwealth_app::disable_live_market_data();
-    let original =
-        json!({"height_cm":170,"age_years":99,"sex":"male","birth_date":"1991-11-19"}).to_string();
-    let storage = MemoryStorage::new(vec![("settings.v1".into(), original.clone())]);
+    let original = json!({"height_cm":170,"sex":"male","birth_date":"1991-11-19"}).to_string();
+    let storage = MemoryStorage::new(vec![("settings.v2".into(), original.clone())]);
     let at: jiff::Timestamp = "2026-11-18T15:59:00Z".parse().unwrap();
     let now = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(at.as_second() as u64);
     let mut config = mixed_config();
@@ -604,7 +559,7 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
     app.wait_for("text:Age · 35")?;
     assert_eq!(
-        storage.entries()["settings.v1"],
+        storage.entries()["settings.v2"],
         original,
         "age is derived, not rewritten"
     );
@@ -627,18 +582,18 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
     app.press_ready("task-sheet >> label:关闭")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert!(
-        !storage.entries().contains_key("settings.v1"),
+        !storage.entries().contains_key("settings.v2"),
         "opening the calendar must not save a date"
     );
     app.type_ready("label:出生日期", "2000-02-29")?;
     app.wait_for("text:/^年龄 · /")?;
     app.press_ready("label:选择出生日期")?;
     app.press_ready("id:date-2000-02-28")?;
-    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert_eq!(saved["birth_date"], "2000-02-29");
     app.press_ready("text:选择 2000年2月28日")?;
     app.wait_for_gone("text:选择 2000年2月28日", GONE)?;
-    let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let saved: Value = serde_json::from_str(&storage.entries()["settings.v2"]).unwrap();
     assert_eq!(saved["birth_date"], "2000-02-28");
     Ok(())
 }
@@ -730,10 +685,7 @@ fn unreadable_health_records_block_startup_without_sweeping_photos() -> Result<(
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), pasta_today(), None);
     drop(app);
-    let folder = database_in(dir.path())
-        .parent()
-        .unwrap()
-        .join("meal-photos");
+    let folder = database_in(dir.path()).parent().unwrap().join("photos-v1");
     std::fs::create_dir_all(&folder).unwrap();
     let photo = folder.join("kept.jpg");
     std::fs::write(&photo, b"recoverable photo").unwrap();
@@ -750,17 +702,5 @@ fn unreadable_health_records_block_startup_without_sweeping_photos() -> Result<(
         photo.exists(),
         "a failed load must not classify photos as orphans"
     );
-    Ok(())
-}
-
-#[test]
-fn malformed_legacy_meals_remain_available_for_recovery() -> Result<(), String> {
-    let raw = json!({"version":1,"meals":[{"id":"malformed"}]}).to_string();
-    let storage = MemoryStorage::new(vec![("meals.v1".into(), raw.clone())]);
-    let mut config = mixed_config();
-    config.storage = Some(storage.clone());
-    let mut app = Headless::start(config).unwrap();
-    app.wait_for("Local data unavailable")?;
-    assert_eq!(storage.entries()["meals.v1"], raw);
     Ok(())
 }

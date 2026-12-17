@@ -10,7 +10,7 @@ Start with a [working package](../../extensions/README.md#quickstart-native-comp
 
 ## Build a page
 
-Import runtime hooks from `naviwealth-sdk/runtime` and shared [controls](../../extensions/sdk/ui/) from `naviwealth-sdk/ui`.
+SDK 1.0.0 targets host API 4. Import page props and `section` from `naviwealth-sdk/runtime`. Use the `queries`, `commands`, `services` and `storage` subpaths for data access and shared [controls](../../extensions/sdk/ui/) from `naviwealth-sdk/ui`.
 
 The shell supplies the safe area, outer scroll, dock and Back. A tab owns its header, controls and gutters.
 
@@ -40,7 +40,7 @@ For `event_review`, the declared primary kind can include its named companions a
 
 ### Settings contributions
 
-The host supplies the extension title, page margins, package controls and permissions. Use `SettingsGroup` from `naviwealth-sdk/ui` for related controls in the `settings` slot. Each group draws its own surface within the page gutter. Separate rows with `Hairline` rather than nesting another surface. Lead with connection status or a useful measurement. For a module with an `extension-page`, include a named `ActionRow` to open it. When a settings contribution is present, the generic open action moves into Package & versions.
+The host supplies the extension title, page margins, package controls and permissions. Use `SettingsGroup` from `naviwealth-sdk/ui` for related controls in the `settings` slot. Each group draws its own surface within the page gutter. Separate rows with `Hairline` rather than nesting another surface. Lead with connection status or a useful measurement. For a module with an `extension-page`, include a named `ActionRow` to open it. When a settings contribution is present, the generic open action moves into Package.
 
 For example, [Garmin Health](../../extensions/garmin-health/src/page.tsx) puts connection controls before the trend link:
 

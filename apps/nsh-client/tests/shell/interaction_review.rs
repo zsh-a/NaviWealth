@@ -17,7 +17,6 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
         created_at_ms,
         input: "Weight and note".into(),
         correction: String::new(),
-        photo: None,
         attachments: vec![],
         answers: vec![],
         records: vec![
@@ -35,7 +34,6 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
         status: Status::Ready,
         model: String::new(),
         extension_origin: None,
-        legacy_meal: None,
     };
     let mut messages = vec![
         json!({"id":"review-card", "role":"assistant", "text":"Your pending records", "capture_id":draft.id, "created_at_ms":1}),

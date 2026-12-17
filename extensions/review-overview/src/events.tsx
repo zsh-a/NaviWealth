@@ -1,5 +1,5 @@
 import { shiftDay } from "naviwealth-sdk/dates";
-import { type InfiniteQueryResource, useInfiniteQuery } from "naviwealth-sdk/runtime";
+import { type InfiniteQueryResource, useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, Metric, QueryContent } from "naviwealth-sdk/ui";
 import { computed, signal, View } from "nsh";

@@ -333,7 +333,7 @@ fn multi_slot_native_reads_preserve_private_storage_and_review_uses_selected_per
     seed_subscriptions(dir.path(), true);
     let reply = json!({"model":"test-model","stop_reason":"tool_use","content":[{"type":"tool_use","id":"scoped-reading","name":"emit_result","input":{"reading":[{"text":"Scoped count: ","fact":null},{"text":null,"fact":"ext:scoped-test.selected"}],"highlights":[],"questions":[]}}]});
     let (mut app, _) = start_in(Some(dir.path()), account(true), Some(network(200, reply)));
-    let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"3","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
+    let package = json!({"manifest":{"id":"scoped-test","name":"Scoped test","version":"1","api":"4","slots":["today-cards","today-suggestions","review-sections"],"permissions":["read-finance","publish-facts"],"inputs":{"transactions_days":90}},
         "script":r#"import { element,insert } from "nsh:rt";
 export function Contribution({scope,granted}) {
     const label=element("text");
@@ -673,13 +673,10 @@ fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> 
     );
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM ext_packages WHERE body IS NOT NULL",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        navi_extensions::examples::BUILT_INS.len() as i64
+        db.query_row("SELECT count(*) FROM ext_packages", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
     );
     Ok(())
 }
@@ -688,7 +685,7 @@ fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> 
 fn picked_package_requires_metadata_review_then_owner_preference_persists() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    let package = json!({"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"3","slots":["today-cards","settings"]},
+    let package = json!({"manifest":{"id":"local-test","name":"Local example","version":"1.0.0","api":"4","slots":["today-cards","settings"]},
         "script":r#"import { element,append,text,component } from "nsh:rt";
 import { Button } from "nsh/base";
 import { NativePages } from "naviwealth/native";
@@ -747,10 +744,10 @@ export function Contribution({extension,scope}) {
     app.wait_for("text:Example extension output")?;
     open_extensions(&mut app)?;
     app.press_ready("text:Local example")?;
-    app.open_extension_section("Package & versions")?;
-    app.wait_for("text:Compatibility and tests")?;
+    app.open_extension_section("Package")?;
+    app.wait_for("text:Package details")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Local example", GONE)?;
     assert_eq!(
@@ -770,8 +767,8 @@ export function Contribution({extension,scope}) {
 }
 
 #[test]
-fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_ledger()
--> Result<(), String> {
+fn encrypted_restore_reloads_packages_and_grants_against_the_restored_ledger() -> Result<(), String>
+{
     use naviwealth_app::infrastructure::backup::{bundle::Bundle, format as backup};
     let source = tempfile::tempdir().unwrap();
     install_optional_fixtures(source.path(), &[OptionalFixture::Subscriptions]);
@@ -779,7 +776,7 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     drop(app);
     let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
     let body = json!({
-        "manifest":{"id":"recovered","name":"Recovered package","version":"2.0.0","api":"3","slots":["today-cards"]},
+        "manifest":{"id":"recovered","name":"Recovered package","version":"2.0.0","api":"4","slots":["today-cards"]},
         "script":"import { element,insert } from 'nsh:rt'; import { signal } from 'nsh'; import { NativePages } from 'naviwealth/native'; export function Contribution({extension,scope}){const source=signal(null);NativePages.data(extension,scope).then(memo=>source.set(memo));const label=element('text');insert(label,()=>source() ? 'Recovered counter '+(source()().data?.storage.n??0) : 'Loading');return label;}"
     }).to_string();
     let active = navi_extensions::Package::from_source_json(body.as_bytes())
@@ -788,16 +785,6 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
         .unwrap();
     db.execute("INSERT INTO ext_packages VALUES('recovered',?1)", [&active])
         .unwrap();
-    db.execute(
-        "INSERT INTO ext_versions VALUES('recovered','1.0.0',?1,1)",
-        [
-            navi_extensions::Package::from_source_json(body.replace("2.0.0", "1.0.0").as_bytes())
-                .unwrap()
-                .encode()
-                .unwrap(),
-        ],
-    )
-    .unwrap();
     db.execute_batch(
         "INSERT INTO ext_state VALUES('recovered',1);
         INSERT INTO ext_storage VALUES('recovered','{\"n\":7}');
@@ -856,12 +843,12 @@ fn encrypted_restore_reloads_packages_history_and_grants_against_the_restored_le
     );
     assert_eq!(
         db.query_row(
-            "SELECT version FROM ext_versions WHERE ext='recovered'",
+            "SELECT body FROM ext_packages WHERE ext='recovered'",
             [],
             |r| r.get::<_, String>(0)
         )
         .unwrap(),
-        "1.0.0"
+        active
     );
     assert_eq!(
         db.query_row("SELECT key FROM ext_dismissals WHERE ext='subs'", [], |r| r
@@ -878,7 +865,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let package = json!({
-        "manifest": {"id":"water","name":"Water logging","version":"1","api":"3","slots":[],"permissions":["write-events","publish-facts"],
+        "manifest": {"id":"water","name":"Water logging","version":"1","api":"4","slots":[],"permissions":["write-events","publish-facts"],
             "record_kinds":[{"id":"glass","name":"Water glass","value":{"type":"quantity","unit":"glasses","step":2},"pinned":true}]},
         "script":""
     });
@@ -926,7 +913,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     open_extensions(&mut app)?;
     app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 1);
@@ -944,7 +931,7 @@ fn imported_record_kind_grants_and_retained_data_keep_their_type() -> Result<(),
     app.wait_for("text:Water logging")?;
     app.press_ready("text:Water logging")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and delete data".into()));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Water logging", GONE)?;
     assert_eq!(record_count(), 0);

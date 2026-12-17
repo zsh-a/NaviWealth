@@ -20,12 +20,10 @@ use serde_json::{Value, json};
 
 use crate::extension_host::{Extension, bridge::native_pages};
 
-mod migration;
 use crate::{
     features::health::wearable,
     infrastructure::{clock, diagnostics::Operation, tasks},
 };
-pub(crate) use migration::migrate_legacy_connection;
 
 const MAX_REQUESTS: usize = 96;
 const MAX_RESPONSE: usize = navi_extensions::MAX_INTEGRATION_RESPONSE_BYTES;
@@ -91,16 +89,16 @@ fn jobs() -> Rc<RefCell<BTreeMap<String, Job>>> {
     global::<Jobs>().get_untracked().0
 }
 fn credential_key(id: &str) -> String {
-    format!("integration.credential.{id}.v1")
+    format!("integration.credential.{id}.v2")
 }
 fn metadata_key(id: &str) -> String {
-    format!("integration.state.{id}.v1")
+    format!("integration.state.{id}.v2")
 }
 fn credential(id: &str, spec: &IntegrationSpec) -> Option<Credential> {
     let saved: Credential = serde_json::from_str(&Storage::get_item(&credential_key(id))?).ok()?;
     (saved.origins == spec.origins && !saved.secret.is_empty()).then_some(saved)
 }
-const METADATA_EPOCH_KEY: &str = "integration.runtime.restore-epoch.v1";
+const METADATA_EPOCH_KEY: &str = "integration.runtime.restore-epoch.v2";
 fn metadata_epoch() -> u64 {
     Storage::get_item(METADATA_EPOCH_KEY)
         .and_then(|value| value.parse().ok())

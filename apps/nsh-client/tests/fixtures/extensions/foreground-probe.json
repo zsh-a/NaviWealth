@@ -3,7 +3,7 @@
     "id": "foreground-probe",
     "name": "Foreground probe",
     "version": "1",
-    "api": "3",
+    "api": "4",
     "slots": [],
     "permissions": [
       "observe-events"

@@ -10,6 +10,7 @@ use crate::features::capture::{
 use serde_json::{Value, json};
 
 const MAX_BYTES: usize = 80_000;
+#[cfg(test)]
 const REVIEW_REQUEST: &str = "Review assistant-proposed records";
 
 #[derive(Debug)]
@@ -221,6 +222,7 @@ pub(crate) fn account_evidence(record: &Record) -> Vec<FieldEvidence> {
 /// Populate a fresh draft only after the owner opens the proposed records.
 /// No network or storage is used here. Capture's normal editable review and
 /// atomic confirmation remain responsible for the final write and Undo.
+#[cfg(test)]
 pub fn apply(value: &Value, draft: &mut Draft) -> Result<(), String> {
     apply_with_images(value, draft, &[], REVIEW_REQUEST)
 }
@@ -246,13 +248,11 @@ pub fn apply_with_images(
     // a later capture correction verifies selected accounts against owner text.
     draft.input = owner_text.into();
     draft.correction.clear();
-    draft.photo = None;
     draft.attachments.clear();
     draft.answers.clear();
     draft.transcript = vec![
         Turn::Owner {
             text: owner_text.into(),
-            photo: !images.is_empty(),
             images: images.to_vec(),
         },
         Turn::Assistant {
@@ -267,7 +267,6 @@ pub fn apply_with_images(
     draft.status = Status::Ready;
     draft.model = "Assistant".into();
     draft.extension_origin = None;
-    draft.legacy_meal = None;
     Ok(())
 }
 

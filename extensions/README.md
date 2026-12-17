@@ -6,6 +6,8 @@ Create a page outside `extensions/` to try the SDK without changing the distribu
 
 Each package lives in its own directory with `manifest.json` and a TypeScript entry under `src/` (`src/page.tsx` exporting `Page`, `src/contribution.tsx` exporting `Contribution`, and/or `src/handlers.ts` exporting named functions; metadata-only packages need no script).
 
+SDK 1.0.0 targets host API 4. Import from the `naviwealth-sdk` subpath that owns the operation: `queries` for domain reads, `commands` for actions, `services` for your own tracker events, `storage` for preferences and `runtime` for page props and reactive sections.
+
 The complete signed `.nshpkg` (script, manifest and signatures) must fit within 256 KiB. The signer and installer enforce this same budget.
 
 Create `counter/manifest.json`:
@@ -15,7 +17,7 @@ Create `counter/manifest.json`:
   "id": "counter",
   "name": "Counter",
   "version": "1.0.0",
-  "api": "3",
+  "api": "4",
   "slots": ["extension-page"]
 }
 ```
@@ -44,7 +46,7 @@ With the [toolchain](../docs/development/setup.md) installed, run `node tool/ext
 
 ## Reading preferences and running actions
 
-Use `usePreference(extension, () => props.scope, key)` from `naviwealth-sdk/runtime` when a control only needs one setting. Its `data()` is undefined until loaded and null for a missing key. Pass the value you read as the expected value to `setPreference`. Use `useOwnEvents` for tracker rows and `useExtensionData` only when the component needs its other declared inputs.
+Use `usePreference(extension, () => props.scope, key)` from `naviwealth-sdk/storage` when a control only needs one setting. Its `data()` is undefined until loaded and null for a missing key. Pass the value you read as the expected value to `setPreference`. Use `useOwnEvents` for tracker rows and `useExtensionData` only when the component needs its other declared inputs.
 
 Asset controls take an `id` for testing and a `run` callback or typed command for behavior. Bind to the object rather than its position, for example `run={{ type: "open-account", id: row.id }}`. For a price series, use `mode` (line, day, week or month); the returned mode reflects available observations.
 

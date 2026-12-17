@@ -9,8 +9,10 @@ From a clean `main` branch, after committing the intended product changes:
 ```bash
 ./tool/release.sh
 # Optional explicit version and user-facing release notes:
-./tool/release.sh --version 0.32.0 --notes "Release highlights"
+./tool/release.sh --version 1.0.0 --notes "Release highlights"
 ```
+
+For the first API 4 release, specify `--version 1.0.0`. Tell owners to export and [convert](../guides/backup-restore.md) **before upgrading**. The new catalog requires host 1.0.0. Publish it separately after the APK is available; leave the previous catalog and its assets intact.
 
 The command checks remote history, increments the patch version (unless
 specified) and Android build number, synchronizes `nsh.json`, `Cargo.toml` and
@@ -56,12 +58,12 @@ GitHub Release contains all three files. A manual dispatch with
   Detailed recording is an owner-controlled, time-bounded runtime setting.
 - **Package identity:** Production package ID is `com.naviwealth.app` with a fixed
   signing certificate. The rolling securities catalog and
-  `extension-store` releases use `--latest=false`; the in-app updater reads APK
+  `extension-store-v3` releases use `--latest=false`; the in-app updater reads APK
   releases. Keep existing release assets immutable.
 
 ## Extension Store Publishing
 
-The manual `.github/workflows/extension-store.yml` workflow builds and verifies the optional signed `.nshpkg` installers and publishes immutable assets plus an Ed25519-signed format-2 `catalog.json` to the rolling `extension-store` GitHub prerelease (never marked `latest`).
+The manual `.github/workflows/extension-store.yml` workflow builds and verifies the optional signed `.nshpkg` installers and publishes immutable assets plus an Ed25519-signed format-3 `catalog.json` to the rolling `extension-store-v3` GitHub prerelease (never marked `latest`).
 
 - `catalog.json` is uploaded last, after all referenced package assets are present, pinning each package's public verification root, revision identity, minimum app version, size and SHA-256 digest.
 - The Android packaging job embeds `EXTENSION_STORE_PUBLIC_KEY` into `NW_EXTENSION_STORE_PUBLIC_KEY` and fails if absent or malformed. Local builds without that variable still display offline catalog metadata but disable downloads.

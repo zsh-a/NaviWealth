@@ -10,14 +10,7 @@ fn ts(s: &str) -> Timestamp {
     s.parse().unwrap()
 }
 fn fixture() -> (navi_storage::sqlite::Connection, Security) {
-    let c = navi_storage::memory(&[
-        repository::SCHEMA,
-        repository::BALANCE_SCHEMA,
-        store::SCHEMA,
-        catalog::SCHEMA,
-        market::SCHEMA,
-    ])
-    .unwrap();
+    let c = navi_storage::memory(&[navi_finance::SCHEMA]).unwrap();
     repository::ensure_defaults(&c).unwrap();
     let s = Security::new("etf", "Index").unwrap();
     let t = Trade {

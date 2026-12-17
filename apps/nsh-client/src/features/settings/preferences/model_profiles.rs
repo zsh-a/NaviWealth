@@ -14,9 +14,7 @@ use crate::{
 use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
-const LEGACY_ID: &str = "legacy";
-const LEGACY_SECRET: &str = "secret.model-key.v1";
-const SECRET_PREFIX: &str = "secret.model-key.v2.";
+const SECRET_PREFIX: &str = "secret.model-key.v3.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelProfile {
@@ -30,7 +28,7 @@ pub struct ModelProfile {
 impl ModelProfile {
     fn secret_key(&self) -> Option<String> {
         let revision = self.credential_revision.as_deref()?;
-        if valid_id(&self.id) && hex_id(revision) {
+        if hex_id(&self.id) && hex_id(revision) {
             Some(format!("{SECRET_PREFIX}{}.{}", self.id, revision))
         } else {
             None
@@ -40,7 +38,7 @@ impl ModelProfile {
     /// A formerly keyed provider cannot silently become keyless on load if
     /// its credential slot is missing or malformed.
     pub fn is_ready(&self) -> bool {
-        valid_id(&self.id)
+        hex_id(&self.id)
             && self.account.is_ready()
             && (self.credential_revision.is_none()
                 || self.secret_key().is_some() && !self.account.api_key.trim().is_empty())
@@ -52,10 +50,6 @@ fn hex_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn valid_id(id: &str) -> bool {
-    id == LEGACY_ID || hex_id(id)
 }
 
 fn new_id() -> Result<String, String> {
@@ -93,45 +87,8 @@ fn write_metadata(value: &Settings) -> Result<(), String> {
     Storage::set_item(KEY, json).map_err(|_| storage_error())
 }
 
-// Preserve stable profile IDs, but publish all credentials through the same
-// immutable slots. The old key is swept only after metadata is durable.
-fn upgrade_profile(loaded: &mut Settings) -> bool {
-    if let Some(account) = loaded.legacy_account.take()
-        && loaded.models.is_empty()
-    {
-        let keyed = Storage::get_item(LEGACY_SECRET).is_some_and(|key| !key.trim().is_empty());
-        loaded.models.push(ModelProfile {
-            id: LEGACY_ID.into(),
-            name: account.model.clone(),
-            account,
-            credential_revision: keyed.then(|| LEGACY_ID.into()),
-        });
-        loaded.active_model = Some(LEGACY_ID.into());
-        if !keyed {
-            return true;
-        }
-    }
-    let Some(profile) = loaded
-        .models
-        .iter_mut()
-        .find(|p| p.id == LEGACY_ID && p.credential_revision.as_deref() == Some(LEGACY_ID))
-    else {
-        return false;
-    };
-    let Some(key) = Storage::get_item(LEGACY_SECRET) else {
-        return false;
-    };
-    let Ok(revision) = new_id() else { return false };
-    let slot = format!("{SECRET_PREFIX}{}.{revision}", profile.id);
-    if Storage::set_item(slot, key).is_err() {
-        return false;
-    }
-    profile.credential_revision = Some(revision);
-    true
-}
-
 pub(super) fn load(loaded: &mut Settings, readable: bool) {
-    let mut changed = upgrade_profile(loaded);
+    let mut changed = false;
     for profile in &mut loaded.models {
         profile.account.api_key = profile
             .secret_key()
@@ -151,11 +108,11 @@ pub(super) fn load(loaded: &mut Settings, readable: bool) {
         changed |= loaded.active_model != active;
         loaded.active_model = active;
     }
-    // Never sweep if the metadata could not be read or migration failed: in
+    // Never sweep if the metadata could not be read or publication failed: in
     // that case a later load may still need a persisted credential reference.
     if !readable || (changed && write_metadata(loaded).is_err()) {
         if changed {
-            log::error!("settings: could not keep model profile migration");
+            log::error!("settings: could not keep model profile selection");
         }
         return;
     }
@@ -163,7 +120,7 @@ pub(super) fn load(loaded: &mut Settings, readable: bool) {
     // obsolete. Preserve credentials for recovery if metadata is damaged.
     let mut ids = std::collections::HashSet::new();
     if loaded.models.iter().any(|p| {
-        !valid_id(&p.id)
+        !hex_id(&p.id)
             || !ids.insert(&p.id)
             || p.credential_revision.is_some() && p.secret_key().is_none()
     }) {
@@ -175,7 +132,7 @@ pub(super) fn load(loaded: &mut Settings, readable: bool) {
         .filter_map(ModelProfile::secret_key)
         .collect();
     for key in Storage::get_all_keys() {
-        if (key == LEGACY_SECRET || key.starts_with(SECRET_PREFIX)) && !live.contains(&key) {
+        if key.starts_with(SECRET_PREFIX) && !live.contains(&key) {
             Storage::remove_item(&key);
         }
     }
@@ -287,7 +244,7 @@ pub fn save_model_profile(
         .as_ref()
         .map(|p| p.id.clone())
         .map_or_else(new_id, Ok)?;
-    if !valid_id(&id) {
+    if !hex_id(&id) {
         return Err(missing_model());
     }
     let target_changed = previous
@@ -423,9 +380,12 @@ mod tests {
     use serde_json::{Value, json};
     use std::{collections::BTreeMap, sync::Arc};
 
+    const FIRST_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const FIRST_SECRET: &str =
+        "secret.model-key.v3.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const SECOND_ID: &str = "1234567890abcdef1234567890abcdef";
     const ORPHAN_KEY: &str =
-        "secret.model-key.v2.1234567890abcdef1234567890abcdef.abcdef1234567890abcdef1234567890";
+        "secret.model-key.v3.1234567890abcdef1234567890abcdef.abcdef1234567890abcdef1234567890";
 
     fn account(url: &str, model: &str, key: &str) -> ModelAccount {
         ModelAccount {
@@ -442,24 +402,24 @@ mod tests {
     }
 
     #[component]
-    fn MigrationProbe() -> impl IntoElement {
+    fn ProfileProbe() -> impl IntoElement {
         super::super::load();
         let before = ready_account().unwrap();
         assert_eq!(before.api_key, "first-synthetic-key");
-        assert_eq!(active_model_id().as_deref(), Some(LEGACY_ID));
-        let first_slot = model_profile(LEGACY_ID).unwrap().secret_key().unwrap();
+        assert_eq!(active_model_id().as_deref(), Some(FIRST_ID));
+        let first_slot = model_profile(FIRST_ID).unwrap().secret_key().unwrap();
         assert!(first_slot.starts_with(SECRET_PREFIX));
-        assert!(Storage::get_item(LEGACY_SECRET).is_none());
+        assert!(Storage::get_item(&first_slot).is_some());
         assert!(raw_metadata().get("account").is_none());
         assert!(Storage::get_item(ORPHAN_KEY).is_none());
         assert_eq!(super::super::height_cm(), Some(170));
-        save_model_profile(Some(LEGACY_ID), "Renamed", before.clone()).unwrap();
+        save_model_profile(Some(FIRST_ID), "Renamed", before.clone()).unwrap();
         assert_eq!(
-            model_profile(LEGACY_ID).unwrap().secret_key(),
+            model_profile(FIRST_ID).unwrap().secret_key(),
             Some(first_slot.clone())
         );
 
-        // Retargeting the migrated profile publishes a new credential slot;
+        // Retargeting the edited profile publishes a new credential slot;
         // the old slot is no longer referenced after publication.
         let next = account(
             "https://new.example.test/v1/",
@@ -467,26 +427,26 @@ mod tests {
             "replacement-synthetic-key",
         );
         assert_eq!(
-            save_model_profile(Some(LEGACY_ID), "New", next.clone()).unwrap(),
-            LEGACY_ID
+            save_model_profile(Some(FIRST_ID), "New", next.clone()).unwrap(),
+            FIRST_ID
         );
-        let migrated = model_profile(LEGACY_ID).unwrap();
-        assert!(Storage::get_item(LEGACY_SECRET).is_none());
+        let edited = model_profile(FIRST_ID).unwrap();
         assert!(Storage::get_item(&first_slot).is_none());
-        let new_key = migrated.secret_key().unwrap();
+        assert!(Storage::get_item(&first_slot).is_none());
+        let new_key = edited.secret_key().unwrap();
         assert!(new_key.starts_with(SECRET_PREFIX));
         assert_eq!(
             Storage::get_item(&new_key).as_deref(),
             Some("replacement-synthetic-key")
         );
-        assert_eq!(migrated.account.base_url, "https://new.example.test/v1");
+        assert_eq!(edited.account.base_url, "https://new.example.test/v1");
 
         // Keyless profiles and keyed profiles remain independent, even when
         // edited or selected after restart.
         let local = account("http://localhost:8080/v1", "local-model", "");
         let second = save_model_profile(None, "Local", local.clone()).unwrap();
         assert!(model_profile(&second).unwrap().secret_key().is_none());
-        assert_eq!(active_model_id().as_deref(), Some(LEGACY_ID));
+        assert_eq!(active_model_id().as_deref(), Some(FIRST_ID));
         assert!(
             save_model_profile(
                 None,
@@ -510,39 +470,38 @@ mod tests {
         assert_eq!(active_model_id().as_deref(), Some(second.as_str()));
         assert_eq!(ready_account().unwrap().api_key, "");
         assert_eq!(
-            model_profile(LEGACY_ID).unwrap().account.api_key,
+            model_profile(FIRST_ID).unwrap().account.api_key,
             "replacement-synthetic-key"
         );
         let raw = Storage::get_item(KEY).unwrap();
         assert!(!raw.contains("first-synthetic-key") && !raw.contains("replacement-synthetic-key"));
         remove_model(&second).unwrap();
-        assert_eq!(active_model_id().as_deref(), Some(LEGACY_ID));
+        assert_eq!(active_model_id().as_deref(), Some(FIRST_ID));
         assert_eq!(
             ready_account().unwrap().api_key,
             "replacement-synthetic-key"
         );
-        remove_model(LEGACY_ID).unwrap();
+        remove_model(FIRST_ID).unwrap();
         assert!(active_model_id().is_none() && ready_account().is_none());
         assert!(Storage::get_item(&new_key).is_none());
-        text("Model migration and secret slots verified")
+        text("Model and secret slots verified")
     }
 
     #[test]
-    fn migrates_existing_profile_and_recovers_interrupted_secret_publication() {
+    fn profile_edits_recover_interrupted_secret_publication() {
         let old = account("https://first.example.test/v1", "first-model", "");
         let storage = MemoryStorage::new([
             (
                 KEY.into(),
-                json!({"account":old,"height_cm":170}).to_string(),
+                json!({"models":[{"id":FIRST_ID,"name":"First","account":old,"credential_revision":FIRST_ID}],"active_model":FIRST_ID,"height_cm":170}).to_string(),
             ),
-            (LEGACY_SECRET.into(), "first-synthetic-key".into()),
+            (FIRST_SECRET.into(), "first-synthetic-key".into()),
             (ORPHAN_KEY.into(), "uncommitted-candidate".into()),
         ]);
-        let mut config = EngineConfig::new(Root::of::<MigrationProbe>());
+        let mut config = EngineConfig::new(Root::of::<ProfileProbe>());
         config.storage = Some(storage);
         let mut app = Headless::start(config).unwrap();
-        app.wait_for("Model migration and secret slots verified")
-            .unwrap();
+        app.wait_for("Model and secret slots verified").unwrap();
     }
 
     struct RejectMetadata(Arc<MemoryStorage>);
@@ -573,16 +532,16 @@ mod tests {
             "changed-model",
             "changed-key",
         );
-        assert!(save_model_profile(Some(LEGACY_ID), "Changed", candidate.clone()).is_err());
+        assert!(save_model_profile(Some(FIRST_ID), "Changed", candidate.clone()).is_err());
         assert!(save_model_profile(None, "Additional", candidate).is_err());
         assert!(select_model(SECOND_ID).is_err());
-        assert!(remove_model(LEGACY_ID).is_err());
-        assert_eq!(active_model_id().as_deref(), Some(LEGACY_ID));
+        assert!(remove_model(FIRST_ID).is_err());
+        assert_eq!(active_model_id().as_deref(), Some(FIRST_ID));
         assert_eq!(ready_account().unwrap(), original);
         assert_eq!(Storage::get_item(KEY).unwrap(), bytes);
         assert_eq!(Storage::get_all_keys(), original_keys);
         assert_eq!(
-            Storage::get_item(LEGACY_SECRET).as_deref(),
+            Storage::get_item(FIRST_SECRET).as_deref(),
             Some("first-synthetic-key")
         );
         text("Failed model metadata writes leave active profile intact")
@@ -595,12 +554,12 @@ mod tests {
         let storage = MemoryStorage::new([
             (KEY.into(), json!({
                 "models":[
-                    {"id":LEGACY_ID,"name":"First","account":first,"credential_revision":LEGACY_ID},
+                    {"id":FIRST_ID,"name":"First","account":first,"credential_revision":FIRST_ID},
                     {"id":SECOND_ID,"name":"Second","account":second},
                 ],
-                "active_model":LEGACY_ID,
+                "active_model":FIRST_ID,
             }).to_string()),
-            (LEGACY_SECRET.into(), "first-synthetic-key".into()),
+            (FIRST_SECRET.into(), "first-synthetic-key".into()),
         ]);
         let mut config = EngineConfig::new(Root::of::<RefusalProbe>());
         config.storage = Some(Arc::new(RejectMetadata(storage)));

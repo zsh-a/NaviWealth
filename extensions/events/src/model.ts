@@ -1,6 +1,6 @@
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
-import type { useOwnEvents } from "naviwealth-sdk/runtime";
+import type { useOwnEvents } from "naviwealth-sdk/services";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { tr } from "./i18n";
 

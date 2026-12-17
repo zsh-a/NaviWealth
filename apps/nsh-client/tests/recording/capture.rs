@@ -676,10 +676,7 @@ fn an_image_that_cannot_be_kept_is_not_attached_or_sent() -> Result<(), String> 
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(Vec::new());
     let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
-    let folder = database_in(dir.path())
-        .parent()
-        .unwrap()
-        .join("meal-photos");
+    let folder = database_in(dir.path()).parent().unwrap().join("photos-v1");
     if folder.exists() {
         std::fs::remove_dir_all(&folder).unwrap();
     }

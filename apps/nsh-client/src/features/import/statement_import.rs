@@ -7,7 +7,7 @@ use crate::{
 use navi_finance::{
     import::{
         Status, Summary, receipts,
-        store::{self, Draft, LegacyDraft, Receipt, StoredDraft},
+        store::{self, Draft, Receipt},
     },
     repository,
     statement::{self, CanonicalSource, Provider},
@@ -125,7 +125,6 @@ pub enum OpenFailure {
 enum State {
     #[default]
     Empty,
-    Retained(Arc<LegacyDraft>),
     Review {
         draft: Arc<Draft>,
         report: Arc<statement::Report>,
@@ -135,7 +134,6 @@ enum State {
 }
 
 // Both startup and restore build the same projection on the database thread.
-// A retained source cannot have selected transactions until explicitly parsed.
 fn prepare_review(draft: Draft) -> store::Prepared {
     let report = draft.report();
     let rows = draft.review_report(&report);
@@ -146,11 +144,7 @@ fn prepare_review(draft: Draft) -> store::Prepared {
     }
 }
 fn read_review(c: &rusqlite::Connection) -> Result<State, String> {
-    Ok(match store::load(c).map_err(|e| e.to_string())? {
-        Some(StoredDraft::Ready(draft)) => State::prepared(prepare_review(*draft)),
-        Some(StoredDraft::Legacy(source)) => State::Retained(Arc::new(source)),
-        None => State::Empty,
-    })
+    store::active(c).map(State::new).map_err(|e| e.to_string())
 }
 impl State {
     fn new(draft: Option<Draft>) -> Self {
@@ -252,7 +246,7 @@ pub(crate) async fn receipt_action(
 /// A saved file import awaiting confirmation is one pending task, independent
 /// of the queued individual payment receipts.
 pub fn statement_pending() -> bool {
-    current().is_some_and(|draft| !draft.receipt_batch) || retained_source().is_some()
+    current().is_some_and(|draft| !draft.receipt_batch)
 }
 
 fn publish_receipt_count(count: usize) {
@@ -278,15 +272,6 @@ pub fn has_draft() -> bool {
 pub fn current() -> Option<Arc<Draft>> {
     state().with(|s| match s {
         State::Review { draft, .. } => Some(draft.clone()),
-        _ => None,
-    })
-}
-pub fn retained_name() -> Option<String> {
-    retained_source().map(|source| source.name.clone())
-}
-fn retained_source() -> Option<Arc<LegacyDraft>> {
-    state().with(|s| match s {
-        State::Retained(source) => Some(source.clone()),
         _ => None,
     })
 }
@@ -339,29 +324,7 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
     if untracked(has_draft) {
         return Err(OpenFailure::Busy);
     }
-    prepare_reader(reader, name, StatementInput::File(bytes), None).await
-}
-
-/// Explicit recovery of the retained raw draft. The old review indexes never
-/// travel into a newly parsed report; committed rules and journal stay intact.
-pub async fn reparse_retained() -> Result<(), OpenFailure> {
-    let legacy = untracked(retained_source).ok_or(OpenFailure::Busy)?;
-    prepare_reader(
-        Reader::Automatic,
-        legacy.name.clone(),
-        StatementInput::Retained(legacy.text.clone()),
-        Some(legacy),
-    )
-    .await
-}
-
-async fn prepare_reader(
-    reader: Reader,
-    name: String,
-    input: StatementInput,
-    legacy: Option<Arc<LegacyDraft>>,
-) -> Result<(), OpenFailure> {
-    let (report, lease) = parse_reader(reader, name.clone(), input).await?;
+    let (report, lease) = parse_reader(reader, name.clone(), bytes).await?;
     // Snapshot the complete ledger and mapping rules off the event loop.
     let (rules, journal) = db::read(|c| {
         Ok((
@@ -381,18 +344,15 @@ async fn prepare_reader(
     if !lease.current() {
         return Err(OpenFailure::ExtensionFailed);
     }
-    db::with(|c| match &legacy {
-        Some(legacy) => store::replace_legacy(c, legacy, &mut prepared),
-        None => store::keep_prepared(c, &mut prepared),
-    })
-    .ok_or(OpenFailure::Storage)?
-    .map_err(|_| {
-        if untracked(has_draft) {
-            OpenFailure::Busy
-        } else {
-            OpenFailure::Storage
-        }
-    })?;
+    db::with(|c| store::keep_prepared(c, &mut prepared))
+        .ok_or(OpenFailure::Storage)?
+        .map_err(|_| {
+            if untracked(has_draft) {
+                OpenFailure::Busy
+            } else {
+                OpenFailure::Storage
+            }
+        })?;
     publish_state(State::prepared(prepared));
     Ok(())
 }
@@ -420,7 +380,7 @@ async fn enqueue(
     let parsed = parse_reader(
         Reader::Automatic,
         "payment-receipt.txt".into(),
-        StatementInput::File(text.as_bytes().to_vec()),
+        text.as_bytes().to_vec(),
     )
     .await
     .and_then(|(report, lease)| {
@@ -614,10 +574,6 @@ pub async fn open_receipt_batch() -> Result<(), String> {
 /// Opens a fresh receipt batch, or refreshes an unmodified open receipt batch
 /// when newer receipts have arrived in `finance_receipt_queue`.
 pub async fn refresh_receipt_batch() -> Result<(), String> {
-    if untracked(retained_source).is_some() {
-        receipt_event("review.prepared", "skipped", Some("review_busy"), [], true);
-        return Ok(());
-    }
     if let Some(existing) = untracked(current) {
         let unmodified = existing.receipt_batch
             && existing.combine.is_none()
@@ -646,15 +602,10 @@ pub async fn refresh_receipt_batch() -> Result<(), String> {
     open_receipt_batch().await
 }
 
-enum StatementInput {
-    File(Vec<u8>),
-    Retained(String),
-}
-
 async fn parse_reader(
     reader: Reader,
     name: String,
-    input: StatementInput,
+    bytes: Vec<u8>,
 ) -> Result<
     (
         statement::Report,
@@ -662,7 +613,7 @@ async fn parse_reader(
     ),
     OpenFailure,
 > {
-    if matches!(&input, StatementInput::File(bytes) if bytes.len() > reader.max_file_bytes()) {
+    if bytes.len() > reader.max_file_bytes() {
         return Err(OpenFailure::TooLarge);
     }
     let canonical = reader.is_canonical();
@@ -699,18 +650,13 @@ async fn parse_reader(
     let file_name = name.clone();
     let (send, receive) = futures::channel::oneshot::channel();
     std::thread::spawn(move || {
-        let result = match input {
-            StatementInput::Retained(text) if text.len() <= max_decoded => Ok(text),
-            StatementInput::Retained(_) => Err(OpenFailure::TooLarge),
-            StatementInput::File(bytes) if bytes.starts_with(b"%PDF") => {
-                Err(OpenFailure::Unreadable)
-            }
-            StatementInput::File(bytes) => {
-                statement::decode_bounded(&bytes, max_decoded).map_err(|error| match error {
-                    statement::StatementError::TooLarge => OpenFailure::TooLarge,
-                    _ => OpenFailure::Unreadable,
-                })
-            }
+        let result = if bytes.starts_with(b"%PDF") {
+            Err(OpenFailure::Unreadable)
+        } else {
+            statement::decode_bounded(&bytes, max_decoded).map_err(|error| match error {
+                statement::StatementError::TooLarge => OpenFailure::TooLarge,
+                _ => OpenFailure::Unreadable,
+            })
         }
         .and_then(|text| {
             let file = navi_extensions::ImportFile {

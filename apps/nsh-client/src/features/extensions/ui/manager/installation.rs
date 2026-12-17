@@ -307,7 +307,6 @@ pub(super) fn install_review(p: Prepared, ui: ReviewUi, proposal: bool) -> AnyEl
         .child(identity)
         .children(ui.plan.get_untracked().map(|plan| text(format!("{} {}/{}", copy("Installation plan", "安装计划"), plan.next + 1, plan.entries.len())).typo(Type::Subhead).text_color(color::muted())))
         .child(note(copy("Native modules run in the application's runtime. Install only code you trust. The module has not been executed during this review.", "原生扩展与应用共用运行时。请只安装你信任的代码。本次检查未执行模块。")))
-        .child(p.replacing_incompatible().then(|| note(copy("This replaces unreadable package code and incompatible archived revisions. Your retained extension data stays. Choose access again; previous grants are not reused.", "这会替换无法读取的扩展代码，并移除不兼容的历史版本。保留扩展数据，请重新选择权限；不会沿用以前的授权。"))))
         )
         .child(permission_body)
         .child(pair_body)
@@ -334,7 +333,6 @@ pub(super) fn install_action(
             match mode {
                 ReviewMode::Install => copy("Install and enable", "安装并启用"),
                 ReviewMode::Update => copy("Apply update", "确认更新"),
-                ReviewMode::Rollback => copy("Apply rollback", "确认回滚"),
             }
             .into()
         })

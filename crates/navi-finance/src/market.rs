@@ -7,7 +7,6 @@ use jiff::{Timestamp, civil::Date};
 use navi_storage::sqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-pub const SCHEMA: &str = "CREATE TABLE finance_market_quotes(security TEXT NOT NULL REFERENCES finance_securities(id),symbol TEXT NOT NULL,currency TEXT NOT NULL,provider TEXT NOT NULL,price INTEGER NOT NULL CHECK(typeof(price)='integer' AND price>0),observed_at TEXT NOT NULL,fetched_at TEXT NOT NULL,previous_close_only INTEGER NOT NULL,day TEXT NOT NULL,PRIMARY KEY(security,day));";
 pub const TABLES: &[&str] = &["finance_market_quotes"];
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

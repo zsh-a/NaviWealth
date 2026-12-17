@@ -21,7 +21,7 @@ async function revealControl(app: App, selector: string, height: number) {
 
 // NW_PREVIEW=events nsh test --target linux tests/ui/events-native.test.ts
 // Sample the installed signed events extension in the real renderer. NSH's
-// scripted file picker is headless-only: signed file update, rollback and
+// scripted file picker is headless-only: signed file update and
 // export/consent are exercised in extension_versions.rs and extension_export.rs.
 test("V5 native event and extension management surfaces", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -44,12 +44,12 @@ test("V5 native event and extension management surfaces", async () => {
     await app.waitFor("text:Open extension page");
     expect(app.shows("text:Update from file")).toBe(false);
     await snap("extension-detail");
-    await revealControl(app, "label:/^Package & versions, /", height);
-    await app.press("label:/^Package & versions, /");
+    await revealControl(app, "label:/^Package, /", height);
+    await app.press("label:/^Package, /");
     await revealControl(app, "text:Update from file", height);
     await snap("package-actions");
-    await revealControl(app, "label:/^Package & versions, /", height);
-    await app.press("label:/^Package & versions, /");
+    await revealControl(app, "label:/^Package, /", height);
+    await app.press("label:/^Package, /");
     await revealControl(app, "label:/^Data & activity, /", height);
     await app.press("label:/^Data & activity, /");
     await revealControl(app, "text:Export extension & data", height);

@@ -1,5 +1,7 @@
 import { NativePages } from "naviwealth/native";
-import { command, type NativePageProps, useQuery } from "naviwealth-sdk/runtime";
+import { command } from "naviwealth-sdk/commands";
+import { useQuery } from "naviwealth-sdk/queries";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { signal } from "nsh";
 import type { Range } from "./observations";

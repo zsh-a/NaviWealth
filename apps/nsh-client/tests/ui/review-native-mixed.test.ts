@@ -31,7 +31,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
     colorScheme: "light",
     platform: "android",
     reducedMotion: true,
-    storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
     network: {},
     host: { params: { testMode: true } },
   });
@@ -158,7 +158,7 @@ test("rapid Review switches keep the chart mounted and show only matching readin
     clock: { time: Date.parse("2026-12-05T12:00:00Z") },
     platform: "android",
     reducedMotion: false,
-    storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
     network: {},
     host: { params: { testMode: true } },
   });
@@ -188,7 +188,7 @@ test("one calendar day opens records without a chart or a synthetic peak", async
     locale: "en-GB",
     clock: { time },
     reducedMotion: true,
-    storage: { "meals.v1": JSON.stringify({ version: 1, meals: [lunch] }) },
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: [lunch] }) },
     network: {},
     host: { params: { testMode: true } },
   });

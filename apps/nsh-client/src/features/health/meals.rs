@@ -12,17 +12,13 @@ use std::{
 };
 
 use navi_health::store;
-use nsh_core::{prelude::*, storage::Storage};
-use rusqlite::Connection;
+use nsh_core::prelude::*;
 
 use crate::infrastructure::{clock, database as db};
 use navi_health::{
     meal::{Day, DaySummary, Meal, meals_of, summarize},
     nutrition::Food,
 };
-
-/// Where meals were kept before the database: moved once, then removed.
-const LEGACY_KEY: &str = "meals.v1";
 
 #[derive(Clone, Default, PartialEq)]
 struct Meals(Arc<Vec<Meal>>, Arc<BTreeMap<Day, DaySummary>>);
@@ -87,19 +83,14 @@ pub(crate) fn observe_changes() {
 
 /// Reads the kept meals; the root calls it once, after [`db::open`].
 pub fn load() -> Result<(), String> {
-    let list = db::with(|connection| {
-        move_legacy(connection)?;
-        store::meals(connection).map_err(|error| error.to_string())
-    })
-    .ok_or("the database is not open")??;
+    let list = db::with(|connection| store::meals(connection).map_err(|error| error.to_string()))
+        .ok_or("the database is not open")??;
     meals().set(Meals::from_rows(list));
     Ok(())
 }
 
-/// A startup migration may read NSH KV on the owner. Ordinary persisted
-/// records are decoded on the storage reader.
+/// Load confirmed records on the storage reader.
 pub(crate) async fn load_async() -> Result<(), String> {
-    db::with(move_legacy).ok_or("the database is not open")??;
     let state = db::read(|c| {
         store::meals(c)
             .map(Meals::from_rows)
@@ -107,27 +98,6 @@ pub(crate) async fn load_async() -> Result<(), String> {
     })
     .await?;
     meals().set(state);
-    Ok(())
-}
-
-/// The legacy entry is removed only after every record validates and the
-/// complete inventory commits. A malformed entry remains recoverable.
-fn move_legacy(connection: &Connection) -> Result<(), String> {
-    let Some(raw) = Storage::get_item(LEGACY_KEY) else {
-        return Ok(());
-    };
-    #[derive(serde::Deserialize)]
-    struct Legacy {
-        version: u32,
-        meals: Vec<Meal>,
-    }
-    let legacy: Legacy = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-    if legacy.version != 1 || legacy.meals.iter().any(|meal| !meal.is_valid()) {
-        return Err("invalid legacy meals".into());
-    }
-    store::import_legacy_meals(connection, &legacy.meals).map_err(|e| e.to_string())?;
-    Storage::remove_item(LEGACY_KEY);
-    log::debug!("meals: migrated {} records", legacy.meals.len());
     Ok(())
 }
 

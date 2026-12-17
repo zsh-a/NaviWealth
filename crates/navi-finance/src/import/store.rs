@@ -11,8 +11,6 @@ use navi_storage::sqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const SCHEMA: &str = "CREATE TABLE finance_import_drafts(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), body TEXT NOT NULL);";
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Correction {
     pub kind: Kind,
@@ -21,19 +19,11 @@ pub struct Correction {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Draft {
     pub name: String,
     /// Imports persist validated typed rows, never the picked file or script.
     pub parsed: statement::Report,
-    // Previously validated reports serialized a redundant empty `text` field.
-    // A nonempty raw field is never accepted on a confirmable draft.
-    #[serde(
-        default,
-        rename = "text",
-        deserialize_with = "empty_old_text",
-        skip_serializing
-    )]
-    old_text: Option<()>,
     /// Stable snapshot of the pending receipt queue, rather than a picked file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub receipt_batch: bool,
@@ -49,24 +39,12 @@ pub struct Draft {
     /// It never changes the provider id/fingerprint or the source amount.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub payee_overrides: BTreeMap<usize, String>,
-    /// Types selected while reviewing the statement. Older drafts leave new accounts unclassified.
+    /// Types selected while reviewing the statement.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pending_purposes: BTreeMap<Account, AccountPurpose>,
     /// Exact state reviewed, for optimistic confirmation against fresh truth.
     pub journal: Vec<Transaction>,
     pub baseline_rules: Rules,
-}
-
-fn empty_old_text<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<()>, D::Error> {
-    if String::deserialize(deserializer)?.is_empty() {
-        Ok(None)
-    } else {
-        Err(serde::de::Error::custom(
-            "parsed import cannot retain raw text",
-        ))
-    }
 }
 
 impl Draft {
@@ -303,7 +281,6 @@ pub fn read_parsed(
     let draft = Draft {
         name: name.into(),
         parsed: report.clone(),
-        old_text: None,
         receipt_batch: false,
         companions: Vec::new(),
         combine: None,
@@ -378,12 +355,7 @@ fn keep_prepared_with_expected(
     expected: Option<&Draft>,
 ) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
-    let ready = match (load(&tx)?, expected) {
-        (None, None) => true,
-        (Some(StoredDraft::Ready(current)), Some(expected)) => current.as_ref() == expected,
-        _ => false,
-    };
-    if !ready {
+    if active(&tx)?.as_ref() != expected {
         return Err(Error::Invalid("resume or discard the current import first"));
     }
     write_prepared(&tx, prepared)?;
@@ -409,22 +381,6 @@ fn write_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<()
     Ok(())
 }
 
-/// A raw draft from the retired native statement parser. Its exact serialized
-/// body is retained until the owner explicitly reparses or discards it. It
-/// has no review rows and cannot be confirmed against the new parser's indexes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LegacyDraft {
-    pub name: String,
-    pub text: String,
-    body: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum StoredDraft {
-    Ready(Box<Draft>),
-    Legacy(LegacyDraft),
-}
-
 #[cfg(test)]
 pub(super) fn create_parsed(
     connection: &Connection,
@@ -441,7 +397,7 @@ pub(super) fn create_parsed(
     Ok(prepared.draft)
 }
 
-pub fn load(connection: &Connection) -> Result<Option<StoredDraft>, Error> {
+pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
     let mut query = connection.prepare("SELECT singleton,body FROM finance_import_drafts")?;
     let mut rows = query.query([])?;
     let Some(row) = rows.next()? else {
@@ -454,109 +410,11 @@ pub fn load(connection: &Connection) -> Result<Option<StoredDraft>, Error> {
     if rows.next()?.is_some() {
         return Err(Error::Invalid("multiple import drafts"));
     }
-    if let Ok(draft) = serde_json::from_str::<Draft>(&body) {
-        check(&draft)?;
-        return Ok(Some(StoredDraft::Ready(Box::new(draft))));
-    }
-    #[derive(Deserialize)]
-    struct RetiredDraft {
-        name: String,
-        text: String,
-        #[serde(default)]
-        parsed: Option<serde::de::IgnoredAny>,
-        #[serde(default)]
-        receipt_batch: bool,
-        rules: Rules,
-        baseline_rules: Rules,
-        selected: BTreeMap<usize, bool>,
-        corrections: BTreeMap<usize, Correction>,
-        #[serde(default)]
-        payee_overrides: BTreeMap<usize, String>,
-        #[serde(default)]
-        pending_purposes: BTreeMap<Account, AccountPurpose>,
-        journal: Vec<Transaction>,
-    }
-    let retired: RetiredDraft = serde_json::from_str(&body)?;
-    if retired.parsed.is_some()
-        || retired.receipt_batch
-        || retired.name.len() > 4096
-        || retired.text.trim().is_empty()
-        || retired.text.len() > statement::MAX_FILE_BYTES * 4
-    {
-        return Err(Error::Invalid("legacy import draft"));
-    }
-    // A legacy parser emitted at most one row per physical line. This is a
-    // conservative envelope bound, not an attempt to recreate its row indexes.
-    let lines = retired.text.lines().count();
-    if retired
-        .selected
-        .keys()
-        .chain(retired.corrections.keys())
-        .chain(retired.payee_overrides.keys())
-        .any(|index| *index >= lines)
-        || retired.corrections.values().any(|edit| {
-            !matches!(
-                edit.category.kind(),
-                crate::account::AccountKind::Income | crate::account::AccountKind::Expenses
-            ) || edit
-                .other
-                .as_ref()
-                .is_some_and(|account| !account.is_cash())
-        })
-        || [&retired.rules, &retired.baseline_rules]
-            .into_iter()
-            .any(|rules| {
-                rules.methods.iter().any(|(provider, methods)| {
-                    methods
-                        .values()
-                        .any(|account| provider.is_empty() || !account.is_cash())
-                }) || rules.payees.values().any(|account| {
-                    !matches!(
-                        account.kind(),
-                        crate::account::AccountKind::Income | crate::account::AccountKind::Expenses
-                    )
-                })
-            })
-    {
-        return Err(Error::Invalid("legacy import draft rows or rules"));
-    }
-    check_pending_purposes(&retired.pending_purposes)?;
-    check_payee_overrides(&retired.payee_overrides)?;
-    for transaction in &retired.journal {
-        transaction.validate()?;
-    }
-    Ok(Some(StoredDraft::Legacy(LegacyDraft {
-        name: retired.name,
-        text: retired.text,
-        body,
-    })))
+    let draft: Draft = serde_json::from_str(&body)?;
+    check(&draft)?;
+    Ok(Some(draft))
 }
 
-pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
-    Ok(match load(connection)? {
-        Some(StoredDraft::Ready(draft)) => Some(*draft),
-        _ => None,
-    })
-}
-
-/// Only an explicitly requested, freshly validated signed parse may replace
-/// a retired draft. A failed parse or concurrent change preserves its source.
-pub fn replace_legacy(
-    connection: &Connection,
-    legacy: &LegacyDraft,
-    prepared: &mut Prepared,
-) -> Result<(), Error> {
-    let tx = connection.unchecked_transaction()?;
-    if !matches!(load(&tx)?, Some(StoredDraft::Legacy(current)) if &current == legacy)
-        || prepared.draft.receipt_batch
-        || prepared.draft.name != legacy.name
-    {
-        return Err(Error::Invalid("legacy import changed"));
-    }
-    write_prepared(&tx, prepared)?;
-    tx.commit()?;
-    Ok(())
-}
 fn check_pending_purposes(purposes: &BTreeMap<Account, AccountPurpose>) -> Result<(), Error> {
     if purposes
         .iter()
@@ -648,14 +506,6 @@ pub(crate) fn rename_account(
     old: &Account,
     new: &Account,
 ) -> Result<(), Error> {
-    let exists: i64 = connection.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='finance_import_drafts'",
-        [],
-        |r| r.get(0),
-    )?;
-    if exists == 0 {
-        return Ok(());
-    }
     let Some(mut draft) = active(connection)? else {
         return Ok(());
     };
@@ -689,8 +539,7 @@ pub(crate) fn archive_account(
     connection: &Connection,
     account: &Account,
 ) -> Result<Option<Draft>, Error> {
-    if connection.table_exists(None, "finance_import_drafts")?
-        && let Some(mut draft) = active(connection)?
+    if let Some(mut draft) = active(connection)?
         && draft.forget_archived(std::slice::from_ref(account))
     {
         save(connection, &draft)?;
@@ -724,15 +573,7 @@ pub fn discard_traced(connection: &Connection) -> Result<Vec<String>, Error> {
     Ok(traces)
 }
 pub fn validate(connection: &Connection) -> Result<(), Error> {
-    // Older standalone repository users do not include the optional draft migration.
-    let exists: i64 = connection.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='finance_import_drafts'",
-        [],
-        |r| r.get(0),
-    )?;
-    if exists != 0
-        && let Some(draft) = active(connection)?
-    {
+    if let Some(draft) = active(connection)? {
         draft.check_active_accounts(connection)?;
         if draft.receipt_batch {
             draft.validate_receipts(connection)?;
@@ -820,11 +661,7 @@ impl Receipt {
 pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
     let journal = repository::transactions(&tx)?;
-    let checks = if tx.table_exists(None, "finance_balance_checks")? {
-        repository::balance_checks(&tx)?
-    } else {
-        Vec::new()
-    };
+    let checks = repository::balance_checks(&tx)?;
     for entry in &receipt.entries {
         if !journal.iter().any(|t| t == entry) || checks.iter().any(|check| check.id == entry.id) {
             return Err(Error::RecordChanged);
@@ -1010,7 +847,7 @@ mod tests {
         create_parsed(connection, name, report)
     }
     fn db() -> Connection {
-        navi_storage::memory(&[repository::SCHEMA, SCHEMA]).unwrap()
+        navi_storage::memory(&[crate::SCHEMA]).unwrap()
     }
     fn mapped(db: &Connection) -> Draft {
         let mut d = create(db, "a.csv", pair()).unwrap();
@@ -1161,45 +998,9 @@ mod tests {
     }
 
     #[test]
-    fn retired_raw_draft_stays_inert_until_explicit_reparse_or_discard() {
-        let db = db();
-        let original = serde_json::json!({"name":"legacy.csv", "text":"bank statement", "rules": Rules::default(), "journal": [], "baseline_rules": Rules::default(), "selected": {"0": true}, "corrections": {}}).to_string();
-        db.execute(
-            "INSERT INTO finance_import_drafts VALUES(1,?1)",
-            [&original],
-        )
-        .unwrap();
-        let Some(StoredDraft::Legacy(legacy)) = load(&db).unwrap() else {
-            panic!("legacy draft")
-        };
-        let mut prepared = read_parsed("legacy.csv", pair(), Rules::default(), Vec::new()).unwrap();
-        assert!(active(&db).unwrap().is_none());
-        assert!(keep_prepared(&db, &mut prepared).is_err());
-        assert!(save(&db, &prepared.draft).is_err());
-        assert!(confirm(&db, &prepared.draft).is_err());
-        assert_eq!(
-            load(&db).unwrap(),
-            Some(StoredDraft::Legacy(legacy.clone()))
-        );
-        validate(&db).unwrap();
-        replace_legacy(&db, &legacy, &mut prepared).unwrap();
-        assert_eq!(active(&db).unwrap(), Some(prepared.draft));
-        assert!(repository::transactions(&db).unwrap().is_empty());
-        assert_eq!(repository::rules(&db).unwrap(), Rules::default());
-        discard(&db).unwrap();
-        db.execute(
-            "INSERT INTO finance_import_drafts VALUES(1,?1)",
-            [&original],
-        )
-        .unwrap();
-        discard(&db).unwrap();
-        assert!(load(&db).unwrap().is_none());
-    }
-
-    #[test]
     fn import_purposes_follow_confirmation_and_preserve_independently_created_accounts() {
         let db = db();
-        db.execute_batch(repository::PURPOSE_SCHEMA).unwrap();
+
         let bank = Account::parse("资产:银行").unwrap();
         let unused = Account::parse("资产:未选对方").unwrap();
         let mut draft = mapped(&db);
@@ -1239,7 +1040,7 @@ mod tests {
     #[test]
     fn disabling_a_payment_method_reopens_the_choice_in_live_and_prepared_statements() {
         let db = db();
-        db.execute_batch(repository::ARCHIVE_SCHEMA).unwrap();
+
         let bank = Account::parse("资产:银行").unwrap();
         let mut rules = Rules::default();
         rules.remember_method(Provider::Alipay, "银行卡", bank.clone());
@@ -1301,7 +1102,7 @@ mod tests {
     #[test]
     fn undo_import_is_atomic_and_preserves_later_records_accounts_and_rules() {
         let db = db();
-        db.execute_batch(repository::PURPOSE_SCHEMA).unwrap();
+
         let mut d = mapped(&db);
         let bank = Account::parse("资产:银行").unwrap();
         d.pending_purposes

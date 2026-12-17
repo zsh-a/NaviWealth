@@ -1,46 +1,6 @@
 use super::*;
 
 #[test]
-fn legacy_statement_backup_retains_raw_draft_and_rejects_invalid_shape_atomically() {
-    let source = navi_storage::memory(MIGRATIONS).unwrap();
-    let raw = serde_json::json!({"name":"retained.csv","text":"original statement\nfirst row", "rules": {"methods":{},"payees":{}}, "baseline_rules": {"methods":{},"payees":{}}, "journal":[], "selected":{"0":true}, "corrections":{}}).to_string();
-    source
-        .execute("INSERT INTO finance_import_drafts VALUES(1,?1)", [&raw])
-        .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("legacy.sqlite");
-    snapshot_file(&source, &path).unwrap();
-    let target = navi_storage::memory(MIGRATIONS).unwrap();
-    restore_file(&target, &path).unwrap();
-    let read = |c: &Connection| -> String {
-        c.query_row(
-            "SELECT body FROM finance_import_drafts WHERE singleton=1",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap()
-    };
-    assert_eq!(read(&target), raw);
-    assert!(matches!(
-        navi_finance::import::store::load(&target).unwrap(),
-        Some(navi_finance::import::store::StoredDraft::Legacy(_))
-    ));
-    for invalid in [
-        raw.replace("\"0\":true", "\"999\":true"),
-        raw.replace("\"corrections\":{}", "\"corrections\":true"),
-        raw.replace("\"rules\":{\"methods\":{},\"payees\":{}}", "\"rules\":{}"),
-    ] {
-        let corrupt = Connection::open(&path).unwrap();
-        corrupt
-            .execute("UPDATE finance_import_drafts SET body=?1", [&invalid])
-            .unwrap();
-        drop(corrupt);
-        assert!(restore_file(&target, &path).is_err());
-        assert_eq!(read(&target), raw);
-    }
-}
-
-#[test]
 fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restore() {
     use navi_finance::{
         import::{receipts, store},
@@ -89,27 +49,6 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
     assert_eq!(
         receipts::trace_ids(&target, &report.provider, &report.rows).unwrap(),
         [trace]
-    );
-    let legacy_path = dir.path().join("receipts-v63.sqlite");
-    let legacy = navi_storage::memory(&MIGRATIONS[..63]).unwrap();
-    legacy
-        .execute(
-            "INSERT INTO finance_receipt_queue(provider,reference,body) VALUES(?1,?2,?3)",
-            navi_storage::sqlite::params![
-                report.provider.key(),
-                report.rows[0].reference,
-                serde_json::to_string(&report).unwrap()
-            ],
-        )
-        .unwrap();
-    snapshot_file(&legacy, &legacy_path).unwrap();
-    let legacy_target = navi_storage::memory(MIGRATIONS).unwrap();
-    restore_file(&legacy_target, &legacy_path).unwrap();
-    assert_eq!(receipts::count(&legacy_target).unwrap(), 1);
-    assert!(
-        receipts::trace_ids(&legacy_target, &report.provider, &report.rows)
-            .unwrap()
-            .is_empty()
     );
     // Link a second channel without losing its origin on restore or delete/Undo.
     let mut notice = report.clone();
@@ -210,9 +149,9 @@ fn readonly_worker_keeps_one_revision_across_queries() {
 }
 
 #[test]
-fn typed_extension_namespaces_restore_atomically_and_survive_older_backups() {
+fn typed_extension_namespaces_restore_atomically() {
     use navi_extensions::{Package, PrivateDatabase, PrivateOperation};
-    let package = Package::from_source_json(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"3","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}"}"#).unwrap();
+    let package = Package::from_source_json(br#"{"manifest":{"id":"typed-data","name":"Typed data","version":"1","api":"4","slots":["extension-page"],"private_data":{"version":1,"tables":[{"name":"items","fields":[{"name":"title","type":"text"}],"indexes":[]}]}},"script":"export function Page(){return null;}"}"#).unwrap();
     let data = PrivateDatabase::new(package.manifest.private_data.clone().unwrap()).unwrap()
         .transact(&[serde_json::from_value::<PrivateOperation>(serde_json::json!({"type":"insert","table":"items","row":{"id":"one","values":{"title":"Kept item"}}})).unwrap()]).unwrap();
     let source = navi_storage::memory(MIGRATIONS).unwrap();
@@ -271,86 +210,6 @@ fn typed_extension_namespaces_restore_atomically_and_survive_older_backups() {
     assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
     assert_eq!(kept(&target), data);
     drop(corrupt);
-
-    let old = navi_storage::memory(&MIGRATIONS[..33]).unwrap();
-    let legacy = signed(
-        r#"{"manifest":{"id":"typed-data","name":"Old package","version":"0","api":"3","slots":["extension-page"]},"script":"export function Page(){return null;}"}"#,
-    );
-    old.execute("INSERT INTO ext_packages VALUES('typed-data',?1)", [legacy])
-        .unwrap();
-    old.execute("INSERT INTO ext_state VALUES('typed-data',1)", [])
-        .unwrap();
-    old.execute(
-        r#"INSERT INTO ext_storage VALUES('unrelated','{"kept":1}')"#,
-        [],
-    )
-    .unwrap();
-    let older = dir.path().join("old.sqlite");
-    navi_storage::snapshot(&old, &older).unwrap();
-    restore_file(&target, &older).unwrap();
-    assert_eq!(kept(&target), data);
-    assert_eq!(
-        target
-            .query_row(
-                "SELECT body FROM ext_packages WHERE ext='typed-data'",
-                [],
-                |r| r.get::<_, String>(0)
-            )
-            .unwrap(),
-        package.encode().unwrap()
-    );
-    assert!(
-        !target
-            .query_row(
-                "SELECT enabled FROM ext_state WHERE ext='typed-data'",
-                [],
-                |r| r.get::<_, bool>(0)
-            )
-            .unwrap()
-    );
-    assert_eq!(
-        target
-            .query_row(
-                "SELECT body FROM ext_storage WHERE ext='unrelated'",
-                [],
-                |r| r.get::<_, String>(0)
-            )
-            .unwrap(),
-        r#"{"kept":1}"#
-    );
-
-    // The owner may keep an uninstalled namespace. Its archived reviewed
-    // package must still describe the retained schema in a backup.
-    target
-        .execute(
-            "INSERT INTO ext_versions VALUES('typed-data','1',?1,4)",
-            [package.encode().unwrap()],
-        )
-        .unwrap();
-    target.execute_batch("UPDATE ext_packages SET body=NULL WHERE ext='typed-data'; DELETE FROM ext_state WHERE ext='typed-data';").unwrap();
-    let retained = dir.path().join("retained.sqlite");
-    snapshot_file(&target, &retained).unwrap();
-    let reloaded = navi_storage::memory(MIGRATIONS).unwrap();
-    restore_file(&reloaded, &retained).unwrap();
-    assert_eq!(kept(&reloaded), data);
-    assert!(
-        reloaded
-            .query_row(
-                "SELECT body IS NULL FROM ext_packages WHERE ext='typed-data'",
-                [],
-                |r| r.get::<_, bool>(0)
-            )
-            .unwrap()
-    );
-    Connection::open(&retained)
-        .unwrap()
-        .execute("DELETE FROM ext_versions WHERE ext='typed-data'", [])
-        .unwrap();
-    assert_eq!(
-        restore_file(&reloaded, &retained),
-        Err(RestoreError::Unreadable)
-    );
-    assert_eq!(kept(&reloaded), data);
 }
 
 #[test]
@@ -853,7 +712,7 @@ fn file_task_contract_and_metadata_restore_without_runtime() {
 fn extension_backup_roundtrip_and_invalid_storage_are_atomic() {
     let source = navi_storage::memory(MIGRATIONS).unwrap();
     let body = signed(
-        r#"{"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}"}"#,
+        r#"{"manifest":{"id":"plugin","name":"Example","version":"1.0.0","api":"4","slots":["today-cards"]},"script":"export function Contribution(){return null;}"}"#,
     );
     source
         .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&body])
@@ -987,9 +846,6 @@ fn event_backups_preserve_typed_values_and_refuse_reinterpretation() {
         )
         .unwrap();
     // A retained event stays valid when its package is uninstalled.
-    source
-        .execute("INSERT INTO ext_packages VALUES('events',NULL)", [])
-        .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("events.sqlite");
     snapshot_file(&source, &path).unwrap();
@@ -1015,214 +871,16 @@ fn event_backups_preserve_typed_values_and_refuse_reinterpretation() {
         .execute("UPDATE ext_events SET body=?1", [&body])
         .unwrap();
     // An active manifest cannot give the same kind id a different unit.
-    let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"3","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
+    let manifest = Manifest::parse(r#"{"id":"events","name":"Events","version":"1","api":"4","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"coffee","name":"Coffee","value":{"type":"quantity","unit":"ml","step":1}}]}"#).unwrap();
     let package = navi_extensions::Package::from_source(manifest, String::new())
         .unwrap()
         .encode()
         .unwrap();
     corrupt
-        .execute("UPDATE ext_packages SET body=?1", [&package])
+        .execute("INSERT INTO ext_packages VALUES('events',?1)", [&package])
         .unwrap();
     assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
     assert_eq!(current_event(), body);
-    // A pre-event backup does not erase records it never carried.
-    let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
-    let old_path = dir.path().join("pre-events.sqlite");
-    navi_storage::snapshot(&old, &old_path).unwrap();
-    restore_file(&current, &old_path).unwrap();
-    assert_eq!(current_event(), body);
-    let marker: Option<String> = current
-        .query_row(
-            "SELECT body FROM ext_packages WHERE ext='events'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        marker, None,
-        "an older backup must not reinstall a removed built-in"
-    );
-}
-
-#[test]
-fn schema28_restore_keeps_new_event_namespaces_and_owner_grants_without_records() {
-    let current = navi_storage::memory(MIGRATIONS).unwrap();
-    let package = navi_extensions::Package::parse(navi_extensions::examples::GENERAL_EVENTS)
-        .unwrap()
-        .encode()
-        .unwrap();
-    current
-        .execute("INSERT INTO ext_packages VALUES('events',?1)", [&package])
-        .unwrap();
-    current
-        .execute_batch(
-            "INSERT INTO ext_state VALUES('events',0);
-        INSERT INTO ext_grants VALUES('events','write-events',0);
-        INSERT INTO ext_grants VALUES('events','publish-facts',0);
-        INSERT INTO ext_storage VALUES('events','{\"kept\":true}');
-        INSERT INTO ext_audit VALUES('events',1,'disabled');",
-        )
-        .unwrap();
-
-    let old = navi_storage::memory(&MIGRATIONS[..28]).unwrap();
-    let old_source = r#"{"manifest":{"id":"other","name":"Old extension","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}"}"#;
-    let old_package = signed(old_source);
-    old.execute(
-        "INSERT INTO ext_packages VALUES('other',?1)",
-        [&old_package],
-    )
-    .unwrap();
-    old.execute("INSERT INTO ext_state VALUES('other',1)", [])
-        .unwrap();
-    let old_same_id = signed(&old_source.replace("\"other\"", "\"events\""));
-    old.execute(
-        "INSERT INTO ext_packages VALUES('events',?1)",
-        [&old_same_id],
-    )
-    .unwrap();
-    old.execute_batch(
-        "INSERT INTO ext_state VALUES('events',1);
-        INSERT INTO ext_grants VALUES('events','publish-facts',1);",
-    )
-    .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("schema28.sqlite");
-    navi_storage::snapshot(&old, &path).unwrap();
-    restore_file(&current, &path).unwrap();
-    assert_eq!(
-        current
-            .query_row(
-                "SELECT body FROM ext_packages WHERE ext='events'",
-                [],
-                |r| r.get::<_, String>(0)
-            )
-            .unwrap(),
-        package
-    );
-    assert!(
-        !current
-            .query_row(
-                "SELECT enabled FROM ext_state WHERE ext='events'",
-                [],
-                |r| r.get::<_, bool>(0)
-            )
-            .unwrap()
-    );
-    assert_eq!(
-        current
-            .query_row(
-                "SELECT count(*) FROM ext_grants WHERE ext='events' AND granted=0",
-                [],
-                |r| r.get::<_, i64>(0)
-            )
-            .unwrap(),
-        2
-    );
-    assert_eq!(
-        current
-            .query_row("SELECT body FROM ext_storage WHERE ext='events'", [], |r| r
-                .get::<_, String>(0))
-            .unwrap(),
-        r#"{"kept":true}"#
-    );
-    assert_eq!(
-        current
-            .query_row("SELECT event FROM ext_audit WHERE ext='events'", [], |r| {
-                r.get::<_, String>(0)
-            })
-            .unwrap(),
-        "disabled"
-    );
-    assert_eq!(
-        current
-            .query_row("SELECT body FROM ext_packages WHERE ext='other'", [], |r| r
-                .get::<_, String>(0))
-            .unwrap(),
-        old_package
-    );
-}
-
-#[test]
-fn extension_version_backup_roundtrip_and_older_restore_keep_revision_history() {
-    let current = navi_storage::memory(MIGRATIONS).unwrap();
-    let source = r#"{"manifest":{"id":"plugin","name":"Example","version":"1","api":"3","slots":["today-cards"]},"script":"export function Contribution(){return null;}"}"#;
-    let v1 = signed(source);
-    let v2_source = source.replace("\"version\":\"1\"", "\"version\":\"2\"");
-    let v2 = signed(&v2_source);
-    current
-        .execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v2])
-        .unwrap();
-    current
-        .execute("INSERT INTO ext_versions VALUES('plugin','1',?1,1)", [&v1])
-        .unwrap();
-    current
-        .execute(
-            "INSERT INTO ext_storage VALUES('plugin','{\"kept\":true}')",
-            [],
-        )
-        .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("schema30.sqlite");
-    snapshot_file(&current, &path).unwrap();
-    let target = navi_storage::memory(MIGRATIONS).unwrap();
-    restore_file(&target, &path).unwrap();
-    let versions = |db: &Connection| {
-        let body: String = db
-            .query_row(
-                "SELECT body FROM ext_packages WHERE ext='plugin'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        let active = navi_extensions::Package::decode(&body)
-            .unwrap()
-            .manifest
-            .version;
-        let archived: String = db
-            .query_row(
-                "SELECT version FROM ext_versions WHERE ext='plugin'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        (active, archived)
-    };
-    assert_eq!(versions(&target), ("2".into(), "1".into()));
-    let corrupt = Connection::open(&path).unwrap();
-    // Body/identity mismatch and active revision duplicated in archive.
-    corrupt
-        .execute("UPDATE ext_versions SET version='3'", [])
-        .unwrap();
-    assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
-    corrupt
-        .execute("UPDATE ext_versions SET version='2',body=?1", [&v2])
-        .unwrap();
-    assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
-    assert_eq!(versions(&target), ("2".into(), "1".into()));
-
-    let old = navi_storage::memory(&MIGRATIONS[..29]).unwrap();
-    old.execute("INSERT INTO ext_packages VALUES('plugin',?1)", [&v1])
-        .unwrap();
-    let old_path = dir.path().join("schema29.sqlite");
-    navi_storage::snapshot(&old, &old_path).unwrap();
-    restore_file(&target, &old_path).unwrap();
-    assert_eq!(versions(&target), ("1".into(), "2".into()));
-    // A different package reusing a known revision's label cannot erase it.
-    old.execute(
-        "UPDATE ext_packages SET body=?1",
-        [signed(&v2_source.replace(
-            "return null;",
-            "return 'Changed contribution';",
-        ))],
-    )
-    .unwrap();
-    let conflict_path = dir.path().join("conflict29.sqlite");
-    navi_storage::snapshot(&old, &conflict_path).unwrap();
-    assert_eq!(
-        restore_file(&target, &conflict_path),
-        Err(RestoreError::Unreadable)
-    );
-    assert_eq!(versions(&target), ("1".into(), "2".into()));
 }
 
 #[test]
@@ -1247,7 +905,6 @@ fn owner_kind_backups_keep_namespaces_and_require_exact_stored_type() {
             rusqlite::params![kind.id, definition_body],
         )
         .unwrap();
-    source.execute_batch("INSERT INTO ext_packages VALUES('events',NULL); INSERT INTO ext_state VALUES('events',0); INSERT INTO ext_grants VALUES('events','write-events',0);").unwrap();
     let event = StoredEvent {
         id: "a".repeat(32),
         extension_id: "events".into(),
@@ -1292,45 +949,10 @@ fn owner_kind_backups_keep_namespaces_and_require_exact_stored_type() {
         .unwrap();
     assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
     assert_eq!(kept(&target), definition_body);
-
-    let old = navi_storage::memory(&MIGRATIONS[..29]).unwrap();
-    old.execute_batch("INSERT INTO ext_packages VALUES('events',NULL); INSERT INTO ext_state VALUES('events',1); INSERT INTO ext_grants VALUES('events','write-events',1);").unwrap();
-    let old_path = dir.path().join("old-owner.sqlite");
-    navi_storage::snapshot(&old, &old_path).unwrap();
-    restore_file(&target, &old_path).unwrap();
-    assert_eq!(kept(&target), definition_body);
-    assert_eq!(
-        target
-            .query_row(
-                "SELECT body FROM ext_events WHERE ext='events'",
-                [],
-                |row| row.get::<_, String>(0)
-            )
-            .unwrap(),
-        event_body
-    );
-    assert!(
-        !target
-            .query_row(
-                "SELECT enabled FROM ext_state WHERE ext='events'",
-                [],
-                |row| row.get::<_, bool>(0)
-            )
-            .unwrap()
-    );
-    assert!(
-        !target
-            .query_row(
-                "SELECT granted FROM ext_grants WHERE ext='events'",
-                [],
-                |row| row.get::<_, bool>(0)
-            )
-            .unwrap()
-    );
 }
 
 #[test]
-fn suggestion_dismissal_is_restored_atomically_and_older_backups_keep_it() {
+fn suggestion_dismissal_is_restored_atomically() {
     let source = navi_storage::memory(MIGRATIONS).unwrap();
     source
         .execute(
@@ -1357,20 +979,15 @@ fn suggestion_dismissal_is_restored_atomically_and_older_backups_keep_it() {
         .unwrap();
     assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
     assert_eq!(dismissal(), "renewal:2026-12-05");
-    let old = navi_storage::memory(&MIGRATIONS[..30]).unwrap();
-    let old_path = dir.path().join("old30.sqlite");
-    navi_storage::snapshot(&old, &old_path).unwrap();
-    restore_file(&current, &old_path).unwrap();
-    assert_eq!(dismissal(), "renewal:2026-12-05");
 }
 
 #[test]
 fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
     use serde_json::json;
     let contract = json!({"id":"count","version":"1.0.0","label":"Count","input":[],"output":[{"name":"count","type":"integer"}]});
-    let provider = json!({"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}"});
+    let provider = json!({"manifest":{"id":"provider","name":"Provider","version":"1","api":"4","slots":[],"permissions":["publish-services"],"services":[contract.clone()]},"script":"export function callService(){return {count:1}}"});
     let dep = json!({"provider":"provider","services":[contract.clone()]});
-    let reader = json!({"manifest":{"id":"reader","name":"Reader","version":"1","api":"3","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}"});
+    let reader = json!({"manifest":{"id":"reader","name":"Reader","version":"1","api":"4","slots":["extension-page"],"dependencies":[dep.clone()]},"script":"export function Page(){return null;}"});
     let source = navi_storage::memory(MIGRATIONS).unwrap();
     source
         .execute(
@@ -1413,13 +1030,13 @@ fn service_pair_backup_carries_exact_contract_and_refuses_tampered_scope() {
 }
 
 #[test]
-fn pair_backups_validate_exact_declarations_and_keep_new_namespaces_on_old_restore() {
+fn pair_backups_validate_exact_declarations() {
     let current = navi_storage::memory(MIGRATIONS).unwrap();
     let provider = signed(
-        r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"3","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}"}"#,
+        r#"{"manifest":{"id":"provider","name":"Provider","version":"1","api":"4","slots":["today-cards"],"permissions":["publish-facts"]},"script":"export function Contribution(){return null;} export function readFacts(){return [];}"}"#,
     );
     let reader = signed(
-        r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}"}"#,
+        r#"{"manifest":{"id":"reader","name":"Reader","version":"2","api":"4","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"]}]},"script":"export function Contribution(){return null;}"}"#,
     );
     current
         .execute(
@@ -1474,29 +1091,6 @@ fn pair_backups_validate_exact_declarations_and_keep_new_namespaces_on_old_resto
         .execute("UPDATE ext_pair_grants SET body=?1,granted=2", [dep])
         .unwrap();
     assert_eq!(restore_file(&target, &path), Err(RestoreError::Unreadable));
-
-    let old = navi_storage::memory(&MIGRATIONS[..31]).unwrap();
-    old.execute(
-        "INSERT INTO ext_packages VALUES('provider',?1)",
-        [&provider],
-    )
-    .unwrap();
-    old.execute_batch("INSERT INTO ext_state VALUES('provider',1); INSERT INTO ext_grants VALUES('provider','publish-facts',1); INSERT INTO ext_storage VALUES('reader','{}');").unwrap();
-    let old_path = dir.path().join("old31.sqlite");
-    navi_storage::snapshot(&old, &old_path).unwrap();
-    restore_file(&target, &old_path).unwrap();
-    assert_eq!(kept(&target), kept(&current));
-    assert_eq!(
-        target
-            .query_row(
-                "SELECT body FROM ext_packages WHERE ext='reader'",
-                [],
-                |r| r.get::<_, String>(0)
-            )
-            .unwrap(),
-        reader
-    );
-    assert!(!target.query_row("SELECT granted FROM ext_grants WHERE ext='provider' AND permission='publish-facts'",[],|r|r.get::<_,bool>(0)).unwrap());
 }
 
 #[test]
@@ -1528,7 +1122,7 @@ fn hook_candidates_restore_only_with_exact_statement_rows_and_delete_atomically(
     repository::save(&source, &transaction).unwrap();
     let row = crate::extension_host::hook_contract::exact_row(&transaction).unwrap();
     let receipt = "a".repeat(32);
-    let package=signed(&serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"3","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}"}).to_string());
+    let package=signed(&serde_json::json!({"manifest":{"id":"hook","name":"Hook","version":"1","api":"4","slots":[],"permissions":["read-finance","import-hook"],"inputs":{"transactions_days":90},"import_committed":true},"script":"export function onImportCommitted(input){return {}}"}).to_string());
     source
         .execute("INSERT INTO ext_packages VALUES('hook',?1)", [package])
         .unwrap();
@@ -1587,11 +1181,6 @@ fn hook_candidates_restore_only_with_exact_statement_rows_and_delete_atomically(
     snapshot_file(&source, &path).unwrap();
     restore_file(&current, &path).unwrap();
     assert_eq!(count(), 1);
-    let old = navi_storage::memory(&MIGRATIONS[..32]).unwrap();
-    let old_path = dir.path().join("old32.sqlite");
-    navi_storage::snapshot(&old, &old_path).unwrap();
-    restore_file(&current, &old_path).unwrap();
-    assert_eq!(count(), 0);
 }
 
 fn assistant_session(id: &str) -> crate::features::assistant::persistence::Session {
@@ -1913,15 +1502,6 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
         done: 1,
     });
 
-    chat.pending.push(assistant::PendingAction {
-        id: "structured-proposal".into(),
-        kind: assistant::PendingKind::Records {
-            proposal: serde_json::json!({"text":"Record weight 71 kg", "records":[{
-                "kind":"weight","day":"2026-11-27","weight_kg":71.0,
-                "money":null,"meal":null,"slot":null,"trade":null,"balance":null,"price":null,"note":null
-            }]}),
-        },
-    });
     assistant::create_session(&source, &chat).unwrap();
     let memory = assistant::Memory {
         rule: None,
@@ -1990,37 +1570,6 @@ fn invalid_superseded_memory_aborts_restore_before_live_writes() {
         .unwrap();
     assert!(restore_file(&destination, &path).is_err());
     assert_eq!(contents_of(&destination).unwrap().weights, 1);
-}
-
-#[test]
-fn schema_23_backup_without_summary_preserves_native_history_and_pending_proposals() {
-    use crate::features::assistant::persistence as assistant;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("schema23.sqlite");
-    let source = navi_storage::open(&path, &MIGRATIONS[..23]).unwrap();
-    let chat = assistant_session("older-chat");
-    let mut old_body = serde_json::to_value(&chat).unwrap();
-    old_body.as_object_mut().unwrap().remove("context_summary");
-    source
-        .execute(
-            "INSERT INTO assistant_sessions(id,updated_at_ms,body) VALUES(?1,?2,?3)",
-            rusqlite::params![chat.id, chat.updated_at_ms, old_body.to_string()],
-        )
-        .unwrap();
-    drop(source);
-    let destination = navi_storage::memory(MIGRATIONS).unwrap();
-    assistant::create_session(&destination, &assistant_session("replaced-chat")).unwrap();
-    restore_file(&destination, &path).unwrap();
-    let mut expected = chat;
-    expected.status = assistant::Status::Interrupted;
-    assert_eq!(assistant::sessions(&destination).unwrap(), [expected]);
-    assert!(assistant::memories(&destination).unwrap().is_empty());
-    assert_eq!(
-        destination
-            .pragma_query_value::<u32, _>(None, "user_version", |r| r.get(0))
-            .unwrap(),
-        SCHEMA
-    );
 }
 
 #[test]
@@ -2112,57 +1661,6 @@ fn malformed_structured_proposal_restore_is_atomic() {
 }
 
 #[test]
-fn pre_assistant_backup_preserves_conversations_and_memories() {
-    use crate::features::assistant::persistence as assistant;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("schema21.sqlite");
-    let source = navi_storage::open(&path, &MIGRATIONS[..21]).unwrap();
-    source
-        .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
-        .unwrap();
-    drop(source);
-    let destination = navi_storage::memory(MIGRATIONS).unwrap();
-    let chat = assistant_session("kept-chat");
-    assert_eq!(contents_of(&destination).unwrap().conversations, 0);
-    assistant::create_session(&destination, &chat).unwrap();
-    let next = assistant_session("kept-context");
-    assistant::append_segment(&destination, assistant::MAIN_THREAD_ID, &next).unwrap();
-    let topic = assistant_session("kept-topic");
-    assistant::create_topic(&destination, &topic).unwrap();
-    let expected = assistant::threads(&destination).unwrap();
-    assert_eq!(contents_of(&destination).unwrap().conversations, 2);
-    let memory = assistant::Memory {
-        rule: None,
-        preference: false,
-        revision: "fixture".into(),
-        valid_from: "1970-01-01".parse().unwrap(),
-        id: "kept-memory".into(),
-        text: "Vegetarian".into(),
-        thread: None,
-        through: None,
-        source_session: None,
-        updated_at_ms: 3,
-    };
-    assistant::append_memory(
-        &destination,
-        None,
-        &memory,
-        crate::features::assistant::memory::model::Operation::Create,
-    )
-    .unwrap();
-    restore_file(&destination, &path).unwrap();
-    assert_eq!(assistant::threads(&destination).unwrap(), expected);
-    assert_eq!(contents_of(&destination).unwrap().conversations, 2);
-    for segment in [chat, next, topic] {
-        assert_eq!(
-            assistant::session(&destination, &segment.id).unwrap(),
-            Some(segment)
-        );
-    }
-    assert_eq!(assistant::memories(&destination).unwrap(), [memory]);
-}
-
-#[test]
 fn corrupt_assistant_backup_changes_neither_business_data_nor_chat() {
     use crate::features::assistant::persistence as assistant;
     let dir = tempfile::tempdir().unwrap();
@@ -2233,56 +1731,13 @@ fn spending(id: &str, amount: i64) -> navi_finance::journal::Transaction {
 }
 
 #[test]
-fn health_only_restore_preserves_the_current_ledger() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("health.sqlite");
-    let old = navi_storage::open(&source, &MIGRATIONS[..6]).unwrap();
-    old.execute("INSERT INTO weights VALUES ('2026-11-14', 70.0, 1)", [])
-        .unwrap();
-    drop(old);
-    let current = navi_storage::memory(MIGRATIONS).unwrap();
-    navi_finance::repository::save(&current, &spending("current", 3150)).unwrap();
-    current
-        .execute("INSERT INTO weights VALUES ('2026-11-14', 80.0, 1)", [])
-        .unwrap();
-    restore_file(&current, &source).unwrap();
-    assert_eq!(
-        navi_finance::repository::transactions(&current).unwrap(),
-        [spending("current", 3150)]
-    );
-    assert_eq!(
-        current
-            .query_row("SELECT kg FROM weights", [], |r| r.get::<_, f64>(0))
-            .unwrap(),
-        70.0
-    );
-}
-
-#[test]
-fn schema20_keeps_archived_accounts_unclassified_on_upgrade() {
-    use navi_finance::repository;
-    let mut db = navi_storage::memory(&MIGRATIONS[..20]).unwrap();
-    let entry = spending("legacy", 100);
-    let own = &entry.own_postings().next().unwrap().account;
-    repository::save(&db, &entry).unwrap();
-    repository::set_account_archived(&db, own, true).unwrap();
-    migrate(&mut db).unwrap();
-    assert!(repository::account_purposes(&db).unwrap().is_empty());
-    assert_eq!(
-        repository::archived_accounts(&db).unwrap().as_slice(),
-        std::slice::from_ref(own)
-    );
-    assert_eq!(repository::transactions(&db).unwrap(), [entry]);
-}
-
-#[test]
-fn legacy_accounts_and_explicit_purposes_roundtrip_with_archives_and_history() {
+fn explicit_purposes_roundtrip_with_archives_and_history() {
     use navi_finance::{account::AccountPurpose, repository};
     let dir = tempfile::tempdir().unwrap();
-    let old_source = dir.path().join("schema19.sqlite");
+    let old_source = dir.path().join("accounts.sqlite");
     let entry = spending("old", 3150);
     let own = entry.own_postings().next().unwrap().account.clone();
-    let old = navi_storage::open(&old_source, &MIGRATIONS[..19]).unwrap();
+    let old = navi_storage::open(&old_source, MIGRATIONS).unwrap();
     repository::save(&old, &entry).unwrap();
     drop(old);
     let current = navi_storage::memory(MIGRATIONS).unwrap();
@@ -2582,167 +2037,6 @@ fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
     );
 }
 
-fn seed_legacy_prices(c: &Connection) -> navi_finance::catalog::SecurityBinding {
-    use navi_finance::{
-        catalog, currency,
-        holdings::{Kind, Quote, Security, Trade, store},
-        market,
-    };
-    let day = jiff::civil::date(2026, 11, 1);
-    let security = Security::new("history-etf", "History ETF").unwrap();
-    store::add_trade(
-        c,
-        Some(&security),
-        &Trade {
-            id: "history-opening".into(),
-            security: security.id.clone(),
-            at: day.at(12, 0, 0, 0),
-            kind: Kind::Opening,
-            quantity: 100_000_000,
-            price: 4_000_000,
-            amount: 0,
-            fee: 0,
-            cash: None,
-        },
-        day,
-    )
-    .unwrap();
-    let binding = catalog::SecurityBinding {
-        security: security.id.clone(),
-        market: "cn_a".into(),
-        symbol: "510300".into(),
-        currency: "CNY".into(),
-    };
-    catalog::bind(c, &binding).unwrap();
-    store::set_quote(
-        c,
-        &Quote {
-            security: security.id.clone(),
-            day,
-            price: 4_500_000,
-        },
-        day,
-    )
-    .unwrap();
-    currency::save_rate(
-        c,
-        &currency::FxRate {
-            currency: currency::Currency::USD,
-            day,
-            rate: 7_100_000,
-            source: "manual".into(),
-        },
-    )
-    .unwrap();
-    market::save(
-        c,
-        &market::MarketQuote {
-            security: security.id,
-            symbol: "510300.SH".into(),
-            currency: "CNY".into(),
-            provider: "tencent".into(),
-            price: 5_000_000,
-            observed_at: "2026-11-02T07:00:00Z".parse().unwrap(),
-            fetched_at: "2026-11-02T07:01:00Z".parse().unwrap(),
-            previous_close_only: false,
-        },
-        jiff::Timestamp::now(),
-    )
-    .unwrap();
-    binding
-}
-
-/// Exact persisted rows catch accidental audit generation, ID changes and body rewriting.
-fn finance_rows(c: &Connection) -> Vec<(&'static str, Vec<Vec<rusqlite::types::Value>>)> {
-    navi_finance::repository::TABLES
-        .iter()
-        .map(|&(table, columns)| {
-            let mut q = c
-                .prepare(&format!("SELECT {columns} FROM {table} ORDER BY {columns}"))
-                .unwrap();
-            let width = q.column_count();
-            let rows = q
-                .query_map([], |r| (0..width).map(|i| r.get(i)).collect())
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap();
-            (table, rows)
-        })
-        .collect()
-}
-
-#[test]
-fn schema14_price_baselines_migrate_once_and_history_restores_exactly() {
-    use navi_finance::{history, valuation};
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("legacy14.sqlite");
-    let mut old = navi_storage::open(&path, &MIGRATIONS[..14]).unwrap();
-    let binding = seed_legacy_prices(&old);
-    migrate(&mut old).unwrap();
-    let baseline = history::audit(&old).unwrap();
-    assert_eq!(baseline.len(), 3);
-    for kind in ["manual_quote", "fx_rate", "market_quote"] {
-        let row = baseline.iter().find(|r| r.kind == kind).unwrap();
-        let body: serde_json::Value = serde_json::from_str(&row.body).unwrap();
-        assert_eq!(body["baseline"], true);
-    }
-    let after_migration = finance_rows(&old);
-    migrate(&mut old).unwrap();
-    assert_eq!(finance_rows(&old), after_migration);
-    let now = jiff::Timestamp::now();
-    let mut bar = history::DailyBar {
-        market: binding.market.clone(),
-        symbol: "510300.SH".into(),
-        currency: binding.currency.clone(),
-        provider: "tencent_raw".into(),
-        day: jiff::civil::date(2026, 11, 3),
-        open: 4_900_000,
-        high: 5_200_000,
-        low: 4_800_000,
-        close: 5_100_000,
-        volume: Some(12345),
-        fetched_at: "2026-11-04T01:00:00Z".parse().unwrap(),
-    };
-    history::save_bars(&old, &binding, &[bar.clone()], now).unwrap();
-    bar.close = 5_200_000;
-    bar.fetched_at = "2026-11-05T01:00:00Z".parse().unwrap();
-    history::save_bars(&old, &binding, &[bar], now).unwrap();
-    let today = now.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
-    valuation::record_current(&old, today, now).unwrap();
-    let expected = finance_rows(&old);
-    let source = dir.path().join("snapshot16.sqlite");
-    std::fs::write(
-        &source,
-        navi_storage::snapshot(&old, &dir.path().join("copy.sqlite")).unwrap(),
-    )
-    .unwrap();
-    let current = navi_storage::memory(MIGRATIONS).unwrap();
-    navi_finance::repository::save(&current, &spending("replaced", 3150)).unwrap();
-    restore_file(&current, &source).unwrap();
-    assert_eq!(finance_rows(&current), expected);
-    // Corrupt each immutable record family independently. Failed restore keeps every
-    // existing ledger, price revision and observation unchanged.
-    for (i, sql) in [
-        "UPDATE finance_price_audit SET item_key='wrong' WHERE kind='manual_quote'",
-        "UPDATE finance_daily_bars SET received_at='2020-01-01T00:00:00Z'",
-        "UPDATE finance_valuation_snapshots SET body=json_set(body,'$.net',123)",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let corrupt = dir.path().join(format!("corrupt-{i}.sqlite"));
-        std::fs::copy(&source, &corrupt).unwrap();
-        let bad = Connection::open(&corrupt).unwrap();
-        bad.execute_batch(sql).unwrap();
-        drop(bad);
-        assert_eq!(
-            restore_file(&current, &corrupt),
-            Err(RestoreError::Unreadable)
-        );
-        assert_eq!(finance_rows(&current), expected);
-    }
-}
-
 #[test]
 fn snapshots_empty_public_caches_and_keep_the_records() {
     // Leave a full day before now: the fixture fetches the bar at 01:00
@@ -2840,59 +2134,6 @@ fn snapshots_empty_public_caches_and_keep_the_records() {
         .unwrap()
         .unwrap();
     assert_eq!(installed.header.count, 45);
-}
-
-#[test]
-fn measurement_migration_retires_unowned_reviews_but_preserves_exact_saved_history() {
-    let mut c = navi_storage::memory(&MIGRATIONS[..61]).unwrap();
-    let day = "2026-11-18";
-    let id = "1".repeat(32);
-    let token = "2".repeat(32);
-    let measurement: serde_json::Value = serde_json::from_str(
-        r#"{"weight_grams":58050,"resistance_ohm":517.0,"raw_impedances":[517.0,472.0],"metrics":{"body_fat_percent":11.8,"muscle_percent":83.7,"water_percent":61.7,"resistance_ohm":517.0,"model":"segal_3a_male_lt20"},"profile":{"height_cm":170,"age_years":23,"sex":"male"},"algorithm_version":"afu_wl_scale27_bia_v1"}"#
-    ).unwrap();
-    let metrics = measurement["metrics"].to_string();
-    let historic = serde_json::json!({"preview": {
-        "session_id":id, "token":token, "day":day, "measured_at_ms":1,
-        "device":{"id":"old-device","name":"Old device"},
-        "measurement":measurement, "existing_kg":null
-    },"confirmed_at_ms":2})
-    .to_string();
-    c.execute("INSERT INTO weights VALUES(?1,58.1,1)", [day])
-        .unwrap();
-    c.execute(
-        "INSERT INTO body_metrics VALUES(?1,?2,1)",
-        rusqlite::params![day, metrics],
-    )
-    .unwrap();
-    c.execute(
-        "INSERT INTO scale_measurements VALUES(?1,?2,?3)",
-        rusqlite::params![day, id, historic],
-    )
-    .unwrap();
-    c.execute(
-        "INSERT INTO scale_drafts VALUES('old-review',?1)",
-        [serde_json::json!({"preview":{"session_id":"old-review"},"revision":0}).to_string()],
-    )
-    .unwrap();
-
-    migrate(&mut c).unwrap();
-    assert_eq!(
-        c.query_row("SELECT count(*) FROM scale_drafts", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
-    assert_eq!(
-        c.query_row(
-            "SELECT body FROM scale_measurements WHERE day=?1",
-            [day],
-            |row| row.get::<_, String>(0)
-        )
-        .unwrap(),
-        historic
-    );
-    assert!(crate::features::health::measurements::validate_saved(&c).is_ok());
 }
 
 #[test]
@@ -3020,95 +2261,6 @@ fn migrations_run_once_and_record_the_version() {
 }
 
 #[test]
-fn wearable_source_migration_preserves_history_and_retires_vendor_authority() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("legacy.sqlite");
-    let mut legacy = navi_storage::open(&path, &MIGRATIONS[..60]).unwrap();
-    let body = r#"{"day":"2026-11-13","sleep_seconds":26000,"steps":8400}"#;
-    legacy
-        .execute("INSERT INTO garmin_days VALUES('2026-11-13',?1,42)", [body])
-        .unwrap();
-    legacy
-        .execute_batch(
-            "INSERT INTO ext_packages VALUES('garmin-health','retired package');
-             INSERT INTO ext_state VALUES('garmin-health',1);
-             INSERT INTO ext_grants VALUES('garmin-health','manage-garmin',1);
-             INSERT INTO ext_storage VALUES('garmin-health','{\"kept\":true}');",
-        )
-        .unwrap();
-    let check = |connection: &Connection| {
-        let row: (String, String, i64) = connection
-            .query_row(
-                "SELECT source,body,fetched_at_ms FROM wearable_days",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(row, ("garmin-health".into(), body.into(), 42));
-        assert!(
-            connection
-                .query_row(
-                    "SELECT body IS NULL FROM ext_packages WHERE ext='garmin-health'",
-                    [],
-                    |row| row.get::<_, bool>(0)
-                )
-                .unwrap()
-        );
-        assert_eq!(
-            connection
-                .query_row(
-                    "SELECT enabled FROM ext_state WHERE ext='garmin-health'",
-                    [],
-                    |row| row.get::<_, i64>(0)
-                )
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            connection
-                .query_row(
-                    "SELECT count(*) FROM ext_grants WHERE ext='garmin-health'",
-                    [],
-                    |row| row.get::<_, i64>(0)
-                )
-                .unwrap(),
-            0
-        );
-        assert_eq!(
-            connection
-                .query_row(
-                    "SELECT body FROM ext_storage WHERE ext='garmin-health'",
-                    [],
-                    |row| row.get::<_, String>(0)
-                )
-                .unwrap(),
-            r#"{"kept":true}"#
-        );
-    };
-    let target = navi_storage::memory(MIGRATIONS).unwrap();
-    restore_file(&target, &path).unwrap();
-    check(&target);
-    migrate(&mut legacy).unwrap();
-    check(&legacy);
-    legacy
-        .execute(
-            "INSERT INTO wearable_days VALUES('second-source','2026-11-13',?1,43)",
-            [body],
-        )
-        .unwrap();
-    assert_eq!(
-        legacy
-            .query_row(
-                "SELECT count(*) FROM wearable_days WHERE day='2026-11-13'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
-            .unwrap(),
-        2
-    );
-}
-
-#[test]
 fn a_file_database_keeps_rows_across_opens() {
     let dir = tempfile::tempdir().unwrap();
     open_file(dir.path())
@@ -3167,7 +2319,6 @@ fn seed_conversation_capture(connection: &Connection) {
         created_at_ms: 1,
         input: "Lunch".into(),
         correction: "A little less rice".into(),
-        photo: None,
         attachments: vec!["unsent.jpg".into()],
         answers: Vec::new(),
         records: vec![crate::features::capture::model::Record::Weight {
@@ -3177,13 +2328,11 @@ fn seed_conversation_capture(connection: &Connection) {
         evidence: Vec::new(),
         transcript: vec![Turn::Owner {
             text: "Lunch".into(),
-            photo: false,
             images: vec!["meal.jpg".into()],
         }],
         status: Status::Analyzing,
         model: "fixture".into(),
         extension_origin: None,
-        legacy_meal: None,
     };
     connection
         .execute(

@@ -3,9 +3,6 @@ use crate::account::{Account, AccountPurpose};
 use navi_storage::sqlite::{Connection, Transaction, params};
 use std::collections::BTreeMap;
 
-pub const PURPOSE_SCHEMA: &str = "ALTER TABLE finance_accounts ADD COLUMN purpose TEXT
-    CHECK (purpose IN ('cash','bank','wallet','brokerage','credit','loan'));";
-
 fn validate(own: &Account, purpose: Option<AccountPurpose>) -> Result<(), Error> {
     if !own.is_cash() || purpose.is_some_and(|p| p.kind() != own.kind()) {
         return Err(Error::Invalid("account purpose"));
@@ -17,9 +14,6 @@ pub fn account_purposes(
     connection: &Connection,
 ) -> Result<BTreeMap<Account, AccountPurpose>, Error> {
     let mut purposes = BTreeMap::new();
-    if !connection.column_exists(None, "finance_accounts", "purpose")? {
-        return Ok(purposes);
-    }
     let mut query = connection
         .prepare("SELECT name, purpose FROM finance_accounts WHERE purpose IS NOT NULL")?;
     let mut rows = query.query([])?;

@@ -30,7 +30,8 @@ use crate::{
     },
 };
 
-/// Desktop handoff folder and the location used by earlier Android builds.
+/// Desktop handoff folder.
+#[cfg(not(target_os = "android"))]
 const DIR: &str = "exports";
 #[cfg(any(target_os = "android", test))]
 const SHARE_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
@@ -156,16 +157,15 @@ fn expire_exports(folder: &Path, now: SystemTime) {
     });
 }
 
-/// Sweep expired cache files, and the app-owned handoff copies from upgrades.
+/// Sweep expired handoff files from the Android cache.
 #[cfg(target_os = "android")]
 pub async fn sweep_exports() {
-    let legacy = data_dir().map(|path| path.join(DIR));
     let cache = export_dir()
         .await
         .inspect_err(|_| log::warn!("backup file: cache sweep unavailable"))
         .ok();
     let _ = background(async move {
-        for folder in [legacy, cache].into_iter().flatten() {
+        if let Some(folder) = cache {
             expire_exports(&folder, SystemTime::now());
         }
     })

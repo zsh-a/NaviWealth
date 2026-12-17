@@ -309,9 +309,6 @@ async fn open_capture(text: String, images: impl IntoIterator<Item = Arc<Vec<u8>
             log::error!("incoming: image could not be kept: {failure}");
             continue;
         }
-        if draft.photo.is_none() {
-            draft.photo = Some(name.clone());
-        }
         draft.attachments.push(name);
     }
     if draft.input.is_empty() && draft.attachments.is_empty() {

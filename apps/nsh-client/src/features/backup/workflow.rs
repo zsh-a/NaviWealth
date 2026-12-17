@@ -28,9 +28,9 @@ use crate::{
     },
 };
 
-const KEY: &str = "backup.v1";
-const KEY_PASSWORD: &str = "secret.webdav-password.v1";
-const KEY_PASSPHRASE: &str = "secret.backup-passphrase.v1";
+const KEY: &str = "backup.v2";
+const KEY_PASSWORD: &str = "secret.webdav-password.v2";
+const KEY_PASSPHRASE: &str = "secret.backup-passphrase.v2";
 
 /// Why a backup or restore did not happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,7 @@ pub enum Failure {
     WrongPassphrase,
     Busy,
     NotABackup,
+    Older,
     Newer,
     Storage,
     IncompatibleExtensions,
@@ -63,7 +64,7 @@ pub(crate) fn record_result<T>(diagnostic: Operation, result: &Result<T, Failure
         Failure::Unauthorized => "backup.authentication",
         Failure::Server(_) => "backup.server",
         Failure::Storage => "backup.storage",
-        Failure::NotABackup | Failure::Newer => "backup.invalid_backup",
+        Failure::NotABackup | Failure::Older | Failure::Newer => "backup.invalid_backup",
         Failure::WrongPassphrase | Failure::NoPassphrase | Failure::PassphraseMismatch => {
             "backup.password"
         }
@@ -89,6 +90,7 @@ impl From<BackupError> for Failure {
     fn from(error: BackupError) -> Self {
         match error {
             BackupError::WrongPassphrase => Failure::WrongPassphrase,
+            BackupError::Older => Failure::Older,
             BackupError::Newer => Failure::Newer,
             BackupError::ShortPassphrase => Failure::NotConfigured,
             BackupError::NotABackup | BackupError::Random => Failure::NotABackup,

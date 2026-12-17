@@ -62,7 +62,7 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
     assert!(
         entries
             .iter()
-            .any(|(key, value)| key == "settings.v1" && value.contains(r#""appearance":"Dark""#)),
+            .any(|(key, value)| key == "settings.v2" && value.contains(r#""appearance":"Dark""#)),
         "the choice is kept"
     );
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
@@ -96,8 +96,8 @@ fn color_theme_selection_persists_across_restart() -> Result<(), String> {
     assert!(
         entries
             .iter()
-            .any(|(key, value)| key == "settings.v1" && value.contains(r#""theme":"parchment""#)),
-        "chosen color theme is persisted in settings.v1"
+            .any(|(key, value)| key == "settings.v2" && value.contains(r#""theme":"parchment""#)),
+        "chosen color theme is persisted in settings.v2"
     );
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Settings")?;

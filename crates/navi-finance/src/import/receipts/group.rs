@@ -3,15 +3,6 @@
 use super::{Connection, Error, Report, identity, params};
 use crate::import::payment_match;
 
-pub const LINK_SCHEMA: &str = "CREATE TABLE finance_receipt_links (
-    transaction_id TEXT NOT NULL REFERENCES finance_transactions(id) ON DELETE CASCADE,
-    provider TEXT NOT NULL,
-    reference TEXT NOT NULL,
-    body TEXT NOT NULL,
-    PRIMARY KEY(provider,reference)
-);
-CREATE INDEX finance_receipt_links_by_transaction ON finance_receipt_links(transaction_id);";
-
 fn channel(report: &Report) -> u8 {
     if report.provider.key() == "bank-sms" {
         2
@@ -106,9 +97,6 @@ pub(crate) fn link(c: &Connection, entry: &str, report: &Report) -> Result<(), E
 }
 
 pub fn linked(c: &Connection, entry: &str) -> Result<Vec<Report>, Error> {
-    if !c.table_exists(None, "finance_receipt_links")? {
-        return Ok(vec![]);
-    }
     let mut query =
         c.prepare("SELECT body FROM finance_receipt_links WHERE transaction_id=?1 ORDER BY rowid")?;
     query
@@ -118,9 +106,6 @@ pub fn linked(c: &Connection, entry: &str) -> Result<Vec<Report>, Error> {
 }
 
 pub(super) fn validate(c: &Connection) -> Result<(), Error> {
-    if !c.table_exists(None, "finance_receipt_links")? {
-        return Ok(());
-    }
     let mut query = c.prepare("SELECT provider, reference, body FROM finance_receipt_links")?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {

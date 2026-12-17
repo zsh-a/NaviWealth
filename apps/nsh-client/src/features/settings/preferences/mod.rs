@@ -4,14 +4,13 @@
 use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
-use crate::features::models::profile::ModelAccount;
 use navi_health::{
     bodycomp::{Algorithm, Sex},
     meal::Day,
     weight::records as weight,
 };
 
-const KEY: &str = "settings.v1";
+const KEY: &str = "settings.v2";
 mod model_profiles;
 pub use model_profiles::{
     ModelProfile, active_model_id, model_profile, model_profiles, model_switch_blocked,
@@ -105,8 +104,6 @@ impl Appearance {
 
 /// The plausible height range, in centimetres (the scale profiles agree).
 pub const HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 80..=230;
-/// The plausible age range, in years (the scale profiles agree).
-pub use navi_health::profile::AGE_RANGE;
 
 /// Everything the user set.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -115,9 +112,6 @@ pub struct Settings {
     models: Vec<ModelProfile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     active_model: Option<String>,
-    // Read-only migration input for the original single-account format.
-    #[serde(default, rename = "account", skip_serializing)]
-    legacy_account: Option<ModelAccount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insight_options: Option<crate::features::assistant::studio::insights::Options>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,16 +121,13 @@ pub struct Settings {
     /// The body profile: BMI now, scale estimates later. Never a secret.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height_cm: Option<u16>,
-    /// An actual user-supplied calendar date, never inferred from legacy age.
+    /// An actual user-supplied calendar date, never inferred from an estimate.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "read_birth_date"
     )]
     pub birth_date: Option<Day>,
-    /// Legacy fallback only, until the owner supplies a birth date.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub age_years: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sex: Option<Sex>,
     /// The goal weight, in kilograms (`None` clears it).
@@ -182,7 +173,6 @@ pub fn load() {
     loaded.height_cm = loaded
         .height_cm
         .filter(|height| HEIGHT_RANGE.contains(height));
-    loaded.age_years = loaded.age_years.filter(|age| AGE_RANGE.contains(age));
     loaded.goal_kg = loaded
         .goal_kg
         .filter(|goal| weight::valid_kg(*goal))
@@ -261,13 +251,8 @@ pub fn birth_date() -> Option<Day> {
 }
 
 /// Current completed years in the device's local calendar (tracked).
-/// Legacy age is used only when there is no saved birth date. Scale sessions
-/// take their own immutable snapshot of this value.
 pub fn age_years() -> Option<u16> {
-    settings().with(|s| match s.birth_date {
-        Some(birth_date) => age_on(birth_date, crate::infrastructure::clock::today()),
-        None => s.age_years,
-    })
+    age_on(birth_date()?, crate::infrastructure::clock::today())
 }
 
 pub fn age_on(birth_date: Day, today: Day) -> Option<u16> {
@@ -325,7 +310,7 @@ pub fn save_height(height_cm: Option<u16>) {
 }
 
 /// Keeps a genuine birth date, or clears it. Invalid ages leave the saved
-/// profile unchanged; supplying a date retires the legacy static age.
+/// profile unchanged.
 pub fn save_birth_date(birth_date: Option<Day>) -> bool {
     if birth_date.is_some_and(|date| age_on(date, crate::infrastructure::clock::today()).is_none())
     {
@@ -333,9 +318,6 @@ pub fn save_birth_date(birth_date: Option<Day>) -> bool {
     }
     settings().update(|s| {
         s.birth_date = birth_date;
-        if birth_date.is_some() {
-            s.age_years = None;
-        }
         persist(s);
     });
     true

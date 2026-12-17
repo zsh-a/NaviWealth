@@ -99,31 +99,6 @@ pub fn confirm_pending(expected: &str, previous: Option<Memory>) -> Result<(), S
             "Answer the question or dismiss it",
             "请回答问题或忽略它",
         )),
-        PendingKind::Capture { text } => {
-            session.composer_day = None;
-            session.composer = text.clone();
-            session.pending.remove(index);
-            session.updated_at_ms = clock::now_ms();
-            local(|c| {
-                let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
-                store::save_session(&tx, &session)?;
-                store::resolve_artifact(
-                    &tx,
-                    &session.id,
-                    expected,
-                    ArtifactStatus::Completed,
-                    session.updated_at_ms,
-                )?;
-                tx.commit().map_err(|_| "assistant_storage".into())
-            })?;
-            publish(session);
-            Ok(())
-        }
-        PendingKind::Records { proposal } => {
-            conversation::import_proposal(&mut session, index, proposal.clone())?;
-            publish(session);
-            crate::features::capture::workflow::load()
-        }
         PendingKind::Extension { .. } => Err(copy(
             "Review the extension and its permissions first.",
             "请先审查扩展与其权限。",

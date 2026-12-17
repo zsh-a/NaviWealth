@@ -6,29 +6,6 @@ use normalized::{atomic, header_row, parse_status, write_all};
 
 pub const MAIN_THREAD_ID: &str = "assistant:main";
 
-/// Main always exists, even on a fresh phone with no physical session yet.
-/// Old conversations retain all their normalized rows. The most recently
-/// updated session becomes Main; each other session starts its own topic.
-pub const THREAD_SCHEMA: &str = "
-CREATE TABLE assistant_threads (
-    id TEXT PRIMARY KEY NOT NULL
-);
-CREATE TABLE assistant_thread_segments (
-    thread_id TEXT NOT NULL REFERENCES assistant_threads(id) ON DELETE CASCADE,
-    session_id TEXT PRIMARY KEY NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
-    ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
-    UNIQUE(thread_id,ordinal)
-);
-INSERT INTO assistant_threads VALUES('assistant:main');
-INSERT INTO assistant_threads
-SELECT 'topic:' || id FROM assistant_sessions
-WHERE id IS NOT (SELECT id FROM assistant_sessions ORDER BY updated_at_ms DESC,id LIMIT 1);
-INSERT INTO assistant_thread_segments
-SELECT CASE WHEN id=(SELECT id FROM assistant_sessions ORDER BY updated_at_ms DESC,id LIMIT 1)
-    THEN 'assistant:main' ELSE 'topic:' || id END,id,0
-FROM assistant_sessions;
-";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadSummary {
     pub id: String,
@@ -164,6 +141,7 @@ pub fn create_topic(connection: &Connection, segment: &Session) -> Result<String
 /// Internal callers that produce complete standalone sessions still receive
 /// a valid logical owner. The first segment fills Main; later sessions are
 /// explicit topics unless the caller appends to an existing thread.
+#[cfg(test)]
 pub fn create_session(connection: &Connection, segment: &Session) -> Result<(), String> {
     atomic(connection, || {
         let main_empty: bool = connection
@@ -670,15 +648,7 @@ mod tests {
     const CAPTURE_SCHEMA: &str = "CREATE TABLE capture_drafts(id TEXT PRIMARY KEY NOT NULL,created_at_ms INTEGER,body TEXT);";
 
     fn connection() -> Connection {
-        navi_storage::memory(&[
-            SCHEMA,
-            NORMALIZED_SCHEMA,
-            MEMORY_SCHEMA,
-            CAPTURE_SCHEMA,
-            THREAD_SCHEMA,
-            TASK_SCHEMA,
-        ])
-        .unwrap()
+        navi_storage::memory(&[SCHEMA, CAPTURE_SCHEMA]).unwrap()
     }
 
     fn segment(id: &str, time: i64, text: &str) -> Session {
@@ -697,79 +667,6 @@ mod tests {
             }],
             ..Session::default()
         }
-    }
-
-    #[test]
-    fn migration_keeps_latest_as_main_and_all_historical_rows() {
-        let mut connection =
-            navi_storage::memory(&[SCHEMA, NORMALIZED_SCHEMA, MEMORY_SCHEMA, CAPTURE_SCHEMA])
-                .unwrap();
-        let mut older = segment("older", 1, "Earlier subject");
-        older.pending.push(PendingAction {
-            id: "memory-proposal".into(),
-            kind: PendingKind::Memory {
-                rule: None,
-                text: "Check the receipt".into(),
-            },
-        });
-        let mut newer = segment("recent", 4, "Recent conversation");
-        newer.composer = "Partly typed message".into();
-        let memory = Memory {
-            rule: None,
-            preference: false,
-            revision: "fixture".into(),
-            valid_from: "1970-01-01".parse().unwrap(),
-            id: "owner-memory".into(),
-            text: "Approved memory".into(),
-            thread: None,
-            through: None,
-            source_session: Some(older.id.clone()),
-            updated_at_ms: 7,
-        };
-        write_all(&connection, &older, true).unwrap();
-        write_all(&connection, &newer, true).unwrap();
-        append_memory(
-            &connection,
-            None,
-            &memory,
-            crate::features::assistant::memory::model::Operation::Create,
-        )
-        .unwrap();
-        navi_storage::migrate(
-            &mut connection,
-            &[
-                SCHEMA,
-                NORMALIZED_SCHEMA,
-                MEMORY_SCHEMA,
-                CAPTURE_SCHEMA,
-                THREAD_SCHEMA,
-                TASK_SCHEMA,
-            ],
-        )
-        .unwrap();
-
-        assert_eq!(
-            thread_for_session(&connection, &newer.id)
-                .unwrap()
-                .as_deref(),
-            Some(MAIN_THREAD_ID)
-        );
-        assert_eq!(
-            thread_for_session(&connection, &older.id)
-                .unwrap()
-                .as_deref(),
-            Some("topic:older")
-        );
-        let index = threads(&connection).unwrap();
-        assert_eq!(index.len(), 2);
-        assert!(index[0].main);
-        assert_eq!(index[0].pending_count, 1);
-        assert_eq!(index[1].title, older.title);
-        assert_eq!(index[1].pending_count, 1);
-        assert_eq!(session(&connection, &older.id).unwrap(), Some(older));
-        assert_eq!(session(&connection, &newer.id).unwrap(), Some(newer));
-        assert_eq!(memories(&connection).unwrap(), [memory]);
-        validate(&connection).unwrap();
     }
 
     #[test]
@@ -842,7 +739,6 @@ mod tests {
             created_at_ms: 1,
             input: "Lunch".into(),
             correction: String::new(),
-            photo: None,
             attachments: Vec::new(),
             answers: Vec::new(),
             records: Vec::new(),
@@ -851,7 +747,6 @@ mod tests {
             status: crate::features::capture::model::Status::Editing,
             model: String::new(),
             extension_origin: None,
-            legacy_meal: None,
         };
         connection
             .execute(

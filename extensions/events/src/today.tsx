@@ -1,11 +1,8 @@
 import { EventAction, NativePages } from "naviwealth/native";
-import {
-  command,
-  type NativePageProps,
-  setPreference,
-  useOwnEvents,
-  usePreference,
-} from "naviwealth-sdk/runtime";
+import { command } from "naviwealth-sdk/commands";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
+import { useOwnEvents } from "naviwealth-sdk/services";
+import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import {
   Action,
   DesignText,

@@ -30,7 +30,7 @@ export interface Manifest {
   id: string;
   name: string;
   version: string;
-  api: "3";
+  api: "4";
   slots: Slot[];
   /** Optional full tab page provider. The owner selects it explicitly. */
   page_tab?: PageTab;

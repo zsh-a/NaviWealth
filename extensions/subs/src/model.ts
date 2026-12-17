@@ -1,4 +1,4 @@
-import type { NativeData } from "naviwealth-sdk/runtime";
+import type { NativeData } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
 
 type Txn = NaviExtension.Txn;

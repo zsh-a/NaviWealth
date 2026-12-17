@@ -846,7 +846,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn maximal_records_manifest() -> crate::Manifest {
-        crate::Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"3","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event"],"day_index":true}}}"#).unwrap()
+        crate::Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"4","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event"],"day_index":true}}}"#).unwrap()
     }
 
     pub(crate) fn large_indexed_records() -> RecordsResult {
@@ -1030,7 +1030,7 @@ pub(crate) mod tests {
             Command, Effect, Inputs, Interaction, Manifest, PageRequest, Permission, Query,
             QueryKind, Scope, Slot,
         };
-        let manifest=Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"3","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event","draft"],"day_index":true}}}"#).unwrap();
+        let manifest=Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1","api":"4","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event","draft"],"day_index":true}}}"#).unwrap();
         let mut ordinary = manifest.clone();
         ordinary.inputs.records.as_mut().unwrap().day_index = false;
         let grants = [Permission::ReadRecords];

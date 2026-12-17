@@ -131,7 +131,7 @@ fn review_access_does_not_authorize_assistant_and_cancel_keeps_input() -> Result
         app.screen().input_text("label:Message")?,
         Some("Review my recent spending")
     );
-    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+    let grants: Value = serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
     assert_eq!(
         grants.as_object().unwrap().values().next(),
         Some(&json!("reviews"))
@@ -444,7 +444,7 @@ fn model_access_can_be_granted_and_revoked_without_sending() -> Result<(), Strin
         app.press_ready("label:Model access")?;
         app.press_ready(&format!("role:option[{option}]"))?;
         let grants: Value =
-            serde_json::from_str(&storage.entries()["assistant.access.v1"]).unwrap();
+            serde_json::from_str(&storage.entries()["assistant.access.v2"]).unwrap();
         assert_eq!(
             grants
                 .as_object()

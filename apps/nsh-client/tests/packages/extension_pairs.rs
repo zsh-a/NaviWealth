@@ -5,10 +5,10 @@ use common::*;
 use nsh_testing::DialogAnswer;
 
 fn provider() -> Value {
-    json!({"manifest":{"id":"provider","name":"Provider package","version":"1","api":"3","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}"})
+    json!({"manifest":{"id":"provider","name":"Provider package","version":"1","api":"4","slots":["today-cards"],"permissions":["write-events","publish-facts"],"record_kinds":[{"id":"water","name":"Pair water","value":{"type":"occurrence"},"pinned":true},{"id":"private","name":"Pair private","value":{"type":"occurrence"},"pinned":true}]},"script":"export function readFacts(){return [{id:'total',label:'Total',value:7}]} export function Contribution(){return null;}"})
 }
 fn reader(version: &str, days: u16) -> Value {
-    json!({"manifest":{"id":"reader","name":"Reader package","version":version,"api":"3","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
+    json!({"manifest":{"id":"reader","name":"Reader package","version":version,"api":"4","slots":["today-cards"],"dependencies":[{"provider":"provider","facts":["total"],"record_kinds":["water"],"events_days":days}]},"script":r#"import {element,text,append,insert,component,prop,bindProp} from "nsh:rt";
 import {signal,effect} from "nsh";
 import {Button} from "nsh/base";
 import {NativePages} from "naviwealth/native";
@@ -126,7 +126,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     assert!(!granted(&db));
     app.wait_for("text:Waiting for dependency")?;
     pick(&mut app, reader("2", 1));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Existing shared access")?;
     app.wait_for("text:Keep revoked")?;
@@ -134,7 +134,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     app.wait_for("text:v2 · Local package")?;
     assert!(!granted(&db));
     pick(&mut app, reader("3", 2));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Update from file")?;
     app.wait_for("text:Removed shared access")?;
     app.wait_for("text:New shared access")?;
@@ -156,7 +156,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     );
     detail(&mut app, "Provider package")?;
     app.on_dialog(|_| DialogAnswer::Press("Uninstall and keep data".into()));
-    app.open_extension_section("Package & versions")?;
+    app.open_extension_section("Package")?;
     app.press_ready("Uninstall extension")?;
     app.wait_for_gone("text:Provider package", GONE)?;
     assert!(!granted(&db));

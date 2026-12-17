@@ -253,10 +253,6 @@ fn validate_session(session: &Session) -> Result<(), String> {
                             || text.len() > 4000
                             || rule.as_ref().is_some_and(|r| !r.valid())
                     }
-                    PendingKind::Capture { text } => text.trim().is_empty() || text.len() > 4_000,
-                    PendingKind::Records { proposal } => {
-                        crate::features::capture::record_proposal::parse(proposal).is_err()
-                    }
                     PendingKind::Extension { proposal } => proposal.check().is_err(),
                 }
         })
@@ -390,8 +386,7 @@ pub fn delete_session(connection: &Connection, id: &str) -> Result<(), String> {
     })
 }
 
-/// Only conversation-owned drafts travel with conversations. Unrelated legacy
-/// capture drafts remain device-local, including bodies an old app cannot parse.
+/// Only drafts linked to a conversation belong in a backup.
 pub fn prune_unlinked_drafts(connection: &Connection) -> Result<(), String> {
     let linked = linked_capture_ids(connection)?;
     let mut query = connection
@@ -429,7 +424,8 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
         if body.len() > MAX_SESSION_BYTES {
             return Err("Capture draft is too large".into());
         }
-        let draft = Draft::decode(&body).map_err(|_| "Invalid conversation draft")?;
+        let draft =
+            serde_json::from_str::<Draft>(&body).map_err(|_| "Invalid conversation draft")?;
         if draft.id != id
             || draft.created_at_ms != created
             || created < 0
@@ -437,9 +433,10 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
             || draft.input.chars().count() > MAX_INPUT
             || draft.correction.chars().count() > MAX_INPUT
             || draft.model.len() > 2048
-            || draft.extension_origin.as_ref().is_some_and(|origin| {
-                !origin.check() || !draft.model.is_empty() || draft.legacy_meal.is_some()
-            })
+            || draft
+                .extension_origin
+                .as_ref()
+                .is_some_and(|origin| !origin.check() || !draft.model.is_empty())
             || !valid_images(&draft.attachments)
             || !valid_images(&draft.image_names())
             || !valid_records(&draft.records, false)
@@ -540,9 +537,6 @@ pub fn remap_photos(
         save_session(connection, &session)?;
     }
     for mut draft in linked_drafts(connection)? {
-        if let Some(name) = &mut draft.photo {
-            remap(name);
-        }
         for name in &mut draft.attachments {
             remap(name);
         }

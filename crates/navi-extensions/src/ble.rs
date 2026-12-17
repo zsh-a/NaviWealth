@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn ble_profiles_are_reviewed_and_canonical() {
         let mut manifest = json!({
-            "api":"3","id":"device","name":"Device","version":"1","slots":["extension-page"],
+            "api":"4","id":"device","name":"Device","version":"1","slots":["extension-page"],
             "permissions":["use-ble","write-measurement-drafts"],
             "ble":{"profiles":[{"id":"device","service":"0000feed-0000-1000-8000-00805f9b34fb",
                 "write":"0000feed-0000-1000-8000-00805f9b34fc","notify":"0000feed-0000-1000-8000-00805f9b34fd","name_prefixes":["My device"]}]}

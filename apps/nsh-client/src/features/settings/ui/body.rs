@@ -226,11 +226,6 @@ fn profile_form() -> impl IntoElement {
                     move || {
                         Some(if date_error() {
                             s().error_birth_date.into()
-                        } else if settings::birth_date().is_none()
-                            && let Some(age) = settings::age_years()
-                        {
-                            format!("{}: {age}. {}", s().legacy_age, s().birth_date_legacy_note)
-                                .into()
                         } else if let Ok(Some(date)) = date_value()
                             && let Some(age) = settings::age_on(date, clock::today())
                         {

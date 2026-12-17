@@ -1,4 +1,5 @@
-import { type NativeData, type NativePageProps, setPreference } from "naviwealth-sdk/runtime";
+import type { NativePageProps } from "naviwealth-sdk/runtime";
+import { type NativeData, setPreference } from "naviwealth-sdk/storage";
 import {
   Action,
   DateField,

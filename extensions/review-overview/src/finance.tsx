@@ -1,10 +1,6 @@
 import { FlowChart } from "naviwealth-sdk/assets/flow";
-import {
-  type InfiniteQueryResource,
-  today,
-  useInfiniteQuery,
-  useQuery,
-} from "naviwealth-sdk/runtime";
+import { type InfiniteQueryResource, useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
+import { today } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,

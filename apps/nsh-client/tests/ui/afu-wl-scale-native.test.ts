@@ -10,7 +10,7 @@ test("Installed AFU-WL provider renders in both appearances", async () => {
       height: 844,
       reducedMotion: true,
       network: {},
-      storage: { "settings.v1": JSON.stringify({ height_cm: 170, age_years: 23, sex: "male" }) },
+      storage: { "settings.v2": JSON.stringify({ height_cm: 170, birth_date: "2003-01-01", sex: "male" }) },
       host: { params: { testMode: true } },
     });
     await app.waitFor("id:extension-action-scale");

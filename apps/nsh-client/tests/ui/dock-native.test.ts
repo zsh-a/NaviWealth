@@ -27,7 +27,7 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
       colorScheme,
       clock: { time: fixtureTime },
       reducedMotion: false,
-      storage: { "meals.v1": JSON.stringify({ version: 1, meals }) },
+      storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
       network: {},
       host: { params: { testMode: true } },
     });

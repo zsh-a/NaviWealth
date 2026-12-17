@@ -32,7 +32,7 @@ fn incomplete_settings_explain_what_is_missing_without_saving_them() -> Result<(
     app.wait_for(
         "text:Fill in the folder, account, password and a passphrase of at least 8 characters.",
     )?;
-    assert!(!storage.entries().contains_key("backup.v1"));
+    assert!(!storage.entries().contains_key("backup.v2"));
     Ok(())
 }
 
@@ -44,7 +44,7 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     let key = "correct horse battery";
     let (mut app, storage) = start_in(
         Some(dir.path()),
-        vec![("secret.backup-passphrase.v1".into(), key.into())],
+        vec![("secret.backup-passphrase.v2".into(), key.into())],
         None,
     );
     open_backup(&mut app)?;
@@ -52,8 +52,8 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     app.type_ready("label:WebDAV folder", &dav.url)?;
     app.type_ready("label:Account", "tester")?;
     app.type_ready("label:App password", "secret-pass")?;
-    assert!(!storage.entries().contains_key("secret.webdav-password.v1"));
-    assert!(!storage.entries().contains_key("backup.v1"));
+    assert!(!storage.entries().contains_key("secret.webdav-password.v2"));
+    assert!(!storage.entries().contains_key("backup.v2"));
     assert!(dav.requests().is_empty());
     app.press_ready("text:Save and back up")?;
     app.wait_for("label:/^WebDAV folder, Configured/")?;
@@ -65,16 +65,16 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
         Duration::from_secs(30),
     )?;
     assert_eq!(
-        storage.entries()["secret.webdav-password.v1"],
+        storage.entries()["secret.webdav-password.v2"],
         "secret-pass"
     );
-    assert!(!storage.entries()["backup.v1"].contains("secret-pass"));
+    assert!(!storage.entries()["backup.v2"].contains("secret-pass"));
     app.press_ready("label:/^WebDAV folder, /")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove WebDAV configuration")?;
     app.wait_for("text:Not set up")?;
-    assert!(!storage.entries().contains_key("secret.webdav-password.v1"));
-    assert_eq!(storage.entries()["secret.backup-passphrase.v1"], key);
+    assert!(!storage.entries().contains_key("secret.webdav-password.v2"));
+    assert_eq!(storage.entries()["secret.backup-passphrase.v2"], key);
     assert!(!dav.files().is_empty(), "removal keeps existing backups");
     Ok(())
 }
@@ -82,19 +82,19 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
 fn backups(dav: &Dav, passphrase: &str, last_day: Option<String>) -> Vec<(String, String)> {
     vec![
         (
-            "backup.v1".into(),
+            "backup.v2".into(),
             json!({"folder":{"url":dav.url,"username":"tester"},
             "last_backup_ms":null,"last_backup_day":last_day})
             .to_string(),
         ),
-        ("secret.webdav-password.v1".into(), "secret-pass".into()),
-        ("secret.backup-passphrase.v1".into(), passphrase.into()),
+        ("secret.webdav-password.v2".into(), "secret-pass".into()),
+        ("secret.backup-passphrase.v2".into(), passphrase.into()),
     ]
 }
 
 fn wait_backup(storage: &MemoryStorage) {
     for _ in 0..200 {
-        if storage.entries()["backup.v1"].contains(&today().to_string()) {
+        if storage.entries()["backup.v2"].contains(&today().to_string()) {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -312,7 +312,7 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
     restore_latest(&mut app, &dav)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     // The data it replaced was kept first, in the app's private storage.
-    let safety: Vec<_> = std::fs::read_dir(dir.path().join("safety"))
+    let safety: Vec<_> = std::fs::read_dir(dir.path().join("safety-v1"))
         .unwrap()
         .flatten()
         .collect();
@@ -384,11 +384,11 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
     app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
     assert_eq!(stored_meals(dir.path()), before);
     assert_eq!(
-        storage.entries()["secret.backup-passphrase.v1"],
+        storage.entries()["secret.backup-passphrase.v2"],
         "new backup passphrase"
     );
     assert!(
-        !dir.path().join("safety").exists(),
+        !dir.path().join("safety-v1").exists(),
         "verification must not create a safety copy"
     );
     app.press_ready("text:I understand the data on this phone will be replaced")?;
@@ -396,10 +396,10 @@ fn older_webdav_backup_uses_its_own_key_without_replacing_the_saved_key() -> Res
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     assert_eq!(stored_meals(dir.path()).len(), 1);
     assert_eq!(
-        storage.entries()["secret.backup-passphrase.v1"],
+        storage.entries()["secret.backup-passphrase.v2"],
         "new backup passphrase"
     );
-    let safety = std::fs::read_dir(dir.path().join("safety"))
+    let safety = std::fs::read_dir(dir.path().join("safety-v1"))
         .unwrap()
         .next()
         .unwrap()
@@ -435,7 +435,7 @@ fn a_same_count_edit_after_verification_requires_review_again() -> Result<(), St
         Duration::from_secs(30),
     )?;
     assert_eq!(stored_meals(dir.path()), before);
-    assert!(!dir.path().join("safety").exists());
+    assert!(!dir.path().join("safety-v1").exists());
     Ok(())
 }
 
@@ -463,12 +463,12 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
     app.press_ready("label:Back")?;
     let tomorrow = today().plus_days(1).to_string();
     for _ in 0..200 {
-        if storage.entries()["backup.v1"].contains(&tomorrow) {
+        if storage.entries()["backup.v2"].contains(&tomorrow) {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(storage.entries()["backup.v1"].contains(&tomorrow));
+    assert!(storage.entries()["backup.v2"].contains(&tomorrow));
     assert_eq!(dav.files().len(), 1);
     assert!(
         dav.files()
@@ -532,7 +532,7 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
     app.press_ready("text:Automatic backup")?;
     app.wait_for("text:/^Automatic backup off/")?;
     let entries = storage.entries();
-    let kept: Value = serde_json::from_str(&entries["backup.v1"]).unwrap();
+    let kept: Value = serde_json::from_str(&entries["backup.v2"]).unwrap();
     assert_eq!(kept["automatic_paused"], true);
     drop(app);
     let clock = nsh_core::time::Clock::manual(
@@ -553,20 +553,20 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
 
 #[test]
 fn corrupted_and_newer_databases_leave_existing_records_untouched() -> Result<(), String> {
-    for version in [0, 3, 999] {
+    for version in [0, 1, 999] {
         let newer = version == 999;
         let dav = Dav::new();
         let path = tempfile::NamedTempFile::new().unwrap();
         let db = rusqlite::Connection::open(path.path()).unwrap();
         db.execute_batch(if newer { "PRAGMA user_version=999;" } else if version == 0 { "CREATE TABLE unrelated(id TEXT);" } else {
             // Copying meals would succeed before the missing weights table fails.
-            "PRAGMA user_version=3; CREATE TABLE meals(id TEXT, day TEXT, logged_at_ms INTEGER, body TEXT);"
+            "PRAGMA user_version=1; CREATE TABLE meals(id TEXT, day TEXT, logged_at_ms INTEGER, body TEXT);"
         }).unwrap();
         drop(db);
         let bytes = std::fs::read(path.path()).unwrap();
         dav.put(
             "naviwealth-2026-11-13.nwbk",
-            backup::seal(&only(bytes), "correct horse battery", 3, 42).unwrap(),
+            backup::seal(&only(bytes), "correct horse battery", version, 42).unwrap(),
         );
         let (mut app, _, dir) = fresh_with(&dav, "correct horse battery", true);
         let before = stored_meals(dir.path());
@@ -591,15 +591,12 @@ fn corrupted_and_newer_databases_leave_existing_records_untouched() -> Result<()
 #[test]
 fn destination_constraint_failure_is_rejected_in_dry_run() -> Result<(), String> {
     let dav = Dav::new();
-    let path = tempfile::NamedTempFile::new().unwrap();
-    let db = rusqlite::Connection::open(path.path()).unwrap();
-    // The source is readable and its records valid, but duplicate ids
-    // violate the destination's primary key after its DELETE has run.
+    let source = tempfile::tempdir().unwrap();
+    let db = prepared_db(source.path());
+    let path = database_in(source.path());
+    // Start with a complete database, then remove only the meal uniqueness constraint.
     db.execute_batch(
-        "PRAGMA user_version=3;
-        CREATE TABLE meals(id TEXT, day TEXT, logged_at_ms INTEGER, body TEXT);
-        CREATE TABLE weights(day TEXT, kg REAL, logged_at_ms INTEGER);
-        CREATE TABLE garmin_days(day TEXT, body TEXT, fetched_at_ms INTEGER);",
+        "DROP TABLE meals; CREATE TABLE meals(id TEXT, day TEXT, logged_at_ms INTEGER, body TEXT);",
     )
     .unwrap();
     let value: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
@@ -620,9 +617,9 @@ fn destination_constraint_failure_is_rejected_in_dry_run() -> Result<(), String>
     dav.put(
         "naviwealth-2026-11-13.nwbk",
         backup::seal(
-            &only(std::fs::read(path.path()).unwrap()),
+            &only(std::fs::read(path).unwrap()),
             "correct horse battery",
-            3,
+            1,
             42,
         )
         .unwrap(),
@@ -633,7 +630,7 @@ fn destination_constraint_failure_is_rejected_in_dry_run() -> Result<(), String>
     wait_for_restore(&mut app, "text:Not a readable NaviWealth backup.")?;
     assert_eq!(stored_meals(dir.path()), before);
     assert!(!app.shows("text:Replace and restore"));
-    assert!(!dir.path().join("safety").exists());
+    assert!(!dir.path().join("safety-v1").exists());
     Ok(())
 }
 
@@ -674,7 +671,7 @@ fn dav_authentication_errors_and_redirects_are_visible_without_sending_credentia
 
 /// The app's photo folder beside its database under `dir`.
 fn photo_dir(dir: &Path) -> PathBuf {
-    database_in(dir).parent().unwrap().join("meal-photos")
+    database_in(dir).parent().unwrap().join("photos-v1")
 }
 
 #[test]
@@ -685,7 +682,7 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
     let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
     let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
     meals["meals"][0]["photo"] = json!("m1.jpg");
-    entries.push(("meals.v1".into(), meals.to_string()));
+    entries.push(("fixture.meals".into(), meals.to_string()));
     // The app's data directory is where it put its database.
     let (app, storage) = start_in(Some(dir.path()), entries, None);
     drop(app);
@@ -728,66 +725,6 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
 }
 
 #[test]
-fn migrated_meal_card_and_one_original_photo_survive_encrypted_backup() -> Result<(), String> {
-    let dav = Dav::new();
-    let source = tempfile::tempdir().unwrap();
-    let db = prepared_db(source.path());
-    let photos = photo_dir(source.path());
-    std::fs::create_dir_all(&photos).unwrap();
-    std::fs::write(photos.join("legacy-meal.png"), photo()).unwrap();
-    let meal = food_meal(
-        "Legacy estimate",
-        100.0,
-        Nutrients::new(130.0, 3.0, 28.0, 1.0),
-    );
-    let body = json!({"id":"legacy-meal","day":meal.day,"slot":meal.slot,
-        "title":meal.title,"foods":meal.foods,"photo":"legacy-meal.png",
-        "model":"old-model","prompt_version":"old-prompt","status":"ready","created_at_ms":42});
-    db.execute(
-        "INSERT INTO meal_drafts VALUES('legacy-meal',42,?1)",
-        [body.to_string()],
-    )
-    .unwrap();
-    drop(db);
-    let (mut app, _) = start_in(
-        Some(source.path()),
-        backups(&dav, "correct horse battery", Some(today().to_string())),
-        None,
-    );
-    open_backup(&mut app)?;
-    app.press_ready("Back up now")?;
-    app.wait_until("a backup with photos", Duration::from_secs(30), |_| {
-        dav.files().keys().any(|name| backup::has_photos(name))
-    })?;
-    let (_, encrypted) = dav.files().into_iter().next_back().unwrap();
-    let (_, bundle) = backup::open(&encrypted, "correct horse battery").unwrap();
-    assert_eq!(bundle.photos, [("legacy-meal.png".to_owned(), photo())]);
-    drop(app);
-
-    let (mut app, _, fresh) = fresh_with(&dav, "correct horse battery", false);
-    restore_latest(&mut app, &dav)?;
-    wait_for_restore(&mut app, "text:/^Backup restored/")?;
-    assert!(stored_meals(fresh.path()).is_empty());
-    assert_eq!(
-        std::fs::read(photo_dir(fresh.path()).join("legacy-meal.png")).unwrap(),
-        photo()
-    );
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("label:Personal Agent")?;
-    app.wait_for("Legacy estimate")?;
-    app.press_ready("text:Confirm and save")?;
-    app.wait_for("Saved 1 record")?;
-    let saved = stored_meals(fresh.path());
-    assert_eq!(saved.len(), 1);
-    assert_eq!(saved[0]["model"], "old-model");
-    assert_eq!(saved[0]["prompt_version"], "old-prompt");
-    assert_eq!(saved[0]["photo"], "legacy-meal.png");
-    assert_eq!(saved[0]["logged_at_ms"], 42);
-    Ok(())
-}
-
-#[test]
 fn encrypted_backups_exclude_recognition_threads_and_local_write_guards() -> Result<(), String> {
     let dav = Dav::new();
     let dir = tempfile::tempdir().unwrap();
@@ -798,14 +735,12 @@ fn encrypted_backups_exclude_recognition_threads_and_local_write_guards() -> Res
     );
     let database = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let private = "private-unconfirmed-transcript-evidence";
-    for table in ["meal_drafts", "capture_drafts"] {
-        database
-            .execute(
-                &format!("INSERT INTO {table}(id,created_at_ms,body) VALUES('draft',1,?1)"),
-                [private],
-            )
-            .unwrap();
-    }
+    database
+        .execute(
+            "INSERT INTO capture_drafts(id,created_at_ms,body) VALUES('draft',1,?1)",
+            [private],
+        )
+        .unwrap();
     database
         .execute("INSERT INTO scale_drafts VALUES('session',?1)", [private])
         .unwrap();
@@ -828,12 +763,7 @@ fn encrypted_backups_exclude_recognition_threads_and_local_write_guards() -> Res
     let copy_path = dir.path().join("exported.sqlite");
     std::fs::write(&copy_path, &bundle.database).unwrap();
     let copy = rusqlite::Connection::open(copy_path).unwrap();
-    for table in [
-        "meal_drafts",
-        "capture_drafts",
-        "scale_drafts",
-        "weight_revisions",
-    ] {
+    for table in ["capture_drafts", "scale_drafts", "weight_revisions"] {
         let exported: i64 = copy
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                 row.get(0)
@@ -914,10 +844,10 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
     let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
     let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
     meals["meals"][0]["photo"] = json!("m1.jpg");
-    entries.push(("meals.v1".into(), meals.to_string()));
+    entries.push(("fixture.meals".into(), meals.to_string()));
     // The colliding photo belongs to an existing record before startup.
     // An unreferenced file added after startup races the orphan sweep.
-    let photos = dir.path().join("meal-photos");
+    let photos = dir.path().join("photos-v1");
     std::fs::create_dir_all(&photos).unwrap();
     std::fs::write(photos.join("m1.jpg"), b"local photo").unwrap();
     let (mut app, _) = start_in(Some(dir.path()), entries, None);

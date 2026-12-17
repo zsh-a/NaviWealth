@@ -26,8 +26,8 @@ test("saved appearance drives the native shell and installed extension text toge
     colorScheme: "dark",
     clock: { time: Date.parse(`${day}T12:30:00Z`) },
     storage: {
-      "settings.v1": JSON.stringify({ appearance: "Light" }),
-      "meals.v1": JSON.stringify({ version: 1, meals }),
+      "settings.v2": JSON.stringify({ appearance: "Light" }),
+      "fixture.meals": JSON.stringify({ version: 1, meals }),
     },
     network: {},
     host: { params: { testMode: true } },
