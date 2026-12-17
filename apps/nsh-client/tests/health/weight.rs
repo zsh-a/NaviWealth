@@ -376,7 +376,8 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
         ],
     )
     .unwrap();
-    let saved = json!({"preview":{"session_id":session,"token":"b".repeat(32),"day":day,"measured_at_ms":1,
+    let saved = json!({"preview":{"source":{"extension":"afu-wl-scale","version":"1.0.0"},
+        "session_id":session,"token":"b".repeat(32),"day":day,"measured_at_ms":1,
         "device":{"id":"fixture-device","name":"AFU-WL-TZ-A1"},"measurement":measurement,"existing_kg":null},"confirmed_at_ms":2});
     db.execute(
         "INSERT INTO scale_measurements(day,session_id,body) VALUES(?1,?2,?3)",
