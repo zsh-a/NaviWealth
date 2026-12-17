@@ -1,10 +1,9 @@
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import { actionOwner, object, useCommand } from "naviwealth-sdk/assets/page-tools";
+import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
-  ASSET_PERIODS,
   Caption,
   Choice,
   HistoryDisclosure,
@@ -93,12 +92,16 @@ function EstimatedDaily(props: {
                 label={civilDate(row().day, undefined, false, true)}
                 value={row().net_minor === null ? undefined : pointStatus(row())}
                 subtitle={row().net_minor === null ? pointStatus(row()) : undefined}
-                action={`history-day-${index()}`}
+                id={`history-day-${index()}`}
                 accessibilityLabel={tr("查看 %{day} 变化来源 · %{v}", {
                   day: row().day,
                   v: pointStatus(row()),
                 })}
-                payload={{ end: row().day }}
+                run={{
+                  type: "open-page",
+                  route: "changes",
+                  params: { from: props.baseline, to: row().day },
+                }}
                 disabled={props.pending}
               />
             )}
@@ -135,8 +138,17 @@ function EstimatedGaps(props: {
                   <ActionRow
                     label={tr("缺少 %{currency} 汇率", { currency: gap().currency })}
                     subtitle={interval(gap().from, gap().to)}
-                    action={`history-gap-${index()}`}
-                    payload={{ currency: gap().currency, from: gap().from, to: gap().to }}
+                    id={`history-gap-${index()}`}
+                    run={{
+                      type: "asset-history-action",
+                      target: {
+                        type: "historical-rate",
+                        period: props.data.period,
+                        currency: gap().currency ?? "",
+                        from: gap().from,
+                        to: gap().to,
+                      },
+                    }}
                     disabled={props.pending}
                   />
                 ) : (
@@ -167,6 +179,7 @@ function EstimatedHistoryView(props: {
   data: NaviExtension.AssetHistoryResult;
   comparison: boolean;
   requested: HistoryPeriod;
+  changePeriod: (value: HistoryPeriod) => void;
   points: AssetPages<NaviExtension.PortfolioHistoryPoint>;
   inspection: Signal<Inspection | null>;
   gaps: AssetPages<NaviExtension.AssetHistoryGap>;
@@ -181,6 +194,7 @@ function EstimatedHistoryView(props: {
   return (
     <Stack testID="native-asset-history" gap={16}>
       <HistoryPlot
+        changePeriod={props.changePeriod}
         data={props.data}
         inspection={props.inspection}
         comparison={props.comparison}
@@ -196,8 +210,12 @@ function EstimatedHistoryView(props: {
               subtitle={
                 end() !== props.data.latest?.day ? interval(start(), end() ?? start()) : undefined
               }
-              action="history-breakdown"
-              payload={{ end: end() ?? "" }}
+              id="history-breakdown"
+              run={{
+                type: "open-page",
+                route: "changes",
+                params: { from: start(), to: end() ?? start() },
+              }}
               disabled={props.points.previous()}
             />
           </>
@@ -205,7 +223,11 @@ function EstimatedHistoryView(props: {
         {refreshable() && props.data.gaps.total > 0 && (
           <ActionRow
             label={tr("补全历史行情")}
-            action="history-refresh"
+            id="history-refresh"
+            run={{
+              type: "asset-history-action",
+              target: { type: "refresh", period: props.data.period },
+            }}
             disabled={props.points.previous()}
           />
         )}
@@ -225,7 +247,11 @@ function EstimatedHistoryView(props: {
           {refreshable() && props.data.gaps.total === 0 && (
             <ActionRow
               label={tr("请求此区间历史行情")}
-              action="history-refresh"
+              id="history-refresh"
+              run={{
+                type: "asset-history-action",
+                target: { type: "refresh", period: props.data.period },
+              }}
               disabled={props.points.previous()}
             />
           )}
@@ -270,15 +296,32 @@ function BreakdownView(props: {
             <View style={{ paddingLeft: 16 }}>
               {rows.map(({ row, index }) => {
                 const subtitle = row.day ? civilDate(row.day, undefined, false, true) : undefined;
-                return row.id === null ? (
+                return row.id === null || (row.kind !== "holding" && !row.day) ? (
                   <InfoRow label={row.name} subtitle={subtitle} value={change(row.minor)} />
                 ) : (
                   <ActionRow
                     label={row.name}
                     subtitle={subtitle}
                     value={change(row.minor)}
-                    action={`breakdown-row-${index}`}
-                    payload={{ kind: row.kind, id: row.id, day: row.day }}
+                    id={`breakdown-row-${index}`}
+                    run={{
+                      type: "asset-history-action",
+                      target:
+                        row.kind === "holding"
+                          ? {
+                              type: "open-holding",
+                              period: "comparison",
+                              end: props.data.to,
+                              id: row.id,
+                            }
+                          : {
+                              type: "open-transaction",
+                              period: "comparison",
+                              end: props.data.to,
+                              id: row.id,
+                              day: row.day ?? "",
+                            },
+                    }}
                   />
                 );
               })}
@@ -341,25 +384,7 @@ export function ChangesScreen(props: AssetPageProps & { end: string }) {
     PAGE_SIZE,
     (value: NaviExtension.AssetHistoryBreakdownResult) => value.details,
   );
-  function action(name: string, payload?: NaviExtension.Json) {
-    const data = object(payload);
-    if (!details.display() || !/^breakdown-row-\d+$/.test(name) || typeof data.id !== "string") {
-      return;
-    }
-    const id = data.id;
-    if (data.kind === "holding") {
-      native.run({
-        type: "asset-history-action",
-        target: { type: "open-holding", period: "comparison", end, id },
-      });
-    } else if (typeof data.day === "string") {
-      native.run({
-        type: "asset-history-action",
-        target: { type: "open-transaction", period: "comparison", end, id, day: data.day },
-      });
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <QueryContent
       query={details}
       render={(data) => <BreakdownView data={data()} details={details} />}
@@ -489,65 +514,11 @@ export function NetWorthHistoryScreen(
     (value: NaviExtension.SnapshotHistoryResult) => value.gaps,
   );
 
-  function action(name: string, payload?: NaviExtension.Json) {
-    if (name === "net-worth-mode" && (payload === "estimated" || payload === "snapshots")) {
-      mode.set(payload);
-      return;
-    }
-    if (name === "history-period" || name === "snapshot-period") {
-      const next = ASSET_PERIODS.find((item) => item.value === payload)?.value;
-      if (name === "snapshot-period" && next) {
-        snapshotPeriod.set(next);
-      } else if (next || (payload === "comparison" && comparison)) {
-        period.set(next ?? "comparison");
-      }
-      return;
-    }
-    const data = object(payload);
-    if (mode() === "snapshots") {
-      if (snapshots.data() && /^snapshot-\d+$/.test(name) && typeof data.id === "string") {
-        native.run({ type: "open-page", route: "snapshot", params: { id: data.id } });
-      }
-      return;
-    }
-
-    const result = points.data();
-    if (!result) {
-      return;
-    }
-    const from = result.baseline?.day ?? result.from;
-    if (name === "history-refresh") {
-      native.run({ type: "asset-history-action", target: { type: "refresh", period: period() } });
-    } else if (
-      (name === "history-breakdown" || /^history-day-\d+$/.test(name)) &&
-      typeof data.end === "string" &&
-      data.end > from &&
-      data.end <= result.to
-    ) {
-      native.run({ type: "open-page", route: "changes", params: { from, to: data.end } });
-    } else if (
-      /^history-gap-\d+$/.test(name) &&
-      typeof data.currency === "string" &&
-      typeof data.from === "string" &&
-      typeof data.to === "string"
-    ) {
-      native.run({
-        type: "asset-history-action",
-        target: {
-          type: "historical-rate",
-          period: period(),
-          currency: data.currency,
-          from: data.from,
-          to: data.to,
-        },
-      });
-    }
-  }
-
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <Stack gap={16}>
       <Choice
         controlKey="net-worth-mode"
+        onChange={mode.set}
         label={tr("历史口径")}
         value={mode()}
         options={MODE_OPTIONS}
@@ -565,6 +536,7 @@ export function NetWorthHistoryScreen(
             query={points}
             render={(data) => (
               <EstimatedHistoryView
+                changePeriod={period.set}
                 data={data()}
                 comparison={comparison}
                 requested={period()}
@@ -589,6 +561,7 @@ export function NetWorthHistoryScreen(
             query={snapshots}
             render={(data) => (
               <SnapshotHistoryView
+                changePeriod={snapshotPeriod.set}
                 data={data()}
                 requested={snapshotPeriod()}
                 snapshots={snapshots}

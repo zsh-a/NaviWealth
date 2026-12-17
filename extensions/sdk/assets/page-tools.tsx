@@ -29,19 +29,26 @@ export function ActionError(props: { error: () => string | null }): JSX.Element 
     </If>
   );
 }
-export function object(value: NaviExtension.Json | undefined): Record<string, NaviExtension.Json> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
 export function actionOwner(
   props: AssetPageProps,
-  commandError: () => string | null,
-  action: (id: string, payload?: NaviExtension.Json) => void,
+  native: ReturnType<typeof useCommand>,
   children: () => JSX.Element,
 ) {
   return (
-    <AssetActions.Provider value={action}>
+    <AssetActions.Provider
+      value={(intent) => {
+        if (props.active === false) {
+          return;
+        }
+        if (typeof intent === "function") {
+          intent();
+        } else {
+          native.run(intent);
+        }
+      }}
+    >
       <AssetContributions.Provider value={props.contributions}>
-        <ActionError error={commandError} />
+        <ActionError error={native.error} />
         {children}
       </AssetContributions.Provider>
     </AssetActions.Provider>

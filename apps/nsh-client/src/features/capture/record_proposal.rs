@@ -249,7 +249,6 @@ pub fn apply_with_images(
     draft.photo = None;
     draft.attachments.clear();
     draft.answers.clear();
-    draft.question.clear();
     draft.transcript = vec![
         Turn::Owner {
             text: owner_text.into(),

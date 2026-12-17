@@ -114,7 +114,7 @@ export function PricePlot(props: {
 }) {
   const theme = palette();
   const model = computed(() =>
-    geometry(props.data.points, props.data.candles, props.data.count < props.data.total),
+    geometry(props.data.points, props.data.mode !== "line", props.data.count < props.data.total),
   );
   let lastTick = 0;
   function pick(i: number) {
@@ -149,7 +149,7 @@ export function PricePlot(props: {
     if (!m) {
       return <Caption text={tr("价格超出绘图精度，请按日期查看原值。")} />;
     }
-    const candles = props.data.candles;
+    const candles = props.data.mode !== "line";
     const cursor = () =>
       m.rows.find((p) => p.day === props.selected.day) ?? m.rows[m.rows.length - 1];
     const color = theme().accent;

@@ -46,6 +46,7 @@ fn archive_page<T, U>(
     }
 }
 
+#[cfg(test)]
 pub(super) fn history(
     period: HoldingPeriod,
     request: &PageRequest,
@@ -127,6 +128,7 @@ fn history_for(
     })
 }
 
+#[cfg(test)]
 pub(super) fn detail(
     id: &str,
     balances: &PageRequest,

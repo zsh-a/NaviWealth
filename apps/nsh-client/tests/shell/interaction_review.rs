@@ -31,7 +31,6 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
             },
         ],
         evidence: vec![],
-        question: String::new(),
         transcript: vec![],
         status: Status::Ready,
         model: String::new(),

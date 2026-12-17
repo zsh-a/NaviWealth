@@ -75,15 +75,11 @@ impl Variant {
     }
 }
 
-fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, pressed: f32) {
+pub(crate) fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, pressed: f32) {
     if reduce_motion() {
         scale.set(1.0);
     } else {
-        scale.timing(
-            if down { pressed } else { 1.0 },
-            if down { motion::INSTANT } else { 200.0 },
-            motion::SETTLE,
-        );
+        scale.spring(if down { pressed } else { 1.0 }, motion::PRESS);
     }
 }
 

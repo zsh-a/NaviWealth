@@ -60,22 +60,40 @@ pub fn settings_page() -> NavPage {
     )
 }
 
+// Search descriptors are cheap; only matching rows own reactive views.
+struct Setting {
+    terms: String,
+    render: Box<dyn FnOnce() -> AnyElement>,
+}
+
+fn setting(terms: impl Into<String>, render: impl FnOnce() -> AnyElement + 'static) -> Setting {
+    Setting {
+        terms: terms.into(),
+        render: Box::new(render),
+    }
+}
+
 fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signal<String>) -> View {
     use crate::features::settings::ui;
-    use crate::ui::field::filter_matches;
+    let tokens = query
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>();
     let mut groups = Vec::new();
-    let mut add = |heading: &'static str, rows: Vec<(&str, AnyElement)>| {
-        let matches = rows
+    let mut add = |heading: &'static str, rows: Vec<Setting>| {
+        let rows = rows
             .into_iter()
-            .filter(|(name, _)| {
-                query
-                    .split_whitespace()
-                    .all(|term| filter_matches(term, &[heading, name]))
+            .filter(|row| {
+                if tokens.is_empty() {
+                    return true;
+                }
+                let terms = format!("{heading} {}", row.terms).to_lowercase();
+                tokens.iter().all(|term| terms.contains(term))
             })
-            .map(|(_, row)| row)
+            .map(|row| (row.render)())
             .collect::<Vec<_>>();
-        if !matches.is_empty() {
-            let rows = matches
+        if !rows.is_empty() {
+            let rows = rows
                 .into_iter()
                 .enumerate()
                 .map(|(index, row)| view().child((index > 0).then(row_divider)).child(row));
@@ -85,57 +103,70 @@ fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signa
     add(
         copy("Records & goals", "记录与目标"),
         vec![
-            (
-                copy("Auto-capture receipts", "凭证采集"),
-                ui::auto_capture::auto_capture_row().into_element(),
+            setting(
+                "凭证采集 自动入账 通知 短信 支付 账单 记账 规则 Auto-capture receipts auto-record payments SMS notifications rules",
+                || ui::auto_capture::auto_capture_row().into_element(),
             ),
-            (
-                copy(
-                    "Body profile & goals weight calories",
-                    "身体资料与健康目标 体重 热量",
-                ),
-                ui::body::profile_row().into_element(),
+            setting(
+                "身体资料与健康目标 体重 热量 身高 生日 Body profile & goals weight calories height birthday",
+                || ui::body::profile_row().into_element(),
             ),
-            (
-                copy("Monthly budget", "月度总预算"),
-                budget_row().into_element(),
-            ),
+            setting("月度总预算 支出 Monthly budget", || {
+                budget_row().into_element()
+            }),
         ],
     );
-    add(
-        copy("Personal Agent", "个人助理"),
-        vec![
-            (s().vision_model, model_row().into_element()),
-            (
-                copy("Web search", "网页搜索"),
-                ui::connections::search_row().into_element(),
+    let mut agent = vec![
+        setting(
+            format!(
+                "{} AI 模型账户 切换 服务商 Model account provider",
+                s().vision_model
             ),
-            (
-                copy("Saved memories", "已保存的记忆"),
-                entry_list_row(
-                    Icon::Conversation,
-                    || copy("Saved memories", "已保存的记忆"),
-                    || match crate::features::assistant::memory_count() {
-                        0 => copy("None", "暂无").into(),
-                        1 => copy("1 memory", "1 条").into(),
-                        count => format!("{count} {}", copy("memories", "条")),
-                    },
-                    color::muted,
-                    || nav::push(Route::SavedMemories),
-                )
-                .into_element(),
-            ),
-        ],
-    );
-    let mut devices = vec![(
-        copy("Extensions store", "扩展商店"),
-        extensions_row().into_element(),
+            || model_row().into_element(),
+        ),
+        setting("网页搜索 Brave Web search", || {
+            ui::connections::search_row().into_element()
+        }),
+        setting("已保存的记忆 Saved memories", || {
+            entry_list_row(
+                Icon::Conversation,
+                || copy("Saved memories", "已保存的记忆"),
+                || match crate::features::assistant::memory_count() {
+                    0 => copy("None", "暂无").into(),
+                    1 => copy("1 memory", "1 条").into(),
+                    count => format!("{count} {}", copy("memories", "条")),
+                },
+                color::muted,
+                || nav::push(Route::SavedMemories),
+            )
+            .into_element()
+        }),
+    ];
+    if !tokens.is_empty() {
+        agent.push(setting("API Key API 密钥 模型地址 模型上下文窗口 长对话 压缩 256k model context window endpoint base url token",||{
+            entry_list_row(Icon::Server,||copy("API key & context window","API 密钥与上下文窗口"),
+              crate::features::models::ui::model_picker::active_name,color::muted,
+              ||nav::push(Route::ModelProfileEdit(settings::active_model_id()))).into_element()
+        }));
+    }
+    add(copy("Personal Agent", "个人助理"), agent);
+    let mut devices = vec![setting(
+        "扩展商店 安装 更新 插件 Extensions store install update",
+        || extensions_row().into_element(),
     )];
     for (name, id) in &providers {
         let label = name.clone();
         let target = id.clone();
-        devices.push((
-            name,
+        let aliases = match id.as_str() {
+            "subs" => "固定支出管理 订阅 提前提醒 续费 recurring subscriptions reminders",
+            "garmin-health" => "佳明 睡眠 步数 同步 Garmin sleep steps sync",
+            "afu-wl-scale" => "体脂秤 蓝牙 体成分 体重 Bluetooth scale weight",
+            "events" => "日常追踪 打卡 习惯 trackers habits",
+            _ => "",
+        };
+        let terms = format!("{name} {id} {aliases}");
+        let name = name.clone();
+        devices.push(setting(terms, move || {
             compact::row(move || nav::push(Route::ExtensionDetail(target.clone())))
                 .accessibility_label(move || Some(label.clone().into()))
                 .child(compact::glyph(Icon::Bolt))
@@ -147,8 +178,8 @@ fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signa
                         .min_w(px(0.0)),
                 )
                 .child(icon(Icon::ChevronRight, 15.0, color::faint()))
-                .into_element(),
-        ));
+                .into_element()
+        }));
     }
     let mut general = if providers.is_empty() {
         devices
@@ -157,29 +188,29 @@ fn settings_results(query: &str, providers: Vec<(String, String)>, search: Signa
         Vec::new()
     };
     general.extend([
-        (
-            copy("Appearance color theme dark", "外观 主题 配色 深色"),
-            entry_list_row(
-                Icon::Moon,
-                || s().appearance,
-                appearance_summary,
-                color::muted,
-                || nav::push(Route::AppearanceSettings),
-            )
-            .into_element(),
+        setting(
+            "外观 主题 配色 深色 夜间 Appearance color theme dark",
+            || {
+                entry_list_row(
+                    Icon::Moon,
+                    || s().appearance,
+                    appearance_summary,
+                    color::muted,
+                    || nav::push(Route::AppearanceSettings),
+                )
+                .into_element()
+            },
         ),
-        (
-            s().backup,
-            crate::features::backup::ui::overview::backup_row().into_element(),
+        setting(
+            format!("{} 备份 恢复 WebDAV backup restore", s().backup),
+            || crate::features::backup::ui::overview::backup_row().into_element(),
         ),
-        (
-            copy("Diagnostics & logs", "诊断与日志"),
-            ui::diagnostics::row().into_element(),
-        ),
-        (
-            copy("Version & updates", "版本与更新"),
-            ui::updates::updates_row().into_element(),
-        ),
+        setting("诊断与日志 Diagnostics & logs", || {
+            ui::diagnostics::row().into_element()
+        }),
+        setting("版本与更新 APK Version & updates", || {
+            ui::updates::updates_row().into_element()
+        }),
     ]);
     add(copy("General", "通用"), general);
     if groups.is_empty() {

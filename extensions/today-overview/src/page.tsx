@@ -181,6 +181,8 @@ function Intake(
             onPress={props.toggle}
             activeStyle={pressed("card")}
             style={{
+              flex: beside ? 1 : undefined,
+              minWidth: beside ? 128 : 0,
               minHeight: palette()().touch,
               backgroundColor: "transparent",
               alignItems: "stretch",
@@ -628,8 +630,26 @@ export function Page(props: NativePageProps) {
       {civilDate(s.day, locale(), true)}
     </DesignText>
   );
+  const hasGarminFigures = computed(() => {
+    const garmin = data.display()?.garmin.summary;
+    return garmin?.sleep_seconds !== undefined || garmin?.burned_kcal !== undefined;
+  });
+  const hasTotals = computed(() => {
+    const summary = data.display();
+    return !!summary && (hasSpending(summary) || !!summary.nutrition);
+  });
+  const total = computed(() => records.data()?.page.total);
+  const preview = computed(() =>
+    (records.data()?.page.items ?? [])
+      .filter(
+        ({ record }) =>
+          !(record.kind === "weight" && record.day === data.display()?.body?.day) &&
+          !(record.kind === "garmin" && hasGarminFigures()),
+      )
+      .slice(0, PREVIEW),
+  );
   const content = () => (
-    <View testID="native-today-overview" style={{ gap: 12 }}>
+    <View testID="native-today-overview" style={{ gap: 8 }}>
       {error() && <Note error>{error()}</Note>}
       <QueryContent
         query={data}
@@ -661,15 +681,10 @@ export function Page(props: NativePageProps) {
               statement_pending,
             };
           });
-          const hasGarminFigures = computed(() => {
-            const garmin = wearable();
-            return garmin?.sleep_seconds !== undefined || garmin?.burned_kcal !== undefined;
-          });
           const hasBody = computed(() => !!current().body || hasGarminFigures());
           const bodyFirst = computed(
             () => !firstUse() && !current().spending.length && !nutrition() && hasBody(),
           );
-          const hasTotals = computed(() => hasSpending(current()) || !!nutrition());
           const shortcuts = computed(
             () => !firstUse() && !hasBody() && !nutrition() && current().goal_kcal == null,
           );
@@ -681,16 +696,6 @@ export function Page(props: NativePageProps) {
               action={action}
               lead={bodyFirst()}
             />
-          );
-          const total = computed(() => records.data()?.page.total);
-          const preview = computed(() =>
-            (records.data()?.page.items ?? [])
-              .filter(
-                ({ record }) =>
-                  !(record.kind === "weight" && record.day === weight()?.day) &&
-                  !(record.kind === "garmin" && hasGarminFigures()),
-              )
-              .slice(0, PREVIEW),
           );
           const totals = () => (
             <Reveal
@@ -853,61 +858,6 @@ export function Page(props: NativePageProps) {
                 )}
                 {props.scope.type === "tab" && <DesignNotices today />}
               </View>
-              {!firstUse() && (
-                <View style={{ gap: 4 }}>
-                  {!canReadRecords && (
-                    <Note>{tr("请授权读取今日记录，可在扩展权限中更改授权。")}</Note>
-                  )}
-                  <QueryContent query={records} />
-                  <If when={total() === 0 && !hasTotals()}>
-                    <Note>{tr("今日尚无记录。")}</Note>
-                  </If>
-                  <If when={!!total()}>
-                    <Button
-                      testID="extension-action-all-today-records"
-                      onPress={() => action("day-records")}
-                      style={{
-                        minHeight: 48,
-                        justifyContent: "center",
-                        backgroundColor: "transparent",
-                      }}
-                      activeStyle={pressed("row")}
-                    >
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: 4,
-                        }}
-                      >
-                        <DesignText variant="headline">{tr("今日记录")}</DesignText>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                          <DesignText variant="caption" tone="muted">
-                            {(total() ?? 0) > preview().length
-                              ? tr("查看全部 (%{total})", { total: total() ?? 0 })
-                              : tr("当日明细 (%{total})", { total: total() ?? 0 })}
-                          </DesignText>
-                          <DesignIcon icon="chevron" size={15} tone="muted" />
-                        </View>
-                      </View>
-                    </Button>
-                    <Each of={preview()} key={({ record }) => `${record.kind}:${record.id}`}>
-                      {(latest, index) => (
-                        <JournalRow
-                          row={latest()}
-                          id={["latest-record", "previous-record", "earlier-record"][index()]}
-                          last={index() === preview().length - 1}
-                          run={() =>
-                            run({ type: "record-action", record: latest().record, action: "open" })
-                          }
-                        />
-                      )}
-                    </Each>
-                  </If>
-                </View>
-              )}
             </View>
           );
         }}
@@ -915,7 +865,7 @@ export function Page(props: NativePageProps) {
       {/* Keep contributions mounted while Today refreshes after a log or preference change. */}
       <View style={{ gap: 6 }}>
         <TodaySuggestions extension={ID} scope={props.scope} />
-        {data.data()?.has_favorites && (
+        {data.display()?.has_favorites && (
           <View style={{ alignItems: "flex-start" }}>
             <Action
               label={tr("收藏餐食")}
@@ -927,15 +877,68 @@ export function Page(props: NativePageProps) {
           </View>
         )}
         <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
-        {data.data()?.review_ready && !data.data()?.first_use && (
-          <ActionRow
-            label={tr("可生成上周解读")}
-            leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
-            id="review"
-            run={() => action("review")}
-          />
-        )}
       </View>
+      {data.display() && !data.display()?.first_use && (
+        <View style={{ gap: 4 }}>
+          {!canReadRecords && <Note>{tr("请授权读取今日记录，可在扩展权限中更改授权。")}</Note>}
+          <QueryContent query={records} />
+          <If when={total() === 0 && canReadRecords && !hasTotals()}>
+            <Note>{tr("今日尚无记录。")}</Note>
+          </If>
+          <If when={!!total()}>
+            <Button
+              testID="extension-action-all-today-records"
+              onPress={() => action("day-records")}
+              style={{
+                minHeight: 48,
+                justifyContent: "center",
+                backgroundColor: "transparent",
+              }}
+              activeStyle={pressed("row")}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 4,
+                }}
+              >
+                <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                  <DesignText variant="caption" tone="muted">
+                    {(total() ?? 0) > preview().length
+                      ? tr("查看全部 (%{total})", { total: total() ?? 0 })
+                      : tr("当日明细 (%{total})", { total: total() ?? 0 })}
+                  </DesignText>
+                  <DesignIcon icon="chevron" size={15} tone="muted" />
+                </View>
+              </View>
+            </Button>
+            <Each of={preview()} key={({ record }) => `${record.kind}:${record.id}`}>
+              {(latest, index) => (
+                <JournalRow
+                  row={latest()}
+                  id={["latest-record", "previous-record", "earlier-record"][index()]}
+                  last={index() === preview().length - 1}
+                  run={() =>
+                    run({ type: "record-action", record: latest().record, action: "open" })
+                  }
+                />
+              )}
+            </Each>
+          </If>
+        </View>
+      )}
+      {data.data()?.review_ready && !data.data()?.first_use && (
+        <ActionRow
+          label={tr("可生成上周解读")}
+          leading={<DesignIcon icon="sparkle" size={18} tone="accent" />}
+          id="review"
+          run={() => action("review")}
+        />
+      )}
     </View>
   );
   return props.scope.type === "tab" ? (

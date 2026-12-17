@@ -516,8 +516,8 @@ export function Overview(
   const preview = {
     ...reading,
     display: displayed,
-    data: () => (summary.previous() ? undefined : displayed()),
-    previous: () => !!displayed() && summary.previous(),
+    data: () => readingForPeriod(summary.data(), reading.data()),
+    previous: () => !!displayed() && !readingForPeriod(summary.data(), reading.data()),
     loading: () => !summary.previous() && reading.loading(),
     error: () => (summary.previous() ? null : reading.error()),
   };
@@ -537,7 +537,7 @@ export function Overview(
             return { current, selection, health, finance };
           });
           const selection = section(() => value().selection);
-          const canWrite = computed(() => value().notes?.items.length === 0);
+          const canWrite = computed(() => summary.data()?.notes?.items.length === 0);
           const open: Open = (route, params) =>
             openPage(
               props.run,

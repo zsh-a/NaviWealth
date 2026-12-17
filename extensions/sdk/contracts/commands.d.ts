@@ -122,8 +122,6 @@ export type Query =
       cursor: string | null;
       span: number;
       mode?: PriceMode;
-      /** @deprecated Use mode instead. */
-      candles?: boolean;
     }
   | { type: "valuation-closes"; security: string | null; page: PageRequest }
   | {

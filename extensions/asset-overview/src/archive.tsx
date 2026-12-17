@@ -16,8 +16,8 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
       return (
         <ActionRow
           label={row.name}
-          action={`account-${index}`}
-          payload={{ id: row.id }}
+          id={`account-${index}`}
+          run={{ type: "open-account", id: row.id }}
           subtitle={`${row.purpose} · ${row.currency}`}
           value={
             row.balance_minor === null
@@ -30,8 +30,8 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
     return (
       <ActionRow
         label={row.name}
-        action={`holding-${index}`}
-        payload={{ id: row.id }}
+        id={`holding-${index}`}
+        run={{ type: "open-holding", id: row.id }}
         subtitle={row.currency}
         value={assetDate(row.closed_at.slice(0, 10))}
       />

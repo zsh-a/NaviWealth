@@ -107,7 +107,12 @@ export function AllocationOverview(props: {
         <ActionRow
           label={tr("资产分布")}
           value={distributed() ? undefined : name(rows()[0].key)}
-          action="open-allocation"
+          id="open-allocation"
+          run={{
+            type: "open-page",
+            route: "allocation",
+            params: { dimension: active(), group: "" },
+          }}
         />
         {rows().length > 1 && (
           <Ribbon
@@ -116,8 +121,12 @@ export function AllocationOverview(props: {
               value: slice.share_tenths,
               share: share(slice),
               amount: formatNativeAmount(slice.minor, "CNY"),
-              action: `overview-slice-${slice.key}`,
-              payload: { key: slice.key },
+              id: `overview-slice-${slice.key}`,
+              run: {
+                type: "open-page" as const,
+                route: "allocation",
+                params: { dimension: active(), group: slice.key },
+              },
             }))}
           />
         )}
@@ -146,6 +155,7 @@ function allocationFlow(
   key: string | null,
   members: NaviExtension.Page<Member> | null,
   action: ReturnType<typeof AssetActions>,
+  select: (key: string | null) => void,
 ): AllocationFlowModel | null {
   const rows = slices(allocation, dimension);
   const total = flowValue(BigInt(allocation.total_minor));
@@ -166,8 +176,16 @@ function allocationFlow(
       dimmed: key !== null && slice.key !== key,
     });
   }
-  const showSlice = (index: number) =>
-    action(`allocation-slice-${index}`, { key: rows[index].key });
+  const actions = new Map<string, () => void>();
+  for (const [i, row] of rows.entries()) {
+    const choose = () => {
+      if (row.key !== key || rows.length > 1) {
+        select(row.key === key ? null : row.key);
+      }
+    };
+    actions.set(categories[i].key, choose);
+    actions.set(`aggregate-${i}`, choose);
+  }
   if (!key || !members) {
     return null;
   }
@@ -187,6 +205,7 @@ function allocationFlow(
     }
     let displayed = 0n;
     for (const [memberIndex, member] of members.items.entries()) {
+      actions.set(`member-${memberIndex}`, () => action(openMember(member)));
       const exact = BigInt(member.cny_minor);
       const value = flowValue(exact);
       if (value === null) {
@@ -222,25 +241,14 @@ function allocationFlow(
     label: tr("资产构成与选中分组成员"),
     columns: [categories, right],
     links,
-    onNodePress: (node) => {
-      if (node.startsWith("slice-") || node.startsWith("aggregate-")) {
-        const index = Number(node.split("-").at(-1));
-        if (index === selectedIndex) {
-          if (rows.length > 1) {
-            action("allocation-all");
-          }
-        } else if (rows[index]) {
-          showSlice(index);
-        }
-      } else if (node.startsWith("member-")) {
-        const index = Number(node.split("-").at(-1));
-        const member = members.items[index];
-        if (member) {
-          action(`allocation-${member.kind}-${index}`, { id: member.id });
-        }
-      }
-    },
+    onNodePress: (node) => actions.get(node)?.(),
   };
+}
+
+function openMember(member: Member): NaviExtension.Command {
+  return member.kind === "holding"
+    ? { type: "open-holding", id: member.id }
+    : { type: "open-account", id: member.id };
 }
 
 function MemberRow(props: { member: Member; index: number }): JSX.Element {
@@ -262,8 +270,8 @@ function MemberRow(props: { member: Member; index: number }): JSX.Element {
             ? undefined
             : formatNativeAmount(member.native_minor, member.currency)
         }
-        action={`allocation-${member.kind}-${index}`}
-        payload={{ id: member.id }}
+        id={`allocation-${member.kind}-${index}`}
+        run={openMember(member)}
       />
     );
   };
@@ -272,6 +280,8 @@ function MemberRow(props: { member: Member; index: number }): JSX.Element {
 export function AllocationPage(props: {
   data: NaviExtension.PortfolioAllocationResult;
   dimension: Dimension;
+  select: (key: string | null) => void;
+  changeDimension: (value: Dimension) => void;
   members: AssetPages<Member>;
 }): JSX.Element {
   const action = AssetActions();
@@ -285,7 +295,14 @@ export function AllocationPage(props: {
     rows().length > 1 && selected() !== undefined && (data().members?.total ?? 0) > 1;
   const chart = computed(() =>
     hasSplit()
-      ? allocationFlow(allocation(), data().dimension, data().key, data().members, action)
+      ? allocationFlow(
+          allocation(),
+          data().dimension,
+          data().key,
+          data().members,
+          action,
+          props.select,
+        )
       : null,
   );
   const hint = useSwitchHint(props.members);
@@ -326,7 +343,11 @@ export function AllocationPage(props: {
         <Tabs
           selected={props.dimension}
           options={DETAIL_DIMENSIONS}
-          onChange={(value) => action(`allocation-${value}`)}
+          onChange={(value) => {
+            if (value === "type" || value === "currency") {
+              props.changeDimension(value);
+            }
+          }}
         />
         {rows().length > 1 && (
           <>
@@ -337,13 +358,18 @@ export function AllocationPage(props: {
                 value: slice.share_tenths,
                 share: share(slice),
                 amount: formatNativeAmount(slice.minor, "CNY"),
-                action: `allocation-slice-${index}`,
-                payload: { key: slice.key },
+                id: `allocation-slice-${index}`,
+                run: () => props.select(slice.key),
                 selected: slice.key === data().key,
               }))}
             />
             {data().key !== null && (
-              <ActionButton label={tr("全部分组")} action="allocation-all" variant="ghost" />
+              <ActionButton
+                label={tr("全部分组")}
+                id="allocation-all"
+                run={() => props.select(null)}
+                variant="ghost"
+              />
             )}
           </>
         )}

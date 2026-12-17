@@ -319,36 +319,45 @@ export function RowList(props: { items: RowListItem[]; topHairline?: boolean }) 
   const p = palette();
   return (
     <View style={{ gap: 0 }}>
-      {props.items.map((item, index) => (
-        <View
-          style={{
-            borderTopWidth: index === 0 && !props.topHairline ? 0 : 0.5,
-            borderColor: p().line,
-          }}
-        >
-          {item.onPress ? (
-            <ActionRow
-              label={item.title}
-              subtitle={item.sub}
-              value={item.value}
-              valueTone={item.valueTone}
-              accessibilityLabel={item.accessibilityLabel}
-              id={item.id}
-              run={item.onPress}
-            />
-          ) : (
-            <InfoRow
-              label={item.title}
-              subtitle={item.sub}
-              value={item.value}
-              valueTone={item.valueTone}
-              accessibilityLabel={
-                item.accessibilityLabel ?? [item.title, item.value].filter(Boolean).join(", ")
-              }
-            />
-          )}
-        </View>
-      ))}
+      <Each
+        of={props.items.map((row, index) => ({ row, key: row.id ?? `row:${index}` }))}
+        key={(entry) => entry.key}
+      >
+        {(entry, index) => {
+          const item = () => entry().row;
+          return (
+            <View
+              style={{
+                borderTopWidth: index() === 0 && !props.topHairline ? 0 : 0.5,
+                borderColor: p().line,
+              }}
+            >
+              {item().onPress ? (
+                <ActionRow
+                  label={item().title}
+                  subtitle={item().sub}
+                  value={item().value}
+                  valueTone={item().valueTone}
+                  accessibilityLabel={item().accessibilityLabel}
+                  id={item().id}
+                  run={() => item().onPress?.()}
+                />
+              ) : (
+                <InfoRow
+                  label={item().title}
+                  subtitle={item().sub}
+                  value={item().value}
+                  valueTone={item().valueTone}
+                  accessibilityLabel={
+                    item().accessibilityLabel ??
+                    [item().title, item().value].filter(Boolean).join(", ")
+                  }
+                />
+              )}
+            </View>
+          );
+        }}
+      </Each>
     </View>
   );
 }

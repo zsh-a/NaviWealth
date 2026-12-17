@@ -11,6 +11,7 @@ import {
   RowList,
   type RowListItem,
   SelectRow,
+  Stack,
 } from "naviwealth-sdk/ui";
 import { computed, locale, localeSettings, View } from "nsh";
 import { Button } from "nsh/base";
@@ -25,13 +26,7 @@ export const Rows = RowList;
 // primitives own the optical finish, text roles and interaction styling.
 export const colors = palette();
 
-export function Stack(props: { children?: JSX.Element; gap?: number; testID?: string }) {
-  return (
-    <View testID={props.testID} style={{ gap: props.gap ?? 10 }}>
-      {props.children}
-    </View>
-  );
-}
+export { Stack };
 
 export function Label(props: { children?: JSX.Element; muted?: boolean; small?: boolean }) {
   return (

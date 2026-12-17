@@ -60,8 +60,19 @@ pub(in crate::extension_host) fn forget_inputs(id: &str) {
 }
 pub(in crate::extension_host) fn reset() {
     cache().set(Publications::default());
+    global::<StorageVersions>().set(StorageVersions::default());
 }
+#[derive(Clone, Default, PartialEq)]
+struct StorageVersions(std::collections::HashMap<String, u64>);
+
+pub(in crate::extension_host) fn storage_version(id: String) -> Memo<u64> {
+    computed(move || {
+        global::<StorageVersions>().with(|v| v.0.get(&id).copied().unwrap_or_default())
+    })
+}
+
 pub fn storage_changed(id: &str) {
+    global::<StorageVersions>().update(|v| *v.0.entry(id.to_owned()).or_default() += 1);
     clear(id);
     activity_changed();
 }

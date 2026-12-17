@@ -42,14 +42,14 @@ export function emptyPortfolio(data: Portfolio): boolean {
 export const entryTools = [
   {
     label: tr("新建账户"),
-    action: "tool-create-account",
-    payload: { tool: "create-account" },
+    id: "tool-create-account",
+    run: { type: "open-asset-tool", tool: "create-account" },
     icon: "plus",
   },
   {
     label: tr("导入账单"),
-    action: "tool-statement-import",
-    payload: { tool: "statement-import" },
+    id: "tool-statement-import",
+    run: { type: "open-asset-tool", tool: "statement-import" },
     icon: "import",
   },
 ] as const;
@@ -196,14 +196,22 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                 gap: 4,
               }}
             >
-              <DesignText variant="callout" tone="body">
+              <DesignText variant="headline" tone="body">
                 {past() ? tr("历史估算净资产") : partial() ? tr("可折算净资产") : tr("净资产")}
               </DesignText>
               <Button
                 testID="extension-action-hero-full-history"
                 accessibilityLabel={tr("查看净资产历史")}
                 onPress={() =>
-                  action("hero-full-history", past() ? { day: past()?.day ?? "" } : null)
+                  action(
+                    past()
+                      ? {
+                          type: "open-page",
+                          route: "history-at",
+                          params: { day: past()?.day ?? "" },
+                        }
+                      : { type: "open-asset-tool", tool: "asset-history" },
+                  )
                 }
                 activeStyle={pressed("row")}
                 style={{
@@ -215,7 +223,7 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                 }}
               >
                 <View sharedBounds="asset:history">
-                  <DesignText variant="subhead" tone="muted">
+                  <DesignText variant="subhead" tone="accent">
                     {tr("净资产历史")}
                   </DesignText>
                 </View>
@@ -269,7 +277,8 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
           <ActionRow
             sharedTitle="asset:history"
             label={tr("查看净资产历史")}
-            action="hero-full-history"
+            id="hero-full-history"
+            run={{ type: "open-asset-tool", tool: "asset-history" }}
           />
         )}
         {() => {
@@ -302,16 +311,18 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
         )}
         {data().missing_currencies.length > 0 && (
           <Stack gap={0}>
-            {data().missing_currencies.map((currency, i) => (
-              <Stack gap={0}>
-                {i > 0 && <Hairline />}
-                <ActionRow
-                  label={tr("查看 %{currency} 汇率", { currency })}
-                  action={`missing-rate-${currency.toLowerCase()}`}
-                  payload={{ currency }}
-                />
-              </Stack>
-            ))}
+            {data()
+              .missing_currencies.filter((c) => c === "USD" || c === "HKD")
+              .map((currency, i) => (
+                <Stack gap={0}>
+                  {i > 0 && <Hairline />}
+                  <ActionRow
+                    label={tr("查看 %{currency} 汇率", { currency })}
+                    id={`missing-rate-${currency.toLowerCase()}`}
+                    run={{ type: "open-missing-portfolio-rate", currency }}
+                  />
+                </Stack>
+              ))}
           </Stack>
         )}
         {known() && data().debts.total > 0 && <PortfolioBalance data={data()} />}
@@ -467,8 +478,8 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
             : formatNativeAmount(row.balance_minor, row.currency)
         }
         icon={row.kind === "liability" ? "card" : row.purpose === "bank" ? "bank" : "wallet"}
-        action={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
-        payload={{ id: row.id }}
+        id={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
+        run={{ type: "open-account", id: row.id }}
       />
     );
   };
@@ -521,8 +532,8 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
         badge={badge}
         icon="chart"
         sharedTitle={`asset:holding:${row.id}`}
-        action={`holding-${index}`}
-        payload={{ id: row.id }}
+        id={`holding-${index}`}
+        run={{ type: "open-holding", id: row.id }}
       />
     );
   };
@@ -546,7 +557,8 @@ export function PortfolioPage(
           <ActionRow
             label={tr("重试刷新价格")}
             subtitle={tr("仍使用已保存的价格（如有）。明细保留实际观测日期。")}
-            action="retry-portfolio-quotes"
+            id="retry-portfolio-quotes"
+            run={{ type: "retry-portfolio-quotes" }}
           />
         </Glass>
       )}
@@ -658,8 +670,8 @@ export function PortfolioPage(
       <Stack gap={0}>
         {data().archived_account_count > 0 && (
           <ActionRow
-            action="tool-archived-accounts"
-            payload={{ tool: "archived-accounts" }}
+            id="tool-archived-accounts"
+            run={{ type: "open-asset-tool", tool: "archived-accounts" }}
             label={tr("已归档账户（%{archived_account_count}）", {
               archived_account_count: data().archived_account_count,
             })}
@@ -667,27 +679,27 @@ export function PortfolioPage(
         )}
         {data().closed_holding_count > 0 && (
           <ActionRow
-            action="tool-closed-holdings"
-            payload={{ tool: "closed-holdings" }}
+            id="tool-closed-holdings"
+            run={{ type: "open-asset-tool", tool: "closed-holdings" }}
             label={tr("已清仓持仓（%{closed_holding_count}）", {
               closed_holding_count: data().closed_holding_count,
             })}
           />
         )}
         <Hairline />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", paddingTop: 4 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", paddingTop: 4, gap: 6 }}>
           {!emptyPortfolio(data()) && (
             <View style={{ flexBasis: 140, flexGrow: 1 }}>
               <ActionButton {...entryTools[1]} variant="quiet" />
             </View>
           )}
-          <View style={{ flexBasis: 140, flexGrow: 1 }}>
+          <View style={{ flexBasis: 126, flexGrow: 1 }}>
             <ActionButton
               icon="chart"
               variant="quiet"
               label={tr("价格与汇率")}
-              action="tool-prices-and-rates"
-              payload={{ tool: "prices-and-rates" }}
+              id="tool-prices-and-rates"
+              run={{ type: "open-asset-tool", tool: "prices-and-rates" }}
             />
           </View>
         </View>

@@ -3,7 +3,7 @@ use super::*;
 
 /// One-time data migration only. The old key is parked under its original
 /// declared origins; new package/grants are reviewed before any transport.
-pub(super) fn migrate_legacy_connection() {
+pub(crate) fn migrate_legacy_connection() {
     let id = "garmin-health";
     let Some(key) = Storage::get_item("secret.garmin-key.v1") else {
         return;

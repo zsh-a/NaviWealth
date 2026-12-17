@@ -70,15 +70,22 @@ export function HistoricalRatesPage(props: {
         <ActionPair
           primary={{
             label: tr("手动补录汇率"),
-            action: "edit-historical-rate",
+            id: "edit-historical-rate",
             icon: "pencil",
-            payload: { day: props.data.missing?.from ?? props.data.from },
+            run: {
+              type: "valuation-action",
+              target: {
+                type: "edit-historical-rate",
+                day: props.data.missing?.from ?? props.data.from,
+              },
+            },
           }}
           secondary={
             props.data.status?.state !== "loading"
               ? {
                   label: tr("重试获取"),
-                  action: "retry-historical-rate",
+                  id: "retry-historical-rate",
+                  run: { type: "valuation-action", target: { type: "retry-historical-rate" } },
                   icon: "chart",
                 }
               : null
@@ -129,8 +136,11 @@ export function HistoricalRatesPage(props: {
                 label={rate().day}
                 subtitle={sourceLabel(rate().source)}
                 value={formatMillionths(rate().rate_scaled)}
-                action={`edit-historical-rate-${index()}`}
-                payload={{ day: rate().day }}
+                id={`edit-historical-rate-${index()}`}
+                run={{
+                  type: "valuation-action",
+                  target: { type: "edit-historical-rate", day: rate().day },
+                }}
                 accessibilityLabel={tr("编辑 %{day} 汇率 %{v}", {
                   day: rate().day,
                   v: formatMillionths(rate().rate_scaled),

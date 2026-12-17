@@ -215,6 +215,56 @@ fn invalid_batch_is_atomic_and_current_day_is_not_final() {
     );
 }
 #[test]
+fn sampled_provenance_requires_the_same_listing_and_value_and_prefers_manual() {
+    let (c, s) = fixture();
+    let b = catalog::bindings(&c).unwrap().remove(0);
+    let day = date(2026, 11, 12);
+    let quote = MarketQuote {
+        security: s.id.clone(),
+        symbol: "510300.SH".into(),
+        currency: "CNY".into(),
+        provider: "tencent".into(),
+        price: 4_000_000,
+        observed_at: ts("2026-11-12T07:00:00Z"),
+        fetched_at: ts("2026-11-12T07:01:00Z"),
+        previous_close_only: false,
+    };
+    market::save(&c, &quote, ts("2026-11-15T04:00:00Z")).unwrap();
+    let samples = [(date(2026, 11, 11), quote.price), (day, quote.price)];
+    let sources = history::sample_sources(&c, &s.id, Some(&b), &samples).unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[&day.to_string()], "tencent");
+    assert!(
+        history::sample_sources(&c, &s.id, Some(&b), &[(day, quote.price + 1)])
+            .unwrap()
+            .is_empty()
+    );
+    let other = SecurityBinding {
+        symbol: "510500".into(),
+        ..b.clone()
+    };
+    assert!(
+        history::sample_sources(&c, &s.id, Some(&other), &samples)
+            .unwrap()
+            .is_empty()
+    );
+    store::set_quote(
+        &c,
+        &Quote {
+            security: s.id.clone(),
+            day,
+            price: quote.price,
+        },
+        day,
+    )
+    .unwrap();
+    assert_eq!(
+        history::sample_sources(&c, &s.id, Some(&b), &samples).unwrap()[&day.to_string()],
+        "manual"
+    );
+}
+
+#[test]
 fn audit_is_transactional_manual_fx_and_rebinding_preserve_revisions() {
     use navi_finance::currency::{self, Currency, FxRate};
     let (c, _) = fixture();

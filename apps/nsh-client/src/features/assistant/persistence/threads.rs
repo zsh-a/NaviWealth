@@ -847,7 +847,6 @@ mod tests {
             answers: Vec::new(),
             records: Vec::new(),
             evidence: Vec::new(),
-            question: String::new(),
             transcript: Vec::new(),
             status: crate::features::capture::model::Status::Editing,
             model: String::new(),

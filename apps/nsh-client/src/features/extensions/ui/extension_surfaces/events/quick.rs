@@ -79,23 +79,38 @@ pub fn EventAction(props: EventActionProps) -> impl IntoElement {
     let selected = computed(move || {
         let id = props.extension.get();
         let kind = extensions::writable_kind(&id, &props.kind.get())?;
-        (available(&id) && is_tracker(&kind)).then_some(kind)
+        (extensions::dependencies_available(&id) && is_tracker(&kind)).then_some(kind)
     });
     let visible = computed(move || selected.with(Option::is_some));
-    dynamic(move || {
-        if !visible.get() {
-            return None;
-        }
-        if props.pin.get() {
-            Some(pin_button(selected))
-        } else {
-            selected.get().map(log_button)
-        }
-    })
+    let interactive = computed(move || available(&props.extension.get()));
+    view()
+        .pointer_events(move || {
+            if interactive.get() {
+                PointerEvents::Auto
+            } else {
+                PointerEvents::None
+            }
+        })
+        .accessibility_elements_hidden(move || !interactive.get())
+        .child(dynamic(move || {
+            if !visible.get() {
+                return None;
+            }
+            if props.pin.get() {
+                Some(pin_button(selected))
+            } else {
+                selected.get().map(log_button)
+            }
+        }))
 }
 
 fn pin_button(selected: Memo<Option<MountedKind>>) -> AnyElement {
+    use crate::ui::{button::press_motion, motion::PRESS_SCALE_ICON};
+    let scale = animated_value(1.0);
     nsh_base::button()
+        .on_press_down(move || press_motion(scale, true, PRESS_SCALE_ICON))
+        .on_press_up(move || press_motion(scale, false, PRESS_SCALE_ICON))
+        .bind_scale(&scale)
         .accessibility_label(move || {
             let kind = selected.get()?.kind;
             let label = if kind.pinned {
@@ -109,6 +124,9 @@ fn pin_button(selected: Memo<Option<MountedKind>>) -> AnyElement {
             let Some(kind) = selected.get_untracked() else {
                 return;
             };
+            if !available(&kind.extension_id) {
+                return;
+            }
             match extensions::update_owner_kind(
                 &kind,
                 kind.kind.name.clone(),
@@ -189,7 +207,7 @@ pub(super) fn is_tracker(kind: &MountedKind) -> bool {
     })
 }
 
-pub fn quick_log() -> AnyElement {
+pub fn quick_log(interactive: Memo<bool>) -> AnyElement {
     let kinds = computed(|| {
         extensions::writable_kinds()
             .into_iter()
@@ -212,13 +230,23 @@ pub fn quick_log() -> AnyElement {
                             .size(crate::ui::Size::Small)
                             .icon(kind_icon(&kind.kind.value))
                             .label(move || label.clone().into())
-                            .on_press(move || choose(kind.clone()))
+                            .on_press(move || {
+                                if interactive.get_untracked()
+                                    && extensions::writable_kinds().contains(&kind)
+                                {
+                                    choose(kind.clone())
+                                }
+                            })
                     }))
                     .child(more.then(|| {
                         Btn::ghost()
                             .size(crate::ui::Size::Small)
                             .label(|| copy("All events", "全部事件").into())
-                            .on_press(|| active().set(Active(Some(Panel::Kinds))))
+                            .on_press(move || {
+                                if interactive.get_untracked() {
+                                    active().set(Active(Some(Panel::Kinds)))
+                                }
+                            })
                     })),
             );
         }

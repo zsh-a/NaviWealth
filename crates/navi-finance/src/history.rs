@@ -756,16 +756,40 @@ pub fn daily_history(
     Ok(groups)
 }
 
-/// Attribute a saved intraday observation only to the matching listing and value.
-pub fn sampled_provider(
+/// Read provenance only for the sampled points. Never attribute an observation
+/// to another listing, currency or value, even on the same day.
+pub fn sample_sources(
     c: &Connection,
-    binding: &SecurityBinding,
-    day: Date,
-    price: i64,
-) -> Result<Option<String>, Error> {
-    let symbol = market::canonical_binding(binding).ok_or(Error::Invalid)?;
-    Ok(c.query_row("SELECT provider FROM finance_market_quotes WHERE security=?1 AND symbol=?2 AND currency=?3 AND day=?4 AND price=?5",
-        params![binding.security,symbol,binding.currency,day.to_string(),price],|r|r.get(0)).optional()?)
+    security: &str,
+    binding: Option<&SecurityBinding>,
+    samples: &[(Date, i64)],
+) -> Result<std::collections::BTreeMap<String, String>, Error> {
+    if binding.is_some_and(|b| b.security != security) {
+        return Err(Error::Invalid);
+    }
+    let symbol = binding
+        .map(|b| market::canonical_binding(b).ok_or(Error::Invalid))
+        .transpose()?;
+    let currency = binding.map(|b| &b.currency);
+    let points = samples
+        .iter()
+        .map(|(d, p)| (d.to_string(), *p))
+        .collect::<Vec<_>>();
+    let body = serde_json::to_string(&points).map_err(|_| Error::Invalid)?;
+    let mut stmt = c.prepare("WITH points AS (
+        SELECT json_extract(value,'$[0]') AS day, json_extract(value,'$[1]') AS price FROM json_each(?1)
+    )
+    SELECT p.day, CASE WHEN q.day IS NOT NULL THEN 'manual' ELSE m.provider END
+    FROM points p
+    LEFT JOIN finance_quotes q ON q.security=?2 AND q.day=p.day
+    LEFT JOIN finance_market_quotes m ON m.security=?2 AND m.symbol=?3
+        AND m.currency=?4 AND m.day=p.day AND m.price=p.price
+    WHERE q.day IS NOT NULL OR m.provider IS NOT NULL")?;
+    Ok(stmt
+        .query_map(params![body, security, symbol, currency], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?)
 }
 
 /// Manual observations win ties with market marks and daily closes.

@@ -249,6 +249,7 @@ fn project(
     })
 }
 
+#[cfg(test)]
 pub(super) fn history(
     scope: &Scope,
     period: AssetHistoryPeriod,
@@ -460,6 +461,7 @@ fn explain(model: &Projection, end: Date) -> Result<Breakdown, String> {
     Ok(result)
 }
 
+#[cfg(test)]
 pub(super) fn breakdown(
     scope: &Scope,
     period: AssetHistoryPeriod,

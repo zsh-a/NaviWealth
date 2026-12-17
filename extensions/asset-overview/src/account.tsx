@@ -126,12 +126,14 @@ function AccountActions(props: { data: Detail }) {
         primary={{
           icon: "check",
           label: account().balance_minor === null ? tr("设置起始余额") : tr("核对余额"),
-          action: "account-check-balance",
+          id: "account-check-balance",
+          run: { type: "account-action", id: account().id, target: { type: "check-balance" } },
         }}
         secondary={{
           icon: "pencil",
           label: account().kind === "liability" ? tr("还款") : tr("记一笔"),
-          action: "account-record",
+          id: "account-record",
+          run: { type: "account-action", id: account().id, target: { type: "record" } },
         }}
       />
     </If>
@@ -148,15 +150,28 @@ function AccountFacts(props: {
     return (
       <Section>
         <Stack gap={0}>
-          <Facts
-            items={[
-              {
-                title: tr("起始余额"),
-                sub: opening === null ? tr("尚无独立起始余额记录") : dated(opening.day),
-                value: opening === null ? "—" : formatNativeAmount(opening.minor, account.currency),
-              },
-            ]}
-          />
+          {!opening && !account.archived && props.data.can_backfill ? (
+            <ActionRow
+              label={tr("补录起始余额")}
+              id="account-backfill-opening"
+              run={{
+                type: "account-action",
+                id: account.id,
+                target: { type: "backfill-opening" },
+              }}
+            />
+          ) : (
+            <Facts
+              items={[
+                {
+                  title: tr("起始余额"),
+                  sub: opening === null ? tr("尚无独立起始余额记录") : dated(opening.day),
+                  value:
+                    opening === null ? "—" : formatNativeAmount(opening.minor, account.currency),
+                },
+              ]}
+            />
+          )}
           <If when={props.data.checks.total > 0}>
             <Hairline />
             <HistoryDisclosure
@@ -188,12 +203,6 @@ function AccountFacts(props: {
               </ContinuousList>
             </HistoryDisclosure>
           </If>
-          {!account.archived && props.data.can_backfill && (
-            <>
-              <Hairline />
-              <ActionRow label={tr("补录起始余额")} action="account-backfill-opening" />
-            </>
-          )}
         </Stack>
       </Section>
     );
@@ -260,8 +269,12 @@ function TransactionRow(props: {
     return (
       <ActionRow
         label={label}
-        action={`account-transaction-${index}`}
-        payload={{ id: row.id, day: row.day }}
+        id={`account-transaction-${index}`}
+        run={{
+          type: "account-action",
+          id: props.account.id,
+          target: { type: "open-transaction", id: row.id, day: row.day },
+        }}
         subtitle={`${dated(row.day)} · ${row.time.slice(0, 5)}`}
         value={signedNativeAmount(row.minor, account.currency)}
       />
@@ -295,8 +308,12 @@ function CheckRow(props: {
         value={actual}
         valueDetail={adjustment}
         accessibilityLabel={`${title}, ${actual}, ${adjustment}, ${subtitle}`}
-        action={`account-check-correction-${index}`}
-        payload={{ id: correction.id, day: correction.day }}
+        id={`account-check-correction-${index}`}
+        run={{
+          type: "account-action",
+          id: props.account.id,
+          target: { type: "open-transaction", id: correction.id, day: correction.day },
+        }}
       />
     );
   };

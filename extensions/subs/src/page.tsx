@@ -5,6 +5,7 @@ import {
   section,
   setPreference,
   useExtensionData,
+  usePreference,
 } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
@@ -38,8 +39,7 @@ const leadOptions = [
 ] as const;
 type LeadChoice = (typeof leadOptions)[number]["value"];
 
-function leadChoice(storage: NativeData["storage"]): LeadChoice | null {
-  const stored = storage.leadDays ?? null;
+function leadChoice(stored: NaviExtension.Json): LeadChoice | null {
   if (stored === null) {
     return "d3";
   }
@@ -48,7 +48,9 @@ function leadChoice(storage: NativeData["storage"]): LeadChoice | null {
 
 /** Dismissals remain in the host; this projection only computes current candidates. */
 export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
-  const lead = leadOptions.find((option) => option.value === leadChoice(data.storage))?.days ?? 3;
+  const lead =
+    leadOptions.find((option) => option.value === leadChoice(data.storage.leadDays ?? null))
+      ?.days ?? 3;
   return snapshot(data)
     .active.map((item) => ({ ...item, days: dayNumber(item.due) - dayNumber(data.today) }))
     .filter((item) => item.days >= 0 && item.days <= lead)
@@ -64,16 +66,20 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     }));
 }
 
-function LeadControl(props: NativePageProps & { data: NativeData }) {
+function LeadControl(props: NativePageProps) {
+  const source = usePreference(props.extension, () => props.scope, "leadDays");
   const pending = signal(false);
   const error = signal<string | null>(null);
-  const choice = () => leadChoice(props.data.storage);
+  const choice = () => leadChoice(source.data() ?? null);
 
   function choose(value: LeadChoice) {
     if (pending() || props.active === false || value === choice()) {
       return;
     }
-    const current = props.data.storage.leadDays ?? null;
+    const current = source.data();
+    if (current === undefined) {
+      return;
+    }
     pending.set(true);
     error.set(null);
     void setPreference(props.extension, props.scope, "leadDays", value, current)
@@ -85,6 +91,7 @@ function LeadControl(props: NativePageProps & { data: NativeData }) {
     <View testID="extension-control-leadDays" style={{ gap: 6 }}>
       <DesignText variant="headline">{tr("提前提醒")}</DesignText>
       {choice() === null && <Note error>{tr("保存的提前提醒设置无效，请重新选择。")}</Note>}
+      {source.error() && <Note error>{source.error()}</Note>}
       <Tabs
         label={tr("提前提醒")}
         options={leadOptions.map((option) => ({
@@ -144,8 +151,22 @@ function detail(b: Bill) {
 
 type Filter = "active" | "pending" | "inactive";
 type Props = NativePageProps & { data: NativeData };
-function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: Draft) => void }) {
-  const report = computed(() => snapshot(props.data));
+// Changing a reminder does not change the ledger, plans or matching rules.
+function useReport(props: Props) {
+  const input = section(() => {
+    const { leadDays: _, ...storage } = props.data.storage;
+    return { ...props.data, storage };
+  });
+  return computed(() => snapshot(input()));
+}
+function Overview(
+  props: Props & {
+    limit: Signal<number>;
+    filter: Signal<Filter | null>;
+    edit: (draft: Draft) => void;
+  },
+) {
+  const report = useReport(props);
   const current = computed<Filter>(() => {
     const selected = props.filter();
     if (selected) {
@@ -167,7 +188,7 @@ function Overview(props: Props & { filter: Signal<Filter | null>; edit: (draft: 
       : current() === "inactive"
         ? tr("暂停和忽略的项目不会提醒或计入合计。")
         : tr("还没有生效的计划，可手动添加房租、保险或会员费。");
-  const limit = signal(12);
+  const limit = props.limit;
   const open = (bill: Bill | null) => props.edit({ bill, data: props.data });
   return (
     <View style={{ gap: 16 }}>
@@ -266,13 +287,16 @@ export function Page(props: NativePageProps) {
 function Plans(props: NativePageProps) {
   const resource = useExtensionData(props.extension, () => props.scope);
   const filter = signal<Filter | null>(null);
+  const limit = signal(12);
   const draft = signal<Draft | null>(null);
   return (
     <If when={resource.data()} else={resource.error() && <Note error>{resource.error()}</Note>}>
       {(data) => (
         <If
           when={draft()}
-          else={<Overview {...props} data={data()} filter={filter} edit={draft.set} />}
+          else={
+            <Overview {...props} data={data()} filter={filter} limit={limit} edit={draft.set} />
+          }
         >
           {(editing) => (
             <Editor
@@ -280,7 +304,6 @@ function Plans(props: NativePageProps) {
               draft={editing()}
               close={() => {
                 draft.set(null);
-                filter.set(null);
               }}
             />
           )}
@@ -291,7 +314,7 @@ function Plans(props: NativePageProps) {
 }
 
 function Summary(props: Props) {
-  const report = computed(() => snapshot(props.data));
+  const report = useReport(props);
   if (props.scope.type === "today") {
     const next = computed(() => report().active[0]?.due);
     const pending = computed(() => report().pending.length);
@@ -336,26 +359,19 @@ function Summary(props: Props) {
 }
 
 export function Contribution(props: NativePageProps) {
+  if (props.scope.type === "settings") {
+    return (
+      <SettingsGroup title={tr("固定支出设置")}>
+        <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
+        <Hairline />
+        <LeadControl {...props} />
+      </SettingsGroup>
+    );
+  }
   const resource = useExtensionData(props.extension, () => props.scope);
-  const settings = props.scope.type === "settings";
   return (
-    <If
-      when={resource.data()}
-      else={
-        settings && <Note error={!!resource.error()}>{resource.error() ?? tr("正在读取…")}</Note>
-      }
-    >
-      {(data) =>
-        settings ? (
-          <SettingsGroup title={tr("固定支出设置")}>
-            <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
-            <Hairline />
-            <LeadControl {...props} data={data()} />
-          </SettingsGroup>
-        ) : (
-          <Summary {...props} data={data()} />
-        )
-      }
+    <If when={resource.data()} else={resource.error() && <Note error>{resource.error()}</Note>}>
+      {(data) => <Summary {...props} data={data()} />}
     </If>
   );
 }

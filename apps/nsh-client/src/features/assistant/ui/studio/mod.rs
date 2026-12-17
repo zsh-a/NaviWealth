@@ -111,9 +111,17 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
                                             .flex_1(),
                                     )
                                     .child(
-                                        IconBtn::new(Icon::Close, || {
-                                            copy("Remove reference", "移除引用").into()
-                                        })
+                                        {
+                                            let title = lens.title();
+                                            IconBtn::new(Icon::Close, move || {
+                                                format!(
+                                                    "{} · {title}",
+                                                    copy("Remove reference", "移除引用")
+                                                )
+                                                .into()
+                                            })
+                                            .disabled(assistant::busy)
+                                        }
                                         .on_press(
                                             move || {
                                                 report(

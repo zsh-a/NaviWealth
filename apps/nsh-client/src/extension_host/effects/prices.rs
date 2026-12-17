@@ -13,7 +13,7 @@ use navi_extensions::{
 use navi_finance::{
     catalog::{self, SecurityBinding},
     history,
-    holdings::{Quote, Security},
+    holdings::Security,
     market,
 };
 use nsh_core::storage::Storage;
@@ -95,19 +95,14 @@ pub(super) async fn series(
     period: PricePeriod,
     cursor: Option<&str>,
     span: u32,
-    legacy: Option<bool>,
     mode: Option<PriceMode>,
 ) -> Result<ValuationSeriesResult, String> {
     let book = ledger::holdings_snapshot();
     let today = clock::today().0;
     let refresh = super::valuation::status(crate::features::finance::history::price_status(id))?;
-    let requested = match legacy {
-        Some(false) => PriceMode::Line,
-        Some(true) => PriceMode::Day,
-        None => mode
-            .or_else(|| Storage::get_item(MODE_KEY).and_then(|s| serde_json::from_str(&s).ok()))
-            .unwrap_or(PriceMode::Line),
-    };
+    let requested = mode
+        .or_else(|| Storage::get_item(MODE_KEY).and_then(|s| serde_json::from_str(&s).ok()))
+        .unwrap_or(PriceMode::Line);
     let id = id.to_owned();
     let cursor = cursor
         .map(str::parse::<Date>)
@@ -127,22 +122,17 @@ pub(super) async fn series(
         let prices = book.dated_prices(security, today);
         let from = period.start(today).unwrap_or(Date::MIN);
         let raw = if let Some(b) = binding.as_ref() {
-            history::chart_closes(c, b, if legacy.is_some() { from } else { Date::MIN }, today)
-                .map_err(|e| e.to_string())?
+            history::chart_closes(c, b, Date::MIN, today).map_err(|e| e.to_string())?
         } else {
             vec![]
         };
-        let mode = if raw.is_empty() && legacy.is_none() {
+        let mode = if raw.is_empty() {
             PriceMode::Line
         } else {
             requested
         };
         let candles = mode != PriceMode::Line;
-        let period = if candles && legacy.is_none() {
-            PricePeriod::All
-        } else {
-            period
-        };
+        let period = if candles { PricePeriod::All } else { period };
         use history::chart::Interval;
         let interval = match mode {
             PriceMode::Week => Interval::Week,
@@ -180,7 +170,7 @@ pub(super) async fn series(
             (span as usize).min(total)
         };
         let width = if candles {
-            let max = if span == 0 && legacy.is_none() {
+            let max = if span == 0 {
                 match mode {
                     PriceMode::Week => 52,
                     PriceMode::Day => 55,
@@ -196,28 +186,23 @@ pub(super) async fn series(
         let start = focus.saturating_sub(width / 2).min(total - width);
         let visible = &values[start..start + width];
         let mut points = vec![];
-        for i in indices(visible, focus - start) {
+        let indices = indices(visible, focus - start);
+        let mut sources = if candles || visible.is_empty() {
+            BTreeMap::new()
+        } else {
+            let samples = indices.iter().map(|&i| visible[i]).collect::<Vec<_>>();
+            history::sample_sources(c, &id, binding.as_ref(), &samples)
+                .map_err(|e| e.to_string())?
+        };
+        for i in indices {
             let (day, price) = visible[i];
             let group = bars.get(&day);
-            let manual = !candles
-                && history::has_manual_price(
-                    c,
-                    &Quote {
-                        day,
-                        price,
-                        security: id.clone(),
-                    },
-                )
-                .map_err(|e| e.to_string())?;
-            let source = if manual {
-                Some("manual".into())
-            } else if let Some(g) = group.filter(|g| g.close == price) {
-                Some(g.provider.unwrap_or("mixed").into())
-            } else if let Some(b) = binding.as_ref() {
-                history::sampled_provider(c, b, day, price).map_err(|e| e.to_string())?
-            } else {
-                None
-            };
+            let mut source = sources.remove(&day.to_string());
+            if source.as_deref() != Some("manual")
+                && let Some(g) = group.filter(|g| g.close == price)
+            {
+                source = Some(g.provider.unwrap_or("mixed").into());
+            }
             let index = start + i;
             points.push(ValuationSample {
                 day: day.to_string(),
@@ -248,7 +233,6 @@ pub(super) async fn series(
             mode,
             refresh,
             has_bars: !bars.is_empty(),
-            candles,
             count: count(width)?,
             total: count(total)?,
             selected: values.get(focus).map(|v| v.0.to_string()),

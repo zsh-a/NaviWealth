@@ -206,6 +206,7 @@ export function selectedDay(data: HistoryData, cursor: Inspection | null) {
 /** The headline, comparison, inspection marker and next action follow one
  * actual observation. Changing the cursor never changes the selected range. */
 export function HistoryPlot(props: {
+  changePeriod: (value: NaviExtension.AssetHistoryPeriod) => void;
   data: HistoryData;
   inspection: Signal<Inspection | null>;
   comparison?: boolean;
@@ -224,7 +225,10 @@ export function HistoryPlot(props: {
     return "complete_days" in d ? d.complete_days : d.days - d.gaps.total;
   };
   const options = props.comparison
-    ? [...ASSET_PERIODS, { value: "comparison", label: tr("本次对比"), shortLabel: tr("本期") }]
+    ? [
+        ...ASSET_PERIODS,
+        { value: "comparison" as const, label: tr("本次对比"), shortLabel: tr("本期") },
+      ]
     : ASSET_PERIODS;
   const points = computed(() => {
     const d = data();
@@ -365,6 +369,7 @@ export function HistoryPlot(props: {
           label={tr("期间")}
           value={props.requested}
           options={options}
+          onChange={props.changePeriod}
         />
       </View>
       <If when={complete() !== total() || hint()}>

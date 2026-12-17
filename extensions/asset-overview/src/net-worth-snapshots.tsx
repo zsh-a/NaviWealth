@@ -85,8 +85,8 @@ function SnapshotList(props: { list: AssetPages<NaviExtension.SnapshotSummary> }
                   : undefined
               }
               valueDetailTone={row().missing_currencies.length > 0 ? "caution" : undefined}
-              action={`snapshot-${index()}`}
-              payload={{ id: row().id }}
+              id={`snapshot-${index()}`}
+              run={{ type: "open-page", route: "snapshot", params: { id: row().id } }}
               disabled={props.list.previous()}
               accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
                 captured_at: row().captured_at,
@@ -104,6 +104,7 @@ function SnapshotList(props: { list: AssetPages<NaviExtension.SnapshotSummary> }
 export function SnapshotHistoryView(props: {
   data: NaviExtension.SnapshotHistoryResult;
   requested: SnapshotPeriod;
+  changePeriod: (value: SnapshotPeriod) => void;
   inspection: Signal<Inspection | null>;
   snapshots: AssetPages<NaviExtension.SnapshotSummary>;
   gaps: AssetPages<NaviExtension.SnapshotGap>;
@@ -115,6 +116,11 @@ export function SnapshotHistoryView(props: {
         else={
           <>
             <HistoryPlot
+              changePeriod={(value) => {
+                if (value !== "day" && value !== "comparison") {
+                  props.changePeriod(value);
+                }
+              }}
               data={props.data}
               inspection={props.inspection}
               requested={props.requested}
@@ -145,7 +151,12 @@ export function SnapshotHistoryView(props: {
               {partial && (
                 <StatusBanner tone="caution" title={missingLabel(row.missing_currencies)} />
               )}
-              <ActionRow label={tr("查看快照明细")} action="snapshot-0" payload={{ id: row.id }} />
+              <ActionRow
+                label={tr("查看快照明细")}
+                id="snapshot-0"
+                run={{ type: "open-page", route: "snapshot", params: { id: row.id } }}
+                disabled={props.snapshots.previous()}
+              />
             </FocusBand>
           );
         }}

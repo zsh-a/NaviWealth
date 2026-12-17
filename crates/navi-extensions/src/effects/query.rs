@@ -96,15 +96,10 @@ impl Query {
                 security,
                 cursor,
                 span,
-                candles,
-                mode,
                 ..
             } => {
                 check_security(Some(security))?;
-                if (candles.is_some() && mode.is_some())
-                    || *span == 1
-                    || cursor.as_ref().is_some_and(|day| civil(day).is_none())
-                {
+                if *span == 1 || cursor.as_ref().is_some_and(|day| civil(day).is_none()) {
                     return Err("invalid price window".into());
                 }
             }

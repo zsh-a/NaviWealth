@@ -103,6 +103,7 @@ impl AccountInputs {
     }
 }
 
+#[cfg(test)]
 pub(super) fn query(
     id: &str,
     tx_page: &PageRequest,

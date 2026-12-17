@@ -985,6 +985,7 @@ fn today_contributions_keep_their_mounts_across_tabs_and_meal_details() -> Resul
     app.wait_for(expenses)?;
     let mounted = |app: &Headless| [trackers, expenses].map(|id| app.screen().id(id).unwrap());
     let before = mounted(&app);
+    let notice_id = app.screen().id(notice)?;
     app.press_ready("label:Records")?;
     app.wait_for("id:records-timeline")?;
     app.press_ready("label:Today")?;
@@ -998,6 +999,7 @@ fn today_contributions_keep_their_mounts_across_tabs_and_meal_details() -> Resul
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for(notice)?;
     assert_eq!(mounted(&app), before);
+    assert_eq!(app.screen().id(notice)?, notice_id);
     let later = "text:Later renewal due in 3 days";
     app.wait_for(later)?;
     let retained = app.screen().id(later)?;

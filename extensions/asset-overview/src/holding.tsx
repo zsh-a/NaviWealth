@@ -146,9 +146,25 @@ function HoldingActions(props: { data: Detail }) {
   const open = computed(() => BigInt(props.data.holding.quantity_scaled) > 0n);
   return (
     <ActionPair
-      primary={{ icon: "pencil", label: tr("记录交易"), action: "holding-record" }}
+      primary={{
+        icon: "pencil",
+        label: tr("记录交易"),
+        id: "holding-record",
+        run: { type: "holding-action", id: props.data.holding.id, target: { type: "record" } },
+      }}
       secondary={
-        open() ? { icon: "chart", label: tr("手动录价"), action: "holding-update-price" } : null
+        open()
+          ? {
+              icon: "chart",
+              label: tr("手动录价"),
+              id: "holding-update-price",
+              run: {
+                type: "holding-action",
+                id: props.data.holding.id,
+                target: { type: "update-price" },
+              },
+            }
+          : null
       }
     />
   );
@@ -244,15 +260,24 @@ function PriceTrend(props: { inspection: Signal<Inspection | null>; data: Detail
   );
 }
 
-function TradeRow(props: { row: Trade; currency: string; index: number }): JSX.Element {
+function TradeRow(props: {
+  security: string;
+  row: Trade;
+  currency: string;
+  index: number;
+}): JSX.Element {
   return () => {
     const { row, currency, index } = props;
     const isDividend = row.kind === "dividend";
     return (
       <ActionRow
         label={KINDS[row.kind]}
-        action={`holding-trade-${index}`}
-        payload={{ id: row.id, day: row.day }}
+        id={`holding-trade-${index}`}
+        run={{
+          type: "holding-action",
+          id: props.security,
+          target: { type: "open-trade", id: row.id, day: row.day },
+        }}
         subtitle={`${dated(row.day)} ${row.time.slice(0, 5)}${isDividend ? "" : tr(" · %{v} 份", { v: scaledUnits(row.quantity_scaled, true) })}`}
         value={
           row.kind === "opening"
@@ -327,15 +352,25 @@ export function HoldingPage(props: { data: Detail; trades: AssetPages<Trade> }):
               ? sourceLabel(data().trend.find((p) => p.day === inspection()?.day)?.source ?? null)
               : (quoteCaption(data()) ?? tr("尚无报价"))
           }
-          payload={{
-            cursor: inspection()?.key === data().period ? (inspection()?.day ?? null) : null,
+          run={{
+            type: "holding-action",
+            id: data().holding.id,
+            target: {
+              type: "explore-prices",
+              period: "month",
+              cursor: inspection()?.key === data().period ? (inspection()?.day ?? null) : null,
+            },
           }}
-          action="holding-price-history"
+          id="holding-price-history"
         />
       </FocusBand>
       <HoldingActions data={data()} />
       {!data().holding.binding && (
-        <ActionRow label={tr("关联市场标的")} action="holding-bind-listing" />
+        <ActionRow
+          label={tr("关联市场标的")}
+          id="holding-bind-listing"
+          run={{ type: "holding-action", id: data().holding.id, target: { type: "bind-listing" } }}
+        />
       )}
       <HoldingFacts data={data()} />
       <Contributions />
@@ -352,7 +387,12 @@ export function HoldingPage(props: { data: Detail; trades: AssetPages<Trade> }):
           {(row, index) => (
             <Stack gap={0}>
               {index() > 0 && <Hairline />}
-              <TradeRow row={row()} currency={data().holding.currency} index={index()} />
+              <TradeRow
+                security={data().holding.id}
+                row={row()}
+                currency={data().holding.currency}
+                index={index()}
+              />
             </Stack>
           )}
         </ContinuousList>

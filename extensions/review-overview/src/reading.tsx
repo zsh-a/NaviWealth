@@ -51,6 +51,7 @@ function readingBlocks(rows: readonly NaviExtension.ReviewReadingRow[]): Reading
 
 function ReadingBlockView(props: {
   block: ReadingBlock;
+  disabled: boolean;
   execute: (target: NaviExtension.ReviewReadingTarget) => void;
 }) {
   return () => {
@@ -83,6 +84,7 @@ function ReadingBlockView(props: {
           label={row.label}
           value={row.value}
           id={`reading-fact-${index}`}
+          disabled={props.disabled}
           run={() => props.execute({ type: "fact", id: row.id })}
         />
       );
@@ -92,6 +94,7 @@ function ReadingBlockView(props: {
         label={row.question}
         subtitle={tr("继续追问")}
         id={`reading-follow-up-${index}`}
+        disabled={props.disabled}
         run={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
       />
     );
@@ -100,6 +103,7 @@ function ReadingBlockView(props: {
 
 function ReadingContent(props: {
   status: NaviExtension.ReviewReadingStatus;
+  disabled: boolean;
   execute: (target: NaviExtension.ReviewReadingTarget) => void;
   compact?: boolean;
   query?: InfiniteQueryResource<NaviExtension.ReviewReading, NaviExtension.ReviewReadingRow>;
@@ -161,6 +165,7 @@ function ReadingContent(props: {
                 size="compact"
                 leading={<DesignIcon icon="sparkle" tone="accent" size={15} />}
                 id="generate-reading"
+                disabled={props.disabled}
                 run={() => props.execute({ type: "generate" })}
               />
             </View>
@@ -179,6 +184,7 @@ function ReadingContent(props: {
               <Action
                 label={tr("停止")}
                 id="stop-reading"
+                disabled={props.disabled}
                 run={() => props.execute({ type: "stop" })}
               />
             </View>
@@ -200,6 +206,7 @@ function ReadingContent(props: {
               label={status.setup ? tr("配置模型") : tr("重试")}
               variant="tonal"
               id={status.setup ? "reading-model-settings" : "generate-reading"}
+              disabled={props.disabled}
               run={() => props.execute({ type: status.setup ? "model-settings" : "generate" })}
             />
           </Stack>
@@ -223,13 +230,19 @@ function ReadingContent(props: {
                     <View style={{ height: 1 }} />
                   ) : (
                     <View style={{ paddingBottom: 8 }}>
-                      <ReadingBlockView block={row.block} execute={props.execute} />
+                      <ReadingBlockView
+                        disabled={props.disabled}
+                        block={row.block}
+                        execute={props.execute}
+                      />
                     </View>
                   );
                 }}
               </ContinuousList>
             ) : (
-              blocks().map((block) => <ReadingBlockView block={block} execute={props.execute} />)
+              blocks().map((block) => (
+                <ReadingBlockView disabled={props.disabled} block={block} execute={props.execute} />
+              ))
             )}
             {props.compact && status.page.items.length < status.page.total && (
               <Footnote>
@@ -248,6 +261,7 @@ function ReadingContent(props: {
                   variant="quiet"
                   size="compact"
                   id="generate-reading"
+                  disabled={props.disabled}
                   run={() => props.execute({ type: "generate" })}
                 />
               </View>
@@ -281,7 +295,7 @@ export function ReadingOverview(
 ) {
   const reading = props.reading;
   const execute = (target: NaviExtension.ReviewReadingTarget) => {
-    const current = reading.display();
+    const current = reading.data();
     if (current) {
       props.run({ type: "review-reading", selection: current.selection, target });
     }
@@ -304,11 +318,21 @@ export function ReadingOverview(
         <View style={{ flexGrow: 1 }}>
           <DesignText variant="headline">{tr("本期解读")}</DesignText>
         </View>
+        {idle() && (
+          <IconAction
+            icon="info"
+            id="open-reading"
+            label={tr("解读说明")}
+            disabled={!reading.data()}
+            run={open}
+          />
+        )}
         {idle() ? (
           <Action
             label={tr("生成解读")}
             variant="primary"
             size="compact"
+            disabled={!reading.data()}
             id="generate-reading"
             run={() => execute({ type: "generate" })}
           />
@@ -317,6 +341,7 @@ export function ReadingOverview(
             label={done() ? tr("展开全文") : tr("解读说明")}
             variant="quiet"
             size="compact"
+            disabled={!reading.data()}
             id="open-reading"
             run={open}
           />
@@ -326,7 +351,14 @@ export function ReadingOverview(
         <QueryContent
           compact
           query={reading}
-          render={(result) => <ReadingContent compact status={result().status} execute={execute} />}
+          render={(result) => (
+            <ReadingContent
+              disabled={!reading.data()}
+              compact
+              status={result().status}
+              execute={execute}
+            />
+          )}
         />
       </View>
 
@@ -354,18 +386,9 @@ export function ReadingOverview(
           variant="quiet"
           size="compact"
           id="ask-period"
-          disabled={!reading.display()}
+          disabled={!reading.data()}
           run={() => execute({ type: "ask", question: ASK_PERIOD })}
         />
-        {idle() && (
-          <Action
-            label={tr("解读说明")}
-            variant="quiet"
-            size="compact"
-            id="open-reading"
-            run={open}
-          />
-        )}
       </View>
     </View>
   );
@@ -483,7 +506,7 @@ export function ReadingPage(props: PageProps) {
     () => "reading",
   );
   const execute = (target: NaviExtension.ReviewReadingTarget) => {
-    const displayed = reading.display();
+    const displayed = reading.data();
     if (displayed) {
       props.run({ type: "review-reading", selection: displayed.selection, target });
     }
@@ -495,21 +518,26 @@ export function ReadingPage(props: PageProps) {
         <QueryContent
           query={reading}
           render={(value) => (
-            <ReadingContent status={value().status} execute={execute} query={reading} />
+            <ReadingContent
+              disabled={!reading.data()}
+              status={value().status}
+              execute={execute}
+              query={reading}
+            />
           )}
         />
       </Panel>
       <Stack gap={8}>
         <AskComposer
           ask={(question) => execute({ type: "ask", question })}
-          disabled={!reading.display()}
+          disabled={!reading.data()}
         />
         <Footnote>
           {tr("提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。")}
         </Footnote>
         <QuestionCapsules
           ask={(text) => execute({ type: "ask", question: text })}
-          disabled={!reading.display()}
+          disabled={!reading.data()}
         />
       </Stack>
     </PageStack>

@@ -200,7 +200,6 @@ fn seed(dir: &Path) -> rusqlite::Connection {
             kg: 69.0,
         }],
         evidence: vec![],
-        question: String::new(),
         transcript: vec![],
         status: Status::Ready,
         model: String::new(),

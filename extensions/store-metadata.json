@@ -9,7 +9,7 @@
     "category": "life",
     "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
     "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-    "min_app_version": "0.31.71"
+    "min_app_version": "0.31.72"
   },
   "garmin-health": {
     "category": "health",
@@ -21,6 +21,6 @@
     "category": "finance",
     "description_en": "Confirm recurring payments, plan monthly, quarterly or annual costs and see upcoming charges.",
     "description_zh": "识别并确认固定支出，管理月付、季付和年付计划，查看年度成本和扣款提醒。",
-    "min_app_version": "0.31.67"
+    "min_app_version": "0.31.72"
   }
 }

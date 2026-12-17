@@ -177,14 +177,48 @@ function Timeline(props: {
       }
     });
   }
-  const activeFilters = () =>
-    [
-      searchInput().trim() ? tr("搜索：%{v}", { v: searchInput().trim() }) : null,
-      period() !== HISTORY_DAYS ? tr("近 %{v} 天", { v: period() }) : null,
-      end() && !focus ? tr("截至 %{day}", { day: dateLabel(to() ?? "", current()).date }) : null,
-      kind() === "weight" ? tr("只看体重记录") : kind() === "garmin" ? kindNames.garmin : null,
-      weightsOnly() && kind() === "body" ? tr("只看有称重的日子") : null,
-    ].filter(Boolean);
+  const activeFilters = computed(() => {
+    const results: { key: string; label: string; remove: () => void }[] = [];
+    if (searchInput().trim()) {
+      results.push({
+        key: "search",
+        label: tr("搜索：%{v}", { v: searchInput().trim() }),
+        remove: () => {
+          changeSearch("");
+          search.set("");
+        },
+      });
+    }
+    if (period() !== HISTORY_DAYS) {
+      results.push({
+        key: "range",
+        label: tr("近 %{v} 天", { v: period() }),
+        remove: () => period.set(HISTORY_DAYS),
+      });
+    }
+    if (end() && !focus) {
+      results.push({
+        key: "day",
+        label: tr("截至 %{day}", { day: dateLabel(to() ?? "", current()).date }),
+        remove: () => end.set(undefined),
+      });
+    }
+    if (kind() === "weight" || kind() === "garmin") {
+      results.push({
+        key: "kind",
+        label: kind() === "weight" ? tr("只看体重记录") : kindNames.garmin,
+        remove: () => select("body"),
+      });
+    }
+    if (weightsOnly() && kind() === "body") {
+      results.push({
+        key: "weigh",
+        label: tr("只看有称重的日子"),
+        remove: () => weightsOnly.set(false),
+      });
+    }
+    return results;
+  });
   function resetFilters() {
     changeSearch("");
     search.set("");
@@ -279,23 +313,29 @@ function Timeline(props: {
     query.total() === 0 &&
     shown().kind === "all" &&
     activeFilters().length === 0;
+  const calendarButton = () => (
+    <IconAction
+      icon="calendar"
+      id="open-calendar"
+      disabled={!to()}
+      run={calendar}
+      label={
+        query.total() === undefined
+          ? tr("记录日历")
+          : [tr("记录日历"), tr("共 %{v} 条记录", { v: query.total() })].join(" · ")
+      }
+    />
+  );
   const toolbar = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-      {!focus && (
-        <IconAction
-          icon="calendar"
-          id="open-calendar"
-          disabled={!to()}
-          run={calendar}
-          label={
-            query.total() === undefined
-              ? tr("记录日历")
-              : [tr("记录日历"), tr("共 %{v} 条记录", { v: query.total() })].join(" · ")
-          }
-        />
-      )}
+      {!focus && props.scope.type !== "tab" && calendarButton()}
       <IconAction icon="search" label={tr("搜索与筛选")} id="toggle-filters" run={toggleSearch} />
-      <IconAction icon="more" label={tr("更多记录操作")} id="record-tools" run={toggleTools} />
+      <IconAction
+        icon={toolsOpen() ? "close" : "plus"}
+        label={tr("更多记录操作")}
+        id="record-tools"
+        run={toggleTools}
+      />
       {props.scope.type === "tab" && (
         <IconAction
           icon="settings"
@@ -315,9 +355,17 @@ function Timeline(props: {
         <View testID="extension-record-tools-panel">
           <Surface padding={10} gap={2} radius={18}>
             <Row>
-              <Action label={addLabel()} variant="quiet" size="compact" id="new-entry" run={add} />
+              <Action
+                label={addLabel()}
+                leading={<DesignIcon icon="plus" tone="accent" size={16} />}
+                variant="tonal"
+                size="compact"
+                id="new-entry"
+                run={add}
+              />
               <Action
                 label={tr("导入账单")}
+                leading={<DesignIcon icon="import" tone="accent" size={16} />}
                 size="compact"
                 id="statement-import"
                 run={() => utility({ type: "statement-import" })}
@@ -440,19 +488,30 @@ function Timeline(props: {
         </View>
       )}
       {!filterOpen() && activeFilters().length > 0 && (
-        <Row>
-          <View style={{ flex: 1 }}>
-            <DesignText variant="caption" tone="accent">
-              {activeFilters().join(" · ")}
-            </DesignText>
-          </View>
-          <Action
-            label={tr("清除筛选")}
-            id="clear-record-filters"
-            size="compact"
-            run={resetFilters}
-          />
-        </Row>
+        <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          <Each of={activeFilters()} key={(item) => item.key}>
+            {(item) => (
+              <Action
+                label={item().label}
+                accessibilityLabel={[tr("清除筛选"), item().label].join(" · ")}
+                leading={<DesignIcon icon="close" size={14} tone="accent" />}
+                variant="tonal"
+                size="compact"
+                id={activeFilters().length === 1 ? "clear-record-filters" : `remove-${item().key}`}
+                run={() => item().remove()}
+              />
+            )}
+          </Each>
+          {activeFilters().length > 1 && (
+            <Action
+              label={tr("清除筛选")}
+              id="clear-record-filters"
+              variant="quiet"
+              size="compact"
+              run={resetFilters}
+            />
+          )}
+        </View>
       )}
       {filterOpen() && (
         <View style={{ gap: 8 }}>
@@ -711,7 +770,12 @@ function Timeline(props: {
   );
   return props.scope.type === "tab" ? (
     <View ref={bindTop}>
-      <Screen title={tr("记录")} actions={toolbar()} testID="native-records-overview">
+      <Screen
+        title={tr("记录")}
+        context={calendarButton()}
+        actions={toolbar()}
+        testID="native-records-overview"
+      >
         {body()}
       </Screen>
     </View>

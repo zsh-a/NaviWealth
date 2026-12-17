@@ -11,7 +11,6 @@ use serde_json::Value;
 use crate::infrastructure::{clock, tasks};
 
 const KEY: &str = "updates.v3";
-const LEGACY_KEY: &str = "updates.v2";
 const FRESH_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -71,7 +70,7 @@ pub fn current() -> &'static str {
 
 /// Load the most recent check. An installed upgrade can supersede its offer.
 pub fn load() {
-    let kept = Storage::get_item(KEY).map_or_else(legacy_kept, |raw| {
+    let kept = Storage::get_item(KEY).and_then(|raw| {
         let mut kept: Kept = serde_json::from_str(&raw).ok()?;
         kept.release = validate_offer(kept.release).ok()?;
         Some(kept)
@@ -178,21 +177,4 @@ fn validate_offer(release: Option<Release>) -> Result<Option<Release>, String> {
     }
     let installed = Version::parse(current()).expect("the Rust package has a SemVer version");
     Ok((version > installed).then_some(release))
-}
-
-fn legacy_kept() -> Option<Kept> {
-    let record: Value = serde_json::from_str(&Storage::get_item(LEGACY_KEY)?).ok()?;
-    let manifest: Value = serde_json::from_str(record["manifest"].as_str()?).ok()?;
-    if manifest["id"] != app_metadata()["id"] {
-        return None;
-    }
-    let release = Release {
-        version: manifest["version"].as_str()?.into(),
-        notes: manifest["notes"].as_str().map(str::to_owned),
-        url: manifest["platforms"]["android"]["url"].as_str()?.into(),
-    };
-    Some(Kept {
-        checked_at_ms: record["checked_at_ms"].as_i64()?,
-        release: validate_offer(Some(release)).ok()?,
-    })
 }

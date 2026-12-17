@@ -23,7 +23,7 @@ type Key = NaviExtension.ValuationCloseKey;
 type Bar = NaviExtension.ValuationBar;
 type Change = NaviExtension.ValuationChange;
 
-function GroupRow(props: { row: Group; index: number }): JSX.Element {
+function GroupRow(props: { open: (key: Key) => void; row: Group; index: number }): JSX.Element {
   return () => {
     const { row, index } = props;
     const { key, latest } = row;
@@ -37,13 +37,15 @@ function GroupRow(props: { row: Group; index: number }): JSX.Element {
           v1: sourceLabel(latest.provider),
         })}
         value={price(latest.close_scaled, key.currency)}
-        action={`close-group-${index}`}
+        run={() => props.open(row.key)}
+        id={`close-group-${index}`}
       />
     );
   };
 }
 
 export function ClosesPage(props: {
+  open: (key: Key) => void;
   resource: InfiniteQueryResource<NaviExtension.ValuationClosesResult, Group>;
 }): JSX.Element {
   return (
@@ -61,7 +63,7 @@ export function ClosesPage(props: {
             <If when={index() > 0}>
               <Hairline />
             </If>
-            <GroupRow row={row()} index={index()} />
+            <GroupRow open={props.open} row={row()} index={index()} />
           </Stack>
         )}
       </ContinuousList>

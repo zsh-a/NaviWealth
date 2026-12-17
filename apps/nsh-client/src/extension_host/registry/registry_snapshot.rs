@@ -52,32 +52,8 @@ pub(crate) fn decode(body: &str, id: &str) -> Result<Package, String> {
     Package::parse_revision(body.as_bytes(), id, None)
 }
 
-// The native category command was retired in Review 2.1.21. Only the
-// signed roots from prior shipped Review bundles identify those revisions;
-// a custom same-id package need not use the retired command at all.
-const REVIEW_ID: &str = "review-overview";
-const RETIRED_REVIEW_ROOTS: &[&str] = &[
-    "0u1TUaMaA2Nll6R23YmIPRvf6V9FqSp43gmgwYV33O0=",
-    "cMwafpG4AV00B99qqY99oGHqbjmkTmfI4MBNd8CMXvc=",
-    "TT8Tlw9Rztu7r4VK0ioNr45U6HKQ3mtiH8smUUSA9NU=",
-    "wMU+5zgLUb2/ML5kKfO2mc1Aykiy6Tp3+L1L/0xeQro=",
-    "opMDNNL8/R6q9RgsU9WUGMNpXrNRkrunvVZzl7dx3qw=",
-    "6iSRQB4NIZe8bQspLytPzHycbr95fvj/bDwLmgjsCfc=",
-    "fK1HAzqxt6zWMpgaUis5sX2BuCIW9N1zaQG9+QuuYqU=",
-    "laDvm3pMYqPrWzvmH9QjF9zl32c+0HT9M7R4dYljVAc=",
-    "OvFyKOpG8wpSPHW11jUREZyexzbgMiLhgUjE8DN0Mdk=",
-    "zrP3ZwOYaihYNnitKT1usWUJaiBY8zpseQ9UoKVP8/Y=",
-];
-
-pub(crate) fn retired_review(package: &Package) -> bool {
-    package.manifest.id == REVIEW_ID && RETIRED_REVIEW_ROOTS.contains(&package.root())
-}
-
 pub(in crate::extension_host) fn check_runnable(package: &Package) -> Result<(), String> {
-    if retired_review(package) {
-        return Err("This Review revision requires the retired native renderer; install the current version".into());
-    }
-    Ok(())
+    super::retirement::check(package, None)
 }
 
 pub(in crate::extension_host) fn decode_active(
@@ -86,23 +62,14 @@ pub(in crate::extension_host) fn decode_active(
     bundled_root: Option<&str>,
 ) -> Result<Package, String> {
     let package = decode(body, id)?;
-    check_runnable(&package)?;
-    // A development bundle may not have a published root. An older revision
-    // carrying bundled provenance still cannot activate on this host.
-    if id == REVIEW_ID
-        && bundled_root == Some(package.root())
-        && semver::Version::parse(&package.manifest.version)
-            .is_ok_and(|version| version < semver::Version::new(2, 1, 21))
-    {
-        return Err("Review requires the current built-in revision".into());
-    }
+    super::retirement::check(&package, bundled_root)?;
     Ok(package)
 }
 
 fn retired_archive(id: &str, version: &str, body: Option<String>) -> bool {
     body.is_some_and(|body| {
         Package::parse_revision(body.as_bytes(), id, Some(version))
-            .is_ok_and(|package| retired_review(&package))
+            .is_ok_and(|package| super::retirement::retired(&package, None))
     })
 }
 
@@ -328,7 +295,7 @@ pub(in crate::extension_host) fn after_change(
 pub(crate) fn previous_review_fixture() -> Package {
     Package::parse_with_root(
         include_bytes!("../../../tests/fixtures/extensions/retired-review-v2.1.19.nshpkg"),
-        RETIRED_REVIEW_ROOTS[0],
+        super::retirement::REVIEW_ROOTS[0],
     )
     .unwrap()
 }

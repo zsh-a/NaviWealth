@@ -41,8 +41,23 @@ export function shortcut(spec: NaviExtension.ValueSpec) {
   }
 }
 
+const histories = new WeakMap<Snapshot["events"], Map<string, Entry[]>>();
 export function entries(data: Snapshot, id: string) {
-  return data.events.filter((row) => row.kind_id === id);
+  const events = data.events;
+  let grouped = histories.get(events);
+  if (!grouped) {
+    grouped = new Map();
+    for (const row of events) {
+      const rows = grouped.get(row.kind_id);
+      if (rows) {
+        rows.push(row);
+      } else {
+        grouped.set(row.kind_id, [row]);
+      }
+    }
+    histories.set(events, grouped);
+  }
+  return grouped.get(id) ?? [];
 }
 
 export function label(row: Entry, spec: NaviExtension.ValueSpec) {

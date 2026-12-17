@@ -22,10 +22,8 @@ fn active_profile(settings: &Value) -> &Value {
 
 fn credential_slot(profile: &Value) -> String {
     let id = profile["id"].as_str().unwrap();
-    match profile["credential_revision"].as_str() {
-        Some(revision) if revision != "legacy" => format!("secret.model-key.v2.{id}.{revision}"),
-        _ => "secret.model-key.v1".to_owned(),
-    }
+    let revision = profile["credential_revision"].as_str().unwrap();
+    format!("secret.model-key.v2.{id}.{revision}")
 }
 
 fn output_response(output: Value) -> Value {
@@ -391,12 +389,14 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     app.press_ready("label:Edit model responses-test")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
     app.press_ready("text:Remove model")?;
-    assert_eq!(storage.entries()["secret.model-key.v1"], "sk-synthetic");
+    let kept: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
+    let slot = credential_slot(active_profile(&kept));
+    assert_eq!(storage.entries()[&slot], "sk-synthetic");
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove model")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:Model account, Not set up")?;
-    assert!(!storage.entries().contains_key("secret.model-key.v1"));
+    assert!(!storage.entries().contains_key(&slot));
     let saved: Value = serde_json::from_str(&storage.entries()["settings.v1"]).unwrap();
     assert!(saved["models"].as_array().is_none_or(Vec::is_empty));
     assert!(saved["active_model"].is_null());

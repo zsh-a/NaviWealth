@@ -238,7 +238,9 @@ fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
     let more = "id:extension-action-expand-trackers";
     let sort = "id:extension-action-sort-trackers";
     app.wait_for(more)?;
-    assert!(!app.shows("label:理发"));
+    app.wait_for("id:tracker-open-haircut")?;
+    app.wait_for("label:Water")?;
+    assert!(!app.shows("label:Reading"));
     tab::press(&mut app, "pane-today", sort)?;
     let handle = "id:tracker-drag-coffee";
     app.wait_for(handle)?;

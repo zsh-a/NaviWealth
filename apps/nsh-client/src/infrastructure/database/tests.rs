@@ -3175,7 +3175,6 @@ fn seed_conversation_capture(connection: &Connection) {
             kg: 65.0,
         }],
         evidence: Vec::new(),
-        question: String::new(),
         transcript: vec![Turn::Owner {
             text: "Lunch".into(),
             photo: false,

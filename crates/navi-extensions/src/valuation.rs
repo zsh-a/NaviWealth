@@ -110,7 +110,6 @@ pub struct ValuationSeriesResult {
     pub instrument: ValuationInstrument,
     pub period: PricePeriod,
     pub mode: PriceMode,
-    pub candles: bool,
     pub has_bars: bool,
     pub refresh: Option<ValuationRateStatus>,
     pub count: u32,
@@ -173,10 +172,10 @@ impl ValuationSeriesResult {
         let today = civil(today).ok_or("invalid valuation date")?;
         let from = self.period.start(today).unwrap_or(Date::MIN);
         let grouped = matches!(self.mode, PriceMode::Week | PriceMode::Month);
-        if self.candles != (self.mode != PriceMode::Line)
-            || self.count > self.total
+        let candles = self.mode != PriceMode::Line;
+        if self.count > self.total
             || self.points.len() != self.count.min(90) as usize
-            || (self.candles && self.count > 60)
+            || (candles && self.count > 60)
             || (self.selected.is_none() != self.points.is_empty())
             || self
                 .selected
@@ -216,7 +215,7 @@ impl ValuationSeriesResult {
                         })
                 })
                 || (p.versions > 0) != (p.bar.is_some() && !grouped)
-                || (self.candles && p.bar.is_none())
+                || (candles && p.bar.is_none())
             {
                 return Err("invalid valuation series point".into());
             }
@@ -224,7 +223,7 @@ impl ValuationSeriesResult {
                 bar.check()?;
                 if !self.has_bars
                     || self.instrument.symbol.is_none()
-                    || (self.candles
+                    || (candles
                         && (p.price_scaled != bar.close_scaled
                             || p.source.as_ref() != Some(&bar.provider)))
                 {
@@ -1529,8 +1528,7 @@ pub(crate) mod tests {
                         period: PricePeriod::All,
                         cursor: Some("2026-01-01".into()),
                         span: 0,
-                        candles: Some(false),
-                        mode: None,
+                        mode: Some(PriceMode::Line),
                     },
                     valid && !global,
                 ),
@@ -1540,7 +1538,6 @@ pub(crate) mod tests {
                         period: PricePeriod::Month,
                         cursor: None,
                         span: 10,
-                        candles: None,
                         mode: Some(PriceMode::Week),
                     },
                     false,

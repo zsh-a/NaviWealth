@@ -210,9 +210,15 @@ impl Draft {
 }
 
 pub fn accounts_approved(draft: &Draft, known: &[Account]) -> bool {
-    draft.records.iter().enumerate().all(|(i, _)| {
-        ["account", "other_account", "cash"]
-            .iter()
-            .all(|f| !draft.account_needs_approval(i, f, known))
-    })
+    draft
+        .records
+        .iter()
+        .enumerate()
+        .all(|(i, _)| row_accounts_approved(draft, i, known))
+}
+
+pub(super) fn row_accounts_approved(draft: &Draft, i: usize, known: &[Account]) -> bool {
+    ["account", "other_account", "cash"]
+        .iter()
+        .all(|f| !draft.account_needs_approval(i, f, known))
 }

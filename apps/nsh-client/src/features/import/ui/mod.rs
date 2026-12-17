@@ -43,7 +43,7 @@ use navi_finance::{
 use navi_health::meal::Day;
 use nsh_base::{checkbox, collapsible, nav_page};
 use nsh_core::{Haptic, element::NavPage, prelude::*};
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
 
 pub(crate) fn undo_capture(receipt: &Rc<Receipt>) {
     let message = if data::automatic::undo(receipt).is_ok() {
@@ -121,7 +121,7 @@ fn next_review(rows: &[Candidate]) -> Option<(Panel, &'static str)> {
 
 #[derive(Clone, PartialEq)]
 struct Confirmation {
-    draft: Rc<Draft>,
+    draft: Arc<Draft>,
     summary: Summary,
     outside_filter: usize,
 }
@@ -148,7 +148,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
     let busy = signal(false);
     let filter = signal(ReviewFilter::All);
     let readers_open = signal(false);
-    let opened = RefCell::new((None::<Rc<statement::Report>>, BTreeSet::new()));
+    let opened = RefCell::new((None::<Arc<statement::Report>>, BTreeSet::new()));
     effect(move || {
         let report = data::current()
             .filter(|draft| draft.receipt_batch)
@@ -158,7 +158,7 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
             if opened
                 .0
                 .as_ref()
-                .is_none_or(|old| !Rc::ptr_eq(old, &report))
+                .is_none_or(|old| !Arc::ptr_eq(old, &report))
             {
                 data::review_opened(&report, &mut opened.1);
                 opened.0 = Some(report);
@@ -326,8 +326,8 @@ pub fn statement_import_page(receipts_first: bool) -> NavPage {
                         if let Some(draft) = data::current() {
                             return review_body(draft, filter, open_panel, error).into_element();
                         }
-                        if let Some(legacy) = data::legacy_draft() {
-                            return legacy_body(&legacy.name, busy, error).into_element();
+                        if let Some(name) = data::retained_name() {
+                            return recovery_body(&name, busy, error).into_element();
                         }
                         entry_body(pick, busy, review_receipts, readers_open).into_element()
                     }))))

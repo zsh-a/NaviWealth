@@ -1273,7 +1273,6 @@ pub(super) fn migrate_pending_meals() -> Result<(), String> {
                     source_image: MealImage::Number(1),
                 }],
                 evidence: Vec::new(),
-                question: String::new(),
                 transcript: vec![Turn::Owner {
                     text: input.clone(),
                     photo: true,

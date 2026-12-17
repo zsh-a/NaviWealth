@@ -34,7 +34,11 @@ type Result = NaviExtension.ValuationRatesResult;
 type Rates = InfiniteQueryResource<Result, NaviExtension.ValuationRate>;
 type Pair = Result["current"][number];
 
-function PairSwitcher(props: { pairs: readonly Pair[]; selected: RateCurrency }): JSX.Element {
+function PairSwitcher(props: {
+  choose: (currency: RateCurrency) => void;
+  pairs: readonly Pair[];
+  selected: RateCurrency;
+}): JSX.Element {
   const meta = (pair: Pair) => {
     const notice = statusNotice(pair.status);
     if (notice) {
@@ -53,14 +57,20 @@ function PairSwitcher(props: { pairs: readonly Pair[]; selected: RateCurrency })
           value={pair.rate === null ? "—" : formatMillionths(pair.rate.rate_scaled)}
           meta={meta(pair)}
           selected={pair.currency === props.selected}
-          action={pair.currency === "USD" ? "pair-usd" : "pair-hkd"}
+          run={() => props.choose(pair.currency)}
+          id={pair.currency === "USD" ? "pair-usd" : "pair-hkd"}
         />
       ))}
     </View>
   );
 }
 
-function RateTrend(props: { data: Result; requested: Period; rates: Rates }): JSX.Element {
+function RateTrend(props: {
+  changePeriod: (period: Period) => void;
+  data: Result;
+  requested: Period;
+  rates: Rates;
+}): JSX.Element {
   const hint = useSwitchHint(props.rates);
   const selected = computed(() =>
     props.data.current.find((pair) => pair.currency === props.data.currency),
@@ -104,7 +114,11 @@ function RateTrend(props: { data: Result; requested: Period; rates: Rates }): JS
     if (canRetry()) {
       return {
         label: tr("重试获取"),
-        action: "retry-rate",
+        id: "retry-rate",
+        run: {
+          type: "valuation-action",
+          target: { type: "retry-rate", currency: props.data.currency },
+        } as const,
         icon: "chart" as const,
         disabled: props.rates.previous(),
       };
@@ -112,7 +126,15 @@ function RateTrend(props: { data: Result; requested: Period; rates: Rates }): JS
     if (canRefresh()) {
       return {
         label: tr("刷新本期汇率"),
-        action: "refresh-rates",
+        id: "refresh-rates",
+        run: {
+          type: "valuation-action",
+          target: {
+            type: "refresh-rates",
+            currency: props.data.currency,
+            period: props.data.period,
+          },
+        } as const,
         icon: "chart" as const,
         disabled: props.rates.previous(),
       };
@@ -135,6 +157,7 @@ function RateTrend(props: { data: Result; requested: Period; rates: Rates }): JS
       </If>
       <Choice
         controlKey="rate-period"
+        onChange={props.changePeriod}
         label={tr("期间")}
         value={props.requested}
         options={PERIODS}
@@ -156,7 +179,11 @@ function RateTrend(props: { data: Result; requested: Period; rates: Rates }): JS
       <ActionPair
         primary={{
           label: tr("录入今日汇率"),
-          action: "edit-today-rate",
+          id: "edit-today-rate",
+          run: {
+            type: "valuation-action",
+            target: { type: "edit-rate", currency: props.data.currency, day: props.data.day },
+          },
           icon: "pencil",
           disabled: props.rates.previous(),
         }}
@@ -166,7 +193,15 @@ function RateTrend(props: { data: Result; requested: Period; rates: Rates }): JS
         <ActionButton
           variant="ghost"
           label={tr("刷新本期汇率")}
-          action="refresh-rates"
+          id="refresh-rates"
+          run={{
+            type: "valuation-action",
+            target: {
+              type: "refresh-rates",
+              currency: props.data.currency,
+              period: props.data.period,
+            },
+          }}
           disabled={props.rates.previous()}
         />
       </If>
@@ -195,8 +230,11 @@ function RateHistory(props: { resource: Rates; currency: RateCurrency }): JSX.El
               label={assetDate(rate().day)}
               subtitle={sourceLabel(rate().source)}
               value={formatMillionths(rate().rate_scaled)}
-              action={`edit-rate-${index()}`}
-              payload={{ day: rate().day }}
+              id={`edit-rate-${index()}`}
+              run={{
+                type: "valuation-action",
+                target: { type: "edit-rate", currency: props.currency, day: rate().day },
+              }}
               accessibilityLabel={tr("编辑 %{day} %{currency} 汇率 %{v}", {
                 day: rate().day,
                 currency: props.currency,
@@ -246,6 +284,8 @@ function Affected(props: {
 }
 
 export function RatesPage(props: {
+  choose: (currency: RateCurrency) => void;
+  changePeriod: (period: Period) => void;
   data: Result;
   requested: Period;
   requestedCurrency: RateCurrency;
@@ -255,8 +295,17 @@ export function RatesPage(props: {
   const open = signal(false);
   return (
     <Stack testID="native-valuation-rates" gap={20}>
-      <PairSwitcher pairs={props.data.current} selected={props.requestedCurrency} />
-      <RateTrend data={props.data} requested={props.requested} rates={props.rates} />
+      <PairSwitcher
+        choose={props.choose}
+        pairs={props.data.current}
+        selected={props.requestedCurrency}
+      />
+      <RateTrend
+        changePeriod={props.changePeriod}
+        data={props.data}
+        requested={props.requested}
+        rates={props.rates}
+      />
       <Hairline />
       {() =>
         props.data.affected !== null && props.data.affected.total > 0 ? (

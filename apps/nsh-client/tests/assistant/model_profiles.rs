@@ -38,11 +38,7 @@ fn profile<'a>(settings: &'a Value, name: &str) -> &'a Value {
 fn credential_slot(profile: &Value) -> String {
     let id = profile["id"].as_str().unwrap();
     let revision = profile["credential_revision"].as_str().unwrap();
-    if id == "legacy" && revision == "legacy" {
-        "secret.model-key.v1".into()
-    } else {
-        format!("secret.model-key.v2.{id}.{revision}")
-    }
+    format!("secret.model-key.v2.{id}.{revision}")
 }
 
 fn open_model_manager(app: &mut Headless) -> Result<(), String> {

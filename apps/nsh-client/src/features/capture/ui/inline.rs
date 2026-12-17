@@ -176,6 +176,7 @@ fn editor(
     let draft = signal(snapshot);
     let expanded = signal(true);
     let requested = computed(move || id.with(|id| assistant::capture_day(id)));
+    let attention = computed(move || draft.with(|d| capture::attention_rows(d, requested.get())));
     effect(move || {
         if let Some(next) = id.with(|id| capture::get(id))
             && draft.get_untracked() != next
@@ -319,6 +320,26 @@ fn editor(
                 })
             },
         ))
+        .child(dynamic(move || {
+            let rows = attention.get();
+            if choosing.get().is_some() || rows.is_empty() {
+                return None;
+            }
+            let numbers = rows
+                .into_iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Some(
+                text(format!(
+                    "{} {numbers}",
+                    copy("Check records:", "请核对以下记录：")
+                ))
+                .typo(Type::Subhead)
+                .text_color(color::caution())
+                .pb_1(),
+            )
+        }))
         .child(
             view()
                 .style_when(

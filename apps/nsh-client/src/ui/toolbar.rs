@@ -6,6 +6,7 @@ use nsh_base::{ButtonElement, button};
 use nsh_core::prelude::*;
 
 use super::{
+    button::press_motion,
     icons::{Icon, icon},
     theme::{motion, size},
 };
@@ -15,14 +16,6 @@ pub const BAR_CONTROL: f32 = 40.0;
 const BAR_SLOP: f32 = (size::TOUCH - BAR_CONTROL) / 2.0;
 
 type Label = Rc<dyn Fn() -> SharedString>;
-
-fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, pressed: f32) {
-    if reduce_motion() {
-        scale.set(1.0);
-    } else {
-        scale.spring(if down { pressed } else { 1.0 }, motion::PRESS);
-    }
-}
 
 /// A circular 40 pt (48 pt touch) translucent icon button for page headers.
 pub struct ToolbarIcon {

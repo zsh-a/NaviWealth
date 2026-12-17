@@ -13,7 +13,7 @@ use navi_finance::{
     statement::{self, CanonicalSource, Provider},
 };
 use nsh_core::prelude::*;
-use std::{collections::BTreeSet, rc::Rc};
+use std::{collections::BTreeSet, sync::Arc};
 /// The available statement reader choices. Automatic and the three explicit
 /// source choices dispatch to the same signed offline package; all other
 /// imports are opt-in file choices in their own parser namespaces.
@@ -122,51 +122,60 @@ pub enum OpenFailure {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct State {
-    draft: Option<Rc<Draft>>,
-    legacy: Option<Rc<LegacyDraft>>,
-    report: Option<Rc<navi_finance::statement::Report>>,
-    rows: Rc<Vec<navi_finance::import::Candidate>>,
-    selected: Summary,
+enum State {
+    #[default]
+    Empty,
+    Retained(Arc<LegacyDraft>),
+    Review {
+        draft: Arc<Draft>,
+        report: Arc<statement::Report>,
+        rows: Arc<Vec<navi_finance::import::Candidate>>,
+        selected: Summary,
+    },
+}
+
+// Both startup and restore build the same projection on the database thread.
+// A retained source cannot have selected transactions until explicitly parsed.
+fn prepare_review(draft: Draft) -> store::Prepared {
+    let report = draft.report();
+    let rows = draft.review_report(&report);
+    store::Prepared {
+        draft,
+        report,
+        rows,
+    }
+}
+fn read_review(c: &rusqlite::Connection) -> Result<State, String> {
+    Ok(match store::load(c).map_err(|e| e.to_string())? {
+        Some(StoredDraft::Ready(draft)) => State::prepared(prepare_review(*draft)),
+        Some(StoredDraft::Legacy(source)) => State::Retained(Arc::new(source)),
+        None => State::Empty,
+    })
 }
 impl State {
-    fn from_stored(stored: Option<StoredDraft>) -> Self {
-        match stored {
-            Some(StoredDraft::Ready(draft)) => Self::new(Some(*draft)),
-            Some(StoredDraft::Legacy(legacy)) => Self {
-                legacy: Some(Rc::new(legacy)),
-                ..Default::default()
-            },
-            None => Self::default(),
-        }
-    }
-
     fn new(draft: Option<Draft>) -> Self {
-        let report = draft.as_ref().map(Draft::report);
-        let rows = draft
-            .as_ref()
-            .zip(report.as_ref())
-            .map(|(d, r)| d.review_report(r))
-            .unwrap_or_default();
-        Self::from_parts(draft.map(Rc::new), report.map(Rc::new), Rc::new(rows))
+        draft.map_or(Self::Empty, |draft| Self::prepared(prepare_review(draft)))
     }
-
+    fn prepared(review: store::Prepared) -> Self {
+        Self::from_parts(
+            Arc::new(review.draft),
+            Arc::new(review.report),
+            Arc::new(review.rows),
+        )
+    }
     fn from_parts(
-        draft: Option<Rc<Draft>>,
-        report: Option<Rc<navi_finance::statement::Report>>,
-        rows: Rc<Vec<navi_finance::import::Candidate>>,
+        draft: Arc<Draft>,
+        report: Arc<statement::Report>,
+        rows: Arc<Vec<navi_finance::import::Candidate>>,
     ) -> Self {
-        let selected = draft.as_ref().map_or_else(Summary::default, |draft| {
-            Summary::from_entries(
-                rows.iter()
-                    .enumerate()
-                    .filter(|(i, c)| draft.is_selected(*i, c))
-                    .filter_map(|(_, c)| c.transaction.as_ref()),
-            )
-        });
-        Self {
+        let selected = Summary::from_entries(
+            rows.iter()
+                .enumerate()
+                .filter(|(i, c)| draft.is_selected(*i, c))
+                .filter_map(|(_, c)| c.transaction.as_ref()),
+        );
+        Self::Review {
             draft,
-            legacy: None,
             report,
             rows,
             selected,
@@ -243,7 +252,7 @@ pub(crate) async fn receipt_action(
 /// A saved file import awaiting confirmation is one pending task, independent
 /// of the queued individual payment receipts.
 pub fn statement_pending() -> bool {
-    current().is_some_and(|draft| !draft.receipt_batch) || legacy_draft().is_some()
+    current().is_some_and(|draft| !draft.receipt_batch) || retained_source().is_some()
 }
 
 fn publish_receipt_count(count: usize) {
@@ -264,52 +273,54 @@ fn refresh_receipts() -> Result<(), String> {
     Ok(())
 }
 pub fn has_draft() -> bool {
-    state().with(|s| s.draft.is_some() || s.legacy.is_some())
+    state().with(|s| !matches!(s, State::Empty))
 }
-pub fn current() -> Option<Rc<Draft>> {
-    state().with(|s| s.draft.clone())
+pub fn current() -> Option<Arc<Draft>> {
+    state().with(|s| match s {
+        State::Review { draft, .. } => Some(draft.clone()),
+        _ => None,
+    })
 }
-pub fn legacy_draft() -> Option<Rc<LegacyDraft>> {
-    state().with(|s| s.legacy.clone())
+pub fn retained_name() -> Option<String> {
+    retained_source().map(|source| source.name.clone())
 }
-pub fn report() -> Option<Rc<navi_finance::statement::Report>> {
-    state().with(|s| s.report.clone())
+fn retained_source() -> Option<Arc<LegacyDraft>> {
+    state().with(|s| match s {
+        State::Retained(source) => Some(source.clone()),
+        _ => None,
+    })
 }
-pub fn rows() -> Rc<Vec<navi_finance::import::Candidate>> {
-    state().with(|s| s.rows.clone())
+pub fn report() -> Option<Arc<statement::Report>> {
+    state().with(|s| match s {
+        State::Review { report, .. } => Some(report.clone()),
+        _ => None,
+    })
+}
+pub fn rows() -> Arc<Vec<navi_finance::import::Candidate>> {
+    state().with(|s| match s {
+        State::Review { rows, .. } => rows.clone(),
+        _ => Arc::default(),
+    })
 }
 pub fn selected_summary() -> Summary {
-    state().with(|s| s.selected.clone())
+    state().with(|s| match s {
+        State::Review { selected, .. } => selected.clone(),
+        _ => Summary::default(),
+    })
 }
 pub fn load() -> Result<(), String> {
-    let stored = db::with(store::load)
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
-    publish_state(State::from_stored(stored));
+    let stored = db::with(read_review).ok_or("database unavailable")??;
+    publish_state(stored);
     refresh_receipts()
 }
-
 pub(crate) async fn load_async() -> Result<(), String> {
     let (next, count) = db::read(|c| {
-        let stored = store::load(c).map_err(|e| e.to_string())?;
-        let (draft, legacy) = match stored {
-            Some(StoredDraft::Ready(draft)) => (Some(*draft), None),
-            Some(StoredDraft::Legacy(legacy)) => (None, Some(legacy)),
-            None => (None, None),
-        };
-        let report = draft.as_ref().map(Draft::report);
-        let rows = draft
-            .as_ref()
-            .zip(report.as_ref())
-            .map(|(draft, report)| draft.review_report(report))
-            .unwrap_or_default();
-        let count = receipts::count(c).map_err(|error| error.to_string())?;
-        Ok(((draft, legacy, report, rows), count))
+        Ok((
+            read_review(c)?,
+            receipts::count(c).map_err(|error| error.to_string())?,
+        ))
     })
     .await?;
-    let (draft, legacy, report, rows) = next;
-    let mut next = State::from_parts(draft.map(Rc::new), report.map(Rc::new), Rc::new(rows));
-    next.legacy = legacy.map(Rc::new);
     publish_state(next);
     publish_receipt_count(count);
     Ok(())
@@ -333,8 +344,8 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
 
 /// Explicit recovery of the retained raw draft. The old review indexes never
 /// travel into a newly parsed report; committed rules and journal stay intact.
-pub async fn reparse_legacy() -> Result<(), OpenFailure> {
-    let legacy = untracked(legacy_draft).ok_or(OpenFailure::Busy)?;
+pub async fn reparse_retained() -> Result<(), OpenFailure> {
+    let legacy = untracked(retained_source).ok_or(OpenFailure::Busy)?;
     prepare_reader(
         Reader::Automatic,
         legacy.name.clone(),
@@ -348,7 +359,7 @@ async fn prepare_reader(
     reader: Reader,
     name: String,
     input: StatementInput,
-    legacy: Option<Rc<LegacyDraft>>,
+    legacy: Option<Arc<LegacyDraft>>,
 ) -> Result<(), OpenFailure> {
     let (report, lease) = parse_reader(reader, name.clone(), input).await?;
     // Snapshot the complete ledger and mapping rules off the event loop.
@@ -382,11 +393,7 @@ async fn prepare_reader(
             OpenFailure::Storage
         }
     })?;
-    publish_state(State::from_parts(
-        Some(Rc::new(prepared.draft)),
-        Some(Rc::new(prepared.report)),
-        Rc::new(prepared.rows),
-    ));
+    publish_state(State::prepared(prepared));
     Ok(())
 }
 
@@ -589,11 +596,7 @@ fn publish_receipt_review(
         !rows.is_empty(),
     );
     saved?;
-    publish_state(State::from_parts(
-        Some(Rc::new(prepared.draft)),
-        Some(Rc::new(prepared.report)),
-        Rc::new(prepared.rows),
-    ));
+    publish_state(State::prepared(prepared));
     Ok(())
 }
 
@@ -611,7 +614,7 @@ pub async fn open_receipt_batch() -> Result<(), String> {
 /// Opens a fresh receipt batch, or refreshes an unmodified open receipt batch
 /// when newer receipts have arrived in `finance_receipt_queue`.
 pub async fn refresh_receipt_batch() -> Result<(), String> {
-    if untracked(legacy_draft).is_some() {
+    if untracked(retained_source).is_some() {
         receipt_event("review.prepared", "skipped", Some("review_busy"), [], true);
         return Ok(());
     }
@@ -827,9 +830,16 @@ fn external_report(
 }
 
 pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
-    let previous = untracked(|| state().get());
-    let old = previous.draft.as_ref().ok_or("no import draft")?;
-    let mut draft = (**old).clone();
+    let State::Review {
+        draft: old,
+        report,
+        rows: previous,
+        ..
+    } = state().get_untracked()
+    else {
+        return Err("no import draft".into());
+    };
+    let mut draft = (*old).clone();
     edit(&mut draft);
     if draft.combine == Some(true)
         && draft
@@ -840,18 +850,17 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
         draft.combine = None;
     }
     draft.prune_pending_purposes();
-    let report = previous.report;
     let rows = if old.rules == draft.rules
         && old.corrections == draft.corrections
         && old.payee_overrides == draft.payee_overrides
         && old.journal == draft.journal
     {
-        previous.rows
+        previous
     } else {
-        let rows = draft.review_report(report.as_ref().ok_or("missing import report")?);
+        let rows = draft.review_report(&report);
         // A new duplicate (or changed duplicate evidence) needs another
         // deliberate selection; a stored toggle must not silently override it.
-        for (i, (before, after)) in previous.rows.iter().zip(&rows).enumerate() {
+        for (i, (before, after)) in previous.iter().zip(&rows).enumerate() {
             if !matches!(after.status, Status::New | Status::PossibleDuplicate)
                 || (after.status == Status::PossibleDuplicate
                     && (before.status != after.status || before.transaction != after.transaction))
@@ -859,12 +868,12 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
                 draft.selected.remove(&i);
             }
         }
-        Rc::new(rows)
+        Arc::new(rows)
     };
     db::with(|c| store::save(c, &draft))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
-    publish_state(State::from_parts(Some(Rc::new(draft)), report, rows));
+    publish_state(State::from_parts(Arc::new(draft), report, rows));
     Ok(())
 }
 pub fn discard() -> Result<(), String> {

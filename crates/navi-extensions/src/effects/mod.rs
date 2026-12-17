@@ -488,9 +488,6 @@ pub enum Query {
         #[serde(deserialize_with = "crate::io::required_nullable")]
         cursor: Option<String>,
         span: u32,
-        // v2.0.36 sent a boolean, before weekly/monthly aggregation.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        candles: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<crate::PriceMode>,
     },

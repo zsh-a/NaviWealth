@@ -69,7 +69,13 @@ export function Period(props: {
     ]
       .filter(Boolean)
       .join(" · ");
-  const step = (delta: number) => props.onChange({ ...s(), back: s().back + delta });
+  const step = (delta: number) => {
+    const back = s().back + delta;
+    if (back >= 0 && back <= MAX_BACK) {
+      props.onChange({ ...s(), back });
+    }
+  };
+  let origin = 0;
   return (
     <View style={{ gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -82,6 +88,21 @@ export function Period(props: {
         />
         <View
           testID="review-presented-period"
+          onTouchStart={(e) => {
+            origin = e.pageX;
+          }}
+          onMoveShouldSetResponder={(_, g) =>
+            g.numberActiveTouches === 1 &&
+            Math.abs(g.dx) > 10 &&
+            Math.abs(g.dx) > Math.abs(g.dy) * 1.6
+          }
+          onResponderGrant={() => true}
+          onResponderRelease={(e) => {
+            const dx = e.pageX - origin;
+            if (Math.abs(dx) >= 42) {
+              step(dx > 0 ? 1 : -1);
+            }
+          }}
           style={{ flex: 1, minWidth: 0, gap: 1, paddingHorizontal: 2, alignItems: "center" }}
         >
           <DesignText variant="title" fit={title().length <= 15} numeric>

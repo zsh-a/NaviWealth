@@ -1,5 +1,5 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import { actionOwner, object, useCommand } from "naviwealth-sdk/assets/page-tools";
+import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { Page as AssetScreen, Caption } from "naviwealth-sdk/assets/ui";
 import { Contribution } from "naviwealth-sdk/contributions";
 import { shiftDay } from "naviwealth-sdk/dates";
@@ -25,15 +25,6 @@ import { emptyPortfolio, entryTools, PortfolioPage } from "./portfolio";
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
 const EXT = "asset-overview";
 const PAGE_SIZE = 8;
-const ASSET_TOOLS: readonly NaviExtension.AssetTool[] = [
-  "new-entry",
-  "create-account",
-  "statement-import",
-  "archived-accounts",
-  "closed-holdings",
-  "prices-and-rates",
-];
-
 function scopeId(scope: NaviExtension.Scope): string {
   if (scope.type !== "feature" || typeof scope.params.id !== "string") {
     throw new Error("Invalid asset identifier");
@@ -112,59 +103,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     const data = portfolio.display();
     return data && !emptyPortfolio(data) ? [entryTools[0]] : [];
   });
-  function action(id: string, payload?: NaviExtension.Json) {
-    if (id === "settings") {
-      native.run({ type: "open-settings" });
-      return;
-    }
-    const data = object(payload);
-    if (id === "hero-full-history") {
-      native.run(
-        typeof data.day === "string"
-          ? { type: "open-page", route: "history-at", params: { day: data.day } }
-          : { type: "open-asset-tool", tool: "asset-history" },
-      );
-      return;
-    }
-    const tool = ASSET_TOOLS.find((item) => item === data.tool && id === `tool-${item}`);
-    if (tool) {
-      native.run({ type: "open-asset-tool", tool });
-      return;
-    }
-    if (!portfolio.display()) {
-      return;
-    }
-    if (id === "open-allocation" || id.startsWith("overview-slice-")) {
-      native.run({
-        type: "open-page",
-        route: "allocation",
-        params: {
-          dimension: allocationDimension(),
-          group: typeof data.key === "string" ? data.key : "",
-        },
-      });
-      return;
-    }
-    if (id === "retry-portfolio-quotes") {
-      native.run({ type: "retry-portfolio-quotes" });
-      return;
-    }
-    if ((data.currency === "USD" || data.currency === "HKD") && id.startsWith("missing-rate-")) {
-      native.run({ type: "open-missing-portfolio-rate", currency: data.currency });
-      return;
-    }
-    if (typeof data.id === "string") {
-      if (/^(account|debt)-\d+$/.test(id)) {
-        native.run({ type: "open-account", id: data.id });
-        return;
-      }
-      if (/^holding-\d+$/.test(id)) {
-        native.run({ type: "open-holding", id: data.id });
-        return;
-      }
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <AssetScreen
       title={tr("资产")}
       toolbar={[
@@ -173,7 +112,8 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
           ? [
               {
                 label: tr("设置"),
-                action: "settings",
+                id: "settings",
+                run: { type: "open-settings" as const },
                 icon: "settings" as const,
               },
             ]
@@ -236,32 +176,7 @@ function Account(props: AssetPageProps) {
     (page) => request("checks", page),
     () => active() && checksOpen(),
   );
-  function action(name: string, payload?: NaviExtension.Json) {
-    const data = object(payload);
-    const target = (["check-balance", "backfill-opening", "record"] as const).find(
-      (kind) => name === `account-${kind}`,
-    );
-    if (target) {
-      native.run({ type: "account-action", id: id(), target: { type: target } });
-      return;
-    }
-    if (!detail.display()) {
-      return;
-    }
-    if (
-      (/^account-transaction-\d+$/.test(name) || /^account-check-correction-\d+$/.test(name)) &&
-      typeof data.id === "string" &&
-      typeof data.day === "string"
-    ) {
-      native.run({
-        type: "account-action",
-        id: id(),
-        target: { type: "open-transaction", id: data.id, day: data.day },
-      });
-      return;
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <QueryContent
       query={detail}
       render={(data) => (
@@ -293,46 +208,7 @@ function Holding(props: AssetPageProps) {
     TRADE_PAGE_SIZE,
     (data: NaviExtension.HoldingDetailResult) => data.trades,
   );
-  function action(name: string, payload?: NaviExtension.Json) {
-    const data = object(payload);
-    if (name === "holding-price-history") {
-      if (trades.display()) {
-        native.run({
-          type: "holding-action",
-          id: id(),
-          target: {
-            type: "explore-prices",
-            period: "month",
-            cursor: typeof data.cursor === "string" ? data.cursor : null,
-          },
-        });
-      }
-      return;
-    }
-    const target = (["record", "update-price", "bind-listing"] as const).find(
-      (kind) => name === `holding-${kind}`,
-    );
-    if (target) {
-      native.run({ type: "holding-action", id: id(), target: { type: target } });
-      return;
-    }
-    if (!trades.display()) {
-      return;
-    }
-    if (
-      /^holding-trade-\d+$/.test(name) &&
-      typeof data.id === "string" &&
-      typeof data.day === "string"
-    ) {
-      native.run({
-        type: "holding-action",
-        id: id(),
-        target: { type: "open-trade", id: data.id, day: data.day },
-      });
-      return;
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <QueryContent query={trades} render={(data) => <HoldingPage data={data()} trades={trades} />} />
   ));
 }
@@ -374,27 +250,25 @@ function Allocation(props: AssetPageProps & { scope: Feature }) {
       key.set(null);
     }
   });
-  function action(name: string, payload?: NaviExtension.Json) {
-    const data = object(payload);
-    if (name === "allocation-type" || name === "allocation-currency") {
-      dimension.set(name === "allocation-type" ? "type" : "currency");
-      key.set(null);
-    } else if (!query.data()) {
-      return;
-    } else if (name === "allocation-all") {
-      key.set(null);
-    } else if (/^allocation-slice-\d+$/.test(name) && typeof data.key === "string") {
-      key.set(data.key);
-    } else if (/^allocation-account-\d+$/.test(name) && typeof data.id === "string") {
-      native.run({ type: "open-account", id: data.id });
-    } else if (/^allocation-holding-\d+$/.test(name) && typeof data.id === "string") {
-      native.run({ type: "open-holding", id: data.id });
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <QueryContent
       query={query}
-      render={(data) => <AllocationPage data={data()} dimension={dimension()} members={query} />}
+      render={(data) => (
+        <AllocationPage
+          changeDimension={(value) => {
+            dimension.set(value);
+            key.set(null);
+          }}
+          select={(value) => {
+            if (query.data()) {
+              key.set(value);
+            }
+          }}
+          data={data()}
+          dimension={dimension()}
+          members={query}
+        />
+      )}
     />
   ));
 }
@@ -408,18 +282,7 @@ function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind 
     PAGE_SIZE,
     (data: NaviExtension.AssetArchiveResult) => data.page,
   );
-  function action(name: string, payload?: NaviExtension.Json) {
-    if (!query.display()) {
-      return;
-    }
-    const data = object(payload);
-    if (/^account-\d+$/.test(name) && typeof data.id === "string") {
-      native.run({ type: "open-account", id: data.id });
-    } else if (/^holding-\d+$/.test(name) && typeof data.id === "string") {
-      native.run({ type: "open-holding", id: data.id });
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <QueryContent query={query} render={(data) => <ArchivePage data={data()} list={query} />} />
   ));
 }

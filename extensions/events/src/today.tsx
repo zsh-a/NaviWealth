@@ -3,8 +3,8 @@ import {
   command,
   type NativePageProps,
   setPreference,
-  useExtensionData,
   useOwnEvents,
+  usePreference,
 } from "naviwealth-sdk/runtime";
 import {
   Action,
@@ -15,7 +15,7 @@ import {
   pressed,
   selectionHaptic,
 } from "naviwealth-sdk/ui";
-import { computed, signal, View } from "nsh";
+import { cleanup, computed, signal, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
 import { entries, type Snapshot, summary, type Tracker } from "./model";
@@ -48,7 +48,53 @@ function SortList(props: {
   const p = palette();
   const drag = signal<Drag | null>(null);
   let origin = 0;
+  let pointer = 0;
+  let session = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function stop() {
+    session++;
+    clearTimeout(timer);
+    drag.set(null);
+  }
+  cleanup(stop);
+  async function scroll(token: number) {
+    let previous: number | undefined;
+    async function step() {
+      if (session !== token) {
+        return;
+      }
+      const top = 84;
+      const bottom = windowSize().height - 116;
+      const delta =
+        pointer < top
+          ? Math.max(-12, (pointer - top) / 4)
+          : pointer > bottom
+            ? Math.min(12, (pointer - bottom) / 4)
+            : 0;
+      try {
+        const offset = await NativePages.scrollToday(
+          props.extension,
+          previous === undefined ? 0 : delta,
+        );
+        if (session !== token) {
+          return;
+        }
+        if (previous !== undefined && previous !== offset) {
+          origin -= offset - previous;
+          preview(pointer);
+        }
+        previous = offset;
+        timer = setTimeout(step, delta ? 16 : 60);
+      } catch {
+        if (session === token) {
+          stop();
+        }
+      }
+    }
+    await step();
+  }
   function preview(y: number) {
+    pointer = y;
     const state = drag();
     if (!state) {
       return;
@@ -79,7 +125,10 @@ function SortList(props: {
                 borderRadius: 12,
                 zIndex: moving() ? 1 : 0,
                 backgroundColor: moving() ? p().accentSoft : "transparent",
-                transform: [{ translateY: displacement(drag(), index()) }],
+                transform: [
+                  { translateY: displacement(drag(), index()) },
+                  { scale: moving() && duration("control") > 0 ? 1.015 : 1 },
+                ],
                 transitionProperty: "transform",
                 transitionDuration: !drag() || moving() ? 0 : duration("control"),
               }}
@@ -103,7 +152,8 @@ function SortList(props: {
                 }
                 onStartShouldSetResponder={() => true}
                 onResponderGrant={(e) => {
-                  origin = e.pageY;
+                  origin = pointer = e.pageY;
+                  void scroll(++session);
                   drag.set({ from: index(), to: index(), offset: 0 });
                   selectionHaptic();
                   return true;
@@ -112,13 +162,13 @@ function SortList(props: {
                 onResponderRelease={(e) => {
                   preview(e.pageY);
                   const last = drag();
-                  drag.set(null);
+                  stop();
                   if (last && last.from !== last.to) {
                     props.move(last.from, last.to);
                   }
                 }}
                 onResponderTerminationRequest={() => false}
-                onResponderTerminate={() => drag.set(null)}
+                onResponderTerminate={stop}
                 style={{
                   width: 56,
                   height: ROW,
@@ -193,13 +243,16 @@ function QuickRow(props: {
 
 export function Contribution(props: NativePageProps) {
   const source = useOwnEvents(props.extension, () => props.scope);
-  const settings = useExtensionData(props.extension, () => props.scope);
+  const settings = usePreference(props.extension, () => props.scope, "trackerOrder");
   const expanded = signal(false);
   const sorting = signal(false);
   const saving = signal(false);
   const error = signal("");
-  const saved = () => settings.data()?.storage.trackerOrder ?? null;
-  const all = computed(() => orderedTrackers(source.data()?.kinds ?? [], saved()));
+  const saved = () => settings.data() ?? null;
+  const pendingOrder = signal<string[] | null>(null);
+  const all = computed(() =>
+    orderedTrackers(source.data()?.kinds ?? [], pendingOrder() ?? saved()),
+  );
   const items = computed(() => all().filter((item) => !item.archived));
   const compact = computed(() =>
     compactTrackers(items(), source.data()?.events ?? [], Array.isArray(saved())),
@@ -208,22 +261,23 @@ export function Contribution(props: NativePageProps) {
   const canExpand = computed(() => items().length > compact().length);
   const canSort = computed(() => items().length > 1 || sorting());
   const problem = computed(() => source.error() || settings.error());
-  const ready = computed(() => props.scope.type === "today" && !!settings.data() && !problem());
+  const ready = computed(
+    () => props.scope.type === "today" && settings.data() !== undefined && !problem(),
+  );
   function move(from: number, to: number) {
     if (saving() || to < 0 || to >= items().length) {
       return;
     }
     saving.set(true);
     error.set("");
-    void setPreference(
-      props.extension,
-      props.scope,
-      "trackerOrder",
-      moveTracker(all(), from, to),
-      saved(),
-    )
+    const next = moveTracker(all(), from, to);
+    pendingOrder.set(next);
+    void setPreference(props.extension, props.scope, "trackerOrder", next, saved())
       .catch(() => error.set(tr("未能保存顺序，请重新拖动。")))
-      .finally(() => saving.set(false));
+      .finally(() => {
+        pendingOrder.set(null);
+        saving.set(false);
+      });
   }
   function open(action: Promise<unknown>) {
     error.set("");

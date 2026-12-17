@@ -30,9 +30,7 @@ pub struct ModelProfile {
 impl ModelProfile {
     fn secret_key(&self) -> Option<String> {
         let revision = self.credential_revision.as_deref()?;
-        if self.id == LEGACY_ID && revision == LEGACY_ID {
-            Some(LEGACY_SECRET.into())
-        } else if valid_id(&self.id) && hex_id(revision) {
+        if valid_id(&self.id) && hex_id(revision) {
             Some(format!("{SECRET_PREFIX}{}.{}", self.id, revision))
         } else {
             None
@@ -95,24 +93,45 @@ fn write_metadata(value: &Settings) -> Result<(), String> {
     Storage::set_item(KEY, json).map_err(|_| storage_error())
 }
 
-pub(super) fn load(loaded: &mut Settings, readable: bool) {
-    // If the old account can be decoded, migrate the metadata without moving
-    // the already-kept secret. The reserved legacy ID owns that one slot.
-    let mut changed = false;
-    if let Some(mut account) = loaded.legacy_account.take()
+// Preserve stable profile IDs, but publish all credentials through the same
+// immutable slots. The old key is swept only after metadata is durable.
+fn upgrade_profile(loaded: &mut Settings) -> bool {
+    if let Some(account) = loaded.legacy_account.take()
         && loaded.models.is_empty()
     {
-        account.api_key = Storage::get_item(LEGACY_SECRET).unwrap_or_default();
-        let credential_revision = (!account.api_key.trim().is_empty()).then(|| LEGACY_ID.into());
+        let keyed = Storage::get_item(LEGACY_SECRET).is_some_and(|key| !key.trim().is_empty());
         loaded.models.push(ModelProfile {
             id: LEGACY_ID.into(),
             name: account.model.clone(),
             account,
-            credential_revision,
+            credential_revision: keyed.then(|| LEGACY_ID.into()),
         });
         loaded.active_model = Some(LEGACY_ID.into());
-        changed = true;
+        if !keyed {
+            return true;
+        }
     }
+    let Some(profile) = loaded
+        .models
+        .iter_mut()
+        .find(|p| p.id == LEGACY_ID && p.credential_revision.as_deref() == Some(LEGACY_ID))
+    else {
+        return false;
+    };
+    let Some(key) = Storage::get_item(LEGACY_SECRET) else {
+        return false;
+    };
+    let Ok(revision) = new_id() else { return false };
+    let slot = format!("{SECRET_PREFIX}{}.{revision}", profile.id);
+    if Storage::set_item(slot, key).is_err() {
+        return false;
+    }
+    profile.credential_revision = Some(revision);
+    true
+}
+
+pub(super) fn load(loaded: &mut Settings, readable: bool) {
+    let mut changed = upgrade_profile(loaded);
     for profile in &mut loaded.models {
         profile.account.api_key = profile
             .secret_key()
@@ -428,21 +447,16 @@ mod tests {
         let before = ready_account().unwrap();
         assert_eq!(before.api_key, "first-synthetic-key");
         assert_eq!(active_model_id().as_deref(), Some(LEGACY_ID));
-        assert_eq!(
-            model_profile(LEGACY_ID).unwrap().secret_key().as_deref(),
-            Some(LEGACY_SECRET)
-        );
+        let first_slot = model_profile(LEGACY_ID).unwrap().secret_key().unwrap();
+        assert!(first_slot.starts_with(SECRET_PREFIX));
+        assert!(Storage::get_item(LEGACY_SECRET).is_none());
         assert!(raw_metadata().get("account").is_none());
-        assert_eq!(
-            raw_metadata()["models"][0]["credential_revision"],
-            LEGACY_ID
-        );
         assert!(Storage::get_item(ORPHAN_KEY).is_none());
         assert_eq!(super::super::height_cm(), Some(170));
         save_model_profile(Some(LEGACY_ID), "Renamed", before.clone()).unwrap();
         assert_eq!(
-            model_profile(LEGACY_ID).unwrap().secret_key().as_deref(),
-            Some(LEGACY_SECRET)
+            model_profile(LEGACY_ID).unwrap().secret_key(),
+            Some(first_slot.clone())
         );
 
         // Retargeting the migrated profile publishes a new credential slot;
@@ -458,6 +472,7 @@ mod tests {
         );
         let migrated = model_profile(LEGACY_ID).unwrap();
         assert!(Storage::get_item(LEGACY_SECRET).is_none());
+        assert!(Storage::get_item(&first_slot).is_none());
         let new_key = migrated.secret_key().unwrap();
         assert!(new_key.starts_with(SECRET_PREFIX));
         assert_eq!(

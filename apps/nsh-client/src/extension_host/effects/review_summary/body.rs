@@ -243,7 +243,7 @@ impl HealthSnapshot {
 }
 
 impl ReviewSnapshot {
-    pub(in crate::extension_host::effects) fn body_detail(
+    pub(in crate::extension_host) fn body_detail(
         &self,
         selection: ReviewSelection,
         days: u8,

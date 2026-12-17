@@ -17,6 +17,7 @@ import {
   Row,
   Screen,
   Section,
+  Stack,
   Surface,
   Tabs,
   type Tone,
@@ -83,7 +84,8 @@ export function formatObservedTime(raw: string): string {
 // This layer transfers the asset route's action context into ordinary SDK
 // controls. The design system owns all visuals; only charts and financial
 // formatting belong to the asset family.
-type AssetAction = (id: string, payload?: NaviExtension.Json) => void;
+export type AssetIntent = NaviExtension.Command | (() => void);
+type AssetAction = (intent: AssetIntent) => void;
 export const AssetActions = context<AssetAction>(() => {
   throw new Error("Missing asset action owner");
 });
@@ -93,14 +95,8 @@ export function Contributions() {
 }
 
 type Children = { children?: JSX.Element };
-export function Stack(props: Children & { testID?: string; gap?: number }) {
-  return (
-    <View testID={props.testID} style={{ gap: props.gap ?? 12 }}>
-      {props.children}
-    </View>
-  );
-}
-export { Row, Section };
+
+export { Row, Section, Stack };
 export function Glass(props: Children & { padding?: number; gap?: number; radius?: number }) {
   return (
     <Surface padding={props.padding ?? 16} gap={props.gap ?? 12} radius={props.radius}>
@@ -157,8 +153,8 @@ export function Metric(props: { value: string; caption?: string }) {
 
 type ActionProps = {
   label: string;
-  action: string;
-  payload?: NaviExtension.Json;
+  id: string;
+  run: AssetIntent;
   icon?: IconName;
   disabled?: boolean;
 };
@@ -172,7 +168,7 @@ export function ActionButton(
   const variant = () => props.variant ?? "tonal";
   return (
     <Action
-      id={props.action}
+      id={props.id}
       label={props.label}
       disabled={props.disabled}
       variant={variant()}
@@ -194,7 +190,7 @@ export function ActionButton(
           />
         ) : undefined
       }
-      run={() => action(props.action, props.payload)}
+      run={() => action(props.run)}
     />
   );
 }
@@ -216,7 +212,7 @@ export function ActionRow(
   return (
     <DesignRow
       sharedTitle={props.sharedTitle}
-      id={props.action}
+      id={props.id}
       label={props.label}
       disabled={props.disabled}
       subtitle={[props.subtitle, props.time].filter(Boolean).join(" · ") || undefined}
@@ -245,7 +241,7 @@ export function ActionRow(
           </View>
         ) : undefined
       }
-      run={() => action(props.action, props.payload)}
+      run={() => action(props.run)}
     />
   );
 }
@@ -277,43 +273,13 @@ export function Facts(props: { items: { title: string; sub?: string; value: stri
     </Stack>
   );
 }
-export function Segments(props: {
-  label?: string;
-  options: {
-    label: string;
-    selected: boolean;
-    action: string;
-    detail?: string;
-    payload?: NaviExtension.Json;
-  }[];
-}) {
-  const action = AssetActions();
-  return (
-    <Tabs
-      label={props.label}
-      selected={props.options.find((item) => item.selected)?.action ?? ""}
-      options={props.options.map((item) => ({
-        value: item.action,
-        label: item.label,
-        detail: item.detail,
-        id: item.action,
-      }))}
-      onChange={(value) => {
-        const item = props.options.find((candidate) => candidate.action === value);
-        if (item) {
-          action(item.action, item.payload);
-        }
-      }}
-    />
-  );
-}
-export function Choice(props: {
+export function Choice<T extends string>(props: {
+  onChange: (value: T) => void;
   controlKey: string;
   label: string;
   value: string;
-  options: readonly { value: string; label: string; shortLabel?: string }[];
+  options: readonly { value: T; label: string; shortLabel?: string }[];
 }) {
-  const action = AssetActions();
   return (
     <View testID={`extension-control-${props.controlKey}`}>
       <Tabs
@@ -327,7 +293,10 @@ export function Choice(props: {
         }))}
         onChange={(value) => {
           if (value !== props.value) {
-            action(props.controlKey, value);
+            const selected = props.options.find((option) => option.value === value);
+            if (selected) {
+              props.onChange(selected.value);
+            }
           }
         }}
       />
@@ -343,9 +312,9 @@ export function Page(props: Children & { title: string; toolbar?: ActionProps[] 
       actions={props.toolbar?.map((item) => (
         <IconAction
           icon={item.icon ?? "more"}
-          id={item.action}
+          id={item.id}
           label={item.label}
-          run={() => action(item.action, item.payload)}
+          run={() => action(item.run)}
         />
       ))}
     >
@@ -359,8 +328,8 @@ type RibbonItem = {
   value: number;
   share: string;
   amount: string;
-  action?: string;
-  payload?: NaviExtension.Json;
+  id: string;
+  run: AssetIntent;
   selected?: boolean;
 };
 export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
@@ -422,11 +391,11 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
             justifyContent: "center" as const,
             height: p().touch,
           };
-          return item.action ? (
+          return item.id ? (
             <Button
-              testID={`extension-ribbon-${item.action}`}
+              testID={`extension-ribbon-${item.id}`}
               accessibilityLabel={label(item)}
-              onPress={() => action(item.action ?? "", item.payload)}
+              onPress={() => action(item.run)}
               style={{ ...shape, backgroundColor: "transparent" }}
             >
               {band()}
@@ -438,12 +407,12 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {props.items.map((item, i) =>
-          item.action ? (
+          item.id ? (
             <Button
-              testID={`extension-action-${item.action}`}
+              testID={`extension-action-${item.id}`}
               accessibilityLabel={label(item)}
               selected={item.selected}
-              onPress={() => action(item.action ?? "", item.payload)}
+              onPress={() => action(item.run)}
               activeStyle={pressed("row")}
               style={{
                 width: fullWidth() ? "100%" : "48%",
@@ -476,8 +445,8 @@ export function SelectableTile(props: {
   value: string;
   meta?: string | null;
   selected: boolean;
-  action: string;
-  payload?: NaviExtension.Json;
+  id: string;
+  run: AssetIntent;
   disabled?: boolean;
   accessibilityLabel?: string;
 }) {
@@ -485,14 +454,14 @@ export function SelectableTile(props: {
   const action = AssetActions();
   return (
     <Button
-      testID={`extension-action-${props.action}`}
+      testID={`extension-action-${props.id}`}
       accessibilityLabel={
         props.accessibilityLabel ??
         `${props.title} ${props.value}${props.meta ? ` · ${props.meta}` : ""}${props.selected ? tr("（已选）") : ""}`
       }
       selected={props.selected}
       disabled={props.disabled}
-      onPress={() => action(props.action, props.payload)}
+      onPress={() => action(props.run)}
       activeStyle={pressed("card")}
       style={{
         flex: 1,
@@ -602,26 +571,14 @@ export function ActionPair(props: { primary: ActionProps; secondary?: ActionProp
   return (
     <View style={{ flexDirection: fontScale() > 1.2 ? "column" : "row", gap: 8 }}>
       <View style={{ flex: 1 }}>
-        <ActionButton
-          variant="primary"
-          icon={props.primary.icon}
-          label={props.primary.label}
-          action={props.primary.action}
-          payload={props.primary.payload}
-          disabled={props.primary.disabled}
-        />
+        <ActionButton variant="primary" {...props.primary} />
       </View>
-      <If when={props.secondary != null}>
-        <View style={{ flex: 1 }}>
-          <ActionButton
-            variant="tonal"
-            icon={props.secondary?.icon}
-            label={props.secondary?.label ?? ""}
-            action={props.secondary?.action ?? ""}
-            payload={props.secondary?.payload}
-            disabled={props.secondary?.disabled}
-          />
-        </View>
+      <If when={props.secondary}>
+        {(secondary) => (
+          <View style={{ flex: 1 }}>
+            <ActionButton variant="tonal" {...secondary()} />
+          </View>
+        )}
       </If>
     </View>
   );

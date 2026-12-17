@@ -329,7 +329,6 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
             },
         ],
         evidence: Vec::new(),
-        question: String::new(),
         transcript: Vec::new(),
         status: Status::Ready,
         model: "fixture".into(),

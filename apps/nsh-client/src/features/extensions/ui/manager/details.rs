@@ -212,59 +212,19 @@ pub(super) fn detail_body(
                         .flex_grow(1.0),
                 ),
         )
-        .child(dynamic(move || {
-            view().children(extensions::bundled_update(&bundled_id).map(|version| {
-                let bundled_id = bundled_id.clone();
-                view()
-                    .gap_2()
-                    .child(
-                        text(format!(
-                            "{} · v{version}",
-                            copy("Built-in update available", "有内置更新")
-                        ))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted()),
-                    )
-                    .child(
-                        Btn::tonal()
-                            .label(|| copy("Review built-in update", "审查内置更新").into())
-                            .busy(move || busy.get())
-                            .on_press(move || ui.bundled(bundled_id.clone())),
-                    )
-            }))
-        }))
-        .child(dynamic(move || {
-            let Some(entry) = store::entry(&store_id).filter(|_| can_download) else {
-                return view().into_element();
-            };
-            let id = store_id.clone();
-            if store::update_available(&id) {
-                view()
-                    .gap_2()
-                    .child(
-                        text(format!(
-                            "{} · v{}",
-                            copy("Store update available", "有商店更新"),
-                            entry.version
-                        ))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted()),
-                    )
-                    .child(
-                        Btn::tonal()
-                            .label(|| copy("Review Store update", "审查商店更新").into())
-                            .busy(move || ui.busy.get())
-                            .on_press(move || ui.start_store(id.clone(), None)),
-                    )
-                    .into_element()
-            } else {
+        .child(when(
+            move || {
+                can_download && summary_id.with(|id| {
+                    store::entry(id).is_some() && !store::update_available(id)
+                })
+            },
+            move || {
                 Btn::ghost()
                     .label(|| copy("Check Store updates", "检查商店更新").into())
                     .busy(move || ui.busy.get())
                     .on_press(move || ui.refresh_store())
-                    .into_element()
-            }
-        }))
+            },
+        ))
         .child(dynamic(move || version_history(version_id.clone(), ui)))
         .child(detail_kit::facts(
             copy("Mounts", "挂载位置"),
@@ -402,7 +362,58 @@ pub(super) fn detail_body(
                 .busy(move || busy.get())
                 .on_press(move || set_enabled(toggle_id.clone(), !enabled, busy, error)),
         );
-    let status_panel = crate::ui::surface::group().child(identity).child(open_page);
+    let status_panel = crate::ui::surface::group()
+        .child(identity)
+        .child(open_page)
+        .child(dynamic(move || {
+            view().children(extensions::bundled_update(&bundled_id).map(|version| {
+                let bundled_id = bundled_id.clone();
+                view()
+                    .gap_2()
+                    .child(
+                        text(format!(
+                            "{} · v{version}",
+                            copy("Built-in update available", "有内置更新")
+                        ))
+                        .typo(Type::Subhead)
+                        .text_color(color::muted()),
+                    )
+                    .child(
+                        Btn::tonal()
+                            .label(|| copy("Review built-in update", "审查内置更新").into())
+                            .busy(move || busy.get())
+                            .on_press(move || ui.bundled(bundled_id.clone())),
+                    )
+            }))
+        }))
+        .child(dynamic(move || {
+            let Some(entry) = store::entry(&store_id).filter(|_| can_download) else {
+                return view().into_element();
+            };
+            let id = store_id.clone();
+            if store::update_available(&id) {
+                view()
+                    .gap_2()
+                    .child(
+                        text(format!(
+                            "{} · v{}",
+                            copy("Store update available", "有商店更新"),
+                            entry.version
+                        ))
+                        .typo(Type::Subhead)
+                        .text_color(color::muted()),
+                    )
+                    .child(
+                        Btn::tonal()
+                            .label(|| copy("Review Store update", "审查商店更新").into())
+                            .busy(move || ui.busy.get())
+                            .on_press(move || ui.start_store(id.clone(), None)),
+                    )
+                    .into_element()
+            } else {
+                view().into_element()
+            }
+        }));
     let management = view()
         .overflow_hidden()
         .children(

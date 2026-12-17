@@ -25,6 +25,7 @@ use crate::{
     features::health::wearable,
     infrastructure::{clock, diagnostics::Operation, tasks},
 };
+pub(crate) use migration::migrate_legacy_connection;
 
 const MAX_REQUESTS: usize = 96;
 const MAX_RESPONSE: usize = navi_extensions::MAX_INTEGRATION_RESPONSE_BYTES;
@@ -226,7 +227,6 @@ pub(in crate::extension_host) fn observe_status() {
 }
 
 pub(crate) fn observe_lifecycle() {
-    migration::migrate_legacy_connection();
     effect(move || {
         let installed = crate::extension_host::installed();
         let ready = native_pages::handlers_ready();

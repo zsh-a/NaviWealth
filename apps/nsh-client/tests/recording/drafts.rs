@@ -126,7 +126,6 @@ fn historical_photo_draft_is_adopted_without_replaying_or_losing_evidence() -> R
         answers: Vec::new(),
         records: review,
         evidence: Vec::new(),
-        question: String::new(),
         transcript: vec![
             Turn::Owner {
                 text: "Old lunch photo".into(),

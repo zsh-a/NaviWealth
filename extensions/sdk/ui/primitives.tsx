@@ -86,6 +86,8 @@ export type IconName =
   | "sparkle"
   | "send"
   | "filter"
+  | "info"
+  | "close"
   | "more"
   | "photo"
   | "check"

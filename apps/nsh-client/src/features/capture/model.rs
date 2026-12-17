@@ -401,9 +401,6 @@ pub struct Draft {
     pub records: Vec<Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence: Vec<Vec<crate::features::capture::capture_evidence::FieldEvidence>>,
-    /// The legacy single question, kept only to migrate older drafts.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub question: String,
     #[serde(default)]
     pub transcript: Vec<Turn>,
     pub status: Status,
@@ -541,10 +538,26 @@ impl Draft {
         }
     }
 
-    /// Folds the legacy single question into the thread. Older drafts kept
-    /// a question outside the transcript, and only ever with no records.
-    pub fn migrated(mut self) -> Self {
-        let question = std::mem::take(&mut self.question);
+    /// Decode persisted drafts at the storage boundary. In-memory drafts
+    /// have one transcript and explicit record/image associations.
+    pub(crate) fn decode(body: &str) -> serde_json::Result<Self> {
+        // Deserialize the typed body directly: flattening via Serde's generic
+        // content buffer loses decimal values with arbitrary_precision enabled.
+        let draft: Self = serde_json::from_str(body)?;
+        let question = if body.contains("\"question\"") {
+            #[derive(Deserialize)]
+            struct EarlierDraft {
+                #[serde(default)]
+                question: String,
+            }
+            serde_json::from_str::<EarlierDraft>(body)?.question
+        } else {
+            String::new()
+        };
+        Ok(draft.normalize(question))
+    }
+
+    fn normalize(mut self, question: String) -> Self {
         if !question.trim().is_empty() && self.transcript.is_empty() {
             self.transcript.push(Turn::Owner {
                 text: self.input.clone(),
@@ -977,8 +990,7 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("source_image");
-        let legacy: Draft = serde_json::from_value(json.clone()).unwrap();
-        let upgraded = legacy.migrated();
+        let upgraded = Draft::decode(&json.to_string()).unwrap();
         assert!(matches!(
             upgraded.records[0],
             Record::Meal {
@@ -995,7 +1007,9 @@ mod tests {
         );
         // An explicit null in the new protocol survives a reopen, even with one image.
         assert!(matches!(
-            old.migrated().records[0],
+            Draft::decode(&serde_json::to_string(&old).unwrap())
+                .unwrap()
+                .records[0],
             Record::Meal {
                 source_image: MealImage::None,
                 ..
@@ -1003,8 +1017,8 @@ mod tests {
         ));
         let extra = json["records"][0].clone();
         json["records"].as_array_mut().unwrap().push(extra);
-        let ambiguous: Draft = serde_json::from_value(json).unwrap();
-        assert!(ambiguous.migrated().records.iter().all(|r| matches!(
+        let ambiguous = Draft::decode(&json.to_string()).unwrap();
+        assert!(ambiguous.records.iter().all(|r| matches!(
             r,
             Record::Meal {
                 source_image: MealImage::None,
@@ -1201,9 +1215,9 @@ mod tests {
 
     #[test]
     fn legacy_question_retains_original_input_and_image_before_assistant() {
-        let mut draft = empty_draft();
-        draft.question = "How much did you eat?".into();
-        let draft = draft.migrated();
+        let mut stored = serde_json::to_value(empty_draft()).unwrap();
+        stored["question"] = json!("How much did you eat?");
+        let draft = Draft::decode(&stored.to_string()).unwrap();
         assert_eq!(draft.turn_images(0), ["overview.jpg"]);
         assert_eq!(draft.pending_questions().len(), 1);
         assert!(!draft.has_staged_images());
@@ -1278,27 +1292,15 @@ mod tests {
 
     #[test]
     fn legacy_question_migrates_into_the_thread() {
-        let mut draft = Draft {
-            id: "capture-1".into(),
-            created_at_ms: 0,
-            input: "Lunch".into(),
-            correction: String::new(),
-            photo: None,
-            attachments: Vec::new(),
-            answers: Vec::new(),
-            records: Vec::new(),
-            evidence: Vec::new(),
-            question: "这笔钱使用哪个账户？".into(),
-            transcript: Vec::new(),
-            status: Status::Ready,
-            model: "test".into(),
-            extension_origin: None,
-            legacy_meal: None,
-        };
-        // Round-trips through the stored body, which carries the legacy field.
-        let stored: Draft = serde_json::from_str(&serde_json::to_string(&draft).unwrap()).unwrap();
-        draft = stored.migrated();
-        assert!(draft.question.is_empty());
+        let mut stored = serde_json::to_value(empty_draft()).unwrap();
+        stored["question"] = json!("这笔钱使用哪个账户？");
+        let draft = Draft::decode(&stored.to_string()).unwrap();
+        assert!(
+            serde_json::to_value(&draft)
+                .unwrap()
+                .get("question")
+                .is_none()
+        );
         match draft.transcript.last() {
             Some(Turn::Assistant {
                 reply,
@@ -1313,9 +1315,10 @@ mod tests {
             }
             other => panic!("expected an assistant turn, got {other:?}"),
         }
-        // A fresh draft migrates to itself.
-        draft.question.clear();
-        assert_eq!(draft.clone().migrated(), draft);
+        assert_eq!(
+            Draft::decode(&serde_json::to_string(&draft).unwrap()).unwrap(),
+            draft
+        );
     }
     #[test]
     fn legacy_turns_default_native_provider_output_to_none() {

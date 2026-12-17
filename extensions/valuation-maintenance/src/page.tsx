@@ -1,5 +1,5 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
-import { actionOwner, object, useCommand } from "naviwealth-sdk/assets/page-tools";
+import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { ActionRow, Caption, Choice, Stack } from "naviwealth-sdk/assets/ui";
 import { useInfiniteQuery } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
@@ -14,7 +14,6 @@ import {
   PERIODS,
   type Period,
   type RateCurrency,
-  refreshSupported,
   VERSION_PAGE_SIZE,
 } from "./common";
 import { Explorer, type PriceWindow } from "./explorer";
@@ -34,21 +33,7 @@ function Historical(props: AssetPageProps): JSX.Element {
     PAGE_SIZE,
     (data) => data.rates,
   );
-  function action(name: string, payload?: NaviExtension.Json) {
-    const data = object(payload);
-    if (!query.display()) {
-      return;
-    }
-    if (name === "retry-historical-rate") {
-      native.run({ type: "valuation-action", target: { type: "retry-historical-rate" } });
-    } else if (/^edit-historical-rate(?:-\d+)?$/.test(name) && typeof data.day === "string") {
-      native.run({
-        type: "valuation-action",
-        target: { type: "edit-historical-rate", day: data.day },
-      });
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <QueryContent
       query={query}
       render={(data) => <HistoricalRatesPage data={data()} resource={query} />}
@@ -116,20 +101,11 @@ function Records(
     PAGE_SIZE,
     (data) => data.page,
   );
-  function action(name: string, payload?: NaviExtension.Json) {
-    if (name === "archive-section" && (payload === "closes" || payload === "changes")) {
-      section.set(payload);
-    } else if (section() === "closes" && /^close-group-\d+$/.test(name)) {
-      const row = closeQuery.items()[Number(name.slice("close-group-".length))];
-      if (row) {
-        native.run(versionRoute(security, row.key));
-      }
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <Stack gap={16}>
       <Choice
         controlKey="archive-section"
+        onChange={section.set}
         label={tr("估值记录")}
         value={section()}
         options={[
@@ -138,7 +114,15 @@ function Records(
         ]}
       />
       <If when={section() === "closes"}>
-        <QueryContent query={closeQuery} render={() => <ClosesPage resource={closeQuery} />} />
+        <QueryContent
+          query={closeQuery}
+          render={() => (
+            <ClosesPage
+              open={(key) => native.run(versionRoute(security, key))}
+              resource={closeQuery}
+            />
+          )}
+        />
       </If>
       <If when={section() === "changes"}>
         <QueryContent query={changeQuery} render={() => <ChangesPage resource={changeQuery} />} />
@@ -231,66 +215,12 @@ function Maintenance(props: AssetPageProps) {
   function run(target: NaviExtension.ValuationActionTarget) {
     native.run({ type: "valuation-action", target });
   }
-  function action(name: string, payload?: NaviExtension.Json) {
-    const data = object(payload);
-    if (name === "open-records") {
-      native.run({
-        type: "open-page",
-        route: "valuation-records",
-        params: { security: security ?? "", section: start === "changes" ? "changes" : "closes" },
-      });
-      return;
-    }
-    if (name === "section" && security === null && (payload === "prices" || payload === "rates")) {
-      section.set(payload);
-      return;
-    }
-    if (section() !== "rates") {
-      return;
-    }
-    switch (name) {
-      case "rate-period": {
-        const next = PERIODS.find((item) => item.value === payload)?.value;
-        if (next) {
-          period.set(next);
-        }
-        return;
-      }
-      case "pair-usd":
-      case "pair-hkd":
-        if (currency() === (name === "pair-usd" ? "USD" : "HKD")) {
-          return;
-        }
-        currency.set(name === "pair-usd" ? "USD" : "HKD");
-        return;
-      case "edit-today-rate": {
-        const day = rateQuery.data()?.day;
-        if (day) {
-          run({ type: "edit-rate", currency: currency(), day });
-        }
-        return;
-      }
-      case "retry-rate":
-        run({ type: "retry-rate", currency: currency() });
-        return;
-      case "refresh-rates":
-        if (refreshSupported(period())) {
-          run({ type: "refresh-rates", currency: currency(), period: period() });
-        }
-        return;
-    }
-    if (!rateQuery.data()) {
-      return;
-    }
-    if (/^edit-rate-\d+$/.test(name) && typeof data.day === "string") {
-      run({ type: "edit-rate", currency: currency(), day: data.day });
-    }
-  }
-  return actionOwner(props, native.error, action, () => (
+  return actionOwner(props, native, () => (
     <Stack gap={20}>
       {security === null && (
         <Choice
           controlKey="section"
+          onChange={section.set}
           label={tr("查看")}
           value={section()}
           options={[
@@ -338,6 +268,8 @@ function Maintenance(props: AssetPageProps) {
           query={rateQuery}
           render={(data) => (
             <RatesPage
+              choose={currency.set}
+              changePeriod={period.set}
               data={data()}
               requested={period()}
               requestedCurrency={currency()}
@@ -347,27 +279,22 @@ function Maintenance(props: AssetPageProps) {
           )}
         />
       </If>
-      <ActionRow label={tr("估值记录")} action="open-records" />
+      <ActionRow
+        label={tr("估值记录")}
+        id="open-records"
+        run={{
+          type: "open-page",
+          route: "valuation-records",
+          params: { security: security ?? "", section: start === "changes" ? "changes" : "closes" },
+        }}
+      />
     </Stack>
   ));
 }
 export function Page(props: AssetPageProps): JSX.Element {
   const native = useCommand(EXT, props);
   if (props.scope.type === "page") {
-    return actionOwner(
-      props,
-      native.error,
-      (name) => {
-        if (name === "open-valuation") {
-          native.run({
-            type: "open-page",
-            route: "valuation",
-            params: { security: "", currency: "", section: "rates", period: "", cursor: "" },
-          });
-        }
-      },
-      () => <Entry />,
-    );
+    return actionOwner(props, native, () => <Entry />);
   }
   if (props.scope.type !== "feature") {
     return <Caption text={tr("此估值维护页面不可用。")} />;

@@ -545,7 +545,7 @@ fn commit_in(
         [&draft.id],
         |r| r.get::<_, String>(0),
     )?;
-    let mut persisted = serde_json::from_str::<Draft>(&original)?.migrated();
+    let mut persisted = Draft::decode(&original)?;
     // The composer can reopen with an unsent correction which the owner clears
     // before confirming. Only the validated result and evidence are consumed.
     if !persisted.transcript.is_empty() && draft.correction.trim().is_empty() {

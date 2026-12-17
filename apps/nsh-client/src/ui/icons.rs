@@ -31,6 +31,7 @@ pub enum Icon {
     Trash,
     Check,
     Alert,
+    Info,
     Server,
     Chip,
     Eye,
@@ -67,6 +68,7 @@ pub enum Icon {
 impl Icon {
     fn body(self) -> &'static str {
         match self {
+            Icon::Info => r#"<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/>"#,
             Icon::Target => {
                 r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>"#
             }

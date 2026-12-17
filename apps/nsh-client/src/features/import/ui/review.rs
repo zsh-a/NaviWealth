@@ -94,7 +94,7 @@ fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> 
 }
 
 pub(super) fn review_body(
-    draft: Rc<Draft>,
+    draft: Arc<Draft>,
     filter: Signal<ReviewFilter>,
     open_panel: impl Fn(Panel) + Copy + 'static,
     error: Signal<Option<String>>,

@@ -29,7 +29,7 @@ pub(super) fn open_error(failure: data::OpenFailure) -> &'static str {
     }
 }
 
-pub(super) fn legacy_body(
+pub(super) fn recovery_body(
     name: &str,
     busy: Signal<bool>,
     error: Signal<Option<String>>,
@@ -48,7 +48,7 @@ pub(super) fn legacy_body(
                         tr::copy("Unconfirmed mappings, row edits and selections will be reset only if parsing succeeds. Saved records and mappings are unchanged.", "重新解析成功后，会清除本次的账户关联、编辑和选择。已保存的交易和关联不变。"),
                         s().cancel,
                         tr::copy("Reparse", "重新解析"),
-                    ).await && let Err(failure) = data::reparse_legacy().await {
+                    ).await && let Err(failure) = data::reparse_retained().await {
                         error.try_set(Some(open_error(failure).into()));
                     }
                     busy.try_set(false);
@@ -62,7 +62,7 @@ pub(super) fn legacy_body(
     };
     view().gap_4()
         .child(empty_state(Icon::Receipt, || tr::copy("Retained statement draft", "保留的账单草稿").into())
-            .body(|| tr::copy("This draft uses the retired statement reader. Review it again with the current importer before confirming any transactions.", "此草稿使用旧账单解析器。请用当前导入器重新核对后再确认交易。").into()))
+            .body(|| tr::copy("Reparse the saved file, then review its transactions before confirming.", "请重新解析保留的文件，核对交易后再确认。").into()))
         .child(text(name.to_owned()).typo(Type::Subhead).text_color(color::body()))
         .child(recover)
         .child(Btn::ghost()

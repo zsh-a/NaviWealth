@@ -161,11 +161,11 @@ pub(crate) fn foreground_cards() -> AnyElement {
     foreground::panel()
 }
 
-fn suggestion_cards() -> AnyElement {
+fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
     each(
         extensions::suggestions,
         |(owner, _, item)| (owner.clone(), item.key.clone()),
-        |entry, _| {
+        move |entry, _| {
             dynamic(move || {
                 let (id, name, item) = entry.get();
                 let key = item.key.clone();
@@ -213,6 +213,9 @@ fn suggestion_cards() -> AnyElement {
                                         crate::i18n::catalog::copy("Dismiss", "知道了").into()
                                     })
                                     .on_press(move || {
+                                        if !interactive.get_untracked() {
+                                            return;
+                                        }
                                         if let Err(error) =
                                             extensions::dismiss_suggestion(&id, &key)
                                         {
@@ -231,6 +234,9 @@ fn suggestion_cards() -> AnyElement {
                                         .into()
                                     })
                                     .on_press(move || {
+                                        if !interactive.get_untracked() {
+                                            return;
+                                        }
                                         if let Err(error) =
                                             crate::shell::nav::open_extension_root(&id)
                                         {
@@ -275,12 +281,15 @@ pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
         }) else {
             return view().into_element();
         };
+        let current_scope = scope.clone();
+        let interactive = computed(move || {
+            extensions::bridge::native_pages::active(&props.extension.get(), &current_scope)
+                && !crate::shell::record_actions::overlay_open()
+        });
         when(
             move || {
                 extensions::get(&id).is_some_and(|owner| {
                     owner.enabled
-                        && extensions::bridge::native_pages::active(&id, &scope)
-                        && !crate::shell::record_actions::overlay_open()
                         && extensions::bridge::native_pages::contribution_scope(
                             &owner, &scope, &kind, selection,
                         )
@@ -292,10 +301,21 @@ pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
             move || {
                 let suggestions = placement == "all" || placement == "suggestions";
                 view()
+                    .pointer_events(move || {
+                        if interactive.get() {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        }
+                    })
+                    .accessibility_elements_hidden(move || !interactive.get())
                     .gap_3()
-                    .child((placement == "all" || placement == "quick-log").then(events::quick_log))
-                    .child(suggestions.then(suggestion_cards))
-                    .child(suggestions.then(hooks::cards))
+                    .child(
+                        (placement == "all" || placement == "quick-log")
+                            .then(move || events::quick_log(interactive)),
+                    )
+                    .child(suggestions.then(move || suggestion_cards(interactive)))
+                    .child(suggestions.then(move || hooks::cards(interactive)))
             },
         )
         .into_element()

@@ -18,6 +18,8 @@ they cannot be installed as NaviWealth modules.
 4. The shell retains navigation, Back, safe areas and native overlays. A toolbar action goes to the mounted frame as revisioned input. A native editor borrows the invoking page's scope and releases it on dismissal.
 5. The [query queue](data.md#query-runtime) checks each caller's authority at entry and delivery. A visible owner interaction is required for a command. Revalidate the object, installed revision, lease and grants before acting.
 
+A contribution stays mounted behind a sheet or an inactive tab. The host disables its native controls and hides them from accessibility until the surface is active again. Removing the owner or its grants invalidates the mount. During a period switch, a retained result is for display only: use the exact current result to start a reading or ask about a period.
+
 The exact signed modules shipped in this APK have the access required for the four tabs, valuation maintenance and statement parsing. The owner can disable or replace them. A matching extension ID does not confer this access on replacement code. Each extension can store private data and offer owner-triggered actions for its own declared event kinds without an extra grant.
 
 The [host](../../apps/nsh-client/src/extension_host/access.rs) groups declared scopes by purpose: assets, health, AI, health sync and Bluetooth measurement. One switch commits a group atomically and invalidates stale results. The SDK still checks individual scopes. Installation choices are editable. Updates offer only new or expanded scopes, never silently restoring revoked access.

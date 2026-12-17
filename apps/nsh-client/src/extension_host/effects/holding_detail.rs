@@ -154,6 +154,7 @@ fn prepare(
     })
 }
 
+#[cfg(test)]
 pub(super) fn query(
     id: &str,
     period: HoldingPeriod,

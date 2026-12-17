@@ -364,7 +364,8 @@ fn prepare_current(
     Ok((overview, comparison))
 }
 
-pub(super) fn current(
+#[cfg(test)]
+pub(in crate::extension_host) fn current(
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,
     debts_request: &PageRequest,
@@ -569,6 +570,7 @@ fn project_member(item: &AllocationItem) -> Result<PortfolioAllocationMember, St
     })
 }
 
+#[cfg(test)]
 pub(super) fn allocation(
     dimension: PortfolioDimension,
     key: Option<&str>,
@@ -644,7 +646,11 @@ fn project_allocation_page(
     })
 }
 
-pub(super) fn history(from: &str, to: &str) -> Result<PortfolioHistoryResult, String> {
+#[cfg(test)]
+pub(in crate::extension_host) fn history(
+    from: &str,
+    to: &str,
+) -> Result<PortfolioHistoryResult, String> {
     let first = from
         .parse::<Date>()
         .map_err(|_| "invalid portfolio history start")?;

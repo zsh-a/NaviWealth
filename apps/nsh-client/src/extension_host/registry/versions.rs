@@ -699,7 +699,7 @@ async fn commit_reviewed<T>(
             archive(&tx, &old.package)?;
         } else if let Some(body) = prepared.recovery.as_ref().and_then(|old| old.active.as_ref())
             && let Ok(old) = Package::parse_revision(body.as_bytes(), &id, None)
-            && registry_snapshot::retired_review(&old)
+            && super::retirement::retired(&old,None)
         {
             tx.execute("INSERT OR IGNORE INTO ext_versions(ext,version,body,archived_at_ms) VALUES(?1,?2,?3,?4)",
                 params![id, old.manifest.version, body, clock::now_ms()])?;

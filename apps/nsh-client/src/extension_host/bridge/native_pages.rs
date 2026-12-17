@@ -644,7 +644,6 @@ async fn execute_query_for(
     let revision = query_sources::revision(query_sources::sources_for(&query, manifest));
     let source = revision.get_untracked();
     let key = query_key(&extension, &scope, &query, source);
-    let work_scope = scope.clone();
     let result = query_runtime::read(
         key,
         ticket,
@@ -665,45 +664,14 @@ async fn execute_query_for(
                 } else {
                     None
                 };
-                let result = if let Query::ServiceCall {
-                    provider,
-                    service,
-                    version,
-                    input,
-                } = query
-                {
-                    if crate::extension_host::get(&manifest.id).as_ref() != Some(&extension) {
-                        return Err("extension changed while the query was queued".into());
-                    }
-                    let providers =
-                        crate::extension_host::capabilities::services::snapshot(manifest)?;
-                    let granted = crate::extension_host::registry::pairs::decisions(manifest)
-                        .into_iter()
-                        .filter_map(|(dep, allowed)| allowed.then_some(dep.provider))
-                        .collect::<Vec<_>>();
-                    crate::extension_host::capabilities::services::run(
-                        navi_extensions::ServiceCall {
-                            provider,
-                            service,
-                            version,
-                            input,
-                        },
-                        manifest,
-                        &work_scope,
-                        &providers,
-                        &granted,
-                    )
-                    .await?
-                } else {
-                    effects::native_query(
-                        &query,
-                        manifest,
-                        &inputs,
-                        private.as_ref(),
-                        cancellation.clone(),
-                    )
-                    .await?
-                };
+                let result = effects::query(
+                    &query,
+                    &extension,
+                    &inputs,
+                    private.as_ref(),
+                    cancellation.clone(),
+                )
+                .await?;
                 cancellation.check()?;
                 if revision.get_untracked() != source {
                     return Err("query data changed".into());
@@ -882,6 +850,28 @@ impl NativePages {
         }))
     }
 
+    /// A private preference never requires constructing the owner's domain inputs.
+    pub fn preference(
+        extension: String,
+        scope: Value,
+        key: String,
+        _cx: &mut ModuleCx,
+    ) -> Result<Memo<Value>, String> {
+        let scope: Scope = parse(scope)?;
+        visual_extension(&extension, &scope)?;
+        let version =
+            crate::extension_host::storage::publications::storage_version(extension.clone());
+        Ok(computed(move || {
+            version.get();
+            match visual_extension(&extension, &scope)
+                .and_then(|_| crate::extension_host::storage(&extension))
+            {
+                Ok(mut storage) => json!({"data":storage.remove(&key)}),
+                Err(error) => json!({"error":error}),
+            }
+        }))
+    }
+
     /// Changes one owner preference, rejecting edits rendered from stale data.
     pub fn set_preference(
         extension: String,
@@ -901,7 +891,7 @@ impl NativePages {
         }
         let mut storage = crate::extension_host::storage(&extension)?;
         if storage.get(&key).unwrap_or(&Value::Null) != &expected {
-            crate::extension_host::activity_changed();
+            crate::extension_host::storage::publications::storage_changed(&extension);
             return Err("This extension setting has changed".into());
         }
         storage.insert(key, value);
@@ -959,6 +949,17 @@ impl NativePages {
                 .collect::<Vec<_>>();
             json!({"today":day.to_string(),"events":events,"kinds":kinds})
         }))
+    }
+
+    /// Nudge the active Today viewport while dragging a contribution row.
+    pub fn scroll_today(extension: String, delta: f32, _cx: &mut ModuleCx) -> Result<f32, String> {
+        if !delta.is_finite()
+            || !active(&extension, &Scope::Today)
+            || crate::shell::record_actions::overlay_open()
+        {
+            return Err("Today is inactive".into());
+        }
+        Ok(crate::shell::home::scroll_today(delta))
     }
 
     /// Availability only, scoped to the selected journal provider.
@@ -1388,7 +1389,6 @@ mod tests {
             let review_owner = page_extension("review-overview", &review).unwrap();
             let manifest = review_owner.manifest();
             let full = effects::review_snapshot(manifest).unwrap();
-            let inputs = request_inputs(review.clone());
             for (period, back) in [
                 (ReviewPeriod::Month, 0),
                 (ReviewPeriod::Week, 0),
@@ -1406,20 +1406,15 @@ mod tests {
                         days: 90,
                     },
                 ] {
-                    let expected = effects::query(
-                        &query,
-                        manifest,
-                        &inputs,
-                        None,
-                        &[],
-                        &[],
-                        effects::QuerySnapshots {
-                            review: Some(&full),
-                            records: None,
-                            today: None,
-                        },
-                    )
-                    .await
+                    let expected = match &query {
+                        Query::ReviewSummary { selection } => {
+                            serde_json::to_value(full.summary(*selection))
+                        }
+                        Query::ReviewBodyDetail { selection, days } => {
+                            serde_json::to_value(full.body_detail(*selection, *days).unwrap())
+                        }
+                        _ => unreachable!(),
+                    }
                     .unwrap();
                     let actual = query_data("review-overview", review.clone(), query)
                         .await
@@ -1433,7 +1428,6 @@ mod tests {
             let assets = Scope::Tab {
                 tab: PageTab::Assets,
             };
-            let asset_owner = page_extension("asset-overview", &assets).unwrap();
             let page = navi_extensions::PageRequest {
                 offset: 0,
                 limit: 8,
@@ -1449,20 +1443,19 @@ mod tests {
                     debts: page,
                 },
             ] {
-                let expected = effects::query(
-                    &query,
-                    asset_owner.manifest(),
-                    &request_inputs(assets.clone()),
-                    None,
-                    &[],
-                    &[],
-                    effects::QuerySnapshots {
-                        review: None,
-                        records: None,
-                        today: None,
-                    },
-                )
-                .await
+                let expected = match &query {
+                    Query::PortfolioHistory { from, to } => {
+                        serde_json::to_value(effects::test_history(from, to).unwrap())
+                    }
+                    Query::Portfolio {
+                        accounts,
+                        holdings,
+                        debts,
+                    } => serde_json::to_value(
+                        effects::test_portfolio(accounts, holdings, debts).unwrap(),
+                    ),
+                    _ => unreachable!(),
+                }
                 .unwrap();
                 assert_eq!(
                     query_data("asset-overview", assets.clone(), query)

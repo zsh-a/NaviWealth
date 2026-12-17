@@ -50,7 +50,6 @@ pub fn new() -> Draft {
         answers: Vec::new(),
         records: Vec::new(),
         evidence: Vec::new(),
-        question: String::new(),
         transcript: Vec::new(),
         status: Status::Editing,
         model: String::new(),
@@ -81,11 +80,11 @@ fn read_drafts(c: &rusqlite::Connection) -> Result<Vec<Draft>, String> {
     let mut list = Vec::new();
     for row in rows {
         let mut draft: Draft =
-            serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            Draft::decode(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         if draft.status == Status::Analyzing {
             draft.status = Status::Failed;
         }
-        list.push(draft.migrated());
+        list.push(draft);
     }
     Ok(list)
 }
@@ -139,8 +138,7 @@ pub fn restore_edit(expected: &Draft, previous: &Draft) -> Result<(), String> {
                 |r| r.get::<_, String>(0),
             )
             .ok()
-            .and_then(|body| serde_json::from_str::<Draft>(&body).ok())
-            .map(Draft::migrated);
+            .and_then(|body| Draft::decode(&body).ok());
         if current.as_ref() != Some(expected) {
             return Err(copy(
                 "The draft changed. Your newer changes were kept.",
@@ -238,28 +236,60 @@ pub fn ready(draft: &Draft) -> bool {
             &finance::active_accounts(),
         )
         && !draft.records.is_empty()
-        && draft.records.iter().enumerate().all(|(i, r)| match r {
-            Record::Money { day, draft: money } => {
-                money.valid()
-                    && record_issue(draft, i).is_none()
-                    && money.transaction(entry(draft, i, *day), day.0).is_ok()
-            }
-            Record::Meal {
-                estimate,
-                source_image,
-                ..
-            } => {
-                draft.meal_photo(*source_image).is_ok()
-                    && !estimate.foods.is_empty()
-                    && estimate.foods.iter().all(|f| f.validate().is_ok())
-            }
-            Record::Weight { kg, .. } => navi_health::weight::records::valid_kg(*kg),
-            Record::Price { price, .. } => *price >= 0 && record_issue(draft, i).is_none(),
-            Record::Note { text, .. } => {
-                crate::features::review::notes::valid(text) && record_issue(draft, i).is_none()
-            }
-            _ => record_issue(draft, i).is_none(),
+        && draft
+            .records
+            .iter()
+            .enumerate()
+            .all(|(i, r)| record_ready(draft, i, r))
+}
+
+fn record_ready(draft: &Draft, i: usize, r: &Record) -> bool {
+    match r {
+        Record::Money { day, draft: money } => {
+            money.valid()
+                && record_issue(draft, i).is_none()
+                && money.transaction(entry(draft, i, *day), day.0).is_ok()
+        }
+        Record::Meal {
+            estimate,
+            source_image,
+            ..
+        } => {
+            draft.meal_photo(*source_image).is_ok()
+                && !estimate.foods.is_empty()
+                && estimate.foods.iter().all(|f| f.validate().is_ok())
+        }
+        Record::Weight { kg, .. } => navi_health::weight::records::valid_kg(*kg),
+        Record::Price { price, .. } => *price >= 0 && record_issue(draft, i).is_none(),
+        Record::Note { text, .. } => {
+            crate::features::review::notes::valid(text) && record_issue(draft, i).is_none()
+        }
+        _ => record_issue(draft, i).is_none(),
+    }
+}
+
+/// Display the same domain failures that actually prevent batch confirmation.
+pub(crate) fn attention_rows(
+    draft: &Draft,
+    requested: Option<navi_health::meal::Day>,
+) -> Vec<usize> {
+    if draft.records.len() < 2 {
+        return Vec::new();
+    }
+    let accounts = finance::active_accounts();
+    draft
+        .records
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            (draft.conflicting_day(i, requested).is_some()
+                || !record_ready(draft, i, r)
+                || !crate::features::capture::capture_evidence::row_accounts_approved(
+                    draft, i, &accounts,
+                ))
+            .then_some(i + 1)
         })
+        .collect()
 }
 
 pub fn confirm_review(draft: &Draft) -> Result<CaptureUndo, String> {

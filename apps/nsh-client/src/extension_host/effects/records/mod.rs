@@ -739,6 +739,7 @@ impl RecordSnapshot {
             .ok_or_else(|| "record no longer available".into())
     }
 
+    #[cfg(test)]
     pub(super) fn detail(&self, record: &RecordRef) -> Result<RecordRow, String> {
         Ok(self
             .prepare_detail(record, &Cancellation::default())?
@@ -773,6 +774,7 @@ impl RecordSnapshot {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn days(
         &self,
         from: &str,
@@ -819,6 +821,7 @@ impl RecordSnapshot {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn pending_drafts(&self, page: &PageRequest) -> Result<PendingDraftsResult, String> {
         Ok(PendingDraftsResult {
             receipt_count: self.receipt_count,
@@ -831,6 +834,7 @@ impl RecordSnapshot {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn query(
         &self,
         from: &str,

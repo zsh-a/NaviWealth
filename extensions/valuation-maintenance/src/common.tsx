@@ -77,7 +77,15 @@ export function Entry(): JSX.Element {
   return (
     <Section title={tr("估值维护")}>
       <Caption text={tr("查看实际保存的汇率、收盘价版本与估值来源；修改和刷新由原生流程处理。")} />
-      <ActionRow label={tr("打开价格与汇率")} action="open-valuation" />
+      <ActionRow
+        label={tr("打开价格与汇率")}
+        id="open-valuation"
+        run={{
+          type: "open-page",
+          route: "valuation",
+          params: { security: "", currency: "", section: "rates", period: "", cursor: "" },
+        }}
+      />
     </Section>
   );
 }

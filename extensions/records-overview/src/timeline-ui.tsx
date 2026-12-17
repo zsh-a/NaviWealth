@@ -180,8 +180,8 @@ export function DateBand(props: {
           borderTopLeftRadius: p().cardRadius,
           borderTopRightRadius: p().cardRadius,
           paddingHorizontal: p().gutter - 10,
-          paddingTop: 12,
-          paddingBottom: 8,
+          paddingTop: single() ? 8 : 12,
+          paddingBottom: single() ? 2 : 8,
           gap: 4,
         }}
       >
@@ -212,7 +212,12 @@ export function DateBand(props: {
                 gap: 8,
               }}
             >
-              <DesignText variant="headline">{label().date}</DesignText>
+              <DesignText
+                variant={single() ? "subhead" : "headline"}
+                tone={single() ? "body" : "ink"}
+              >
+                {label().date}
+              </DesignText>
               <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
                 {label().relative ?? label().weekday}
               </DesignText>

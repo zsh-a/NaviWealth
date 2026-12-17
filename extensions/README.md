@@ -42,6 +42,12 @@ export function Page(_props: NativePageProps) {
 
 With the [toolchain](../docs/development/setup.md) installed, run `node tool/extension-dev.mjs check counter` from the repository root. Keep experiments outside `extensions/`, which is reserved for distributed packages.
 
+## Reading preferences and running actions
+
+Use `usePreference(extension, () => props.scope, key)` from `naviwealth-sdk/runtime` when a control only needs one setting. Its `data()` is undefined until loaded and null for a missing key. Pass the value you read as the expected value to `setPreference`. Use `useOwnEvents` for tracker rows and `useExtensionData` only when the component needs its other declared inputs.
+
+Asset controls take an `id` for testing and a `run` callback or typed command for behavior. Bind to the object rather than its position, for example `run={{ type: "open-account", id: row.id }}`. For a price series, use `mode` (line, day, week or month); the returned mode reflects available observations.
+
 ## Build and preview
 
 Install locked tooling once from the repository root:

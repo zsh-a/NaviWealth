@@ -7,7 +7,7 @@ use crate::{
 };
 use nsh_core::prelude::*;
 
-pub(super) fn cards() -> AnyElement {
+pub(super) fn cards(interactive: Memo<bool>) -> AnyElement {
     each(
         extensions::hook_suggestions,
         |item| {
@@ -17,7 +17,7 @@ pub(super) fn cards() -> AnyElement {
                 item.suggestion.key.clone(),
             )
         },
-        |entry, _| {
+        move |entry, _| {
             dynamic(move || {
                 let proposal = entry.get();
                 let ignore = proposal.clone();
@@ -76,6 +76,9 @@ pub(super) fn cards() -> AnyElement {
                                 Btn::ghost()
                                     .label(|| copy("Ignore", "忽略").into())
                                     .on_press(move || {
+                                        if !interactive.get_untracked() {
+                                            return;
+                                        }
                                         if let Err(error) = extensions::resolve_hook(&ignore, false)
                                         {
                                             show_toast(error, None);
@@ -86,6 +89,9 @@ pub(super) fn cards() -> AnyElement {
                                 Btn::tonal()
                                     .label(|| copy("Update", "更新").into())
                                     .on_press(move || {
+                                        if !interactive.get_untracked() {
+                                            return;
+                                        }
                                         match extensions::resolve_hook(&update, true) {
                                             Ok(()) => show_toast(
                                                 copy("Extension data updated", "扩展数据已更新"),

@@ -67,7 +67,7 @@ function DayDetails(props: {
     return (
       <Stack gap={9}>
         <Hairline />
-        {!data.candles && <DesignText variant="headline">{tr("原始日行情")}</DesignText>}
+        {data.mode === "line" && <DesignText variant="headline">{tr("原始日行情")}</DesignText>}
         <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 8 }}>
           {fields.map((f) => (
             <View style={{ width: wide ? "25%" : "50%", gap: 2 }}>
@@ -171,7 +171,7 @@ function Detail(
     if (props.pending) {
       return;
     }
-    if (data().candles) {
+    if (data().mode !== "line") {
       candleMode.set(mode());
     }
     const cursor = point()?.next ? (point()?.day ?? null) : null;
@@ -183,13 +183,13 @@ function Detail(
       return;
     }
     const width = Math.max(2, Math.round(data().count / factor));
-    if (data().candles && width > 60 && data().total > 60 && mode() !== "month") {
+    if (data().mode !== "line" && width > 60 && data().total > 60 && mode() !== "month") {
       switchMode(mode() === "day" ? "week" : "month");
       return;
     }
     request({
       cursor: point()?.day ?? null,
-      span: width >= data().total ? 0 : Math.min(width, data().candles ? 60 : data().total),
+      span: width >= data().total ? 0 : Math.min(width, data().mode !== "line" ? 60 : data().total),
     });
   }
   function pan(earlier: boolean, fraction = 0.5) {
@@ -228,7 +228,7 @@ function Detail(
   };
   const summary = () => {
     const s = data();
-    if (s.candles) {
+    if (s.mode !== "line") {
       return [
         tr("未复权收盘价"),
         s.total > s.count
@@ -275,7 +275,7 @@ function Detail(
               { value: "line", label: tr("折线") },
               { value: "candles", label: tr("K 线") },
             ]}
-            selected={data().candles ? "candles" : "line"}
+            selected={data().mode !== "line" ? "candles" : "line"}
             onChange={(v) => switchMode(v === "line" ? "line" : candleMode())}
           />
         </If>
@@ -314,7 +314,7 @@ function Detail(
         />
       </If>
       <If
-        when={data().candles}
+        when={data().mode !== "line"}
         else={
           <Tabs
             label={tr("价格期间")}
@@ -342,7 +342,7 @@ function Detail(
         >
           <IconAction
             id="price-prev"
-            label={data().candles ? tr("上一根") : tr("上一个报价日")}
+            label={data().mode !== "line" ? tr("上一根") : tr("上一个报价日")}
             icon="back"
             disabled={!point()?.previous || props.pending}
             run={() => jump(point()?.previous ?? null)}
@@ -371,7 +371,7 @@ function Detail(
                     jump(day);
                   } else {
                     request({
-                      period: data().candles ? props.request.period : "all",
+                      period: data().mode !== "line" ? props.request.period : "all",
                       cursor: day,
                       span: data().count > 1 ? data().count : 0,
                     });
@@ -382,7 +382,7 @@ function Detail(
           </View>
           <IconAction
             id="price-next"
-            label={data().candles ? tr("下一根") : tr("下一个报价日")}
+            label={data().mode !== "line" ? tr("下一根") : tr("下一个报价日")}
             icon="chevron"
             disabled={!point()?.next || props.pending}
             run={() => jump(point()?.next ?? null)}
@@ -452,7 +452,7 @@ function Detail(
             />
           </View>
         )}
-        {!data().candles && data().count <= 1 && first() && (
+        {data().mode === "line" && data().count <= 1 && first() && (
           <Caption text={tr("行情始于 %{day}", { day: date(first().day) })} />
         )}
         {nearest() && <Caption text={tr("所选日期没有报价，已定位到最近的报价日。")} />}
@@ -473,7 +473,7 @@ function Detail(
             run={() => props.run({ type: "refresh-prices" })}
           />
         </If>
-        {!data().candles && point() && (
+        {data().mode === "line" && point() && (
           <Action
             id="edit-price"
             label={tr("手动修正当天价格")}

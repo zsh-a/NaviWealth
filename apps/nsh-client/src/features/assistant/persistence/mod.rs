@@ -429,14 +429,13 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
         if body.len() > MAX_SESSION_BYTES {
             return Err("Capture draft is too large".into());
         }
-        let draft: Draft = serde_json::from_str(&body).map_err(|_| "Invalid conversation draft")?;
+        let draft = Draft::decode(&body).map_err(|_| "Invalid conversation draft")?;
         if draft.id != id
             || draft.created_at_ms != created
             || created < 0
             || !valid_id(&id)
             || draft.input.chars().count() > MAX_INPUT
             || draft.correction.chars().count() > MAX_INPUT
-            || draft.question.len() > MAX_TEXT_BYTES
             || draft.model.len() > 2048
             || draft.extension_origin.as_ref().is_some_and(|origin| {
                 !origin.check() || !draft.model.is_empty() || draft.legacy_meal.is_some()

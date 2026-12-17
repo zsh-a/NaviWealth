@@ -203,7 +203,6 @@ export type ValuationSeriesResult = {
   period: PricePeriod;
   mode: PriceMode;
   refresh: ValuationRateStatus | null;
-  candles: boolean;
   has_bars: boolean;
   count: number;
   total: number;

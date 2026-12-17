@@ -66,28 +66,3 @@ test("the NSH updater drives automatic and manual checks and keeps the last succ
   await reopened.waitFor("text:Open the release page", { state: "gone" });
   expect(requests).toBe(4);
 });
-
-test("a recent cache from the previous app survives the updater migration", async () => {
-  const oldCache = JSON.stringify({
-    checked_at_ms: Date.now(),
-    manifest: JSON.stringify({
-      id: "com.naviwealth.app",
-      version: latest.version,
-      notes: latest.notes,
-      platforms: { android: { url: latest.url } },
-    }),
-  });
-  let requests = 0;
-  const app = await start(
-    () => {
-      requests++;
-      return null;
-    },
-    { "updates.v2": oldCache },
-  );
-  await app.press("label:Settings");
-  await app.waitFor("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
-  await app.press("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
-  await app.waitFor("text:Open the release page");
-  expect(requests).toBe(0);
-});

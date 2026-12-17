@@ -59,6 +59,7 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
             wearable::load_async().await
         },
     )?;
+    crate::extension_host::capabilities::integrations::migrate_legacy_connection();
     updates::load();
     backup::load();
     crate::extension_host::load_startup(extensions);

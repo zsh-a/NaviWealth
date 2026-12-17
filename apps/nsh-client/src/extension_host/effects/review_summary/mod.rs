@@ -316,7 +316,7 @@ impl ReviewSnapshot {
         Ok(())
     }
 
-    pub(super) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
+    pub(in crate::extension_host) fn summary(&self, selection: ReviewSelection) -> ReviewSummary {
         let periods = Periods::new(selection, self.today, self.week_start);
         let (from, to) = periods.current;
         let (previous_from, comparable_to) = periods.previous;

@@ -3,8 +3,8 @@ import {
   type NativePageProps,
   openTrackingSheet,
   type TrackingSheet,
-  useExtensionData,
   useOwnEvents,
+  usePreference,
 } from "naviwealth-sdk/runtime";
 import {
   Action,
@@ -46,10 +46,10 @@ type Actions = {
   open: (route: string, params?: Record<string, string>) => void;
 };
 function Library(props: Actions & NativePageProps & { data: Snapshot }) {
-  const settings = useExtensionData(props.extension, () => props.scope);
+  const settings = usePreference(props.extension, () => props.scope, "trackerOrder");
   const archived = signal(false);
   const groups = computed(() => {
-    const kinds = orderedTrackers(props.data.kinds, settings.data()?.storage.trackerOrder);
+    const kinds = orderedTrackers(props.data.kinds, settings.data());
     const pinned = kinds.filter((k) => !k.archived && k.kind.pinned);
     const rest = kinds.filter((k) => !k.archived && !k.kind.pinned);
     const hidden = props.data.kinds.filter((k) => k.archived);

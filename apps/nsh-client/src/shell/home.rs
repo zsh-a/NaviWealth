@@ -322,6 +322,30 @@ fn tab_content(tab: Tab) -> AnyElement {
     dynamic(move || extension_tab(tab, page_tab, selected.get())).into_element()
 }
 
+#[derive(Clone, Default)]
+struct TodayScroll {
+    list: Option<nsh_core::element::ElementRef>,
+    offset: f32,
+}
+
+/// Return the measured scroll offset, not the requested delta: the viewport
+/// can clamp a drag at either end of the content.
+pub(crate) fn scroll_today(delta: f32) -> f32 {
+    let current = global::<TodayScroll>().get_untracked();
+    if let Some(list) = current.list
+        && delta != 0.0
+    {
+        list.scroll_to(
+            nsh_core::geometry::Point {
+                x: px(0.),
+                y: px((current.offset + delta.clamp(-16., 16.)).max(0.)),
+            },
+            false,
+        );
+    }
+    current.offset
+}
+
 fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String>) -> AnyElement {
     use crate::{
         extension_host as extensions,
@@ -334,6 +358,19 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .and_then(|id| crate::shell::native_slots::NativeSlots::for_tab(tab, id));
     let manage_id = id.clone();
     let list = element_ref();
+    if tab == Tab::Today {
+        global::<TodayScroll>().set(TodayScroll {
+            list: Some(list),
+            offset: 0.,
+        });
+        cleanup(move || {
+            global::<TodayScroll>().update(|v| {
+                if v.list == Some(list) {
+                    *v = TodayScroll::default()
+                }
+            })
+        });
+    }
     let seen = stored(untracked(|| nav::retap_count(tab)));
     effect(move || {
         let count = nav::retap_count(tab);
@@ -374,6 +411,9 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
     };
     let content = scroll
         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
+            if tab == Tab::Today {
+                global::<TodayScroll>().update(|v| v.offset = event.offset.y.0);
+            }
             nav::set_reading(tab, event.offset.y.0 > 24.0);
         })
         .flex_1()

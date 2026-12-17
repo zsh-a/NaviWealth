@@ -1,12 +1,14 @@
 //! Exact positive asset allocation for the portfolio host capability.
 //! Missing rates and non-positive balances never distort percentage shares.
 
+#[cfg(test)]
 use crate::{features::finance::ledger as finance, infrastructure::clock};
+#[cfg(test)]
+use navi_finance::journal;
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
     currency::{self, Currency, FxRate},
     holdings::{Position, Security},
-    journal,
 };
 use std::collections::BTreeMap;
 
@@ -73,6 +75,7 @@ pub(crate) struct Allocation {
 }
 
 impl Allocation {
+    #[cfg(test)]
     pub(crate) fn compute() -> Result<Self, String> {
         let entries = finance::transactions_snapshot();
         let book = finance::holdings_snapshot();

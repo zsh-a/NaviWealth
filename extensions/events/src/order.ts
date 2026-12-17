@@ -25,30 +25,25 @@ export function compactTrackers(items: Tracker[], events: Snapshot["events"], ma
   if (items.length <= 4) {
     return items;
   }
-  const pinned = items.filter((k) => k.kind.pinned);
-  if (pinned.length) {
-    return pinned;
-  }
-  if (manual) {
-    return items.slice(0, 3);
-  }
-  // Recent usage only chooses the set; the relative order stays stable.
-  const recent = new Set<string>();
-  for (const row of events) {
-    if (items.some((k) => k.kind.id === row.kind_id)) {
-      recent.add(row.kind_id);
-    }
-    if (recent.size === 3) {
-      break;
+  const visible = new Set(items.filter((item) => item.kind.pinned).map((item) => item.kind.id));
+  if (!manual && visible.size < 4) {
+    const live = new Set(items.map((item) => item.kind.id));
+    for (const row of events) {
+      if (live.has(row.kind_id)) {
+        visible.add(row.kind_id);
+      }
+      if (visible.size >= 4) {
+        break;
+      }
     }
   }
   for (const item of items) {
-    if (recent.size === 3) {
+    if (visible.size >= 4) {
       break;
     }
-    recent.add(item.kind.id);
+    visible.add(item.kind.id);
   }
-  return items.filter((item) => recent.has(item.kind.id));
+  return items.filter((item) => visible.has(item.kind.id));
 }
 
 // Move only live rows. Restoring an archived tracker also restores its slot.

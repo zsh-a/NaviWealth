@@ -32,6 +32,13 @@ export function Surface(
   );
 }
 
+export function Stack(props: Children & { testID?: string; gap?: number }) {
+  return (
+    <View testID={props.testID} style={{ gap: props.gap ?? 10 }}>
+      {props.children}
+    </View>
+  );
+}
 /** One surface for a reading and the controls that explain it. */
 export function FocusBand(props: Children & { gap?: number; testID?: string }) {
   const p = palette();

@@ -671,21 +671,24 @@ mod tests {
             .unwrap()
             .dependencies = vec!["events".into()];
         let installed = BTreeMap::new();
-        let tracking = catalog.entries.iter().find(|e| e.id == "events").unwrap();
         let current = Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
-        let required = Version::parse(&tracking.min_app_version).unwrap();
+        let required = catalog
+            .entries
+            .iter()
+            .filter(|e| matches!(e.id.as_str(), "events" | "subs"))
+            .map(|e| Version::parse(&e.min_app_version).unwrap())
+            .max()
+            .unwrap();
         assert_eq!(
             plan(&catalog.entries, "subs", &installed, true).is_ok(),
             current >= required,
-            "the shipping catalog must enforce the tracking dependency's minimum host"
+            "enforce the minimum host for the entire install plan"
         );
-        // Exercise installation order with a dependency targeting this test host.
-        catalog
-            .entries
-            .iter_mut()
-            .find(|e| e.id == "events")
-            .unwrap()
-            .min_app_version = current.to_string();
+        for item in &mut catalog.entries {
+            if matches!(item.id.as_str(), "events" | "subs") {
+                item.min_app_version = current.to_string();
+            }
+        }
         let ids =
             |items: Vec<StoreEntry>| items.into_iter().map(|entry| entry.id).collect::<Vec<_>>();
         assert_eq!(
