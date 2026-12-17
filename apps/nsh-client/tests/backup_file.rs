@@ -9,6 +9,21 @@ const PASSPHRASE: &str = "correct horse battery";
 const KEPT: &str = "nw.1.secret.backup-passphrase";
 const SHARE: &str = "nsh-extra/share";
 
+// The desktop picker below bypasses the Android host channel entirely.
+#[test]
+fn android_backup_file_handlers_are_granted_in_the_compiled_bundle() {
+    use nsh_core::access::{Access, Capabilities};
+
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/mixed-app.json")).unwrap();
+    let access = Access {
+        declared: Capabilities::from_json(&fixture["capabilities"]).unwrap(),
+        granted: None,
+    };
+    for method in ["storage.pickBackup", "storage.exportCache"] {
+        assert!(access.allows_host(method), "missing host grant: {method}");
+    }
+}
+
 fn start_backup(dir: &Path, entries: Vec<(String, String)>) -> (Headless, Arc<MemoryStorage>) {
     start_in(Some(dir), entries, None)
 }

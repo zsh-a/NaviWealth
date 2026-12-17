@@ -90,7 +90,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
             match pick().await {
                 Ok(Some(file)) => flow.local(file),
                 Ok(None) => (),
-                Err(error) => say(message, &failure_copy(error), false),
+                Err(error) => say(message, error, false),
             }
             busy.try_set(false);
         });
@@ -138,7 +138,7 @@ pub fn file_group(flow: RestoreFlow) -> impl IntoElement {
 }
 
 #[cfg(not(target_os = "android"))]
-async fn pick() -> Result<Option<backup::LocalFile>, backup::Failure> {
+async fn pick() -> Result<Option<backup::LocalFile>, &'static str> {
     use crate::infrastructure::backup::format::EXTENSION;
     use nsh_core::{file_dialog::FileFilter, picker::FilePickRequest};
     let request =
@@ -147,17 +147,32 @@ async fn pick() -> Result<Option<backup::LocalFile>, backup::Failure> {
 }
 
 #[cfg(target_os = "android")]
-async fn pick() -> Result<Option<backup::LocalFile>, backup::Failure> {
-    use backup::Failure;
-    let info = host_call("storage.pickBackup", serde_json::Value::Null)
-        .await
-        .map_err(|_| Failure::Storage)?;
+async fn pick() -> Result<Option<backup::LocalFile>, &'static str> {
+    let read_error = copy(
+        "Could not copy the backup. Check file access and free space.",
+        "无法复制备份，请检查文件是否可读、设备空间是否充足。",
+    );
+    // The owner may spend longer than the default 30 seconds browsing files.
+    let info = host_call_with(
+        "storage.pickBackup",
+        serde_json::Value::Null,
+        HostCallOptions::default().timeout(std::time::Duration::ZERO),
+    )
+    .await
+    .map_err(|error| match error {
+        HostError::Failed(reason) if reason == "backup_read_failed" => read_error,
+        HostError::Failed(reason) if reason == "busy" => s().backup_running,
+        _ => copy(
+            "Could not open the file picker.",
+            "无法打开系统文件选择器。",
+        ),
+    })?;
     if info == false {
         return Ok(None);
     }
-    let name = info["name"].as_str().ok_or(Failure::Storage)?.to_owned();
-    let path = tempfile::TempPath::try_from_path(info["path"].as_str().ok_or(Failure::Storage)?)
-        .map_err(|_| Failure::Storage)?;
+    let name = info["name"].as_str().ok_or(read_error)?.to_owned();
+    let path = tempfile::TempPath::try_from_path(info["path"].as_str().ok_or(read_error)?)
+        .map_err(|_| read_error)?;
     Ok(Some(backup::LocalFile {
         name,
         path: path.into(),

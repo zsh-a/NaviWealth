@@ -39,6 +39,7 @@
       "ble.disconnect",
       "ble.write",
       "storage.exportCache",
+      "storage.pickBackup",
       "accessibility.status",
       "accessibility.setConfig",
       "accessibility.openSettings",
