@@ -30,6 +30,69 @@ fn enter(app: &mut Headless) -> Result<(), String> {
     Ok(())
 }
 #[test]
+fn reconciliation_excludes_matches_and_conflicts_and_saves_only_confirmed_links_and_rules()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let first = text()
+        + &format!(
+            "{} 13:00:00,餐饮美食,Statement lunch,咖啡,支出,18.00,余额,交易成功,id-two,order-two\n",
+            today()
+        );
+    pick(&mut app, "first.csv", &first);
+    enter(&mut app)?;
+    app.press_ready("Choose statement file")?;
+    app.press_ready("id:import-summary >> text:Choose payment account")?;
+    app.type_ready("task-sheet >> label:Account name", "Import wallet")?;
+    app.press_ready("task-sheet >> text:Use account")?;
+    app.press_ready("id:import-summary >> text:Import 2")?;
+    app.press_ready("task-sheet >> text:Confirm import")?;
+    app.wait_for("2 records saved")?;
+    app.press_ready("Done")?;
+
+    let second = first.replace("31.50", "30.50")
+        + &format!(
+            "{} 14:00:00,其他,Statement lunch,面包,支出,15.00,余额,交易成功,id-three,order-three\n{} 15:00:00,退款,Statement lunch,咖啡,收入,10.00,余额,退款成功,id-four,order-four\n",
+            today(),
+            today()
+        );
+    pick(&mut app, "second.csv", &second);
+    enter(&mut app)?;
+    app.press_ready("Choose statement file")?;
+    app.wait_for("text:Unmatched 3")?;
+    assert!(!app.shows("id:import-row-1"));
+    assert!(
+        !app.screen()
+            .enabled("id:import-row-0 >> label:Select Statement lunch")?
+    );
+    app.press_ready("id:import-row-0 >> label:Review Statement lunch")?;
+    app.wait_for("task-sheet >> text:Existing record")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.press_ready("id:import-row-3 >> label:Review Statement lunch")?;
+    app.press_ready("task-sheet >> text:/18.00.*Dining/")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.press_ready("id:import-row-2 >> label:Review Statement lunch")?;
+    app.press_ready("task-sheet >> text:Apply and remember category")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert!(repository::rules(&db).unwrap().payees.is_empty());
+    assert_eq!(repository::transactions(&db).unwrap().len(), 2);
+    app.press_ready("id:import-summary >> text:Import 2")?;
+    app.press_ready("task-sheet >> text:Confirm import")?;
+    app.wait_for("2 records saved")?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 4);
+    assert_eq!(
+        navi_finance::import::refunds::returned(&db).unwrap()["alipay:id-two"],
+        1000
+    );
+    assert_eq!(
+        repository::rules(&db).unwrap().payees["Statement lunch"],
+        Account::parse("支出:餐饮").unwrap()
+    );
+    Ok(())
+}
+
+#[test]
 fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));

@@ -1,4 +1,46 @@
 use super::*;
+fn review_hint(draft: &Draft, row: &Candidate) -> Option<&'static str> {
+    use navi_finance::import::store::automatic::{ReviewReason, review_reason};
+    if row.exact.is_some() || row.status == Status::PossibleDuplicate {
+        return None;
+    }
+    let receipt = &draft.parsed.rows[0];
+    Some(
+        match review_reason(
+            &draft.parsed.provider,
+            receipt,
+            &draft.baseline_rules,
+            clock::today().0,
+        )? {
+            ReviewReason::Method if receipt.payment_method.is_none() => tr::copy(
+                "The receipt has no payment method. Check the account.",
+                "凭证未注明付款方式，请核对扣款账户。",
+            ),
+            ReviewReason::Method => tr::copy(
+                "This payment method has no exact account rule.",
+                "此付款方式还没有精确匹配的账户规则。",
+            ),
+            ReviewReason::Merchant if receipt.payee.is_none() => tr::copy(
+                "No merchant was provided. Check the category.",
+                "凭证未注明商户，请核对分类。",
+            ),
+            ReviewReason::Merchant => tr::copy(
+                "No saved category for this merchant yet.",
+                "此商户还没有记住的分类。",
+            ),
+            ReviewReason::Conflict => tr::copy(
+                "The receipt category differs from the saved rule.",
+                "凭证分类与已保存的规则不同，请核对。",
+            ),
+            ReviewReason::NotEligible => tr::copy(
+                "Check the payment date and amount.",
+                "请核对付款日期与金额。",
+            ),
+            ReviewReason::OpenDraft => return None,
+        },
+    )
+}
+
 fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> impl IntoElement {
     let mut sources = view().gap_2();
     for (index, report) in std::iter::once(&draft.parsed)
@@ -103,14 +145,10 @@ pub(super) fn review_body(
         return view();
     };
     let rows = data::rows();
-    let attention = rows
-        .iter()
-        .filter(|c| ReviewFilter::Attention.matches(c.status))
-        .count();
-    let duplicates = rows
-        .iter()
-        .filter(|c| ReviewFilter::Duplicates.matches(c.status))
-        .count();
+    let count = |kind: ReviewFilter| rows.iter().filter(|c| kind.matches(c)).count();
+    let duplicates = count(ReviewFilter::Duplicates);
+    let matched = count(ReviewFilter::Matched);
+    let conflicts = count(ReviewFilter::Conflicts);
     let total = report.candidates;
     let skipped = report.issues.len();
     let single_receipt = draft.receipt_batch && rows.len() == 1;
@@ -178,6 +216,13 @@ pub(super) fn review_body(
             .into_element()
     };
     let mut body = view().gap_4().child(header);
+    if single_receipt
+        && draft.companions.is_empty()
+        && data::automatic::enabled()
+        && let Some(reason) = review_hint(&draft, &rows[0])
+    {
+        body = body.child(text(reason).typo(Type::Subhead).text_color(color::body()));
+    }
     if !draft.companions.is_empty() {
         body = body.child(comparison(&draft, &rows[0], error));
     }
@@ -188,7 +233,7 @@ pub(super) fn review_body(
     }
     let methods: BTreeSet<_> = rows
         .iter()
-        .filter(|c| c.status != Status::Duplicate)
+        .filter(|c| c.exact.is_none())
         .map(|c| c.method.clone())
         .collect();
     // If one mapping will unblock the entire list, name it once above the
@@ -337,47 +382,80 @@ pub(super) fn review_body(
         }
     }
     let current_filter = filter.get();
-    let mut filter_segments = vec![Segment::new(ReviewFilter::All, move || {
-        format!("{} {total}", tr::copy("All", "全部")).into()
-    })];
-    if attention > 0 || current_filter == ReviewFilter::Attention {
-        filter_segments.push(Segment::new(ReviewFilter::Attention, move || {
-            format!("{} {attention}", tr::copy("Pending", "待处理")).into()
-        }));
-    }
-    if duplicates > 0 || current_filter == ReviewFilter::Duplicates {
-        filter_segments.push(Segment::new(ReviewFilter::Duplicates, move || {
-            format!("{} {duplicates}", tr::copy("Duplicates", "重复")).into()
-        }));
-    }
-    if skipped > 0 || current_filter == ReviewFilter::Skipped {
-        filter_segments.push(Segment::new(ReviewFilter::Skipped, move || {
-            // Avoid the Chinese literal "跳过" so ad-skipping accessibility tools
-            // (e.g. GKD) never auto-click this filter tab.
-            format!("{} {skipped}", tr::copy("Skipped", "忽略")).into()
-        }));
-    }
     let mut transactions = view().gap_2();
     if !single_receipt {
-        transactions = transactions.child(
-            text(tr::copy("Transactions", "交易"))
-                .typo(Type::Headline)
-                .text_color(color::ink()),
-        );
-    }
-    if !single_receipt && filter_segments.len() > 1 {
-        transactions = transactions.child(segmented(
-            filter_segments,
-            move || filter.get(),
-            move |next| {
-                filter.set(next);
-            },
-        ));
+        let title = if draft.receipt_batch {
+            tr::copy("Transactions", "交易")
+        } else {
+            tr::copy("Statement check", "账单核对")
+        };
+        transactions =
+            transactions.child(text(title).typo(Type::Headline).text_color(color::ink()));
+        let mut tabs = vec![(ReviewFilter::All, tr::copy("All", "全部"), total)];
+        if matched > 0 && matched < rows.len() && !draft.receipt_batch {
+            tabs.push((
+                ReviewFilter::Outstanding,
+                tr::copy("Unmatched", "未匹配"),
+                rows.len() - matched,
+            ));
+        }
+        if !draft.receipt_batch && count(ReviewFilter::Ready) < rows.len() {
+            tabs.push((
+                ReviewFilter::Ready,
+                tr::copy("To add", "待补记"),
+                count(ReviewFilter::Ready),
+            ));
+        }
+        tabs.extend([
+            (
+                ReviewFilter::Attention,
+                tr::copy("Pending", "待处理"),
+                count(ReviewFilter::Attention),
+            ),
+            (
+                ReviewFilter::Duplicates,
+                tr::copy("Duplicates", "疑似重复"),
+                duplicates,
+            ),
+            (
+                ReviewFilter::Conflicts,
+                tr::copy("Amount differs", "金额不符"),
+                conflicts,
+            ),
+            (
+                ReviewFilter::Matched,
+                tr::copy("Matched", "已匹配"),
+                matched,
+            ),
+            (ReviewFilter::Skipped, tr::copy("Skipped", "忽略"), skipped),
+        ]);
+        tabs.retain(|(kind, _, n)| *n > 0 || *kind == current_filter);
+        if tabs.len() > 3 {
+            let controls = tabs.into_iter().map(move |(kind, label, n)| {
+                super::editor::choice_chip(
+                    format!("{label} {n}"),
+                    kind == current_filter,
+                    move || filter.set(kind),
+                )
+            });
+            transactions =
+                transactions.child(view().flex_row().flex_wrap().gap_2().children(controls));
+        } else if tabs.len() > 1 {
+            let segments = tabs
+                .into_iter()
+                .map(|(kind, label, n)| Segment::new(kind, move || format!("{label} {n}").into()))
+                .collect();
+            transactions = transactions.child(segmented(
+                segments,
+                move || filter.get(),
+                move |next| filter.set(next),
+            ));
+        }
     }
     let indices: Rc<Vec<usize>> = Rc::new(
         rows.iter()
             .enumerate()
-            .filter(|(_, c)| single_receipt || current_filter.matches(c.status))
+            .filter(|(_, c)| single_receipt || current_filter.matches(c))
             .map(|(i, _)| i)
             .collect(),
     );
@@ -521,7 +599,11 @@ pub(super) fn review_row(
         matches!(status, Status::New | Status::PossibleDuplicate) && c.transaction.is_some();
     let status_tag = match status {
         Status::New => None,
+        Status::Duplicate if matches!(c.exact, Some(ExactMatch::File(_))) => {
+            Some((tr::copy("Repeated row", "文件内重复"), Tone::Neutral))
+        }
         Status::Duplicate => Some((tr::duplicate(), Tone::Neutral)),
+        Status::Conflict => Some((tr::copy("Amount differs", "金额不符"), Tone::Caution)),
         Status::PossibleDuplicate => {
             Some((tr::copy("Possible duplicate", "疑似重复"), Tone::Caution))
         }
@@ -541,14 +623,16 @@ pub(super) fn review_row(
         _ => crate::features::finance::ui::transactions::category_label(&c.category),
     };
     if single_receipt
-        && status != Status::PossibleDuplicate
+        && !matches!(
+            status,
+            Status::PossibleDuplicate | Status::Conflict | Status::Duplicate
+        )
         && (selected || !selectable || !draft.companions.is_empty())
     {
         return view()
             .test_id(&format!("import-row-{i}"))
             .child(
                 compact::row(move || open_panel(Panel::Row(i)))
-                    .disabled(move || status == Status::Duplicate)
                     .accessibility_label(move || {
                         Some(format!("{} {name}", tr::copy("Review", "核对")).into())
                     })
@@ -575,34 +659,12 @@ pub(super) fn review_row(
                 (status == Status::New
                     && c.row.kind == Kind::Expense
                     && data::automatic::enabled())
-                .then(|| super::editor::remember_category(draft, &c, error))
+                .then(|| super::editor::remember_category(draft, i, &c, error))
                 .flatten(),
             );
     }
-    let meta = if draft.receipt_batch && status == Status::Duplicate {
-        draft
-            .journal
-            .iter()
-            .find(|entry| {
-                matches!(
-                    &entry.source, navi_finance::journal::Source::Statement { provider: key, id }
-                    if key == provider.key() && id == &c.id
-                )
-            })
-            .map(|entry| {
-                let existing = entry
-                    .own_postings()
-                    .map(|posting| {
-                        crate::features::finance::ui::currency::signed(
-                            posting.amount,
-                            posting.account.currency(),
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                format!("{} {existing}", tr::copy("Already recorded", "账本已有"))
-            })
-            .unwrap_or_else(|| tr::duplicate().into())
+    let meta = if let Some(exact) = c.exact {
+        super::editor::match_detail(draft, exact)
     } else if status == Status::PossibleDuplicate {
         c.transaction
             .as_ref()
@@ -684,16 +746,23 @@ pub(super) fn review_row(
                         .indicator_style(|s| {
                             s.size(px(23.0))
                                 .rounded_full()
-                                .border(px(1.5))
+                                .border(px(
+                                    if matches!(status, Status::Conflict | Status::Duplicate) {
+                                        0.0
+                                    } else {
+                                        1.5
+                                    },
+                                ))
                                 .border_color(color::line_strong())
                                 .items_center()
                                 .justify_center()
                                 .checked(|s| s.bg(color::action()).border_color(color::action()))
                         })
-                        .indicator(when(
-                            move || selected,
-                            || icon(Icon::Check, 15.0, color::on_action()),
-                        ))
+                        .indicator(view().child(match status {
+                            Status::Conflict => Some(icon(Icon::Alert, 19.0, color::caution())),
+                            Status::Duplicate => Some(icon(Icon::Check, 18.0, color::muted())),
+                            _ => selected.then(|| icon(Icon::Check, 15.0, color::on_action())),
+                        }))
                 }),
         )
         .child(
@@ -701,7 +770,6 @@ pub(super) fn review_row(
                 .accessibility_label(move || {
                     Some(format!("{} {detail_name}", tr::copy("Review", "核对")).into())
                 })
-                .disabled(move || status == Status::Duplicate)
                 .flex_1()
                 .min_w(px(0.0))
                 .min_h(px(compact::ROW))

@@ -53,7 +53,7 @@ pub fn enrich_available() -> bool {
 }
 fn target(index: usize) -> Option<Target> {
     let row = data::rows().get(index)?.clone();
-    (row.status != Status::Duplicate).then(|| Target {
+    (!matches!(row.status, Status::Duplicate | Status::Conflict)).then(|| Target {
         generation: data::generation(),
         index,
         row,

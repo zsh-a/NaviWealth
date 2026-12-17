@@ -42,6 +42,7 @@ pub const TABLES: &[(&str, &str)] = &[
         "finance_receipt_links",
         "transaction_id,provider,reference,body",
     ),
+    ("finance_refunds", "refund_id,purchase_id"),
     ("finance_mapping_rules", "kind, provider, pattern, account"),
     ("finance_import_drafts", "singleton, body"),
     (
@@ -132,6 +133,7 @@ pub struct RemovedTransaction {
     pub entry: Transaction,
     pub balance_check: Option<BalanceCheck>,
     pub linked_receipts: Vec<crate::statement::Report>,
+    pub refunds: Vec<(String, String)>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -486,15 +488,18 @@ fn write_entry(tx: &sqlite::Transaction<'_>, entry: &Transaction) -> Result<(), 
          source=excluded.source, source_provider=excluded.source_provider, source_id=excluded.source_id",
         params![entry.id, entry.at.to_string(), entry.payee, entry.note, serde_json::to_string(&entry.source)?, provider, source_id],
     )?;
-    tx.execute(
+    let replaced = tx.execute(
         "DELETE FROM finance_postings WHERE transaction_id=?1",
         [&entry.id],
-    )?;
+    )? > 0;
     for (position, posting) in entry.postings.iter().enumerate() {
         tx.execute(
             "INSERT INTO finance_postings (transaction_id, position, account, amount) VALUES (?1, ?2, ?3, ?4)",
             params![entry.id, position as i64, posting.account.as_str(), posting.amount],
         )?;
+    }
+    if replaced && !crate::import::refunds::links(tx, &entry.id)?.is_empty() {
+        crate::import::refunds::validate(tx, &transactions(tx)?)?;
     }
     Ok(())
 }
@@ -599,6 +604,11 @@ fn remove_matching(
     }
     require_regular_entry(&entry)?;
     let balance_check = balance_checks(&tx)?.into_iter().find(|c| c.id == id);
+    let refunds = crate::import::refunds::links(&tx, id)?;
+    tx.execute(
+        "DELETE FROM finance_refunds WHERE refund_id=?1 OR purchase_id=?1",
+        [id],
+    )?;
     let linked_receipts = crate::import::receipts::linked(&tx, id)?;
     if !linked_receipts.is_empty() {
         tx.execute(
@@ -615,6 +625,7 @@ fn remove_matching(
         entry,
         balance_check,
         linked_receipts,
+        refunds,
     })
 }
 
@@ -658,6 +669,15 @@ pub fn restore_removed(connection: &Connection, removed: &RemovedTransaction) ->
     }
     // Undo restores the exact original accounts even if they are now archived.
     write_entry(&tx, entry)?;
+    if !removed.refunds.is_empty() {
+        for (refund, purchase) in &removed.refunds {
+            if refund != &entry.id && purchase != &entry.id {
+                return Err(Error::RecordChanged);
+            }
+            crate::import::refunds::insert(&tx, refund, purchase)?;
+        }
+        crate::import::refunds::validate(&tx, &transactions(&tx)?)?;
+    }
     for receipt in &removed.linked_receipts {
         crate::import::receipts::group::link(&tx, &entry.id, receipt)?;
     }
@@ -769,6 +789,7 @@ pub fn validated_ledger(
     rules(connection)?;
     crate::import::store::validate(connection)?;
     crate::import::receipts::validate(connection)?;
+    crate::import::refunds::validate(connection, &entries)?;
     crate::catalog::validate(connection).map_err(|_| Error::Invalid("security binding"))?;
     balance_checks(connection)?;
     crate::market::validate(connection).map_err(|_| Error::Invalid("market quote"))?;
@@ -1063,6 +1084,7 @@ mod tests {
             entry: original,
             balance_check: None,
             linked_receipts: Vec::new(),
+            refunds: Vec::new(),
         };
         assert!(matches!(
             restore_removed(&db, &removed),

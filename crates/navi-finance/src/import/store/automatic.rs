@@ -6,7 +6,7 @@ use crate::import::{
     receipts::{self, EnqueueOutcome},
     remembered_category, within_a_day,
 };
-use crate::statement::Report;
+use crate::statement::{Provider, Report, Row};
 use jiff::civil::Date;
 use navi_storage::sqlite::Connection;
 
@@ -76,8 +76,12 @@ pub struct Plan {
     pub review: Vec<(String, ReviewReason)>,
 }
 
-fn review_reason(report: &Report, rules: &Rules, today: Date) -> Option<ReviewReason> {
-    let row = &report.rows[0];
+pub fn review_reason(
+    provider: &Provider,
+    row: &Row,
+    rules: &Rules,
+    today: Date,
+) -> Option<ReviewReason> {
     if row.amount >= 0 || row.at.date() > today {
         return Some(ReviewReason::NotEligible);
     }
@@ -86,7 +90,7 @@ fn review_reason(report: &Report, rules: &Rules, today: Date) -> Option<ReviewRe
         !method.trim().is_empty()
             && rules
                 .methods
-                .get(report.provider.key())
+                .get(provider.key())
                 .is_some_and(|m| m.contains_key(method))
     }) {
         return Some(ReviewReason::Method);
@@ -140,7 +144,7 @@ impl Snapshot {
             let reason = if draft {
                 Some(ReviewReason::OpenDraft)
             } else {
-                review_reason(report, &rules, today)
+                review_reason(&report.provider, &report.rows[0], &rules, today)
             };
             if let Some(reason) = reason {
                 if let Some(trace) = trace {

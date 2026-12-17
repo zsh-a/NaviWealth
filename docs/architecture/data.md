@@ -17,6 +17,8 @@ Use the [standalone converter](../guides/backup-restore.md) before restoring a 0
 3. Publish the affected slices together. A meal edit revises the relevant day's totals, not the ledger. An import publishes the new accounts and entries. Undo uses the same receipt-driven update path.
 4. Rebuild derived indexes on demand. Records merges stable IDs by time and kind for search, date navigation, counts and paging. Full snapshot reconstruction belongs to startup, restore and recovery.
 
+[Refund links](../../crates/navi-finance/src/import/refunds.rs) pair a refund with one original purchase without changing either posting date. Review offers simple purchases from the same merchant, including selected rows in the current file. Confirmation checks the account, direction, dates and cumulative amount before committing both records and links. Edits, undo and restore must leave valid links. Removing a record removes its links, not the other records; undo restores those links atomically.
+
 ## Query runtime
 
 [Query sources](../../apps/nsh-client/src/extension_host/queries/query_sources.rs) bind a typed request to its exact source revisions and permitted scope. A pull to refresh advances the active tab's read sequence without changing grants, remounting the page or refreshing network data.

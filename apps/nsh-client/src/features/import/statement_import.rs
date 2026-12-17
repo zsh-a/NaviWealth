@@ -205,7 +205,7 @@ pub(super) fn review_action(
     match row.status {
         Status::NeedsAccount => Some(ReceiptAction::Account),
         Status::PossibleDuplicate => Some(ReceiptAction::Duplicate),
-        Status::NeedsAttention => Some(ReceiptAction::Details),
+        Status::NeedsAttention | Status::Conflict => Some(ReceiptAction::Details),
         Status::New
             if row.row.kind == statement::Kind::Expense
                 && navi_finance::import::remembered_category(rules, &row.row).is_none() =>
@@ -874,9 +874,14 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
         }
         Arc::new(rows)
     };
-    db::with(|c| store::save(c, &draft))
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
+    // Changing the purchase selection or payment account invalidates a link.
+    // Never silently import the refund as a separate, unlinked correction.
+    db::with(|c| {
+        navi_finance::import::refunds::check_selection(c, &draft, &rows)
+            .map_err(|_| "refund purchase changed".to_string())?;
+        store::save(c, &draft).map_err(|e| e.to_string())
+    })
+    .ok_or("database unavailable")??;
     publish_state(State::from_parts(Arc::new(draft), report, rows));
     Ok(())
 }

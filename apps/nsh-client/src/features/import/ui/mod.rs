@@ -35,7 +35,7 @@ use navi_finance::{
     account::{Account, AccountKind, AccountPurpose, defaults},
     currency::Currency,
     import::{
-        Candidate, Status, Summary, matching_kept,
+        Candidate, ExactMatch, Status, Summary, matching_kept,
         store::{Correction, Draft, Receipt},
     },
     statement::{self, Kind, Provider},
@@ -77,17 +77,42 @@ impl Panel {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ReviewFilter {
     All,
+    Outstanding,
+    Matched,
+    Ready,
+    Conflicts,
     Attention,
     Duplicates,
     Skipped,
 }
 
 impl ReviewFilter {
-    fn matches(self, status: Status) -> bool {
+    fn initial() -> Self {
+        let rows = data::rows();
+        if data::current().is_some_and(|d| !d.receipt_batch)
+            && rows.iter().any(|c| Self::Matched.matches(c))
+            && rows.iter().any(|c| Self::Outstanding.matches(c))
+        {
+            Self::Outstanding
+        } else {
+            Self::All
+        }
+    }
+
+    fn matches(self, row: &Candidate) -> bool {
         match self {
             Self::All => true,
-            Self::Attention => matches!(status, Status::NeedsAccount | Status::NeedsAttention),
-            Self::Duplicates => matches!(status, Status::Duplicate | Status::PossibleDuplicate),
+            Self::Outstanding => !Self::Matched.matches(row),
+            Self::Matched => {
+                row.status == Status::Duplicate && matches!(row.exact, Some(ExactMatch::Journal(_)))
+            }
+            Self::Ready => row.status == Status::New,
+            Self::Conflicts => row.status == Status::Conflict,
+            Self::Attention => matches!(row.status, Status::NeedsAccount | Status::NeedsAttention),
+            Self::Duplicates => {
+                row.status == Status::PossibleDuplicate
+                    || (row.status == Status::Duplicate && !Self::Matched.matches(row))
+            }
             Self::Skipped => false,
         }
     }
@@ -103,7 +128,8 @@ fn next_review(rows: &[Candidate]) -> Option<(Panel, &'static str)> {
             Status::NeedsAccount => 0,
             Status::NeedsAttention => 1,
             Status::PossibleDuplicate => 2,
-            _ => 3,
+            Status::Conflict => 3,
+            _ => 4,
         })?;
     match row.status {
         Status::NeedsAccount => Some((
@@ -111,6 +137,7 @@ fn next_review(rows: &[Candidate]) -> Option<(Panel, &'static str)> {
             tr::copy("Choose payment account", "选择付款账户"),
         )),
         Status::NeedsAttention => Some((Panel::Row(index), tr::copy("Review payment", "核对交易"))),
+        Status::Conflict => Some((Panel::Row(index), tr::copy("Compare amounts", "核对金额"))),
         Status::PossibleDuplicate => Some((
             Panel::Row(index),
             tr::copy("Review possible duplicate", "核对疑似重复"),
@@ -135,8 +162,16 @@ struct SavedBatch {
 }
 
 fn fail(error: Signal<Option<String>>, result: Result<(), String>) {
-    if result.is_err() {
-        error.set(Some(tr::failed().into()));
+    if let Err(reason) = result {
+        let message = if reason == "refund purchase changed" {
+            tr::copy(
+                "Check the linked purchase and remaining amount, or unlink the refund first.",
+                "请核对原消费和剩余可退金额，或先取消退款关联。",
+            )
+        } else {
+            tr::failed()
+        };
+        error.set(Some(message.into()));
     }
 }
 
@@ -146,7 +181,7 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
     let receipt = signal(None::<Rc<SavedBatch>>);
     let error = signal(None::<String>);
     let busy = signal(false);
-    let filter = signal(ReviewFilter::All);
+    let filter = signal(untracked(ReviewFilter::initial));
     let readers_open = signal(false);
     let opened = RefCell::new((None::<Arc<statement::Report>>, BTreeSet::new()));
     effect(move || {
@@ -287,6 +322,8 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                 {
                     readers_open.try_set(true);
                     error.try_set(Some(open_error(failure).into()));
+                } else {
+                    filter.try_set(ReviewFilter::initial());
                 }
             }
             busy.try_set(false);
@@ -339,7 +376,7 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                 dynamic(move || {
                     let summary = data::selected_summary();
                     let rows = data::rows();
-                    let pending = rows.iter().filter(|c| ReviewFilter::Attention.matches(c.status)).count();
+                    let pending = rows.iter().filter(|c| ReviewFilter::Attention.matches(c) || c.status == Status::Conflict).count();
                     let count = summary.count;
                     let draft = data::current();
                     let is_receipt_batch = draft.as_ref().is_some_and(|draft| draft.receipt_batch);
@@ -348,7 +385,7 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                     let visible = filter.get();
                     let outside_filter = if visible == ReviewFilter::All { 0 } else {
                         data::current().map_or(0, |draft| rows.iter().enumerate()
-                            .filter(|(i,c)| draft.is_selected(*i,c) && !visible.matches(c.status)).count())
+                            .filter(|(i,c)| draft.is_selected(*i,c) && !visible.matches(c)).count())
                     };
                     let discard = move || {
                         tasks::spawn_app(async move {

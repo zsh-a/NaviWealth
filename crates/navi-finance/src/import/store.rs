@@ -35,6 +35,9 @@ pub struct Draft {
     pub rules: Rules,
     pub selected: BTreeMap<usize, bool>,
     pub corrections: BTreeMap<usize, Correction>,
+    /// Statement row to explicitly chosen purchase id, never inferred on save.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub refunds: BTreeMap<usize, String>,
     /// The owner accepted a merchant enrichment for the original source row.
     /// It never changes the provider id/fingerprint or the source amount.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -198,7 +201,7 @@ impl Draft {
                     }
                 });
             }
-            if c.status != Status::Duplicate {
+            if c.exact.is_none() {
                 c.status = if crate::currency::Currency::parse(&c.row.currency).is_none()
                     || c.transaction.is_none()
                     || (c.row.kind == Kind::Refund && !self.corrections.contains_key(&i))
@@ -257,6 +260,11 @@ impl Draft {
         self.rules = merged;
         self.baseline_rules = latest;
         self.prune_pending_purposes();
+        // The original purchase might have changed or disappeared.
+        for i in self.refunds.keys() {
+            self.selected.insert(*i, false);
+        }
+        self.refunds.clear();
         // A refreshed possible duplicate always needs an explicit choice again.
         for (i, c) in self.review().iter().enumerate() {
             if c.status != Status::New {
@@ -291,6 +299,7 @@ pub fn read_parsed(
         rules: rules.clone(),
         selected: BTreeMap::new(),
         corrections: BTreeMap::new(),
+        refunds: BTreeMap::new(),
         payee_overrides: BTreeMap::new(),
         pending_purposes: BTreeMap::new(),
         journal,
@@ -485,6 +494,19 @@ fn check(draft: &Draft) -> Result<(), Error> {
     {
         return Err(Error::Invalid("import draft rows"));
     }
+    if !draft.refunds.is_empty()
+        && (draft.receipt_batch
+            || draft.refunds.iter().any(|(i, id)| {
+                *i >= report.rows.len()
+                    || id.is_empty()
+                    || draft
+                        .corrections
+                        .get(i)
+                        .is_none_or(|c| c.kind != Kind::Refund)
+            }))
+    {
+        return Err(Error::Invalid("invalid refund choice"));
+    }
     check_payee_overrides(&draft.payee_overrides)?;
     for t in &draft.journal {
         t.validate()?;
@@ -511,6 +533,7 @@ pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
             && old.receipt_batch == draft.receipt_batch
             && old.companions == draft.companions
             && old.combine == draft.combine
+            && old.refunds == draft.refunds
             && old.payee_overrides == draft.payee_overrides
     });
     if !unchanged {
@@ -627,12 +650,12 @@ pub fn dismiss_duplicate(
     super::receipts::validate_batch(&tx, &draft.parsed)?;
     let rows = draft.review();
     let row = rows.get(index).ok_or(Error::RecordChanged)?;
-    if row.status != Status::PossibleDuplicate
-        || !row
+    let similar = row.status == Status::PossibleDuplicate
+        && row
             .transaction
             .as_ref()
-            .is_some_and(|t| super::matching_kept(t, &draft.journal).next().is_some())
-    {
+            .is_some_and(|t| super::matching_kept(t, &draft.journal).next().is_some());
+    if !similar && !matches!(row.exact, Some(super::ExactMatch::Journal(_))) {
         return Err(Error::Invalid("receipt needs a saved match"));
     }
     let evidence = super::receipts::remove(&tx, draft.parsed.provider.key(), &row.id)?
@@ -685,6 +708,23 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
             return Err(Error::RecordChanged);
         }
     }
+    let batch = receipt
+        .entries
+        .iter()
+        .map(|t| t.id.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    for entry in &receipt.entries {
+        if super::refunds::links(&tx, &entry.id)?
+            .iter()
+            .any(|(refund, _)| !batch.contains(refund.as_str()))
+        {
+            return Err(Error::RecordChanged);
+        }
+        tx.execute(
+            "DELETE FROM finance_refunds WHERE refund_id=?1",
+            [&entry.id],
+        )?;
+    }
     for entry in &receipt.entries {
         tx.execute(
             "DELETE FROM finance_postings WHERE transaction_id=?1",
@@ -734,6 +774,7 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
     }) {
         return Err(Error::Invalid("selected row needs review"));
     }
+    super::refunds::check_selection(&tx, draft, &rows)?;
     // A remembered payment mapping is itself a confirmed reference. Counter-accounts
     // belong only to their selected transfers. Unused corrections never create accounts.
     if !draft.pending_purposes.is_empty() {
@@ -769,6 +810,12 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
         {
             super::receipts::route(&tx, &evidence, &entry.id)?;
             consumed_receipts.push(evidence);
+        }
+    }
+    for (i, c) in &selected {
+        if let Some(purchase) = draft.refunds.get(i) {
+            let refund = c.transaction.as_ref().ok_or(Error::RecordChanged)?;
+            super::refunds::insert(&tx, &refund.id, purchase)?;
         }
     }
     if draft.combine == Some(true) {
@@ -1201,6 +1248,131 @@ mod tests {
         assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     }
     #[test]
+    fn conflicting_order_numbers_block_both_lines_and_never_overwrite_the_ledger() {
+        let db = db();
+        let mut draft = mapped(&db);
+        let mut report = pair();
+        report.rows[1].reference = report.rows[0].reference.clone();
+        let rows = draft.review_report(&report);
+        assert!(
+            rows.iter()
+                .all(|c| c.status == Status::Conflict && !c.selected())
+        );
+        report.rows[1].amount = report.rows[0].amount;
+        let rows = draft.review_report(&report);
+        assert_eq!(rows[0].status, Status::New);
+        assert_eq!(rows[1].exact, Some(crate::import::ExactMatch::File(0)));
+        assert!(!draft.is_selected(1, &rows[1]));
+        confirm(&db, &draft).unwrap().unwrap();
+        report = pair();
+        report.rows[0].amount -= 1;
+        draft = create(&db, "later.csv", report).unwrap();
+        let rows = draft.review();
+        assert_eq!(rows[0].status, Status::Conflict);
+        assert_eq!(rows[1].status, Status::Duplicate);
+        assert!(matches!(
+            rows[0].exact,
+            Some(crate::import::ExactMatch::Journal(_))
+        ));
+        draft.selected.insert(0, true);
+        save(&db, &draft).unwrap();
+        assert!(confirm(&db, &draft).is_err());
+        assert_eq!(repository::transactions(&db).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn repeated_purchases_only_suggest_consistent_categories_and_manual_money_is_not_reposted() {
+        let db = db();
+        let draft = mapped(&db);
+        let row = &draft.parsed.rows[0];
+        let mut t = draft.review()[0].transaction.clone().unwrap();
+        t.source = Source::Manual;
+        t.id = "manual".into();
+        t.postings
+            .iter_mut()
+            .find(|p| p.account.is_cash())
+            .unwrap()
+            .account = Account::parse("资产:零钱").unwrap();
+        let mut other = t.clone();
+        other.id = "manual-2".into();
+        let mut journal = vec![t, other];
+        let candidate = crate::import::prepare(&pair(), &draft.rules, &journal).remove(0);
+        assert_eq!(candidate.status, Status::PossibleDuplicate);
+        assert!(!candidate.selected());
+        assert_eq!(
+            crate::import::suggested_category(&journal, row),
+            Some((defaults::expense("餐饮"), 2))
+        );
+        assert!(crate::import::remembered_category(&draft.rules, row).is_none());
+        journal[0]
+            .postings
+            .iter_mut()
+            .find(|p| !p.account.is_cash())
+            .unwrap()
+            .account = defaults::expense("购物");
+        assert_eq!(crate::import::suggested_category(&journal, row), None);
+    }
+
+    #[test]
+    fn partial_refund_links_are_checked_atomic_and_reversible() {
+        use crate::import::refunds;
+        let db = db();
+        let d = mapped(&db);
+        let purchase = confirm(&db, &d).unwrap().unwrap();
+        let id = "alipay:trade-9";
+        let mut report = pair();
+        for (i, row) in report.rows.iter_mut().enumerate() {
+            row.reference = Some(format!("refund-{i}"));
+            row.kind = Kind::Refund;
+            row.amount = 4000;
+            row.payee = Some("餐厅".into());
+        }
+        let mut draft = create(&db, "refund.csv", report).unwrap();
+        let rows = draft.review();
+        assert_eq!(
+            refunds::candidates(&draft, &rows, 0, refunds::returned(&db).unwrap())[0].id,
+            id
+        );
+        for i in 0..2 {
+            draft.refunds.insert(i, id.into());
+            draft.corrections.insert(
+                i,
+                Correction {
+                    kind: Kind::Refund,
+                    category: defaults::expense("餐饮"),
+                    other: None,
+                },
+            );
+        }
+        assert!(
+            refunds::candidates(&draft, &draft.review(), 1, refunds::returned(&db).unwrap())
+                .is_empty()
+        );
+        save(&db, &draft).unwrap();
+        assert!(confirm(&db, &draft).is_err());
+        assert!(refunds::links(&db, id).unwrap().is_empty());
+        assert_eq!(repository::transactions(&db).unwrap().len(), 2);
+        draft.selected.insert(1, false);
+        save(&db, &draft).unwrap();
+        let receipt = confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(refunds::returned(&db).unwrap()[id], 4000);
+        let mut invalid = receipt.entries[0].clone();
+        for p in &mut invalid.postings {
+            p.amount *= 2;
+        }
+        assert!(repository::save(&db, &invalid).is_err());
+        assert_eq!(refunds::returned(&db).unwrap()[id], 4000);
+        assert!(undo(&db, &purchase).is_err());
+        let removed = repository::remove_confirmed(&db, &receipt.entries[0]).unwrap();
+        assert!(refunds::links(&db, id).unwrap().is_empty());
+        repository::restore_removed(&db, &removed).unwrap();
+        assert_eq!(refunds::links(&db, id).unwrap().len(), 1);
+        undo(&db, &receipt).unwrap();
+        assert!(refunds::links(&db, id).unwrap().is_empty());
+        undo(&db, &purchase).unwrap();
+    }
+
+    #[test]
     fn explicit_refund_reverses_expense_and_repayment_needs_counteraccount() {
         let db = db();
         let rows = vec![
@@ -1304,8 +1476,15 @@ mod tests {
                 },
             );
         }
+        d.refunds.insert(1, "alipay:buy".into());
         save(&db, &d).unwrap();
         assert_eq!(confirm(&db, &d).unwrap().unwrap().summary().count, 2);
+        assert_eq!(
+            crate::import::refunds::links(&db, "alipay:buy")
+                .unwrap()
+                .len(),
+            1
+        );
         let entries = repository::transactions(&db).unwrap();
         assert_eq!(journal::balances(&entries)[&own], 0);
         assert_eq!(journal::balances(&entries)[&defaults::expense("餐饮")], 0);

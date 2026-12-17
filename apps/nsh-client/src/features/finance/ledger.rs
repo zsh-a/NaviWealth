@@ -15,6 +15,12 @@ use std::{
 
 use crate::infrastructure::{database as db, diagnostics};
 
+pub fn refund_links(id: &str) -> Result<Vec<(String, String)>, String> {
+    db::with(|c| navi_finance::import::refunds::links(c, id))
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())
+}
+
 pub fn linked_receipts(id: &str) -> Result<Vec<navi_finance::statement::Report>, String> {
     db::with(|c| navi_finance::import::receipts::linked(c, id))
         .ok_or("database unavailable")?
@@ -1051,6 +1057,7 @@ mod tests {
                     entry: ordinary.clone(),
                     balance_check: None,
                     linked_receipts: Vec::new(),
+                    refunds: Vec::new(),
                 };
                 assert!(matches!(remove(&ordinary), Err(RemovalError::Unavailable)));
                 assert!(matches!(

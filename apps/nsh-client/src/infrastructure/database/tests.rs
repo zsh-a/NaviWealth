@@ -1962,6 +1962,40 @@ fn explicit_purposes_roundtrip_with_archives_and_history() {
 }
 
 #[test]
+fn refund_links_migrate_and_restore_only_within_the_purchase_amount() {
+    use navi_finance::{import::refunds, repository};
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("refunds.sqlite");
+    let mut backup = navi_storage::open(&source, &MIGRATIONS[..3]).unwrap();
+    let original = spending("purchase", 3150);
+    repository::save(&backup, &original).unwrap();
+    migrate(&mut backup).unwrap();
+    assert_eq!(repository::transactions(&backup).unwrap(), [original]);
+    let add_refund = |id: &str, amount| {
+        let mut refund = spending(id, amount);
+        for p in &mut refund.postings {
+            p.amount = -p.amount;
+        }
+        repository::save(&backup, &refund).unwrap();
+        backup
+            .execute("INSERT INTO finance_refunds VALUES(?1,'purchase')", [id])
+            .unwrap();
+    };
+    add_refund("partial", 800);
+    let current = navi_storage::memory(MIGRATIONS).unwrap();
+    restore_file(&current, &source).unwrap();
+    assert_eq!(refunds::returned(&current).unwrap()["purchase"], 800);
+    let before = repository::transactions(&current).unwrap();
+    add_refund("excess", 2351);
+    assert_eq!(
+        restore_file(&current, &source),
+        Err(RestoreError::Unreadable)
+    );
+    assert_eq!(repository::transactions(&current).unwrap(), before);
+    assert_eq!(refunds::returned(&current).unwrap()["purchase"], 800);
+}
+
+#[test]
 fn financial_restore_replaces_both_domains_and_rejects_unbalanced_backup() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("both.sqlite");

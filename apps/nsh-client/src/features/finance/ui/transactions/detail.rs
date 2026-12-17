@@ -130,6 +130,45 @@ pub(super) fn body(
             ),
         }
     }
+    match crate::features::finance::ledger::refund_links(&entry.id) {
+        Ok(links) if !links.is_empty() => {
+            let journal = crate::features::finance::ledger::transactions_snapshot();
+            for (refund, purchase) in links {
+                let (label, id) = if entry.id == refund {
+                    (copy("Original purchase", "原消费"), purchase)
+                } else {
+                    (copy("Refund", "关联退款"), refund)
+                };
+                if let Some(other) = journal.iter().find(|t| t.id == id)
+                    && let Some(p) = other.own_postings().next()
+                {
+                    let value = format!(
+                        "{} · {}",
+                        s().short_date(Day(other.at.date())),
+                        currency::signed(p.amount, p.account.currency())
+                    );
+                    facts.push(
+                        linked_fact(label.into(), value, move || {
+                            presentation::follow(
+                                Detail::Transaction(source_id.with(|id| id.clone())),
+                                Link::Detail(Detail::Transaction(id.clone())),
+                                move || open.set(None),
+                            )
+                        })
+                        .into_element(),
+                    );
+                }
+            }
+        }
+        Err(_) => facts.push(
+            fact(
+                copy("Linked refunds", "关联退款"),
+                copy("Unavailable", "暂时无法读取").into(),
+            )
+            .into_element(),
+        ),
+        _ => {}
+    }
     if !entry.note.trim().is_empty() {
         facts.push(fact(copy("Note", "备注"), entry.note.clone()).into_element());
     }

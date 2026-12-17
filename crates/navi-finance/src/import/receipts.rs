@@ -1280,7 +1280,7 @@ mod tests {
             "repeated conflicting evidence is idempotent"
         );
         let next = store::open_receipts(&db).unwrap().unwrap();
-        assert_eq!(next.rows[0].status, crate::import::Status::Duplicate);
+        assert_eq!(next.rows[0].status, crate::import::Status::Conflict);
         assert_eq!(next.report.rows[0].amount, -3850);
         assert_eq!(repository::transactions(&db).unwrap().len(), 1);
     }

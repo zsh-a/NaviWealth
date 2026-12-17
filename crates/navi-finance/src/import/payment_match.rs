@@ -6,6 +6,8 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Channel {
     Bank,
+    BankStatement,
+    Recorded,
     Alipay,
     AlipayObservation,
     Wechat,
@@ -16,11 +18,34 @@ impl Channel {
     fn counterparts(self) -> &'static [Self] {
         use Channel::*;
         match self {
-            Bank => &[Alipay, AlipayObservation, Wechat, WechatObservation],
-            Alipay => &[Bank, AlipayObservation],
-            Wechat => &[Bank, WechatObservation],
-            AlipayObservation => &[Bank, Alipay, AlipayObservation],
-            WechatObservation => &[Bank, Wechat, WechatObservation],
+            Bank => &[
+                Recorded,
+                BankStatement,
+                Alipay,
+                AlipayObservation,
+                Wechat,
+                WechatObservation,
+            ],
+            BankStatement => &[
+                Recorded,
+                Bank,
+                Alipay,
+                AlipayObservation,
+                Wechat,
+                WechatObservation,
+            ],
+            Recorded => &[
+                Bank,
+                BankStatement,
+                Alipay,
+                AlipayObservation,
+                Wechat,
+                WechatObservation,
+            ],
+            Alipay => &[Recorded, Bank, BankStatement, AlipayObservation],
+            Wechat => &[Recorded, Bank, BankStatement, WechatObservation],
+            AlipayObservation => &[Recorded, Bank, BankStatement, Alipay, AlipayObservation],
+            WechatObservation => &[Recorded, Bank, BankStatement, Wechat, WechatObservation],
         }
     }
 }
@@ -33,16 +58,23 @@ struct Payment {
 
 impl Payment {
     fn from_entry(entry: &Transaction) -> Option<Self> {
-        let Source::Statement { provider, id } = &entry.source else {
-            return None;
-        };
-        let observed = id.starts_with("notice-") || super::receipts::is_observation(provider, id);
-        let channel = match provider.as_str() {
-            "bank-sms" => Channel::Bank,
-            "alipay" if observed => Channel::AlipayObservation,
-            "wechat" if observed => Channel::WechatObservation,
-            "alipay" => Channel::Alipay,
-            "wechat" => Channel::Wechat,
+        let channel = match &entry.source {
+            Source::Manual | Source::Recognition { .. } | Source::Extension { .. } => {
+                Channel::Recorded
+            }
+            Source::Statement { provider, id } => {
+                let observed =
+                    id.starts_with("notice-") || super::receipts::is_observation(provider, id);
+                match provider.as_str() {
+                    "bank-sms" => Channel::Bank,
+                    "ccb" | "cmb-credit" => Channel::BankStatement,
+                    "alipay" if observed => Channel::AlipayObservation,
+                    "wechat" if observed => Channel::WechatObservation,
+                    "alipay" => Channel::Alipay,
+                    "wechat" => Channel::Wechat,
+                    _ => return None,
+                }
+            }
             _ => return None,
         };
         let own = entry.own_postings().next()?;

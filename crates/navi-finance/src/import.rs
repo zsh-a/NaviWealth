@@ -9,6 +9,7 @@
 
 mod payment_match;
 pub mod receipts;
+pub mod refunds;
 pub mod store;
 use crate::currency::Currency;
 
@@ -194,6 +195,35 @@ fn card_signature(method: &str) -> Option<CardSignature> {
     Some(CardSignature { kind, last4 })
 }
 
+/// Repeated, consistent posted purchases can suggest a rule in the editor.
+/// This is deliberately not part of category_of or automatic eligibility.
+pub fn suggested_category(journal: &[Transaction], row: &Row) -> Option<(Account, usize)> {
+    let payee = row.payee.as_deref().filter(|p| !p.trim().is_empty())?;
+    if row.kind != Kind::Expense {
+        return None;
+    }
+    let mut previous = None;
+    let mut count = 0;
+    for entry in journal.iter().filter(|t| t.payee == payee) {
+        let mut expenses = entry.postings.iter().filter(|p| {
+            p.account.kind() == AccountKind::Expenses
+                && p.amount > 0
+                && p.account.currency().code() == row.currency
+        });
+        let Some(expense) = expenses.next() else {
+            continue;
+        };
+        if expenses.next().is_some() || previous.is_some_and(|a| a != &expense.account) {
+            return None;
+        }
+        previous = Some(&expense.account);
+        count += 1;
+    }
+    let account = previous?;
+    (count >= 2 && *account != defaults::other_expense().in_currency(account.currency()))
+        .then(|| (account.clone(), count))
+}
+
 /// The payment method a row is matched by: what the statement says, or
 /// the provider's name when it says nothing.
 pub fn method_of(provider: &Provider, row: &Row) -> String {
@@ -245,12 +275,21 @@ pub enum Status {
     New,
     /// Its provider id is already kept, or appeared earlier in the file.
     Duplicate,
+    /// An identifier is already in use for a different signed amount or currency.
+    Conflict,
     /// Something like it is kept: shown, but not selected.
     PossibleDuplicate,
     /// Its payment method is not mapped to an account yet.
     NeedsAccount,
     /// Requires an explicit local direction or counter-account.
     NeedsAttention,
+}
+
+/// Positions refer to the journal and report frozen for this review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExactMatch {
+    Journal(usize),
+    File(usize),
 }
 
 /// One row, ready for review.
@@ -261,6 +300,7 @@ pub struct Candidate {
     pub id: String,
     pub method: String,
     pub status: Status,
+    pub exact: Option<ExactMatch>,
     pub category: Account,
     /// The balanced transaction, once its own account is known.
     pub transaction: Option<Transaction>,
@@ -295,8 +335,9 @@ pub fn prepare(report: &Report, rules: &Rules, journal: &[Transaction]) -> Vec<C
 /// once or twice per candidate.
 struct DuplicateIndex<'a> {
     payments: payment_match::Index,
-    ids: HashSet<&'a str>,
-    references: HashSet<(&'a str, &'a str)>,
+    journal: &'a [Transaction],
+    ids: HashMap<&'a str, usize>,
+    references: HashMap<(&'a str, &'a str), usize>,
     postings: HashMap<&'a Account, HashMap<i64, HashSet<Date>>>,
 }
 
@@ -304,15 +345,16 @@ impl<'a> DuplicateIndex<'a> {
     fn new(journal: &'a [Transaction]) -> Self {
         let mut index = Self {
             payments: payment_match::Index::default(),
-            ids: HashSet::new(),
-            references: HashSet::new(),
+            journal,
+            ids: HashMap::new(),
+            references: HashMap::new(),
             postings: HashMap::new(),
         };
         for (i, entry) in journal.iter().enumerate() {
             index.payments.add(i, entry);
-            index.ids.insert(entry.id.as_str());
+            index.ids.insert(entry.id.as_str(), i);
             if let Source::Statement { provider, id } = &entry.source {
-                index.references.insert((provider.as_str(), id.as_str()));
+                index.references.insert((provider.as_str(), id.as_str()), i);
             }
             for posting in entry.own_postings() {
                 index
@@ -327,9 +369,11 @@ impl<'a> DuplicateIndex<'a> {
         index
     }
 
-    fn exact(&self, provider: &str, id: &str) -> bool {
-        self.references.contains(&(provider, id))
-            || self.ids.contains(format!("{provider}:{id}").as_str())
+    fn exact(&self, provider: &str, id: &str) -> Option<usize> {
+        self.references
+            .get(&(provider, id))
+            .or_else(|| self.ids.get(format!("{provider}:{id}").as_str()))
+            .copied()
     }
 
     fn possible(&self, candidate: &Transaction) -> bool {
@@ -355,9 +399,10 @@ impl<'a> DuplicateIndex<'a> {
 
 fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -> Vec<Candidate> {
     let provider = &report.provider;
-    let mut in_file = HashSet::new();
+    // A conflicting later line must also block the first occurrence. Never
+    // pick a winner based on the order of rows in the file.
     let mut seen = HashMap::new();
-    report
+    let identities: Vec<_> = report
         .rows
         .iter()
         .map(|row| {
@@ -366,13 +411,53 @@ fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -
                 .reference
                 .clone()
                 .unwrap_or_else(|| fingerprint(row, &method, &mut seen));
+            (method, id)
+        })
+        .collect();
+    let mut in_file = HashMap::new();
+    let mut conflicts = HashMap::new();
+    let mut first_indices = Vec::with_capacity(identities.len());
+    for (i, (_, id)) in identities.iter().enumerate() {
+        let first = *in_file.entry(id).or_insert(i);
+        first_indices.push(first);
+        let prior = &report.rows[first];
+        let row = &report.rows[i];
+        if prior.amount != row.amount || prior.currency != row.currency {
+            conflicts.insert(first, i);
+        }
+    }
+    report
+        .rows
+        .iter()
+        .zip(identities)
+        .enumerate()
+        .map(|(i, (row, (method, id)))| {
+            let first = first_indices[i];
             let category = category_of(rules, row);
             let own = rules.own(provider, &method);
             let transaction = own
                 .as_ref()
                 .and_then(|own| transaction(provider, row, &id, own, &category));
-            let duplicate = index.exact(provider.key(), &id) || !in_file.insert(id.clone());
-            let status = if duplicate {
+            let (exact, conflict) = if let Some(j) = index.exact(provider.key(), &id) {
+                let same = index.journal[j]
+                    .own_postings()
+                    .any(|p| p.amount == row.amount && p.account.currency().code() == row.currency);
+                (Some(ExactMatch::Journal(j)), !same)
+            } else if let Some(&other) = conflicts.get(&first) {
+                let peer = if row.amount == report.rows[first].amount
+                    && row.currency == report.rows[first].currency
+                {
+                    other
+                } else {
+                    first
+                };
+                (Some(ExactMatch::File(peer)), true)
+            } else {
+                ((first != i).then_some(ExactMatch::File(first)), false)
+            };
+            let status = if conflict {
+                Status::Conflict
+            } else if exact.is_some() {
                 Status::Duplicate
             } else if Currency::parse(&row.currency).is_none()
                 || own
@@ -396,6 +481,7 @@ fn prepare_indexed(report: &Report, rules: &Rules, index: &DuplicateIndex<'_>) -
                 id,
                 method,
                 status,
+                exact,
                 category,
                 transaction,
             }
@@ -693,7 +779,7 @@ mod tests {
             index.possible(&boundary),
             matching_kept(&boundary, &journal).next().is_some()
         );
-        assert_eq!(index.exact(report.provider.key(), &template.id), journal.iter().any(|t|
+        assert_eq!(index.exact(report.provider.key(), &template.id).is_some(), journal.iter().any(|t|
             t.id == format!("{}:{}", report.provider.key(), template.id)
                 || matches!(&t.source, Source::Statement { provider, id } if provider == report.provider.key() && id == &template.id)
         ));

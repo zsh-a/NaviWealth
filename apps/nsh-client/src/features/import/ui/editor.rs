@@ -9,6 +9,19 @@ pub(super) fn panel_actions(
     let close = move || panel.set(None);
     if let Panel::Row(i) = p
         && let Some(draft) = data::current()
+        && draft.receipt_batch
+        && data::rows()
+            .get(i)
+            .is_some_and(|c| matches!(c.exact, Some(ExactMatch::Journal(_))))
+    {
+        return view().child(
+            Btn::secondary()
+                .label(|| tr::copy("Remove receipt only", "仅移出凭证").into())
+                .on_press(move || dismiss(&draft, i)),
+        );
+    }
+    if let Panel::Row(i) = p
+        && let Some(draft) = data::current()
         && let Some(row) = data::rows().get(i)
         && row.status == Status::PossibleDuplicate
     {
@@ -299,7 +312,7 @@ pub(super) fn edit_row(
     if let Some(item) = c.row.item.as_ref().filter(|item| !item.is_empty()) {
         facts.push((tr::copy("Description", "说明").into(), item.clone()));
     }
-    if d.receipt_batch
+    if (d.receipt_batch || c.exact.is_some())
         && let Some(reference) = &c.row.reference
         && !c.row.is_payment_notice()
         && !reference.starts_with("auto-")
@@ -362,6 +375,26 @@ pub(super) fn edit_row(
     } else {
         body = body.child(detail_kit::facts(source, facts));
     }
+    if let Some(exact) = c.exact {
+        let title = match exact {
+            ExactMatch::Journal(_) => tr::copy("Existing record", "账本记录"),
+            ExactMatch::File(_) => tr::copy("Same reference in file", "文件内相同单号"),
+        };
+        let note = if c.status == Status::Conflict {
+            tr::copy(
+                "Same reference, different amount, direction or currency. Check the original. This row won’t be imported.",
+                "单号相同，但金额、方向或币种不同。请核对原交易，本行不会导入。",
+            )
+        } else {
+            tr::copy(
+                "This row is already accounted for and won’t be imported again.",
+                "已匹配到相同记录，本行不会重复导入。",
+            )
+        };
+        return body
+            .child(detail_kit::fact(title, match_detail(&d, exact)))
+            .child(text(note).typo(Type::Body).text_color(color::body()));
+    }
     if crate::extension_host::enrich_available() {
         body = body.child(enrichment_panel(i, error));
     }
@@ -422,6 +455,9 @@ pub(super) fn edit_row(
         }
     }
     let mut fields = view().gap_3();
+    if !d.receipt_batch && c.row.kind == Kind::Refund && c.transaction.is_some() {
+        fields = fields.child(refund_choices(&d, i, error));
+    }
     let mut types = view().flex_row().flex_wrap().gap_2();
     for (kind, label) in [
         (Kind::Expense, s().spending),
@@ -435,6 +471,9 @@ pub(super) fn edit_row(
         types = types.child(choice_chip(label.into(), active, move || {
             haptic(Haptic::Selection);
             let result = data::update(|d| {
+                if kind != Kind::Refund {
+                    d.refunds.remove(&i);
+                }
                 let target = if kind == Kind::Income {
                     AccountKind::Income
                 } else {
@@ -551,7 +590,7 @@ pub(super) fn edit_row(
                     .typo(Type::Subhead)
                     .text_color(color::muted()),
             )
-            .child(remember_category(&d, &c, error))
+            .child(remember_category(&d, i, &c, error))
             .child(chips);
     }
 
@@ -579,12 +618,51 @@ fn pending_rule(draft: &Draft, row: &Candidate) -> bool {
 
 pub(super) fn remember_category(
     draft: &Draft,
+    i: usize,
     row: &Candidate,
     error: Signal<Option<String>>,
 ) -> Option<AnyElement> {
     let payee = row.row.payee.clone()?;
     let category = row.category.clone();
     let remember = pending_rule(draft, row);
+    if !draft.rules.payees.contains_key(&payee)
+        && !draft.corrections.contains_key(&i)
+        && let Some((suggested, n)) =
+            navi_finance::import::suggested_category(&draft.journal, &row.row)
+    {
+        let name = crate::features::finance::ui::transactions::category_label(&suggested);
+        let title = if crate::i18n::catalog::is_zh() {
+            format!("此前 {n} 笔都记为「{name}」")
+        } else {
+            format!("{n} past purchases were marked {name}")
+        };
+        return Some(
+            view()
+                .gap_2()
+                .child(text(title).typo(Type::Subhead).text_color(color::body()))
+                .child(
+                    Btn::tonal()
+                        .label(|| tr::copy("Apply and remember category", "采用并记住分类").into())
+                        .on_press(move || {
+                            fail(
+                                error,
+                                data::update(|d| {
+                                    d.rules.remember_payee(&payee, suggested.clone());
+                                    d.corrections.insert(
+                                        i,
+                                        Correction {
+                                            kind: Kind::Expense,
+                                            category: suggested.clone(),
+                                            other: None,
+                                        },
+                                    );
+                                }),
+                            )
+                        }),
+                )
+                .into_element(),
+        );
+    }
     if draft.baseline_rules.payees.get(&payee) == Some(&category)
         && draft.rules.payees.get(&payee) == Some(&category)
     {
@@ -616,6 +694,116 @@ pub(super) fn remember_category(
         )
         .into_element(),
     )
+}
+
+pub(super) fn match_detail(draft: &Draft, exact: ExactMatch) -> String {
+    match exact {
+        ExactMatch::Journal(i) => {
+            let entry = &draft.journal[i];
+            let amounts = entry
+                .own_postings()
+                .map(|p| {
+                    format!(
+                        "{} {}",
+                        selected_account_label(&p.account),
+                        crate::features::finance::ui::currency::signed(
+                            p.amount,
+                            p.account.currency()
+                        )
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            format!("{} · {amounts}", transaction_date(entry.at, true, false))
+        }
+        ExactMatch::File(i) => {
+            let rows = data::rows();
+            let other = &rows[i];
+            format!(
+                "{} {} · {}",
+                tr::copy("Line", "来源行"),
+                other.row.line.unwrap_or(i + 1),
+                row_amount(other)
+            )
+        }
+    }
+}
+
+fn refund_choices(draft: &Draft, i: usize, error: Signal<Option<String>>) -> Option<AnyElement> {
+    use navi_finance::import::refunds;
+    let rows = data::rows();
+    let used = crate::infrastructure::database::with(refunds::returned)?.ok()?;
+    let candidates = refunds::candidates(draft, &rows, i, used);
+    let current = draft.refunds.get(&i);
+    if candidates.is_empty() && current.is_none() {
+        return None;
+    }
+    let mut options = Vec::with_capacity(candidates.len());
+    for entry in candidates {
+        let id = entry.id.clone();
+        let selected = current == Some(&id);
+        let category = refunds::category(entry)?.clone();
+        let name = crate::features::finance::ui::transactions::category_label(&category);
+        let posting = entry.own_postings().next()?;
+        let amount = crate::features::finance::ui::currency::signed(
+            posting.amount,
+            posting.account.currency(),
+        );
+        let label = format!(
+            "{} · {amount} · {name}",
+            transaction_date(entry.at, true, false)
+        );
+        options.push((id, category, label, selected));
+    }
+    options.sort_by_key(|option| !option.3);
+    let stale = current.is_some() && !options.iter().any(|option| option.3);
+    let limit = signal(5);
+    let choices = view()
+        .gap_2()
+        .child(stale.then(|| {
+            Btn::ghost()
+                .label(|| tr::copy("Unlink purchase", "取消原消费关联").into())
+                .on_press(move || {
+                    fail(
+                        error,
+                        data::update(|d| {
+                            d.refunds.remove(&i);
+                        }),
+                    )
+                })
+        }))
+        .child(dynamic(move || {
+            let visible = limit.get();
+            let mut list = view().gap_2();
+            for (id, category, label, selected) in options.iter().take(visible).cloned() {
+                list = list.child(choice_chip(label, selected, move || {
+                    fail(
+                        error,
+                        data::update(|d| {
+                            if selected {
+                                d.refunds.remove(&i);
+                            } else {
+                                d.refunds.insert(i, id.clone());
+                                d.corrections.insert(
+                                    i,
+                                    Correction {
+                                        kind: Kind::Refund,
+                                        category: category.clone(),
+                                        other: None,
+                                    },
+                                );
+                            }
+                        }),
+                    )
+                }));
+            }
+            list.child((visible < options.len()).then(|| {
+                Btn::ghost()
+                    .label(|| tr::copy("Earlier purchases", "更早的消费").into())
+                    .on_press(move || limit.set(visible + 5))
+            }))
+        }));
+    Some(detail_kit::group(tr::copy("Link to purchase", "关联原消费"), choices).into_element())
 }
 
 fn comparisons(candidate: &Transaction, entries: &[&Transaction]) -> View {
