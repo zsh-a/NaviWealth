@@ -212,6 +212,26 @@ fn seed(dir: &Path) -> rusqlite::Connection {
 }
 
 #[test]
+fn multiple_today_drafts_open_the_queue_without_choosing_for_the_owner() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = seed(dir.path());
+    db.execute("INSERT INTO capture_drafts(id,created_at_ms,body)
+        SELECT 'also-pending',created_at_ms,json_set(body,'$.id','also-pending','$.input','Second draft')
+        FROM capture_drafts WHERE id='today-pending'", []).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    ready(&mut app, "records")?;
+    app.wait_for("id:extension-action-record-review-0")?;
+    app.wait_for("id:extension-action-record-review-1")?;
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM capture_drafts", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
 fn generated_today_exact_totals_record_preview_contributions_and_native_commands()
 -> Result<(), String> {
     use nsh_core::geometry::{Points, Size};
@@ -389,17 +409,14 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());
-    ready(&mut app, "records")?;
-    app.wait_for("text:Pending · 1")?;
-    app.wait_for("id:extension-action-record-review-0")?;
+    ready(&mut app, "review-draft")?;
+    app.wait_for("Confirm and save")?;
     assert_eq!(
         db.query_row("SELECT count(*) FROM capture_drafts", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
         1
     );
-    app.press_ready("id:extension-action-record-review-0")?;
-    app.wait_for("Confirm and save")?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM weights WHERE day='2026-12-05'",
@@ -415,6 +432,6 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.press_ready("label:Today")?;
     app.wait_for("label:Latest weight · 2026-12-05")?;
     app.wait_for("text:69.0 kg")?;
-    assert!(!app.screen().matches("id:extension-action-records")?);
+    assert!(!app.screen().matches("id:extension-action-review-draft")?);
     Ok(())
 }

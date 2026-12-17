@@ -857,7 +857,7 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
         && old.rules == draft.rules
         && old.corrections == draft.corrections
         && old.payee_overrides == draft.payee_overrides
-        && old.journal == draft.journal
+        && Arc::ptr_eq(&old.journal, &draft.journal)
     {
         previous
     } else {

@@ -56,6 +56,17 @@ pub(crate) fn today_action(target: TodayAction) -> Result<(), String> {
         TodayAction::StatementImport => nav::push(Route::ReceiptReview),
         TodayAction::StatementFile => nav::push(Route::StatementImport),
         TodayAction::ModelSettings => nav::push(Route::ModelSettings),
+        TodayAction::ReviewDraft => {
+            let single = crate::features::capture::workflow::project(|drafts| match drafts {
+                [draft] => Some(draft.id.clone()),
+                _ => None,
+            });
+            if let Some(id) = single {
+                crate::features::assistant::ui::open_capture_session(&id)?;
+            } else {
+                return today_action(TodayAction::Records);
+            }
+        }
         TodayAction::Records => {
             nav::truncate(0);
             nav::select(nav::Tab::Records);

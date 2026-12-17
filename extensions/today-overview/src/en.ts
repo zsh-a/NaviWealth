@@ -1,5 +1,9 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 核对草稿
+  rsnaqq: "Review draft",
+  // 记一笔
+  fop1or: "Add record",
   // 今日摄入
   j6axrn: "Intake today",
   // %{meals} 餐饮食记录
@@ -81,8 +85,6 @@ export const en: Readonly<Record<string, string>> = {
   "12upsb5": "Last week's reading is ready to generate",
   // 请授权读取今日记录，可在扩展权限中更改授权。
   fwxsbn: "Allow reading today's records. You can change this in extension permissions.",
-  // 今日尚无记录。
-  "8p4go1": "No records today.",
   // 今天
   "1aoxkkc": "Today",
   // 设置

@@ -57,6 +57,7 @@ pub enum Failure {
     Newer,
     Storage,
     PhotoRead,
+    InvalidSnapshot,
     /// A backup file needs a passphrase of at least 8 characters, typed or kept.
     NoPassphrase,
     PassphraseMismatch,
@@ -76,7 +77,9 @@ pub(crate) fn record_result<T>(diagnostic: Operation, result: &Result<T, Failure
         Failure::Unauthorized => "backup.authentication",
         Failure::Server(_) => "backup.server",
         Failure::Storage | Failure::PhotoRead => "backup.storage",
-        Failure::NotABackup | Failure::Older | Failure::Newer => "backup.invalid_backup",
+        Failure::InvalidSnapshot | Failure::NotABackup | Failure::Older | Failure::Newer => {
+            "backup.invalid_backup"
+        }
         Failure::WrongPassphrase | Failure::NoPassphrase | Failure::PassphraseMismatch => {
             "backup.password"
         }

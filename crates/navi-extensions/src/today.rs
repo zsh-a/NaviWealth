@@ -119,6 +119,8 @@ pub struct TodayWearable {
 #[serde(rename_all = "kebab-case")]
 pub enum TodayAction {
     NewEntry,
+    /// Open the sole pending draft. If the queue changed, show the list.
+    ReviewDraft,
     Records,
     DayRecords,
     Spending,

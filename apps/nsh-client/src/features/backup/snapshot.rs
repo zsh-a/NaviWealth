@@ -41,9 +41,13 @@ pub(super) struct Sealed {
 
 impl Snapshot {
     pub async fn capture(key: String, with_photos: bool, now: i64) -> Result<Self, Failure> {
-        let (database, names) = db::export_snapshot(with_photos)
-            .await
-            .map_err(|_| Failure::Storage)?;
+        let (database, names) =
+            db::export_snapshot(with_photos)
+                .await
+                .map_err(|error| match error {
+                    db::SnapshotError::Storage => Failure::Storage,
+                    db::SnapshotError::Invalid => Failure::InvalidSnapshot,
+                })?;
         let dir = photos::folder();
         let expected = names.len();
         let archive = workflow::archive_config();

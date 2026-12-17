@@ -2227,6 +2227,26 @@ fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
 }
 
 #[test]
+fn export_rejects_an_unbalanced_ledger_before_sealing() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = navi_storage::memory(MIGRATIONS).unwrap();
+    navi_finance::repository::save(&db, &spending("purchase", 3150)).unwrap();
+    db.execute(
+        "UPDATE finance_postings SET amount=amount+1 WHERE position=0",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        snapshot_file(&db, &dir.path().join("invalid.sqlite")),
+        Err(SnapshotError::Invalid)
+    );
+    let amount: i64 = db
+        .query_row("SELECT sum(amount) FROM finance_postings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(amount, 1, "preflight must not repair live data");
+}
+
+#[test]
 fn snapshots_empty_public_caches_and_keep_the_records() {
     // Leave a full day before now: the fixture fetches the bar at 01:00
     // on the following day, which must not be in the future before 01:00 UTC.

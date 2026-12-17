@@ -150,11 +150,7 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
     let dir = tempfile::tempdir().unwrap();
     seed(dir.path(), 85);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    // Today summarizes the waiting drafts; they open on Records.
-    let selector = "id:extension-action-records";
-    app.press_ready(selector)?;
-    let selector = "id:extension-action-record-review-0";
-    app.press_ready(selector)?;
+    app.press_ready("id:extension-action-review-draft")?;
     app.wait_for("id:conversation-message-review-card")?;
     app.wait(Duration::from_millis(250))?;
     let card = app

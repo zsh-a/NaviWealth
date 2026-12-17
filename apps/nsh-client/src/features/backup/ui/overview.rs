@@ -89,6 +89,10 @@ pub fn failure_copy(failure: Failure) -> String {
         .into(),
         Failure::Newer => s().backup_newer.to_owned(),
         Failure::Storage => s().backup_storage.to_owned(),
+        Failure::InvalidSnapshot => copy(
+            "The data check failed. No backup was created. Keep your last good backup and the data on this device.",
+            "数据校验未通过，未生成备份。请保留上次可用的备份和本机数据。",
+        ).into(),
         Failure::PhotoRead => copy(
             "Could not read a photo. No backup was created.",
             "有照片无法读取，未创建备份。",

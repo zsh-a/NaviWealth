@@ -9,7 +9,7 @@ use crate::{
 };
 use navi_storage::sqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Correction {
@@ -46,7 +46,8 @@ pub struct Draft {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pending_purposes: BTreeMap<Account, AccountPurpose>,
     /// Exact state reviewed, for optimistic confirmation against fresh truth.
-    pub journal: Vec<Transaction>,
+    #[serde(skip)]
+    pub journal: Arc<Vec<Transaction>>,
     pub baseline_rules: Rules,
 }
 
@@ -232,7 +233,7 @@ impl Draft {
             && self.selected.get(&index).copied().unwrap_or(row.selected())
     }
     pub fn refresh(&mut self, connection: &Connection) -> Result<(), Error> {
-        self.journal = repository::transactions(connection)?;
+        self.journal = Arc::new(repository::transactions(connection)?);
         let latest = repository::rules(connection)?;
         let mut merged = latest.clone();
         for (provider, methods) in &self.rules.methods {
@@ -260,18 +261,18 @@ impl Draft {
         self.rules = merged;
         self.baseline_rules = latest;
         self.prune_pending_purposes();
+        self.invalidate_matches();
+        Ok(())
+    }
+
+    fn invalidate_matches(&mut self) {
         // The original purchase might have changed or disappeared.
         for i in self.refunds.keys() {
             self.selected.insert(*i, false);
         }
         self.refunds.clear();
-        // A refreshed possible duplicate always needs an explicit choice again.
-        for (i, c) in self.review().iter().enumerate() {
-            if c.status != Status::New {
-                self.selected.remove(&i);
-            }
-        }
-        Ok(())
+        // A new or changed duplicate must never inherit approval.
+        self.selected.retain(|_, selected| !*selected);
     }
 }
 
@@ -302,7 +303,7 @@ pub fn read_parsed(
         refunds: BTreeMap::new(),
         payee_overrides: BTreeMap::new(),
         pending_purposes: BTreeMap::new(),
-        journal,
+        journal: Arc::new(journal),
         baseline_rules: rules,
     };
     let rows = draft.review_report(&report);
@@ -401,9 +402,14 @@ fn write_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<()
     {
         prepared.rows = prepared.draft.review_report(&prepared.report);
     }
+    persist(connection, &prepared.draft, false)
+}
+
+fn persist(connection: &Connection, draft: &Draft, needs_review: bool) -> Result<(), Error> {
     connection.execute(
-        "INSERT INTO finance_import_drafts VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET body=excluded.body",
-        [serde_json::to_string(&prepared.draft)?],
+        "INSERT INTO finance_import_drafts(singleton,body,needs_review) VALUES(1,?1,?2)
+         ON CONFLICT(singleton) DO UPDATE SET body=excluded.body, needs_review=excluded.needs_review",
+        params![serde_json::to_string(draft)?,needs_review],
     )?;
     Ok(())
 }
@@ -425,7 +431,19 @@ pub(super) fn create_parsed(
 }
 
 pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
-    let mut query = connection.prepare("SELECT singleton,body FROM finance_import_drafts")?;
+    let Some((mut draft, stale)) = stored(connection)? else {
+        return Ok(None);
+    };
+    draft.journal = Arc::new(repository::transactions(connection)?);
+    if stale {
+        draft.invalidate_matches();
+    }
+    Ok(Some(draft))
+}
+
+fn stored(connection: &Connection) -> Result<Option<(Draft, bool)>, Error> {
+    let mut query =
+        connection.prepare("SELECT singleton,body,needs_review FROM finance_import_drafts")?;
     let mut rows = query.query([])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
@@ -434,12 +452,17 @@ pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
         return Err(Error::Invalid("import draft key"));
     }
     let body: String = row.get(1)?;
+    let stale = match row.get::<_, i64>(2)? {
+        0 => false,
+        1 => true,
+        _ => return Err(Error::Invalid("invalid review state")),
+    };
     if rows.next()?.is_some() {
         return Err(Error::Invalid("multiple import drafts"));
     }
     let draft: Draft = serde_json::from_str(&body)?;
     check(&draft)?;
-    Ok(Some(draft))
+    Ok(Some((draft, stale)))
 }
 
 fn check_pending_purposes(purposes: &BTreeMap<Account, AccountPurpose>) -> Result<(), Error> {
@@ -508,26 +531,28 @@ fn check(draft: &Draft) -> Result<(), Error> {
         return Err(Error::Invalid("invalid refund choice"));
     }
     check_payee_overrides(&draft.payee_overrides)?;
-    for t in &draft.journal {
-        t.validate()?;
-    }
     Ok(())
 }
 pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
     draft.check_purposes()?;
     draft.check_active_accounts(connection)?;
-    let source: Option<String> = connection
+    let source: Option<(String, bool)> = connection
         .query_row(
-            "SELECT body FROM finance_import_drafts WHERE singleton=1",
+            "SELECT body,needs_review FROM finance_import_drafts WHERE singleton=1",
             [],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    let old = source
-        .as_deref()
-        .map(serde_json::from_str::<Draft>)
-        .transpose()?;
-    let unchanged = old.is_some_and(|old| {
+    let Some((source, stale)) = source else {
+        check(draft)?;
+        return persist(
+            connection,
+            draft,
+            repository::transactions(connection)? != *draft.journal,
+        );
+    };
+    let old: Draft = serde_json::from_str(&source)?;
+    let unchanged = {
         old.parsed == draft.parsed
             && old.name == draft.name
             && old.receipt_batch == draft.receipt_batch
@@ -535,13 +560,14 @@ pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
             && old.combine == draft.combine
             && old.refunds == draft.refunds
             && old.payee_overrides == draft.payee_overrides
-    });
+    };
     if !unchanged {
         check(draft)?;
     }
-    connection.execute("INSERT INTO finance_import_drafts VALUES(1,?1) ON CONFLICT(singleton) DO UPDATE SET body=excluded.body",[serde_json::to_string(draft)?])?;
-    Ok(())
+    let still_stale = stale && repository::transactions(connection)? != *draft.journal;
+    persist(connection, draft, still_stale)
 }
+
 pub(crate) fn rename_account(
     connection: &Connection,
     old: &Account,
@@ -566,13 +592,6 @@ pub(crate) fn rename_account(
             edit.other = Some(new.clone())
         }
     }
-    for t in &mut draft.journal {
-        for p in &mut t.postings {
-            if &p.account == old {
-                p.account = new.clone()
-            }
-        }
-    }
     save(connection, &draft)
 }
 
@@ -595,7 +614,7 @@ pub fn discard(connection: &Connection) -> Result<(), Error> {
 pub fn discard_traced(connection: &Connection) -> Result<Vec<String>, Error> {
     let tx = connection.unchecked_transaction()?;
     let mut traces = Vec::new();
-    if let Some(draft) = active(&tx)?
+    if let Some((draft, _)) = stored(&tx)?
         && draft.receipt_batch
     {
         let report = draft.report();
@@ -614,7 +633,7 @@ pub fn discard_traced(connection: &Connection) -> Result<Vec<String>, Error> {
     Ok(traces)
 }
 pub fn validate(connection: &Connection) -> Result<(), Error> {
-    if let Some(draft) = active(connection)? {
+    if let Some((draft, _)) = stored(connection)? {
         draft.check_active_accounts(connection)?;
         if draft.receipt_batch {
             draft.validate_receipts(connection)?;
@@ -643,8 +662,7 @@ pub fn dismiss_duplicate(
 ) -> Result<(Dismissed, Option<Draft>), Error> {
     let tx = connection.unchecked_transaction()?;
     let mut draft = active(&tx)?.ok_or(Error::RecordChanged)?;
-    if !draft.receipt_batch || &draft != expected || repository::transactions(&tx)? != draft.journal
-    {
+    if !draft.receipt_batch || &draft != expected {
         return Err(Error::RecordChanged);
     }
     super::receipts::validate_batch(&tx, &draft.parsed)?;
@@ -736,7 +754,7 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
         super::receipts::restore(&tx, evidence)?;
     }
     // The next receipt batch may already be on screen when Undo is tapped.
-    if let Some(mut draft) = active(&tx)?.filter(|d| d.receipt_batch) {
+    if let Some((mut draft, _)) = stored(&tx)?.filter(|(d, _)| d.receipt_batch) {
         draft.refresh(&tx)?;
         save(&tx, &draft)?;
     }
@@ -747,12 +765,18 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
 /// None means the journal changed: retain the draft and show the new review.
 pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>, Error> {
     let tx = connection.unchecked_transaction()?;
-    if active(&tx)?.as_ref() != Some(draft) {
+    let (mut current, stale) = stored(&tx)?.ok_or(Error::RecordChanged)?;
+    if repository::transactions(&tx)? != *draft.journal {
+        return Ok(None);
+    }
+    if stale {
+        current.invalidate_matches();
+    }
+    current.journal = Arc::clone(&draft.journal);
+    if &current != draft {
         return Err(Error::Invalid("import review changed"));
     }
-    if repository::transactions(&tx)? != draft.journal
-        || repository::rules(&tx)? != draft.baseline_rules
-    {
+    if repository::rules(&tx)? != draft.baseline_rules {
         return Ok(None);
     }
     if draft.receipt_batch {
@@ -1229,6 +1253,105 @@ mod tests {
         assert_eq!(active(&db).unwrap(), Some(d));
         assert!(repository::accounts(&db).unwrap().is_empty());
     }
+    #[test]
+    fn compact_review_migrates_an_open_statement_and_stays_independent_of_history_size() {
+        let db = navi_storage::memory(&[
+            include_str!("../schema.sql"),
+            include_str!("../receipt_routes.sql"),
+            include_str!("../refunds.sql"),
+        ])
+        .unwrap();
+        let mut draft = read_parsed("pending.csv", pair(), Rules::default(), vec![])
+            .unwrap()
+            .draft;
+        draft.selected.insert(0, false);
+        let empty_size = serde_json::to_vec(&draft).unwrap().len();
+        let mut rules = Rules::default();
+        rules.remember_method(
+            Provider::Alipay,
+            "银行卡",
+            Account::parse("资产:银行").unwrap(),
+        );
+        let mut template = read_parsed("history.csv", pair(), rules, vec![])
+            .unwrap()
+            .rows[0]
+            .transaction
+            .take()
+            .unwrap();
+        template.source = Source::Manual;
+        let tx = db.unchecked_transaction().unwrap();
+        for i in 0..10_000 {
+            template.id = format!("manual-{i}");
+            repository::save_in_transaction(&tx, &template).unwrap();
+        }
+        tx.commit().unwrap();
+        let mut old = serde_json::to_value(&draft).unwrap();
+        old["journal"] = serde_json::to_value(repository::transactions(&db).unwrap()).unwrap();
+        db.execute(
+            "INSERT INTO finance_import_drafts VALUES(1,?1)",
+            [old.to_string()],
+        )
+        .unwrap();
+        db.execute_batch(include_str!("../compact_drafts.sql"))
+            .unwrap();
+        let resumed = active(&db).unwrap().unwrap();
+        assert_eq!(resumed.journal.len(), 10_000);
+        assert_eq!(resumed.selected, draft.selected);
+        assert_eq!(resumed.parsed, draft.parsed);
+        save(&db, &resumed).unwrap();
+        let bytes: i64 = db
+            .query_row(
+                "SELECT length(CAST(body AS BLOB)) FROM finance_import_drafts",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(bytes, empty_size as i64);
+        eprintln!(
+            "Two-row draft, 10,000 transactions: {} bytes before migration, {bytes} after; empty history {empty_size}",
+            old.to_string().len()
+        );
+    }
+
+    #[test]
+    fn resumed_review_rebuilds_history_and_expires_only_stale_approvals() {
+        let db = db();
+        let mut draft = mapped(&db);
+        let mut entry = draft.review()[0].transaction.clone().unwrap();
+        discard(&db).unwrap();
+        entry.source = Source::Manual;
+        entry.id = "previous".into();
+        entry.note = "x".repeat(2048);
+        repository::save(&db, &entry).unwrap();
+        draft = mapped(&db);
+        assert!(Arc::ptr_eq(&draft.journal, &draft.clone().journal));
+        draft.selected.insert(0, true);
+        draft.selected.insert(1, false);
+        save(&db, &draft).unwrap();
+        let body: String = db
+            .query_row("SELECT body FROM finance_import_drafts", [], |r| r.get(0))
+            .unwrap();
+        assert!(!body.contains(&entry.note));
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&body)
+                .unwrap()
+                .get("journal")
+                .is_none()
+        );
+        assert_eq!(active(&db).unwrap().as_ref(), Some(&draft));
+        entry.payee = "Updated".into();
+        repository::save(&db, &entry).unwrap();
+        assert_eq!(confirm(&db, &draft).unwrap(), None);
+        let mut resumed = active(&db).unwrap().unwrap();
+        assert_eq!(resumed.journal[0], entry);
+        assert_eq!(resumed.review()[0].status, Status::PossibleDuplicate);
+        assert!(!resumed.is_selected(0, &resumed.review()[0]));
+        assert!(!resumed.is_selected(1, &resumed.review()[1]));
+        resumed.selected.insert(0, true);
+        save(&db, &resumed).unwrap();
+        assert_eq!(confirm(&db, &resumed).unwrap().unwrap().entries().len(), 1);
+    }
+
     #[test]
     fn concurrent_import_requires_fresh_review() {
         let db = db();

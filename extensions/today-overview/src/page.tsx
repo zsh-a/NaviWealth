@@ -43,7 +43,7 @@ function wideMetrics() {
 }
 
 type TodayActions = { action: (target: NaviExtension.TodayAction) => void };
-type SpendingSummary = Pick<Summary, "ledger_present" | "spending" | "spending_count" | "budget">;
+type SpendingSummary = Pick<Summary, "spending" | "spending_count" | "budget">;
 
 function grouped(value: number) {
   return Math.round(value)
@@ -72,7 +72,7 @@ function Track(props: { ratio: number; over: boolean; label: string }) {
 }
 
 function hasSpending(s: SpendingSummary) {
-  return s.ledger_present || !!s.budget || s.spending.length > 0;
+  return !!s.budget || s.spending.length > 0;
 }
 
 // A formatted amount must always fit, including currency prefixes and cents.
@@ -128,16 +128,62 @@ function IntakeGoal(props: TodayActions & { goal: number | null }) {
   };
 }
 
-function LogWeight(props: TodayActions) {
+function LogWeight(props: TodayActions & { shortcut?: boolean }) {
   return (
     <Action
       label={tr("记录体重")}
       id="log-weight"
-      variant="quiet"
+      variant={props.shortcut ? "tonal" : "quiet"}
       size="compact"
       leading={<DesignIcon icon="scale" size={15} tone="accent" />}
       run={() => props.action("log-weight")}
     />
+  );
+}
+
+function QuickActions(
+  props: TodayActions & {
+    ready: boolean;
+    importing: boolean;
+    favorites: boolean;
+    weigh: boolean;
+  },
+) {
+  return (
+    <View testID="today-actions" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8 }}>
+      {props.ready ? (
+        <Action
+          id="new-entry"
+          label={tr("记一笔")}
+          leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
+          variant="tonal"
+          size="compact"
+          run={() => props.action("new-entry")}
+        />
+      ) : (
+        !props.importing && (
+          <Action
+            id="statement-file"
+            label={tr("导入账单")}
+            leading={<DesignIcon icon="import" size={15} tone="accent" />}
+            variant="tonal"
+            size="compact"
+            run={() => props.action("statement-file")}
+          />
+        )
+      )}
+      {props.favorites && (
+        <Action
+          label={tr("收藏餐食")}
+          id="favorite-meals"
+          variant="tonal"
+          size="compact"
+          leading={<DesignIcon icon="meal" size={15} tone="accent" />}
+          run={() => props.action("favorite-meals")}
+        />
+      )}
+      {props.weigh && <LogWeight shortcut action={props.action} />}
+    </View>
   );
 }
 
@@ -416,6 +462,7 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
 function Body(
   props: TodayActions & {
     lead: boolean;
+    showLog: boolean;
     day: string;
     body: Summary["body"];
     wearable: Summary["garmin"]["summary"];
@@ -513,7 +560,7 @@ function Body(
           ) : (
             <DesignText variant="headline">{tr("身体")}</DesignText>
           )}
-          <LogWeight action={props.action} />
+          {props.showLog && <LogWeight action={props.action} />}
         </View>
         {!single && (
           <View
@@ -660,8 +707,8 @@ export function Page(props: NativePageProps) {
           const nutrition = section(() => current().nutrition);
           const goal = computed(() => current().goal_kcal);
           const spending = section(() => {
-            const { ledger_present, spending, spending_count, budget } = current();
-            return { ledger_present, spending, spending_count, budget };
+            const { spending, spending_count, budget } = current();
+            return { spending, spending_count, budget };
           });
           const single = computed(() => !hasSpending(spending()));
           const columns = computed(() => paired(current()));
@@ -687,9 +734,8 @@ export function Page(props: NativePageProps) {
           const bodyFirst = computed(
             () => !firstUse() && !current().spending.length && !nutrition() && hasBody(),
           );
-          const shortcuts = computed(
-            () => !firstUse() && !hasBody() && !nutrition() && current().goal_kcal == null,
-          );
+          const showShortcuts = computed(() => !firstUse() || current().has_favorites);
+          const weigh = computed(() => current().body?.day !== current().day);
           const body = () => (
             <Body
               day={current().day}
@@ -697,6 +743,7 @@ export function Page(props: NativePageProps) {
               wearable={wearable()}
               action={action}
               lead={bodyFirst()}
+              showLog={!showShortcuts() || !weigh()}
             />
           );
           const totals = () => (
@@ -746,10 +793,8 @@ export function Page(props: NativePageProps) {
                 const draftLabel = tr("AI 草稿 · %{pending_count} 条", {
                   pending_count: s.pending_count,
                 });
-                const draftPreview =
-                  s.pending_count === 1 && !s.receipt_count && !s.statement_pending
-                    ? s.pending_names[0]
-                    : undefined;
+                const singleDraft = s.pending_count === 1;
+                const draftAction = singleDraft ? tr("核对草稿") : draftLabel;
                 return (
                   <PendingWork
                     drafts={s.pending_count}
@@ -761,21 +806,18 @@ export function Page(props: NativePageProps) {
                   >
                     {s.pending_count > 0 && (
                       <ActionRow
-                        label={draftPreview || draftLabel}
-                        accessibilityLabel={[draftLabel, ...s.pending_names].join(" · ")}
-                        subtitle={
-                          draftPreview
-                            ? draftLabel
-                            : s.pending_names.join(tr("、")) || tr("确认后才写入")
-                        }
-                        id="records"
-                        run={() => action("records")}
+                        label={draftAction}
+                        accessibilityLabel={[draftAction, ...s.pending_names].join(" · ")}
+                        subtitle={s.pending_names.join(tr("、")) || tr("确认后才写入")}
+                        id={singleDraft ? "review-draft" : "records"}
+                        run={() => action(singleDraft ? "review-draft" : "records")}
                       />
                     )}
                   </PendingWork>
                 );
               }}
               {firstUse() &&
+                !current().has_favorites &&
                 current().pending_count === 0 &&
                 !current().receipt_count &&
                 !current().statement_pending && (
@@ -823,41 +865,37 @@ export function Page(props: NativePageProps) {
                     )}
                   </FocusBand>
                 )}
+              {showShortcuts() && (
+                <QuickActions
+                  ready={current().account_ready}
+                  importing={current().statement_pending || current().receipt_count > 0}
+                  favorites={current().has_favorites}
+                  weigh={weigh()}
+                  action={action}
+                />
+              )}
               <View style={{ gap: 10 }}>
                 {bodyFirst() && <FocusBand>{body()}</FocusBand>}
                 {hasTotals() && (firstUse() ? totals() : <FocusBand>{totals()}</FocusBand>)}
                 {hasBody() &&
                   !bodyFirst() &&
                   (firstUse() ? body() : <FocusBand>{body()}</FocusBand>)}
-                {shortcuts() ? (
-                  <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                    <View testID="today-intake" style={{ flexGrow: 1, flexBasis: 140 }}>
-                      <IntakeGoal goal={goal()} action={action} />
-                    </View>
-                    <View testID="today-body" style={{ flexGrow: 1, flexBasis: 140 }}>
-                      <LogWeight action={action} />
-                    </View>
+                {!nutrition() && (
+                  <View
+                    testID="today-intake"
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                    }}
+                  >
+                    <Note>{tr("尚未记录饮食")}</Note>
+                    <IntakeGoal goal={goal()} action={action} />
                   </View>
-                ) : (
-                  <>
-                    {!nutrition() && (
-                      <View
-                        testID="today-intake"
-                        style={{
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 6,
-                        }}
-                      >
-                        <Note>{tr("尚未记录饮食")}</Note>
-                        <IntakeGoal goal={goal()} action={action} />
-                      </View>
-                    )}
-                    {!hasBody() && body()}
-                  </>
                 )}
+                {!hasBody() && !showShortcuts() && body()}
                 {props.scope.type === "tab" && <DesignNotices today />}
               </View>
             </View>
@@ -867,26 +905,12 @@ export function Page(props: NativePageProps) {
       {/* Keep contributions mounted while Today refreshes after a log or preference change. */}
       <View style={{ gap: 6 }}>
         <TodaySuggestions extension={ID} scope={props.scope} />
-        {data.display()?.has_favorites && (
-          <View style={{ alignItems: "flex-start" }}>
-            <Action
-              label={tr("收藏餐食")}
-              id="favorite-meals"
-              size="compact"
-              leading={<DesignIcon icon="meal" size={15} tone="accent" />}
-              run={() => action("favorite-meals")}
-            />
-          </View>
-        )}
         <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
       </View>
       {data.display() && !data.display()?.first_use && (
         <View style={{ gap: 4 }}>
           {!canReadRecords && <Note>{tr("请授权读取今日记录，可在扩展权限中更改授权。")}</Note>}
           <QueryContent query={records} />
-          <If when={total() === 0 && canReadRecords && !hasTotals()}>
-            <Note>{tr("今日尚无记录。")}</Note>
-          </If>
           <If when={!!total()}>
             <Button
               testID="extension-action-all-today-records"
