@@ -46,3 +46,40 @@ test("Today device appearance and readable figures", async () => {
   await app.waitFor("id:extension-action-calorie-goal");
   await app.screenshot(".nsh/appearance-bottom.png");
 }, 120000);
+
+test("warm tabs paint on their first visit after theme and mode changes", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    colorScheme: "light",
+    storage: { "fixture.settings": JSON.stringify({ appearance: "Dark" }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const month = "id:extension-action-period-month";
+  const body = "id:extension-action-kind-body";
+  await app.waitFor("label:Review");
+  await app.press("label:Review");
+  await app.waitFor(month);
+  await app.press("label:Assets");
+  await app.waitFor("id:native-assets-overview");
+  await app.press("label:Records");
+  await app.waitFor(body);
+  await app.press("label:Today");
+  await app.press("label:Settings");
+  await app.press("label:/^Appearance, /");
+  await app.press("id:theme-option-jade");
+  await app.press("text:Match system");
+  await app.press("id:theme-option-iris");
+  await app.back();
+  await app.back();
+
+  // A blank viewport still has a working dock. Exercise the page itself.
+  await app.press("label:Assets");
+  await app.waitFor("id:native-assets-overview");
+  await app.press("label:Review");
+  await app.press(month);
+  await app.waitUntil(() => app.accessibility(month)?.selected === true);
+  await app.press("label:Records");
+  await app.press(body);
+  await app.waitUntil(() => app.accessibility(body)?.selected === true);
+}, 120000);

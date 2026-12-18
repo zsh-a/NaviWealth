@@ -1,4 +1,7 @@
 import { Design } from "naviwealth/native";
+import type { ViewStyle } from "nsh/types";
+
+export type GlassRole = "content" | "pending" | "header" | "date" | "toolbar";
 
 export interface Palette {
   theme?: string;
@@ -33,6 +36,7 @@ export interface Palette {
   eventMark: string;
   scrim: string;
   group: string;
+  glass?: Record<GlassRole, ViewStyle>;
   lens: string;
   positiveSoft: string;
   track: string;
@@ -80,7 +84,14 @@ const paletteKeys = {
 } satisfies Record<
   Exclude<
     keyof Palette,
-    "theme" | "sheetRadius" | "cardRadius" | "gutter" | "cardInset" | "touch" | "allocation"
+    | "glass"
+    | "theme"
+    | "sheetRadius"
+    | "cardRadius"
+    | "gutter"
+    | "cardInset"
+    | "touch"
+    | "allocation"
   >,
   true
 >;

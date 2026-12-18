@@ -44,7 +44,7 @@ pub fn search_field(
         .duration(crate::ui::motion::FAST)
         .border_color(move || {
             if query.with(String::is_empty) {
-                crate::ui::material::rim()
+                crate::ui::material::edge()
             } else {
                 color::accent().opacity(0.4)
             }

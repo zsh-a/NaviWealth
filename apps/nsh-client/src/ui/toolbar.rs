@@ -45,7 +45,7 @@ impl ToolbarIcon {
             .items_center()
             .justify_center()
             .rounded_full()
-            .style_with(super::material::card_face)
+            .style_with(super::material::toolbar)
             .transition_colors()
             .duration(motion::INSTANT)
             .hover(|s| s.bg(|| super::theme::active().surface_2))

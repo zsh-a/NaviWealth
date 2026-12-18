@@ -11,7 +11,7 @@ colors:
   canvas: "#F3F5F9"
   surface: "#FFFFFF"
   surface-2: "#F6F8FB"
-  group: "#FFFFFFA8"
+  group: "#FFFFFF94"
   sunken: "#F0F3F7"
   line: "#E6E9ED"
   line-strong: "#C9D2DE"
@@ -19,7 +19,7 @@ colors:
   body: "#354558"
   muted: "#59687B"
   faint: "#8B8F9B"
-  dock: "#FFFFFFCC"
+  dock: "#FFFFFFBD"
   dock-selection: "#E9EFF9"
   on-glass-muted: "#30394A"
   money-mark: "#304DB2"
@@ -50,7 +50,7 @@ colors:
   canvas-dark: "#0A0E16"
   surface-dark: "#1C2431"
   surface-2-dark: "#263142"
-  group-dark: "#1C2431C7"
+  group-dark: "#1C2431B8"
   sunken-dark: "#111722"
   line-dark: "#313C4E"
   line-strong-dark: "#435365"
@@ -58,7 +58,7 @@ colors:
   body-dark: "#D2D7DE"
   muted-dark: "#B4C0D2"
   faint-dark: "#747B89"
-  dock-dark: "#1C2431CC"
+  dock-dark: "#1C2431BD"
   dock-selection-dark: "#2A3964"
   on-glass-muted-dark: "#DCE3F0"
   danger-dark: "#F0ADA3"
@@ -165,14 +165,15 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 
 ## Elevation & Depth
 
-**Group by task.** Lead with one 22 pt focus band for a figure and its plot or a connection and its controls. Use a 16 pt group for settings, a quiet amber tint for pending work and open rows for related facts. Separate report chapters with 24–28 pt of space. Keep the background fixed: a pale diagonal wash across the top gives way to the theme’s paper color and a faint reflection near the foot.
+**Group by task.** Lead with one 22 pt focus band for a figure and its plot or a connection and its controls. Use a 16 pt group for settings, a quiet amber tint for pending work and open rows for related facts. Separate report chapters with 24–28 pt of space. Keep two broad pools of light fixed behind the page: a theme tint at the upper left and a quieter reflection at the lower right. Leave the middle of the reading column neutral.
 
-**Frost the backdrop, never the content.** [Native materials](src/ui/material.rs) and [SDK surfaces](../../extensions/sdk/ui/layout.tsx) use live backdrop blur on Android 12 and above. Keep a 0.5 pt highlight on glass edges; only floating controls and menus cast a diffuse shadow. The pencil, primary action, exact amounts and plot marks stay sharp. Keep text and controls on a shared plane rather than applying filters to list cells.
+**Frost the backdrop, never the content.** [Native materials](src/ui/material.rs) supply both the host and [SDK surfaces](../../extensions/sdk/ui/layout.tsx) through the design palette. Keep amounts, plot marks, labels and icons sharp. On Android 12 and above, share one live backdrop per surface instead of filtering individual rows.
 
-- Groups, proposals and focus bands: 18 pt blur with 66% light or 78% dark surface tint.
-- Sticky titles, filters and dates: 24 pt blur with a stronger tint that keeps moving text from competing with the heading. Records shares a single viewport-sized backdrop across its recycled cells.
-- Dock and composer: 24 pt blur, 80% surface tint. Use a flat selection lens. Keep a separate media mask behind white controls on photos.
-- Sheets and pickers: 32 pt blur, 91% tint above the scrim. On Android 8–11 keep the panel tint over the fixed page wash and use opaque overlays above scrolling content, without backdrop filters.
+- Groups, proposals and focus bands: 18 pt blur, 58% light or 72% dark surface tint. A 0.5 pt edge catches light at the top. Fade the highlight before the midpoint.
+- Use 24 pt blur with just 5% canvas tint to let the light continue through page titles. Sticky dates and filters use 84% to keep passing photos from competing with the text. Records shares one viewport-sized backdrop across recycled cells.
+- Floating controls: pair a narrow contact shadow with a wider, softer shadow. Use 24 pt blur and 74% surface tint on the composer and frosted dock. Keep a separate media mask behind white controls on photos.
+- On Android 13 and above, reserve refraction for the dock, pencil and toolbar controls. Keep the selection lens flat and disable interactive refraction under reduced motion.
+- Sheets and pickers: 32 pt blur, 87% tint above the scrim. On Android 8–11 keep the panel tint over the fixed page wash and use opaque overlays above scrolling content.
 
 ## Shapes
 

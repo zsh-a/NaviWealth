@@ -70,6 +70,7 @@ impl Design {
             "loss": hex(theme::market::LOSS),
             "scrim": hex(p.scrim),
             "group": hex(p.group()),
+            "glass": material::styles(p, hex),
             "lens": hex(p.lens()),
             "positiveSoft": hex(p.positive_soft),
             "track": hex(p.track),

@@ -398,7 +398,8 @@ function Timeline(props: {
           top: 0,
           zIndex: 3,
           paddingVertical: 4,
-          ...glassStyle(p(), "header"),
+          // The pinned filters and day navigation can cross a full-width photo.
+          ...glassStyle(p(), "date"),
           marginHorizontal: -p().gutter,
           paddingHorizontal: p().gutter,
         }}

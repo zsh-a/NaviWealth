@@ -16,6 +16,9 @@ use crate::features::settings::{preferences as settings, preferences::Theme};
 #[derive(Clone, Copy)]
 pub struct ThemePalette {
     pub canvas: AdaptiveColor,
+    /// Broad pools of light under the page, never painted onto the text.
+    pub dawn: AdaptiveColor,
+    pub dusk: AdaptiveColor,
     pub surface: AdaptiveColor,
     pub surface_2: AdaptiveColor,
     pub sunken: AdaptiveColor,
@@ -58,8 +61,8 @@ impl ThemePalette {
     /// render loop, so only the view may query backdrop support.
     pub fn group(&self) -> AdaptiveColor {
         AdaptiveColor {
-            light: self.surface.opacity(0.66).light,
-            dark: self.surface.opacity(0.78).dark,
+            light: self.surface.opacity(0.58).light,
+            dark: self.surface.opacity(0.72).dark,
         }
     }
 
@@ -73,6 +76,8 @@ impl ThemePalette {
 }
 
 const IRIS_PALETTE: ThemePalette = ThemePalette {
+    dawn: rgb(0xD3E3FF, 0x1C3154),
+    dusk: rgb(0xE9DFFB, 0x241F38),
     canvas: iris::CANVAS,
     surface: iris::SURFACE,
     surface_2: iris::SURFACE_2,
@@ -108,6 +113,8 @@ const IRIS_PALETTE: ThemePalette = ThemePalette {
 };
 
 const JADE_PALETTE: ThemePalette = ThemePalette {
+    dawn: rgb(0xC6EDDD, 0x153A31),
+    dusk: rgb(0xD4E8F5, 0x162B38),
     canvas: rgb(0xF1F6F4, 0x090F0E),
     surface: rgb(0xFFFFFF, 0x1B2523),
     surface_2: rgb(0xF4FAF7, 0x25312E),
@@ -150,6 +157,8 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
 };
 
 const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
+    dawn: rgb(0xF1DBAF, 0x3B2B19),
+    dusk: rgb(0xFAE0D0, 0x32201D),
     canvas: rgb(0xF8F5EF, 0x100E0D),
     surface: rgb(0xFFFDFA, 0x25211E),
     surface_2: rgb(0xFAF6EE, 0x302A25),
@@ -192,6 +201,8 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
 };
 
 const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
+    dawn: rgb(0xF9D5CB, 0x43251F),
+    dusk: rgb(0xF7E4CC, 0x352819),
     canvas: rgb(0xF8F3F1, 0x110D0E),
     surface: rgb(0xFFFFFF, 0x271F20),
     surface_2: rgb(0xFCF6F4, 0x342728),
@@ -234,6 +245,8 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
 };
 
 const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
+    dawn: rgb(0xDAE1EC, 0x222A36),
+    dusk: rgb(0xE3E1F0, 0x222331),
     canvas: rgb(0xF4F5F7, 0x090B0F),
     surface: rgb(0xFFFFFF, 0x1D2028),
     surface_2: rgb(0xF7F8FA, 0x292E38),
@@ -544,10 +557,43 @@ pub mod size {
 
 /// Optical material values; form fields remain matte.
 pub mod material {
-    pub const HIGHLIGHT: super::AdaptiveColor = super::rgb(0xFFFFFF, 0xFFFFFF);
+    use super::{AdaptiveColor, rgb};
+    pub const HIGHLIGHT: AdaptiveColor = rgb(0xffffff, 0xffffff);
+    const EDGE: AdaptiveColor = rgb(0x18263a, 0xffffff);
+
+    pub fn adaptive(color: AdaptiveColor, day: f32, night: f32) -> AdaptiveColor {
+        AdaptiveColor {
+            light: color.opacity(day).light,
+            dark: color.opacity(night).dark,
+        }
+    }
+
+    pub fn toolbar_tint(p: &super::ThemePalette) -> AdaptiveColor {
+        adaptive(p.surface, 0.34, 0.48)
+    }
+
+    /// Counter the regular shader's white base without covering its rim.
+    pub fn glass_ink(p: &super::ThemePalette) -> AdaptiveColor {
+        adaptive(p.surface, 0.0, 0.69)
+    }
+
+    pub fn edge() -> AdaptiveColor {
+        adaptive(EDGE, 0.065, 0.085)
+    }
+
+    pub fn rim() -> AdaptiveColor {
+        adaptive(HIGHLIGHT, 0.84, 0.14)
+    }
+
+    pub fn sheen() -> AdaptiveColor {
+        adaptive(HIGHLIGHT, 0.20, 0.034)
+    }
 
     pub fn live() -> bool {
         !cfg!(target_os = "android") || nsh_core::prelude::os_version().0 >= 31
+    }
+    pub fn liquid() -> bool {
+        cfg!(target_os = "android") && nsh_core::prelude::os_version().0 >= 33
     }
     pub const PANEL_BLUR: f32 = 18.0;
     pub const SHEET_BLUR: f32 = 32.0;
@@ -556,7 +602,11 @@ pub mod material {
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
-    pub const DOCK_OPACITY: f32 = 0.80;
+    pub const DOCK_OPACITY: f32 = 0.74;
+    // Let the fixed light continue through the title at rest.
+    pub const HEADER_OPACITY: f32 = 0.05;
+    pub const DATE_OPACITY: f32 = 0.84;
+    pub const SHEET_OPACITY: f32 = 0.87;
 }
 
 /// Text roles.
@@ -638,9 +688,15 @@ pub mod shadow {
         }
     }
 
-    /// Only floating controls and menus cast a single diffuse shadow.
-    pub const FLOAT: [BoxShadow; 1] = [layer(2.0, 8.0, -2.0, 0x15284B15)];
-    pub const FLOAT_DARK: [BoxShadow; 1] = [layer(2.0, 8.0, -2.0, 0x00000030)];
+    /// A narrow contact shadow and a second, broad shadow for the lift.
+    pub const FLOAT: [BoxShadow; 2] = [
+        layer(1.0, 3.0, -0.5, 0x15284B0D),
+        layer(7.0, 21.0, -4.0, 0x15284B18),
+    ];
+    pub const FLOAT_DARK: [BoxShadow; 2] = [
+        layer(1.0, 3.0, -0.5, 0x00000029),
+        layer(7.0, 21.0, -4.0, 0x00000042),
+    ];
 }
 
 /// Typefaces. The engine resolves a family from the app's registered font
@@ -817,7 +873,7 @@ mod tests {
         for theme in crate::features::settings::preferences::Theme::ALL {
             let p = super::palette_for(theme);
             for dark in [false, true] {
-                for paper in [p.canvas, p.accent_soft] {
+                for paper in [p.canvas, p.accent_soft, p.dawn, p.dusk] {
                     let face = composite(packed(p.group(), dark), packed(paper, dark));
                     for ink in [p.ink, p.body, p.muted, p.accent_ink] {
                         let ratio = contrast(packed(ink, dark), face);

@@ -9,16 +9,37 @@ use super::{
     theme::{Type, motion, radius, space},
 };
 
-/// Keep the wash fixed under the scrolling page and match pinned headers.
+/// The two lights are part of the stationary canvas. Both layers end at
+/// transparent stops, leaving the middle of the reading column neutral.
 pub fn viewport() -> View {
+    use super::theme::active;
+    let light = || {
+        view()
+            .absolute()
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true)
+            .w(relative(1.65))
+            .h(relative(1.08))
+            .bg_radial()
+            .gradient_to_position(percentage(0.76))
+    };
     view()
         .flex_1()
-        .bg_linear(deg(158.0))
-        .gradient_from(|| super::theme::active().accent_soft)
-        .gradient_via(|| super::theme::active().canvas)
-        .gradient_via_position(percentage(0.38))
-        .gradient_to(|| super::theme::active().accent_soft)
-        .gradient_to_position(percentage(1.50))
+        .bg(|| active().canvas)
+        .child(
+            light()
+                .top(relative(-0.54))
+                .left(relative(-0.69))
+                .gradient_from(|| active().dawn)
+                .gradient_to(|| active().dawn.opacity(0.0)),
+        )
+        .child(
+            light()
+                .bottom(relative(-0.48))
+                .right(relative(-0.79))
+                .gradient_from(|| active().dusk)
+                .gradient_to(|| active().dusk.opacity(0.0)),
+        )
 }
 
 /// Keep the first tap on a control actionable while an editor has focus.

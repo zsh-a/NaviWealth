@@ -221,7 +221,7 @@ fn editor(
             if choosing.get().is_some() {
                 color::accent().opacity(0.36)
             } else {
-                crate::ui::material::rim()
+                crate::ui::material::edge()
             }
         })
         .transition_colors()

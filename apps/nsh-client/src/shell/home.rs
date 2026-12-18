@@ -53,10 +53,10 @@ fn dock_fade() -> View {
         .bg(AdaptiveColor::TRANSPARENT)
         .bg_linear_to_b()
         .gradient_from(|| crate::ui::color::canvas().opacity(0.0))
-        .gradient_via(|| color::canvas().opacity(0.25))
-        .gradient_via_position(percentage(0.38))
-        .gradient_to(|| color::canvas().opacity(0.98))
-        .gradient_to_position(percentage(0.86))
+        .gradient_via(|| color::canvas().opacity(0.12))
+        .gradient_via_position(percentage(0.52))
+        .gradient_to(|| color::canvas().opacity(0.86))
+        .gradient_to_position(percentage(0.97))
 }
 
 /// Root-owned record sheets are also available above pushed pages.
@@ -536,7 +536,9 @@ fn pane(tab: Tab) -> impl IntoElement {
         .z_index(0)
         .absolute()
         .inset_0()
-        .style_when(move || !active.get(), |s| s.hidden())
+        // A mounted provider can change theme while off screen. Keep its
+        // viewport measured so the first frame back has visible scroll cells.
+        .style_when(move || !active.get(), |s| s.invisible())
         .pointer_events(move || {
             if nav::tab() == tab {
                 PointerEvents::Auto

@@ -1,7 +1,7 @@
 import { DesignNotices, DesignSurface, DesignTitle } from "naviwealth/native";
-import { colorScheme, computed, fontScale, platform, signal, Text, View, windowSize } from "nsh";
+import { computed, fontScale, platform, signal, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh/types";
-import type { Palette } from "../palette";
+import type { GlassRole, Palette } from "../palette";
 import {
   type Children,
   DesignText,
@@ -12,22 +12,15 @@ import {
   toneColor,
 } from "./primitives";
 
-/** One background sample per surface. Children and their hit targets stay sharp. */
-export function glassStyle(p: Palette, role: "content" | "pending" | "header" | "date") {
-  const live = platform.os !== "android" || Number(platform.version) >= 31;
-  const tint = (color: string, alpha: string) => (live ? color.slice(0, 7) + alpha : color);
-  if (role === "header" || role === "date") {
-    return {
-      backgroundColor: role === "header" ? tint(p.accentSoft, "D6") : tint(p.canvas, "E0"),
-      backdropFilter: live ? "blur(24px)" : "none",
-    };
+/** The material belongs on the sticky view, not a child that scrolls under it. */
+export function glassStyle(p: Palette, role: GlassRole) {
+  if (platform.os === "android" && Number(platform.version) < 31) {
+    if (role === "header" || role === "date") {
+      return { backgroundColor: p.canvas };
+    }
   }
-  return {
-    backgroundColor: role === "pending" ? tint(p.cautionSoft, "CE") : p.group,
-    backdropFilter: live ? "blur(18px)" : "none",
-    borderWidth: 0.5,
-    borderColor: live ? tint(p.onAction, colorScheme() === "dark" ? "1A" : "B8") : p.line,
-  };
+  // Independently installed Store panels also run on the first API 4 hosts.
+  return p.glass?.[role] ?? { backgroundColor: p.group };
 }
 
 /** Use the native host’s surfaces for independent objects and overlays. */
@@ -125,7 +118,7 @@ export function Screen(
             alignItems: "center",
             gap: 2,
             borderRadius: 999,
-            backgroundColor: p().group,
+            ...glassStyle(p(), "toolbar"),
           }}
         >
           {props.actions}
