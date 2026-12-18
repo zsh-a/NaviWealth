@@ -1,7 +1,7 @@
 {
   "id": "events",
   "name": "日常追踪",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": "4",
   "slots": [
     "today-cards",

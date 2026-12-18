@@ -71,6 +71,8 @@ export type Tone =
   | "canvas";
 export type IconName =
   | "calendar"
+  | "eye"
+  | "eye-off"
   | "plus"
   | "search"
   | "import"

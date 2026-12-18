@@ -21,15 +21,16 @@ export function orderedTrackers(kinds: Tracker[], saved: NaviExtension.Json | un
   return result.concat([...remaining.values()]);
 }
 
-export function compactTrackers(items: Tracker[], events: Snapshot["events"], manual: boolean) {
+export function compactTrackers(items: Tracker[], data: Snapshot | undefined, manual: boolean) {
   if (items.length <= 4) {
     return items;
   }
   const visible = new Set(items.filter((item) => item.kind.pinned).map((item) => item.kind.id));
-  if (!manual && visible.size < 4) {
+  if (data && !manual && visible.size < 4) {
     const live = new Set(items.map((item) => item.kind.id));
-    for (const row of events) {
-      if (live.has(row.kind_id)) {
+    // Today's taps must not evict another shortcut during logging or Undo.
+    for (const row of data.events) {
+      if (row.day < data.today && live.has(row.kind_id)) {
         visible.add(row.kind_id);
       }
       if (visible.size >= 4) {

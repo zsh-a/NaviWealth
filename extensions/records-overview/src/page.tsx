@@ -24,7 +24,17 @@ import {
   textStyle,
 } from "naviwealth-sdk/ui";
 import type { Accessor } from "nsh";
-import { batch, cleanup, computed, effect, reduceMotion, signal, untracked, View } from "nsh";
+import {
+  batch,
+  cleanup,
+  computed,
+  effect,
+  linkedSignal,
+  reduceMotion,
+  signal,
+  untracked,
+  View,
+} from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ViewRef } from "nsh/types";
 import { tr } from "./i18n";
@@ -277,11 +287,12 @@ function Timeline(props: {
       });
     });
   }
-  function openRecord(r: NaviExtension.RecordRow) {
-    if (r.actions.includes("open")) {
-      props.run({ type: "record-action", record: r.record, action: "open" });
-    }
-  }
+  // Keep at most one tray open. A new result or leaving the tab closes it.
+  const tray = linkedSignal<string | null>(() => {
+    props.active();
+    query.display();
+    return null;
+  });
   function utility(target: NaviExtension.RecordUtilityTarget) {
     toolsOpen.set(false);
     props.run({ type: "record-utility", target });
@@ -771,7 +782,12 @@ function Timeline(props: {
                       scope={props.scope}
                       index={item().index}
                       last={item().last}
-                      run={() => openRecord(item().row)}
+                      expanded={tray() === item().key}
+                      toggle={(open) => tray.set(open ? item().key : null)}
+                      run={(action) => {
+                        tray.set(null);
+                        props.run({ type: "record-action", record: item().row.record, action });
+                      }}
                     />
                   )}
                 </If>

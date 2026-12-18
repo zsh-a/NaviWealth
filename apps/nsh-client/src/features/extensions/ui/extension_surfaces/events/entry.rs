@@ -1,6 +1,9 @@
 //! Owner-only editor shared by tracking pages and the journal.
 use super::*;
-use crate::ui::{date_picker, field::time_input};
+use crate::ui::{
+    date_picker,
+    field::{integer_entry, time_input},
+};
 use navi_health::meal::Day;
 
 pub(super) fn log(kind: &MountedKind, value: EventValue) {
@@ -50,8 +53,8 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
     let (hour, minute) = clock::hour_minute(at);
     let initial_time = format!("{hour:02}:{minute:02}");
     let time = signal(initial_time.clone());
-    let spec = &kind.kind.value;
-    let (default, unit) = match spec {
+    let spec = kind.kind.value.clone();
+    let (default, unit) = match &spec {
         ValueSpec::Quantity { step, unit } => (*step, unit.clone()),
         ValueSpec::Duration { step_minutes } => (*step_minutes, copy("min", "分钟").into()),
         _ => (0, String::new()),
@@ -61,37 +64,6 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
         Some(EventValue::Scale(n)) => n.to_string(),
         _ => default.to_string(),
     });
-    let amount = match spec {
-        ValueSpec::Occurrence => None,
-        ValueSpec::Scale => Some(
-            field(
-                || copy("Level · 1 low, 5 high", "程度 · 1 低，5 高"),
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_1()
-                    .children((1..=5).map(|n| {
-                        chip(
-                            move || n.to_string().into(),
-                            move || number.get() == n.to_string(),
-                            move || number.set(n.to_string()),
-                        )
-                    })),
-            )
-            .into_element(),
-        ),
-        _ => Some(
-            field(
-                || copy("Value", "数值"),
-                number_input(
-                    number,
-                    move || SharedString::from(unit.clone()),
-                    copy("Value", "数值"),
-                ),
-            )
-            .into_element(),
-        ),
-    };
     let error = signal(None::<String>);
     let editing = original.is_some();
     let title = format!(
@@ -103,7 +75,7 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
         },
         kind.kind.name
     );
-    let save = move || {
+    let save = Rc::new(move || {
         let stamp = if day.get_untracked() == initial && time.get_untracked() == initial_time {
             Some(at)
         } else {
@@ -117,7 +89,7 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
                 )
                 .into(),
             ));
-            return;
+            return false;
         };
         let n = number.get_untracked().trim().parse::<u32>().ok();
         let value = match kind.kind.value {
@@ -141,7 +113,7 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
                 }
                 .into(),
             ));
-            return;
+            return false;
         };
         match extensions::save_event(&kind, value, stamp, original.as_ref()) {
             Ok(record) => {
@@ -151,15 +123,54 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
                 } else {
                     logged(record);
                 }
+                true
             }
-            Err(_) => error.set(Some(
-                copy(
-                    "Could not save. Check this tracker and its permissions.",
-                    "无法保存，请检查追踪项及记录权限。",
-                )
-                .into(),
-            )),
+            Err(_) => {
+                error.set(Some(
+                    copy(
+                        "Could not save. Check this tracker and its permissions.",
+                        "无法保存，请检查追踪项及记录权限。",
+                    )
+                    .into(),
+                ));
+                false
+            }
         }
+    });
+    let amount = match spec {
+        ValueSpec::Occurrence => None,
+        ValueSpec::Scale => Some(
+            field(
+                || copy("Level · 1 low, 5 high", "程度 · 1 低，5 高"),
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap_1()
+                    .children((1..=5).map(|n| {
+                        chip(
+                            move || n.to_string().into(),
+                            move || number.get() == n.to_string(),
+                            move || number.set(n.to_string()),
+                        )
+                    })),
+            )
+            .into_element(),
+        ),
+        _ => Some(
+            field(
+                || copy("Value", "数值"),
+                integer_entry(
+                    number,
+                    move || SharedString::from(unit.clone()),
+                    copy("Value", "数值"),
+                    {
+                        let save = save.clone();
+                        move || save()
+                    },
+                ),
+            )
+            .into_element(),
+        ),
     };
     sheet(
         SheetMode::Compact,
@@ -192,7 +203,7 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
                 }
                 .into()
             })
-            .on_press(save)
+            .on_save(move || save())
             .w_full(),
     )
 }

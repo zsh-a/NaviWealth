@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { choosePeriod, shownPeriod } from "./review-flow";
+import { shownPeriod } from "./review-flow";
 
 // A real local meal migration exercises the same Rust review service as the
 // installed app. No mocked NativePages responses or old View protocol.
@@ -47,7 +47,17 @@ test("native TSX Review queries, exact days, retained period and feature navigat
     }
     await app.waitFor(selector);
   };
-  await choosePeriod(app, "Week to date");
+  // Releasing a swipe over the title must not also open the date picker.
+  await app.drag("id:review-presented-period", { x: 64, y: 2 });
+  await app.waitFor("text:2 weeks ago");
+  expect(app.shows("label:Jump to date")).toBe(false);
+  await app.press("id:review-choose-period");
+  await app.waitFor("label:Jump to date");
+  await app.press("label:Jump to date");
+  await app.waitFor("task-sheet >> text:Yesterday");
+  await app.press("task-sheet >> text:Yesterday");
+  await app.waitFor("task-sheet", { state: "gone" });
+  await app.waitFor("label:Jump to date", { state: "gone" });
   await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:400 kcal");
@@ -195,7 +205,9 @@ test("one calendar day opens records without a chart or a synthetic peak", async
   await app.waitFor("label:Review");
   await app.press("label:Review");
   await app.waitFor("id:native-review-overview");
-  await choosePeriod(app, "Week to date");
+  await app.press("id:review-choose-period");
+  await app.waitFor("id:extension-action-jump-0");
+  await app.press("id:extension-action-jump-0");
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
   expect(app.shows("id:review-daily-plot")).toBe(false);
   expect(app.shows("id:extension-action-next-day")).toBe(false);

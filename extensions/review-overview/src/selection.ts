@@ -1,3 +1,4 @@
+import { shiftDay } from "naviwealth-sdk/dates";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { tr } from "./i18n";
 export const MAX_BACK = 120;
@@ -127,4 +128,24 @@ export function monthBack(today: string, end: string): number {
     Number(today.slice(5, 7)) -
     Number(end.slice(5, 7))
   );
+}
+
+// Anchor jumps to the host's actual period start (including its week start),
+// not the device clock or a guessed Monday. Month starts are always day one.
+export function periodJump(selection: Selection, first: string) {
+  const { period, back } = selection;
+  if (period === "week") {
+    const start = shiftDay(first, back * 7);
+    return {
+      earliest: shiftDay(start, -MAX_BACK * 7),
+      offset: (day: string) =>
+        -Math.floor((Date.parse(day) - Date.parse(start)) / (7 * 86_400_000)),
+    };
+  }
+  const earliest = new Date(first);
+  earliest.setUTCMonth(earliest.getUTCMonth() + back - MAX_BACK);
+  return {
+    earliest: earliest.toISOString().slice(0, 10),
+    offset: (day: string) => back + monthBack(first, day),
+  };
 }

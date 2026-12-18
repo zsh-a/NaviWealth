@@ -5,8 +5,18 @@ import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
 import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
 import type { PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, DesignText, palette, QueryContent } from "naviwealth-sdk/ui";
+import {
+  Action,
+  ContinuousList,
+  DesignText,
+  palette,
+  pressed,
+  QueryContent,
+  reflowOnChange,
+  selectionHaptic,
+} from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
+import { Button } from "nsh/base";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID, type Kind } from "./queries";
@@ -173,14 +183,14 @@ export function DateBand(props: {
     <View
       testID={`extension-timeline-day-${props.day.day}`}
       // Keep the sticky band full-width; only the journal column covers scrolling rows.
-      style={{ paddingHorizontal: 10 }}
+      style={{ paddingHorizontal: 12 }}
     >
       <View
         style={{
           backgroundColor: p().surface,
-          borderTopLeftRadius: p().cardRadius,
-          borderTopRightRadius: p().cardRadius,
-          paddingHorizontal: p().gutter - 10,
+          borderTopLeftRadius: 16,
+          borderTopRightRadius: 16,
+          paddingHorizontal: p().gutter - 12,
           paddingTop: single() ? 8 : 12,
           paddingBottom: single() ? 2 : 8,
           gap: 4,
@@ -262,24 +272,107 @@ export function TimelineRow(props: {
   scope: PageScope;
   index: number;
   last: boolean;
-  run: () => void;
+  expanded: boolean;
+  toggle: (open: boolean) => void;
+  run: (action: "open" | "edit" | "delete") => void;
 }) {
+  const p = palette();
+  const allows = (action: "edit" | "delete") => props.row.actions.includes(action);
+  const editable = () => allows("edit") || allows("delete");
+  function toggle(open: boolean) {
+    if (open !== props.expanded) {
+      selectionHaptic();
+      props.toggle(open);
+    }
+  }
+  const settle = reflowOnChange(() => String(props.expanded));
+  let origin = 0;
   return (
-    <JournalRow
-      row={props.row}
-      id={`record-${props.index}`}
-      last={props.last}
-      inset
-      run={props.run}
+    <View
+      ref={settle}
+      onTouchStart={(e) => {
+        origin = e.pageX;
+      }}
+      onMoveShouldSetResponder={(_, g) =>
+        editable() &&
+        g.numberActiveTouches === 1 &&
+        (props.expanded ? g.dx > 12 : g.dx < -12) &&
+        Math.abs(g.dx) > 1.8 * Math.abs(g.dy)
+      }
+      onResponderGrant={() => true}
+      onResponderRelease={(e) => {
+        const dx = e.pageX - origin;
+        if (Math.abs(dx) >= 44) {
+          toggle(dx < 0);
+        }
+      }}
+      style={{
+        marginHorizontal: 12,
+        marginBottom: props.last ? 8 : 0,
+        paddingHorizontal: p().gutter - 12,
+        backgroundColor: p().surface,
+        borderBottomLeftRadius: props.last ? 16 : 0,
+        borderBottomRightRadius: props.last ? 16 : 0,
+      }}
     >
-      <If when={props.row.summary.type === "meal" && props.row.summary.has_photo}>
-        <RecordPhoto
-          extension={ID}
-          scope={JSON.stringify(props.scope)}
-          record={JSON.stringify(props.row.record)}
-          height={124}
-        />
-      </If>
-    </JournalRow>
+      <JournalRow
+        row={props.row}
+        id={`record-${props.index}`}
+        last={props.last}
+        expanded={editable() ? props.expanded : undefined}
+        actionsHint={editable() ? tr("长按或左滑显示操作") : undefined}
+        onActions={editable() ? () => toggle(!props.expanded) : undefined}
+        run={() => (props.expanded ? toggle(false) : props.run("open"))}
+      >
+        <If when={props.row.summary.type === "meal" && props.row.summary.has_photo}>
+          <RecordPhoto
+            extension={ID}
+            scope={JSON.stringify(props.scope)}
+            record={JSON.stringify(props.row.record)}
+            height={124}
+          />
+        </If>
+      </JournalRow>
+      {props.expanded && (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            gap: 12,
+            paddingBottom: 4,
+          }}
+        >
+          <Action label={tr("收起")} variant="quiet" run={() => toggle(false)} />
+          {allows("edit") && (
+            <Action
+              id="record-edit"
+              label={tr("编辑")}
+              variant="tonal"
+              size="compact"
+              run={() => props.run("edit")}
+            />
+          )}
+          {allows("delete") && (
+            <Button
+              testID="extension-action-record-delete"
+              onPress={() => props.run("delete")}
+              style={{
+                minWidth: 52,
+                minHeight: 48,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "transparent",
+              }}
+              activeStyle={pressed("row")}
+            >
+              <DesignText variant="subhead" tone="danger">
+                {tr("删除")}
+              </DesignText>
+            </Button>
+          )}
+        </View>
+      )}
+    </View>
   );
 }

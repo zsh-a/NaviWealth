@@ -1,5 +1,9 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 选择期间
+  "1hnp5r8": "Choose period",
+  // 按日期跳转
+  "1rb62cb": "Jump to date",
   // 回到本期
   l48zs6: "Back to period",
   // 已记录

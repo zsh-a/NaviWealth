@@ -387,7 +387,7 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
 function GroupHeader(props: {
   title: string;
   count: number;
-  value: NaviExtension.PortfolioSubtotal;
+  value: NaviExtension.PortfolioSubtotal | null;
 }) {
   return () => {
     const { title, count, value } = props;
@@ -406,13 +406,13 @@ function GroupHeader(props: {
             <DesignText variant="headline">{title}</DesignText>
             {count > 1 && <Caption text={String(count)} />}
           </View>
-          {count > 1 && value.minor !== null && (
+          {count > 1 && value && value.minor !== null && (
             <DesignText variant="body" numeric>
               {displayAmount(value.minor, "CNY")}
             </DesignText>
           )}
         </View>
-        {count > 1 && value.minor !== null && value.missing_currencies.length > 0 && (
+        {count > 1 && value && value.minor !== null && value.missing_currencies.length > 0 && (
           <Caption text={tr("合计仅含可折算部分")} />
         )}
       </Stack>
@@ -455,7 +455,7 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
   };
 }
 
-function AccountRow(props: { row: Account; index: number }): JSX.Element {
+function AccountRow(props: { row: Account; index: number; hidden: boolean }): JSX.Element {
   return () => {
     const { row, index } = props;
     const purposes: Record<NaviExtension.AccountPurpose, string> = {
@@ -490,7 +490,9 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
         value={
           row.balance_minor === null
             ? tr("未设置余额")
-            : formatNativeAmount(row.balance_minor, row.currency)
+            : props.hidden
+              ? "••••"
+              : formatNativeAmount(row.balance_minor, row.currency)
         }
         icon={row.kind === "liability" ? "card" : row.purpose === "bank" ? "bank" : "wallet"}
         id={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
@@ -500,7 +502,7 @@ function AccountRow(props: { row: Account; index: number }): JSX.Element {
   };
 }
 
-function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
+function HoldingRow(props: { row: Holding; index: number; hidden: boolean }): JSX.Element {
   return () => {
     const { row, index } = props;
     const basis =
@@ -533,8 +535,8 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
       <ActionRow
         label={row.name}
         subtitle={`${basis}${row.currency !== "CNY" && !row.fx_day ? tr(" · 缺少汇率") : ""}`}
-        value={formatNativeAmount(row.value_minor, row.currency)}
-        valueDetail={detail}
+        value={props.hidden ? "••••" : formatNativeAmount(row.value_minor, row.currency)}
+        valueDetail={props.hidden ? undefined : detail}
         valueDetailTone={
           gain === null
             ? "muted"
@@ -556,6 +558,7 @@ function HoldingRow(props: { row: Holding; index: number }): JSX.Element {
 
 export function PortfolioPage(
   props: HeroProps & {
+    hidden: boolean;
     dimension: () => NaviExtension.PortfolioAllocationDimension;
     accounts: AssetPages<Account>;
     holdings: AssetPages<Holding>;
@@ -563,8 +566,10 @@ export function PortfolioPage(
   },
 ): JSX.Element {
   const data = () => props.data;
+  const hidden = () => props.hidden;
+  const settle = reflowOnChange(() => String(hidden()));
   return (
-    <Stack testID="native-assets-overview" gap={12}>
+    <View ref={settle} testID="native-assets-overview" style={{ gap: 12 }}>
       {data().quote_refresh === "loading" && <Caption text={tr("正在刷新价格…")} />}
       {data().quote_refresh === "failed" && (
         <Glass>
@@ -581,17 +586,29 @@ export function PortfolioPage(
         <GettingStarted />
       </If>
       <If when={!emptyPortfolio(data())}>
-        <PortfolioTotals
-          data={data()}
-          history={props.history}
-          canHistory={props.canHistory}
-          historyLoading={props.historyLoading}
-          historyError={props.historyError}
-          historyRetry={props.historyRetry}
-          todayChange={props.todayChange}
-          hasTrend={props.hasTrend}
-        />
-        <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
+        <If
+          when={!hidden()}
+          else={
+            <FocusBand gap={4}>
+              <DesignText variant="headline" tone="body">
+                {tr("净资产")}
+              </DesignText>
+              <DesignText variant="title">••••••</DesignText>
+            </FocusBand>
+          }
+        >
+          <PortfolioTotals
+            data={data()}
+            history={props.history}
+            canHistory={props.canHistory}
+            historyLoading={props.historyLoading}
+            historyError={props.historyError}
+            historyRetry={props.historyRetry}
+            todayChange={props.todayChange}
+            hasTrend={props.hasTrend}
+          />
+          <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
+        </If>
       </If>
       <View style={{ gap: 20, paddingTop: 8 }}>
         <If when={data().accounts.total > 0}>
@@ -599,7 +616,7 @@ export function PortfolioPage(
             <GroupHeader
               title={tr("账户")}
               count={data().accounts.total}
-              value={data().cash_subtotal}
+              value={hidden() ? null : data().cash_subtotal}
             />
 
             <ContinuousList
@@ -616,7 +633,7 @@ export function PortfolioPage(
                       <Hairline />
                     </View>
                   )}
-                  <AccountRow row={item()} index={index()} />
+                  <AccountRow row={item()} index={index()} hidden={hidden()} />
                 </Stack>
               )}
             </ContinuousList>
@@ -627,12 +644,13 @@ export function PortfolioPage(
             <GroupHeader
               title={tr("持仓")}
               count={data().holdings.total}
-              value={data().holdings_subtotal}
+              value={hidden() ? null : data().holdings_subtotal}
             />
 
-            {(data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
-              <Unrealized data={data()} />
-            )}
+            {!hidden() &&
+              (data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
+                <Unrealized data={data()} />
+              )}
             <ContinuousList
               items={props.holdings.items()}
               keyExtractor={(item) => item.id}
@@ -647,7 +665,7 @@ export function PortfolioPage(
                       <Hairline />
                     </View>
                   )}
-                  <HoldingRow row={item()} index={index()} />
+                  <HoldingRow row={item()} index={index()} hidden={hidden()} />
                 </Stack>
               )}
             </ContinuousList>
@@ -658,7 +676,7 @@ export function PortfolioPage(
             <GroupHeader
               title={tr("负债")}
               count={data().debts.total}
-              value={data().debt_subtotal}
+              value={hidden() ? null : data().debt_subtotal}
             />
 
             <ContinuousList
@@ -675,7 +693,7 @@ export function PortfolioPage(
                       <Hairline />
                     </View>
                   )}
-                  <AccountRow row={item()} index={index()} />
+                  <AccountRow row={item()} index={index()} hidden={hidden()} />
                 </Stack>
               )}
             </ContinuousList>
@@ -719,6 +737,6 @@ export function PortfolioPage(
           </View>
         </View>
       </Stack>
-    </Stack>
+    </View>
   );
 }

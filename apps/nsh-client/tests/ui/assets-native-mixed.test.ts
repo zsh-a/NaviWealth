@@ -47,6 +47,13 @@ test("Assets history, single-account navigation and valuation records", async ()
   await app.waitFor("label:Assets");
   await app.press("label:Assets");
   await app.waitFor("label:CNY 200.00");
+  await app.press("id:extension-action-hide-amounts");
+  await app.waitFor("id:extension-action-show-amounts");
+  expect(app.shows("id:trend-inspector")).toBe(false);
+  expect(app.shows("label:CNY 200.00")).toBe(false);
+  expect(app.texts().some(text => text.includes("200.00"))).toBe(false);
+  await app.waitFor("text:Native test wallet");
+  await app.press("id:extension-action-show-amounts");
   // Two distinct dates expose the interactive chart directly.
   await app.waitFor("id:extension-sparkline");
   await app.waitFor("id:trend-inspector");
@@ -58,6 +65,7 @@ test("Assets history, single-account navigation and valuation records", async ()
   await app.drag("id:trend-inspector", { x: -(chart?.width ?? 0) * 0.42, y: 0 });
   await app.waitUntil(() => app.accessibility("id:asset-net-worth")?.label === "CNY 100.00");
   await app.waitUntil(() => app.accessibility("id:trend-date")?.label === "2026-12-04");
+  expect(app.layout("id:trend-inspector")?.y).toBe(chart?.y);
   await app.waitFor("text:Start of range");
   expect(!!app.layout("id:extension-action-hero-comparison")).toBe(false);
   await app.waitFor("id:asset-current >> text:Current assets");

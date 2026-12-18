@@ -1,11 +1,23 @@
 import { chinese } from "naviwealth-sdk/i18n";
 import type { QueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, IconAction, PillSwitch, useSwitchHint } from "naviwealth-sdk/ui";
-import { fontScale, View, windowSize } from "nsh";
+import {
+  Action,
+  DateField,
+  DesignText,
+  DisclosureChevron,
+  IconAction,
+  PillSwitch,
+  pressed,
+  Reveal,
+  selectionHaptic,
+  useSwitchHint,
+} from "naviwealth-sdk/ui";
+import { computed, fontScale, linkedSignal, View, windowSize } from "nsh";
+import { Button } from "nsh/base";
 import { span } from "./format";
 import { tr } from "./i18n";
-import { MAX_BACK, periodLabel, type Selection } from "./selection";
+import { MAX_BACK, periodJump, periodLabel, type Selection } from "./selection";
 
 type Summary = {
   selection: Selection;
@@ -69,13 +81,21 @@ export function Period(props: {
     ]
       .filter(Boolean)
       .join(" · ");
-  const step = (delta: number) => {
-    const back = s().back + delta;
-    if (back >= 0 && back <= MAX_BACK) {
+  const period = computed(() => s().period);
+  const choosing = linkedSignal(() => {
+    period();
+    return false;
+  });
+  const jump = (back: number) => {
+    choosing.set(false);
+    if (back >= 0 && back <= MAX_BACK && back !== s().back) {
+      selectionHaptic();
       props.onChange({ ...s(), back });
     }
   };
+  const step = (delta: number) => jump(s().back + delta);
   let origin = 0;
+  let swiping = false;
   return (
     <View style={{ gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
@@ -90,27 +110,56 @@ export function Period(props: {
           testID="review-presented-period"
           onTouchStart={(e) => {
             origin = e.pageX;
+            swiping = false;
           }}
           onMoveShouldSetResponder={(_, g) =>
             g.numberActiveTouches === 1 &&
             Math.abs(g.dx) > 10 &&
             Math.abs(g.dx) > Math.abs(g.dy) * 1.6
           }
-          onResponderGrant={() => true}
+          onResponderGrant={() => {
+            swiping = true;
+            return true;
+          }}
           onResponderRelease={(e) => {
             const dx = e.pageX - origin;
             if (Math.abs(dx) >= 42) {
               step(dx > 0 ? 1 : -1);
             }
           }}
-          style={{ flex: 1, minWidth: 0, gap: 1, paddingHorizontal: 2, alignItems: "center" }}
+          style={{ flex: 1, minWidth: 0 }}
         >
-          <DesignText variant="title" fit={title().length <= 15} numeric>
-            {title()}
-          </DesignText>
-          <DesignText variant="caption" tone={shown().back === 0 ? "accent" : "muted"}>
-            {caption()}
-          </DesignText>
+          <Button
+            testID="review-choose-period"
+            disabled={!q.data()}
+            accessibilityLabel={[tr("选择期间"), title(), caption()].join(" · ")}
+            accessibilityState={{ expanded: choosing() }}
+            onPress={() => {
+              // Android can dispatch the child press after a parent swipe.
+              if (!swiping) {
+                choosing.set(!choosing());
+              }
+            }}
+            style={{
+              minHeight: 48,
+              justifyContent: "center",
+              gap: 1,
+              paddingHorizontal: 2,
+              alignItems: "center",
+              backgroundColor: "transparent",
+            }}
+            activeStyle={pressed("row")}
+          >
+            <DesignText variant="title" fit={title().length <= 15} numeric>
+              {title()}
+            </DesignText>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <DesignText variant="caption" tone={shown().back === 0 ? "accent" : "muted"}>
+                {caption()}
+              </DesignText>
+              <DisclosureChevron expanded={choosing()} size={12} />
+            </View>
+          </Button>
         </View>
         <IconAction
           icon="chevron"
@@ -120,6 +169,40 @@ export function Period(props: {
           run={() => step(-1)}
         />
       </View>
+      <Reveal
+        open={choosing() && !!q.data()}
+        content={
+          <If when={choosing() ? q.data() : undefined}>
+            {(read) => {
+              const range = computed(() => periodJump(read().selection, read().current.from));
+              return (
+                <View style={{ gap: 4 }}>
+                  <View style={{ flexDirection: "row", justifyContent: "center", gap: 8 }}>
+                    {[0, 1].map((back) => (
+                      <Action
+                        id={`jump-${back}`}
+                        label={periodLabel({ ...s(), back })}
+                        size="compact"
+                        selected={back === s().back}
+                        run={() => jump(back)}
+                      />
+                    ))}
+                  </View>
+                  <DateField
+                    testID="review-jump-date"
+                    label={tr("按日期跳转")}
+                    value={read().current.to}
+                    earliest={range().earliest}
+                    noFuture
+                    immediate
+                    onChange={(day) => jump(range().offset(day))}
+                  />
+                </View>
+              );
+            }}
+          </If>
+        }
+      />
       {(!props.headerSwitch || props.currencies) && (
         <View
           style={{

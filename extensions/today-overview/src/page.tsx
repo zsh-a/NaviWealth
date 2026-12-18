@@ -145,15 +145,15 @@ function LogWeight(props: TodayActions & { shortcut?: boolean }) {
 
 function QuickActions(
   props: TodayActions & {
-    ready: boolean;
-    importing: boolean;
+    entry: boolean;
+    importFile: boolean;
     favorites: boolean;
     weigh: boolean;
   },
 ) {
   return (
     <View testID="today-actions" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8 }}>
-      {props.ready ? (
+      {props.entry ? (
         <Action
           id="new-entry"
           label={tr("记一笔")}
@@ -163,7 +163,7 @@ function QuickActions(
           run={() => props.action("new-entry")}
         />
       ) : (
-        !props.importing && (
+        props.importFile && (
           <Action
             id="statement-file"
             label={tr("导入账单")}
@@ -738,13 +738,15 @@ export function Page(props: NativePageProps) {
           );
           const showShortcuts = computed(() => !firstUse() || current().has_favorites);
           const weigh = computed(() => current().body?.day !== current().day);
+          // The dock already opens the focused composer on the main tab.
+          const entry = () => props.scope.type !== "tab" && current().account_ready;
+          const importFile = () =>
+            !current().account_ready &&
+            !current().statement_pending &&
+            current().receipt_count === 0;
           const shortcuts = computed(
             () =>
-              showShortcuts() &&
-              (current().account_ready ||
-                (!current().statement_pending && current().receipt_count === 0) ||
-                current().has_favorites ||
-                weigh()),
+              showShortcuts() && (entry() || importFile() || current().has_favorites || weigh()),
           );
           const settle = reflowOnChange(() =>
             [
@@ -892,8 +894,8 @@ export function Page(props: NativePageProps) {
                 )}
               {shortcuts() && (
                 <QuickActions
-                  ready={current().account_ready}
-                  importing={current().statement_pending || current().receipt_count > 0}
+                  entry={entry()}
+                  importFile={importFile()}
                   favorites={current().has_favorites}
                   weigh={weigh()}
                   action={action}
@@ -921,14 +923,14 @@ export function Page(props: NativePageProps) {
                   </View>
                 )}
                 {!hasBody() && !showShortcuts() && body()}
-                {props.scope.type === "tab" && <DesignNotices today />}
               </View>
             </View>
           );
         }}
       />
       {/* Keep contributions mounted while Today refreshes after a log or preference change. */}
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: 4 }}>
+        {props.scope.type === "tab" && !!data.display() && <DesignNotices today />}
         <TodaySuggestions extension={ID} scope={props.scope} />
         <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
       </View>

@@ -95,9 +95,22 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
       ? "currency"
       : "type";
   });
+  // A display choice for this overview, not a change to detail pages.
+  const hidden = signal(false);
   const toolbarTools = computed(() => {
     const data = portfolio.display();
-    return data && !emptyPortfolio(data) ? [entryTools[0]] : [];
+    if (!data || emptyPortfolio(data)) {
+      return [];
+    }
+    return [
+      {
+        label: hidden() ? tr("显示金额") : tr("隐藏金额"),
+        id: hidden() ? "show-amounts" : "hide-amounts",
+        icon: hidden() ? ("eye" as const) : ("eye-off" as const),
+        run: () => hidden.set(!hidden()),
+      },
+      entryTools[0],
+    ];
   });
   return actionOwner(props, native, () => (
     <AssetScreen
@@ -120,6 +133,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
         query={portfolio}
         render={(data) => (
           <PortfolioPage
+            hidden={hidden()}
             data={data()}
             history={historyPoints}
             historyLoading={history.loading()}

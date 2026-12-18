@@ -1,5 +1,9 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 隐藏金额
+  "17r8rei": "Hide amounts",
+  // 显示金额
+  f0urh3: "Show amounts",
   // 现金
   "1juwau2": "Cash",
   // 银行账户

@@ -30,6 +30,19 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   await app.waitFor("id:native-today-overview");
   await app.press("label:Records");
   await app.waitFor("text:Refresh meal 40");
+  const first = "id:extension-action-record-0";
+  const second = "id:extension-action-record-1";
+  const edit = "id:extension-action-record-edit";
+  await app.longPress(first);
+  await app.waitFor(edit);
+  expect(app.shows("task-sheet")).toBe(false);
+  await app.drag(second, { x: -90, y: 3 });
+  await app.waitFor("id:extension-action-record-delete");
+  expect(app.count(edit)).toBe(1);
+  expect(app.layout(edit)!.y > app.layout(second)!.y).toBe(true);
+  await app.drag(second, { x: 90, y: 1 });
+  await app.waitFor(edit, { state: "gone" });
+  expect(app.shows("task-sheet")).toBe(false);
   const pane = "id:pane-records";
   const deletion = "text:Refresh meal 20";
   // This record lies in the second 16-row native page; reach it by the

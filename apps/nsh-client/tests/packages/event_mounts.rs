@@ -241,6 +241,17 @@ fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
     app.wait_for("id:tracker-open-haircut")?;
     app.wait_for("label:Water")?;
     assert!(!app.shows("label:Reading"));
+
+    // Before manual sorting, a new entry must not displace a visible shortcut.
+    tab::press(&mut app, "pane-today", more)?;
+    tab::press(&mut app, "pane-today", "label:Reading")?;
+    app.wait_for("text:Logged · Reading")?;
+    tab::press(&mut app, "pane-today", more)?;
+    app.wait_for_gone("label:Reading", GONE)?;
+    app.wait_for("label:Water")?;
+    app.press_ready("Undo")?;
+    app.wait_for("text:Undone")?;
+
     tab::press(&mut app, "pane-today", sort)?;
     let handle = "id:tracker-drag-coffee";
     app.wait_for(handle)?;

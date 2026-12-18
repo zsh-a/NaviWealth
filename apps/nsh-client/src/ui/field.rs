@@ -374,7 +374,12 @@ pub fn number_input(
     unit: impl IntoReactive<SharedString>,
     accessibility_label: impl IntoReactive<SharedString>,
 ) -> View {
-    numeric_field(value, unit, accessibility_label, Type::Body)
+    numeric_field(
+        bound_input(value).keyboard_type(KeyboardType::Decimal),
+        unit,
+        accessibility_label,
+        Type::Body,
+    )
 }
 
 /// Portion inputs and paired trade figures have less room than a single value.
@@ -383,27 +388,54 @@ pub fn figure_input(
     unit: impl IntoReactive<SharedString>,
     label: impl IntoReactive<SharedString>,
 ) -> View {
-    numeric_field(value, unit, label, Type::Figure)
+    numeric_field(
+        bound_input(value).keyboard_type(KeyboardType::Decimal),
+        unit,
+        label,
+        Type::Figure,
+    )
+}
+
+fn submit_number(value: Signal<String>, save: impl Fn() -> bool + 'static) -> Input {
+    bound_input(value)
+        .select_text_on_focus(true)
+        .return_key_type(ReturnKeyType::Done)
+        .submit_behavior(SubmitBehavior::Submit)
+        .on_submit(move |text: &str| {
+            // An IME can commit the last digit with its Done event.
+            value.set(text.to_owned());
+            super::button::save_feedback(save());
+        })
+}
+
+/// A whole-number entry with a unit and the same save action as the sheet footer.
+pub fn integer_entry(
+    value: Signal<String>,
+    unit: impl IntoReactive<SharedString>,
+    label: impl IntoReactive<SharedString>,
+    save: impl Fn() -> bool + 'static,
+) -> View {
+    numeric_field(
+        submit_number(value, save).keyboard_type(KeyboardType::Numeric),
+        unit,
+        label,
+        Type::Body,
+    )
 }
 
 fn numeric_field(
-    value: Signal<String>,
+    input: Input,
     unit: impl IntoReactive<SharedString>,
     accessibility_label: impl IntoReactive<SharedString>,
     role: Type,
 ) -> View {
-    let field = styled(
-        input()
-            .value(move || value.get())
-            .on_change(move |text: &str| value.set(text.to_owned())),
-    )
-    .keyboard_type(KeyboardType::Decimal)
-    .label(accessibility_label)
-    .flex_1()
-    .min_w(px(0.0))
-    .min_h(px(size::MEDIUM))
-    .px_4()
-    .tabular_nums();
+    let field = input
+        .label(accessibility_label)
+        .flex_1()
+        .min_w(px(0.0))
+        .min_h(px(size::MEDIUM))
+        .px_4()
+        .tabular_nums();
     let field = field.typo(role);
     view()
         .flex_row()
@@ -478,16 +510,8 @@ pub fn solo_number(
             })
         })
         .child(
-            bound_input(value)
+            submit_number(value, save)
                 .keyboard_type(KeyboardType::Decimal)
-                .select_text_on_focus(true)
-                .return_key_type(ReturnKeyType::Done)
-                .submit_behavior(SubmitBehavior::Submit)
-                .on_submit(move |text: &str| {
-                    // An IME can commit the last digit with its Done event.
-                    value.set(text.to_owned());
-                    super::button::save_feedback(save());
-                })
                 .element_ref(&focus)
                 .label(label)
                 .typo(Type::Display)

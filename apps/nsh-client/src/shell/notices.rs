@@ -7,19 +7,15 @@ pub struct DesignNoticesProps {
 
 #[component]
 pub fn DesignNotices(props: DesignNoticesProps) -> impl IntoElement {
-    view()
-        .gap_2()
-        .child(when(
-            move || !props.today.get(),
-            crate::ui::feedback::offline_notice,
-        ))
-        .child(when(
-            move || props.today.get(),
-            || {
-                view()
-                    .gap_2()
-                    .child(crate::features::extensions::ui::extension_surfaces::foreground_cards())
-                    .child(crate::features::assistant::ui::studio::today_notice())
-            },
-        ))
+    // Empty notices should occupy no space between the readings and quick logs.
+    dynamic(move || {
+        if props.today.get() {
+            view()
+                .child(crate::features::extensions::ui::extension_surfaces::foreground_cards())
+                .child(crate::features::assistant::ui::studio::today_notice())
+                .into_element()
+        } else {
+            crate::ui::feedback::offline_notice().into_element()
+        }
+    })
 }

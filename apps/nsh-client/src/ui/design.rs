@@ -284,6 +284,8 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
     dynamic(move || {
         let glyph = match props.name.get().as_str() {
             "calendar" => Icon::Calendar,
+            "eye" => Icon::Eye,
+            "eye-off" => Icon::EyeOff,
             "plus" => Icon::Plus,
             "search" => Icon::Search,
             "import" => Icon::Receipt,

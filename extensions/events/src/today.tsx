@@ -5,11 +5,13 @@ import { useOwnEvents } from "naviwealth-sdk/services";
 import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import {
   Action,
+  DesignIcon,
   DesignText,
   duration,
   Note,
   palette,
   pressed,
+  reflowOnChange,
   selectionHaptic,
 } from "naviwealth-sdk/ui";
 import { cleanup, computed, signal, View, windowSize } from "nsh";
@@ -225,11 +227,16 @@ function QuickRow(props: {
         activeStyle={pressed("row")}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
-          <DesignText>{props.tracker.kind.name}</DesignText>
+          <DesignText tone={current() ? "body" : "ink"}>{props.tracker.kind.name}</DesignText>
         </View>
-        <DesignText numeric variant="callout" tone={current() ? "accent" : "muted"}>
-          {current() ?? tr("未记录")}
-        </DesignText>
+        {current() && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <DesignIcon icon="check" size={14} tone="accent" />
+            <DesignText numeric variant="subhead" tone="body">
+              {current()}
+            </DesignText>
+          </View>
+        )}
       </Button>
       <View style={{ maxWidth: "40%" }}>
         <EventAction extension={props.extension} kind={props.tracker.kind.id} pin={false} />
@@ -251,11 +258,10 @@ export function Contribution(props: NativePageProps) {
     orderedTrackers(source.data()?.kinds ?? [], pendingOrder() ?? saved()),
   );
   const items = computed(() => all().filter((item) => !item.archived));
-  const compact = computed(() =>
-    compactTrackers(items(), source.data()?.events ?? [], Array.isArray(saved())),
-  );
+  const compact = computed(() => compactTrackers(items(), source.data(), Array.isArray(saved())));
   const visible = computed(() => (expanded() ? items() : compact()));
   const canExpand = computed(() => items().length > compact().length);
+  const settle = reflowOnChange(() => (sorting() ? "sort" : String(visible().length)));
   const canSort = computed(() => items().length > 1 || sorting());
   const problem = computed(() => source.error() || settings.error());
   const ready = computed(
@@ -286,7 +292,7 @@ export function Contribution(props: NativePageProps) {
       else={problem() && <Note error>{problem()}</Note>}
     >
       {(data) => (
-        <View testID="today-trackers">
+        <View ref={settle} testID="today-trackers">
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <DesignText variant="headline">{tr("日常追踪")}</DesignText>

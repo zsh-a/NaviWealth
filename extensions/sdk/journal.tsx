@@ -1,6 +1,5 @@
 import type { JSX } from "nsh";
 import { computed, fontScale, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
 import { tr } from "./copy";
 import { kindNames, recordDisplayValues, recordSubtitle, recordValue } from "./format";
 import type { NaviExtension } from "./index";
@@ -12,7 +11,9 @@ export function JournalRow(props: {
   id: string;
   run: () => void;
   last: boolean;
-  inset?: boolean;
+  onActions?: () => void;
+  actionsHint?: string;
+  expanded?: boolean;
   children?: JSX.Element;
 }) {
   const p = palette();
@@ -52,7 +53,9 @@ export function JournalRow(props: {
     return value === title() ? "" : value;
   });
   return (
-    <Button
+    <View
+      accessible
+      role="button"
       testID={`extension-action-${props.id}`}
       accessibilityLabel={[
         title(),
@@ -62,19 +65,18 @@ export function JournalRow(props: {
       ]
         .filter(Boolean)
         .join(" · ")}
-      disabled={!props.row.actions.includes("open")}
-      onPress={props.run}
+      accessibilityState={{
+        disabled: !props.row.actions.includes("open"),
+        expanded: props.expanded,
+      }}
+      accessibilityHint={props.actionsHint}
+      onLongPress={props.onActions}
+      onPress={props.row.actions.includes("open") ? props.run : undefined}
       style={{
         flexDirection: "row",
         alignItems: "stretch",
         gap: 9,
         minHeight: 54,
-        marginHorizontal: props.inset ? 10 : 0,
-        marginBottom: props.inset && props.last ? 12 : 0,
-        paddingHorizontal: props.inset ? p().gutter - 10 : 0,
-        backgroundColor: props.inset ? p().surface : "transparent",
-        borderBottomLeftRadius: props.inset && props.last ? p().cardRadius : 0,
-        borderBottomRightRadius: props.inset && props.last ? p().cardRadius : 0,
       }}
       activeStyle={{ backgroundColor: p().well }}
     >
@@ -129,7 +131,7 @@ export function JournalRow(props: {
         </View>
         {props.children}
       </View>
-    </Button>
+    </View>
   );
 }
 

@@ -13,7 +13,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, DesignText, FocusBand, useLoadingHint, useSwitchHint } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, View } from "nsh";
+import { computed, fontScale, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 
@@ -137,19 +137,19 @@ export function HistoryOverview(props: {
   const ready = computed(() => safe() && observed().filter((p) => p.minor !== null).length >= 2);
   return (
     <Stack testID="asset-hero-history" gap={0}>
-      {() => {
-        const value = comparison();
-        if (value) {
-          return <Comparison {...value} />;
-        }
-        return (
-          props.past && (
-            <View style={{ minHeight: 22, justifyContent: "center" }}>
+      {/* A delta, a missing comparison and the first point share one baseline. */}
+      <View style={{ minHeight: props.available ? 22 * fontScale() : 0, justifyContent: "center" }}>
+        {() => {
+          const value = comparison();
+          return value ? (
+            <Comparison {...value} />
+          ) : (
+            props.past && (
               <Caption text={props.past.minor === null ? tr("无法比较") : tr("区间起点")} />
-            </View>
-          )
-        );
-      }}
+            )
+          );
+        }}
+      </View>
       <If when={props.available}>
         {ready() ? (
           <InteractiveTrend
