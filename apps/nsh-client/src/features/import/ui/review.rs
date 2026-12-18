@@ -4,12 +4,18 @@ fn review_hint(draft: &Draft, row: &Candidate) -> Option<&'static str> {
     if row.exact.is_some() || row.status == Status::PossibleDuplicate {
         return None;
     }
-    let receipt = &draft.parsed.rows[0];
+    if row.status == Status::NeedsAccount && draft.payment_target(0).is_some() {
+        return Some(tr::copy(
+            "A saved payment may match. Compare it before choosing an account.",
+            "已找到同额交易，可先核对是否为同一笔。",
+        ));
+    }
+    let receipt = &row.row;
     Some(
         match review_reason(
             &draft.parsed.provider,
             receipt,
-            &draft.baseline_rules,
+            &draft.rules,
             clock::today().0,
         )? {
             ReviewReason::Method if receipt.payment_method.is_none() => tr::copy(
@@ -218,7 +224,7 @@ pub(super) fn review_body(
     let mut body = view().gap_4().child(header);
     if single_receipt
         && draft.companions.is_empty()
-        && data::automatic::enabled()
+        && (data::automatic::enabled() || rows[0].status == Status::NeedsAccount)
         && let Some(reason) = review_hint(&draft, &rows[0])
     {
         body = body.child(text(reason).typo(Type::Subhead).text_color(color::body()));
@@ -595,6 +601,8 @@ pub(super) fn review_row(
     let amount = row_amount(&c);
     let selected = draft.is_selected(i, &c);
     let status = c.status;
+    let has_target =
+        single_receipt && status == Status::NeedsAccount && draft.payment_target(i).is_some();
     let selectable =
         matches!(status, Status::New | Status::PossibleDuplicate) && c.transaction.is_some();
     let status_tag = match status {
@@ -642,9 +650,13 @@ pub(super) fn review_row(
                             .flex_1()
                             .gap_1()
                             .child(
-                                text(tr::copy("Category & details", "分类与详情"))
-                                    .typo(Type::Headline)
-                                    .text_color(color::ink()),
+                                text(if has_target {
+                                    tr::copy("Compare payment", "核对已有交易")
+                                } else {
+                                    tr::copy("Category & details", "分类与详情")
+                                })
+                                .typo(Type::Headline)
+                                .text_color(color::ink()),
                             )
                             .child(
                                 text(category)

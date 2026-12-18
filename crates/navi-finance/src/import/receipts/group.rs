@@ -116,7 +116,7 @@ pub(in crate::import) fn next(
 }
 
 pub(crate) fn link(c: &Connection, entry: &str, report: &Report) -> Result<(), Error> {
-    let (provider, reference) = identity(report)?;
+    let (provider, reference) = super::linked_identity(report)?;
     c.execute("INSERT INTO finance_receipt_links(transaction_id,provider,reference,body) VALUES(?1,?2,?3,?4)",
         params![entry,provider,reference,serde_json::to_string(report)?])?;
     Ok(())
@@ -136,7 +136,7 @@ pub(super) fn validate(c: &Connection) -> Result<(), Error> {
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let report = serde_json::from_str(&row.get::<_, String>(2)?)?;
-        if identity(&report)?
+        if super::linked_identity(&report)?
             != (
                 row.get::<_, String>(0)?.as_str(),
                 row.get::<_, String>(1)?.as_str(),

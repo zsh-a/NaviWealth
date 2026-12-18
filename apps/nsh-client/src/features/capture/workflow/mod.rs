@@ -57,15 +57,16 @@ pub fn new() -> Draft {
 }
 
 pub fn load() -> Result<(), String> {
-    let list = db::with(read_drafts).ok_or("database unavailable")??;
-    state().set(Drafts(list));
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
 }
 
-pub(crate) async fn load_async() -> Result<(), String> {
-    let list = db::read(read_drafts).await?;
-    state().set(Drafts(list));
-    Ok(())
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let list = read_drafts(c)?;
+    Ok(move || {
+        state().set(Drafts(list));
+    })
 }
 
 fn read_drafts(c: &rusqlite::Connection) -> Result<Vec<Draft>, String> {

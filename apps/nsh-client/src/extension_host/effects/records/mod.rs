@@ -250,19 +250,19 @@ impl NativeRecord<'_> {
             Self::Draft(_) => RecordType::Draft,
         }
     }
-    fn id(&self) -> String {
+    fn id(&self) -> std::borrow::Cow<'_, str> {
         match self {
-            Self::Transaction(row) => row.id.clone(),
-            Self::Meal(row) => row.id.clone(),
-            Self::Event(row) => row.id.clone(),
-            Self::Draft(row) => row.id.clone(),
-            Self::Weight(_) | Self::Garmin(..) => self.day().to_string(),
+            Self::Transaction(row) => row.id.as_str().into(),
+            Self::Meal(row) => row.id.as_str().into(),
+            Self::Event(row) => row.id.as_str().into(),
+            Self::Draft(row) => row.id.as_str().into(),
+            Self::Weight(_) | Self::Garmin(..) => self.day().to_string().into(),
         }
     }
     fn reference(&self) -> RecordRef {
         RecordRef {
             kind: self.kind(),
-            id: self.id(),
+            id: self.id().into_owned(),
             day: self.day().to_string(),
         }
     }
@@ -1507,7 +1507,7 @@ mod tests {
             assert_eq!(range.len(), 50); // 50,000 source rows, exactly one partition.
             assert_eq!(original.cached_days(), 0);
             let result = copied.prepare_query((&local, &local), &kinds, None, false, &request, &cancellation).unwrap();
-            let ids: Vec<_> = original.page(range.start + 2..range.start + 5).map(|row| row.id()).collect();
+            let ids: Vec<_> = original.page(range.start + 2..range.start + 5).map(|row| row.id().into_owned()).collect();
             assert_eq!(ids, ["txn-49902", "txn-49903", "txn-49904"]);
             assert_eq!(original.cached_days(), 1);
             // Deep offset does not walk or sort previous records. It reuses the

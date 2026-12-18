@@ -51,6 +51,16 @@ NW_PREVIEW=afu-wl-scale nsh test --target android tests/ui/scale-mixed.test.ts
 
 The generic emulator host is useful for layout and scripted UI flows. Use the [app-owned host](../../apps/nsh-client/android/README.md) for Kotlin behavior. Neither synthetic BLE events nor a successful debug upgrade closes a [physical gate](../acceptance.md).
 
+### Measure Android navigation
+
+Use a separate debug install with synthetic history. Unlock the emulator and close any sheets. Replace the package below with that install’s ID. Omit `--cold-start` to keep its current process; the flag force-stops that package before measuring startup.
+
+```bash
+rtk python3 tool/android-performance.py --serial emulator-5554 --package com.naviwealth.app.restoretest --cold-start
+```
+
+The script checks tab selection, scrolls Records in both directions and returns JSON. Compare repeated runs on the same device, build mode and dataset. Android `TotalTime` measures launch, not time to first usable interaction. `dock_observed_ms` is an upper bound for the dock appearing: it includes UI Automator idle waits and ADB latency. Frame counts, janky frames and p95 frame time cover navigation and scrolling after launch. PSS is the final process memory in KiB, not peak memory. Emulator numbers do not establish physical-device performance.
+
 ## How CI selects jobs
 
 On a pull request or push to `main`, [the workflow](../../.github/workflows/nsh-client.yml) compares the event base and both paths of each rename. A missing base, manual run, release commit or pipeline change selects the full checks. A later push cancels only the same phase or crate on the same ref. Release, manual and Store runs each have their own concurrency group.

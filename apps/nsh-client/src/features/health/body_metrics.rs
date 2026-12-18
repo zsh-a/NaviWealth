@@ -32,19 +32,17 @@ pub(crate) fn observe_changes() {
     crate::features::health::measurements::observe_changes();
 }
 
-/// Reads the kept estimates; the root calls it once, after [`db::open`].
 pub fn load() -> Result<(), String> {
-    let rows = db::with(read_all)
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
-    metrics().set(Metrics(rows.into()));
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
 }
 
-pub(crate) async fn load_async() -> Result<(), String> {
-    let rows = db::read(|c| read_all(c).map_err(|e| e.to_string())).await?;
-    metrics().set(Metrics(rows.into()));
-    Ok(())
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let rows = read_all(c).map_err(|e| e.to_string())?;
+    Ok(move || {
+        metrics().set(Metrics(rows.into()));
+    })
 }
 
 pub(crate) fn read_day(c: &Connection, day: Day) -> rusqlite::Result<Option<Metric>> {

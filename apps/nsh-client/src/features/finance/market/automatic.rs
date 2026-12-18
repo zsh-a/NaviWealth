@@ -51,13 +51,14 @@ struct HistoryPlan {
     currencies: Vec<Currency>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct MarketView {
     pub show_rates: bool,
     pub quote_visible: bool,
 }
 
 impl Plan {
-    fn current(view: MarketView) -> Self {
+    fn current(view: MarketView, quotes: Vec<SecurityBinding>, has_transactions: bool) -> Self {
         let day = clock::today().0;
         let book = finance::holdings_snapshot();
         let accounts = finance::accounts_snapshot();
@@ -88,17 +89,9 @@ impl Plan {
             day,
             quote_visible,
             history,
-            quotes: bindings
-                .into_iter()
-                .filter(|b| {
-                    book.securities
-                        .iter()
-                        .find(|s| s.id == b.security)
-                        .is_some_and(|s| book.position(s, day).is_ok_and(|p| p.quantity > 0))
-                })
-                .collect(),
+            quotes,
             currencies,
-            has_records: !book.trades.is_empty() || !finance::transactions_snapshot().is_empty(),
+            has_records: !book.trades.is_empty() || has_transactions,
         }
     }
 }
@@ -329,7 +322,24 @@ pub fn start(view: fn() -> MarketView) {
 }
 
 fn start_with(view: fn() -> MarketView, fetch_rates: super::FetchRates) {
-    let plan = computed(move || Plan::current(view()));
+    // Navigating or editing an expense does not change security positions.
+    let view = computed(view);
+    let has_transactions = computed(|| !finance::transactions_snapshot().is_empty());
+    let active_quotes = computed(|| {
+        let day = clock::today().0;
+        let book = finance::holdings_snapshot();
+        catalog::bindings()
+            .into_iter()
+            .filter(|binding| {
+                book.securities
+                    .iter()
+                    .find(|s| s.id == binding.security)
+                    .is_some_and(|s| book.position(s, day).is_ok_and(|p| p.quantity > 0))
+            })
+            .collect::<Vec<_>>()
+    });
+    let plan =
+        computed(move || Plan::current(view.get(), active_quotes.get(), has_transactions.get()));
     let running = signal(false);
     let attempts = signal(Attempts::default());
     history::observe_retries();
@@ -466,7 +476,6 @@ mod tests {
         db::open().unwrap();
         finance::load().unwrap();
         catalog::load().unwrap();
-        market::load().unwrap();
         market::disable_live();
         crate::extension_host::load();
         start_with(nav::market_view, |currencies, day| {

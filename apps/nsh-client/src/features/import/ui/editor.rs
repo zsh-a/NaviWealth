@@ -273,6 +273,7 @@ pub(super) fn edit_row(
     panel: Signal<Option<Panel>>,
     error: Signal<Option<String>>,
     edits_open: Signal<bool>,
+    resolve: impl Fn(&Draft, usize, Resolution) + 'static,
 ) -> View {
     let Some(d) = data::current() else {
         return view();
@@ -395,6 +396,22 @@ pub(super) fn edit_row(
             .child(detail_kit::fact(title, match_detail(&d, exact)))
             .child(text(note).typo(Type::Body).text_color(color::body()));
     }
+    let target = if matches!(c.status, Status::PossibleDuplicate | Status::NeedsAccount) {
+        d.payment_target(i)
+    } else {
+        None
+    };
+    if let Some(entry) = target {
+        let expected = d.clone();
+        body = body.child(detail_kit::group(
+            tr::copy("Same amount within two minutes", "两分钟内的同额交易"),
+            comparisons(c.transaction.as_ref(), &[entry]).child(
+                Btn::primary()
+                    .label(|| tr::copy("Link to saved payment", "关联这笔交易，不再入账").into())
+                    .on_press(move || resolve(&expected, i, Resolution::Link)),
+            ),
+        ));
+    }
     if crate::extension_host::enrich_available() {
         body = body.child(enrichment_panel(i, error));
     }
@@ -419,7 +436,9 @@ pub(super) fn edit_row(
     if c.status == Status::PossibleDuplicate
         && let Some(t) = &c.transaction
     {
-        let matches = matching_kept(t, &d.journal).collect::<Vec<_>>();
+        let matches = matching_kept(t, &d.journal)
+            .filter(|other| target.is_none_or(|entry| entry.id != other.id))
+            .collect::<Vec<_>>();
         if !matches.is_empty() {
             let note = if d.receipt_batch {
                 tr::copy(
@@ -435,7 +454,7 @@ pub(super) fn edit_row(
             body = body
                 .child(detail_kit::group(
                     tr::copy("Existing records", "已有的记录"),
-                    comparisons(t, &matches),
+                    comparisons(Some(t), &matches),
                 ))
                 .child(text(note).typo(Type::Subhead).text_color(color::muted()));
         }
@@ -450,7 +469,7 @@ pub(super) fn edit_row(
         if !related.is_empty() {
             body = body.child(detail_kit::group(
                 tr::copy("Other pending receipts", "同批待核对凭证"),
-                comparisons(t, &related),
+                comparisons(Some(t), &related),
             ));
         }
     }
@@ -594,7 +613,7 @@ pub(super) fn edit_row(
             .child(chips);
     }
 
-    if c.status == Status::PossibleDuplicate {
+    if target.is_some() || c.status == Status::PossibleDuplicate {
         use crate::ui::surface::{disclosure, reveal};
         body.child(hairline(0.0)).child(reveal(
             edits_open,
@@ -627,11 +646,20 @@ pub(super) fn remember_category(
     let remember = pending_rule(draft, row);
     if !draft.rules.payees.contains_key(&payee)
         && !draft.corrections.contains_key(&i)
-        && let Some((suggested, n)) =
-            navi_finance::import::suggested_category(&draft.journal, &row.row)
+        && let Some(suggestion) = navi_finance::import::suggested_category(&draft.journal, &row.row)
     {
+        let suggested = suggestion.account;
+        let n = suggestion.purchases;
         let name = crate::features::finance::ui::transactions::category_label(&suggested);
-        let title = if crate::i18n::catalog::is_zh() {
+        let title = if suggestion.includes_variants {
+            if crate::i18n::catalog::is_zh() {
+                format!("相近商户名的 {n} 笔消费都记为「{name}」，仅为本次商户名保存规则。")
+            } else {
+                format!(
+                    "{n} purchases with similar names used {name}. The rule applies only to this spelling."
+                )
+            }
+        } else if crate::i18n::catalog::is_zh() {
             format!("此前 {n} 笔都记为「{name}」")
         } else {
             format!("{n} past purchases were marked {name}")
@@ -806,7 +834,7 @@ fn refund_choices(draft: &Draft, i: usize, error: Signal<Option<String>>) -> Opt
     Some(detail_kit::group(tr::copy("Link to purchase", "关联原消费"), choices).into_element())
 }
 
-fn comparisons(candidate: &Transaction, entries: &[&Transaction]) -> View {
+fn comparisons(candidate: Option<&Transaction>, entries: &[&Transaction]) -> View {
     use crate::features::finance::ui::{currency::signed, transactions::category_label};
     let mut list = view();
     for (i, entry) in entries.iter().enumerate() {
@@ -845,7 +873,8 @@ fn comparisons(candidate: &Transaction, entries: &[&Transaction]) -> View {
         } else {
             &entry.payee
         };
-        let different_account = !navi_finance::import::same_posting(candidate, entry);
+        let different_account =
+            candidate.is_some_and(|t| !navi_finance::import::same_posting(t, entry));
         if i > 0 {
             list = list.child(hairline(0.0));
         }

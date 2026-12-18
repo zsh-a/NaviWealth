@@ -412,7 +412,6 @@ mod tests {
     fn HistoricalDataProbe() -> impl IntoElement {
         db::open().unwrap();
         finance::load().unwrap();
-        market::load().unwrap();
         let today = clock::today().0;
         let period = Period {
             from: today.checked_sub(jiff::Span::new().days(8)).unwrap(),

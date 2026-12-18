@@ -195,16 +195,43 @@ fn card_signature(method: &str) -> Option<CardSignature> {
     Some(CardSignature { kind, last4 })
 }
 
+// Normalize typography only for suggestions. Keep branch names, digits,
+// punctuation and word boundaries. Never use this key for posting or identity.
+fn merchant_key(name: &str) -> impl Iterator<Item = char> {
+    name.split_whitespace().flat_map(|word| {
+        word.chars()
+            .map(|ch| match ch {
+                '！'..='～' => char::from_u32(ch as u32 - 0xfee0)
+                    .unwrap()
+                    .to_ascii_lowercase(),
+                _ => ch.to_ascii_lowercase(),
+            })
+            .chain(std::iter::once(' '))
+    })
+}
+
+#[derive(Debug, PartialEq)]
+pub struct CategorySuggestion {
+    pub account: Account,
+    pub purchases: usize,
+    pub includes_variants: bool,
+}
+
 /// Repeated, consistent posted purchases can suggest a rule in the editor.
 /// This is deliberately not part of category_of or automatic eligibility.
-pub fn suggested_category(journal: &[Transaction], row: &Row) -> Option<(Account, usize)> {
+pub fn suggested_category(journal: &[Transaction], row: &Row) -> Option<CategorySuggestion> {
     let payee = row.payee.as_deref().filter(|p| !p.trim().is_empty())?;
     if row.kind != Kind::Expense {
         return None;
     }
     let mut previous = None;
     let mut count = 0;
-    for entry in journal.iter().filter(|t| t.payee == payee) {
+    let key: String = merchant_key(payee).collect();
+    let mut includes_variants = false;
+    for entry in journal
+        .iter()
+        .filter(|t| t.payee == payee || merchant_key(&t.payee).eq(key.chars()))
+    {
         let mut expenses = entry.postings.iter().filter(|p| {
             p.account.kind() == AccountKind::Expenses
                 && p.amount > 0
@@ -216,12 +243,18 @@ pub fn suggested_category(journal: &[Transaction], row: &Row) -> Option<(Account
         if expenses.next().is_some() || previous.is_some_and(|a| a != &expense.account) {
             return None;
         }
+        includes_variants |= entry.payee != payee;
         previous = Some(&expense.account);
         count += 1;
     }
     let account = previous?;
-    (count >= 2 && *account != defaults::other_expense().in_currency(account.currency()))
-        .then(|| (account.clone(), count))
+    (count >= 2 && *account != defaults::other_expense().in_currency(account.currency())).then(
+        || CategorySuggestion {
+            account: account.clone(),
+            purchases: count,
+            includes_variants,
+        },
+    )
 }
 
 /// The payment method a row is matched by: what the statement says, or

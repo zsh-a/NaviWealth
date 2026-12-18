@@ -177,8 +177,13 @@ impl Snapshot {
         let journal = repository::transactions(reader)?;
         let index = DuplicateIndex::new(&journal);
         let mut entries = Vec::new();
+        let mut linked = reader.prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM finance_receipt_links WHERE provider=?1 AND reference=?2)",
+        )?;
         for (report, trace) in fresh {
-            if let Some(candidate) = prepare_indexed(&report, &rules, &index).pop()
+            let identity = receipts::identity(&report)?;
+            if !linked.query_row(identity, |row| row.get::<_, bool>(0))?
+                && let Some(candidate) = prepare_indexed(&report, &rules, &index).pop()
                 && candidate.status == Status::New
                 && let Some(entry) = candidate.transaction
             {

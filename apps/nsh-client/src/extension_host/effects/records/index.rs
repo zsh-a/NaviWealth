@@ -3,7 +3,7 @@
 //! second, small cache over those shared per-kind indexes.
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, VecDeque},
     ops::Range,
     sync::{Arc, Mutex},
 };
@@ -78,13 +78,12 @@ struct Entry {
     day: Day,
     // Wire time has second precision; do not sort on unexposed fractions.
     second: Option<u32>,
-    id: String,
     locator: Locator,
 }
 
 impl Entry {
-    fn key(&self, kind: RecordType) -> (Reverse<Day>, Reverse<Option<u32>>, RecordType, &str) {
-        (Reverse(self.day), Reverse(self.second), kind, &self.id)
+    fn key(&self, kind: RecordType) -> (Reverse<Day>, Reverse<Option<u32>>, RecordType) {
+        (Reverse(self.day), Reverse(self.second), kind)
     }
 }
 
@@ -105,10 +104,6 @@ impl BaseKey {
 pub(super) struct KindIndex {
     source: Source,
     entries: Vec<Entry>,
-    // Exact day and ID are both part of the capability reference. Build this
-    // in source order so duplicate visible event identities retain the older
-    // projection's first-match behavior.
-    by_id: HashMap<(Day, String), Locator>,
 }
 
 impl KindIndex {
@@ -116,7 +111,6 @@ impl KindIndex {
         cancellation.check()?;
         let source = key.source.clone();
         let mut entries = Vec::new();
-        let mut by_id = HashMap::new();
         let mut seen = 0usize;
         let mut add = |locator, row: NativeRecord<'_>| -> Result<(), String> {
             seen += 1;
@@ -127,17 +121,14 @@ impl KindIndex {
             if !(key.window.0..=key.window.1).contains(&day) {
                 return Ok(());
             }
-            let id = row.id();
             let second = row.time(&key.zone).map(|time| {
                 u32::from(time.hour() as u8) * 3600
                     + u32::from(time.minute() as u8) * 60
                     + u32::from(time.second() as u8)
             });
-            by_id.entry((day, id.clone())).or_insert(locator);
             entries.push(Entry {
                 day,
                 second,
-                id,
                 locator,
             });
             Ok(())
@@ -189,13 +180,15 @@ impl KindIndex {
         }
         cancellation.check()?;
         let kind = source.kind();
-        entries.sort_by(|a, b| a.key(kind).cmp(&b.key(kind)));
+        // IDs already live in the snapshot. Borrow them only for exact time
+        // ties, never allocate a second copy per historical record.
+        entries.sort_by(|a, b| {
+            a.key(kind)
+                .cmp(&b.key(kind))
+                .then_with(|| source.get(a.locator).id().cmp(&source.get(b.locator).id()))
+        });
         cancellation.check()?;
-        Ok(Self {
-            source,
-            entries,
-            by_id,
-        })
+        Ok(Self { source, entries })
     }
 
     fn kind(&self) -> RecordType {
@@ -203,9 +196,16 @@ impl KindIndex {
     }
 
     pub(super) fn detail(&self, record: &RecordRef, day: Day) -> Option<NativeRecord<'_>> {
-        self.by_id
-            .get(&(day, record.id.clone()))
-            .map(|&locator| self.source.get(locator))
+        // Only inspect this civil day. For duplicate visible event IDs,
+        // preserve first-in-source order, independent of the displayed time.
+        let start = self.entries.partition_point(|entry| entry.day > day);
+        self.entries[start..]
+            .iter()
+            .take_while(|entry| entry.day == day)
+            .filter(|entry| self.source.get(entry.locator).id() == record.id)
+            .map(|entry| entry.locator)
+            .min()
+            .map(|locator| self.source.get(locator))
     }
 
     fn row(&self, position: usize) -> NativeRecord<'_> {
@@ -269,7 +269,11 @@ impl MatchIndex {
         let kinds = key.kinds.clone();
         let weights = kinds.iter().find(|kind| kind.kind() == RecordType::Weight);
         let mut cursors = vec![0; kinds.len()];
-        let mut rows = Vec::new();
+        let mut rows = if key.needle.is_empty() && !key.weights_only {
+            Vec::with_capacity(kinds.iter().map(|k| k.entries.len()).sum())
+        } else {
+            Vec::new()
+        };
         let mut days = BTreeMap::<Day, DayGroup>::new();
         let mut visited = 0usize;
         // Merge the already ordered types. No per-query sort over the

@@ -365,7 +365,8 @@ fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> R
     app.wait_for("Not completed / refunded purchase")?;
     app.press_ready("text:Duplicates 1")?;
     app.press_ready("label:Select Duplicate cafe")?;
-    app.wait_for("task-sheet >> text:Existing records")?;
+    app.wait_for("task-sheet >> text:Same amount within two minutes")?;
+    app.wait_for("task-sheet >> text:Link to saved payment")?;
     app.wait_for("task-sheet >> text:Kept cafe")?;
     app.press_ready("task-sheet >> text:Keep unselected")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -889,6 +890,60 @@ fn bank_sms_receipt(reference: &str, amount: &str) -> String {
         "银行短信\n银行：招商银行\n卡种：信用卡\n尾号：1234\n交易类型：消费\n交易时间：{} 12:34:00\n实付金额：¥{amount}\n凭证编号：{reference}",
         today()
     )
+}
+
+#[test]
+fn missing_account_sms_can_link_to_a_saved_payment_without_creating_a_rule() -> Result<(), String> {
+    use navi_finance::{
+        account::Account,
+        import::{Rules, receipts},
+        repository,
+        statement::Provider,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let wallet = Account::parse("资产:Wallet").unwrap();
+    repository::create_account(&db, &wallet).unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(Provider::WechatPay, "零钱", wallet);
+    repository::save_rules(&db, &rules).unwrap();
+    let text = format!(
+        "微信支付\n交易类型：商户消费\n交易状态：支付成功\n支付时间：{} 12:34:15\n实付金额：¥38.50\n交易单号：first-payment\n交易对方：Lunch\n支付方式：零钱",
+        today()
+    );
+    let mut app = share_in(dir.path(), &text, vec![]);
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.press_ready("task-sheet >> text:Dining")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("id:import-summary >> text:Confirm payment")?;
+    app.wait_until("payment saved", GONE, |_| {
+        repository::transactions(&db).unwrap().len() == 1
+    })?;
+    app.press_ready("text:Done")?;
+    app.wait_for_gone("text:Payment summary", GONE)?;
+    let journal = repository::transactions(&db).unwrap();
+    let sms = bank_sms_receipt("sms-00000000000000000000000000000003", "38.50");
+    app.send_host_event("share.received", json!({"text":sms,"files":[]}))?;
+    app.wait_until("late evidence", GONE, |_| {
+        receipts::count(&db).unwrap() == 1
+    })?;
+    app.press_ready("label:Records")?;
+    app.wait_for("text:Review possible duplicate")?;
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.wait_for("task-sheet >> text:Same amount within two minutes")?;
+    app.wait_for("task-sheet >> text:Lunch")?;
+    app.press_ready("task-sheet >> text:Link to saved payment")?;
+    app.wait_for("text:Linked to existing payment. No new expense.")?;
+    assert_eq!(receipts::linked(&db, &journal[0].id).unwrap().len(), 1);
+    assert_eq!(receipts::count(&db).unwrap(), 0);
+    assert_eq!(repository::rules(&db).unwrap(), rules);
+    app.press_ready("text:Undo")?;
+    app.wait_for("text:Payment link undone")?;
+    assert_eq!(receipts::count(&db).unwrap(), 1);
+    assert!(receipts::linked(&db, &journal[0].id).unwrap().is_empty());
+    assert_eq!(repository::transactions(&db).unwrap(), journal);
+    Ok(())
 }
 
 #[test]

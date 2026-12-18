@@ -145,21 +145,7 @@ impl PriceSources {
         .flatten()
     }
 }
-pub fn load() -> Result<(), String> {
-    let quotes = db::with(market::load)
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
-    publish_loaded(quotes);
-    Ok(())
-}
-
-pub(crate) async fn load_async() -> Result<(), String> {
-    let quotes = db::read(|c| market::load(c).map_err(|e| e.to_string())).await?;
-    publish_loaded(quotes);
-    Ok(())
-}
-
-fn publish_loaded(quotes: Vec<MarketQuote>) {
+pub(super) fn publish_loaded(quotes: Vec<MarketQuote>) {
     batch(|| {
         publish_quotes(quotes);
         provenance_changed();

@@ -53,6 +53,20 @@ test("only recent recurring expenses on the same account are suggested, never co
   assert.deepEqual(detect([...history, charge("2026-02-05")]), []);
 });
 
+test("merchant typography variants suggest a plan but cannot settle an existing one", () => {
+  const variant = { ...history[1], payee: "ＭＵＳＩＣ " };
+  const result = report([history[0], variant]);
+  assert.equal(result.pending.length, 1);
+  assert.equal(result.monthly, 0n);
+  assert.equal(result.pending[0].payee, variant.payee);
+  assert.equal(report([history[0], { ...variant, account: "资产:Other" }]).pending.length, 0);
+  const [candidate] = detect(history);
+  const plans = { [candidate.key]: savedPlan(candidate) };
+  const next = report([...history, { ...variant, day: "2026-03-31" }], plans);
+  assert.equal(next.pending.length, 0);
+  assert.equal(next.active[0].due, "2026-03-31");
+});
+
 test("calendar anchors handle short months, early payments, quarters and leap years", () => {
   assert.equal(nextDate("2028-02-29", 12), "2029-02-28");
   assert.equal(nextDate("2029-02-28", 3, 31), "2029-05-31");

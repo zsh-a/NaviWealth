@@ -771,9 +771,8 @@ pub fn list_tasks_page(
         .map_err(|e| e.to_string())
 }
 
-pub(super) fn recover_tasks(connection: &Connection) -> Result<(), String> {
+pub(super) fn recover_tasks(connection: &Connection, now: i64) -> Result<(), String> {
     atomic(connection, || {
-        let now = crate::infrastructure::clock::now_ms();
         connection.execute("UPDATE assistant_tasks SET status='interrupted',updated_at_ms=MAX(updated_at_ms,?1) WHERE status='running'",[now]).map_err(|e|e.to_string())?;
         connection.execute("UPDATE assistant_run_attempts SET status='interrupted',finished_at_ms=MAX(started_at_ms,?1) WHERE status='running'",[now])
             .map_err(|e|e.to_string())?;
@@ -1030,7 +1029,7 @@ mod tests {
         assert_eq!(current[0].attempt_count, 3);
         assert_eq!(current[0].segment_id, "second");
         assert_eq!(current[0].status, TaskStatus::Running);
-        recover_running(&connection).unwrap();
+        recover_running(&connection, crate::infrastructure::clock::now_ms()).unwrap();
         assert_eq!(
             list_tasks(&connection, Some(MAIN_THREAD_ID), 40).unwrap()[0].status,
             TaskStatus::Interrupted

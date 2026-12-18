@@ -241,7 +241,7 @@ mod tests {
             }))
             .child(text(move || format!("Completed {}", completed.get())))
             .child(text("Restore").on_press(|| {
-                super::super::load().unwrap();
+                finance::load().unwrap();
             }))
             .child(text(move || {
                 let earliest = previous.yesterday().unwrap();

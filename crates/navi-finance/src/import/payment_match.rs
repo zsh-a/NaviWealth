@@ -15,6 +15,19 @@ enum Channel {
 }
 
 impl Channel {
+    fn statement(provider: &str, id: &str) -> Option<Self> {
+        let observed = id.starts_with("notice-") || super::receipts::is_observation(provider, id);
+        Some(match provider {
+            "bank-sms" => Channel::Bank,
+            "ccb" | "cmb-credit" => Channel::BankStatement,
+            "alipay" if observed => Channel::AlipayObservation,
+            "wechat" if observed => Channel::WechatObservation,
+            "alipay" => Channel::Alipay,
+            "wechat" => Channel::Wechat,
+            _ => return None,
+        })
+    }
+
     fn counterparts(self) -> &'static [Self] {
         use Channel::*;
         match self {
@@ -62,19 +75,7 @@ impl Payment {
             Source::Manual | Source::Recognition { .. } | Source::Extension { .. } => {
                 Channel::Recorded
             }
-            Source::Statement { provider, id } => {
-                let observed =
-                    id.starts_with("notice-") || super::receipts::is_observation(provider, id);
-                match provider.as_str() {
-                    "bank-sms" => Channel::Bank,
-                    "ccb" | "cmb-credit" => Channel::BankStatement,
-                    "alipay" if observed => Channel::AlipayObservation,
-                    "wechat" if observed => Channel::WechatObservation,
-                    "alipay" => Channel::Alipay,
-                    "wechat" => Channel::Wechat,
-                    _ => return None,
-                }
-            }
+            Source::Statement { provider, id } => Channel::statement(provider, id)?,
             _ => return None,
         };
         let own = entry.own_postings().next()?;
@@ -105,6 +106,48 @@ pub(super) fn related(a: &Transaction, b: &Transaction) -> bool {
     let (Some(a), Some(b)) = (Payment::from_entry(a), Payment::from_entry(b)) else {
         return false;
     };
+    compatible(&a, &b)
+}
+
+pub(super) fn unique<'a>(
+    provider: &str,
+    row: &crate::statement::Row,
+    journal: &'a [Transaction],
+) -> Option<&'a Transaction> {
+    if row.kind != crate::statement::Kind::Expense
+        || row.amount >= 0
+        || !row.has_time
+        || row.currency != "CNY"
+    {
+        return None;
+    }
+    let (start, end) = window(row.at);
+    let from = journal.partition_point(|t| t.at < start);
+    let mut matches = journal[from..]
+        .iter()
+        .take_while(|t| t.at <= end)
+        .filter(|t| candidate(provider, row, t));
+    let entry = matches.next()?;
+    matches.next().is_none().then_some(entry)
+}
+
+fn candidate(provider: &str, row: &crate::statement::Row, other: &Transaction) -> bool {
+    let Some(channel) = row
+        .reference
+        .as_deref()
+        .and_then(|id| Channel::statement(provider, id))
+    else {
+        return false;
+    };
+    let payment = Payment {
+        channel,
+        amount: row.amount,
+        at: row.at,
+    };
+    Payment::from_entry(other).is_some_and(|kept| compatible(&payment, &kept))
+}
+
+fn compatible(a: &Payment, b: &Payment) -> bool {
     let (start, end) = window(a.at);
     a.amount == b.amount
         && a.channel.counterparts().contains(&b.channel)

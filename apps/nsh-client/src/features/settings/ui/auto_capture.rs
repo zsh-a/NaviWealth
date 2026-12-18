@@ -330,7 +330,18 @@ fn recent_receipts() -> impl IntoElement {
     });
     dynamic(move || match recent.get() {
         None => None,
-        Some(Ok(v)) if v.is_empty() => None,
+        Some(Ok(v)) if v.is_empty() => {
+            if overview().running == 0 || statement_import::receipt_count() != 0 {
+                return None;
+            }
+            let hint = note(|| {
+                copy(
+                    "No recent receipts. Check the capture channel if a payment is missing.",
+                    "近期未收到支付凭证。若已付款，请检查对应的采集渠道。",
+                )
+            });
+            Some(hint.into_element())
+        }
         Some(Err(())) => Some(
             note(|| copy("Could not read recent results.", "暂时无法读取最近结果。"))
                 .into_element(),
@@ -366,7 +377,7 @@ fn recent_events(events: Vec<diagnostics::Event>) -> Vec<diagnostics::Event> {
             && matches!(
                 (event.event.as_str(), event.outcome.as_str()),
                 (
-                    "ledger.committed" | "ledger.undone" | "review.discarded",
+                    "ledger.committed" | "ledger.undone" | "review.discarded" | "review.linked",
                     "success"
                 ) | ("review.prepared", "pending")
                     | ("queue.inserted", _)
@@ -396,6 +407,7 @@ fn activity_row(event: diagnostics::Event) -> impl IntoElement {
             false,
         ),
         ("ledger.undone", _) => (copy("Undone", "已撤销"), true),
+        ("review.linked", _) => (copy("Linked to saved payment", "已关联原交易"), false),
         ("review.discarded", _) => (copy("Dismissed", "已移出"), false),
         (_, "duplicate") => (copy("Duplicate ignored", "已去重"), false),
         ("parse.finished", _) => (copy("Not recognized", "未识别"), false),
@@ -410,7 +422,8 @@ fn activity_row(event: diagnostics::Event) -> impl IntoElement {
     let label = match target {
         Some(ReceiptTarget::Pending) if !was_pending => copy("Review", "待核对"),
         Some(ReceiptTarget::Recorded(_))
-            if event.event != "ledger.committed" || event.outcome != "success" =>
+            if !matches!(event.event.as_str(), "ledger.committed" | "review.linked")
+                || event.outcome != "success" =>
         {
             copy("Recorded", "已入账")
         }

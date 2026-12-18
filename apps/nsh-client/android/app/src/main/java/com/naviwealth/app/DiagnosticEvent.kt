@@ -21,7 +21,7 @@ internal object DiagnosticVocabulary {
         "request.finished", "app.started", "app.foreground", "app.background", "app.previous_exit",
         "export.dropped", "export.suppressed",
         "export.summary", "diagnostics.changed", "app.process_initialized", "app.activity_created", "app.activity_destroyed", "app.engine_load_requested",
-        "review.prepared", "review.opened", "review.discarded", "ledger.committed", "records.refreshed", "ledger.undone",
+        "review.prepared", "review.opened", "review.discarded", "review.linked", "ledger.committed", "records.refreshed", "ledger.undone",
         "operation.started", "operation.finished", "operation.cancelled", "operation.skipped",
         "keyboard.sample", "permission.requested", "scan.first_result", "scan.first_match", "scan.received",
         "connection.gatt", "connection.services", "connection.subscribed", "connection.first_notification", "connection.closed", "host.rejected",

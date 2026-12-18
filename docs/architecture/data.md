@@ -4,7 +4,9 @@ SQLite holds committed facts. The app projects those facts into immutable snapsh
 
 ## Opening the database
 
-[Database startup](../../apps/nsh-client/src/infrastructure/database/) initializes `naviwealth-v1.sqlite` from a single baseline on a worker. Photos live in `photos-v1/`; the orphan sweep only sees that directory. The shell waits for the ledger, catalog and signed package registry. Read-only projections use a WAL transaction per operation.
+[Database startup](../../apps/nsh-client/src/infrastructure/database/) initializes `naviwealth-v1.sqlite` from a single baseline on a worker. Photos live in `photos-v1/`; the orphan sweep only sees that directory. The primary connection loads the ledger and catalog and marks interrupted Agent runs before publishing. Valuation and the market view share the same quotes. Signed installer verification runs alongside database preparation.
+
+Startup groups the remaining projections into three concurrent WAL reads: drafts and food, measurements and notes, and conversations. Publish the three groups together on the UI thread only after all three reads succeed. The shell waits for the signed package registry before accepting input.
 
 Use the [standalone converter](../guides/backup-restore.md) before restoring a 0.31.72 export. The app never opens the old database or adopts old settings, grants or credentials. Opening or restoring a conversation never executes its proposals.
 
@@ -15,7 +17,7 @@ Use the [standalone converter](../guides/backup-restore.md) before restoring a 0
 1. Recheck the selected account, evidence and source revision at the write boundary. The app thread owns the short transaction. Finance validates exact postings; health validates dated observations.
 2. Commit the rows, monthly budget, consumption of the pending draft and its receipt together. Undo checks the current budget against the committed value before reverting the batch. For [automatic posting](android/capture.md#auto-record-known-payments), check the separate grant and remove the matched evidence in the same transaction.
 3. Publish the affected slices together. A meal edit revises the relevant day's totals, not the ledger. An import publishes the new accounts and entries. Undo uses the same receipt-driven update path.
-4. Rebuild derived indexes on demand. Records merges stable IDs by time and kind for search, date navigation, counts and paging. Full snapshot reconstruction belongs to startup, restore and recovery.
+4. Rebuild derived indexes on demand. Records sorts compact source positions by time and kind. A detail lookup narrows the search to the selected day and compares IDs in the source snapshot, without copying an ID for every timeline row. Full snapshot reconstruction belongs to startup, restore and recovery.
 
 The [statement draft](../../crates/navi-finance/src/import/store.rs) stores the parsed file and review decisions. It shares one immutable journal in memory rather than copying all prior transactions into every edit and backup. Opening a draft rebuilds matches from the current ledger. Transaction changes and account renames mark an open draft for review in the same SQLite transaction. After a change, prior duplicate approvals and refund links must be reviewed again. Confirmation still compares the reviewed journal and mapping rules with the live ones.
 

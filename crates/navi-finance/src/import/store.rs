@@ -1,5 +1,6 @@
 //! Durable statement review and owner-authorized capture.
 pub mod automatic;
+mod evidence;
 use super::{Candidate, Rules, Status};
 use crate::{
     account::{Account, AccountPurpose},
@@ -7,6 +8,7 @@ use crate::{
     repository::{self, Error},
     statement::{self, Kind},
 };
+pub use evidence::{Resolution, Resolved, receipt_has_match, resolve_duplicate};
 use navi_storage::sqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -48,6 +50,9 @@ pub struct Draft {
     /// Exact state reviewed, for optimistic confirmation against fresh truth.
     #[serde(skip)]
     pub journal: Arc<Vec<Transaction>>,
+    /// Confirmed secondary identities for this provider, never serialized into a draft.
+    #[serde(skip)]
+    links: Arc<BTreeMap<String, usize>>,
     pub baseline_rules: Rules,
 }
 
@@ -223,6 +228,7 @@ impl Draft {
                 };
             }
         }
+        self.apply_links(&mut rows);
         super::mark_possible_observation_batch_duplicates(&report.provider, &mut rows);
         rows
     }
@@ -234,6 +240,7 @@ impl Draft {
     }
     pub fn refresh(&mut self, connection: &Connection) -> Result<(), Error> {
         self.journal = Arc::new(repository::transactions(connection)?);
+        self.read_links(connection)?;
         let latest = repository::rules(connection)?;
         let mut merged = latest.clone();
         for (provider, methods) in &self.rules.methods {
@@ -304,6 +311,7 @@ pub fn read_parsed(
         payee_overrides: BTreeMap::new(),
         pending_purposes: BTreeMap::new(),
         journal: Arc::new(journal),
+        links: Arc::default(),
         baseline_rules: rules,
     };
     let rows = draft.review_report(&report);
@@ -395,12 +403,15 @@ fn write_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<()
     if prepared.draft.receipt_batch {
         prepared.draft.validate_receipts(connection)?;
     }
+    prepared.draft.read_links(connection)?;
     // The owner can disable an account while the file is parsed off-thread.
     if prepared
         .draft
         .forget_archived(&repository::archived_accounts(connection)?)
     {
         prepared.rows = prepared.draft.review_report(&prepared.report);
+    } else {
+        prepared.draft.apply_links(&mut prepared.rows);
     }
     persist(connection, &prepared.draft, false)
 }
@@ -435,6 +446,7 @@ pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
         return Ok(None);
     };
     draft.journal = Arc::new(repository::transactions(connection)?);
+    draft.read_links(connection)?;
     if stale {
         draft.invalidate_matches();
     }
@@ -642,55 +654,6 @@ pub fn validate(connection: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
-/// Evidence removed by the owner after comparing it with a saved transaction.
-/// Dismissing a receipt never commits a draft mapping or touches the journal.
-pub struct Dismissed(super::receipts::Evidence);
-
-impl Dismissed {
-    pub fn restore(&self, connection: &Connection) -> Result<(), Error> {
-        super::receipts::restore(connection, &self.0)
-    }
-    pub fn trace_id(&self) -> Option<&str> {
-        self.0.trace_id.as_deref()
-    }
-}
-
-pub fn dismiss_duplicate(
-    connection: &Connection,
-    expected: &Draft,
-    index: usize,
-) -> Result<(Dismissed, Option<Draft>), Error> {
-    let tx = connection.unchecked_transaction()?;
-    let mut draft = active(&tx)?.ok_or(Error::RecordChanged)?;
-    if !draft.receipt_batch || &draft != expected {
-        return Err(Error::RecordChanged);
-    }
-    super::receipts::validate_batch(&tx, &draft.parsed)?;
-    let rows = draft.review();
-    let row = rows.get(index).ok_or(Error::RecordChanged)?;
-    let similar = row.status == Status::PossibleDuplicate
-        && row
-            .transaction
-            .as_ref()
-            .is_some_and(|t| super::matching_kept(t, &draft.journal).next().is_some());
-    if !similar && !matches!(row.exact, Some(super::ExactMatch::Journal(_))) {
-        return Err(Error::Invalid("receipt needs a saved match"));
-    }
-    let evidence = super::receipts::remove(&tx, draft.parsed.provider.key(), &row.id)?
-        .ok_or(Error::RecordChanged)?;
-    let remaining = if rows.len() == 1 {
-        tx.execute("DELETE FROM finance_import_drafts", [])?;
-        None
-    } else {
-        let keep = (0..rows.len()).filter(|&i| i != index).collect::<Vec<_>>();
-        draft.keep_receipts(&keep);
-        save(&tx, &draft)?;
-        Some(draft)
-    };
-    tx.commit()?;
-    Ok((Dismissed(evidence), remaining))
-}
-
 /// The exact, committed import batch. Undo keeps its owner-confirmed mappings
 /// and accounts (they may already be used by subsequent records).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,20 +684,27 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
     let journal = repository::transactions(&tx)?;
     let checks = repository::balance_checks(&tx)?;
-    for entry in &receipt.entries {
-        if !journal.iter().any(|t| t == entry) || checks.iter().any(|check| check.id == entry.id) {
-            return Err(Error::RecordChanged);
-        }
-    }
     let batch = receipt
         .entries
         .iter()
-        .map(|t| t.id.as_str())
-        .collect::<std::collections::HashSet<_>>();
+        .map(|t| (t.id.as_str(), t))
+        .collect::<std::collections::HashMap<_, _>>();
+    if journal
+        .iter()
+        .filter(|t| batch.get(t.id.as_str()) == Some(t))
+        .count()
+        != receipt.entries.len()
+        || checks
+            .iter()
+            .any(|check| batch.contains_key(check.id.as_str()))
+    {
+        return Err(Error::RecordChanged);
+    }
+    evidence::check_undo(&tx, receipt)?;
     for entry in &receipt.entries {
         if super::refunds::links(&tx, &entry.id)?
             .iter()
-            .any(|(refund, _)| !batch.contains(refund.as_str()))
+            .any(|(refund, _)| !batch.contains_key(refund.as_str()))
         {
             return Err(Error::RecordChanged);
         }
@@ -773,6 +743,10 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
         current.invalidate_matches();
     }
     current.journal = Arc::clone(&draft.journal);
+    current.read_links(&tx)?;
+    if current.links != draft.links {
+        return Ok(None);
+    }
     if &current != draft {
         return Err(Error::Invalid("import review changed"));
     }
@@ -1424,16 +1398,31 @@ mod tests {
         assert!(!candidate.selected());
         assert_eq!(
             crate::import::suggested_category(&journal, row),
-            Some((defaults::expense("餐饮"), 2))
+            Some(crate::import::CategorySuggestion {
+                account: defaults::expense("餐饮"),
+                purchases: 2,
+                includes_variants: false
+            })
         );
         assert!(crate::import::remembered_category(&draft.rules, row).is_none());
+        let mut variant = row.clone();
+        variant.payee = Some(" Ｍｕｓｉｃ　Plus ".into());
+        journal[0].payee = "Music Plus".into();
+        journal[1].payee = "MUSIC  PLUS".into();
+        let suggestion = crate::import::suggested_category(&journal, &variant).unwrap();
+        assert!(suggestion.includes_variants);
+        assert_eq!(suggestion.purchases, 2);
+        assert!(crate::import::remembered_category(&draft.rules, &variant).is_none());
+        journal[1].payee = "Music Plus 2".into();
+        assert!(crate::import::suggested_category(&journal, &variant).is_none());
+        journal[1].payee = "Music Plus".into();
         journal[0]
             .postings
             .iter_mut()
             .find(|p| !p.account.is_cash())
             .unwrap()
             .account = defaults::expense("购物");
-        assert_eq!(crate::import::suggested_category(&journal, row), None);
+        assert_eq!(crate::import::suggested_category(&journal, &variant), None);
     }
 
     #[test]

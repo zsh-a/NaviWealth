@@ -791,7 +791,6 @@ fn reload_restored() -> Result<(), String> {
     finance::load()?;
     crate::features::import::statement_import::load()?;
     crate::features::finance::catalog::load()?;
-    crate::features::finance::market::load()?;
     crate::extension_host::resume_after_restore()?;
     crate::features::finance::history::clear_attempts();
     crate::features::finance::valuation::invalidate();

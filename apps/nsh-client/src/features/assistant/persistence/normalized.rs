@@ -670,7 +670,7 @@ pub(crate) fn save_record_outcome(
     })
 }
 
-pub(crate) fn recover_running(connection: &Connection) -> Result<(), String> {
+pub(crate) fn recover_running(connection: &Connection, now: i64) -> Result<(), String> {
     let running = summaries(connection)?
         .into_iter()
         .filter(|h| h.status == Status::Running);
@@ -685,7 +685,7 @@ pub(crate) fn recover_running(connection: &Connection) -> Result<(), String> {
                 )
                 .map_err(|e| e.to_string())?;
         }
-        super::tasks::recover_tasks(connection)
+        super::tasks::recover_tasks(connection, now)
     })
 }
 

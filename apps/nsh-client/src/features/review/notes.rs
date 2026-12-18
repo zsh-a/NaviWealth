@@ -22,12 +22,9 @@ pub(crate) fn observe_changes() {
     notes().with(|_| ());
 }
 
-/// Reads the kept notes; the root calls it once, after [`db::open`].
 pub fn load() -> Result<(), String> {
-    let rows = db::with(read_all)
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
-    notes().set(Notes(rows));
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
 }
 
@@ -42,10 +39,11 @@ fn read_all(connection: &rusqlite::Connection) -> rusqlite::Result<Vec<(Day, Str
         .collect())
 }
 
-pub(crate) async fn load_async() -> Result<(), String> {
-    let rows = db::read(|c| read_all(c).map_err(|e| e.to_string())).await?;
-    notes().set(Notes(rows));
-    Ok(())
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let rows = read_all(c).map_err(|e| e.to_string())?;
+    Ok(move || {
+        notes().set(Notes(rows));
+    })
 }
 
 pub(crate) fn reflect(day: Day, text: Option<String>) {

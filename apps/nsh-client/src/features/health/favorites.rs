@@ -23,19 +23,17 @@ fn favorites() -> Signal<Favorites> {
     global::<Favorites>()
 }
 
-/// Reads the kept favorites; the root calls it once, after [`db::open`].
 pub fn load() -> Result<(), String> {
-    let list = db::with(store::favorites)
-        .ok_or("the database is not open")?
-        .map_err(|e| e.to_string())?;
-    favorites().set(Favorites(list));
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
 }
 
-pub(crate) async fn load_async() -> Result<(), String> {
-    let rows = db::read(|c| store::favorites(c).map_err(|e| e.to_string())).await?;
-    favorites().set(Favorites(rows));
-    Ok(())
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let rows = store::favorites(c).map_err(|e| e.to_string())?;
+    Ok(move || {
+        favorites().set(Favorites(rows));
+    })
 }
 
 fn reflect(favorite: Favorite) {

@@ -131,6 +131,7 @@ fn event_label(event: &str) -> String {
         ("review.prepared", "Draft prepared", "草稿已生成"),
         ("review.opened", "Review opened", "打开凭证核对"),
         ("review.discarded", "Receipt discarded", "凭证已弃置"),
+        ("review.linked", "Linked to saved payment", "已关联原交易"),
         ("ledger.committed", "Ledger commit", "账本提交"),
         (
             "records.refreshed",

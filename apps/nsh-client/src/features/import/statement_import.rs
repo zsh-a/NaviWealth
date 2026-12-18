@@ -200,9 +200,11 @@ pub fn receipt_count() -> usize {
 pub(super) fn review_action(
     row: &navi_finance::import::Candidate,
     rules: &navi_finance::import::Rules,
+    has_match: impl FnOnce() -> bool,
 ) -> Option<navi_extensions::ReceiptAction> {
     use navi_extensions::ReceiptAction;
     match row.status {
+        Status::NeedsAccount if has_match() => Some(ReceiptAction::Duplicate),
         Status::NeedsAccount => Some(ReceiptAction::Account),
         Status::PossibleDuplicate => Some(ReceiptAction::Duplicate),
         Status::NeedsAttention | Status::Conflict => Some(ReceiptAction::Details),
@@ -225,9 +227,9 @@ pub(crate) async fn receipt_action(
         return Ok(None);
     }
     if let Some(draft) = current() {
-        return Ok(rows()
-            .first()
-            .and_then(|row| review_action(row, &draft.rules)));
+        return Ok(rows().first().and_then(|row| {
+            review_action(row, &draft.rules, || draft.payment_target(0).is_some())
+        }));
     }
     let journal = finance::transactions_snapshot();
     db::read(move |c| {
@@ -236,9 +238,9 @@ pub(crate) async fn receipt_action(
         };
         let rules = repository::rules(c).map_err(|e| e.to_string())?;
         let candidates = navi_finance::import::prepare(&report, &rules, &journal);
-        Ok(candidates
-            .first()
-            .and_then(|row| review_action(row, &rules)))
+        Ok(candidates.first().and_then(|row| {
+            review_action(row, &rules, || store::receipt_has_match(&report, &journal))
+        }))
     })
     .await
 }
@@ -294,21 +296,17 @@ pub fn selected_summary() -> Summary {
     })
 }
 pub fn load() -> Result<(), String> {
-    let stored = db::with(read_review).ok_or("database unavailable")??;
-    publish_state(stored);
-    refresh_receipts()
-}
-pub(crate) async fn load_async() -> Result<(), String> {
-    let (next, count) = db::read(|c| {
-        Ok((
-            read_review(c)?,
-            receipts::count(c).map_err(|error| error.to_string())?,
-        ))
-    })
-    .await?;
-    publish_state(next);
-    publish_receipt_count(count);
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
+}
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let next = read_review(c)?;
+    let count = receipts::count(c).map_err(|e| e.to_string())?;
+    Ok(move || {
+        publish_state(next);
+        publish_receipt_count(count);
+    })
 }
 
 pub(crate) fn publish_review(draft: Draft) {
@@ -930,44 +928,46 @@ fn refresh_review() -> Result<(), String> {
     Ok(())
 }
 
-pub fn dismiss_duplicate(
+pub fn resolve_duplicate(
     expected: &Draft,
     index: usize,
-) -> Result<Option<store::Dismissed>, String> {
-    let (dismissed, remaining) = match db::with(|c| store::dismiss_duplicate(c, expected, index))
-        .ok_or("database unavailable")?
-    {
-        Ok(result) => result,
-        Err(repository::Error::RecordChanged) => {
-            refresh_review()?;
-            return Ok(None);
-        }
-        Err(error) => return Err(error.to_string()),
-    };
-    receipt_event(
-        "review.discarded",
-        "success",
-        None,
-        dismissed.trace_id(),
-        true,
-    );
+    decision: store::Resolution,
+) -> Result<Option<store::Resolved>, String> {
+    let (resolved, remaining) =
+        match db::with(|c| store::resolve_duplicate(c, expected, index, decision))
+            .ok_or("database unavailable")?
+        {
+            Ok(result) => result,
+            Err(repository::Error::RecordChanged) => {
+                refresh_review()?;
+                return Ok(None);
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+    if expected.receipt_batch || resolved.trace_id().is_some() {
+        let event = match decision {
+            store::Resolution::Dismiss => "review.discarded",
+            store::Resolution::Link => "review.linked",
+        };
+        receipt_event(event, "success", None, resolved.trace_id(), true);
+    }
     publish_state(State::new(remaining));
     refresh_receipts()?;
-    Ok(Some(dismissed))
+    Ok(Some(resolved))
 }
 
-pub fn restore_dismissed(dismissed: &store::Dismissed) -> Result<(), String> {
-    db::with(|c| dismissed.restore(c))
+pub fn undo_resolution(resolved: &store::Resolved) -> Result<(), String> {
+    db::with(|c| resolved.restore(c))
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())?;
     receipt_event(
         "queue.inserted",
         "success",
         None,
-        dismissed.trace_id(),
-        true,
+        resolved.trace_id(),
+        false,
     );
-    refresh_receipts()
+    load()
 }
 
 /// A stale review is retained and refreshed; the owner must confirm again.

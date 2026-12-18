@@ -118,10 +118,6 @@ pub(crate) fn copy(en: &str, zh: &str) -> String {
     }
 }
 
-fn prepare_load() -> Result<(), String> {
-    local(store::recover_running)
-}
-
 struct LoadedConversations {
     summaries: Vec<ThreadSummary>,
     session: Option<Session>,
@@ -171,20 +167,19 @@ fn publish_conversations(loaded: LoadedConversations) {
 
 /// Restore commits and republishes on the owner thread as one operation.
 pub fn load() -> Result<(), String> {
-    prepare_load()?;
+    local(|c| store::recover_running(c, crate::infrastructure::clock::now_ms()))?;
     let preferred = Storage::get_item(conversation::SELECTED);
     publish_conversations(local(|c| read_conversations(c, preferred))?);
     Ok(())
 }
 
-/// Startup performs recovery/writes first, then reads one consistent WAL
-/// revision off the engine thread, including the selected model history.
-pub(crate) async fn load_async() -> Result<(), String> {
-    prepare_load()?;
+/// The primary connection already interrupted unfinished runs before opening readers.
+pub(crate) async fn read_snapshot() -> Result<impl FnOnce(), String> {
     let preferred = Storage::get_item(conversation::SELECTED);
-    publish_conversations(db::read(move |c| read_conversations(c, preferred)).await?);
-    Ok(())
+    let loaded = db::read(move |c| read_conversations(c, preferred)).await?;
+    Ok(move || publish_conversations(loaded))
 }
+
 pub fn thread_list() -> Vec<ThreadSummary> {
     reads().history.with(|list| list.as_ref().clone())
 }

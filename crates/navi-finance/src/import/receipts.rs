@@ -27,16 +27,26 @@ pub(super) struct Evidence {
 }
 
 pub(super) fn identity(report: &Report) -> Result<(&str, &str), Error> {
+    let identity = linked_identity(report)?;
+    if !matches!(identity.0, "wechat" | "alipay" | "bank-sms") || report.rows[0].line != Some(1) {
+        return Err(Error::Invalid("not a captured payment"));
+    }
+    Ok(identity)
+}
+
+// A statement line can become supporting evidence without changing its
+// line number, provider provenance or the narrower capture input contract.
+pub(super) fn linked_identity(report: &Report) -> Result<(&str, &str), Error> {
     report.check_external().map_err(Error::Invalid)?;
     if !matches!(&report.provider, Provider::Extension(parser)
-        if matches!(parser.source, Some(CanonicalSource::Wechat | CanonicalSource::Alipay | CanonicalSource::BankSms)))
+        if matches!(parser.source, Some(CanonicalSource::Wechat | CanonicalSource::Alipay | CanonicalSource::BankSms | CanonicalSource::Ccb | CanonicalSource::CmbCredit)))
         || report.rows.len() != 1
         || !report.issues.is_empty()
     {
         return Err(Error::Invalid("not a single payment receipt"));
     }
     let row = &report.rows[0];
-    if row.kind != Kind::Expense || row.currency != "CNY" || !row.has_time || row.line != Some(1) {
+    if row.kind != Kind::Expense || row.currency != "CNY" || !row.has_time || row.amount >= 0 {
         return Err(Error::Invalid("invalid payment receipt"));
     }
     Ok((
@@ -141,10 +151,24 @@ fn enqueue_inner(
     if body.len() > 16 * 1024 {
         return Err(Error::Invalid("payment receipt too large"));
     }
-    if connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM finance_receipt_links WHERE provider=?1 AND reference=?2 AND body=?3)",
-        params![provider, reference, body], |row| row.get::<_,bool>(0))? {
-        return Ok(EnqueueOutcome::Duplicate { rule: DuplicateRule::Reference, related_trace: None });
+    if let Some(stored) = connection
+        .query_row(
+            "SELECT body FROM finance_receipt_links WHERE provider=?1 AND reference=?2",
+            params![provider, reference],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+    {
+        let linked: Report = serde_json::from_str(&stored)?;
+        linked_identity(&linked)?;
+        if linked.rows[0].amount == row.amount {
+            return Ok(EnqueueOutcome::Duplicate {
+                rule: DuplicateRule::Reference,
+                related_trace: None,
+            });
+        }
+        // A reused reference with a different amount must never auto-post.
+        // Keep it for explicit conflict review below.
     }
     let mut kept = connection.prepare(
         "SELECT p.account FROM finance_transactions t JOIN finance_postings p ON p.transaction_id=t.id
@@ -537,6 +561,95 @@ mod tests {
         enqueue(&db, &peer).unwrap();
         assert_eq!(focus().draft.companions, [peer]);
         assert_eq!(next_batch(&db).unwrap(), Some(other));
+    }
+
+    #[test]
+    fn late_evidence_is_linked_by_consent_and_reversible_without_reposting() {
+        let db = db();
+        known_wallet(&db);
+        let screen = receipt(CanonicalSource::Wechat, "auto-wx-result-1", -3850);
+        enqueue(&db, &screen).unwrap();
+        let draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        let entry = &saved.entries()[0];
+        let trace = "aaaabbbbccccdddd1111222233334444";
+        let mut bank = sms(8, -3850);
+        bank.rows[0].payment_method = Some("招商银行信用卡(4444)".into());
+        enqueue_traced(&db, &bank, Some(trace)).unwrap();
+        let pending = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(pending.payment_target(0), Some(entry));
+        assert!(linked(&db, &entry.id).unwrap().is_empty());
+        db.execute_batch("CREATE TRIGGER fail_link BEFORE INSERT ON finance_receipt_links BEGIN SELECT RAISE(ABORT,'full'); END;").unwrap();
+        let link = || store::resolve_duplicate(&db, &pending, 0, store::Resolution::Link);
+        assert!(link().is_err());
+        assert_eq!(count(&db).unwrap(), 1);
+        assert!(pending == store::active(&db).unwrap().unwrap());
+        db.execute_batch("DROP TRIGGER fail_link").unwrap();
+        let (undo, remaining) = link().unwrap();
+        assert!(remaining.is_none());
+        assert_eq!(recorded(&db, trace).unwrap(), Some(entry.id.clone()));
+        assert_eq!(linked(&db, &entry.id).unwrap(), [bank.clone()]);
+        assert!(!enqueue(&db, &bank).unwrap());
+        assert!(store::undo(&db, &saved).is_err());
+        undo.restore(&db).unwrap();
+        assert!(undo.restore(&db).is_err());
+        assert!(recorded(&db, trace).unwrap().is_none());
+        assert_eq!(next_batch(&db).unwrap(), Some(bank));
+        assert_eq!(repository::transactions(&db).unwrap(), saved.entries());
+    }
+
+    #[test]
+    fn two_nearby_payments_never_offer_an_arbitrary_link() {
+        let db = db();
+        known_wallet(&db);
+        for id in ["order-1", "order-2"] {
+            enqueue(&db, &receipt(CanonicalSource::Wechat, id, -3850)).unwrap();
+            let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+            draft.selected.insert(0, true);
+            store::save(&db, &draft).unwrap();
+            store::confirm(&db, &draft).unwrap().unwrap();
+        }
+        let bank = sms(8, -3850);
+        enqueue(&db, &bank).unwrap();
+        let draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(draft.journal.len(), 2);
+        assert!(draft.payment_target(0).is_none());
+        assert!(store::resolve_duplicate(&db, &draft, 0, store::Resolution::Link).is_err());
+        assert_eq!(next_batch(&db).unwrap(), Some(bank));
+    }
+
+    #[test]
+    fn linked_statement_keeps_original_line_and_reimport_checks_amount() {
+        use crate::import::Status;
+        let db = db();
+        known_wallet(&db);
+        enqueue(
+            &db,
+            &receipt(CanonicalSource::Wechat, "auto-wx-result-2", -3850),
+        )
+        .unwrap();
+        let draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        let statement = formal_statement(-3850);
+        let file = store::create_parsed(&db, "wechat", statement.clone()).unwrap();
+        let (undo, remaining) =
+            store::resolve_duplicate(&db, &file, 0, store::Resolution::Link).unwrap();
+        assert_eq!(remaining.unwrap().review()[0].status, Status::Duplicate);
+        assert_eq!(
+            linked(&db, &saved.entries()[0].id).unwrap(),
+            std::slice::from_ref(&statement)
+        );
+        validate(&db).unwrap();
+        store::discard(&db).unwrap();
+        let duplicate = store::create_parsed(&db, "wechat", statement).unwrap();
+        assert_eq!(duplicate.review()[0].status, Status::Duplicate);
+        assert!(store::confirm(&db, &duplicate).is_err());
+        store::discard(&db).unwrap();
+        let conflict = store::create_parsed(&db, "wechat", formal_statement(-3851)).unwrap();
+        assert_eq!(conflict.review()[0].status, Status::Conflict);
+        undo.restore(&db).unwrap();
+        assert!(store::confirm(&db, &conflict).unwrap().is_none());
+        assert_eq!(repository::transactions(&db).unwrap(), saved.entries());
     }
 
     #[test]
@@ -970,15 +1083,16 @@ mod tests {
                 .iter()
                 .all(|row| row.status == Status::PossibleDuplicate && !row.selected())
         );
-        assert!(store::dismiss_duplicate(&db, &draft, 1).is_err());
+        assert!(store::resolve_duplicate(&db, &draft, 1, store::Resolution::Dismiss).is_err());
         draft.selected.insert(0, true);
         store::save(&db, &draft).unwrap();
         let saved = store::confirm(&db, &draft).unwrap().unwrap();
         let pending = store::active(&db).unwrap().unwrap();
         assert_eq!(pending.review()[0].status, Status::PossibleDuplicate);
-        assert!(store::dismiss_duplicate(&db, &draft, 1).is_err());
-        assert!(store::dismiss_duplicate(&db, &pending, 1).is_err());
-        let (dismissed, remaining) = store::dismiss_duplicate(&db, &pending, 0).unwrap();
+        assert!(store::resolve_duplicate(&db, &draft, 1, store::Resolution::Dismiss).is_err());
+        assert!(store::resolve_duplicate(&db, &pending, 1, store::Resolution::Dismiss).is_err());
+        let (dismissed, remaining) =
+            store::resolve_duplicate(&db, &pending, 0, store::Resolution::Dismiss).unwrap();
         let remaining = remaining.unwrap();
         assert_eq!(dismissed.trace_id(), Some(trace));
         assert_eq!(remaining.review()[0].row.payee.as_deref(), Some("Edited"));

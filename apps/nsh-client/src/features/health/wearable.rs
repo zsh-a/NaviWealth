@@ -61,17 +61,16 @@ fn read_all(connection: &Connection) -> rusqlite::Result<Observations> {
 }
 
 pub fn load() -> Result<(), String> {
-    let rows = db::with(read_all)
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
-    observations().set(rows);
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
 }
 
-pub(crate) async fn load_async() -> Result<(), String> {
-    let rows = db::read(|connection| read_all(connection).map_err(|e| e.to_string())).await?;
-    observations().set(rows);
-    Ok(())
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let rows = read_all(c).map_err(|e| e.to_string())?;
+    Ok(move || {
+        observations().set(rows);
+    })
 }
 
 /// Without a selected active provider, retain access to the most recent

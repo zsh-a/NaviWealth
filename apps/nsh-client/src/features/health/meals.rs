@@ -81,24 +81,18 @@ pub(crate) fn observe_changes() {
     meals().with(|_| ());
 }
 
-/// Reads the kept meals; the root calls it once, after [`db::open`].
 pub fn load() -> Result<(), String> {
-    let list = db::with(|connection| store::meals(connection).map_err(|error| error.to_string()))
-        .ok_or("the database is not open")??;
-    meals().set(Meals::from_rows(list));
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
 }
 
 /// Load confirmed records on the storage reader.
-pub(crate) async fn load_async() -> Result<(), String> {
-    let state = db::read(|c| {
-        store::meals(c)
-            .map(Meals::from_rows)
-            .map_err(|e| e.to_string())
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let state = Meals::from_rows(store::meals(c).map_err(|e| e.to_string())?);
+    Ok(move || {
+        meals().set(state);
     })
-    .await?;
-    meals().set(state);
-    Ok(())
 }
 
 /// Publish only a committed meal. Cross-domain confirmation uses this after

@@ -36,7 +36,7 @@ use navi_finance::{
     currency::Currency,
     import::{
         Candidate, ExactMatch, Status, Summary, matching_kept,
-        store::{Correction, Draft, Receipt},
+        store::{Correction, Draft, Receipt, Resolution},
     },
     statement::{self, Kind, Provider},
 };
@@ -215,7 +215,8 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
             } else if data::receipt_count() == 1
                 && let Some(draft) = data::current().filter(|d| d.receipt_batch)
                 && let [row] = data::rows().as_slice()
-                && let Some(action) = data::review_action(row, &draft.rules)
+                && let Some(action) =
+                    data::review_action(row, &draft.rules, || draft.payment_target(0).is_some())
             {
                 let next = match action {
                     navi_extensions::ReceiptAction::Account => Panel::Method(row.method.clone()),
@@ -244,9 +245,10 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
         dismiss_keyboard();
         panel.set(None);
     };
-    let dismiss_duplicate = move |draft: &Draft, i| {
-        let dismissed = match data::dismiss_duplicate(draft, i) {
-            Ok(Some(dismissed)) => dismissed,
+    let resolve = move |draft: &Draft, i, decision| {
+        let linked = decision == Resolution::Link;
+        let resolved = match data::resolve_duplicate(draft, i, decision) {
+            Ok(Some(resolved)) => resolved,
             Ok(None) => {
                 close_panel();
                 error.set(Some(tr::stale().into()));
@@ -255,8 +257,8 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
             Err(_) => {
                 error.set(Some(
                     tr::copy(
-                        "Could not remove the receipt. Try again.",
-                        "未能移除凭证，请重试。",
+                        "Could not update this receipt. Try again.",
+                        "未能更新凭证，请重试。",
                     )
                     .into(),
                 ));
@@ -273,15 +275,26 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
             }
         }
         crate::ui::toast::show_toast(
-            tr::copy(
-                "Receipt removed. Journal unchanged.",
-                "已移出这张凭证，账本未变",
-            ),
+            if linked {
+                tr::copy(
+                    "Linked to existing payment. No new expense.",
+                    "已关联原交易，未新增支出",
+                )
+            } else {
+                tr::copy(
+                    "Receipt removed. Journal unchanged.",
+                    "已移出这张凭证，账本未变",
+                )
+            },
             Some((
                 tr::copy("Undo", "撤销").into(),
                 Rc::new(move || {
-                    let message = if data::restore_dismissed(&dismissed).is_ok() {
-                        tr::copy("Receipt returned to pending review", "凭证已退回待核对")
+                    let message = if data::undo_resolution(&resolved).is_ok() {
+                        if linked {
+                            tr::copy("Payment link undone", "已撤销关联")
+                        } else {
+                            tr::copy("Receipt returned to pending review", "凭证已退回待核对")
+                        }
                     } else {
                         tr::copy("Could not restore this receipt", "未能恢复这张凭证")
                     };
@@ -368,6 +381,11 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                         }
                         if let Some(draft) = data::current() {
                             return review_body(draft, filter, open_panel, error).into_element();
+                        }
+                        if receipts_first && busy.get() {
+                            return view().items_center().pt(px(24.0))
+                                .child(crate::ui::feedback::spinner(18., color::accent()))
+                                .into_element();
                         }
                         entry_body(pick, busy, review_receipts, readers_open).into_element()
                     }))))
@@ -469,8 +487,8 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                 // resize the scroll area without resetting the account name.
                 let (content, actions) = if let Panel::Row(i) = p {
                     let edits_open = signal(false);
-                    (view().child(dynamic(move || edit_row(i, panel, error, edits_open).into_element())),
-                     view().child(dynamic(move || panel_actions(Panel::Row(i), panel, error, dismiss_duplicate).into_element())))
+                    (view().child(dynamic(move || edit_row(i, panel, error, edits_open, resolve).into_element())),
+                     view().child(dynamic(move || panel_actions(Panel::Row(i), panel, error, move |draft, i| resolve(draft, i, Resolution::Dismiss)).into_element())))
                 } else {
                     account_panel(p, panel, error)
                 };

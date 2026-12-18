@@ -24,42 +24,59 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     // still consumes the same OnceLock result and checks every stored revision.
     let bundles =
         blocking(|| crate::extension_host::registry::registry_snapshot::bundled().map(|_| ()));
+    let now = clock::now_ms();
     let snapshot = db::initialize(move |c| {
         let ledger = finance::read_ledger(c)?;
         let seed = seed.and_then(|path| std::fs::read_to_string(path).ok());
         let catalog = crate::features::finance::catalog::read_catalog(c, seed)?;
+        crate::features::assistant::persistence::recover_running(c, now)?;
         Ok((ledger, catalog, crate::extension_host::read_startup(c)))
     });
     let (snapshot, warm) = futures::join!(snapshot, bundles);
     if let Err(error) = warm {
         log::warn!("installer preparation worker: {error}");
     }
-    let (ledger, catalog, extensions) = snapshot?;
+    let (publish_ledger, catalog, extensions) = snapshot?;
     settings::load()?;
     reading.set(true);
-    finance::publish_loaded(ledger);
+    publish_ledger();
     crate::features::finance::catalog::publish_loaded(catalog);
     #[cfg(debug_assertions)]
     seed_test_meals()?;
-    // Three concurrent WAL readers, without a barrier between each batch.
-    futures::try_join!(
-        async {
-            capture::load_async().await?;
-            crate::features::assistant::load_async().await?;
-            notes::load_async().await
-        },
-        async {
-            crate::features::import::statement_import::load_async().await?;
-            meals::load_async().await?;
-            favorites::load_async().await
-        },
-        async {
-            crate::features::finance::market::load_async().await?;
-            weights::load_async().await?;
-            body_metrics::load_async().await?;
-            wearable::load_async().await
-        },
+    // One WAL snapshot per reader, rather than reopening SQLite for each table.
+    // The returned closures only publish on the engine, after all reads succeed.
+    let (journal, body, conversations) = futures::try_join!(
+        db::read(|c| {
+            let drafts = capture::read_snapshot(c)?;
+            let review = crate::features::import::statement_import::read_snapshot(c)?;
+            let food = meals::read_snapshot(c)?;
+            let saved = favorites::read_snapshot(c)?;
+            Ok(move || {
+                drafts();
+                review();
+                food();
+                saved();
+            })
+        }),
+        db::read(|c| {
+            let weight = weights::read_snapshot(c)?;
+            let metrics = body_metrics::read_snapshot(c)?;
+            let observations = wearable::read_snapshot(c)?;
+            let annotations = notes::read_snapshot(c)?;
+            Ok(move || {
+                weight();
+                metrics();
+                observations();
+                annotations();
+            })
+        }),
+        crate::features::assistant::read_snapshot(),
     )?;
+    batch(|| {
+        journal();
+        body();
+        conversations();
+    });
     updates::load();
     backup::load();
     crate::extension_host::load_startup(extensions);
@@ -76,12 +93,11 @@ pub(crate) fn ready_content(native_slots: crate::shell::native_slots::NativeSlot
     crate::extension_host::capabilities::integrations::observe_lifecycle();
     crate::extension_host::bridge::measurements::watch();
     clock::start();
+    let online =
+        computed(|| lifecycle() == nsh_core::platform::Lifecycle::Active && network().online());
     let backing_up = computed(backup::automatic_enabled);
     effect(move || {
-        if backing_up.get()
-            && lifecycle() == nsh_core::platform::Lifecycle::Active
-            && network().online()
-        {
+        if backing_up.get() && online.get() {
             tasks::spawn_app(async {
                 let _ = backup::backup_now(false).await;
             });
@@ -97,8 +113,8 @@ pub(crate) fn ready_content(native_slots: crate::shell::native_slots::NativeSlot
     #[cfg(target_os = "android")]
     spawn(crate::features::backup::backup_file::sweep_exports());
     crate::features::finance::market::start(shell::nav::market_view);
-    effect(|| {
-        if lifecycle() == nsh_core::platform::Lifecycle::Active && network().online() {
+    effect(move || {
+        if online.get() {
             updates::check(false);
         }
     });

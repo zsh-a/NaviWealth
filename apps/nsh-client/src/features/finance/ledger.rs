@@ -129,46 +129,49 @@ fn observe_slow(reason: &'static str, started: Instant) {
 
 pub fn load() -> Result<(), String> {
     let started = Instant::now();
-    let loaded = db::with(read_ledger).ok_or("the database is not open")??;
-    publish_loaded(loaded);
+    let publish = db::with(read_ledger).ok_or("the database is not open")??;
+    publish();
     observe_slow("database.finance_load_slow", started);
     Ok(())
 }
 
 /// Prepared on a storage worker during application boot. All repository
 /// validation occurs before the mirror is published.
-pub(crate) fn read_ledger(c: &rusqlite::Connection) -> Result<Ledger, String> {
-    let loaded = (|| -> Result<Ledger, repository::Error> {
+pub(crate) fn read_ledger(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let (loaded, quotes) = (|| -> Result<_, repository::Error> {
         // Validate first: opening a damaged journal must not mutate it.
         let (entries, book) = repository::validated_ledger(c)?;
         repository::ensure_defaults(c)?;
-        Ok(Ledger {
-            budget: repository::monthly_budget(c)?,
-            rates: navi_finance::currency::rates(c)
-                .map_err(|_| repository::Error::Invalid("exchange rates"))?
-                .into(),
-            transactions: entries.into(),
-            accounts: repository::accounts(c)?.into(),
-            archived: repository::archived_accounts(c)?.into(),
-            purposes: repository::account_purposes(c)?.into(),
-            checks: repository::balance_checks(c)?.into(),
-            holdings: navi_finance::market::valued_book(c, book)
-                .map_err(|_| repository::Error::Invalid("market quotes"))?
-                .into(),
-        })
+        let quotes = navi_finance::market::load(c)
+            .map_err(|_| repository::Error::Invalid("market quotes"))?;
+        Ok((
+            Ledger {
+                budget: repository::monthly_budget(c)?,
+                rates: navi_finance::currency::rates(c)
+                    .map_err(|_| repository::Error::Invalid("exchange rates"))?
+                    .into(),
+                transactions: entries.into(),
+                accounts: repository::accounts(c)?.into(),
+                archived: repository::archived_accounts(c)?.into(),
+                purposes: repository::account_purposes(c)?.into(),
+                checks: repository::balance_checks(c)?.into(),
+                holdings: navi_finance::market::valued_book_with_quotes(c, book, &quotes)
+                    .map_err(|_| repository::Error::Invalid("market quotes"))?
+                    .into(),
+            },
+            quotes,
+        ))
     })()
     .map_err(|error| {
         log::error!("finance: cannot load ledger: {error}");
         error.to_string()
     })?;
-    Ok(loaded)
-}
-
-pub(crate) fn publish_loaded(loaded: Ledger) {
-    batch(|| {
-        publish(loaded);
-        crate::features::finance::market::provenance_changed();
-    });
+    Ok(move || {
+        batch(|| {
+            publish(loaded);
+            super::market::publish_loaded(quotes);
+        })
+    })
 }
 
 /// Publish only the two ledger slices affected by prices and FX.

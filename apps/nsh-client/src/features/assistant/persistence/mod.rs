@@ -567,7 +567,7 @@ pub fn remap_photos(
 /// re-executes a model request, tool call, or approval.
 pub fn recover(connection: &Connection) -> Result<(), String> {
     validate_inventory(connection)?;
-    recover_running(connection)
+    recover_running(connection, crate::infrastructure::clock::now_ms())
 }
 
 /// Validate a source backup completely before its rows replace live data.

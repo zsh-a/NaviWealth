@@ -100,14 +100,14 @@
       },
       "description_en": "Confirm recurring payments, plan monthly, quarterly or annual costs and see upcoming charges.",
       "description_zh": "识别并确认固定支出，管理月付、季付和年付计划，查看年度成本和扣款提醒。",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "api": "4",
       "min_app_version": "1.0.0",
       "dependencies": [],
-      "package": "subs-1.0.0-191848fcad052046e6aab6717451cecf5dad5009f411cb1736de027cbfc2515b.nshpkg",
-      "root": "+CWbC3mgLzFsV3c6w8oCMRf8JbFZlBwPuJdrL08hXtU=",
-      "bytes": 38646,
-      "sha256": "191848fcad052046e6aab6717451cecf5dad5009f411cb1736de027cbfc2515b"
+      "package": "subs-1.0.1-411f28f70ee267d4f3dabff8c07a8802f58487adb629e5f53f46f0fccca1d0e0.nshpkg",
+      "root": "c1aPvX8+T89AR/cWY366fY8EMBKJblGH+V7FNJiXMYU=",
+      "bytes": 39193,
+      "sha256": "411f28f70ee267d4f3dabff8c07a8802f58487adb629e5f53f46f0fccca1d0e0"
     }
   ]
 }

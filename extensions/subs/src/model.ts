@@ -135,6 +135,47 @@ function groups(rows: readonly Txn[]) {
   return result;
 }
 
+// Combine typography variants only for discovery. Confirmed plans and
+// account-change hooks continue to require the original merchant spelling.
+function discoveryKey(payee: string, account: string | null) {
+  const name = payee
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[A-Z]/g, (c) => c.toLowerCase());
+  return JSON.stringify([name, account]);
+}
+
+function discover(ledger: Map<string, Txn[]>, plans: Map<string, Plan>) {
+  const covered = new Set<string>();
+  for (const plan of plans.values()) {
+    if (plan.payee) {
+      covered.add(discoveryKey(plan.payee, plan.account));
+    }
+  }
+  const groups = new Map<string, Txn[]>();
+  for (const [exact, rows] of ledger) {
+    const key = discoveryKey(rows[0].payee, rows[0].account ?? null);
+    if (covered.has(key)) {
+      // The account-move history still needs the confirmed plan's exact rows.
+      if (plans.has(exact)) {
+        groups.set(exact, rows);
+      }
+      continue;
+    }
+    const prior = groups.get(key);
+    if (!prior) {
+      groups.set(key, rows);
+    } else {
+      groups.set(
+        key,
+        prior.concat(rows).sort((a, b) => a.day.localeCompare(b.day)),
+      );
+    }
+  }
+  return groups.values();
+}
+
 function pattern(list: Txn[]): Bill | null {
   if (list.length < 2) {
     return null;
@@ -258,10 +299,10 @@ export function snapshot(data: NativeData) {
       plans.set(key, value);
     }
   }
-  for (const [key, rows] of ledger) {
+  for (const rows of discover(ledger, plans)) {
     const item = pattern(rows);
     if (item && dayNumber(item.due) >= dayNumber(data.today) - 7) {
-      candidates.set(key, item);
+      candidates.set(item.key, item);
     }
   }
   // A confirmed account move is evidence for a candidate, not permission

@@ -28,20 +28,17 @@ pub(crate) fn observe_changes() {
     weights().with(|_| ());
 }
 
-/// Reads the kept entries; the root calls it once, after [`db::open`].
 pub fn load() -> Result<(), String> {
-    let (rows, evidence) = db::with(read_with_evidence)
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
-    publish(rows, evidence);
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    publish();
     Ok(())
 }
 
-pub(crate) async fn load_async() -> Result<(), String> {
-    let (rows, evidence) =
-        db::read(|c| read_with_evidence(c).map_err(|error| error.to_string())).await?;
-    publish(rows, evidence);
-    Ok(())
+pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    let (rows, evidence) = read_with_evidence(c).map_err(|e| e.to_string())?;
+    Ok(move || {
+        publish(rows, evidence);
+    })
 }
 
 fn publish(rows: Vec<Weight>, evidence: measurements::EvidenceSnapshot) {
