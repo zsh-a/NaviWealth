@@ -612,6 +612,36 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
 }
 
 #[test]
+fn failed_upload_keeps_last_success_and_can_retry_in_place() -> Result<(), String> {
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        backups(&dav, "correct horse battery", Some(today().to_string())),
+        None,
+    );
+    open_backup(&mut app)?;
+    app.press_ready("Back up now")?;
+    let last = "text:/^Automatic backup on · Last backup:/";
+    let timeout = Duration::from_secs(30);
+    app.wait_for_within(last, timeout)?;
+    dav.status(503);
+    app.press_ready("Back up now")?;
+    app.wait_for_within("text:Retry backup", timeout)?;
+    app.wait_for(last)?;
+    app.wait_for("text:/server answered 503/")?;
+    dav.recover();
+    app.press_ready("Retry backup")?;
+    app.wait_for_gone("text:/server answered 503/", GONE)?;
+    app.wait_for_within(
+        "text:/^Automatic backup on · Last backup: [^\\n]+$/",
+        timeout,
+    )?;
+    app.wait_for("text:Back up now")?;
+    Ok(())
+}
+
+#[test]
 fn corrupted_and_newer_databases_leave_existing_records_untouched() -> Result<(), String> {
     for version in [0, 1, 999] {
         let newer = version == 999;

@@ -529,6 +529,46 @@ fn reported_keyboard_lifts_composer_when_android_keeps_full_root_height() -> Res
 }
 
 #[test]
+fn a_reply_does_not_pull_a_reader_away_from_history() -> Result<(), String> {
+    use common::provider::{Provider, Reply, send};
+    let (release, gate) = std::sync::mpsc::channel();
+    let provider = Provider::new(vec![
+        Reply::Text(
+            "Daily totals\n\n1\n\n2\n\n3\n\n4\n\n5\n\n6\n\n7\n\n8\n\n9\n\n10\n\n11\n\n12\n\n13\n\n14\n\n15\n\n16\n\n17\n\n18\n\n19\n\n20\n\n21\n\n22\n\n23\n\n24\n\n25\n\n26\n\n27\n\n28\n\n29\n\n30\n\n31",
+        ),
+        Reply::AfterSignal(Box::new(Reply::Text("The last day was highest.")), gate),
+    ]);
+    let (mut app, _) = start(provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Show the month.")?;
+    app.wait_for("text:/^Daily totals/")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    send(&mut app, "Which was highest?")?;
+    app.wait_for("text:Stop")?;
+    app.wheel(
+        "id:assistant-thread-scroll",
+        nsh_core::geometry::Point {
+            x: nsh_core::geometry::Points(0.0),
+            y: nsh_core::geometry::Points(-10_000.0),
+        },
+    )?;
+    app.wait_for("text:Back to latest")?;
+    release.send(()).unwrap();
+    app.wait_for("text:New messages")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(
+        !app.screen()
+            .layout("text:Show the month.")?
+            .unwrap()
+            .clipped
+    );
+    app.press_ready("text:New messages")?;
+    app.wait_for_gone("text:New messages", GONE)?;
+    app.wait_for("text:The last day was highest.")?;
+    Ok(())
+}
+
+#[test]
 fn thread_search_opens_exact_archived_message_and_returns_to_latest_without_a_model_call()
 -> Result<(), String> {
     use common::provider::{Provider, Reply, records, send, write_assistant_record};

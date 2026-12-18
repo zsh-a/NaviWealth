@@ -11,17 +11,19 @@ import { type Actions, canConnect, canManage } from "./runtime";
 import { Watch } from "./watch";
 
 export function statusLabel(status: NaviExtension.IntegrationStatus): string {
-  if (status.error) {
-    return failureLabel(status.error);
-  }
   if (status.running) {
     const progress = status.progress;
-    return progress
-      ? tr("正在同步 · %{completed} / %{total}", {
-          completed: progress.completed,
-          total: progress.total,
-        })
-      : tr("正在同步…");
+    if (progress && progress.total > 1) {
+      return tr("正在同步 · %{completed} / %{total}", {
+        completed: progress.completed,
+        total: progress.total,
+      });
+    }
+    const state = readState(status.state);
+    return state.last_sync_day || state.covered?.length ? tr("正在同步…") : tr("正在首次同步…");
+  }
+  if (status.error) {
+    return failureLabel(status.error);
   }
   if (!status.connected) {
     return tr("未连接 · 保留已有历史");
@@ -55,8 +57,9 @@ export function Connection(props: {
   };
   const syncing = () => status()?.running === true;
   const rejected = () => status()?.error === "key-rejected";
-  const canSync = () =>
-    managed() && status()?.connected && !syncing() && !rejected() && !!props.range;
+  const syncAvailable = () => managed() && status()?.connected && !rejected() && !!props.range;
+  const syncDisabled = () => syncing() || props.actions.pending();
+  const retry = () => !syncing() && !!status()?.error;
   const introduction = () =>
     props.owner.scope.type === "settings" &&
     connectable() &&
@@ -65,7 +68,7 @@ export function Connection(props: {
     !syncing();
   const openSettings = () => props.actions.run({ type: "open-integration-credentials" });
   const sync = () => {
-    if (canSync() && props.range) {
+    if (syncAvailable() && !syncDisabled() && props.range) {
       props.actions.run({ type: "run-integration", task: "sync", input: props.range });
     }
   };
@@ -82,7 +85,7 @@ export function Connection(props: {
                   <DesignText
                     testID="garmin-sync-state"
                     variant={props.owner.scope.type === "settings" ? "headline" : "callout"}
-                    tone={status()?.error ? "danger" : syncing() ? "accent" : "ink"}
+                    tone={syncing() ? "accent" : status()?.error ? "danger" : "ink"}
                   >
                     {connectionLabel()}
                   </DesignText>
@@ -97,11 +100,11 @@ export function Connection(props: {
                   </If>
                   <If when={connectable()}>
                     <Row>
-                      <If when={canSync()}>
+                      <If when={syncAvailable() && !(props.backfill && syncing())}>
                         <Action
                           id="garmin-sync"
                           label={
-                            status()?.error
+                            retry()
                               ? tr("重试同步")
                               : props.owner.scope.type === "settings"
                                 ? tr("同步")
@@ -109,7 +112,7 @@ export function Connection(props: {
                           }
                           variant="primary"
                           size="compact"
-                          disabled={props.actions.pending()}
+                          disabled={syncDisabled()}
                           run={sync}
                         />
                       </If>
@@ -154,20 +157,20 @@ export function Connection(props: {
                   <DesignText
                     testID="garmin-sync-state"
                     variant="caption"
-                    tone={status()?.error ? "danger" : "muted"}
+                    tone={syncing() ? "accent" : status()?.error ? "danger" : "muted"}
                   >
                     {connectionLabel()}
                   </DesignText>
                 </View>
                 <If when={connectable()}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                    <If when={canSync()}>
+                    <If when={syncAvailable()}>
                       <Action
                         id="garmin-sync"
-                        label={status()?.error ? tr("重试同步") : tr("同步")}
+                        label={retry() ? tr("重试同步") : tr("同步")}
                         variant="quiet"
                         size="compact"
-                        disabled={props.actions.pending()}
+                        disabled={syncDisabled()}
                         run={sync}
                       />
                     </If>

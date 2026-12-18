@@ -45,6 +45,10 @@ pub(super) fn store_category(category: &str) -> &'static str {
 
 pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bool) -> AnyElement {
     let id = entry.id.clone();
+    let targeted = {
+        let id = id.clone();
+        move || ui.store_target.with(|target| target.as_ref() == Some(&id))
+    };
     let glyph = extension_icon(&id, &entry.display, &entry.category);
     let installed = extensions::get(&id);
     let update = store::update_available(&id);
@@ -80,6 +84,10 @@ pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bo
                     } else {
                         copy("Install", "安装").into()
                     }
+                })
+                .busy({
+                    let targeted = targeted.clone();
+                    move || ui.busy.get() && targeted()
                 })
                 .disabled(move || ui.busy.get())
                 .on_press({
@@ -142,7 +150,21 @@ pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bo
                 .typo(Type::Subhead)
                 .text_color(color::muted()),
         )
+        .child(when(targeted, move || error_line(ui.error)))
         .into_element()
+}
+
+pub(super) fn matches_search(entry: &store::StoreEntry, search: &str) -> bool {
+    search.is_empty()
+        || [
+            entry.id.as_str(),
+            entry.name.as_str(),
+            entry.description_en.as_str(),
+            entry.description_zh.as_str(),
+        ]
+        .into_iter()
+        .chain(entry.display.keywords.iter().map(String::as_str))
+        .any(|value| value.to_lowercase().contains(search))
 }
 
 pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
@@ -164,6 +186,8 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                                 "Offline catalog · downloads unavailable",
                                 "离线目录 · 此版本不支持下载",
                             )
+                        } else if ui.busy.get() {
+                            copy("Checking catalog…", "正在核验目录…")
                         } else if ui.catalog_refreshed.get() {
                             copy("Catalog verified", "目录已验证")
                         } else {
@@ -183,7 +207,8 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                         .size(Size::Small)
                         .icon(Icon::Refresh)
                         .label(|| copy("Refresh", "刷新").into())
-                        .busy(move || ui.busy.get())
+                        .busy(move || ui.busy.get() && ui.store_target.with(Option::is_none))
+                        .disabled(move || ui.busy.get())
                         .on_press(move || {
                             dismiss_keyboard();
                             ui.refresh_store();
@@ -199,25 +224,15 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
             let search = query.get().trim().to_lowercase();
             let entries: Vec<_> = store::entries()
                 .into_iter()
-                .filter(|entry| {
-                    search.is_empty()
-                        || [
-                            entry.id.as_str(),
-                            entry.name.as_str(),
-                            entry.description_en.as_str(),
-                            entry.description_zh.as_str(),
-                        ]
-                        .into_iter()
-                        .chain(entry.display.keywords.iter().map(String::as_str))
-                        .any(|value| value.to_lowercase().contains(&search))
-                })
+                .filter(|entry| matches_search(entry, &search))
                 .collect();
             if entries.is_empty() && search.is_empty() {
                 let empty = crate::ui::feedback::empty_state(Icon::Archive, || copy("Catalog unavailable", "暂无扩展目录").into());
                 return if can_download {
                     empty.action(Btn::tonal().icon(Icon::Refresh)
                         .label(|| copy("Retry", "重试").into())
-                        .busy(move || ui.busy.get())
+                        .busy(move || ui.busy.get() && ui.store_target.with(Option::is_none))
+                        .disabled(move || ui.busy.get())
                         .on_press(move || ui.refresh_store())).into_element()
                 } else {
                     empty.body(|| copy("Install a signed package from the Installed tab.", "可在「已安装」中从文件安装签名扩展包。").into()).into_element()

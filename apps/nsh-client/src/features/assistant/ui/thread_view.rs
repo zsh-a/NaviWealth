@@ -409,7 +409,8 @@ impl ThreadView {
                 }
                 match result {
                     Ok(rows) => {
-                        if preserve_anchor && !rows.is_empty() {
+                        if preserve_anchor && !rows.is_empty() && !thread.following.get_untracked()
+                        {
                             thread.begin_prepend();
                         }
                         let exhausted = rows.len() < 40;

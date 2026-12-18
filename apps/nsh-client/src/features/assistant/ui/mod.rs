@@ -186,6 +186,9 @@ fn chat_toolbar(
                 })
                 .disabled(crate::features::settings::preferences::model_switch_blocked)
                 .accessibility_label(|| {
+                    if !assistant::ready() {
+                        return Some(copy("Set up model", "设置模型").into());
+                    }
                     Some(
                         format!(
                             "{}, {}",
@@ -221,7 +224,7 @@ fn chat_toolbar(
                     .text_color(color::accent_ink()),
                 )
                 .child(when(
-                    || !assistant::busy(),
+                    || assistant::ready() && !assistant::busy(),
                     || icon(Icon::ChevronDown, 13., color::muted()),
                 )),
         )
@@ -308,11 +311,11 @@ pub(crate) fn page() -> NavPage {
             }
         }
     });
-    let scroll_signature = computed(|| {
+    let scroll_signature = computed(move || {
         assistant::with_current(|session| {
             (
                 session.map(|s| s.id.clone()),
-                session.map_or(0, |s| s.messages.len()),
+                messages.count(),
                 session
                     .and_then(|s| s.messages.last())
                     .map_or(0, |m| m.text.len()),
@@ -337,8 +340,24 @@ pub(crate) fn page() -> NavPage {
                 messages.load_earlier(thread, error, false);
             }
         }
-        if prior.as_ref() != Some(&signature) {
+        if switched {
             thread.follow_after_layout();
+        } else if let Some((_, count, bytes)) = prior {
+            let appended = signature.1.saturating_sub(count);
+            if !following.get_untracked() {
+                // The 40-row window slides at the live edge only. Don't evict
+                // the first visible message while someone is reading above it.
+                if appended > 0 && signature.1 > shown.get_untracked() {
+                    shown.update(|limit| *limit = (*limit).min(count) + appended);
+                }
+                if (appended > 0 || (signature.1 == count && signature.2 > bytes))
+                    && !thread.unread.get_untracked()
+                {
+                    thread.unread.set(true);
+                }
+            } else if appended > 0 {
+                thread.follow_after_layout();
+            }
         }
     });
     let conversation_title = computed(thread_directory::selected_title);
@@ -556,7 +575,13 @@ pub(crate) fn page() -> NavPage {
                         .child(
                             view()
                                 .flex_1()
-                                .on_layout(move |bounds: &Bounds<Points>| thread_height.set(bounds.size.height.0))
+                                .on_layout(move |bounds: &Bounds<Points>| {
+                                    let height = bounds.size.height.0;
+                                    if (thread_height.get_untracked() - height).abs() > 0.5 {
+                                        thread_height.set(height);
+                                        thread.follow_after_layout();
+                                    }
+                                })
                                 .child(
                                     crate::ui::surface::form_scroll()
                                         .test_id("assistant-thread-scroll")
@@ -626,8 +651,12 @@ pub(crate) fn page() -> NavPage {
                                                 Btn::secondary()
                                                     .size(Size::Small)
                                                     .icon(Icon::ChevronDown)
-                                                    .label(|| {
-                                                        copy("Back to latest", "回到最新").into()
+                                                    .label(move || {
+                                                        if thread.unread.get() {
+                                                            copy("New messages", "有新消息")
+                                                        } else {
+                                                            copy("Back to latest", "回到最新")
+                                                        }.into()
                                                     })
                                                     .on_press(move || thread.latest())
                                                     .lift(&shadow::FLOAT),
@@ -1106,8 +1135,26 @@ fn message_images(message: ReadSignal<DisplayRow>, align_end: bool) -> impl Into
 }
 
 fn message_markdown(message: ReadSignal<DisplayRow>, tint: AdaptiveColor) -> impl IntoElement {
-    let content =
-        computed(move || message.with(|row| SharedString::from(row.message.text.clone())));
+    // Render the first snapshot immediately. Later tokens can arrive many
+    // times in a frame; only parse the latest Markdown, without delaying
+    // worker events, tool approvals or persisted conversation updates.
+    let read = move || message.with_untracked(|row| SharedString::from(row.message.text.clone()));
+    let content = signal(read());
+    let scheduled = stored(false);
+    let owner = Owner::current();
+    effect(move || {
+        let changed =
+            message.with(|row| content.with_untracked(|shown| shown.as_str() != row.message.text));
+        if changed && !scheduled.replace(true) {
+            owner.run(move || {
+                spawn(async move {
+                    next_frame().await;
+                    scheduled.replace(false);
+                    content.set(read());
+                })
+            });
+        }
+    });
     text_view()
         .markdown(move || Some(content.get()))
         .selectable(false)

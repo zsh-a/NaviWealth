@@ -202,18 +202,24 @@ pub(crate) fn commit(
             }
             merged.merge_from(&row);
             let body = serde_json::to_string(&merged).map_err(|_| rusqlite::Error::InvalidQuery)?;
-            tx.execute(
+            let updated = tx.execute(
                 "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES(?1,?2,?3,?4)
-                 ON CONFLICT(source,day) DO UPDATE SET body=excluded.body,fetched_at_ms=excluded.fetched_at_ms",
+                 ON CONFLICT(source,day) DO UPDATE SET body=excluded.body,fetched_at_ms=excluded.fetched_at_ms
+                 WHERE wearable_days.body <> excluded.body",
                 params![source, merged.day, body, now],
             )?;
-            changed.insert(day, merged);
+            if updated != 0 {
+                changed.insert(day, merged);
+            }
         }
         tx.commit()?;
         Ok::<_, rusqlite::Error>(changed)
     })
     .ok_or_else(|| "Observation database unavailable".to_owned())?
     .map_err(|error| error.to_string())?;
+    if changed.is_empty() {
+        return Ok(());
+    }
     observations().update(|rows| {
         Arc::make_mut(rows.0.entry(source.to_owned()).or_default()).extend(changed);
     });
@@ -408,6 +414,16 @@ mod tests {
             )
         })
         .unwrap()
+        .unwrap();
+        // An identical partial sync must not even trigger a row update.
+        commit(
+            "source-a",
+            vec![WearableDayInput {
+                day: day.clone(),
+                steps: Some(8400),
+                ..Default::default()
+            }],
+        )
         .unwrap();
         assert!(
             commit(

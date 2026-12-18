@@ -9,13 +9,19 @@ pub(super) struct ThreadScroll {
     pub list: ElementRef,
     pub offset: Signal<f32>,
     pub following: Signal<bool>,
+    pub unread: Signal<bool>,
     pub highlighted: Signal<Option<String>>,
     follow_scheduled: Stored<bool>,
-    scroll_geometry: Stored<Option<(f32, f32)>>,
     content_height: Stored<Option<f32>>,
     prepend_anchor: Stored<Option<(f32, f32)>>,
     anchor_generation: Stored<u64>,
     positions: Stored<std::collections::HashMap<String, (f32, usize)>>,
+}
+
+// The OS may clamp the offset when content shrinks. Growth in the same
+// frame as a drag, on the other hand, must not mask the reader's gesture.
+fn moved_toward_history(previous: f32, current: f32, extent: f32) -> bool {
+    current < previous.min(extent) - 0.5
 }
 
 impl ThreadScroll {
@@ -25,9 +31,9 @@ impl ThreadScroll {
             list: element_ref(),
             offset: signal(0.0),
             following: signal(true),
+            unread: signal(false),
             highlighted: signal(None),
             follow_scheduled: stored(false),
-            scroll_geometry: stored(None),
             content_height: stored(None),
             prepend_anchor: stored(None),
             anchor_generation: stored(0),
@@ -42,17 +48,17 @@ impl ThreadScroll {
         let offset = event.offset.y.0;
         let prior_offset = self.offset.get_untracked();
         self.offset.set(offset);
-        let geometry = (event.content_size.height.0, event.size.height.0);
-        let prior_geometry = self.scroll_geometry.replace(Some(geometry));
-        let remaining = geometry.0 - geometry.1 - offset;
+        let extent = (event.content_size.height.0 - event.size.height.0).max(0.0);
+        let remaining = extent - offset;
         if self.prepend_anchor.with(|anchor| anchor.is_some()) {
             return false;
         }
         // A short upward gesture is still a request to read. A resizing
         // keyboard or streaming bubble is not a gesture. Resume at the end.
-        let moved_up = prior_geometry == Some(geometry) && offset < prior_offset - 0.5;
+        let moved_up = moved_toward_history(prior_offset, offset.max(0.0), extent);
         if remaining <= 2.0 {
             self.following.set(true);
+            self.unread.set(false);
         } else if moved_up {
             self.following.set(false);
         }
@@ -108,8 +114,8 @@ impl ThreadScroll {
             .with(|generation| *generation = generation.wrapping_add(1));
         self.prepend_anchor.replace(None);
         self.content_height.replace(None);
-        self.scroll_geometry.replace(None);
         self.offset.set(0.0);
+        self.unread.set(false);
     }
 
     /// Follow the actual content layout as well as streamed text. A draft
@@ -185,6 +191,7 @@ impl ThreadScroll {
         self.prepend_anchor.replace(None);
         self.highlighted.set(None);
         self.following.set(true);
+        self.unread.set(false);
         self.list.scroll_to_end(false);
     }
 
@@ -240,5 +247,17 @@ impl ThreadScroll {
                 });
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved_toward_history;
+
+    #[test]
+    fn a_drag_during_streaming_pauses_following_but_a_layout_clamp_does_not() {
+        assert!(moved_toward_history(400.0, 386.0, 540.0));
+        assert!(!moved_toward_history(400.0, 391.0, 391.0));
+        assert!(!moved_toward_history(400.0, 400.0, 540.0));
     }
 }

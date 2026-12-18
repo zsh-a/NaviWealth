@@ -168,19 +168,41 @@ fn cloud_summary() -> String {
     } else {
         s().backup_auto_disabled
     };
-    let outcome = match (backup::status(), backup::last_backup_ms()) {
-        (Status::Idle, Some(ms)) => s().backup_last(&s().short_date(clock::day_of(ms))),
-        _ => status_line(),
+    let last = backup::last_backup_ms().map(|ms| {
+        s().backup_last(&format!(
+            "{} {}",
+            s().short_date(clock::day_of(ms)),
+            clock::time_label(ms)
+        ))
+    });
+    let detail = if backing_up() {
+        Some(task_label(backup::Task::Backup).to_owned())
+    } else if let Status::Failed(failure) = backup::status() {
+        Some(failure_copy(failure))
+    } else {
+        None
+    };
+    let mut summary = match (last, detail) {
+        (Some(last), Some(detail)) => format!("{automatic} · {last}\n{detail}"),
+        (Some(line), None) | (None, Some(line)) => format!("{automatic} · {line}"),
+        (None, None) => format!("{automatic} · {}", s().backup_never),
     };
     let missing = backup::missing_photos();
-    if backup::status() == Status::Idle && missing > 0 {
-        format!("{automatic} · {outcome}\n{}", missing_photos(missing))
-    } else {
-        format!("{automatic} · {outcome}")
+    if !backing_up() && backup::status() == Status::Idle && missing > 0 {
+        summary.push('\n');
+        summary.push_str(&missing_photos(missing));
     }
+    summary
+}
+
+fn backing_up() -> bool {
+    backup::task() == Some(backup::Task::Backup)
 }
 
 fn tint() -> AdaptiveColor {
+    if backup::busy() {
+        return color::accent();
+    }
     match backup::status() {
         Status::Failed(_) => color::danger(),
         Status::Idle
@@ -293,6 +315,7 @@ pub fn backup_page() -> NavPage {
                     })
                     .typo(Type::Subhead)
                     .text_color(|| match backup::status() {
+                        _ if backing_up() => color::accent(),
                         Status::Failed(_) => color::danger(),
                         Status::Idle if backup::missing_photos() > 0 => color::caution(),
                         Status::Idle if backup::last_backup_ms().is_some() => color::positive(),
@@ -313,8 +336,14 @@ pub fn backup_page() -> NavPage {
                                 )
                                 .child(
                                     Btn::primary()
-                                        .label(|| copy("Back up now", "立即备份").into())
-                                        .busy(|| backup::task() == Some(backup::Task::Backup))
+                                        .label(|| {
+                                            if !backing_up() && matches!(backup::status(), Status::Failed(Failure::Network | Failure::Server(_))) {
+                                                copy("Retry backup", "重试备份").into()
+                                            } else {
+                                                copy("Back up now", "立即备份").into()
+                                            }
+                                        })
+                                        .busy(backing_up)
                                         .disabled(backup::busy)
                                         .on_press(|| {
                                             tasks::spawn_app(async {
@@ -623,23 +652,6 @@ pub fn webdav_page() -> NavPage {
                 .disabled(move || !dirty() || !snapshot().is_complete() || !backup::has_passphrase() || backup::busy())
                 .on_press(save_folder))),
     )
-}
-
-fn status_line() -> String {
-    match backup::status() {
-        Status::Failed(failure) => failure_copy(failure),
-        Status::Idle => match backup::last_backup_ms() {
-            Some(ms) => {
-                let when = format!(
-                    "{} {}",
-                    s().long_date(clock::day_of(ms)),
-                    clock::time_label(ms)
-                );
-                s().backup_last(&when)
-            }
-            None => s().backup_never.to_owned(),
-        },
-    }
 }
 
 pub(crate) fn history_page(selected: Signal<Option<String>>) -> NavPage {

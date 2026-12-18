@@ -1,5 +1,7 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 正在首次同步…
+  gl0eya: "Syncing for the first time…",
   // 较差
   "11lk310": "Poor",
   // 偏低

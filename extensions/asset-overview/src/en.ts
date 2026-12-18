@@ -1,5 +1,7 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 刷新失败，已有价格仍按原观测日期显示。
+  jyx2no: "Refresh failed. Saved prices keep their original dates.",
   // 隐藏金额
   "17r8rei": "Hide amounts",
   // 显示金额
@@ -370,12 +372,8 @@ export const en: Readonly<Record<string, string>> = {
   zf7ohf: " · Missing rate",
   // 正在刷新价格…
   eimndw: "Refreshing prices…",
-  // 价格刷新失败
-  hoh9m7: "Price refresh failed",
   // 重试刷新价格
   s8vz6j: "Retry price refresh",
-  // 仍使用已保存的价格（如有）。明细保留实际观测日期。
-  w7pvyt: "Saved prices (if any) are still used. Details keep the actual observation dates.",
   // 已归档账户（%{archived_account_count}）
   n5ag9r: "Archived accounts (%{archived_account_count})",
   // 价格与汇率

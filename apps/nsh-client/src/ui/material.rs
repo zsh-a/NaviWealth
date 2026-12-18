@@ -10,7 +10,7 @@ pub fn card_face<E: Styled>(element: E) -> E {
     element
         .bg(|| theme::active().surface.opacity(material::PANEL_OPACITY))
         .border(px(0.5))
-        .border_color(|| theme::active().surface.opacity(0.72))
+        .border_color(|| theme::active().surface.opacity(0.44))
 }
 
 pub fn control_face<E: Styled>(element: E) -> E {

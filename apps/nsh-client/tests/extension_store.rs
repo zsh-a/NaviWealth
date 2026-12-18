@@ -62,7 +62,11 @@ fn browse_store_from_a_fresh_install() -> Result<(), String> {
             assert!(!app.shows("id:store-garmin-health >> text:Install"));
         } else {
             app.press_ready("id:store-garmin-health >> text:Install")?;
-            app.wait_for("text:/.*503.*/")?;
+            app.wait_for("id:store-garmin-health >> text:/.*503.*/")?;
+            assert!(
+                app.screen()
+                    .enabled("id:store-garmin-health >> text:Install")?
+            );
         }
     } else {
         app.wait_for("text:Offline catalog · downloads unavailable")?;

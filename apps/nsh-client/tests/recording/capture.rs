@@ -625,11 +625,15 @@ fn ordinary_question_does_not_create_a_draft_or_navigate_away() -> Result<(), St
 
 #[test]
 fn unsent_four_photos_survive_reopen_without_a_model_request() -> Result<(), String> {
+    use nsh_core::geometry::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
     let model = Provider::new(Vec::new());
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
+    app.set_viewport(Size::new(Points(320.0), Points(640.0)))?;
     app.press_ready("label:Personal Agent")?;
     attach_photo(&mut app)?;
+    let rail = "id:composer-attachments";
+    let single = app.screen().layout(rail)?.unwrap().bounds.size.height;
     app.press_ready("label:Remove photo")?;
     app.wait_for_gone("label:Remove photo", GONE)?;
     let bytes = photo();
@@ -657,6 +661,10 @@ fn unsent_four_photos_survive_reopen_without_a_model_request() -> Result<(), Str
             .count("label:Remove photo")
             .is_ok_and(|count| count == 4)
     })?;
+    assert_eq!(
+        app.screen().layout(rail)?.unwrap().bounds.size.height,
+        single
+    );
     app.press_ready("label:Back")?;
     drop(app);
     let (mut app, _) = start_in(

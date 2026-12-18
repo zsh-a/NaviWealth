@@ -6,7 +6,6 @@ import {
   ActionRow,
   AssetActions,
   Caption,
-  Glass,
   MoneyMetric,
   Section,
   Stack,
@@ -567,21 +566,9 @@ export function PortfolioPage(
 ): JSX.Element {
   const data = () => props.data;
   const hidden = () => props.hidden;
-  const settle = reflowOnChange(() => String(hidden()));
+  const settle = reflowOnChange(() => `${hidden()}:${data().quote_refresh}`);
   return (
     <View ref={settle} testID="native-assets-overview" style={{ gap: 12 }}>
-      {data().quote_refresh === "loading" && <Caption text={tr("正在刷新价格…")} />}
-      {data().quote_refresh === "failed" && (
-        <Glass>
-          <Caption text={tr("价格刷新失败")} />
-          <ActionRow
-            label={tr("重试刷新价格")}
-            subtitle={tr("仍使用已保存的价格（如有）。明细保留实际观测日期。")}
-            id="retry-portfolio-quotes"
-            run={{ type: "retry-portfolio-quotes" }}
-          />
-        </Glass>
-      )}
       <If when={emptyPortfolio(data())}>
         <GettingStarted />
       </If>
@@ -609,6 +596,28 @@ export function PortfolioPage(
           />
           <AllocationOverview allocation={data().allocation} dimension={props.dimension()} />
         </If>
+      </If>
+      <If when={data().quote_refresh === "loading" || data().quote_refresh === "failed"}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40 }}>
+          <View style={{ flex: 1 }}>
+            <Caption
+              text={
+                data().quote_refresh === "failed"
+                  ? tr("刷新失败，已有价格仍按原观测日期显示。")
+                  : tr("正在刷新价格…")
+              }
+            />
+          </View>
+          <If when={data().quote_refresh === "failed"}>
+            <ActionButton
+              variant="quiet"
+              size="compact"
+              label={tr("重试刷新价格")}
+              id="retry-portfolio-quotes"
+              run={{ type: "retry-portfolio-quotes" }}
+            />
+          </If>
+        </View>
       </If>
       <View style={{ gap: 20, paddingTop: 8 }}>
         <If when={data().accounts.total > 0}>

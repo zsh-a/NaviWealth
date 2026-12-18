@@ -371,6 +371,7 @@ struct ReviewUi {
     code: Signal<bool>,
     plan: Signal<Option<StorePlan>>,
     catalog_refreshed: Signal<bool>,
+    store_target: Signal<Option<String>>,
 }
 impl ReviewUi {
     fn new() -> Self {
@@ -384,12 +385,14 @@ impl ReviewUi {
             code: signal(false),
             plan: signal(None),
             catalog_refreshed: signal(false),
+            store_target: signal(None),
         }
     }
     fn begin(self) -> bool {
         if self.busy.get_untracked() {
             return false;
         }
+        self.store_target.set(None);
         self.busy.set(true);
         self.error.set(None);
         self.code.set(false);
@@ -515,6 +518,7 @@ impl ReviewUi {
         if !self.begin() {
             return;
         }
+        self.store_target.set(Some(id.clone()));
         self.owner.run(|| {
             spawn(async move {
                 let result = async {
@@ -539,6 +543,7 @@ impl ReviewUi {
                 .await;
                 match result {
                     Ok(plan) => {
+                        self.store_target.try_set(None);
                         self.plan.try_set(Some(plan));
                     }
                     Err(error) => {
@@ -677,7 +682,18 @@ pub fn management_page() -> NavPage {
         view()
             .gap_4()
             .child(when(
-                move || ui.prepared.get().is_none() && ui.plan.get().is_none(),
+                move || {
+                    ui.prepared.get().is_none()
+                        && ui.plan.get().is_none()
+                        && !ui.store_target.with(|target| {
+                            target.as_ref().is_some_and(|id| {
+                                let search = query.get().trim().to_lowercase();
+                                store::entries()
+                                    .iter()
+                                    .any(|entry| entry.id == *id && matches_search(entry, &search))
+                            })
+                        })
+                },
                 move || error_line(ui.error),
             ))
             .child(dynamic(move || {
@@ -700,6 +716,7 @@ pub fn management_page() -> NavPage {
                         move |value| {
                             if !ui.busy.get_untracked() {
                                 ui.error.set(None);
+                                ui.store_target.set(None);
                                 tab.set(value);
                             }
                         },

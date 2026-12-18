@@ -15,16 +15,9 @@ pub fn viewport() -> View {
         .flex_1()
         .bg_linear_to_b()
         .gradient_from(|| super::theme::active().accent_soft)
-        .gradient_from_position(percentage(0.14))
-        .gradient_via(|| super::theme::active().canvas)
-        .gradient_via_position(percentage(0.68))
-        .gradient_to(|| {
-            let p = super::theme::active();
-            AdaptiveColor {
-                light: p.surface_2.light,
-                dark: p.canvas.dark,
-            }
-        })
+        .gradient_from_position(percentage(0.12))
+        .gradient_to(|| super::theme::active().canvas)
+        .gradient_to_position(percentage(0.52))
 }
 
 /// Keep the first tap on a control actionable while an editor has focus.

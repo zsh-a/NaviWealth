@@ -570,9 +570,15 @@ pub(super) fn composer(
                 .child(when(
                     || !assistant::attachments().is_empty(),
                     move || {
+                        // Reserve one rail for all four attachments, even on a
+                        // narrow phone. Picking a fourth photo never adds a row.
+                        let side = || {
+                            px(((window().width.0 - 2.0 * space::GUTTER - 50.0) / 4.0)
+                                .clamp(48.0, 64.0))
+                        };
                         view()
+                            .test_id("composer-attachments")
                             .flex_row()
-                            .flex_wrap()
                             .gap_2()
                             .px_3()
                             .pt_3()
@@ -585,10 +591,10 @@ pub(super) fn composer(
                                         photos::MediaSize::Thumbnail,
                                     );
                                     view()
-                                        .size(px(64.0))
+                                        .size(side)
                                         .child(
                                             view()
-                                                .size(px(64.0))
+                                                .size_full()
                                                 .rounded(px(radius::THUMB))
                                                 .bg(color::photo_well())
                                                 .border(px(HAIRLINE))

@@ -50,7 +50,7 @@ Persist the validated report. Resume and restore show it without running the par
 
 ### Connect a service or device
 
-[Garmin Health](../../extensions/garmin-health/) owns region discovery, pagination, backoff and parsing. The host injects credentials only for declared HTTPS origins under one live task lease, bounds requests and refuses redirects. Health sync enables both the integration and saving its observations. Reading saved health history remains independent. Source-tagged readings survive disconnection and uninstall. Browsing a chart never initiates a connection.
+[Garmin Health](../../extensions/garmin-health/) owns region discovery, pagination, backoff and parsing. The host injects credentials only for declared HTTPS origins under one live task lease, bounds requests and refuses redirects. Health sync enables both the integration and saving its observations. Reading saved health history remains independent. The host merges partial readings by source and day. An identical merged day keeps its stored timestamp and does not trigger an observation refresh. Sync coverage advances independently. Source-tagged readings survive disconnection and uninstall. Browsing a chart never initiates a connection.
 
 [AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Bluetooth access and measurement drafts are granted together and checked separately at runtime. The host freezes the body profile, computes estimates and presents evidence for confirmation.
 

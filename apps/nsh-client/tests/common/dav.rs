@@ -102,6 +102,9 @@ impl Dav {
     pub fn status(&self, status: u16) {
         self.state.lock().unwrap().status = Some(status);
     }
+    pub fn recover(&self) {
+        self.state.lock().unwrap().status = None;
+    }
     pub fn redirect(&self, url: String) {
         let mut state = self.state.lock().unwrap();
         state.status = Some(302);
