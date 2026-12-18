@@ -2,6 +2,7 @@
 use nsh_core::{GlassEffect, prelude::*};
 
 use super::theme::{self, material, shadow};
+use crate::features::settings::preferences::{self as settings, VisualEffects};
 
 pub use super::theme::material::edge;
 
@@ -9,36 +10,53 @@ pub use super::theme::material::edge;
 /// their styles alongside the native finishes, outside the reactive runtime.
 pub(super) fn styles(
     p: &theme::ThemePalette,
+    effects: VisualEffects,
     hex: impl Fn(AdaptiveColor) -> String,
 ) -> serde_json::Value {
     use serde_json::json;
+    let simple = effects == VisualEffects::Simple;
+    let liquid = effects == VisualEffects::Liquid;
+    let blur = |radius: f32| {
+        if simple {
+            "none".to_owned()
+        } else {
+            format!("blur({radius}px)")
+        }
+    };
     let panel = |fill| {
-        json!({
+        let mut style = json!({
             "backgroundColor": hex(fill),
-            "backdropFilter": format!("blur({}px)", material::PANEL_BLUR),
+            "backdropFilter": blur(material::PANEL_BLUR),
             "borderWidth": 0.5,
             "borderColor": hex(edge()),
-            "borderTopColor": hex(material::rim()),
-            "backgroundImage": format!("linear-gradient(to bottom,{} 0%,{} 45%)",
-                hex(material::sheen()), hex(material::HIGHLIGHT.opacity(0.0))),
-        })
+        });
+        if liquid {
+            style["borderTopColor"] = hex(material::rim()).into();
+            style["backgroundImage"] = format!(
+                "linear-gradient(to bottom,{} 0%,{} 45%)",
+                hex(material::sheen()),
+                hex(material::HIGHLIGHT.opacity(0.0))
+            )
+            .into();
+        }
+        style
     };
     let chrome = |alpha| {
         json!({
-            "backgroundColor": hex(p.canvas.opacity(alpha)),
-            "backdropFilter": format!("blur({}px)", material::GLASS_BLUR),
+            "backgroundColor": hex(if simple { p.canvas } else { p.canvas.opacity(alpha) }),
+            "backdropFilter": blur(material::GLASS_BLUR),
         })
     };
     json!({
-        "content": panel(p.group()),
-        "pending": panel(p.caution_soft.opacity(0.80)),
+        "content": panel(p.panel(effects)),
+        "pending": panel(if simple { p.caution_soft } else { p.caution_soft.opacity(0.80) }),
         "header": chrome(material::HEADER_OPACITY),
         "date": chrome(material::DATE_OPACITY),
         "toolbar": {
-            "glassEffect": "regular",
+            "glassEffect": if liquid { "regular" } else { "none" },
             "glassTintColor": hex(material::glass_ink(p)),
-            "backgroundColor": hex(material::toolbar_tint(p)),
-            "backdropFilter": format!("blur({}px)", material::PANEL_BLUR),
+            "backgroundColor": hex(if liquid { material::toolbar_tint(p) } else { p.panel(effects) }),
+            "backdropFilter": blur(material::PANEL_BLUR),
         },
     })
 }
@@ -49,26 +67,27 @@ fn finish<E: Styled>(element: E) -> E {
     element
         .border(px(0.5))
         .border_color(edge())
-        .border_t_color(material::rim())
-        .bg_linear_to_b()
-        .gradient_from(material::sheen())
-        .gradient_to(material::HIGHLIGHT.opacity(0.0))
-        .gradient_to_position(percentage(0.45))
+        .style_when(material::rich, |s| {
+            s.border_t_color(material::rim())
+                .bg_linear_to_b()
+                .gradient_from(material::sheen())
+                .gradient_to(material::HIGHLIGHT.opacity(0.0))
+                .gradient_to_position(percentage(0.45))
+        })
 }
 
 fn frost<E: Styled>(element: E, blur: f32, tint: fn() -> AdaptiveColor) -> E {
-    let face = element.bg(tint);
-    if material::live() {
-        face.backdrop_blur(px(blur))
-    } else {
-        face
-    }
+    element
+        .bg(tint)
+        .style_when(material::live, |s| s.backdrop_blur(px(blur)))
+}
+
+pub fn panel_tint() -> AdaptiveColor {
+    theme::active().panel(settings::visual_effects())
 }
 
 pub fn card_face<E: Styled>(element: E) -> E {
-    finish(frost(element, material::PANEL_BLUR, || {
-        theme::active().group()
-    }))
+    finish(frost(element, material::PANEL_BLUR, panel_tint))
 }
 
 pub fn media_face<E: Styled>(element: E) -> E {
@@ -92,9 +111,10 @@ fn reading_tint(color: AdaptiveColor, opacity: f32) -> AdaptiveColor {
 }
 
 fn lift<E: Styled>(element: E) -> E {
-    element
-        .shadow(shadow::FLOAT)
-        .dark(|s| s.shadow(shadow::FLOAT_DARK))
+    element.style_when(material::rich, |s| {
+        s.shadow(shadow::FLOAT)
+            .dark(|s| s.shadow(shadow::FLOAT_DARK))
+    })
 }
 
 /// The native glass shader already whitens and resaturates its backdrop.
@@ -173,13 +193,47 @@ pub fn dock_lens<E: Styled>(element: E) -> E {
     element
         .rounded_full()
         .bg(|| theme::active().accent_soft)
-        .bg_linear_to_b()
-        .gradient_from(material::sheen())
-        .gradient_to(material::HIGHLIGHT.opacity(0.0))
+        .style_when(material::rich, |s| {
+            s.bg_linear_to_b()
+                .gradient_from(material::sheen())
+                .gradient_to(material::HIGHLIGHT.opacity(0.0))
+        })
 }
 
 pub fn dialog_finish<E: Styled>(element: E) -> E {
     finish(frost(element, material::SHEET_BLUR, || {
         reading_tint(theme::active().surface, material::SHEET_OPACITY)
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extension_surfaces_sample_only_the_selected_effects() {
+        let p = theme::palette_for(settings::Theme::Iris);
+        let hex = |color: AdaptiveColor| format!("#{:08X}", u32::from(color.light.to_rgb()));
+        let simple = styles(p, VisualEffects::Simple, hex);
+        let frosted = styles(p, VisualEffects::Frosted, hex);
+        let liquid = styles(p, VisualEffects::Liquid, hex);
+        for role in ["content", "pending", "header", "date", "toolbar"] {
+            assert_eq!(simple[role]["backdropFilter"], "none");
+            assert!(
+                frosted[role]["backdropFilter"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("blur(")
+            );
+            assert_eq!(
+                frosted[role]["backdropFilter"],
+                liquid[role]["backdropFilter"]
+            );
+        }
+        assert_eq!(simple["header"]["backgroundColor"], hex(p.canvas));
+        assert_eq!(simple["date"]["backgroundColor"], hex(p.canvas));
+        assert_eq!(simple["toolbar"]["glassEffect"], "none");
+        assert_eq!(frosted["toolbar"]["glassEffect"], "none");
+        assert_eq!(liquid["toolbar"]["glassEffect"], "regular");
+    }
 }

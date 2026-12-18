@@ -10,7 +10,10 @@ use nsh_core::{
     geometry::px,
 };
 
-use crate::features::settings::{preferences as settings, preferences::Theme};
+use crate::features::settings::{
+    preferences as settings,
+    preferences::{Theme, VisualEffects},
+};
 
 /// Complete semantic color palette for a built-in theme (light & dark).
 #[derive(Clone, Copy)]
@@ -59,7 +62,10 @@ const fn rgb(light: u32, dark: u32) -> AdaptiveColor {
 impl ThemePalette {
     /// Shared tint over the page wash. Palette exports also run outside the
     /// render loop, so only the view may query backdrop support.
-    pub fn group(&self) -> AdaptiveColor {
+    pub fn panel(&self, effects: VisualEffects) -> AdaptiveColor {
+        if effects == VisualEffects::Simple {
+            return self.surface;
+        }
         AdaptiveColor {
             light: self.surface.opacity(0.58).light,
             dark: self.surface.opacity(0.72).dark,
@@ -557,7 +563,7 @@ pub mod size {
 
 /// Optical material values; form fields remain matte.
 pub mod material {
-    use super::{AdaptiveColor, rgb};
+    use super::{AdaptiveColor, VisualEffects, rgb, settings};
     pub const HIGHLIGHT: AdaptiveColor = rgb(0xffffff, 0xffffff);
     const EDGE: AdaptiveColor = rgb(0x18263a, 0xffffff);
 
@@ -589,11 +595,20 @@ pub mod material {
         adaptive(HIGHLIGHT, 0.20, 0.034)
     }
 
-    pub fn live() -> bool {
-        !cfg!(target_os = "android") || nsh_core::prelude::os_version().0 >= 31
+    pub fn enhanced() -> bool {
+        settings::visual_effects() != VisualEffects::Simple
     }
+
+    pub fn rich() -> bool {
+        settings::visual_effects() == VisualEffects::Liquid
+    }
+
+    pub fn live() -> bool {
+        enhanced() && (!cfg!(target_os = "android") || nsh_core::prelude::os_version().0 >= 31)
+    }
+
     pub fn liquid() -> bool {
-        cfg!(target_os = "android") && nsh_core::prelude::os_version().0 >= 33
+        rich() && cfg!(target_os = "android") && nsh_core::prelude::os_version().0 >= 33
     }
     pub const PANEL_BLUR: f32 = 18.0;
     pub const SHEET_BLUR: f32 = 32.0;
@@ -874,7 +889,10 @@ mod tests {
             let p = super::palette_for(theme);
             for dark in [false, true] {
                 for paper in [p.canvas, p.accent_soft, p.dawn, p.dusk] {
-                    let face = composite(packed(p.group(), dark), packed(paper, dark));
+                    let face = composite(
+                        packed(p.panel(super::VisualEffects::Frosted), dark),
+                        packed(paper, dark),
+                    );
                     for ink in [p.ink, p.body, p.muted, p.accent_ink] {
                         let ratio = contrast(packed(ink, dark), face);
                         assert!(ratio >= 4.5, "{theme:?} dark={dark} ratio={ratio:.2}");

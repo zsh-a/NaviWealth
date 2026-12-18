@@ -12,7 +12,7 @@ use super::{
 /// The two lights are part of the stationary canvas. Both layers end at
 /// transparent stops, leaving the middle of the reading column neutral.
 pub fn viewport() -> View {
-    use super::theme::active;
+    use super::theme::{active, material};
     let light = || {
         view()
             .absolute()
@@ -28,6 +28,7 @@ pub fn viewport() -> View {
         .bg(|| active().canvas)
         .child(
             light()
+                .style_when(|| !material::enhanced(), |s| s.hidden())
                 .top(relative(-0.54))
                 .left(relative(-0.69))
                 .gradient_from(|| active().dawn)
@@ -35,6 +36,7 @@ pub fn viewport() -> View {
         )
         .child(
             light()
+                .style_when(|| !material::rich(), |s| s.hidden())
                 .bottom(relative(-0.48))
                 .right(relative(-0.79))
                 .gradient_from(|| active().dusk)

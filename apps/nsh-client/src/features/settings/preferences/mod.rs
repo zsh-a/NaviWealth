@@ -106,6 +106,16 @@ impl Appearance {
     }
 }
 
+/// Independent of the color theme and light/dark appearance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VisualEffects {
+    Simple,
+    Frosted,
+    #[default]
+    Liquid,
+}
+
 /// The plausible height range, in centimetres (the scale profiles agree).
 pub const HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 80..=230;
 
@@ -160,6 +170,7 @@ pub struct Settings {
     pub appearance: Appearance,
     /// Active built-in color palette.
     pub theme: Theme,
+    pub visual_effects: VisualEffects,
     /// The default for new scale sessions, never a historical recalculation.
     #[serde(deserialize_with = "read_scale_algorithm")]
     pub scale_algorithm: Algorithm,
@@ -170,13 +181,22 @@ fn settings() -> Signal<Settings> {
 }
 
 thread_local! {
-    static ACTIVE_THEME: std::cell::Cell<Theme> = const { std::cell::Cell::new(Theme::Iris) };
+    static ACTIVE_STYLE: std::cell::Cell<(Theme, VisualEffects)> =
+        const { std::cell::Cell::new((Theme::Iris, VisualEffects::Liquid)) };
 }
 
-/// Non-reactive snapshot of the active theme for synchronous JS bridge calls
-/// running on the engine thread outside a reactive component scope.
+/// The synchronous palette bridge runs outside the reactive runtime.
+pub fn style_snapshot() -> (Theme, VisualEffects) {
+    ACTIVE_STYLE.with(|cell| cell.get())
+}
+
 pub fn theme_snapshot() -> Theme {
-    ACTIVE_THEME.with(|cell| cell.get())
+    style_snapshot().0
+}
+
+fn publish(value: Settings) {
+    ACTIVE_STYLE.with(|cell| cell.set((value.theme, value.visual_effects)));
+    settings().set(value);
 }
 
 /// Publish only after SQLite is available, both on startup and after replacement.
@@ -195,8 +215,7 @@ pub(crate) fn load() -> Result<(), String> {
         }
         None => Settings::default(),
     };
-    ACTIVE_THEME.with(|cell| cell.set(loaded.theme));
-    settings().set(loaded);
+    publish(loaded);
     Ok(())
 }
 
@@ -228,8 +247,7 @@ fn commit(next: Settings) -> Result<(), String> {
         return Ok(());
     }
     write_metadata(&next)?;
-    ACTIVE_THEME.with(|cell| cell.set(next.theme));
-    settings().set(next);
+    publish(next);
     Ok(())
 }
 
@@ -340,6 +358,10 @@ pub fn appearance() -> Appearance {
 /// The active built-in color theme (tracked).
 pub fn theme() -> Theme {
     settings().with(|s| s.theme)
+}
+
+pub fn visual_effects() -> VisualEffects {
+    settings().with(|s| s.visual_effects)
 }
 
 /// Last confirmed choices are preferences, not ledger truth. Accounts are

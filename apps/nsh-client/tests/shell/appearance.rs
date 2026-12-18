@@ -97,6 +97,35 @@ fn color_theme_selection_persists_across_restart() -> Result<(), String> {
 }
 
 #[test]
+fn visual_effects_persist_independently_of_theme_and_mode() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Appearance, /")?;
+    app.press_ready("text:Simple")?;
+    assert_eq!(saved_preferences(dir.path())["visual_effects"], "simple");
+    app.press_ready("text:Frosted")?;
+    app.press_ready("text:Dark")?;
+    app.press_ready("id:theme-option-jade")?;
+    drop(app);
+    let saved = saved_preferences(dir.path());
+    assert_eq!(saved["visual_effects"], "frosted");
+    assert_eq!(saved["theme"], "jade");
+    assert_eq!(saved["appearance"], "Dark");
+
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Appearance, /")?;
+    app.press_ready("text:Liquid")?;
+    assert_eq!(saved_preferences(dir.path())["visual_effects"], "liquid");
+    Ok(())
+}
+
+#[test]
 fn optional_setup_stays_in_its_own_row_and_opens_the_right_editor() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;

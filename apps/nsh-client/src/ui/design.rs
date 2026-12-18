@@ -5,7 +5,13 @@
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
+use crate::features::settings::preferences::{self as settings, VisualEffects};
+
 use super::{Icon, Type, Typo, icon, material, radius, theme};
+
+fn style_key(theme: settings::Theme, effects: VisualEffects) -> String {
+    format!("{}:{effects:?}", theme.id())
+}
 
 /// Theme roles shared by every native and extension surface.
 #[module]
@@ -30,9 +36,14 @@ impl Design {
         computed(|| crate::features::settings::preferences::theme().id().into())
     }
 
+    /// The SDK caches both colors and material styles, not just the theme ID.
+    pub fn palette_key(_cx: &mut ModuleCx) -> Memo<String> {
+        computed(|| settings::with(|s| style_key(s.theme, s.visual_effects)))
+    }
+
     /// Resolve adaptive colors once for the active theme and appearance.
     pub fn palette(dark: bool) -> Value {
-        let active = crate::features::settings::preferences::theme_snapshot();
+        let (active, effects) = settings::style_snapshot();
         let p = theme::palette_for(active);
         let hex = |role: AdaptiveColor| {
             let color = if dark { role.dark } else { role.light };
@@ -40,6 +51,7 @@ impl Design {
         };
         json!({
             "theme": active.id(),
+            "paletteKey": style_key(active, effects),
             "canvas": hex(p.canvas),
             "surface": hex(p.surface),
             "surface2": hex(p.surface_2),
@@ -69,8 +81,8 @@ impl Design {
             "eventMark": hex(theme::journal::EVENT),
             "loss": hex(theme::market::LOSS),
             "scrim": hex(p.scrim),
-            "group": hex(p.group()),
-            "glass": material::styles(p, hex),
+            "group": hex(p.panel(effects)),
+            "glass": material::styles(p, effects, hex),
             "lens": hex(p.lens()),
             "positiveSoft": hex(p.positive_soft),
             "track": hex(p.track),

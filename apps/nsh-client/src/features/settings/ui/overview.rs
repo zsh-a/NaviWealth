@@ -335,7 +335,7 @@ fn settings_results(
     general.extend([
         setting(
             s().appearance,
-            "外观 主题 配色 深色 夜间 Appearance color theme dark",
+            "外观 主题 配色 深色 夜间 视觉效果 简洁 磨砂 通透 毛玻璃 模糊 折射 Appearance color theme dark visual effects simple frosted liquid glass blur",
             || {
                 entry_list_row(
                     Icon::Moon,
@@ -488,8 +488,9 @@ fn budget_row() -> impl IntoElement {
     )
 }
 
-/// Both appearances and every theme are live, independent choices.
+/// Mode, effects and color theme apply independently.
 pub(crate) fn appearance_page() -> NavPage {
+    use settings::VisualEffects;
     page(
         || s().appearance,
         crate::features::settings::ui::kit::groups()
@@ -518,6 +519,18 @@ pub(crate) fn appearance_page() -> NavPage {
                         settings::appearance,
                         |choice| settings::edit_or_notify(|s| s.appearance = choice),
                     )),
+            ))
+            .child(section(
+                || copy("Visual effects", "视觉效果"),
+                view().py_2().child(segmented(
+                    vec![
+                        Segment::new(VisualEffects::Simple, || copy("Simple", "简洁").into()),
+                        Segment::new(VisualEffects::Frosted, || copy("Frosted", "磨砂").into()),
+                        Segment::new(VisualEffects::Liquid, || copy("Liquid", "通透").into()),
+                    ],
+                    settings::visual_effects,
+                    |choice| settings::edit_or_notify(|s| s.visual_effects = choice),
+                )),
             ))
             .child(section(
                 || copy("Color theme", "主题配色"),

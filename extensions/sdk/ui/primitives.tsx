@@ -4,39 +4,34 @@ import type { JSX, TextStyle } from "nsh/types";
 import { readPalette } from "../palette";
 
 // Native Rust and TSX resolve the same design roles; feature packages own layout.
-const activeTheme = signal("");
-let themeSubscribed = false;
-function ensureThemeSubscription() {
-  if (themeSubscribed) {
+const activePalette = signal("");
+let subscribed = false;
+function ensurePaletteSubscription() {
+  if (subscribed) {
     return;
   }
-  themeSubscribed = true;
-  if (typeof Design.theme === "function") {
-    void Design.theme().then((choice) => {
-      effect(() => {
-        const next = choice();
-        if (next) {
-          activeTheme.set(next);
-        }
-      });
-    });
-  }
+  subscribed = true;
+  // Store extensions can also run on API 4 hosts with a fixed material.
+  const changes = typeof Design.paletteKey === "function" ? Design.paletteKey() : Design.theme?.();
+  void changes?.then((choice) => {
+    effect(() => activePalette.set(choice()));
+  });
 }
+
 const palettes = new Map<string, ReturnType<typeof readPalette>>();
 export function palette() {
-  ensureThemeSubscription();
+  ensurePaletteSubscription();
   return () => {
-    const theme = activeTheme();
+    const id = activePalette();
     const dark = colorScheme() === "dark";
-    const key = theme ? `${theme}:${dark}` : "";
-    let value = key ? palettes.get(key) : undefined;
-    if (!value) {
-      value = readPalette(dark);
-      const resolved =
-        typeof value.theme === "string" && value.theme ? `${value.theme}:${dark}` : key;
-      if (resolved) {
-        palettes.set(resolved, value);
-      }
+    const cached = id && palettes.get(`${id}:${dark}`);
+    if (cached) {
+      return cached;
+    }
+    const value = readPalette(dark);
+    const resolved = value.paletteKey ?? value.theme;
+    if (resolved) {
+      palettes.set(`${resolved}:${dark}`, value);
     }
     return value;
   };

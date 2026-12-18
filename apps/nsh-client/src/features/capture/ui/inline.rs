@@ -214,7 +214,7 @@ fn editor(
             if choosing.get().is_some() {
                 color::surface()
             } else {
-                crate::ui::theme::active().group()
+                crate::ui::material::panel_tint()
             }
         })
         .border_color(move || {

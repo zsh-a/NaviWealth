@@ -5,6 +5,7 @@ export type GlassRole = "content" | "pending" | "header" | "date" | "toolbar";
 
 export interface Palette {
   theme?: string;
+  paletteKey?: string;
   canvas: string;
   surface: string;
   surface2: string;
@@ -86,6 +87,7 @@ const paletteKeys = {
     keyof Palette,
     | "glass"
     | "theme"
+    | "paletteKey"
     | "sheetRadius"
     | "cardRadius"
     | "gutter"

@@ -167,6 +167,8 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 
 **Group by task.** Lead with one 22 pt focus band for a figure and its plot or a connection and its controls. Use a 16 pt group for settings, a quiet amber tint for pending work and open rows for related facts. Separate report chapters with 24–28 pt of space. Keep two broad pools of light fixed behind the page: a theme tint at the upper left and a quieter reflection at the lower right. Leave the middle of the reading column neutral.
 
+**Choose the finish in Settings → Appearance → Visual effects.** Simple keeps the theme colors on solid surfaces, without backdrop sampling or decorative light. Frosted adds the upper wash and live blur on supported devices. Liquid (default) adds the lower reflection, a top highlight, layered shadows and refraction where supported. The setting is independent of color theme, light/dark mode and reduced motion.
+
 **Frost the backdrop, never the content.** [Native materials](src/ui/material.rs) supply both the host and [SDK surfaces](../../extensions/sdk/ui/layout.tsx) through the design palette. Keep amounts, plot marks, labels and icons sharp. On Android 12 and above, share one live backdrop per surface instead of filtering individual rows.
 
 - Groups, proposals and focus bands: 18 pt blur, 58% light or 72% dark surface tint. A 0.5 pt edge catches light at the top. Fade the highlight before the midpoint.

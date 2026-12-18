@@ -47,7 +47,7 @@ test("Today device appearance and readable figures", async () => {
   await app.screenshot(".nsh/appearance-bottom.png");
 }, 120000);
 
-test("warm tabs paint on their first visit after theme and mode changes", async () => {
+test("warm tabs paint on their first visit after appearance changes", async () => {
   const app = await open("../..", {
     locale: "en-US",
     colorScheme: "light",
@@ -70,6 +70,10 @@ test("warm tabs paint on their first visit after theme and mode changes", async 
   await app.press("id:theme-option-jade");
   await app.press("text:Match system");
   await app.press("id:theme-option-iris");
+  await app.press("text:Simple");
+  await app.screenshot(".nsh/appearance-simple.png");
+  await app.press("text:Frosted");
+  await app.screenshot(".nsh/appearance-frosted.png");
   await app.back();
   await app.back();
 
