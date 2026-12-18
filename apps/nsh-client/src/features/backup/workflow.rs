@@ -564,6 +564,8 @@ fn scope() -> Result<[u8; 16], Failure> {
 fn automatic_due() -> bool {
     let today = clock::today().to_string();
     lifecycle() == nsh_core::platform::Lifecycle::Active
+        && !reopen_required()
+        && !untracked(busy)
         && untracked(automatic_enabled)
         && network().online()
         && state().with_untracked(|s| {

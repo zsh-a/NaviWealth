@@ -87,17 +87,32 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     Ok(())
 }
 
+/// Losing focus to a system dialog is not a reason to discard a warm screen.
+pub(crate) fn watch_display_caches() {
+    let hidden = computed(|| lifecycle() == nsh_core::platform::Lifecycle::Background);
+    effect(move || {
+        let background = hidden.get();
+        photos::set_background(background);
+        crate::extension_host::queries::query_runtime::set_background(background);
+    });
+}
+
 pub(crate) fn ready_content(native_slots: crate::shell::native_slots::NativeSlots) -> AnyElement {
     // One foreground trigger per service. Linking a device or configuring
     // backup no longer competes with a duplicate initial lifecycle request.
     crate::extension_host::capabilities::integrations::observe_lifecycle();
     crate::extension_host::bridge::measurements::watch();
     clock::start();
+    watch_display_caches();
     let online =
         computed(|| lifecycle() == nsh_core::platform::Lifecycle::Active && network().online());
-    let backing_up = computed(backup::automatic_enabled);
+    // Reuse the local midnight tick. If another file operation spans midnight,
+    // check the schedule after it releases the lease.
+    let backup_day = computed(move || {
+        (online.get() && backup::automatic_enabled() && !backup::busy()).then(clock::today)
+    });
     effect(move || {
-        if backing_up.get() && online.get() {
+        if backup_day.get().is_some() {
             tasks::spawn_app(async {
                 let _ = backup::backup_now(false).await;
             });

@@ -99,11 +99,13 @@ export function TabPage(props: { tab: NaviExtension.PageTab; nav: NavigationSour
   const scope: PageScope = { type: "tab", tab: props.tab };
   const active = computed(() => nav.value()?.home === true && nav.value()?.tab === props.tab);
   const visited = computed((seen?: boolean): boolean => seen || active());
-  const pages = mount(() => visited() ? nav.providers.value()?.[props.tab] : null);
+  const pages = mount(() => (visited() ? nav.providers.value()?.[props.tab] : null));
   return (
     <View style={{ minWidth: 0 }}>
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
-      {nav.providers.error() && <Recovery error={nav.providers.error()} retry={nav.providers.retry} />}
+      {nav.providers.error() && (
+        <Recovery error={nav.providers.error()} retry={nav.providers.retry} />
+      )}
       <Each of={pages()} key={(item) => item.key}>
         {(item) => (
           <RenderModule exportName="Page" module={item().value} scope={scope} active={active()} />

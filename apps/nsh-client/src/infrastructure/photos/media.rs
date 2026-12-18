@@ -123,6 +123,7 @@ impl PartialEq for Runtime {
 
 struct State {
     cache: Cache,
+    background: bool,
     // Only a headless platform without a data directory keeps originals
     // here. They are its durable in-memory photo store, not display cache.
     originals: HashMap<String, Arc<[u8]>>,
@@ -137,6 +138,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             cache: Cache::new(CACHE_BYTES),
+            background: false,
             originals: HashMap::new(),
             listeners: HashMap::new(),
             pending: HashMap::new(),
@@ -158,7 +160,7 @@ impl State {
     }
 
     fn next(&mut self) -> Option<(Key, u64)> {
-        if self.running >= DECODERS {
+        if self.background || self.running >= DECODERS {
             return None;
         }
         while let Some((key, generation)) = self.queue.pop_front() {
@@ -193,6 +195,20 @@ impl State {
 
 fn runtime() -> Runtime {
     global::<Runtime>().get_untracked()
+}
+
+/// Mounted consumers hold their own pixels. Keep leases and the queue so
+/// the same screen can resume without blanking or reloading existing images.
+pub(crate) fn set_background(background: bool) {
+    let runtime = runtime();
+    let mut state = runtime.0.borrow_mut();
+    state.background = background;
+    if background {
+        state.cache = Cache::new(CACHE_BYTES);
+    } else {
+        drop(state);
+        pump(&runtime);
+    }
 }
 
 /// A resource lease owned by the image consumer. Changing its name or
@@ -352,7 +368,9 @@ fn finish(runtime: &Runtime, key: Key, generation: u64, decoded: Option<Pixels>)
         let source = decoded.map(|pixels| {
             let bytes = pixels.rgba.len();
             let source = ImageSrc::rgba(pixels.width, pixels.height, pixels.rgba);
-            state.cache.insert(key.clone(), source.clone(), bytes);
+            if !state.background {
+                state.cache.insert(key.clone(), source.clone(), bytes);
+            }
             source
         });
         (source, targets)
@@ -433,6 +451,65 @@ mod tests {
             .write_to(&mut out, image::ImageFormat::Png)
             .unwrap();
         out.into_inner()
+    }
+
+    #[component]
+    fn BackgroundProbe() -> impl IntoElement {
+        crate::infrastructure::tasks::mark_root();
+        crate::app::watch_display_caches();
+        super::super::keep("first.jpg", &png(100, 100)).unwrap();
+        super::super::keep("next.jpg", &png(50, 50)).unwrap();
+        let first = resource(|| Some("first.jpg".into()), MediaSize::Thumbnail);
+        // A pending attachment arrives after the app has been hidden.
+        let requested = signal(false);
+        effect(move || {
+            if lifecycle() == nsh_core::platform::Lifecycle::Background {
+                spawn(async move {
+                    let state = runtime();
+                    let state = state.0.borrow();
+                    assert_eq!(state.cache.bytes, 0);
+                    assert!(first.get_untracked().is_some());
+                    drop(state);
+                    requested.set(true);
+                });
+            }
+        });
+        let next = resource(
+            move || requested.get().then(|| "next.jpg".into()),
+            MediaSize::Thumbnail,
+        );
+        text(move || {
+            if first.get().is_none() {
+                return "loading";
+            }
+            if !requested.get() {
+                assert!(runtime().0.borrow().cache.bytes > 0);
+                return "first ready";
+            }
+            if next.get().is_none() {
+                return "second pending";
+            }
+            let owner = runtime();
+            let state = owner.0.borrow();
+            assert_eq!(state.sequence, 2);
+            assert!(state.cache.bytes > 0);
+            "both ready"
+        })
+    }
+
+    #[test]
+    fn background_keeps_mounted_pixels_and_defers_new_decodes_until_resume() -> Result<(), String> {
+        use nsh_core::platform::Lifecycle;
+        let mut config = EngineConfig::new(Root::of::<BackgroundProbe>());
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::now());
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("first ready")?;
+        app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
+        app.wait_for("second pending")?;
+        app.run_for(std::time::Duration::from_millis(100))?;
+        assert!(app.shows("second pending"));
+        app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
+        app.wait_for("both ready")
     }
 
     #[component]

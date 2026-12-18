@@ -233,9 +233,8 @@ struct MatchKey {
 }
 
 impl MatchKey {
-    fn same(&self, other: &Self) -> bool {
-        self.needle == other.needle
-            && self.lang == other.lang
+    fn same_scope(&self, other: &Self) -> bool {
+        self.lang == other.lang
             && self.weights_only == other.weights_only
             && self.kinds.len() == other.kinds.len()
             && self
@@ -261,14 +260,37 @@ pub(super) struct MatchIndex {
     kinds: Vec<Arc<KindIndex>>,
     rows: Vec<RowRef>,
     days: BTreeMap<Day, DayGroup>,
+    #[cfg(test)]
+    pub(super) visited: usize,
 }
 
 impl MatchIndex {
-    fn build(key: &MatchKey, cancellation: &Cancellation) -> Result<Self, String> {
+    /// The cached order is already the timeline order. Only a cold query
+    /// needs to merge the sorted record kinds again.
+    fn merge(kinds: &[Arc<KindIndex>]) -> impl Iterator<Item = RowRef> {
+        let mut cursors = vec![0; kinds.len()];
+        std::iter::from_fn(move || {
+            let (kind, _) = kinds
+                .iter()
+                .enumerate()
+                .filter_map(|(kind, index)| {
+                    index.entries.get(cursors[kind]).map(|entry| (kind, entry))
+                })
+                .min_by_key(|(kind, entry)| entry.key(kinds[*kind].kind()))?;
+            let position = cursors[kind];
+            cursors[kind] += 1;
+            Some(RowRef { kind, position })
+        })
+    }
+
+    fn build(
+        key: &MatchKey,
+        candidates: impl Iterator<Item = RowRef>,
+        cancellation: &Cancellation,
+    ) -> Result<Self, String> {
         cancellation.check()?;
         let kinds = key.kinds.clone();
         let weights = kinds.iter().find(|kind| kind.kind() == RecordType::Weight);
-        let mut cursors = vec![0; kinds.len()];
         let mut rows = if key.needle.is_empty() && !key.weights_only {
             Vec::with_capacity(kinds.iter().map(|k| k.entries.len()).sum())
         } else {
@@ -276,33 +298,22 @@ impl MatchIndex {
         };
         let mut days = BTreeMap::<Day, DayGroup>::new();
         let mut visited = 0usize;
-        // Merge the already ordered types. No per-query sort over the
-        // history, and at most the six known types participate.
-        while let Some((kind, entry)) = kinds
-            .iter()
-            .enumerate()
-            .filter_map(|(kind, index)| index.entries.get(cursors[kind]).map(|entry| (kind, entry)))
-            .min_by(|(a, entry_a), (b, entry_b)| {
-                entry_a
-                    .key(kinds[*a].kind())
-                    .cmp(&entry_b.key(kinds[*b].kind()))
-            })
-        {
-            let position = cursors[kind];
-            cursors[kind] += 1;
+        for row in candidates {
             visited += 1;
             if visited.is_multiple_of(CHECK_INTERVAL) {
                 cancellation.check()?;
             }
-            if key.weights_only && !weights.is_some_and(|index| index.has_day(entry.day)) {
+            let index = &kinds[row.kind];
+            let day = index.entries[row.position].day;
+            if key.weights_only && !weights.is_some_and(|index| index.has_day(day)) {
                 continue;
             }
-            if !key.needle.is_empty() && !kinds[kind].row(position).matches(&key.needle, key.lang) {
+            if !key.needle.is_empty() && !index.row(row.position).matches(&key.needle, key.lang) {
                 continue;
             }
             let offset = rows.len();
-            rows.push(RowRef { kind, position });
-            days.entry(entry.day)
+            rows.push(row);
+            days.entry(day)
                 .and_modify(|group| group.range.end = offset + 1)
                 .or_insert_with(|| DayGroup {
                     range: offset..offset + 1,
@@ -310,7 +321,13 @@ impl MatchIndex {
                 });
         }
         cancellation.check()?;
-        Ok(Self { kinds, rows, days })
+        Ok(Self {
+            kinds,
+            rows,
+            days,
+            #[cfg(test)]
+            visited,
+        })
     }
 
     fn entry(&self, row: RowRef) -> &Entry {
@@ -392,6 +409,18 @@ struct MatchSlot {
 struct Slots {
     bases: VecDeque<Arc<BaseSlot>>,
     matches: VecDeque<Arc<MatchSlot>>,
+}
+
+impl Slots {
+    /// A longer normalized substring can only match a subset of the rows
+    /// for its prefix. Never wait on a different search or reuse its totals.
+    fn search_candidates(&self, key: &MatchKey) -> Option<Arc<MatchIndex>> {
+        self.matches
+            .iter()
+            .filter(|slot| key.needle.starts_with(&slot.key.needle) && key.same_scope(&slot.key))
+            .filter_map(|slot| slot.value.try_lock().ok()?.clone())
+            .min_by_key(|index| index.rows.len())
+    }
 }
 
 /// Engine-local bounded LRU. Only inexpensive slot selection holds the shared
@@ -480,25 +509,38 @@ impl ProjectionCache {
             lang,
             weights_only,
         };
-        let slot = {
+        let (slot, candidates) = {
             let mut slots = self
                 .0
                 .lock()
                 .map_err(|_| "record index cache unavailable")?;
-            let position = slots.matches.iter().position(|slot| slot.key.same(&key));
-            let slot = position
-                .and_then(|position| slots.matches.remove(position))
-                .unwrap_or_else(|| {
+            let position = slots
+                .matches
+                .iter()
+                .position(|slot| slot.key.needle == key.needle && slot.key.same_scope(&key));
+            let (slot, candidates) = if let Some(position) = position {
+                (
+                    slots
+                        .matches
+                        .remove(position)
+                        .expect("known cache position"),
+                    None,
+                )
+            } else {
+                let candidates = slots.search_candidates(&key);
+                (
                     Arc::new(MatchSlot {
                         key,
                         value: Mutex::new(None),
-                    })
-                });
+                    }),
+                    candidates,
+                )
+            };
             slots.matches.push_back(slot.clone());
             if slots.matches.len() > MATCH_LIMIT {
                 slots.matches.pop_front();
             }
-            slot
+            (slot, candidates)
         };
         let mut value = slot
             .value
@@ -508,7 +550,10 @@ impl ProjectionCache {
         if let Some(index) = value.as_ref() {
             return Ok(index.clone());
         }
-        let index = Arc::new(MatchIndex::build(&slot.key, cancellation)?);
+        let index = Arc::new(match candidates {
+            Some(base) => MatchIndex::build(&slot.key, base.rows.iter().copied(), cancellation)?,
+            None => MatchIndex::build(&slot.key, MatchIndex::merge(&slot.key.kinds), cancellation)?,
+        });
         cancellation.check()?;
         *value = Some(index.clone());
         Ok(index)

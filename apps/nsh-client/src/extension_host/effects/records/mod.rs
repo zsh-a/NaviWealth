@@ -1454,7 +1454,11 @@ mod tests {
                             id: format!("txn-{index:05}"),
                             at: day.0.at(12, 0, 0, 0),
                             payee: "Fixture".into(),
-                            note: String::new(),
+                            note: if index >= 49_950 {
+                                format!("咖啡 {index}")
+                            } else {
+                                String::new()
+                            },
                             source: Source::Manual,
                         },
                         &cash,
@@ -1531,6 +1535,22 @@ mod tests {
             assert!(!Arc::ptr_eq(&original, &search));
             assert_eq!(search.range((queried_day, queried_day)).len(), 50);
             assert_eq!(copied.matching(&kinds, Some("not present"), false, &cancellation).unwrap().range((copied.first,copied.last)).len(), 0);
+            // Refining a rare match only visits those rows. Day summaries
+            // and neighbors still describe the exact new search.
+            let narrow = copied.matching(&kinds, Some("咖啡"), false, &cancellation).unwrap();
+            assert_eq!(narrow.visited, 50_000);
+            assert_eq!(narrow.summary(today, &cancellation).unwrap().records, 50);
+            let exact = copied.matching(&kinds, Some("咖啡 49999"), false, &cancellation).unwrap();
+            assert_eq!(exact.visited, 50);
+            assert_eq!(exact.summary(today, &cancellation).unwrap().records, 1);
+            assert_eq!(exact.neighbors((queried_day, queried_day)), (None, Some(today)));
+            let empty = copied.matching(&kinds, Some("not present either"), false, &cancellation).unwrap();
+            assert_eq!(empty.visited, 0);
+            // Returning to the full timeline touches its LRU slot.
+            assert!(Arc::ptr_eq(&original, &copied.matching(&kinds, None, false, &cancellation).unwrap()));
+            let broader = copied.matching(&kinds, Some("咖"), false, &cancellation).unwrap();
+            assert_eq!(broader.visited, 50_000);
+            assert_eq!(broader.range((today, today)).len(), 50);
             // Replacement of the immutable source evicts old revision slots;
             // an already running reader can still use its own original Arc.
             let mut revised = copied.clone();

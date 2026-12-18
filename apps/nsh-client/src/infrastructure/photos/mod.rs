@@ -18,7 +18,7 @@ mod codec;
 mod library;
 pub(crate) use codec::{MAX_PHOTO_BYTES, reduced, savings};
 pub(crate) use library::{Asset, Library, archived, inventory};
-pub(crate) use media::invalidate_names;
+pub(crate) use media::{invalidate_names, set_background};
 mod media;
 pub use media::{MediaSize, resource};
 

@@ -171,7 +171,6 @@ export function DateBand(props: {
         : null,
     ].filter((value): value is string => value !== null);
   const p = palette();
-  // A search may hide other rows; its full-day totals must stay identified.
   const single = () => props.day.records === 1 && !props.filtered;
   const inline = () => !single() && !props.filtered && totals().length === 1;
   return (
@@ -229,12 +228,12 @@ export function DateBand(props: {
               {inline()
                 ? totals()[0]
                 : props.filtered
-                  ? tr("匹配 %{records} 条 · 全日汇总", { records: props.day.records })
+                  ? tr("匹配 %{records} 条", { records: props.day.records })
                   : tr("%{records} 条记录", { records: props.day.records })}
             </DesignText>
           )}
         </View>
-        {!single() && !inline() && totals().length > 0 && (
+        {props.day.records > 1 && !inline() && totals().length > 0 && (
           <View
             style={{
               flexDirection: fontScale() > 1.3 ? "column" : "row",

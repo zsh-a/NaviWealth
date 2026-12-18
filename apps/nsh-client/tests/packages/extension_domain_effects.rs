@@ -399,7 +399,16 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("id:extension-action-toggle-filters")?;
     app.type_ready("label:Search records", "Search note 09")?;
     app.wait_for("label:Records calendar · Records: 1")?;
-    app.wait_for("text:Matches: 1 · full-day totals")?;
+    app.wait_for("text:Matches: 1")?;
+    assert!(!app.shows("text:Net spent ¥98.72"));
+    app.set_environment("background", |e| {
+        e.lifecycle = nsh_core::platform::Lifecycle::Background
+    })?;
+    app.set_environment("resume", |e| {
+        e.lifecycle = nsh_core::platform::Lifecycle::Active
+    })?;
+    app.wait_for("text:Matches: 1")?;
+    app.wait_for("label:Records calendar · Records: 1")?;
     app.wait_for("text:Pending · 1")?;
     app.press_ready("Ledger item 09")?;
     app.wait_for("task-sheet >> text:Spending")?;

@@ -138,6 +138,7 @@ struct Hub {
     pending: VecDeque<Pending>,
     running: Vec<Running>,
     results: VecDeque<Cached>,
+    background: bool,
     bytes: usize,
 }
 
@@ -146,6 +147,12 @@ struct Runtime(Rc<RefCell<Hub>>);
 
 fn runtime() -> Rc<RefCell<Hub>> {
     global::<Runtime>().get_untracked().0
+}
+
+/// Clear only reusable result copies. A caller can still receive the result
+/// of an admitted job while hidden, but it must not refill the cache.
+pub(crate) fn set_background(background: bool) {
+    runtime().borrow_mut().set_background(background);
 }
 
 fn value_bytes(value: &Value) -> usize {
@@ -162,6 +169,14 @@ fn value_bytes(value: &Value) -> usize {
 }
 
 impl Hub {
+    fn set_background(&mut self, background: bool) {
+        self.background = background;
+        if background {
+            self.results.clear();
+            self.bytes = 0;
+        }
+    }
+
     fn cached(&mut self, key: &str) -> Option<Rc<Value>> {
         let position = self.results.iter().position(|entry| entry.key == key)?;
         let entry = self.results.remove(position)?;
@@ -326,7 +341,9 @@ impl Hub {
             _ => {}
         }
         let result = result.map(Rc::new);
-        if let Ok(value) = &result {
+        if !self.background
+            && let Ok(value) = &result
+        {
             self.keep(job.key, value.clone());
         }
         for waiter in job.waiters {
@@ -466,6 +483,27 @@ mod tests {
             *new_result.try_recv().unwrap().unwrap().unwrap(),
             json!("current")
         );
+    }
+
+    #[test]
+    fn background_drops_results_without_cancelling_or_rewarming_active_reads() {
+        let mut hub = Hub::default();
+        hub.keep("old".into(), Rc::new(json!(1)));
+        let (reader, mut result) = waiter("running");
+        hub.enqueue("key".into(), reader, work(), false);
+        let (id, _, _) = hub.start_next().unwrap();
+        hub.set_background(true);
+        assert!(hub.cached("old").is_none());
+        hub.settle(id, Ok(json!(2)));
+        assert_eq!(*result.try_recv().unwrap().unwrap().unwrap(), json!(2));
+        assert!(hub.cached("key").is_none());
+        assert_eq!(hub.bytes, 0);
+        hub.set_background(false);
+        let (reader, _) = waiter("resumed");
+        hub.enqueue("key".into(), reader, work(), false);
+        let (id, _, _) = hub.start_next().unwrap();
+        hub.settle(id, Ok(json!(3)));
+        assert_eq!(*hub.cached("key").unwrap(), json!(3));
     }
 
     #[test]

@@ -526,6 +526,53 @@ fn resuming_on_a_new_day_backs_up_once_even_when_settings_closes() -> Result<(),
 }
 
 #[test]
+fn daily_backup_follows_the_local_day_without_waking_in_the_background() -> Result<(), String> {
+    use nsh_core::{platform::Lifecycle, time::Clock};
+    let dav = Dav::new();
+    let dir = tempfile::tempdir().unwrap();
+    let at: jiff::Timestamp = "2026-12-10T15:58:00Z".parse().unwrap();
+    let clock = Clock::manual(std::time::UNIX_EPOCH + Duration::from_secs(at.as_second() as u64));
+    let (mut app, storage) = start_in_with_clock(
+        Some(dir.path()),
+        backups(&dav, "correct horse battery", Some("2026-12-10".into())),
+        None,
+        clock,
+    );
+    app.set_environment("Shanghai", |e| {
+        e.locale_settings.time_zone = nsh_core::platform::TimeZone::parse("Asia/Shanghai").unwrap();
+    })?;
+    open_backup(&mut app)?;
+    assert!(dav.requests().is_empty());
+    let saved = |day: &str| {
+        serde_json::from_str::<Value>(&storage.entries()["nw.1.backup"]).unwrap()["last_backup_day"]
+            == day
+    };
+    app.fast_forward(Duration::from_secs(120))?;
+    app.wait_until("local midnight backup", Duration::from_secs(30), |_| {
+        saved("2026-12-11")
+    })?;
+    assert_eq!(
+        dav.files().keys().filter(|k| k.ends_with(".nwbk")).count(),
+        1
+    );
+    app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
+    app.fast_forward(Duration::from_secs(24 * 3600))?;
+    assert!(saved("2026-12-11"));
+    app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
+    app.wait_until("catch up on resume", Duration::from_secs(30), |_| {
+        saved("2026-12-12")
+    })?;
+    app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
+    app.set_environment("same-day resume", |e| e.lifecycle = Lifecycle::Active)?;
+    app.fast_forward(Duration::from_secs(60))?;
+    assert_eq!(
+        dav.files().keys().filter(|k| k.ends_with(".nwbk")).count(),
+        2
+    );
+    Ok(())
+}
+
+#[test]
 fn failed_automatic_backup_backs_off_across_resumes_but_manual_retry_stays_available()
 -> Result<(), String> {
     use nsh_core::{platform::Lifecycle, time::Clock};

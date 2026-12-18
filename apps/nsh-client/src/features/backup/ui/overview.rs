@@ -393,8 +393,8 @@ pub fn backup_page() -> NavPage {
                                     copy("Manual backups include photos.", "手动备份包含图片。")
                                 } else if backup::automatic_images() {
                                     copy(
-                                        "Once daily on open or resume. Only new photos are uploaded.",
-                                        "每天打开或返回应用时备份一次，只上传新增的图片。",
+                                        "Once a day while the app is open and online. Only new photos are uploaded.",
+                                        "应用在前台且联网时，每天备份一次，只上传新增图片。",
                                     )
                                 } else {
                                     copy(
