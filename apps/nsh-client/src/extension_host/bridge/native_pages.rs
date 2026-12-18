@@ -1217,6 +1217,14 @@ impl NativePages {
         nav::push(Route::Settings);
     }
 
+    /// Handle an unconsumed Back on a main tab. A route opened in the
+    /// meantime keeps ownership of its own Back action.
+    pub fn return_to_today(_cx: &mut ModuleCx) {
+        if nav::open().is_empty() {
+            nav::select(nav::Tab::Today);
+        }
+    }
+
     /// Pops the current native navigation frame.
     pub fn back(_cx: &mut ModuleCx) {
         nav::pop();

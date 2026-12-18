@@ -1,6 +1,7 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { cleanup, computed, effect, untracked, View } from "nsh";
 import type { Accessor } from "nsh";
+import { BackHandler } from "nsh/mobile";
 import { NativePages } from "naviwealth/native";
 import type { FeatureInput, PageScope } from "naviwealth-sdk/runtime";
 import {
@@ -38,6 +39,14 @@ export function watchNavigation() {
   const nav = observe(() => NativePages.navigation() as Promise<Accessor<Navigation>>);
   type Providers = Record<NaviExtension.PageTab, ModuleRef | null>;
   const providers = observe(() => NativePages.tabProviders() as Promise<Accessor<Providers>>);
+  // NSH runs Rust back listeners before all JS listeners. Register the
+  // shell fallback here first so the active page can close its own controls.
+  BackHandler.on("press", () => {
+    const page = nav.value();
+    if (!page?.home || page.tab === "today") return false;
+    void NativePages.returnToToday();
+    return true;
+  });
   // Link one built-in provider at a time after the active tab has settled.
   // No hidden components, query subscriptions or third-party module execution.
   // The actual mount shares the in-flight import and owns recovery on failure.

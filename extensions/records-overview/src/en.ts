@@ -1,13 +1,5 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
-  // 长按或左滑显示操作
-  "158m7sd": "Hold or swipe left for actions",
-  // 收起
-  gk08uy: "Close",
-  // 编辑
-  qreyeg: "Edit",
-  // 删除
-  "1t2vi4h": "Delete",
   // 搜索：%{v}
   "143gv1a": "Search: %{v}",
   // 近 %{v} 天

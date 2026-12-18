@@ -229,17 +229,6 @@ fn open_shared(sheets: Sheets) {
 }
 
 pub fn home_page() -> NavPage {
-    // NSH gives the newest modal and pushed stack their native Back behavior.
-    // Once those are clear, a tab-specific listener (Records' filters or
-    // focus) gets the first chance; the home then returns to Today.
-    on_back_press(|| {
-        if nav::open().is_empty() && nav::tab() != Tab::Today {
-            nav::select(Tab::Today);
-            true
-        } else {
-            false
-        }
-    });
     let health = health_sheets();
     let sheets = Sheets {
         weight: health.weight,

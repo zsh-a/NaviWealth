@@ -1,7 +1,8 @@
-import { NativePages } from "naviwealth/native";
+import { NativePages, RecordPhoto } from "naviwealth/native";
 import { command } from "naviwealth-sdk/commands";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { kindNames } from "naviwealth-sdk/format";
+import { JournalRow, useJournalActions } from "naviwealth-sdk/journal";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, type PageScope, useDay } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
@@ -43,7 +44,7 @@ import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
 import { dense, type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
-import { DateBand, Drafts, TimelineRow } from "./timeline-ui";
+import { DateBand, Drafts } from "./timeline-ui";
 
 const HISTORY_DAYS = 3660; // The records-overview manifest grants this inclusive window.
 
@@ -291,12 +292,7 @@ function Timeline(props: {
       });
     });
   }
-  // Keep at most one tray open. A new result or leaving the tab closes it.
-  const tray = linkedSignal<string | null>(() => {
-    props.active();
-    query.display();
-    return null;
-  });
+  const actions = useJournalActions(props.active, query.display, props.run);
   function utility(target: NaviExtension.RecordUtilityTarget) {
     toolsOpen.set(false);
     props.run({ type: "record-utility", target });
@@ -366,19 +362,25 @@ function Timeline(props: {
   const settleTools = reflowOnChange(() =>
     [toolsOpen(), filterOpen(), filterOpen() && rangeOpen()].join(":"),
   );
+  const hasPhoto = ({ summary }: NaviExtension.RecordRow) =>
+    summary.type === "meal" && summary.has_photo;
   const record = (item: Accessor<TimelineItem>) => (
-    <TimelineRow
+    <JournalRow
       row={item().row}
-      scope={props.scope}
-      index={item().index}
+      id={`record-${item().index}`}
       last={item().last}
-      expanded={tray() === item().key}
-      toggle={(open) => tray.set(open ? item().key : null)}
-      run={(action) => {
-        tray.set(null);
-        props.run({ type: "record-action", record: item().row.record, action });
-      }}
-    />
+      inset={p().gutter}
+      actions={actions}
+    >
+      <If when={hasPhoto(item().row)}>
+        <RecordPhoto
+          extension={ID}
+          scope={JSON.stringify(props.scope)}
+          record={JSON.stringify(item().row.record)}
+          height={124}
+        />
+      </If>
+    </JournalRow>
   );
   const body = () => (
     <View ref={settleTools} style={{ gap: 8 }}>

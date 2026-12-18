@@ -3,7 +3,7 @@ import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/asse
 import { command } from "naviwealth-sdk/commands";
 import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
 import { civilDate } from "naviwealth-sdk/format";
-import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
+import { JournalRow, PendingWork, useJournalActions } from "naviwealth-sdk/journal";
 import { useQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, section } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
@@ -675,6 +675,7 @@ export function Page(props: NativePageProps) {
     error.set(null);
     void command(ID, props.scope, intent).catch((e: unknown) => error.set(String(e)));
   }
+  const actions = useJournalActions(enabled, records.display, run);
   const action = (target: NaviExtension.TodayAction) => run({ type: "today-action", target });
   const date = (s: Summary) => (
     <DesignText variant="subhead" tone="muted" accessibilityLabel={s.day}>
@@ -975,9 +976,7 @@ export function Page(props: NativePageProps) {
                   row={latest()}
                   id={["latest-record", "previous-record", "earlier-record"][index()]}
                   last={index() === preview().length - 1}
-                  run={() =>
-                    run({ type: "record-action", record: latest().record, action: "open" })
-                  }
+                  actions={actions}
                 />
               )}
             </Each>

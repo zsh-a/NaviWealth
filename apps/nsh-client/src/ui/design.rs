@@ -41,6 +41,15 @@ impl Design {
         computed(|| settings::with(|s| style_key(s.theme, s.visual_effects)))
     }
 
+    /// Bottom area occupied by the floating dock on the four main pages.
+    pub fn dock_clearance(_cx: &mut ModuleCx) -> f32 {
+        if crate::shell::nav::open().is_empty() {
+            crate::shell::home::dock_top_inset() + crate::shell::dock::CONTENT_CLEARANCE
+        } else {
+            0.0
+        }
+    }
+
     /// Resolve adaptive colors once for the active theme and appearance.
     pub fn palette(dark: bool) -> Value {
         let (active, effects, api) = settings::style_snapshot();

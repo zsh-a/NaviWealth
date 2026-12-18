@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../extensions/", import.meta.url));
 const packages = [
   ["sdk", ["sdk", "sdk/assets", "sdk/ui"], "sdk/en.ts"],
+  ["journal", ["sdk/journal"], "sdk/journal/en.ts"],
   ...["today-overview", "records-overview", "asset-overview", "review-overview"]
     .concat(["valuation-maintenance", "subs", "garmin-health", "events"])
     .map((name) => [name, [`${name}/src`], `${name}/src/en.ts`]),

@@ -1,9 +1,7 @@
-import { RecordPhoto } from "naviwealth/native";
 import { displayAmount } from "naviwealth-sdk/assets/money";
 import { draftStatus, recordValue } from "naviwealth-sdk/format";
-import { JournalRow, PendingWork } from "naviwealth-sdk/journal";
+import { PendingWork } from "naviwealth-sdk/journal";
 import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
-import type { PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -11,16 +9,12 @@ import {
   DesignText,
   glassStyle,
   palette,
-  pressed,
   QueryContent,
-  reflowOnChange,
-  selectionHaptic,
 } from "naviwealth-sdk/ui";
 import { fontScale, View } from "nsh";
-import { Button } from "nsh/base";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
-import { ID, type Kind } from "./queries";
+import type { Kind } from "./queries";
 
 function DraftRow(props: {
   row: NaviExtension.RecordRow;
@@ -259,138 +253,6 @@ export function DateBand(props: {
           </View>
         )}
       </View>
-    </View>
-  );
-}
-
-export function TimelineRow(props: {
-  row: NaviExtension.RecordRow;
-  scope: PageScope;
-  index: number;
-  last: boolean;
-  expanded: boolean;
-  toggle: (open: boolean) => void;
-  run: (action: "open" | "edit" | "delete") => void;
-}) {
-  const p = palette();
-  const allows = (action: "edit" | "delete") => props.row.actions.includes(action);
-  const editable = () => allows("edit") || allows("delete");
-  function toggle(open: boolean) {
-    if (open !== props.expanded) {
-      selectionHaptic();
-      props.toggle(open);
-    }
-  }
-  const settle = reflowOnChange(() => String(props.expanded));
-  let origin = 0;
-  // Android may dispatch the child press after the parent claimed a swipe
-  // or the row handled a hold. Only a fresh tap should open the record.
-  let handled = false;
-  return (
-    <View
-      ref={settle}
-      onTouchStartCapture={(e) => {
-        origin = e.pageX;
-        handled = false;
-      }}
-      onMoveShouldSetResponder={(_, g) =>
-        editable() &&
-        g.numberActiveTouches === 1 &&
-        (props.expanded ? g.dx > 12 : g.dx < -12) &&
-        Math.abs(g.dx) > 1.8 * Math.abs(g.dy)
-      }
-      onResponderGrant={() => {
-        handled = true;
-        return true;
-      }}
-      onResponderRelease={(e) => {
-        const dx = e.pageX - origin;
-        if (Math.abs(dx) >= 44) {
-          toggle(dx < 0);
-        }
-      }}
-      style={{
-        paddingHorizontal: p().gutter,
-        paddingBottom: props.last ? 12 : 0,
-      }}
-    >
-      <JournalRow
-        row={props.row}
-        id={`record-${props.index}`}
-        last={props.last}
-        expanded={editable() ? props.expanded : undefined}
-        actionsHint={editable() ? tr("长按或左滑显示操作") : undefined}
-        onActions={
-          editable()
-            ? () => {
-                if (handled) {
-                  return;
-                }
-                handled = true;
-                toggle(!props.expanded);
-              }
-            : undefined
-        }
-        run={() => {
-          if (handled) {
-            return;
-          }
-          if (props.expanded) {
-            toggle(false);
-          } else {
-            props.run("open");
-          }
-        }}
-      >
-        <If when={props.row.summary.type === "meal" && props.row.summary.has_photo}>
-          <RecordPhoto
-            extension={ID}
-            scope={JSON.stringify(props.scope)}
-            record={JSON.stringify(props.row.record)}
-            height={124}
-          />
-        </If>
-      </JournalRow>
-      {props.expanded && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: 12,
-            paddingBottom: 4,
-          }}
-        >
-          <Action label={tr("收起")} variant="quiet" run={() => toggle(false)} />
-          {allows("edit") && (
-            <Action
-              id="record-edit"
-              label={tr("编辑")}
-              variant="tonal"
-              size="compact"
-              run={() => props.run("edit")}
-            />
-          )}
-          {allows("delete") && (
-            <Button
-              testID="extension-action-record-delete"
-              onPress={() => props.run("delete")}
-              style={{
-                minWidth: 52,
-                minHeight: 48,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "transparent",
-              }}
-              activeStyle={pressed("row")}
-            >
-              <DesignText variant="subhead" tone="danger">
-                {tr("删除")}
-              </DesignText>
-            </Button>
-          )}
-        </View>
-      )}
     </View>
   );
 }

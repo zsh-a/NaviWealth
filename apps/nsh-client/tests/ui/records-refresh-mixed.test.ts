@@ -18,6 +18,50 @@ const meals = Array.from({ length: 40 }, (_, index) => ({
   ],
 }));
 
+test("Today corrects recent records without opening details or losing the tab", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    clock: { time: fixtureTime },
+    reducedMotion: true,
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: meals.slice(-3) }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const latest = "id:extension-action-latest-record";
+  const previous = "id:extension-action-previous-record";
+  const edit = "id:extension-action-record-edit";
+  const tray = "id:journal-actions";
+  await app.waitFor(latest);
+  await app.longPress(latest);
+  await app.waitFor(edit);
+  expect(app.shows("task-sheet")).toBe(false);
+  await app.back();
+  await app.waitFor(tray, { state: "gone" });
+  await app.drag(previous, { x: -90, y: 3 });
+  await app.waitFor("id:extension-action-record-delete");
+  expect(app.count(edit)).toBe(1);
+  await app.waitUntil(() => {
+    const panel = app.layout(tray);
+    const dock = app.layout("id:floating-dock-bar");
+    return !!panel && !!dock && !panel.clipped && panel.y + panel.height < dock.y;
+  });
+  await app.press(edit);
+  await app.waitFor("text:Edit meal");
+  await app.back();
+  await app.waitFor(previous);
+  expect(app.shows(tray)).toBe(false);
+  await app.longPress(latest);
+  await app.waitFor(tray);
+  await app.press("label:Records");
+  await app.waitFor("id:native-records-overview");
+  // With no local actions open, Back still returns to Today.
+  await app.back();
+  await app.waitFor(latest);
+  expect(app.shows(tray)).toBe(false);
+  await app.press(previous);
+  await app.waitFor("task-sheet >> text:Refresh meal 39");
+}, 60000);
+
 test("record deletion refreshes the loaded native prefix without losing older rows", async () => {
   const app = await open("../..", {
     locale: "en-US",
@@ -57,6 +101,21 @@ test("record deletion refreshes the loaded native prefix without losing older ro
     await app.scroll(pane, 200);
   }
   // The warm pane must restore the actual row, not just reload its page.
+  await app.waitFor(target + " >> " + deletion);
+  // Leave room for the record but not its actions. Opening the tray must
+  // uncover the buttons without a separate manual scroll.
+  const row = app.layout(target)!;
+  const edge = app.layout("id:floating-dock-bar")!.y;
+  const offset = row.y + row.height - edge + 8;
+  if (Math.abs(offset) > 1) await app.scroll(pane, offset);
+  await app.longPress(target);
+  await app.waitFor(edit);
+  await app.waitUntil(() => {
+    const panel = app.layout("id:journal-actions");
+    return !!panel && !panel.clipped && panel.y + panel.height <= edge;
+  });
+  await app.back();
+  await app.waitFor(edit, { state: "gone" });
   await app.waitFor(target + " >> " + deletion);
   const anchor = app.layout(target)!;
   expect(anchor.clipped).toBe(false);

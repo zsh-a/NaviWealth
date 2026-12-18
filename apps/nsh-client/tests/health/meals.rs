@@ -183,6 +183,33 @@ fn a_failed_whole_body_fetch_is_not_automatically_replayed() -> Result<(), Strin
 }
 
 #[test]
+fn today_row_delete_requires_confirmation_and_can_be_undone() -> Result<(), String> {
+    use nsh_testing::DialogAnswer;
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    let row = "id:extension-action-latest-record";
+    let delete = "id:extension-action-record-delete";
+    app.wait_for(row)?;
+    app.on_dialog(|dialog| {
+        assert_eq!(dialog.title.as_deref(), Some("Delete meal"));
+        DialogAnswer::Press("Cancel".into())
+    });
+    app.long_press(row)?;
+    app.press_ready(delete)?;
+    app.wait_for_gone(delete, GONE)?;
+    assert_eq!(stored_meals(dir.path()).len(), 1);
+    app.on_dialog(|_| DialogAnswer::Press("Delete meal".into()));
+    app.long_press(row)?;
+    app.press_ready(delete)?;
+    app.wait_for("Meal deleted")?;
+    assert!(stored_meals(dir.path()).is_empty());
+    app.press_ready("Undo")?;
+    app.wait_for(row)?;
+    assert_eq!(stored_meals(dir.path()).len(), 1);
+    Ok(())
+}
+
+#[test]
 fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     let meal = Meal {
         id: "m1".into(),

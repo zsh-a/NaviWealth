@@ -3,7 +3,7 @@
 
 use nsh_base::{tab, tabs};
 use nsh_core::{
-    Haptic, TouchEvent, TouchPhase, TransformKind,
+    Haptic, HapticImpact, TouchEvent, TouchPhase, TransformKind,
     element::{AnimatedValue, ElementRef, LayoutTransition, Spring},
     input::VelocityTracker,
     prelude::*,
@@ -12,7 +12,7 @@ use nsh_core::{
 use crate::{
     i18n::s,
     shell::{nav, nav::Tab},
-    ui::{Icon, IconBtn, Type, Typo, Variant, icon, material, motion},
+    ui::{Icon, Type, Typo, button::press_motion, icon, material, motion, theme::color},
 };
 
 /// Preserve the 48 pt target and leave room for scaled labels.
@@ -212,21 +212,7 @@ pub(crate) fn dock() -> impl IntoElement {
                     };
                     view()
                         .relative()
-                        .child(
-                            // The separate writing action opens the focused composer.
-                            IconBtn::new(Icon::Pencil, || {
-                                crate::features::assistant::ui::title().into()
-                            })
-                            .variant(Variant::Primary)
-                            .side(ACTION_SIDE)
-                            .on_press(|| {
-                                crate::features::assistant::ui::open_to(
-                                    crate::features::assistant::ui::Opening::Type,
-                                )
-                            })
-                            .test_id("floating-dock-agent")
-                            .style_with(material::dock_action),
-                        )
+                        .child(capture_button())
                         .child(when(has_activity, || {
                             view()
                                 .absolute()
@@ -243,6 +229,37 @@ pub(crate) fn dock() -> impl IntoElement {
                         .into_element()
                 }),
         )
+}
+
+/// One gesture, one destination. A long press can be followed by a native
+/// press on release; the photo route already owns the composer by then.
+fn capture_button() -> impl IntoElement {
+    use crate::features::assistant::ui::{Opening, open_to, title};
+    let scale = animated_value(1.0);
+    let open = |opening| {
+        if nav::open().is_empty() {
+            haptic(Haptic::Impact(HapticImpact::Light));
+            open_to(opening);
+        }
+    };
+    view()
+        .test_id("floating-dock-agent")
+        .role(AccessibilityRole::Button)
+        .label(title)
+        .hint(|| crate::i18n::catalog::copy("Hold to add photos", "长按添加照片"))
+        .on_press_down(move || press_motion(scale, true, motion::PRESS_SCALE_ICON))
+        .on_press_up(move || press_motion(scale, false, motion::PRESS_SCALE_ICON))
+        .on_long_press(move || open(Opening::Photos))
+        .on_press(move || open(Opening::Type))
+        .bind_scale(&scale)
+        .size(px(ACTION_SIDE))
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .style_with(material::dock_action)
+        .active(|s| s.bg(|| crate::ui::theme::active().action_pressed))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+        .child(icon(Icon::Pencil, 24.0, color::on_action()))
 }
 
 /// The selected tab follows a drag without scaling text or shifting its baseline.
