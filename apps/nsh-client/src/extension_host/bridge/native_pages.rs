@@ -1165,12 +1165,24 @@ impl NativePages {
         computed(|| clock::today().to_string())
     }
 
-    /// Native shell navigation and provider availability, observed by TSX.
+    /// Provider identities change with registry or preference edits, not tab presses.
+    pub fn tab_providers(_cx: &mut ModuleCx) -> Memo<Value> {
+        computed(|| {
+            use providers::ProviderKey as Key;
+            let page = |key| providers::available(key).and_then(|id| page_ref(&id));
+            json!({
+                "today": page(Key::Today),
+                "records": page(Key::Records),
+                "assets": page(Key::Assets),
+                "review": page(Key::Review),
+            })
+        })
+    }
+
+    /// Native shell navigation observed by TSX.
     pub fn navigation(_cx: &mut ModuleCx) -> Memo<Value> {
         computed(move || {
-            use providers::ProviderKey as Key;
             let routes = nav::open();
-            let native_provider = |key| providers::available(key).and_then(|id| page_ref(&id));
             let project = |route: &Route| match route {
                 Route::ExtensionPage(extension) => Some(
                     json!({"extension": extension, "scope": Scope::Page, "page": page_ref(extension)}),
@@ -1193,12 +1205,6 @@ impl NativePages {
                 "home": routes.is_empty(),
                 "feature_input": global::<FeatureInput>().with(|input| input.event.clone()),
                 "records_anchor": crate::shell::records_jump::anchor(),
-                "providers": {
-                    "today": native_provider(Key::Today),
-                    "records": native_provider(Key::Records),
-                    "assets": native_provider(Key::Assets),
-                    "review": native_provider(Key::Review),
-                },
                 "feature": feature,
                 "features": features,
                 "settings": routes.last().and_then(|route| match route { Route::ExtensionDetail(id) => crate::extension_host::get(id).filter(|owner|owner.enabled&&owner.manifest().slots.contains(&Slot::Settings)).map(|owner|module_ref(&owner)), _=>None }),

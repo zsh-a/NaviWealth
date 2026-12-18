@@ -428,10 +428,8 @@ pub(crate) fn record_photo(
         return None;
     }
     let (first, last) = authorized_window(manifest, scope, clock::today())?;
-    let meal = meals::get(&record.id)?;
-    (meal.day.to_string() == record.day && (first..=last).contains(&meal.day))
-        .then_some(meal.photo)
-        .flatten()
+    let (day, photo) = meals::photo(&record.id)?;
+    (day.to_string() == record.day && (first..=last).contains(&day)).then_some(photo)
 }
 
 /// One declared date window; the kernel independently checks every requested

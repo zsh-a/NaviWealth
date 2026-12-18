@@ -36,8 +36,27 @@ pub struct RecordPhotoProps {
 
 #[component]
 pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
-    // The row owns its geometry, not the decoder. Releasing a hidden tab's
-    // image lease must not shorten its timeline or move the reading anchor.
+    use crate::infrastructure::photos::{MediaSize, resource};
+    // Keep the lease across unrelated record changes. A hidden tab or a
+    // revoked grant clears the name, releasing the pixels but not the frame.
+    let name = computed(move || {
+        let id = props.extension.get();
+        let scope = serde_json::from_str::<Scope>(&props.scope.get()).ok()?;
+        if !extensions::bridge::native_pages::active(&id, &scope) {
+            return None;
+        }
+        let owner = extensions::get(&id)?;
+        if !owner.enabled
+            || !owner
+                .granted
+                .contains(&navi_extensions::Permission::ReadRecords)
+        {
+            return None;
+        }
+        let record = serde_json::from_str(&props.record.get()).ok()?;
+        extensions::record_photo(owner.manifest(), &scope, &record)
+    });
+    let source = resource(move || name.get(), MediaSize::Card);
     view()
         .test_id("record-photo-frame")
         .w_full()
@@ -47,31 +66,9 @@ pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
         .bg(color::photo_well())
         .items_center()
         .justify_center()
-        .child(dynamic(move || {
-            let id = props.extension.get();
-            let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
-                return None;
-            };
-            let Ok(record) =
-                serde_json::from_str::<navi_extensions::RecordRef>(&props.record.get())
-            else {
-                return None;
-            };
-            let owner = extensions::get(&id)?;
-            if !owner.enabled
-                || !owner
-                    .granted
-                    .contains(&navi_extensions::Permission::ReadRecords)
-                || !extensions::bridge::native_pages::active(&id, &scope)
-            {
-                return None;
-            }
-            let name = extensions::record_photo(owner.manifest(), &scope, &record)?;
-            let source = crate::infrastructure::photos::resource(
-                move || Some(name.clone()),
-                crate::infrastructure::photos::MediaSize::Card,
-            );
-            Some(
+        .child(when(
+            move || name.with(Option::is_some),
+            move || {
                 when(
                     move || source.with(Option::is_some),
                     move || {
@@ -83,9 +80,9 @@ pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
                             .label(|| crate::i18n::s().photo_label)
                     },
                 )
-                .otherwise(|| crate::ui::icon(crate::ui::Icon::Photo, 20.0, color::muted())),
-            )
-        }))
+                .otherwise(|| crate::ui::icon(crate::ui::Icon::Photo, 20.0, color::muted()))
+            },
+        ))
 }
 
 #[derive(Clone, PartialEq)]

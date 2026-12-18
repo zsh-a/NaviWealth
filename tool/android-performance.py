@@ -1,7 +1,9 @@
 """Measure launch, tab switching, Records scrolling and Review on an isolated Android install."""
 import argparse
+import csv
 import json
 import re
+from statistics import median
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -16,6 +18,33 @@ def number(pattern, data):
     if not match:
         raise SystemExit(f"Missing Android metric: {pattern}")
     return int(match[1])
+
+
+def frame_stages(stats):
+    """Measure pipeline intervals on the recent frames retained by Android."""
+    stages = {"input_to_sync": [], "sync_to_draw": [], "draw_to_swap": []}
+    for window in stats.split("---PROFILEDATA---")[1::2]:
+        for row in csv.DictReader(window.strip().splitlines()):
+            if row["Flags"] != "0":
+                continue
+            start = int(row["HandleInputStart"])
+            sync = int(row["SyncQueued"])
+            draw = int(row["IssueDrawCommandsStart"])
+            swap = int(row["SwapBuffers"])
+            if not 0 < start <= sync <= draw <= swap <= int(row["FrameCompleted"]):
+                continue
+            stages["input_to_sync"].append((sync - start) / 1_000_000)
+            stages["sync_to_draw"].append((draw - sync) / 1_000_000)
+            stages["draw_to_swap"].append((swap - draw) / 1_000_000)
+    count = len(stages["input_to_sync"])
+    result = {"samples": count}
+    if count:
+        for name, values in stages.items():
+            result[name] = {
+                "p50_ms": round(median(values), 2),
+                "p95_ms": round(sorted(values)[(95 * count - 1) // 100], 2),
+            }
+    return result
 
 
 def main():
@@ -71,7 +100,7 @@ def main():
         adb("dumpsys", "gfxinfo", package, "reset")
 
     def finish(name):
-        stats = adb("dumpsys", "gfxinfo", package)
+        stats = adb("dumpsys", "gfxinfo", package, "framestats")
         frames = number(r"Total frames rendered: (\d+)", stats)
         if not frames:
             raise SystemExit(f"No Android frames reported for {name}")
@@ -80,6 +109,7 @@ def main():
             "frames": frames,
             "janky_frames": janky,
             "janky_percent": round(100 * janky / frames, 2),
+            "stages": frame_stages(stats),
             "frame_p95_ms": number(r"95th percentile: (\d+)ms", stats),
         }
 

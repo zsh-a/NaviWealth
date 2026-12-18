@@ -1,10 +1,17 @@
 import { expect, open, test } from "nsh/test";
 
 const fixtureTime = Date.parse("2026-12-05T12:00:00Z");
-const meals = Array.from({ length: 24 }, (_, index) => ({
+// The first 16-row page ends halfway through a dense day. The next
+// ends on a single record: both paging owners must reach the oldest row.
+const timestamps = Array.from({ length: 36 }, (_, index) =>
+  index >= 17 && index <= 22
+    ? fixtureTime - 13 * 86_400_000 - (22 - index) * 60_000
+    : fixtureTime - (35 - index) * 86_400_000,
+);
+const meals = timestamps.map((time, index) => ({
   id: `dock-meal-${index}`,
-  day: new Date(fixtureTime - (23 - index) * 86_400_000).toISOString().slice(0, 10),
-  logged_at_ms: fixtureTime - (23 - index) * 86_400_000,
+  day: new Date(time).toISOString().slice(0, 10),
+  logged_at_ms: time,
   slot: "lunch",
   title: `Dock meal ${String(index + 1).padStart(2, "0")}`,
   foods: [
@@ -42,7 +49,7 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     expect(app.accessibility("label:Assets")?.selected).toBe(true);
     await app.press("label:Records");
     await app.waitFor("id:native-records-overview");
-    await app.waitFor("text:Dock meal 24");
+    await app.waitFor("text:Dock meal 36");
     const bar = app.layout("id:floating-dock-bar")!;
     const agent = app.layout("id:floating-dock-agent")!;
     expect(bar.x + bar.width).toBeLessThan(agent.x);
@@ -60,7 +67,7 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     await app.waitFor("text:Dock meal 01");
     // Check the entire press target, including the timestamp and subtitle.
     // A fractional text run can round differently from its clipping rectangle.
-    const oldest = "id:extension-action-record-23";
+    const oldest = "id:extension-action-record-35";
     await app.waitFor(oldest + " >> text:Dock meal 01");
     const item = app.layout(oldest)!;
     const dock = app.layout("id:floating-dock-bar")!;
@@ -96,7 +103,7 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     await app.back();
     await app.waitFor("id:native-records-overview");
     await app.press("label:Records");
-    await app.waitFor("text:Dock meal 24");
+    await app.waitFor("text:Dock meal 36");
     expect(app.accessibility("label:Records")?.selected).toBe(true);
   }
 }, 120000);

@@ -14,7 +14,7 @@ they cannot be installed as NaviWealth modules.
 
 1. The [builder](../../tool/build-native-extension.mjs) packages a manifest and optional ES module source. Inspect metadata without evaluating the code.
 2. Verify the package and its root. Review dependencies, access and any pair grants. Save the signed bytes, root, grants, private namespace and version metadata transactionally.
-3. The [linker](../../apps/nsh-client/tsx/extensions/Pages.tsx) loads the approved revision. Once the home screen settles, link the remaining bundled tab modules one at a time. Only a visit mounts a page and starts its queries. Replacements load on demand, even under a bundled ID. The registry resolves a semantic entry, such as an account or a recorded day, to the owner's chosen provider.
+3. The [linker](../../apps/nsh-client/tsx/extensions/Pages.tsx) loads the approved revision. Observe tab providers separately from navigation so a tab press does not resolve or serialize every package again. Once the home screen settles, link the remaining bundled tab modules one at a time. Only a visit mounts a page and starts its queries. Replacements load on demand, even under a bundled ID. The registry resolves a semantic entry, such as an account or a recorded day, to the owner's chosen provider.
 4. The shell retains navigation, Back, safe areas and native overlays. A toolbar action goes to the mounted frame as revisioned input. A native editor borrows the invoking page's scope and releases it on dismissal.
 5. The [query queue](data.md#query-runtime) checks each caller's authority at entry and delivery. A visible owner interaction is required for a command. Revalidate the object, installed revision, lease and grants before acting.
 

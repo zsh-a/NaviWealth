@@ -19,7 +19,6 @@ interface Feature {
 interface Navigation {
   tab: NaviExtension.PageTab;
   home: boolean;
-  providers: Record<NaviExtension.PageTab, ModuleRef | null>;
   feature: Feature | null;
   feature_input?: (FeatureInput & { depth: number }) | null;
   features: Feature[];
@@ -37,14 +36,17 @@ function observe<T>(connect: () => Promise<Accessor<T>>) {
 
 export function watchNavigation() {
   const nav = observe(() => NativePages.navigation() as Promise<Accessor<Navigation>>);
+  type Providers = Record<NaviExtension.PageTab, ModuleRef | null>;
+  const providers = observe(() => NativePages.tabProviders() as Promise<Accessor<Providers>>);
   // Link one built-in provider at a time after the active tab has settled.
   // No hidden components, query subscriptions or third-party module execution.
   // The actual mount shares the in-flight import and owns recovery on failure.
   effect(() => {
     const current = nav.value();
-    if (!current?.home) return;
+    const available = providers.value();
+    if (!current?.home || !available) return;
     const tabs = (["today", "records", "assets", "review"] as const).filter((tab) => {
-      const page = current.providers[tab];
+      const page = available[tab];
       return tab !== current.tab && page?.bundled && !isLinked(page);
     });
     if (!tabs.length) return;
@@ -53,7 +55,7 @@ export function watchNavigation() {
     const next = async () => {
       const tab = tabs.shift();
       if (!tab || cancelled) return;
-      const page = current.providers[tab]!;
+      const page = available[tab]!;
       try {
         await loadModule(page.extension, page.module, { type: "tab", tab });
       } catch {
@@ -67,13 +69,12 @@ export function watchNavigation() {
       clearTimeout(timer);
     });
   });
-  return nav;
+  return { ...nav, providers };
 }
 
 type NavigationSource = ReturnType<typeof watchNavigation>;
 
-// Navigation snapshots include fresh objects for unchanged providers. Keep the
-// list and its key stable while only activity or feature input changes.
+// Keep unchanged entries mounted when another provider or feature changes.
 function mount<T>(read: () => T | null | undefined) {
   type Entry = { key: string; value: T };
   return computed((previous?: Entry[]): Entry[] => {
@@ -87,11 +88,13 @@ function mount<T>(read: () => T | null | undefined) {
 export function TabPage(props: { tab: NaviExtension.PageTab; nav: NavigationSource }) {
   const nav = props.nav;
   const scope: PageScope = { type: "tab", tab: props.tab };
-  const pages = mount(() => nav.value()?.providers[props.tab]);
   const active = computed(() => nav.value()?.home === true && nav.value()?.tab === props.tab);
+  const visited = computed((seen?: boolean): boolean => seen || active());
+  const pages = mount(() => visited() ? nav.providers.value()?.[props.tab] : null);
   return (
     <View style={{ minWidth: 0 }}>
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
+      {nav.providers.error() && <Recovery error={nav.providers.error()} retry={nav.providers.retry} />}
       <Each of={pages()} key={(item) => item.key}>
         {(item) => (
           <RenderModule exportName="Page" module={item().value} scope={scope} active={active()} />

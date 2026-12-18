@@ -65,6 +65,8 @@ The script checks the selected controls in English or Chinese. It resets Android
 - `records_scroll`: two opposing swipes. Unchanged target geometry fails the check rather than counting stationary frames.
 - `review_period`: switch between week and month twice, ending on the original unit. The selected date range can change. The run finishes on Today.
 
+For each scenario, `stages` reports p50 and p95 milliseconds for input handling through sync queueing, queueing through drawing commands, and drawing commands through buffer swap. Use these to locate a slowdown. Android retains only a recent window of per-frame timestamps; `samples` counts usable, unflagged frames in that window. Use the whole-scenario `frame_p95_ms` and jank rate to judge the result. A faster input stage alone does not mean smoother scrolling.
+
 Android `android_launch_ms` is Activity Manager’s TotalTime. `dock_observed_ms` includes UI Automator idle waits and ADB latency. Neither measures time to first usable content. `pss_kib` is final process memory, not peak memory. Compare repeated runs on the same device, build mode and dataset for each visual effect. Emulator measurements do not establish physical-device performance.
 
 ## How CI selects jobs

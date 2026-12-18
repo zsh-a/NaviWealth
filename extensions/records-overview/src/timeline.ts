@@ -13,6 +13,12 @@ export type TimelineDay = {
   items: TimelineItem[];
 };
 
+// A handful of rows can share the date's recycled cell. Use the full-day
+// count so a dense day starts virtualized even at a query page boundary.
+export function dense(day: TimelineDay | undefined) {
+  return !!day && Math.max(day.items.length, day.detail?.records ?? 0) > 4;
+}
+
 /** One sticky scope per date, even when a day spans several query pages.
  * Keep unchanged days and their photo rows stable across appends and refreshes. */
 export function timelineDays(
@@ -37,19 +43,27 @@ export function timelineDays(
       end++;
     }
     const prior = old.get(day);
-    const byKey = new Map(prior?.items.map((item) => [item.key, item]));
-    const items = rows.slice(start, end).map((row, offset) => {
+    const detail = summaries.get(day);
+    const items: TimelineItem[] = [];
+    let unchanged = prior?.items.length === end - start && sameSnapshot(prior.detail, detail);
+    for (let index = start; index < end; index++) {
+      const row = rows[index];
       const key = `record:${row.record.kind}:${row.record.id}`;
-      const before = byKey.get(key);
-      const index = start + offset;
+      const before = prior?.items[index - start];
       const last = index === end - 1;
-      if (before && sameSnapshot(before.row, row)) {
-        return before.index === index && before.last === last ? before : { ...before, index, last };
+      if (
+        before?.key === key &&
+        before.index === index &&
+        before.last === last &&
+        sameSnapshot(before.row, row)
+      ) {
+        items.push(before);
+      } else {
+        items.push({ key, row, index, last });
+        unchanged = false;
       }
-      return { key, row, index, last };
-    });
-    const group = { day, detail: summaries.get(day), items };
-    days.push(prior && sameSnapshot(prior, group) ? prior : group);
+    }
+    days.push(unchanged && prior ? prior : { day, detail, items });
     start = end;
   }
   return days;

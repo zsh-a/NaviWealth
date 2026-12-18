@@ -120,6 +120,12 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
         .unwrap()
         .bounds;
     app.wait_for("id:extension-record-photo")?;
+    // Hiding the timeline releases its image lease. A warm return must
+    // reacquire the pixels without moving the row.
+    app.press_ready("label:Assets")?;
+    app.wait_for("id:native-assets-overview")?;
+    app.press_ready("label:Records")?;
+    app.wait_for("id:extension-record-photo")?;
     assert_eq!(
         app.screen()
             .layout("id:extension-record-photo")?

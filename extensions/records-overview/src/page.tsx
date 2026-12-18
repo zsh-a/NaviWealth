@@ -42,7 +42,7 @@ import type { ViewRef } from "nsh/types";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
-import { type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
+import { dense, type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
 import { DateBand, Drafts, TimelineRow } from "./timeline-ui";
 
 const HISTORY_DAYS = 3660; // The records-overview manifest grants this inclusive window.
@@ -149,6 +149,10 @@ function Timeline(props: {
       query.previous() && last ? last : { kind: kind(), filtered: filtered(), day: to() },
   );
   const days = computed((previous?: TimelineDay[]) => timelineDays(query.pages(), previous));
+  const leading = linkedSignal(() => {
+    query.listKey();
+    return 0;
+  });
   const index = () => query.display()?.index;
   let top: ViewRef | undefined;
   // Scroll the page, not just its content below the title and actions.
@@ -361,6 +365,20 @@ function Timeline(props: {
   );
   const settleTools = reflowOnChange(() =>
     [toolsOpen(), filterOpen(), filterOpen() && rangeOpen()].join(":"),
+  );
+  const record = (item: Accessor<TimelineItem>) => (
+    <TimelineRow
+      row={item().row}
+      scope={props.scope}
+      index={item().index}
+      last={item().last}
+      expanded={tray() === item().key}
+      toggle={(open) => tray.set(open ? item().key : null)}
+      run={(action) => {
+        tray.set(null);
+        props.run({ type: "record-action", record: item().row.record, action });
+      }}
+    />
   );
   const body = () => (
     <View ref={settleTools} style={{ gap: 8 }}>
@@ -719,7 +737,16 @@ function Timeline(props: {
             resource={query}
             keyExtractor={(group) => group.day}
             estimatedItemSize={138}
-            autoLoad={false}
+            autoLoad={!dense(days().at(-1))}
+            onViewableItemsChange={
+              focus
+                ? undefined
+                : ({ viewableItems }) => {
+                    if (viewableItems.length) {
+                      leading.set(Math.min(...viewableItems.map((item) => item.index)));
+                    }
+                  }
+            }
             moreLabel={tr("加载更早记录")}
             loadingLabel={tr("正在加载更早记录…")}
             endContent={
@@ -736,7 +763,7 @@ function Timeline(props: {
               )
             }
           >
-            {(group) => (
+            {(group, position) => (
               <View>
                 {!focus && (
                   <View
@@ -745,6 +772,9 @@ function Timeline(props: {
                       top: tabsHeight(),
                       zIndex: 1,
                       ...glassStyle(p(), "date"),
+                      // Keep the tint on the stationary canvas. Sample moving
+                      // content only near the pinned date and its successor.
+                      ...(position() > leading() + 1 ? { backdropFilter: "none" as const } : {}),
                     }}
                   >
                     <If
@@ -768,35 +798,31 @@ function Timeline(props: {
                     </If>
                   </View>
                 )}
-                {/* The last day can grow without changing the number of days.
-                    Page from its final row, and share the shell's scroll viewport. */}
-                <List<TimelineItem>
-                  viewport="parent"
-                  each={group().items}
-                  keyExtractor={(item) => item.key}
-                  estimatedItemSize={68}
-                  loadMoreThreshold={1}
-                  onLoadMore={() => {
-                    if (group().day === days().at(-1)?.day) {
-                      query.loadMore();
-                    }
-                  }}
+                <If
+                  when={dense(group())}
+                  else={
+                    <Each of={group().items} key={(item) => item.key}>
+                      {(item) => record(item)}
+                    </Each>
+                  }
                 >
-                  {(item) => (
-                    <TimelineRow
-                      row={item().row}
-                      scope={props.scope}
-                      index={item().index}
-                      last={item().last}
-                      expanded={tray() === item().key}
-                      toggle={(open) => tray.set(open ? item().key : null)}
-                      run={(action) => {
-                        tray.set(null);
-                        props.run({ type: "record-action", record: item().row.record, action });
-                      }}
-                    />
-                  )}
-                </List>
+                  {/* A page may extend just this day. Let its row count,
+                      rather than the unchanged date count, re-arm paging. */}
+                  <List<TimelineItem>
+                    viewport="parent"
+                    each={group().items}
+                    keyExtractor={(item) => item.key}
+                    estimatedItemSize={68}
+                    loadMoreThreshold={1}
+                    onLoadMore={() => {
+                      if (group().day === days().at(-1)?.day) {
+                        query.loadMore();
+                      }
+                    }}
+                  >
+                    {(item) => record(item)}
+                  </List>
+                </If>
               </View>
             )}
           </ContinuousList>

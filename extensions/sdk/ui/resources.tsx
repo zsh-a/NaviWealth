@@ -1,4 +1,14 @@
-import { type Accessor, cleanup, computed, context, effect, List, linkedSignal, View } from "nsh";
+import {
+  type Accessor,
+  cleanup,
+  computed,
+  context,
+  effect,
+  List,
+  type ListProps,
+  linkedSignal,
+  View,
+} from "nsh";
 import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
 import type { InfiniteQueryResource, QueryResource } from "../queries";
@@ -154,6 +164,7 @@ export function ContinuousList<T>(props: {
   >;
   autoLoad?: boolean;
   estimatedItemSize?: number;
+  onViewableItemsChange?: ListProps<T>["onViewableItemsChange"];
   stickyHeaderIndices?: number[];
   stickyHeaderOffset?: number;
   ref?: ListRef | ((node: ListRef) => void);
@@ -219,6 +230,7 @@ export function ContinuousList<T>(props: {
             each={props.items}
             keyExtractor={props.keyExtractor}
             estimatedItemSize={props.estimatedItemSize ?? 60}
+            onViewableItemsChange={props.onViewableItemsChange}
             stickyHeaderIndices={props.stickyHeaderIndices}
             stickyHeaderOffset={props.stickyHeaderOffset}
             loadMoreThreshold={1}

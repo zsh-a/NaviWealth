@@ -255,14 +255,14 @@ fn lens(
 ) -> impl IntoElement {
     // Only the optical layer moves. Hit areas and label baselines stay fixed.
     let lift = animated_value(0.0);
+    let down = computed(move || pressed.get().is_some());
     effect(move || {
-        let down = pressed.get().is_some();
         if reduce_motion() {
             lift.set(0.0);
             drift.set(0.0);
             stretch.set(0.0);
         } else {
-            lift.spring(if down { 1.0 } else { 0.0 }, motion::PRESS);
+            lift.spring(if down.get() { 1.0 } else { 0.0 }, motion::PRESS);
         }
     });
     view()

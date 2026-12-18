@@ -116,7 +116,11 @@ holdings and debts together. Each collection requests only its own additional
 offsets. Keep the other offsets at zero and the limits fixed. Wrap the group
 in `QueryContent` and pass each collection to its own `ContinuousList`.
 
-For a [timeline grouped by day](../../extensions/records-overview/src/page.tsx), keep the sticky date and the day's rows in the same container. Apply `position: "sticky"`, a higher `zIndex` than the rows and the glass background to the same view. Android can flatten a layout-only wrapper, leaving nothing to pin. Recycle both days and rows in the parent viewport. Trigger pagination from the last day's rows: a full page of records may not add a new day.
+For a [timeline grouped by day](../../extensions/records-overview/src/page.tsx), keep each date and its rows in one recycled cell. Put `position: "sticky"`, the measured filter inset, `zIndex` and the glass background on the same view. Android can flatten a layout-only wrapper and hide the date under the filter.
+
+Render short days with keyed `Each` rows. Only dense days need another `List` sharing the parent viewport. When the final day is dense, let its row count trigger pagination instead of the outer date count. A page can extend that day without adding a new date.
+
+Use `onViewableItemsChange` to track the leading cell rather than publishing scroll offsets every frame. Keep the date tint throughout the list. Only the pinned heading and its approach need live blur over moving rows.
 
 A list can also stand alone. It shows initial and filter-switch feedback
 above the rows and pagination feedback below them. When `QueryContent` and

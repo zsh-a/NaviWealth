@@ -207,10 +207,10 @@ pub fn resource(
     let name = computed(name);
     effect(move || {
         let name = name.get();
-        target.set(None);
         let Some(name) =
             name.filter(|name| crate::infrastructure::backup::bundle::is_photo_name(name))
         else {
+            target.set(None);
             return;
         };
         let key = Key { name, size };
@@ -234,9 +234,7 @@ pub fn resource(
             }
             cached
         };
-        if let Some(source) = cached {
-            target.set(Some(source));
-        }
+        target.set(cached);
         let owner = runtime.clone();
         cleanup(move || owner.0.borrow_mut().detach(&key, target));
         pump(&runtime);

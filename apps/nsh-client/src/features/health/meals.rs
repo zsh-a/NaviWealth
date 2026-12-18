@@ -4,7 +4,7 @@
 //! and [`restore`]; each change is written to its row before returning.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -21,22 +21,36 @@ use navi_health::{
 };
 
 #[derive(Clone, Default, PartialEq)]
-struct Meals(Arc<Vec<Meal>>, Arc<BTreeMap<Day, DaySummary>>);
+struct Meals {
+    rows: Arc<Vec<Meal>>,
+    summaries: Arc<BTreeMap<Day, DaySummary>>,
+    by_id: HashMap<String, usize>,
+}
 
 impl Meals {
     fn from_rows(rows: Vec<Meal>) -> Self {
         let mut summaries = BTreeMap::<Day, DaySummary>::new();
-        for meal in &rows {
+        let mut by_id = HashMap::with_capacity(rows.len());
+        for (index, meal) in rows.iter().enumerate() {
+            by_id.insert(meal.id.clone(), index);
             let day = summaries.entry(meal.day).or_default();
             day.total += meal.total();
             day.meals += 1;
         }
-        Self(rows.into(), summaries.into())
+        Self {
+            rows: rows.into(),
+            summaries: summaries.into(),
+            by_id,
+        }
+    }
+
+    fn row(&self, id: &str) -> Option<&Meal> {
+        self.by_id.get(id).map(|&index| &self.rows[index])
     }
 
     fn refresh_day(&mut self, day: Day) {
-        let summary = summarize(self.0.iter(), day);
-        let summaries = Arc::make_mut(&mut self.1);
+        let summary = summarize(self.rows.iter(), day);
+        let summaries = Arc::make_mut(&mut self.summaries);
         if summary.meals == 0 {
             summaries.remove(&day);
         } else {
@@ -46,17 +60,13 @@ impl Meals {
 
     fn reflect(&mut self, meal: Meal) {
         let day = meal.day;
-        let rows = Arc::make_mut(&mut self.0);
-        let old_day = match rows.iter_mut().find(|kept| kept.id == meal.id) {
-            Some(kept) => {
-                let old = kept.day;
-                *kept = meal;
-                old
-            }
-            None => {
-                rows.push(meal);
-                day
-            }
+        let rows = Arc::make_mut(&mut self.rows);
+        let old_day = if let Some(&index) = self.by_id.get(&meal.id) {
+            std::mem::replace(&mut rows[index], meal).day
+        } else {
+            self.by_id.insert(meal.id.clone(), rows.len());
+            rows.push(meal);
+            day
         };
         self.refresh_day(day);
         if old_day != day {
@@ -65,8 +75,13 @@ impl Meals {
     }
 
     fn forget(&mut self, id: &str) {
-        if let Some(index) = self.0.iter().position(|meal| meal.id == id) {
-            let old = Arc::make_mut(&mut self.0).remove(index);
+        if let Some(index) = self.by_id.remove(id) {
+            let rows = Arc::make_mut(&mut self.rows);
+            let old = rows.remove(index);
+            // Preserve log order for the editor and existing query snapshots.
+            for (i, meal) in rows.iter().enumerate().skip(index) {
+                *self.by_id.get_mut(&meal.id).expect("indexed meal") = i;
+            }
             self.refresh_day(old.day);
         }
     }
@@ -107,16 +122,16 @@ pub(crate) fn forget(id: &str) {
 
 /// `day`'s meals in the order they were logged (tracked).
 pub fn on(day: Day) -> Vec<Meal> {
-    meals().with(|meals| meals_of(&meals.0, day))
+    meals().with(|meals| meals_of(&meals.rows, day))
 }
 
 /// What `day`'s meals add up to (tracked).
 pub fn summary(day: Day) -> DaySummary {
-    meals().with(|meals| meals.1.get(&day).copied().unwrap_or_default())
+    meals().with(|meals| meals.summaries.get(&day).copied().unwrap_or_default())
 }
 
 pub(crate) fn has_any_data() -> bool {
-    meals().with(|meals| !meals.0.is_empty())
+    meals().with(|meals| !meals.rows.is_empty())
 }
 
 /// Civil day marks come from the same committed daily index.
@@ -127,7 +142,7 @@ pub(crate) fn record_days(from: Day, to: Day) -> impl Iterator<Item = Day> {
 
 /// The compact daily index is published together with the committed meals.
 pub(crate) fn summaries_snapshot() -> Arc<BTreeMap<Day, DaySummary>> {
-    meals().with(|meals| meals.1.clone())
+    meals().with(|meals| meals.summaries.clone())
 }
 
 pub(crate) fn summaries_between(from: Day, to: Day) -> Vec<(Day, DaySummary)> {
@@ -136,7 +151,7 @@ pub(crate) fn summaries_between(from: Day, to: Day) -> Vec<(Day, DaySummary)> {
     }
     meals().with(|meals| {
         meals
-            .1
+            .summaries
             .range(from..=to)
             .map(|(&day, &summary)| (day, summary))
             .collect()
@@ -145,7 +160,15 @@ pub(crate) fn summaries_between(from: Day, to: Day) -> Vec<(Day, DaySummary)> {
 
 /// The meal `id`, while it exists (tracked).
 pub fn get(id: &str) -> Option<Meal> {
-    meals().with(|meals| meals.0.iter().find(|meal| meal.id == id).cloned())
+    meals().with(|meals| meals.row(id).cloned())
+}
+
+/// Resolve thumbnail metadata without cloning the meal's foods.
+pub(crate) fn photo(id: &str) -> Option<(Day, String)> {
+    meals().with(|meals| {
+        let row = meals.row(id)?;
+        Some((row.day, row.photo.clone()?))
+    })
 }
 
 /// Adds `meal`, or replaces the one with its id.
@@ -194,7 +217,7 @@ pub fn restore(meal: Meal) -> Result<(), String> {
 /// The most recently eaten foods, one per name (case-insensitive), newest
 /// first: what the food editor offers to add again.
 pub fn recent_foods(limit: usize) -> Vec<Food> {
-    meals().with_untracked(|meals| latest_foods(&meals.0, limit))
+    meals().with_untracked(|meals| latest_foods(&meals.rows, limit))
 }
 
 fn latest_foods(meals: &[Meal], limit: usize) -> Vec<Food> {
@@ -212,12 +235,12 @@ fn latest_foods(meals: &[Meal], limit: usize) -> Vec<Food> {
 
 /// The photos the kept meals refer to.
 pub fn photo_names() -> HashSet<String> {
-    meals().with_untracked(|meals| meals.0.iter().filter_map(|m| m.photo.clone()).collect())
+    meals().with_untracked(|meals| meals.rows.iter().filter_map(|m| m.photo.clone()).collect())
 }
 
 /// Share the committed meal rows with background queries without cloning foods.
 pub(crate) fn snapshot() -> Arc<Vec<Meal>> {
-    meals().with(|meals| meals.0.clone())
+    meals().with(|meals| meals.rows.clone())
 }
 
 /// Every kept meal (tracked), for previews and tests.
@@ -287,17 +310,17 @@ mod tests {
             rows.push(row);
         }
         let state = Meals::from_rows(rows);
-        assert_eq!(state.0.len(), 20_000);
-        assert_eq!(state.1.len(), 4_000);
+        assert_eq!(state.rows.len(), 20_000);
+        assert_eq!(state.summaries.len(), 4_000);
         let last = first.plus_days(3999);
-        let week: Vec<_> = state.1.range(last.plus_days(-6)..=last).collect();
+        let week: Vec<_> = state.summaries.range(last.plus_days(-6)..=last).collect();
         assert_eq!(week.len(), 7);
         assert!(
             week.iter()
                 .all(|(_, day)| day.meals == 5 && day.total.kcal == 500.0)
         );
-        let captured = state.1.clone();
-        assert!(Arc::ptr_eq(&captured, &state.1));
+        let captured = state.summaries.clone();
+        assert!(Arc::ptr_eq(&captured, &state.summaries));
     }
 
     #[test]
@@ -307,17 +330,36 @@ mod tests {
         let first = a.day;
         let second = first.plus_days(1);
         let mut state = Meals::from_rows(vec![a.clone(), b.clone()]);
-        let old = state.1.clone();
+        let old = state.summaries.clone();
         assert_eq!(old[&first], summarize([&a, &b], first));
         a.day = second;
         state.reflect(a.clone());
-        assert_eq!(state.1[&first], summarize([&b], first));
-        assert_eq!(state.1[&second], summarize([&a], second));
+        assert_eq!(state.summaries[&first], summarize([&b], first));
+        assert_eq!(state.summaries[&second], summarize([&a], second));
         assert_eq!(old[&first].meals, 2);
         state.forget("b");
-        assert!(!state.1.contains_key(&first));
+        assert!(!state.summaries.contains_key(&first));
         state.forget("a");
-        assert!(state.1.is_empty());
+        assert!(state.summaries.is_empty());
+    }
+
+    #[test]
+    fn id_index_preserves_order_across_removal_restore_and_edit() {
+        let a = meal("a", 1, &["Rice"]);
+        let mut b = meal("b", 2, &["Egg"]);
+        let mut state = Meals::from_rows(vec![a.clone(), b.clone()]);
+        let captured = state.rows.clone();
+        state.forget("a");
+        assert_eq!(state.row("a"), None);
+        assert_eq!(state.row("b"), Some(&b));
+        state.reflect(a.clone());
+        b.photo = Some("lunch.nwimg".into());
+        state.reflect(b.clone());
+        assert_eq!(state.row("b"), Some(&b));
+        assert_eq!(state.row("a"), Some(&a));
+        assert_eq!(&*state.rows, &[b, a]);
+        assert_eq!(captured[0].id, "a");
+        assert!(captured[1].photo.is_none());
     }
 
     #[test]
