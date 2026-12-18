@@ -51,7 +51,7 @@ test("Assets history, single-account navigation and valuation records", async ()
   await app.waitFor("id:extension-action-show-amounts");
   expect(app.shows("id:trend-inspector")).toBe(false);
   expect(app.shows("label:CNY 200.00")).toBe(false);
-  expect(app.texts().some(text => text.includes("200.00"))).toBe(false);
+  expect(app.texts().some((text) => text.includes("200.00"))).toBe(false);
   await app.waitFor("text:Native test wallet");
   await app.press("id:extension-action-show-amounts");
   // Two distinct dates expose the interactive chart directly.
