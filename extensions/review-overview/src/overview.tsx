@@ -266,6 +266,8 @@ function Metrics(props: {
             onPress={openLead}
             activeStyle={pressed("row")}
             style={{
+              // Align the headline with the rows below the band (12 inset + 0.5 edge − 8 outset).
+              marginHorizontal: -4.5,
               flexDirection: "row",
               alignItems: "center",
               gap: 8,

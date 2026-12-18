@@ -183,7 +183,10 @@ export function DateBand(props: {
   return (
     <View
       testID={`extension-timeline-day-${props.day.day}`}
-      style={props.focused ? { ...glassStyle(p(), "date"), paddingHorizontal: p().gutter } : {}}
+      style={{
+        ...(props.focused ? glassStyle(p(), "date") : {}),
+        paddingHorizontal: p().gutter,
+      }}
     >
       <View
         style={{

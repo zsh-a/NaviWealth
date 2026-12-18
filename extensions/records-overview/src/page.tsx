@@ -745,13 +745,12 @@ function Timeline(props: {
                       top: tabsHeight(),
                       zIndex: 1,
                       ...glassStyle(p(), "date"),
-                      paddingHorizontal: p().gutter,
                     }}
                   >
                     <If
                       when={group().detail}
                       else={
-                        <View style={{ paddingVertical: 8 }}>
+                        <View style={{ paddingVertical: 8, paddingHorizontal: p().gutter }}>
                           <DesignText variant="headline">
                             {dateLabel(group().day, current()).date}
                           </DesignText>
