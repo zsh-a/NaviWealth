@@ -13,11 +13,12 @@ use super::{
 pub fn viewport() -> View {
     view()
         .flex_1()
-        .bg_linear_to_b()
+        .bg_linear(deg(158.0))
         .gradient_from(|| super::theme::active().accent_soft)
-        .gradient_from_position(percentage(0.12))
-        .gradient_to(|| super::theme::active().canvas)
-        .gradient_to_position(percentage(0.52))
+        .gradient_via(|| super::theme::active().canvas)
+        .gradient_via_position(percentage(0.38))
+        .gradient_to(|| super::theme::active().accent_soft)
+        .gradient_to_position(percentage(1.50))
 }
 
 /// Keep the first tap on a control actionable while an editor has focus.
@@ -40,14 +41,17 @@ pub fn card() -> View {
     )
 }
 
-/// One face around related controls, never one face per setting. The inset
-/// keeps a full 20 pt rail for compact rows on small screens.
-pub fn group() -> View {
-    card()
+/// Share the same rail for clipped lists and unclipped forms.
+pub fn group_face() -> View {
+    super::material::card_face(view())
+        .rounded(px(radius::GROUP))
+        .border_curve(BorderCurve::Continuous)
         .mx(px(-8.0))
         .px(px(12.0))
-        .py(px(4.0))
-        .overflow_hidden()
+}
+
+pub fn group() -> View {
+    group_face().py(px(4.0)).overflow_hidden()
 }
 
 /// A hairline between rows, with the same inset at both edges.
@@ -207,12 +211,14 @@ mod tests {
     #[component]
     fn MaterialFixture() -> impl IntoElement {
         viewport()
-            .children((0..12).map(|_| {
-                card().child(card().child(Btn::tonal().label(|| "Action".into()).on_press(|| {})))
-            }))
+            .child(card().child(Btn::tonal().label(|| "Action".into()).on_press(|| {})))
+            .child(material::journal_face(
+                view().children((0..12).map(|_| row_button(|| {}))),
+            ))
             .child(ToolbarIcon::new(Icon::ChevronLeft, || "Back".into()).on_press(|| {}))
-            // These surfaces intentionally intersect moving or unrelated
-            // foreground content, unlike the cards above.
+            .child(group().child(row_button(|| {})))
+            .child(material::page_header_face(view()))
+            .child(material::dialog_finish(view()))
             .child(material::date_band(view().h(px(32.0))))
             .child(material::floating(view().h(px(32.0))))
             .child(material::dock_face(view().h(px(56.0))).child(material::dock_lens(view())))
@@ -225,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn only_overlapping_controls_sample_the_backdrop() {
+    fn glass_samples_independent_surfaces_not_ordinary_actions() {
         let (engine, batches) =
             nsh_testing::start(EngineConfig::new(nsh_testing::windowed_root::<
                 MaterialFixture,
@@ -254,7 +260,8 @@ mod tests {
                 _ => {}
             }
         }
-        // Only the composer, dock and photo control sample their surroundings.
-        assert_eq!(samples.len(), 3);
+        // One card, one shared journal plane, toolbar button, group, header,
+        // sheet, sticky date, composer, dock and photo button. No per-row blur.
+        assert_eq!(samples.len(), 10);
     }
 }

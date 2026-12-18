@@ -700,7 +700,7 @@ export function Page(props: NativePageProps) {
       .slice(0, PREVIEW),
   );
   const content = () => (
-    <View testID="native-today-overview" style={{ gap: 8 }}>
+    <View testID="native-today-overview" style={{ gap: 12 }}>
       {error() && <Note error>{error()}</Note>}
       <TabQueryContent
         query={data}
@@ -813,7 +813,7 @@ export function Page(props: NativePageProps) {
             </Reveal>
           );
           return (
-            <View ref={settle} style={{ gap: 12 }}>
+            <View ref={settle} style={{ gap: 16 }}>
               {props.scope.type !== "tab" && date(current())}
               {() => {
                 const s = pending();
@@ -901,12 +901,10 @@ export function Page(props: NativePageProps) {
                   action={action}
                 />
               )}
-              <View style={{ gap: 10 }}>
+              <View style={{ gap: 16 }}>
                 {bodyFirst() && <FocusBand>{body()}</FocusBand>}
                 {hasTotals() && (firstUse() ? totals() : <FocusBand>{totals()}</FocusBand>)}
-                {hasBody() &&
-                  !bodyFirst() &&
-                  (firstUse() ? body() : <FocusBand>{body()}</FocusBand>)}
+                {hasBody() && !bodyFirst() && body()}
                 {!nutrition() && (
                   <View
                     testID="today-intake"

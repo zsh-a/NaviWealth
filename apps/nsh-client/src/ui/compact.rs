@@ -5,20 +5,18 @@ use nsh_core::prelude::*;
 
 use super::{Icon, Type, Typo, color, icon, space, surface::row_button};
 
-pub const GLYPH_SLOT: f32 = 30.0;
+pub const GLYPH_SLOT: f32 = 24.0;
 pub const GAP: f32 = 12.0;
 pub const ROW: f32 = 54.0;
 
-/// A single two-tone glyph family across management pages.
+/// One unboxed line glyph across management pages.
 pub fn glyph(glyph: Icon) -> View {
     view()
         .size(px(GLYPH_SLOT))
         .flex_shrink_0()
         .items_center()
         .justify_center()
-        .rounded(px(10.0))
-        .bg(color::tonal)
-        .child(icon(glyph, 18.0, color::accent_ink))
+        .child(icon(glyph, 20.0, color::accent_ink))
 }
 
 /// Pressable list row with a full-width target and a compact minimum height.

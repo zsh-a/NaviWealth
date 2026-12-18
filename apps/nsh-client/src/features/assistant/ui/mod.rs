@@ -199,7 +199,7 @@ fn chat_toolbar(
                     )
                 })
                 .rounded_full()
-                .bg(|| color::surface().opacity(0.8))
+                .style_with(crate::ui::material::card_face)
                 .max_w(relative(0.36))
                 .min_h(px(40.))
                 .px_3()
@@ -426,7 +426,7 @@ pub(crate) fn page() -> NavPage {
             }
         })
         .backdrop_style(|s| s.bg(color::scrim()))
-        .popup_style(|s| s.bg(color::canvas()).rounded_r(px(26.)))
+        .popup_style(|s| crate::ui::material::dialog_finish(s).rounded_r(px(26.)))
         .child(
             view()
                 .test_id("thread-drawer")

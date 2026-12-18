@@ -189,9 +189,9 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
   return (
     <Section>
       <View ref={settle}>
-        <FocusBand gap={6}>
+        <FocusBand gap={8}>
           {known() ? (
-            <Stack gap={4}>
+            <Stack gap={2}>
               <View
                 style={{
                   flexDirection: "row",
@@ -201,7 +201,7 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                   gap: 4,
                 }}
               >
-                <DesignText variant="headline" tone="body">
+                <DesignText variant="label" tone="muted">
                   {past() ? tr("历史估算净资产") : partial() ? tr("可折算净资产") : tr("净资产")}
                 </DesignText>
                 <Button
@@ -619,7 +619,7 @@ export function PortfolioPage(
           </If>
         </View>
       </If>
-      <View style={{ gap: 20, paddingTop: 8 }}>
+      <View style={{ gap: 28, paddingTop: 12 }}>
         <If when={data().accounts.total > 0}>
           <Stack gap={6}>
             <GroupHeader

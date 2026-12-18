@@ -69,7 +69,7 @@ impl Design {
             "eventMark": hex(theme::journal::EVENT),
             "loss": hex(theme::market::LOSS),
             "scrim": hex(p.scrim),
-            "group": hex(p.surface.opacity(theme::material::PANEL_OPACITY)),
+            "group": hex(p.group()),
             "lens": hex(p.lens()),
             "positiveSoft": hex(p.positive_soft),
             "track": hex(p.track),
@@ -136,9 +136,8 @@ pub fn DesignSurface(props: DesignSurfaceProps) -> impl IntoElement {
             .p(px(props.padding.get()))
             .gap(px(props.gap.get()));
         let face = match props.kind.get().as_str() {
-            "content" => material::card_face(face),
-            "control" => material::control_face(face),
-            "floating" => material::float_face(face),
+            "content" | "control" => material::card_face(face),
+            "floating" => material::floating(face),
             "date" => material::date_band(face),
             _ => face,
         };
@@ -237,13 +236,13 @@ fn tab_placeholder(records: bool) -> impl IntoElement {
         .accessibility_elements_hidden(true)
         .child(records.then(|| bar(1.0, 38.0)))
         .child(
-            view()
-                .mx(px(-8.0))
-                .p_4()
-                .gap(px(14.0))
-                .rounded(px(radius::CARD))
-                .bg(theme::color::surface().opacity(0.65))
-                .children(bars.map(|(width, height)| bar(width, height))),
+            (if records {
+                view().py_4()
+            } else {
+                super::surface::card().mx(px(-8.0)).p_4()
+            })
+            .gap(px(14.0))
+            .children(bars.map(|(width, height)| bar(width, height))),
         )
 }
 

@@ -526,6 +526,13 @@ fn pane(tab: Tab) -> impl IntoElement {
     });
     view()
         .test_id(pane_id(tab))
+        .style_with(move |s| {
+            if tab == Tab::Records {
+                crate::ui::material::journal_face(s)
+            } else {
+                s
+            }
+        })
         .z_index(0)
         .absolute()
         .inset_0()

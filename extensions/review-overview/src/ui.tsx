@@ -56,7 +56,7 @@ export function Panel(props: {
     <View
       style={{
         gap: 10,
-        paddingTop: props.first ? 0 : 16,
+        paddingTop: props.first ? 0 : 20,
         borderTopWidth: props.first ? 0 : 0.5,
         borderColor: colors().line,
       }}

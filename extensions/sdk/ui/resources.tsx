@@ -3,7 +3,7 @@ import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
 import type { InfiniteQueryResource, QueryResource } from "../queries";
 import { Action } from "./actions";
-import { Footnote, Note } from "./layout";
+import { Footnote, glassStyle, Note } from "./layout";
 import { palette } from "./primitives";
 
 /** Delay only the visual hint, never the read, disabled state or result. */
@@ -107,16 +107,23 @@ export function QueryContent<T>(props: {
  * group immediately, without staging data or delaying the real controls. */
 export function TabPlaceholder(props: { list?: boolean }) {
   const p = palette();
+  if (props.list) {
+    return (
+      <View style={{ paddingHorizontal: p().gutter }}>
+        <Loading list />
+      </View>
+    );
+  }
   return (
     <View
       style={{
-        marginHorizontal: props.list ? 10 : -8,
+        marginHorizontal: -8,
         paddingHorizontal: 16,
         borderRadius: p().cardRadius,
-        backgroundColor: p().group,
+        ...glassStyle(p(), "content"),
       }}
     >
-      <Loading list={props.list} />
+      <Loading />
     </View>
   );
 }

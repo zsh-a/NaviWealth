@@ -3,7 +3,7 @@ import { computed, fontScale, View, windowSize } from "nsh";
 import { tr } from "./copy";
 import { kindNames, recordDisplayValues, recordSubtitle, recordValue } from "./format";
 import type { NaviExtension } from "./index";
-import { ActionRow, DesignIcon, DesignText, palette, Surface } from "./ui";
+import { ActionRow, DesignIcon, DesignText, glassStyle, palette } from "./ui";
 
 /** The same time, kind, title and exact value on Today and the full timeline. */
 export function JournalRow(props: {
@@ -168,7 +168,16 @@ export function PendingWork(props: {
   const instruction = () => (props.statement ? tr("请先完成账单核对") : (next() ?? undefined));
   return (
     <If when={total() > 0}>
-      <Surface padding={onlyReceipts() ? 8 : 12} gap={4} radius={16}>
+      <View
+        style={{
+          ...glassStyle(p(), "pending"),
+          marginHorizontal: -8,
+          paddingHorizontal: 12,
+          paddingVertical: onlyReceipts() ? 6 : 12,
+          gap: 4,
+          borderRadius: 16,
+        }}
+      >
         {!onlyReceipts() && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }} />
@@ -194,7 +203,7 @@ export function PendingWork(props: {
           />
         )}
         {props.children}
-      </Surface>
+      </View>
     </If>
   );
 }

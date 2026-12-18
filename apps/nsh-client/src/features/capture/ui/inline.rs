@@ -214,14 +214,14 @@ fn editor(
             if choosing.get().is_some() {
                 color::surface()
             } else {
-                color::surface().opacity(0.88)
+                crate::ui::theme::active().group()
             }
         })
         .border_color(move || {
             if choosing.get().is_some() {
                 color::accent().opacity(0.36)
             } else {
-                color::surface().opacity(0.84)
+                crate::ui::material::rim()
             }
         })
         .transition_colors()

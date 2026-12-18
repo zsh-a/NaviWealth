@@ -72,13 +72,7 @@ impl Variant {
             Variant::Secondary => control_face(element),
             Variant::Ghost => element.bg(AdaptiveColor::TRANSPARENT),
             Variant::Danger => element.bg(|| super::theme::active().danger_soft),
-            Variant::Glass => element
-                .bg(|| {
-                    super::theme::active()
-                        .media_scrim
-                        .opacity(material::MEDIA_OPACITY)
-                })
-                .backdrop_blur(px(18.0)),
+            Variant::Glass => super::material::media_face(element),
         }
     }
 }

@@ -13,7 +13,7 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
         .child(
             view()
                 .size(px(44.0))
-                .rounded(px(15.0))
+                .rounded(px(crate::ui::theme::radius::WELL))
                 .items_center()
                 .justify_center()
                 .bg(if matches!(glyph, Icon::Check) {
@@ -154,7 +154,7 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
 pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement {
     view()
         .gap_2()
-        .pt_2()
+        .pt_3()
         .child(hairline(0.0))
         .child(
             text(title)

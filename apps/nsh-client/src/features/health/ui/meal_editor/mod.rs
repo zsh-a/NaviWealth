@@ -97,9 +97,7 @@ fn page(draft: Draft) -> NavPage {
         .pop_on_back(move || !draft.has_unsaved_work())
         .on_back_press(back)
         .child(
-            view()
-                .flex_1()
-                .bg(color::canvas())
+            crate::ui::surface::viewport()
                 .child(when(
                     move || !immersive(),
                     move || crate::shell::components::parts::top_bar(|| title().into(), back, None),
@@ -153,7 +151,7 @@ fn content(draft: Draft, immersive: impl Fn() -> bool + Copy + 'static) -> impl 
     view()
         .mt(move || px(if immersive() { -photo::OVERLAP } else { 0.0 }))
         .rounded_t(px(radius::SHEET))
-        .bg(color::canvas())
+        .style_with(crate::ui::material::dialog_finish)
         .px(px(space::GUTTER))
         .pt(move || px(if immersive() { 22.0 } else { 6.0 }))
         .pb(px(24.0))
@@ -194,17 +192,14 @@ fn chrome(
             let background = view()
                 .absolute()
                 .inset_0()
-                .bg(color::canvas())
-                .pointer_events(PointerEvents::None);
+                .style_with(crate::ui::material::page_header_face)
+                .pointer_events(PointerEvents::None)
+                .bind_opacity(&frost);
             let heading = text(title)
                 .typo(Type::Title)
                 .text_color(color::ink())
                 .role(AccessibilityRole::Header)
                 .flex_1();
-            let background = background
-                .bg(color::canvas().opacity(0.94))
-                .backdrop_blur(px(20.0))
-                .bind_opacity(&frost);
             let heading = heading.bind_opacity(&frost);
             view()
                 .absolute()

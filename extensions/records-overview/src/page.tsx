@@ -10,6 +10,7 @@ import {
   ContinuousList,
   DesignIcon,
   DesignText,
+  glassStyle,
   IconAction,
   Note,
   PillSwitch,
@@ -29,6 +30,7 @@ import {
   cleanup,
   computed,
   effect,
+  List,
   linkedSignal,
   reduceMotion,
   signal,
@@ -40,7 +42,7 @@ import type { ViewRef } from "nsh/types";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
-import { type TimelineItem, type TimelineProjection, timelineItems } from "./timeline";
+import { type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
 import { DateBand, Drafts, TimelineRow } from "./timeline-ui";
 
 const HISTORY_DAYS = 3660; // The records-overview manifest grants this inclusive window.
@@ -146,9 +148,7 @@ function Timeline(props: {
     (last?: TimelineFilter): TimelineFilter =>
       query.previous() && last ? last : { kind: kind(), filtered: filtered(), day: to() },
   );
-  const projection = computed((previous?: TimelineProjection) =>
-    timelineItems(query.pages(), previous, focus),
-  );
+  const days = computed((previous?: TimelineDay[]) => timelineDays(query.pages(), previous));
   const index = () => query.display()?.index;
   let top: ViewRef | undefined;
   // Scroll the page, not just its content below the title and actions.
@@ -398,7 +398,7 @@ function Timeline(props: {
           top: 0,
           zIndex: 3,
           paddingVertical: 4,
-          backgroundColor: p().accentSoft,
+          ...glassStyle(p(), "header"),
           marginHorizontal: -p().gutter,
           paddingHorizontal: p().gutter,
         }}
@@ -711,20 +711,19 @@ function Timeline(props: {
           when={!!query.display() || !!query.error() || !!clockError()}
           else={<TabPlaceholder list />}
         >
-          <ContinuousList<TimelineItem>
+          <ContinuousList<TimelineDay>
             testID="records-timeline"
             feedbackInset={p().gutter}
-            items={projection().items}
+            items={days()}
             resource={query}
-            keyExtractor={(item) => item.key}
-            stickyHeaderIndices={projection().headers}
-            stickyHeaderOffset={tabsHeight()}
-            estimatedItemSize={64}
+            keyExtractor={(group) => group.day}
+            estimatedItemSize={138}
+            autoLoad={false}
             moreLabel={tr("加载更早记录")}
             loadingLabel={tr("正在加载更早记录…")}
             endContent={
               !focus &&
-              (end() || projection().items.at(-1)?.day !== current()) && (
+              (end() || days().at(-1)?.day !== current()) && (
                 <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
                   {(query.total() ?? 0) > 16 && (
                     <Note>
@@ -736,31 +735,24 @@ function Timeline(props: {
               )
             }
           >
-            {(read) => {
-              const record = () => {
-                const item = read();
-                return item.type === "record" ? item : null;
-              };
-              const detail = () => {
-                const item = read();
-                return item.type === "day" ? item.detail : undefined;
-              };
-              return (
-                <If
-                  when={record()}
-                  else={
+            {(group) => (
+              <View>
+                {!focus && (
+                  <View
+                    style={{
+                      position: "sticky",
+                      top: tabsHeight(),
+                      zIndex: 1,
+                      ...glassStyle(p(), "date"),
+                      paddingHorizontal: p().gutter,
+                    }}
+                  >
                     <If
-                      when={detail()}
+                      when={group().detail}
                       else={
-                        <View
-                          style={{
-                            paddingHorizontal: p().gutter,
-                            paddingVertical: 8,
-                            backgroundColor: p().canvas,
-                          }}
-                        >
+                        <View style={{ paddingVertical: 8 }}>
                           <DesignText variant="headline">
-                            {dateLabel(read().day, current()).date}
+                            {dateLabel(group().day, current()).date}
                           </DesignText>
                         </View>
                       }
@@ -774,7 +766,21 @@ function Timeline(props: {
                         />
                       )}
                     </If>
-                  }
+                  </View>
+                )}
+                {/* The last day can grow without changing the number of days.
+                    Page from its final row, and share the shell's scroll viewport. */}
+                <List<TimelineItem>
+                  viewport="parent"
+                  each={group().items}
+                  keyExtractor={(item) => item.key}
+                  estimatedItemSize={68}
+                  loadMoreThreshold={1}
+                  onLoadMore={() => {
+                    if (group().day === days().at(-1)?.day) {
+                      query.loadMore();
+                    }
+                  }}
                 >
                   {(item) => (
                     <TimelineRow
@@ -790,9 +796,9 @@ function Timeline(props: {
                       }}
                     />
                   )}
-                </If>
-              );
-            }}
+                </List>
+              </View>
+            )}
           </ContinuousList>
         </If>
       </View>

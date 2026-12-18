@@ -18,7 +18,7 @@ The shell supplies the safe area, outer scroll, dock and Back. A tab owns its he
 
 For tabs, use `<Screen pinTitle>` to keep the title and actions visible. The title shrinks after the first 24 points of scrolling. Put a date in `context` and toolbar buttons in `actions`.
 
-Use a `FocusBand` inside the page gutter for a related set of figures, a chart with its readout, or a connection. It uses the same translucent surface as native groups. Keep rows within the group flat.
+Use a `FocusBand` inside the page gutter for a related set of figures, a chart with its readout, or a connection. Use `SettingsGroup` for related controls. Both use live frosted glass on Android 12 and above. Keep ordinary rows flat. If you own a sticky date header, spread `glassStyle(p(), "date")` into its style, where `p` is the accessor from `palette()`. Keep the blur on the header, not on each transaction or photo.
 
 `Tabs` and `PillSwitch` use the same moving selection; choose `PillSwitch` for compact headers. Both use the native segmented control. Supply the committed `selected` value and handle `onChange` once on release, tap or keyboard selection. A horizontal drag previews choices locally, so it does not reload the page or rerun queries while crossing options.
 
@@ -115,6 +115,8 @@ response, use `usePageGroup`. For example, the portfolio reads accounts,
 holdings and debts together. Each collection requests only its own additional
 offsets. Keep the other offsets at zero and the limits fixed. Wrap the group
 in `QueryContent` and pass each collection to its own `ContinuousList`.
+
+For a [timeline grouped by day](../../extensions/records-overview/src/page.tsx), keep the sticky date and the day's rows in the same container. Apply `position: "sticky"`, a higher `zIndex` than the rows and the glass background to the same view. Android can flatten a layout-only wrapper, leaving nothing to pin. Recycle both days and rows in the parent viewport. Trigger pagination from the last day's rows: a full page of records may not add a new day.
 
 A list can also stand alone. It shows initial and filter-switch feedback
 above the rows and pagination feedback below them. When `QueryContent` and

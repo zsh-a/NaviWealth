@@ -94,7 +94,7 @@ pub(crate) fn task_footer(content: impl IntoElement) -> View {
         .px(px(space::GUTTER))
         .pt_3()
         .pb_safe_area_plus(px(12.0))
-        .bg(color::surface().opacity(0.88))
+        .style_with(crate::ui::material::date_band)
         .child(content)
 }
 

@@ -300,7 +300,7 @@ pub(super) fn picker(
             crate::ui::surface::form_scroll()
                 .max_h(px(184.))
                 .rounded(px(radius::WELL))
-                .bg(color::surface())
+                .style_with(crate::ui::material::dialog_finish)
                 .child(
                     view()
                         .p_1()

@@ -45,7 +45,7 @@ impl ToolbarIcon {
             .items_center()
             .justify_center()
             .rounded_full()
-            .bg(|| super::theme::active().surface.opacity(0.76))
+            .style_with(super::material::card_face)
             .transition_colors()
             .duration(motion::INSTANT)
             .hover(|s| s.bg(|| super::theme::active().surface_2))

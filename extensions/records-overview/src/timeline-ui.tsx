@@ -9,6 +9,7 @@ import {
   Action,
   ContinuousList,
   DesignText,
+  glassStyle,
   palette,
   pressed,
   QueryContent,
@@ -182,17 +183,14 @@ export function DateBand(props: {
   return (
     <View
       testID={`extension-timeline-day-${props.day.day}`}
-      // Keep the sticky band full-width; only the journal column covers scrolling rows.
-      style={{ paddingHorizontal: 12 }}
+      style={props.focused ? { ...glassStyle(p(), "date"), paddingHorizontal: p().gutter } : {}}
     >
       <View
         style={{
-          backgroundColor: p().surface,
-          borderTopLeftRadius: 16,
-          borderTopRightRadius: 16,
-          paddingHorizontal: p().gutter - 12,
-          paddingTop: single() ? 8 : 12,
-          paddingBottom: single() ? 2 : 8,
+          borderTopWidth: props.focused ? 0 : 0.5,
+          borderColor: p().lineStrong,
+          paddingTop: props.focused ? 4 : 14,
+          paddingBottom: 6,
           gap: 4,
         }}
       >
@@ -223,12 +221,7 @@ export function DateBand(props: {
                 gap: 8,
               }}
             >
-              <DesignText
-                variant={single() ? "subhead" : "headline"}
-                tone={single() ? "body" : "ink"}
-              >
-                {label().date}
-              </DesignText>
+              <DesignText variant="headline">{label().date}</DesignText>
               <DesignText variant="caption" tone={label().relative ? "accent" : "muted"}>
                 {label().relative ?? label().weekday}
               </DesignText>
@@ -307,12 +300,8 @@ export function TimelineRow(props: {
         }
       }}
       style={{
-        marginHorizontal: 12,
-        marginBottom: props.last ? 8 : 0,
-        paddingHorizontal: p().gutter - 12,
-        backgroundColor: p().surface,
-        borderBottomLeftRadius: props.last ? 16 : 0,
-        borderBottomRightRadius: props.last ? 16 : 0,
+        paddingHorizontal: p().gutter,
+        paddingBottom: props.last ? 12 : 0,
       }}
     >
       <JournalRow

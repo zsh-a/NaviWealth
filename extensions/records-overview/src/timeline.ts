@@ -1,26 +1,24 @@
 import { sameSnapshot } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 
-export type TimelineItem =
-  | { type: "day"; key: string; day: string; detail?: NaviExtension.RecordDay }
-  | {
-      type: "record";
-      key: string;
-      day: string;
-      row: NaviExtension.RecordRow;
-      index: number;
-      last: boolean;
-    };
-export type TimelineProjection = { items: TimelineItem[]; headers: number[] };
+export type TimelineItem = {
+  key: string;
+  row: NaviExtension.RecordRow;
+  index: number;
+  last: boolean;
+};
+export type TimelineDay = {
+  day: string;
+  detail?: NaviExtension.RecordDay;
+  items: TimelineItem[];
+};
 
-/** Flatten the ordered pages into individual native list cells. The day header
- * appears once, even when its rows straddle two or more pages. Preserve cell
- * data identity on append and refresh so existing rows (especially photos) stay mounted. */
-export function timelineItems(
+/** One sticky scope per date, even when a day spans several query pages.
+ * Keep unchanged days and their photo rows stable across appends and refreshes. */
+export function timelineDays(
   pages: readonly NaviExtension.RecordsResult[],
-  previous?: TimelineProjection,
-  focused = false,
-): TimelineProjection {
+  previous: TimelineDay[] = [],
+): TimelineDay[] {
   const rows = pages.flatMap((result) => result.page.items);
   const summaries = new Map<string, NaviExtension.RecordDay>();
   for (const result of pages) {
@@ -30,32 +28,29 @@ export function timelineItems(
       }
     }
   }
-  const old = new Map(previous?.items.map((item) => [item.key, item]));
-  const items: TimelineItem[] = [];
-  const headers: number[] = [];
-  for (const [index, row] of rows.entries()) {
-    const day = row.record.day;
-    const first = index === 0 || rows[index - 1].record.day !== day;
-    const last = rows[index + 1]?.record.day !== day;
-    const detail = summaries.get(day);
-    if (first && !focused) {
-      const key = `day:${day}`;
-      const prior = old.get(key);
-      headers.push(items.length);
-      items.push(
-        prior?.type === "day" && sameSnapshot(prior.detail, detail)
-          ? prior
-          : { type: "day", key, day, detail },
-      );
+  const old = new Map(previous.map((group) => [group.day, group]));
+  const days: TimelineDay[] = [];
+  for (let start = 0; start < rows.length; ) {
+    const day = rows[start].record.day;
+    let end = start + 1;
+    while (end < rows.length && rows[end].record.day === day) {
+      end++;
     }
-    const key = `record:${row.record.kind}:${row.record.id}`;
-    const prior = old.get(key);
-    const stable = prior?.type === "record" && sameSnapshot(prior.row, row) ? prior : undefined;
-    items.push(
-      stable && stable.index === index && stable.last === last
-        ? stable
-        : { type: "record", key, day, row: stable?.row ?? row, index, last },
-    );
+    const prior = old.get(day);
+    const byKey = new Map(prior?.items.map((item) => [item.key, item]));
+    const items = rows.slice(start, end).map((row, offset) => {
+      const key = `record:${row.record.kind}:${row.record.id}`;
+      const before = byKey.get(key);
+      const index = start + offset;
+      const last = index === end - 1;
+      if (before && sameSnapshot(before.row, row)) {
+        return before.index === index && before.last === last ? before : { ...before, index, last };
+      }
+      return { key, row, index, last };
+    });
+    const group = { day, detail: summaries.get(day), items };
+    days.push(prior && sameSnapshot(prior, group) ? prior : group);
+    start = end;
   }
-  return { items, headers };
+  return days;
 }

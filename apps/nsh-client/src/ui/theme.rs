@@ -54,6 +54,15 @@ const fn rgb(light: u32, dark: u32) -> AdaptiveColor {
 }
 
 impl ThemePalette {
+    /// Shared tint over the page wash. Palette exports also run outside the
+    /// render loop, so only the view may query backdrop support.
+    pub fn group(&self) -> AdaptiveColor {
+        AdaptiveColor {
+            light: self.surface.opacity(0.66).light,
+            dark: self.surface.opacity(0.78).dark,
+        }
+    }
+
     /// A light lens lifts off the track; at night the accent lights it from within.
     pub fn lens(&self) -> AdaptiveColor {
         AdaptiveColor {
@@ -99,7 +108,7 @@ const IRIS_PALETTE: ThemePalette = ThemePalette {
 };
 
 const JADE_PALETTE: ThemePalette = ThemePalette {
-    canvas: rgb(0xFBFEFD, 0x090F0E),
+    canvas: rgb(0xF1F6F4, 0x090F0E),
     surface: rgb(0xFFFFFF, 0x1B2523),
     surface_2: rgb(0xF4FAF7, 0x25312E),
     sunken: rgb(0xEEF6F2, 0x101816),
@@ -111,7 +120,7 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x7F928C, 0x6D827B),
     accent: rgb(0x167460, 0x62D0B4),
     accent_ink: rgb(0x115D4C, 0x9DE8D4),
-    accent_soft: rgb(0xD8EFE8, 0x204338),
+    accent_soft: rgb(0xE1F1EB, 0x204338),
     action: rgb(0x156E5B, 0x167460),
     action_pressed: rgb(0x105D4C, 0x116250),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -141,7 +150,7 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
 };
 
 const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
-    canvas: rgb(0xFFFCF6, 0x100E0D),
+    canvas: rgb(0xF8F5EF, 0x100E0D),
     surface: rgb(0xFFFDFA, 0x25211E),
     surface_2: rgb(0xFAF6EE, 0x302A25),
     sunken: rgb(0xF7F1E8, 0x181512),
@@ -153,7 +162,7 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x8F8578, 0x80766A),
     accent: rgb(0x9A5B14, 0xE2AA5A),
     accent_ink: rgb(0x7A460A, 0xF2CA8A),
-    accent_soft: rgb(0xF3E6D0, 0x493622),
+    accent_soft: rgb(0xF7EEDC, 0x493622),
     action: rgb(0x8C510F, 0x945611),
     action_pressed: rgb(0x77430B, 0x7E480D),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -183,7 +192,7 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
 };
 
 const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
-    canvas: rgb(0xFFFCFB, 0x110D0E),
+    canvas: rgb(0xF8F3F1, 0x110D0E),
     surface: rgb(0xFFFFFF, 0x271F20),
     surface_2: rgb(0xFCF6F4, 0x342728),
     sunken: rgb(0xF9F0EC, 0x181212),
@@ -195,7 +204,7 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x92817E, 0x82706E),
     accent: rgb(0xB3493D, 0xEC9187),
     accent_ink: rgb(0x94362C, 0xF7BCB5),
-    accent_soft: rgb(0xF5DFDC, 0x4A2E30),
+    accent_soft: rgb(0xF8EAE7, 0x4A2E30),
     action: rgb(0xA63F34, 0xAD4439),
     action_pressed: rgb(0x90342A, 0x97382E),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -225,7 +234,7 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
 };
 
 const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
-    canvas: rgb(0xFDFDFE, 0x090B0F),
+    canvas: rgb(0xF4F5F7, 0x090B0F),
     surface: rgb(0xFFFFFF, 0x1D2028),
     surface_2: rgb(0xF7F8FA, 0x292E38),
     sunken: rgb(0xF2F3F6, 0x13161C),
@@ -237,7 +246,7 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     faint: rgb(0x878D99, 0x747A86),
     accent: rgb(0x2D3340, 0xC6CDD9),
     accent_ink: rgb(0x1E222B, 0xE2E7F0),
-    accent_soft: rgb(0xE4E7EE, 0x373F4C),
+    accent_soft: rgb(0xEBEEF4, 0x373F4C),
     action: rgb(0x252A34, 0x4B5364),
     action_pressed: rgb(0x1B1F27, 0x3E4554),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
@@ -310,7 +319,7 @@ pub mod iris {
     }
 
     /// The page: porcelain / midnight.
-    pub const CANVAS: AdaptiveColor = c(0xF4F6FC, 0x0A0E16);
+    pub const CANVAS: AdaptiveColor = c(0xF3F5F9, 0x0A0E16);
     /// Objects on the page: sheets, menus and floating navigation.
     pub const SURFACE: AdaptiveColor = c(0xFFFFFF, 0x1C2431);
     /// Quiet interaction feedback and disabled actions.
@@ -337,7 +346,7 @@ pub mod iris {
     /// included), a step deeper so small labels keep their contrast.
     pub const ACCENT_INK: AdaptiveColor = c(0x273F96, 0xB8C6FF);
     /// A soft accent fill: the chosen tab's platter, an accent chip.
-    pub const ACCENT_SOFT: AdaptiveColor = c(0xE9EEFF, 0x2A3964);
+    pub const ACCENT_SOFT: AdaptiveColor = c(0xE9EFF9, 0x2A3964);
 
     /// The primary action's fill: iris, a deeper step than the dark-appearance
     /// glyph accent so white text keeps 4.5:1 on it.
@@ -497,10 +506,12 @@ pub mod color {
 pub mod radius {
     /// Sheets' top corners and the content rising over a photo.
     pub const SHEET: f32 = 32.0;
-    /// Cards.
+    /// A focal reading or an independent proposal.
     pub const CARD: f32 = 22.0;
+    /// Related controls in a list or a form.
+    pub const GROUP: f32 = 16.0;
     /// Wells inside cards: tiles, detail groups.
-    pub const WELL: f32 = 14.0;
+    pub const WELL: f32 = 12.0;
     /// Fields.
     pub const FIELD: f32 = 12.0;
     /// Photo thumbnails.
@@ -533,13 +544,19 @@ pub mod size {
 
 /// Optical material values; form fields remain matte.
 pub mod material {
+    pub const HIGHLIGHT: super::AdaptiveColor = super::rgb(0xFFFFFF, 0xFFFFFF);
+
+    pub fn live() -> bool {
+        !cfg!(target_os = "android") || nsh_core::prelude::os_version().0 >= 31
+    }
+    pub const PANEL_BLUR: f32 = 18.0;
+    pub const SHEET_BLUR: f32 = 32.0;
     /// Local blur for the floating composer and dock.
     pub const GLASS_BLUR: f32 = 24.0;
-    pub const PANEL_OPACITY: f32 = 0.84;
     /// Readable even over an entirely white photo, with or without blur.
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
-    pub const DOCK_OPACITY: f32 = 0.88;
+    pub const DOCK_OPACITY: f32 = 0.80;
 }
 
 /// Text roles.
@@ -791,6 +808,22 @@ mod tests {
                     Some(expected.as_str()),
                     "{appearance} {role}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn glass_keeps_reading_contrast_across_the_page_wash() {
+        for theme in crate::features::settings::preferences::Theme::ALL {
+            let p = super::palette_for(theme);
+            for dark in [false, true] {
+                for paper in [p.canvas, p.accent_soft] {
+                    let face = composite(packed(p.group(), dark), packed(paper, dark));
+                    for ink in [p.ink, p.body, p.muted, p.accent_ink] {
+                        let ratio = contrast(packed(ink, dark), face);
+                        assert!(ratio >= 4.5, "{theme:?} dark={dark} ratio={ratio:.2}");
+                    }
+                }
             }
         }
     }

@@ -220,7 +220,7 @@ function Metrics(props: {
     );
   };
   const row = (c: Accessor<Card>) => (
-    <View testID={`review-metric-${c().id}`} style={{ marginHorizontal: 4 }}>
+    <View testID={`review-metric-${c().id}`}>
       <ActionRow
         id={c().action}
         label={c().label}
@@ -252,7 +252,7 @@ function Metrics(props: {
         </View>
       </If>
       <If when={!!lead()}>
-        <FocusBand gap={4}>
+        <FocusBand gap={8}>
           <Button
             testID={`extension-action-${lead()?.action}`}
             accessibilityLabel={[
@@ -295,6 +295,7 @@ function Metrics(props: {
             goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
           />
         </FocusBand>
+        <View style={{ height: 8 }} />
       </If>
       <Each of={all().filter((c) => c.value && c !== lead())} key={(c) => c.id}>
         {row}
@@ -330,7 +331,6 @@ function Metrics(props: {
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,
-                paddingHorizontal: 4,
                 backgroundColor: "transparent",
               }}
             >

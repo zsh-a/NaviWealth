@@ -14,6 +14,7 @@ export {
   Figure,
   FocusBand,
   Footnote,
+  glassStyle,
   Hairline,
   Metric,
   Note,

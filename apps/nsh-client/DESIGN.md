@@ -7,11 +7,11 @@ colors:
   on-action: "#FFFFFF"
   accent: "#304DB2"
   accent-ink: "#273F96"
-  accent-soft: "#E9EEFF"
-  canvas: "#F4F6FC"
+  accent-soft: "#E9EFF9"
+  canvas: "#F3F5F9"
   surface: "#FFFFFF"
   surface-2: "#F6F8FB"
-  group: "#FFFFFFD6"
+  group: "#FFFFFFA8"
   sunken: "#F0F3F7"
   line: "#E6E9ED"
   line-strong: "#C9D2DE"
@@ -19,8 +19,8 @@ colors:
   body: "#354558"
   muted: "#59687B"
   faint: "#8B8F9B"
-  dock: "#FFFFFFE0"
-  dock-selection: "#E9EEFF"
+  dock: "#FFFFFFCC"
+  dock-selection: "#E9EFF9"
   on-glass-muted: "#30394A"
   money-mark: "#304DB2"
   meal-mark: "#AF632C"
@@ -50,7 +50,7 @@ colors:
   canvas-dark: "#0A0E16"
   surface-dark: "#1C2431"
   surface-2-dark: "#263142"
-  group-dark: "#1C2431D6"
+  group-dark: "#1C2431C7"
   sunken-dark: "#111722"
   line-dark: "#313C4E"
   line-strong-dark: "#435365"
@@ -58,7 +58,7 @@ colors:
   body-dark: "#D2D7DE"
   muted-dark: "#B4C0D2"
   faint-dark: "#747B89"
-  dock-dark: "#1C2431E0"
+  dock-dark: "#1C2431CC"
   dock-selection-dark: "#2A3964"
   on-glass-muted-dark: "#DCE3F0"
   danger-dark: "#F0ADA3"
@@ -89,7 +89,8 @@ rounded:
   composer: "28px"
   card: "22px"
   control: "999px"
-  well: "14px"
+  group: "16px"
+  well: "12px"
   field: "12px"
   thumb: "12px"
   compact: "10px"
@@ -110,7 +111,7 @@ components:
   button-media: { backgroundColor: "{colors.media-mask}", textColor: "{colors.on-action}", rounded: "{rounded.control}", height: "50px", padding: "0px 22px" }
   field: { borderColor: "{colors.line-strong}", textColor: "{colors.ink}", typography: "{typography.body}", rounded: "{rounded.field}", height: "52px", padding: "0px 12px" }
   chip-selected: { backgroundColor: "{colors.accent-soft}", textColor: "{colors.accent-ink}", rounded: "{rounded.pill}", height: "38px", padding: "0px 16px" }
-  group: { backgroundColor: "{colors.group}", textColor: "{colors.ink}", rounded: "{rounded.card}", padding: "4px 12px" }
+  group: { backgroundColor: "{colors.group}", textColor: "{colors.ink}", rounded: "{rounded.group}", padding: "4px 12px" }
   dock: { backgroundColor: "{colors.dock}", textColor: "{colors.on-glass-muted}", rounded: "{rounded.dock}", height: "56px", padding: "{spacing.step}" }
   dock-selected: { backgroundColor: "{colors.dock-selection}", textColor: "{colors.accent-ink}", rounded: "{rounded.pill}", height: "48px" }
   pencil: { backgroundColor: "{colors.action}", textColor: "{colors.on-action}", rounded: "{rounded.pill}", size: "52px" }
@@ -164,9 +165,14 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 
 ## Elevation & Depth
 
-**Group by task.** Match the pinned header at the top of the fixed background. Fade from the pale accent to plain canvas by mid-screen in both themes. Put related controls on one 84% surface tint with a 22 pt continuous radius. Use a `FocusBand` for a figure with its chart, or a connection with its controls. Keep content inside the panel flat. Avoid a separate face for each row.
+**Group by task.** Lead with one 22 pt focus band for a figure and its plot or a connection and its controls. Use a 16 pt group for settings, a quiet amber tint for pending work and open rows for related facts. Separate report chapters with 24–28 pt of space. Keep the background fixed: a pale diagonal wash across the top gives way to the theme’s paper color and a faint reflection near the foot.
 
-[Native materials](src/ui/material.rs) use solid colors, including the primary action and the pencil. A press changes color and scale. The dock and composer float on an 88% surface tint with 24 pt background blur. The selected tab is a flat accent tint. Reserve a single diffuse shadow for floating controls, menus and transient notices. Dates and headers are opaque; sheets have a solid face above a scrim. Use the media mask behind white controls on photos.
+**Frost the backdrop, never the content.** [Native materials](src/ui/material.rs) and [SDK surfaces](../../extensions/sdk/ui/layout.tsx) use live backdrop blur on Android 12 and above. Keep a 0.5 pt highlight on glass edges; only floating controls and menus cast a diffuse shadow. The pencil, primary action, exact amounts and plot marks stay sharp. Keep text and controls on a shared plane rather than applying filters to list cells.
+
+- Groups, proposals and focus bands: 18 pt blur with 66% light or 78% dark surface tint.
+- Sticky titles, filters and dates: 24 pt blur with a stronger tint that keeps moving text from competing with the heading. Records shares a single viewport-sized backdrop across its recycled cells.
+- Dock and composer: 24 pt blur, 80% surface tint. Use a flat selection lens. Keep a separate media mask behind white controls on photos.
+- Sheets and pickers: 32 pt blur, 91% tint above the scrim. On Android 8–11 keep the panel tint over the fixed page wash and use opaque overlays above scrolling content, without backdrop filters.
 
 ## Shapes
 
@@ -217,7 +223,7 @@ When changing a period or filter, move the control immediately but keep the last
 
 - **Settings hub:** start with search. Match each search term against the group, action or active device name, in any order. Offer a return to all settings when nothing matches. Show actionable service failures before the grouped rows. The Settings hub title contracts after 24 pt of reading and expands again at 12 pt. Pushed extension, report and configuration pages use a stable PageTitle. Never repeat that title in the first section. Keep the leading edge and Back target fixed.
 - **Search and empty states:** use the same capsule with an inline Clear action in Settings, the extension catalog and message history. Local filters respond immediately. The search glyph submits a history lookup. Pair an empty list with a relevant glyph and a plain description; offer setup only when there is a next action.
-- **Lists and forms:** keep 28 pt between groups. Set the muted label 8 pt above a group. Each 54 pt row has a two-tone icon, a Callout label and a trailing state. Long states move below the label. Use an inset separator for dense lists. Use an unclipped form group with 16 pt vertical insets for sustained inputs. Keep calendars outside any clipped list. Place errors near their field and keep the commitment above the keyboard.
+- **Lists and forms:** keep 28 pt between groups. Set the muted label 8 pt above a group. Each 54 pt row has an unboxed line icon, a Callout label and a trailing state. Long states move below the label. Use an inset separator for dense lists. Use an unclipped form group with 16 pt vertical insets for sustained inputs. Keep calendars outside any clipped list. Place errors near their field and keep the commitment above the keyboard.
 - **Extension details:** lead with the service, its latest dated reading or the action needed to connect it. A running package is not evidence of a connection. Use a contextual navigation row for the feature. Put the launch action with package status. Group provider choices, permissions, package details and activity below the service. Show access counts and available updates while collapsed. Keep local packages identifiable. Show full scope before granting a permission; let the owner expand the details of existing grants. Show the active version in both collapsed and expanded package details. Built-in pages can be disabled. For installed packages, keep uninstall inside Package with its export, retention and deletion choices. In installation review show grants and shared access before technical metadata.
 - **Receipts:** use a trailing Close for a root receipt. Back from a nested edit returns to the same receipt, after confirming discard if dirty. A direct edit has no receipt to return to. Name the object in delete actions.
 - **Editors:** give the main numeric input Report type and a quiet unit outside the editable string. For a single weight, budget or daily target, use a Compact sheet. The title names the input once. Center the Display value, reducing to Lead for long amounts. Signal a successful save only after accepting the value. Use Figure for paired prices, quantities and portions. Keep the same label, value and chevron order when opening a picker from a saved transaction, a meal or a proposal. A selection inside an open proposal edit stays local to that edit; Cancel discards it. Done editing changes the draft, and only Confirm and save posts the record.
@@ -228,8 +234,8 @@ When changing a period or filter, move the control immediately but keep the last
 
 For pushed analytics, put the selected reading and plot in one focus band. Keep range controls with the plot, actions below it and secondary evidence on the page. Label raw observations separately from rolling values. Put calculation notes behind Chart notes; leave missing data and fallback notices visible. The cursor follows horizontal inspection without taking vertical scroll. On narrow Review pages, share one wrapping row for week/month and currency below the date. Keep the comparison dates attached to the displayed result.
 
-- **Today:** show the civil date and outstanding reviews first. On first use without a model, offer setup and direct statement-file import. With a model, offer the first entry. After setup use the dock pencil for text and the header for photos. In Daily tracking, mark a logged row with a check and its value. Keep the quick action available for another entry. Today’s entries and Undo never displace shortcuts; fill unpinned slots from earlier days until the owner sorts the list. Place the ranked local insight after the daily figures and label average weight separately from the dated measurement. When there are no expenses or meals but body observations exist, lead with them. Reserve focus bands for readings and budgets. After first use, when there are no meals, calorie target or body readings, pair goal setup and weight entry in a quiet row. Keep the daily allowance or overrun visible. Tap it for the monthly limit and days remaining. Keep macros expandable and body facts dated. When intake has a full row, put goal setup beside the figure. Link the full-day count to Records. Show up to three recent entries on the same time rail, without repeating a weigh-in or a wearable summary shown above.
-- **Records:** pin pending work independently of saved totals. Count receipts awaiting review, not inferred transactions. Add a second line only for a specific next step, such as choosing the payment account. Use “To confirm” only for ready drafts, and distinguish automatically recorded payments from receipts still awaiting review. Keep the kind filter pinned above sticky dates. Use a header calendar. Focus search on open; show body subtypes there and expand period choices on demand. Echo active filters with Clear. Omit the return action when the entire list is today. Show time, a category mark and the exact amount in each row. For a single unfiltered entry omit the redundant day total; filtered results retain their full-day context. Keep the payment account or meal slot when it distinguishes entries. Align time, title and signed amounts; resolve meal photos locally. Tap for details. A long press or left swipe reveals only the actions this row supports. Keep one row open at a time, and collapse it on a right swipe or a second tap. Deletion always goes through native confirmation. Retain active filters across day jumps. On a single day, keep Search and More in the title bar. Put the calendar and date between two fixed previous/next record-day targets. Put All dates inside the calendar. Omit the repeated day heading, cross-day options and end marker. Empty days are selectable and offer an entry for that date; an unfiltered empty timeline also offers statement import.
+- **Today:** show the civil date and outstanding reviews first. On first use without a model, offer setup and direct statement-file import. With a model, offer the first entry. After setup use the dock pencil for text and the header for photos. In Daily tracking, mark a logged row with a check and its value. Keep the quick action available for another entry. Today’s entries and Undo never displace shortcuts; fill unpinned slots from earlier days until the owner sorts the list. Place the ranked local insight after the daily figures and label average weight separately from the dated measurement. When there are no expenses or meals but body observations exist, lead with them. Use a single focus band for spending and intake. Put body readings on the page unless they are the primary reading. After first use, when there are no meals, calorie target or body readings, pair goal setup and weight entry in a quiet row. Keep the daily allowance or overrun visible. Tap it for the monthly limit and days remaining. Keep macros expandable and body facts dated. When intake has a full row, put goal setup beside the figure. Link the full-day count to Records. Show up to three recent entries on the same time rail, without repeating a weigh-in or a wearable summary shown above.
+- **Records:** pin pending work independently of saved totals. Count receipts awaiting review, not inferred transactions. Add a second line only for a specific next step, such as choosing the payment account. Use “To confirm” only for ready drafts, and distinguish automatically recorded payments from receipts still awaiting review. Keep the kind filter pinned above sticky dates. Use a continuous time rail, an inset rule between dates and a consistent date heading even for a single entry. Never put a separate surface behind each day or row. Use a header calendar. Focus search on open; show body subtypes there and expand period choices on demand. Echo active filters with Clear. Omit the return action when the entire list is today. Show time, a category mark and the exact amount in each row. For a single unfiltered entry omit the redundant day total; filtered results retain their full-day context. Keep the payment account or meal slot when it distinguishes entries. Align time, title and signed amounts; resolve meal photos locally. Tap for details. A long press or left swipe reveals only the actions this row supports. Keep one row open at a time, and collapse it on a right swipe or a second tap. Deletion always goes through native confirmation. Retain active filters across day jumps. On a single day, keep Search and More in the title bar. Put the calendar and date between two fixed previous/next record-day targets. Put All dates inside the calendar. Omit the repeated day heading, cross-day options and end marker. Empty days are selectable and offer an entry for that date; an unfiltered empty timeline also offers statement import.
 - **Assets:** start an empty portfolio with New account and Import statement. Distinguish an unset balance from a confirmed zero. Lead with net worth and dated change. Keep the chart in place during price refreshes. Show progress and retry below the overview and retain saved prices with their observation dates. Hide amounts applies to the open overview: replace balances with dots and remove the plot, changes, allocation and subtotals from both display and accessibility. Account and holding names still open their full details. Keep the 30-day preview free of period controls. Draw the trend from two complete days; scrubbing replaces the headline, date and comparison together. Return to the latest value in one tap. When inspecting the past, label the current accounts and allocation separately. Full history opens at the inspected date without narrowing the range. Show its closing amount once, with the end value secondary when different. Name the start of the range instead of offering a comparison with itself. Change sources and snapshot details each push one level; either Back returns to the same range, cursor and scroll position. Group change details under their source; only sources with supporting rows expand. Distinguish estimates from saved snapshots. Skip period controls when fewer than two snapshots exist in the entire archive. Show asset/debt totals when there is debt. A tapped allocation group opens its members with the same dimension selected. Use percentage ribbons for multiple groups. Offer a flow on demand only when a selected group splits into multiple members alongside other groups; show a single group’s members directly. Align cash, holding and debt rows. Keep account subtitles short: show the purpose and unresolved checks or missing rates. Leave the last check date in account details. Move long balances below the label and align their right edges. Place import and pricing actions together below a single divider, without a separate card. Preserve native currencies, dated price sources, cost fallback, unchecked balances and missing FX links. Keep closed holdings, inactive accounts and valuation tools reachable below the list.
 - **Prices & rates:** switch between securities and currencies on the global page. Use the security name as the chart title, with its market and symbol below. Keep revision lists and valuation changes in Valuation records. A day’s versions get their own page with native Back. Show local observation times in summaries and the original timestamps in the audit.
 - **Account and holding details:** align the headline amount, trend, actions and transaction count. Hide empty check history. On holdings, separate the current market value from the dated unit price, and leave range controls to the full price chart.

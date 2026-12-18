@@ -1,6 +1,7 @@
 import { DesignNotices, DesignSurface, DesignTitle } from "naviwealth/native";
-import { computed, fontScale, signal, Text, View, windowSize } from "nsh";
+import { colorScheme, computed, fontScale, platform, signal, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh/types";
+import type { Palette } from "../palette";
 import {
   type Children,
   DesignText,
@@ -10,6 +11,24 @@ import {
   textStyle,
   toneColor,
 } from "./primitives";
+
+/** One background sample per surface. Children and their hit targets stay sharp. */
+export function glassStyle(p: Palette, role: "content" | "pending" | "header" | "date") {
+  const live = platform.os !== "android" || Number(platform.version) >= 31;
+  const tint = (color: string, alpha: string) => (live ? color.slice(0, 7) + alpha : color);
+  if (role === "header" || role === "date") {
+    return {
+      backgroundColor: role === "header" ? tint(p.accentSoft, "D6") : tint(p.canvas, "E0"),
+      backdropFilter: live ? "blur(24px)" : "none",
+    };
+  }
+  return {
+    backgroundColor: role === "pending" ? tint(p.cautionSoft, "CE") : p.group,
+    backdropFilter: live ? "blur(18px)" : "none",
+    borderWidth: 0.5,
+    borderColor: live ? tint(p.onAction, colorScheme() === "dark" ? "1A" : "B8") : p.line,
+  };
+}
 
 /** Use the native host’s surfaces for independent objects and overlays. */
 export function Surface(
@@ -51,7 +70,7 @@ export function FocusBand(props: Children & { gap?: number; testID?: string }) {
         paddingVertical: 16,
         gap: props.gap ?? 10,
         borderRadius: p().cardRadius,
-        backgroundColor: p().group,
+        ...glassStyle(p(), "content"),
       }}
     >
       {props.children}
@@ -82,7 +101,7 @@ export function Screen(
           position: props.pinTitle ? "sticky" : "relative",
           top: 0,
           zIndex: 2,
-          backgroundColor: p().accentSoft,
+          ...glassStyle(p(), "header"),
           marginHorizontal: -p().gutter,
           paddingHorizontal: p().gutter,
         }}
@@ -113,7 +132,7 @@ export function Screen(
         </View>
       </View>
       {props.notices !== "none" && <DesignNotices today={false} />}
-      <View style={{ gap: 20, paddingTop: 10 }}>{props.children}</View>
+      <View style={{ gap: 24, paddingTop: 12 }}>{props.children}</View>
     </View>
   );
 }
@@ -138,7 +157,7 @@ export function Footnote(props: Children & { testID?: string }) {
 /** Page-level vertical rhythm: generous separation between distinct chapters. */
 export function PageStack(props: Children & { testID?: string }) {
   return (
-    <View testID={props.testID} style={{ gap: 20 }}>
+    <View testID={props.testID} style={{ gap: 24 }}>
       {props.children}
     </View>
   );
@@ -174,6 +193,7 @@ export function ContextHeader(props: {
 }
 
 export function SettingsGroup(props: Children & { title?: string }) {
+  const p = palette();
   return (
     <View style={{ gap: 8 }}>
       {props.title && (
@@ -181,7 +201,18 @@ export function SettingsGroup(props: Children & { title?: string }) {
           {props.title}
         </DesignText>
       )}
-      <FocusBand gap={2}>{props.children}</FocusBand>
+      <View
+        style={{
+          ...glassStyle(p(), "content"),
+          marginHorizontal: -8,
+          paddingHorizontal: 12,
+          paddingVertical: 4,
+          borderRadius: 16,
+          gap: 2,
+        }}
+      >
+        {props.children}
+      </View>
     </View>
   );
 }

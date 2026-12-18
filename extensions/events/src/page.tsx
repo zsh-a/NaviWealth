@@ -14,6 +14,7 @@ import {
   PillSwitch,
   palette,
   Section,
+  SettingsGroup,
 } from "naviwealth-sdk/ui";
 import { computed, type Signal, signal, View } from "nsh";
 import { tr } from "./i18n";
@@ -97,7 +98,7 @@ function Library(props: Actions & NativePageProps & { data: Snapshot }) {
         when={groups().pinned.length}
         else={<Note>{tr("在「今天 → 排序」中点书签固定常用项目。")}</Note>}
       >
-        <FocusBand gap={2}>{rows(() => groups().pinned)}</FocusBand>
+        <SettingsGroup>{rows(() => groups().pinned)}</SettingsGroup>
       </If>
       <If when={groups().rest.length}>
         <Section title={tr("其他追踪")}>

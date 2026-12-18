@@ -1,7 +1,7 @@
 {
   "id": "review-overview",
   "name": "回顾总览",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": "4",
   "slots": [
     "extension-page"

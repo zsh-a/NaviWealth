@@ -20,14 +20,14 @@
       },
       "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
       "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "api": "4",
       "min_app_version": "1.0.0",
       "dependencies": [],
-      "package": "afu-wl-scale-1.0.0-d77e0e4326bf3b541391d1cac0d13f0e70813e253b7568896c928bb122377fbc.nshpkg",
-      "root": "rvlCAbIyr4TcK20naUprUbe+J35Q7PEeCm07Nntc6GM=",
-      "bytes": 55752,
-      "sha256": "d77e0e4326bf3b541391d1cac0d13f0e70813e253b7568896c928bb122377fbc"
+      "package": "afu-wl-scale-1.0.1-dd4a3adf87a4ddafe25c73c6be78e4366681607d4287c8b982829d89404b5a93.nshpkg",
+      "root": "WGSS4OPoj9uIAKEaM9cUwTjaVQc60sXqqMa/Xee+2Og=",
+      "bytes": 56038,
+      "sha256": "dd4a3adf87a4ddafe25c73c6be78e4366681607d4287c8b982829d89404b5a93"
     },
     {
       "id": "events",
@@ -45,14 +45,14 @@
       },
       "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
       "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "api": "4",
       "min_app_version": "1.0.0",
       "dependencies": [],
-      "package": "events-1.0.1-f1808b1ef9d6f4d53446c9b8097c2fa015dad133a45ca44e213c0e74e7c09ec3.nshpkg",
-      "root": "XKZimd1YgE48fP0CGtUKdYcMjoFWODIGfP0tGw/QREE=",
-      "bytes": 32313,
-      "sha256": "f1808b1ef9d6f4d53446c9b8097c2fa015dad133a45ca44e213c0e74e7c09ec3"
+      "package": "events-1.0.2-d5ae4613a19d64294ffcfe243291c101eaf185bcd27df88180cda7f1624a9e8c.nshpkg",
+      "root": "bGEuBJeEKG8P/RUz/GcicOWh3AcYSib/0q4sZA3mCS4=",
+      "bytes": 33059,
+      "sha256": "d5ae4613a19d64294ffcfe243291c101eaf185bcd27df88180cda7f1624a9e8c"
     },
     {
       "id": "garmin-health",
@@ -73,14 +73,14 @@
       },
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "api": "4",
       "min_app_version": "1.0.0",
       "dependencies": [],
-      "package": "garmin-health-1.0.2-2756c3a451881c9e16bd840d21a56522e8229280f601dfab25396933b854b45b.nshpkg",
-      "root": "UyUDttyWzEuu+xGbtFzomWoL+WkB3XRfoTfBME4m5O8=",
-      "bytes": 62337,
-      "sha256": "2756c3a451881c9e16bd840d21a56522e8229280f601dfab25396933b854b45b"
+      "package": "garmin-health-1.0.3-230d5dbe10e41d544a9debb9b33a918a2684466ac78a0b44a02882f7782f43b9.nshpkg",
+      "root": "JYDJ1jY5Tp0Qoer04iqatKUdXRO9DPU93SRFwkOX8KU=",
+      "bytes": 62875,
+      "sha256": "230d5dbe10e41d544a9debb9b33a918a2684466ac78a0b44a02882f7782f43b9"
     },
     {
       "id": "subs",
@@ -100,14 +100,14 @@
       },
       "description_en": "Confirm recurring payments, plan monthly, quarterly or annual costs and see upcoming charges.",
       "description_zh": "识别并确认固定支出，管理月付、季付和年付计划，查看年度成本和扣款提醒。",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "api": "4",
       "min_app_version": "1.0.0",
       "dependencies": [],
-      "package": "subs-1.0.1-411f28f70ee267d4f3dabff8c07a8802f58487adb629e5f53f46f0fccca1d0e0.nshpkg",
-      "root": "c1aPvX8+T89AR/cWY366fY8EMBKJblGH+V7FNJiXMYU=",
-      "bytes": 39193,
-      "sha256": "411f28f70ee267d4f3dabff8c07a8802f58487adb629e5f53f46f0fccca1d0e0"
+      "package": "subs-1.0.2-57fdc3764287f9936c436bded5887308a7dcdaebda870c50a97ee0f8938107df.nshpkg",
+      "root": "Oy88etjA+23J0crNygCU7t0SwgwqHBwfnKG3oPhjax0=",
+      "bytes": 39734,
+      "sha256": "57fdc3764287f9936c436bded5887308a7dcdaebda870c50a97ee0f8938107df"
     }
   ]
 }
