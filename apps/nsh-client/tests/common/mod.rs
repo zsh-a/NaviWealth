@@ -104,7 +104,6 @@ pub trait FlowActions {
     fn type_ready(&mut self, selector: &str, value: &str) -> Result<(), String>;
     fn clear_ready(&mut self, selector: &str) -> Result<(), String>;
     fn open_extension_manager(&mut self) -> Result<(), String>;
-    fn open_installed_extension(&mut self, selector: &str) -> Result<(), String>;
     fn open_extension_section(&mut self, section: &str) -> Result<(), String>;
     fn press_records_utility(&mut self, id: &str) -> Result<(), String>;
     fn press_sheet_action(&mut self, selector: &str) -> Result<(), String>;
@@ -146,17 +145,6 @@ impl FlowActions for Headless {
         self.wait_for("text:Personal Agent")?;
         self.scroll("text:Personal Agent", nsh_core::geometry::Points(500.0))?;
         self.press_ready("text:Extensions")
-    }
-
-    fn open_installed_extension(&mut self, selector: &str) -> Result<(), String> {
-        self.wait_until("installed package list", GONE, |screen| {
-            screen.matches(selector).unwrap_or(false)
-                || screen.matches("id:built-in-features").unwrap_or(false)
-        })?;
-        if !self.shows(selector) {
-            self.press_ready("id:built-in-features")?;
-        }
-        self.press_ready(selector)
     }
 
     fn open_extension_section(&mut self, section: &str) -> Result<(), String> {

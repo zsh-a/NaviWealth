@@ -214,7 +214,8 @@ enum PackageGroup {
     BuiltIn,
 }
 
-fn management(busy: Signal<bool>, error: Signal<Option<String>>) -> AnyElement {
+fn installed_body(ui: ReviewUi) -> AnyElement {
+    let ReviewUi { busy, error, .. } = ui;
     view()
         .gap(px(space::SECTION))
         .child(when(
@@ -261,7 +262,6 @@ fn installed_group(
         }
         group
     });
-    let expanded = signal(false);
     when(
         move || items.with(|group| !group.is_empty()),
         move || {
@@ -285,21 +285,10 @@ fn installed_group(
                         .child(installed_row(ext, busy, error))
                 },
             ));
-            if section == PackageGroup::BuiltIn {
-                crate::ui::surface::reveal(
-                    expanded,
-                    rows,
-                    crate::ui::surface::disclosure(expanded, move || label().into())
-                        .test_id("built-in-features"),
-                )
-                .into_element()
-            } else {
-                view()
-                    .gap_2()
-                    .child(crate::ui::surface::group_label(label))
-                    .child(rows)
-                    .into_element()
-            }
+            view()
+                .gap_2()
+                .child(crate::ui::surface::group_label(label))
+                .child(rows)
         },
     )
 }
@@ -748,25 +737,6 @@ pub fn management_page() -> NavPage {
             .into_element(),
         ),
     )
-}
-
-fn installed_body(ui: ReviewUi) -> AnyElement {
-    view()
-        .gap_4()
-        .child(management(ui.busy, ui.error))
-        .child(
-            Btn::ghost()
-                .icon(Icon::Conversation)
-                .label(|| copy("Create with AI", "用 AI 制作").into())
-                .disabled(move || ui.busy.get())
-                .on_press(|| {
-                    crate::features::assistant::ui::ask(copy(
-                        "Create an extension that ",
-                        "制作一个扩展，用来",
-                    ))
-                }),
-        )
-        .into_element()
 }
 
 /// The shell can recover a disabled, revoked or removed provider without

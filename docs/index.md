@@ -10,8 +10,10 @@
 
 ## 个性化与数据
 
+- [外观与视觉效果](guides/getting-started.md#选择视觉效果) · 在简洁、磨砂和通透之间切换。
 - [个人助理](guides/personal-agent.md) · 用对话记账、追问、管理记忆。
-- [扩展与设备](guides/extensions.md) · 安装账单解析器，连接 Garmin 或体脂秤。
+- [扩展与设备](guides/extensions.md) · 安装和更新扩展，记录日常习惯，连接 Garmin 或体脂秤。
+- [更新应用](guides/getting-started.md#更新应用) · 检查新版本，下载并安装 APK。
 - [备份与换机](guides/backup-restore.md) · 导出照片和记录，配置 WebDAV，安全恢复。
 
 ## 开发与贡献

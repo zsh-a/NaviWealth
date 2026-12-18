@@ -23,7 +23,7 @@ The first command builds `llms.txt` from the navigation pages. Review it alongsi
 
 ## Refresh screenshots
 
-Use the [Android emulator](testing.md#android-interaction-checks) with Chinese labels, dark appearance, synthetic data and scripted replies. Keep real account details, photos and keys out of the frame. Capture all four tabs on the same date. Show the editable lunch card before confirming the inferred account, and show the installed extensions in their initial state.
+Use the [Android emulator](testing.md#android-interaction-checks) with Chinese labels, dark appearance, synthetic data and scripted replies. Keep real account details, photos and keys out of the frame. Capture all four tabs on the same date. Show the editable lunch card before confirming the inferred account, and show the installed extensions in their initial state. In Settings → Appearance, capture the default Liquid effect with the system set to dark mode and the default color theme.
 
 To reproduce the payment review images, run `nsh test --target android tests/ui/payment-duplicate-native.test.ts` from `apps/nsh-client/`. Inspect `.nsh/payment-compare.png` and `.nsh/payment-duplicate.png` before replacing `payment-compare.png` and `duplicate.png`, respectively.
 

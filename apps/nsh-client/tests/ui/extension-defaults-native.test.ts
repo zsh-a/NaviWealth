@@ -126,9 +126,6 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     const extensions = app.layout("text:Extensions")!;
     if (extensions.clipped) await app.scroll("text:Personal Agent", 500);
     await app.press("text:Extensions");
-    await app.waitFor("id:built-in-features");
-    expect(app.shows("id:extension-today-overview")).toBe(false);
-    await app.press("id:built-in-features");
     await app.waitFor("id:extension-today-overview");
     for (const id of [
       "today-overview",

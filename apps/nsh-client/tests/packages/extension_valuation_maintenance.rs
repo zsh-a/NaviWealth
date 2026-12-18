@@ -17,7 +17,7 @@ fn manager(app: &mut Headless) -> Result<(), String> {
 }
 
 fn provider(app: &mut Headless) -> Result<(), String> {
-    app.open_installed_extension("text:估值维护")
+    app.press_ready("text:估值维护")
 }
 
 fn back_to_assets(app: &mut Headless) -> Result<(), String> {

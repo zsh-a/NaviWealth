@@ -113,7 +113,7 @@ fn review_composition_uses_the_selected_period_and_contributor_owns_preferences(
     app.wait_for_gone("text:Open contributor settings", GONE)?;
     // Disabling the parent leaves its independent child settings intact.
     open_extensions(&mut app)?;
-    app.open_installed_extension("text:回顾总览")?;
+    app.press_ready("text:回顾总览")?;
     app.press_ready("Disable")?;
     assert!(!app.shows("Open extension page"));
     assert!(!app.shows("text:Open contributor settings"));

@@ -26,7 +26,7 @@ Check applicability and readings of experimental Wu 2015 and Sun 2003 estimates 
 
 ## 3. Performance and accessibility
 
-- Record APK size, cold start and signed module load time with bundled and installed packages. Measure memory and frame pacing when switching pages, rendering glass surfaces and scrolling a long photo timeline through pagination and refresh.
+- Record APK size, cold start and signed module load time with bundled and installed packages. Compare memory and frame pacing across Simple, Frosted and Liquid when switching tabs and scrolling a long photo timeline through pagination and refresh. After changing the appearance, check that each tab renders on the first visit and installed extensions use the selected effect.
 - Compare power, CPU, requests and wakeups while idle, screen off, refreshing quotes and using WeChat or Alipay with each capture service off and on. Include callback cost, detection coverage and delay.
 - Time multi-megabyte Alipay and WeChat imports through the Android picker.
 - Check all four tabs and the Agent on narrow screens, in both themes, with 1.15× and 1.3× fonts and reduced motion. Test dragging a selector and scrolling vertically across it.

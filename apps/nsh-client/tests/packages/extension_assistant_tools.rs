@@ -306,7 +306,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     );
     for name in ["Garmin 健康", "固定支出管理", "资产概览"] {
         manager(&mut app)?;
-        app.open_installed_extension(&format!("text:{name}"))?;
+        app.press_ready(&format!("text:{name}"))?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
     }
@@ -351,7 +351,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
         ("资产概览", "text:Allow AI to use this extension"),
     ] {
         manager(&mut app)?;
-        app.open_installed_extension(&format!("text:{name}"))?;
+        app.press_ready(&format!("text:{name}"))?;
         if name != "资产概览" {
             app.open_extension_section("Permissions")?;
         }
@@ -373,7 +373,7 @@ fn installed_health_subscription_and_asset_capabilities_are_opt_in_and_read_only
     assert!(!denied["text"].as_str().unwrap().contains("¥19.99"));
     for name in ["Garmin 健康", "固定支出管理"] {
         manager(&mut app)?;
-        app.open_installed_extension(&format!("text:{name}"))?;
+        app.press_ready(&format!("text:{name}"))?;
         app.press_ready(&format!("text:{GRANT}"))?;
         leave_detail(&mut app)?;
     }
@@ -634,7 +634,7 @@ fn one_switch_enables_today_context_and_structured_tasks() -> Result<(), String>
     assert!(!advertised(&model.requests()[0], CONTEXT));
     assert!(!advertised(&model.requests()[0], TASK));
     manager(&mut app)?;
-    app.open_installed_extension("text:今日总览")?;
+    app.press_ready("text:今日总览")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(
@@ -709,7 +709,7 @@ fn one_switch_enables_today_context_and_structured_tasks() -> Result<(), String>
         1
     );
     manager(&mut app)?;
-    app.open_installed_extension("text:今日总览")?;
+    app.press_ready("text:今日总览")?;
     app.press_ready(&format!("text:{GRANT}"))?;
     leave_detail(&mut app)?;
     ask(

@@ -653,35 +653,6 @@ fn open_extensions(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
-fn create_with_ai_opens_unsent_composer_and_keeps_the_owners_existing_text() -> Result<(), String> {
-    let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    open_extensions(&mut app)?;
-    app.press_ready("Create with AI")?;
-    app.wait_for("label:Message")?;
-    assert_eq!(
-        app.screen().input_text("label:Message")?,
-        Some("Create an extension that ")
-    );
-    app.clear_ready("label:Message")?;
-    app.type_ready("label:Message", "A weekly coffee analysis")?;
-    app.press_ready("label:Back")?;
-    app.press_ready("Create with AI")?;
-    assert_eq!(
-        app.screen().input_text("label:Message")?,
-        Some("A weekly coffee analysis")
-    );
-    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    assert_eq!(
-        db.query_row("SELECT count(*) FROM ext_packages", [], |r| r
-            .get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
-    Ok(())
-}
-
-#[test]
 fn picked_package_requires_metadata_review_then_owner_preference_persists() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);

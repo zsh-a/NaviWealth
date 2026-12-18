@@ -22,7 +22,7 @@ fn import(app: &mut Headless, id: &str, title: &str, bytes: Vec<u8>) -> Result<(
     app.press_ready(&format!("text:{title}"))
 }
 fn today_detail(app: &mut Headless) -> Result<(), String> {
-    app.open_installed_extension("text:今日总览")
+    app.press_ready("text:今日总览")
 }
 fn back_to_today(app: &mut Headless) -> Result<(), String> {
     for _ in 0..3 {

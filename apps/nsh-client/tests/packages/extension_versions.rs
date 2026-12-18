@@ -83,7 +83,7 @@ fn replacement_of_a_default_tab_is_an_installed_add_on() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     manager(&mut app)?;
-    app.press_ready("text:Built-in features · 6")?;
+    app.wait_for("text:Built-in features · 6")?;
     app.press_ready("id:extension-today-overview")?;
     let source = json!({"manifest":{"id":"today-overview","name":"Local Today","version":"99.0.0","api":"4","slots":["extension-page"],"page_tab":"today","permissions":["read-today"]},
         "script":"import { element,append,text } from 'nsh:rt'; export function Page(){const label=element('text');append(label,text('Custom home'));return label;}"});

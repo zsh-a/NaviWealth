@@ -45,16 +45,23 @@ test("Cross-channel payment review keeps the original and removes only the dupli
   await app.waitFor("id:import-summary >> text:确认记账");
   await app.press("id:import-summary >> text:确认记账");
   await app.waitFor("text:撤销记账");
-  // Continue immediately while Undo remains available.
+  // The late SMS can be linked before mapping its payment method.
+  await app.waitFor("task-sheet >> text:示例餐厅");
+  await app.waitFor("task-sheet >> text:两分钟内的同额交易");
+  await app.waitFor("task-sheet >> text:关联这笔交易，不再入账");
+  await app.screenshot(".nsh/payment-duplicate.png");
+  await app.back();
+  await app.waitFor("task-sheet", { state: "gone" });
+  await app.press("id:import-summary >> text:选择付款账户");
   await app.waitFor("task-sheet >> label:账户名称");
   await app.type("task-sheet >> label:账户名称", "招商信用卡");
   await app.screenshot(".nsh/payment-account.png");
   await app.press("task-sheet >> text:使用此账户");
+  await app.waitFor("task-sheet", { state: "gone" });
   await app.waitFor("id:import-summary >> text:核对疑似重复");
   await app.press("id:import-summary >> text:核对疑似重复");
   await app.waitFor("task-sheet >> text:示例餐厅");
-  await app.waitFor("task-sheet >> text:同额，间隔不超过 2 分钟，账户不同");
-  await app.screenshot(".nsh/payment-duplicate.png");
+  await app.waitFor("task-sheet >> text:关联这笔交易，不再入账");
   await app.press("task-sheet >> text:交易类型与分类");
   await app.waitFor("task-sheet >> text:餐饮");
   await app.back();

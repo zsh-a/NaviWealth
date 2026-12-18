@@ -328,7 +328,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     .unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.open_extension_manager()?;
-    app.open_installed_extension("text:记录总览")?;
+    app.press_ready("text:记录总览")?;
     app.press_ready("Disable")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
@@ -338,7 +338,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     assert!(!app.shows("Ledger item 09"));
     app.press_ready("label:Today")?;
     app.open_extension_manager()?;
-    app.open_installed_extension("text:记录总览")?;
+    app.press_ready("text:记录总览")?;
     app.press_ready("Enable")?;
     for _ in 0..3 {
         app.press_ready("label:Back")?;
