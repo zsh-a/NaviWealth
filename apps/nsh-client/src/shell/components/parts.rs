@@ -1,7 +1,7 @@
 //! What the pages share: the bar at the top of a pushed page and the bar
 //! pinned to the bottom of a page, over its scrolling content.
 
-use nsh_core::{TransformOrigin, prelude::*};
+use nsh_core::prelude::*;
 
 use crate::{
     i18n::s,
@@ -35,26 +35,8 @@ pub fn reading_bar(
         .flex_1()
         .min_w(px(0.0))
         .role(AccessibilityRole::Header);
-    // Keep the measured line breaks and the scroll origin stable during
-    // contraction. Only the title moves; Back retains its full hit target.
     let heading = if let Some(compact) = compact {
-        let ratio = Type::PageTitle.metrics().0 / Type::LargeTitle.metrics().0;
-        let scale = animated_value(if compact.get_untracked() { ratio } else { 1.0 });
-        effect(move || {
-            let target = if compact.get() { ratio } else { 1.0 };
-            if reduce_motion() {
-                scale.set(target);
-            } else {
-                scale.timing(target, crate::ui::motion::REFLOW, crate::ui::motion::SETTLE);
-            }
-        });
-        heading
-            .typo(Type::LargeTitle)
-            .transform_origin(TransformOrigin {
-                x: px(0.0).into(),
-                ..TransformOrigin::CENTER
-            })
-            .bind_scale(&scale)
+        crate::ui::toolbar::reading_title(heading, move || ((), compact.get()))
     } else {
         heading.typo(Type::PageTitle)
     };

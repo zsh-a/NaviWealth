@@ -76,6 +76,35 @@ test("saved appearance drives the native shell and installed extension text toge
   expect(last.y + last.height < dock.y).toBe(true);
 });
 
+test("the pinned Today date stays aligned through contraction and tab return", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    width: 390,
+    height: 470,
+    clock: { time: Date.parse(`${day}T12:30:00Z`) },
+    reducedMotion: true,
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const dateLabel = "label:" + day;
+  const reading = "id:today-intake";
+  await app.waitFor(dateLabel);
+  await app.waitFor("id:extension-action-latest-record");
+  const leading = app.layout(dateLabel)!.x;
+  const initial = app.layout(reading)!.y;
+  await app.scroll("id:pane-today", 64);
+  await app.waitUntil(() => app.layout(reading)!.y < initial - 32);
+  const scrolled = app.layout(reading)!.y;
+  expect(Math.abs(app.layout(dateLabel)!.x - leading)).toBeLessThan(1);
+  await app.press("label:Review");
+  await app.waitFor("id:review-presented-period");
+  await app.press("label:Today");
+  await app.waitFor(reading);
+  expect(Math.abs(app.layout(reading)!.y - scrolled)).toBeLessThan(1);
+  expect(Math.abs(app.layout(dateLabel)!.x - leading)).toBeLessThan(1);
+}, 60000);
+
 test("Today recomputes manual BMI after a height edit without another weigh-in", async () => {
   const app = await open("../..", {
     locale: "en-US",

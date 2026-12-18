@@ -603,13 +603,24 @@ pub mod material {
         settings::visual_effects() == VisualEffects::Liquid
     }
 
+    pub fn supports_blur(effects: VisualEffects, api: Option<u16>) -> bool {
+        effects != VisualEffects::Simple && api.is_none_or(|level| level >= 31)
+    }
+
+    pub fn refracts(effects: VisualEffects, api: Option<u16>) -> bool {
+        effects == VisualEffects::Liquid && api.is_some_and(|level| level >= 33)
+    }
+
     pub fn live() -> bool {
-        enhanced() && (!cfg!(target_os = "android") || nsh_core::prelude::os_version().0 >= 31)
+        supports_blur(settings::visual_effects(), settings::android_api())
     }
 
     pub fn liquid() -> bool {
-        rich() && cfg!(target_os = "android") && nsh_core::prelude::os_version().0 >= 33
+        refracts(settings::visual_effects(), settings::android_api())
     }
+
+    // Repeated sticky bands already mask 84% of the passing content.
+    pub const DATE_BLUR: f32 = 12.0;
     pub const PANEL_BLUR: f32 = 18.0;
     pub const SHEET_BLUR: f32 = 32.0;
     /// Local blur for the floating composer and dock.

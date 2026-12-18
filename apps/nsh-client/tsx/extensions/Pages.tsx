@@ -72,21 +72,29 @@ export function watchNavigation() {
 
 type NavigationSource = ReturnType<typeof watchNavigation>;
 
+// Navigation snapshots include fresh objects for unchanged providers. Keep the
+// list and its key stable while only activity or feature input changes.
+function mount<T>(read: () => T | null | undefined) {
+  type Entry = { key: string; value: T };
+  return computed((previous?: Entry[]): Entry[] => {
+    const value = read();
+    if (!value) return previous?.length === 0 ? previous : [];
+    const key = JSON.stringify(value);
+    return previous?.[0]?.key === key ? previous : [{ key, value }];
+  });
+}
+
 export function TabPage(props: { tab: NaviExtension.PageTab; nav: NavigationSource }) {
   const nav = props.nav;
   const scope: PageScope = { type: "tab", tab: props.tab };
-  const page = () => nav.value()?.providers[props.tab];
+  const pages = mount(() => nav.value()?.providers[props.tab]);
+  const active = computed(() => nav.value()?.home === true && nav.value()?.tab === props.tab);
   return (
     <View style={{ minWidth: 0 }}>
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
-      <Each of={page() ? [page()!] : []} key={(item) => JSON.stringify(item)}>
+      <Each of={pages()} key={(item) => item.key}>
         {(item) => (
-          <RenderModule
-            exportName="Page"
-            module={item()}
-            scope={scope}
-            active={nav.value()?.home === true && nav.value()?.tab === props.tab}
-          />
+          <RenderModule exportName="Page" module={item().value} scope={scope} active={active()} />
         )}
       </Each>
     </View>
@@ -95,7 +103,7 @@ export function TabPage(props: { tab: NaviExtension.PageTab; nav: NavigationSour
 
 export function FeaturePage(props: { depth: number; nav: NavigationSource }) {
   const nav = props.nav;
-  const feature = () => nav.value()?.features?.[props.depth];
+  const features = mount(() => nav.value()?.features?.[props.depth]);
   const input = () => {
     const event = nav.value()?.feature_input;
     return event?.depth === props.depth ? event : undefined;
@@ -103,9 +111,9 @@ export function FeaturePage(props: { depth: number; nav: NavigationSource }) {
   return (
     <View style={{ minWidth: 0 }}>
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
-      <Each of={feature() ? [feature()!] : []} key={(item) => JSON.stringify(item)}>
+      <Each of={features()} key={(item) => item.key}>
         {(item) => {
-          const { page, scope } = untracked(item);
+          const { page, scope } = untracked(item).value;
           return (
             page && (
               <RenderModule
@@ -125,18 +133,15 @@ export function FeaturePage(props: { depth: number; nav: NavigationSource }) {
 
 export function SettingsPage(props: { nav: NavigationSource }) {
   const nav = props.nav;
-  const entries = () => {
-    const page = nav.value()?.settings;
-    return page ? [page] : [];
-  };
+  const entries = mount(() => nav.value()?.settings);
   return (
     <View style={{ minWidth: 0 }}>
       {nav.error() && <Recovery error={nav.error()} retry={nav.retry} />}
-      <Each of={entries()} key={(item) => JSON.stringify(item)}>
+      <Each of={entries()} key={(item) => item.key}>
         {(item) => (
           <RenderModule
             exportName="Contribution"
-            module={item()}
+            module={item().value}
             scope={{ type: "settings" }}
             active={true}
           />

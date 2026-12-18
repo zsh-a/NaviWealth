@@ -11,13 +11,16 @@ pub use super::theme::material::edge;
 pub(super) fn styles(
     p: &theme::ThemePalette,
     effects: VisualEffects,
+    api: Option<u16>,
     hex: impl Fn(AdaptiveColor) -> String,
 ) -> serde_json::Value {
     use serde_json::json;
     let simple = effects == VisualEffects::Simple;
     let liquid = effects == VisualEffects::Liquid;
+    let live = material::supports_blur(effects, api);
+    let refract = material::refracts(effects, api);
     let blur = |radius: f32| {
-        if simple {
+        if !live {
             "none".to_owned()
         } else {
             format!("blur({radius}px)")
@@ -41,22 +44,23 @@ pub(super) fn styles(
         }
         style
     };
-    let chrome = |alpha| {
+    let chrome = |alpha, radius| {
         json!({
-            "backgroundColor": hex(if simple { p.canvas } else { p.canvas.opacity(alpha) }),
-            "backdropFilter": blur(material::GLASS_BLUR),
+            "backgroundColor": hex(if live { p.canvas.opacity(alpha) } else { p.canvas }),
+            "backdropFilter": blur(radius),
         })
     };
     json!({
         "content": panel(p.panel(effects)),
         "pending": panel(if simple { p.caution_soft } else { p.caution_soft.opacity(0.80) }),
-        "header": chrome(material::HEADER_OPACITY),
-        "date": chrome(material::DATE_OPACITY),
+        "header": chrome(material::HEADER_OPACITY, material::GLASS_BLUR),
+        "date": chrome(material::DATE_OPACITY, material::DATE_BLUR),
         "toolbar": {
-            "glassEffect": if liquid { "regular" } else { "none" },
+            "glassEffect": if refract { "regular" } else { "none" },
             "glassTintColor": hex(material::glass_ink(p)),
-            "backgroundColor": hex(if liquid { material::toolbar_tint(p) } else { p.panel(effects) }),
-            "backdropFilter": blur(material::PANEL_BLUR),
+            "backgroundColor": hex(if refract { material::toolbar_tint(p) } else { p.panel(effects) }),
+            // Refraction already samples the live backdrop.
+            "backdropFilter": if refract { "none".to_owned() } else { blur(material::PANEL_BLUR) },
         },
     })
 }
@@ -155,15 +159,14 @@ pub fn page_header_face<E: Styled>(element: E) -> E {
     })
 }
 
-/// A single viewport-sized backdrop shared by the recycled timeline cells.
+/// Only the fixed, softly graded page wash lies below the timeline.
+/// Sample moving content at the sticky bands and dock, not across the screen.
 pub fn journal_face<E: Styled>(element: E) -> E {
-    frost(element, material::PANEL_BLUR, || {
-        reading_tint(theme::active().canvas, 0.78)
-    })
+    element.bg(|| reading_tint(theme::active().canvas, 0.78))
 }
 
 pub fn date_band<E: Styled>(element: E) -> E {
-    frost(element, material::GLASS_BLUR, || {
+    frost(element, material::DATE_BLUR, || {
         reading_tint(theme::active().canvas, material::DATE_OPACITY)
     })
 }
@@ -214,9 +217,9 @@ mod tests {
     fn extension_surfaces_sample_only_the_selected_effects() {
         let p = theme::palette_for(settings::Theme::Iris);
         let hex = |color: AdaptiveColor| format!("#{:08X}", u32::from(color.light.to_rgb()));
-        let simple = styles(p, VisualEffects::Simple, hex);
-        let frosted = styles(p, VisualEffects::Frosted, hex);
-        let liquid = styles(p, VisualEffects::Liquid, hex);
+        let simple = styles(p, VisualEffects::Simple, Some(33), hex);
+        let frosted = styles(p, VisualEffects::Frosted, Some(33), hex);
+        let liquid = styles(p, VisualEffects::Liquid, Some(33), hex);
         for role in ["content", "pending", "header", "date", "toolbar"] {
             assert_eq!(simple[role]["backdropFilter"], "none");
             assert!(
@@ -225,15 +228,25 @@ mod tests {
                     .unwrap()
                     .starts_with("blur(")
             );
-            assert_eq!(
-                frosted[role]["backdropFilter"],
-                liquid[role]["backdropFilter"]
-            );
+            if role != "toolbar" {
+                assert_eq!(
+                    frosted[role]["backdropFilter"],
+                    liquid[role]["backdropFilter"]
+                );
+            }
         }
         assert_eq!(simple["header"]["backgroundColor"], hex(p.canvas));
         assert_eq!(simple["date"]["backgroundColor"], hex(p.canvas));
         assert_eq!(simple["toolbar"]["glassEffect"], "none");
         assert_eq!(frosted["toolbar"]["glassEffect"], "none");
         assert_eq!(liquid["toolbar"]["glassEffect"], "regular");
+        assert_eq!(liquid["toolbar"]["backdropFilter"], "none");
+        let android12 = styles(p, VisualEffects::Liquid, Some(31), hex);
+        assert_eq!(android12["toolbar"], frosted["toolbar"]);
+        let legacy = styles(p, VisualEffects::Liquid, Some(30), hex);
+        assert_eq!(legacy["header"], simple["header"]);
+        assert_eq!(legacy["date"], simple["date"]);
+        assert_eq!(legacy["toolbar"]["backdropFilter"], "none");
+        assert_eq!(legacy["toolbar"]["glassEffect"], "none");
     }
 }

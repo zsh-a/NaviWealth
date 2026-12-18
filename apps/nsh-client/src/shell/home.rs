@@ -327,28 +327,29 @@ fn tab_content(tab: Tab) -> AnyElement {
     dynamic(move || extension_tab(tab, page_tab, selected.get())).into_element()
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Copy)]
 struct TodayScroll {
-    list: Option<nsh_core::element::ElementRef>,
-    offset: f32,
+    list: nsh_core::element::ElementRef,
+    offset: Stored<f32>,
 }
 
 /// Return the measured scroll offset, not the requested delta: the viewport
 /// can clamp a drag at either end of the content.
 pub(crate) fn scroll_today(delta: f32) -> f32 {
-    let current = global::<TodayScroll>().get_untracked();
-    if let Some(list) = current.list
-        && delta != 0.0
-    {
+    let Some(TodayScroll { list, offset }) = global::<Option<TodayScroll>>().get_untracked() else {
+        return 0.0;
+    };
+    let offset = offset.get();
+    if delta != 0.0 {
         list.scroll_to(
             nsh_core::geometry::Point {
                 x: px(0.),
-                y: px((current.offset + delta.clamp(-16., 16.)).max(0.)),
+                y: px((offset + delta.clamp(-16., 16.)).max(0.)),
             },
             false,
         );
     }
-    current.offset
+    offset
 }
 
 fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String>) -> AnyElement {
@@ -363,17 +364,17 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .and_then(|id| crate::shell::native_slots::NativeSlots::for_tab(tab, id));
     let manage_id = id.clone();
     let list = element_ref();
-    if tab == Tab::Today {
-        global::<TodayScroll>().set(TodayScroll {
-            list: Some(list),
-            offset: 0.,
-        });
+    let today_offset = (tab == Tab::Today).then(|| stored(0.0));
+    if let Some(offset) = today_offset {
+        let scroll = global::<Option<TodayScroll>>();
+        scroll.set(Some(TodayScroll { list, offset }));
         cleanup(move || {
-            global::<TodayScroll>().update(|v| {
-                if v.list == Some(list) {
-                    *v = TodayScroll::default()
-                }
-            })
+            if scroll
+                .get_untracked()
+                .is_some_and(|current| current.list == list)
+            {
+                scroll.set(None);
+            }
         });
     }
     let seen = stored(untracked(|| nav::retap_count(tab)));
@@ -412,13 +413,13 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
     };
     let content = scroll
         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-            if tab == Tab::Today {
-                global::<TodayScroll>().update(|v| v.offset = event.offset.y.0);
-            }
             let offset = event.offset.y.0;
-            // Small reversals near the sticky threshold should not resize the title.
-            if offset <= 16.0 || offset >= 32.0 {
-                nav::set_reading(tab, offset >= 32.0);
+            // Only drag autoscroll reads pixels. Don't publish a signal per frame.
+            if let Some(position) = today_offset {
+                position.replace(offset);
+            }
+            if let Some(compact) = crate::ui::toolbar::title_compaction(offset) {
+                nav::set_reading(tab, compact);
             }
         })
         .flex_1()
@@ -516,14 +517,15 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
 /// can issue new visual queries; the SDK observes the shared navigation.
 fn pane(tab: Tab) -> impl IntoElement {
     let active = computed(move || nav::tab() == tab);
-    let visited = signal(active.get_untracked());
-    // The dock already tracks the gesture. Do not move a restored reading
-    // position or wait for an entrance animation on a cold provider.
-    effect(move || {
-        if active.get() && !visited.get_untracked() {
-            visited.set(true);
-        }
-    });
+    // Latch the first visit in this pane's lifetime, in the same graph pass
+    // as selection. Once mounted, only visibility depends on the active tab.
+    let visited = stored(false);
+    let mounted = move || {
+        visited.with(|seen| {
+            *seen = *seen || active.get();
+            *seen
+        })
+    };
     view()
         .test_id(pane_id(tab))
         .style_with(move |s| {
@@ -540,14 +542,14 @@ fn pane(tab: Tab) -> impl IntoElement {
         // viewport measured so the first frame back has visible scroll cells.
         .style_when(move || !active.get(), |s| s.invisible())
         .pointer_events(move || {
-            if nav::tab() == tab {
+            if active.get() {
                 PointerEvents::Auto
             } else {
                 PointerEvents::None
             }
         })
-        .accessibility_elements_hidden(move || nav::tab() != tab)
-        .child(when(move || visited.get(), move || tab_content(tab)))
+        .accessibility_elements_hidden(move || !active.get())
+        .child(when(mounted, move || tab_content(tab)))
 }
 
 fn pane_id(tab: Tab) -> &'static str {

@@ -1,6 +1,6 @@
 //! Shared layouts for settings navigation and explicit decisions.
 
-use nsh_base::{button, nav_page};
+use nsh_base::nav_page;
 use nsh_core::{element::NavPage, prelude::*};
 
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
     ui::{
         Icon, color, compact, icon, space,
         surface::{hairline, inset_hairline, viewport},
-        theme::motion,
+        toolbar::title_compaction,
     },
 };
 
@@ -26,13 +26,11 @@ fn scrolling(
 ) -> impl IntoElement {
     crate::ui::surface::form_scroll()
         .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-            if let Some(compact) = compact {
-                // Resist jitter as a drag settles around the collapse point.
-                let was = compact.get_untracked();
-                let next = event.offset.y.0 > if was { 12.0 } else { 24.0 };
-                if was != next {
-                    compact.set(next);
-                }
+            if let Some(compact) = compact
+                && let Some(next) = title_compaction(event.offset.y.0)
+                && compact.get_untracked() != next
+            {
+                compact.set(next);
             }
         })
         .test_id("settings-scroll")
@@ -256,36 +254,25 @@ pub(crate) fn setting_details_row(
         view()
             .child(hairline(0.0))
             .child(view().py_4().child(content)),
-        button()
-            .on_press(move || {
-                dismiss_keyboard();
-                haptic(Haptic::Selection);
-                open.update(|v| *v = !*v);
-            })
-            .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))
-            .expanded(move || Some(open.get()))
-            .flex_row()
-            .items_center()
-            .gap(px(compact::GAP))
-            .min_h(px(compact::ROW))
-            .py(px(8.0))
-            .transition_colors()
-            .duration(motion::INSTANT)
-            .hover(|s| s.bg(color::surface_2()))
-            .active(|s| s.bg(color::sunken()))
-            .focus_visible(|s| s.bg(color::surface_2()))
-            .child(compact::glyph(glyph))
-            .child(compact::title_status(
-                move || label().to_owned(),
-                move || {
-                    if open.get() {
-                        String::new()
-                    } else {
-                        summary.get()
-                    }
-                },
-                move || tint.get(),
-            ))
-            .child(crate::ui::surface::disclosure_chevron(open)),
+        compact::row(move || {
+            dismiss_keyboard();
+            haptic(Haptic::Selection);
+            open.update(|v| *v = !*v);
+        })
+        .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))
+        .expanded(move || Some(open.get()))
+        .child(compact::glyph(glyph))
+        .child(compact::title_status(
+            move || label().to_owned(),
+            move || {
+                if open.get() {
+                    String::new()
+                } else {
+                    summary.get()
+                }
+            },
+            move || tint.get(),
+        ))
+        .child(crate::ui::surface::disclosure_chevron(open)),
     )
 }

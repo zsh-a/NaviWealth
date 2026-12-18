@@ -53,13 +53,19 @@ The generic emulator host is useful for layout and scripted UI flows. Use the [a
 
 ### Measure Android navigation
 
-Use a separate debug install with synthetic history. Unlock the emulator and close any sheets. Replace the package below with that install’s ID. Omit `--cold-start` to keep its current process; the flag force-stops that package before measuring startup.
+Use a separate debug install with enough synthetic history to scroll Records in both directions. Clear filters, unlock the emulator and close any sheets. Replace the package below with that install’s ID. Omit `--cold-start` to keep its current process; the flag force-stops that package before measuring startup.
 
 ```bash
 rtk python3 tool/android-performance.py --serial emulator-5554 --package com.naviwealth.app.restoretest --cold-start
 ```
 
-The script checks tab selection, scrolls Records in both directions and returns JSON. Compare repeated runs on the same device, build mode and dataset. Android `TotalTime` measures launch, not time to first usable interaction. `dock_observed_ms` is an upper bound for the dock appearing: it includes UI Automator idle waits and ADB latency. Frame counts, janky frames and p95 frame time cover navigation and scrolling after launch. PSS is the final process memory in KiB, not peak memory. Emulator numbers do not establish physical-device performance.
+The script checks the selected controls in English or Chinese. It resets Android frame counters before each scenario and reports frames, janky frames, jank percentage and p95 in milliseconds under `scenarios`:
+
+- `first_pass` and `warm_tabs`: the same circuit from Today through Records, Assets and Review and back. Only a cold launch gives the first circuit a fresh process.
+- `records_scroll`: two opposing swipes. Unchanged target geometry fails the check rather than counting stationary frames.
+- `review_period`: switch between week and month twice, ending on the original unit. The selected date range can change. The run finishes on Today.
+
+Android `android_launch_ms` is Activity Manager’s TotalTime. `dock_observed_ms` includes UI Automator idle waits and ADB latency. Neither measures time to first usable content. `pss_kib` is final process memory, not peak memory. Compare repeated runs on the same device, build mode and dataset for each visual effect. Emulator measurements do not establish physical-device performance.
 
 ## How CI selects jobs
 

@@ -283,11 +283,15 @@ export function TimelineRow(props: {
   }
   const settle = reflowOnChange(() => String(props.expanded));
   let origin = 0;
+  // Android may dispatch the child press after the parent claimed a swipe
+  // or the row handled a hold. Only a fresh tap should open the record.
+  let handled = false;
   return (
     <View
       ref={settle}
-      onTouchStart={(e) => {
+      onTouchStartCapture={(e) => {
         origin = e.pageX;
+        handled = false;
       }}
       onMoveShouldSetResponder={(_, g) =>
         editable() &&
@@ -295,7 +299,10 @@ export function TimelineRow(props: {
         (props.expanded ? g.dx > 12 : g.dx < -12) &&
         Math.abs(g.dx) > 1.8 * Math.abs(g.dy)
       }
-      onResponderGrant={() => true}
+      onResponderGrant={() => {
+        handled = true;
+        return true;
+      }}
       onResponderRelease={(e) => {
         const dx = e.pageX - origin;
         if (Math.abs(dx) >= 44) {
@@ -313,8 +320,27 @@ export function TimelineRow(props: {
         last={props.last}
         expanded={editable() ? props.expanded : undefined}
         actionsHint={editable() ? tr("长按或左滑显示操作") : undefined}
-        onActions={editable() ? () => toggle(!props.expanded) : undefined}
-        run={() => (props.expanded ? toggle(false) : props.run("open"))}
+        onActions={
+          editable()
+            ? () => {
+                if (handled) {
+                  return;
+                }
+                handled = true;
+                toggle(!props.expanded);
+              }
+            : undefined
+        }
+        run={() => {
+          if (handled) {
+            return;
+          }
+          if (props.expanded) {
+            toggle(false);
+          } else {
+            props.run("open");
+          }
+        }}
       >
         <If when={props.row.summary.type === "meal" && props.row.summary.has_photo}>
           <RecordPhoto

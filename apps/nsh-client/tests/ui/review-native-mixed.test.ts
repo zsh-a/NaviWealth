@@ -195,15 +195,17 @@ test("one calendar day opens records without a chart or a synthetic peak", async
   const time = Date.parse(day + "T12:00:00Z");
   const lunch = { ...meals[0], day, logged_at_ms: time };
   const app = await open("../..", {
-    locale: "en-GB",
+    // Android keeps the device's first weekday even when the test language
+    // changes. Chinese Review always starts on Monday, including Dec 7.
+    locale: "zh-CN",
     clock: { time },
     reducedMotion: true,
     storage: { "fixture.meals": JSON.stringify({ version: 1, meals: [lunch] }) },
     network: {},
     host: { params: { testMode: true } },
   });
-  await app.waitFor("label:Review");
-  await app.press("label:Review");
+  await app.waitFor("label:回顾");
+  await app.press("label:回顾");
   await app.waitFor("id:native-review-overview");
   await app.press("id:review-choose-period");
   await app.waitFor("id:extension-action-jump-0");
@@ -216,7 +218,7 @@ test("one calendar day opens records without a chart or a synthetic peak", async
   await app.waitFor("id:native-records-record-day");
   await app.waitFor("text:本周午餐");
   await app.back();
-  await app.press("label:Records");
+  await app.press("label:记录");
   await app.waitFor("text:本周午餐");
   expect(app.shows("id:extension-action-records-return-today")).toBe(false);
 }, 90000);

@@ -44,23 +44,28 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   await app.waitFor(edit, { state: "gone" });
   expect(app.shows("task-sheet")).toBe(false);
   const pane = "id:pane-records";
+  // Measure the complete touch target, not a fractional text run that can
+  // round outside its clip on Android even when the row is fully visible.
+  const target = "id:extension-action-record-20";
   const deletion = "text:Refresh meal 20";
   // This record lies in the second 16-row native page; reach it by the
   // same automatic append path as ordinary scrolling.
   for (let step = 0; step < 20; step++) {
-    const row = app.layout(deletion);
+    const row = app.layout(target);
     const dock = app.layout("id:floating-dock-bar");
     if (row && !row.clipped && dock && row.y + row.height < dock.y) break;
     await app.scroll(pane, 200);
   }
   // The warm pane must restore the actual row, not just reload its page.
-  const anchor = app.layout(deletion)!;
+  await app.waitFor(target + " >> " + deletion);
+  const anchor = app.layout(target)!;
+  expect(anchor.clipped).toBe(false);
   await app.press("label:Assets");
   await app.waitFor("id:native-assets-overview");
   await app.press("label:Records");
-  await app.waitFor(deletion);
-  expect(Math.abs(app.layout(deletion)!.y - anchor.y)).toBeLessThan(1);
-  await app.press(deletion);
+  await app.waitFor(target + " >> " + deletion);
+  expect(Math.abs(app.layout(target)!.y - anchor.y)).toBeLessThan(1);
+  await app.press(target);
   await app.waitFor("task-sheet >> text:Nutrition");
   const deleteAction = "id:task-body-scroll >> label:Delete meal";
   const action = app.layout(deleteAction);
@@ -77,12 +82,11 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   expect(app.shows(deletion)).toBe(false);
   // A same-filter source revision should refresh the existing depth and
   // retain the reading location, even while the detail sheet covered it.
-  const visibleNeighbor = ["text:Refresh meal 19", "text:Refresh meal 21"].some((selector) => {
-    const row = app.layout(selector);
-    const dock = app.layout("id:floating-dock-bar");
-    return !!row && !!dock && !row.clipped && row.y + row.height < dock.y;
-  });
-  expect(visibleNeighbor).toBe(true);
+  await app.waitFor(target + " >> text:Refresh meal 19");
+  const neighbor = app.layout(target)!;
+  expect(neighbor.clipped).toBe(false);
+  expect(Math.abs(neighbor.y - anchor.y)).toBeLessThan(1);
+  expect(neighbor.y + neighbor.height < app.layout("id:floating-dock-bar")!.y).toBe(true);
 
   await app.press("label:Records");
   await app.waitFor("text:Refresh meal 40");

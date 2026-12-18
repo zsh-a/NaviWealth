@@ -75,6 +75,16 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
       );
     });
     expect(app.shows("id:extension-action-records-next")).toBe(false);
+    // Check the full-width footer as well: the last row can clear the dock
+    // while the return action is still behind it.
+    const clear = () => {
+      const footer = app.layout("id:extension-records-footer");
+      return !!footer && !footer.clipped && footer.y + footer.height <= dock.y - 15;
+    };
+    if (!clear()) await app.scroll("id:pane-records", 360);
+    await app.waitUntil(clear);
+    const back = app.layout("id:extension-action-records-return-today")!;
+    expect(back.y + back.height <= dock.y - 15).toBe(true);
     await app.screenshot(`.nsh/dock-floating-${colorScheme}-timeline-end.png`);
     await app.press(oldest);
     await app.waitFor("task-sheet >> text:Dock meal 01");

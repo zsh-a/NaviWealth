@@ -43,7 +43,7 @@ impl Design {
 
     /// Resolve adaptive colors once for the active theme and appearance.
     pub fn palette(dark: bool) -> Value {
-        let (active, effects) = settings::style_snapshot();
+        let (active, effects, api) = settings::style_snapshot();
         let p = theme::palette_for(active);
         let hex = |role: AdaptiveColor| {
             let color = if dark { role.dark } else { role.light };
@@ -82,7 +82,7 @@ impl Design {
             "loss": hex(theme::market::LOSS),
             "scrim": hex(p.scrim),
             "group": hex(p.panel(effects)),
-            "glass": material::styles(p, effects, hex),
+            "glass": material::styles(p, effects, api, hex),
             "lens": hex(p.lens()),
             "positiveSoft": hex(p.positive_soft),
             "track": hex(p.track),
@@ -271,16 +271,16 @@ pub struct DesignTitleProps {
 /// The SDK owns the surrounding date, toolbar and sticky layout.
 #[component]
 pub fn DesignTitle(props: DesignTitleProps) -> impl IntoElement {
-    text(move || props.title.get())
+    use crate::shell::nav;
+    let heading = text(move || props.title.get())
         .role(AccessibilityRole::Header)
-        .typo(Type::LargeTitle)
         .text_color(theme::color::ink)
         .number_of_lines(1)
-        .shrink_to_fit(0.75)
-        .style_when(
-            move || props.pinned.get() && crate::shell::nav::compact_heading(),
-            |s| s.typo(Type::PageTitle),
-        )
+        .shrink_to_fit(0.75);
+    super::toolbar::reading_title(heading, move || {
+        let tab = props.pinned.get().then(nav::tab);
+        (tab, tab.is_some_and(nav::compact_heading))
+    })
 }
 
 /// The shared line glyphs can be placed freely in extension layouts.

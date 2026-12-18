@@ -181,12 +181,16 @@ fn settings() -> Signal<Settings> {
 }
 
 thread_local! {
-    static ACTIVE_STYLE: std::cell::Cell<(Theme, VisualEffects)> =
-        const { std::cell::Cell::new((Theme::Iris, VisualEffects::Liquid)) };
+    static ACTIVE_STYLE: std::cell::Cell<(Theme, VisualEffects, Option<u16>)> =
+        const { std::cell::Cell::new((Theme::Iris, VisualEffects::Liquid, None)) };
+}
+
+pub fn android_api() -> Option<u16> {
+    cfg!(target_os = "android").then(|| nsh_core::prelude::os_version().0)
 }
 
 /// The synchronous palette bridge runs outside the reactive runtime.
-pub fn style_snapshot() -> (Theme, VisualEffects) {
+pub fn style_snapshot() -> (Theme, VisualEffects, Option<u16>) {
     ACTIVE_STYLE.with(|cell| cell.get())
 }
 
@@ -195,7 +199,7 @@ pub fn theme_snapshot() -> Theme {
 }
 
 fn publish(value: Settings) {
-    ACTIVE_STYLE.with(|cell| cell.set((value.theme, value.visual_effects)));
+    ACTIVE_STYLE.with(|cell| cell.set((value.theme, value.visual_effects, android_api())));
     settings().set(value);
 }
 

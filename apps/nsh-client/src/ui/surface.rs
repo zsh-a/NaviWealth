@@ -283,8 +283,8 @@ mod tests {
                 _ => {}
             }
         }
-        // One card, one shared journal plane, toolbar button, group, header,
-        // sheet, sticky date, composer, dock and photo button. No per-row blur.
-        assert_eq!(samples.len(), 10);
+        // One card, toolbar button, group, header,
+        // sheet, sticky date, composer, dock and photo button. No timeline or per-row blur.
+        assert_eq!(samples.len(), 9);
     }
 }

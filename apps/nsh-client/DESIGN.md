@@ -161,7 +161,7 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 
 - Today pairs spending and intake when width divided by font scale is at least 350 pt, scale is at most 1.2× and the full monetary value fits. Otherwise stack them. On both Today and Records, keep the time rail aligned. If the name and exact amount would compete for width, give the name its own line and pair the meal slot or account with a trailing value below it.
 - Review keeps the week/month switch in the tab header from 340 pt of scaled width. Outside the tab header, put the switch below the dates on the same wrapping line as currency. Keep the status caption below the dates.
-- The shell owns safe areas, Back, the dock and overlays. Signed tab providers own headings, actions, scroll content and page insets. Today, Assets and Review use a pinned heading that contracts after 24 pt of scrolling. Records pins its filters instead. Full pages need no provider frame; contributions retain attribution. Keep the final row clear of the dock by 16 pt beyond its full bottom inset.
+- The shell owns safe areas, Back, the dock and overlays. Signed tab providers own headings, actions, scroll content and page insets. Today, Assets and Review pin the heading; Records pins its filters instead. Pinned titles and Settings headings contract at 32 pt and expand at 16 pt. Scale around the leading edge without reflowing adjacent dates or controls. On return or with reduced motion, apply the target size immediately. Full pages need no provider frame; contributions retain attribution. Keep the final row clear of the dock by 16 pt beyond its full bottom inset.
 
 ## Elevation & Depth
 
@@ -172,14 +172,14 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 **Frost the backdrop, never the content.** [Native materials](src/ui/material.rs) supply both the host and [SDK surfaces](../../extensions/sdk/ui/layout.tsx) through the design palette. Keep amounts, plot marks, labels and icons sharp. On Android 12 and above, share one live backdrop per surface instead of filtering individual rows.
 
 - Groups, proposals and focus bands: 18 pt blur, 58% light or 72% dark surface tint. A 0.5 pt edge catches light at the top. Fade the highlight before the midpoint.
-- Use 24 pt blur with just 5% canvas tint to let the light continue through page titles. Sticky dates and filters use 84% to keep passing photos from competing with the text. Records shares one viewport-sized backdrop across recycled cells.
+- Use 24 pt blur with just 5% canvas tint to let the light continue through page titles. Sticky dates and filters use 12 pt blur and 84% tint to keep passing photos from competing with the text. The Records timeline tints the stationary wash directly. Only the overlays sample the moving entries.
 - Floating controls: pair a narrow contact shadow with a wider, softer shadow. Use 24 pt blur and 74% surface tint on the composer and frosted dock. Keep a separate media mask behind white controls on photos.
-- On Android 13 and above, reserve refraction for the dock, pencil and toolbar controls. Keep the selection lens flat and disable interactive refraction under reduced motion.
+- On Android 13 and above, reserve refraction for the dock, pencil and toolbar controls. Use a single sample: refracted controls need no second blur. Keep the selection lens flat and disable interactive refraction under reduced motion.
 - Sheets and pickers: 32 pt blur, 87% tint above the scrim. On Android 8–11 keep the panel tint over the fixed page wash and use opaque overlays above scrolling content.
 
 ## Shapes
 
-Use a capsule for the dock and continuous corners on sheets, the composer and task groups. Buttons, chips and exclusive choices are round-ended. Keep icon buttons circular. Use the shared [line glyphs](src/ui/icons.rs) on a 24 pt grid with 1.8 pt round strokes, visible labels for tabs and localized accessible names for actions.
+Use a capsule for the dock and continuous corners on sheets, the composer and task groups. Buttons, chips and exclusive choices are round-ended. Keep icon buttons circular. Use 12 pt continuous corners for the pressed state of compact management rows inside 16 pt groups. Use the shared [line glyphs](src/ui/icons.rs) on a 24 pt grid with 1.8 pt round strokes, visible labels for tabs and localized accessible names for actions.
 
 ### App mark: Leaf · 翻卷
 

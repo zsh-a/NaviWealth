@@ -22,6 +22,8 @@ pub fn glyph(glyph: Icon) -> View {
 /// Pressable list row with a full-width target and a compact minimum height.
 pub fn row(press: impl Fn() + 'static) -> nsh_base::ButtonElement {
     row_button(press)
+        .rounded(px(super::radius::WELL))
+        .border_curve(BorderCurve::Continuous)
         .min_h(px(ROW))
         .px_0()
         .py(px(8.0))

@@ -199,8 +199,8 @@ pub(super) fn set_reading(tab: Tab, scrolled: bool) {
     }
 }
 
-pub(crate) fn compact_heading() -> bool {
-    global::<Reading>().get().0[tab_slot(tab())]
+pub(crate) fn compact_heading(tab: Tab) -> bool {
+    global::<Reading>().get().0[tab_slot(tab)]
 }
 
 /// The chosen tab (tracked).

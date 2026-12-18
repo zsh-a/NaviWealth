@@ -16,7 +16,7 @@ The shell supplies the safe area, outer scroll, dock and Back. A tab owns its he
 
 ### Layout and selection
 
-For tabs, use `<Screen pinTitle>` to keep the title and actions visible. The title shrinks after the first 24 points of scrolling. Put a date in `context` and toolbar buttons in `actions`.
+For tabs, use `<Screen pinTitle>` to keep the title and actions visible. The title scales down at 32 points of scrolling and expands at 16 without moving adjacent controls. Put a date in `context` and toolbar buttons in `actions`.
 
 Use a `FocusBand` inside the page gutter for a related set of figures, a chart with its readout, or a connection. Use `SettingsGroup` for related controls. Both follow the visual effects setting through `Design.palette`: Simple uses solid surfaces, Frosted adds live blur on Android 12 and above, and Liquid adds highlights and refractive controls on supported devices. Use the SDK’s reactive `palette()` accessor so an effects change updates mounted pages even when the color theme stays the same. Keep ordinary rows flat and let the host choose the tint, edge and blur for each surface. If you own a sticky date header, spread `glassStyle(p(), "date")` into its style, where `p` is the accessor from `palette()`. Keep the blur on the header, not on each transaction or photo.
 
