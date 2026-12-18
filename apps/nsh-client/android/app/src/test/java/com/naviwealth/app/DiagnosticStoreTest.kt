@@ -74,7 +74,7 @@ class DiagnosticStoreTest {
         val report = record(fields = DiagnosticFields("app", "export.summary", "success", details = mapOf(
             "dropped" to 0L, "suppressed" to 0L, "callbacks" to 0L, "allowlisted_callbacks" to 0L,
             "disabled_callbacks" to 0L, "detailed_until_ms" to 0L, "build_number" to 100L,
-            "nsh_version" to "0.10.0", "wechat_version" to "8.0.66", "device_model" to "Example Phone")))
+            "nsh_version" to "0.10.1", "wechat_version" to "8.0.66", "device_model" to "Example Phone")))
         val store = DiagnosticStore(temp.newFolder())
         val target = temp.newFile("summary.jsonl")
         store.export(target, now, listOf(report))

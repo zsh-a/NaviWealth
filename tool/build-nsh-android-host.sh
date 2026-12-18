@@ -6,7 +6,7 @@ repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app_dir="$repo_dir/apps/nsh-client"
 host_dir="$app_dir/android"
 nsh_bin="${NSH_BIN:-$(command -v nsh)}"
-nsh_version=0.10.0
+nsh_version=0.10.1
 if [[ "$("$nsh_bin" --version)" != "nsh $nsh_version "* ]]; then
   echo "NSH $nsh_version is required; set NSH_BIN to the pinned CLI." >&2
   exit 1
@@ -45,7 +45,7 @@ if [[ -z "$nsh_aar" || ! -f "$nsh_aar" ]]; then
     curl -fsSL --retry 3 "https://github.com/longbridge/nsh/releases/download/v$nsh_version/nsh-embed-android.zip" -o "$archive.download"
     mv "$archive.download" "$archive"
   fi
-  printf 'd9d15c5fa2893718b47f308d44467ffa748c3b20a48a2e730219576ea9372db8  %s\n' "$archive" | sha256sum -c -
+  printf '0ca6a19943dd2a2bbde5deb31962554875a0c6e41e157e8a350dc4931d68b888  %s\n' "$archive" | sha256sum -c -
   python3 - "$archive" "$nsh_aar" <<'PYTHON'
 import pathlib, sys, zipfile
 with zipfile.ZipFile(sys.argv[1]) as archive:
@@ -57,7 +57,7 @@ import pathlib, hashlib, sys, zipfile
 out = pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(sys.argv[1]) as aar:
     classes = aar.read("classes.jar")
-    if hashlib.sha256(classes).hexdigest() != "6ac1c16795852291a4bdc4fc7c0b407ceaf1ae927b70057e927208255981815e":
+    if hashlib.sha256(classes).hexdigest() != "450bc60a5425961e7e161db48e46bb1d65edbb24c8409b0f9412294c2b907ae2":
         raise SystemExit(f"The NSH Java runtime must match the pinned {sys.argv[4]} release")
     (out / "classes.jar").write_bytes(classes)
     (out / "proguard.txt").write_bytes(aar.read("proguard.txt"))

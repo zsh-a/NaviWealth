@@ -12,7 +12,7 @@ and commits confirmed records.
 
 ## Build
 
-Use NSH **0.10.0**, Android SDK/API 35, build tools 35.0.1, an Android NDK for
+Use NSH **0.10.1**, Android SDK/API 35, build tools 35.0.1, an Android NDK for
 NSH's native build, and JDK 17. The checked Gradle wrapper pins Gradle 8.13;
 AGP 8.9.2 and Kotlin 2.1.20 are pinned in the build files. Target API 35 stays
 aligned with the validated NSH host; newer SDKs preinstalled on CI runners do
@@ -33,7 +33,7 @@ building the mixed native library. `prepare` builds the mixed APK and extracts
 inputs without running Gradle. `NSH_BIN` selects the CLI; `NSH_MIXED_APK` can
 reuse a previously built mixed APK; `NSH_ANDROID_AAR` can select the matching
 SDK. The script checks or installs the CLI-matched Android runtime,
-before pinning the runtime path, and verifies the exact 0.10.0 Java SDK digest. The default embedding
+before pinning the runtime path, and verifies the exact 0.10.1 Java SDK digest. The default embedding
 SDK download also verifies its pinned official release archive checksum.
 
 The unified `nsh client` workflow checks host changes with JVM tests and strict
@@ -63,7 +63,7 @@ Android extracts them during installation, reducing the download size at the
 cost of additional installed storage compared with mapping uncompressed
 libraries directly from the APK.
 
-NSH 0.10.0 analyzes the mixed entry and selects release runner features rather
+NSH 0.10.1 analyzes the mixed entry and selects release runner features rather
 than building its full default runtime. Keep `plot` in `nsh.json` because
 extension bundles loaded after startup use it; JS, SVG and the updater are
 selected by the entry. NSH packages the native library with the generated

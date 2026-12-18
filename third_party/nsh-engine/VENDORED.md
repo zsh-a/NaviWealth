@@ -1,8 +1,8 @@
-# NSH engine 0.10.0
+# NSH engine 0.10.1
 
-Source: the published [`nsh-engine` 0.10.0 crate](https://crates.io/crates/nsh-engine/0.10.0), upstream
+Source: the published [`nsh-engine` 0.10.1 crate](https://crates.io/crates/nsh-engine/0.10.1), upstream
 [`longbridge/nsh`](https://github.com/longbridge/nsh), commit
-`292a3489fbffc1002c8f6b70df44212d704f5316` (the crate's `.cargo_vcs_info.json`). Apache-2.0, see
+`b799cb02bf7b01ffec81b2d2df6b42fee56f9b74` (the crate's `.cargo_vcs_info.json`). Apache-2.0, see
 [license](LICENSE-APACHE). The production source is retained. The upstream
 split-module integration tests are retained as `tests/module_source.rs` and
 exercise registered sources, independent engines, claimed errors and normal platform fallback;
@@ -25,7 +25,7 @@ still resolve to the right file.
 
 Both the app manifest and its `.cargo/config.toml` select this snapshot. The
 latter also applies to NSH CLI-generated Android and headless workspaces.
-NSH 0.10's [launch extensions](https://github.com/longbridge/nsh/blob/v0.10.0/docs/dev/extensions.md)
+NSH 0.10's [launch extensions](https://github.com/longbridge/nsh/blob/v0.10.1/docs/dev/extensions.md)
 load a fixed set at startup. They cannot supply a new signed module to a
 running engine after the owner installs, updates or restores it. Remove the
 patch when the host can serve a split-module import on demand upstream.
