@@ -314,7 +314,6 @@ fn tab_item(
     tab()
         .selected(chosen)
         .on_press(move |_: &()| {
-            haptic(Haptic::Selection);
             if chosen() {
                 nav::retap(tab_of);
             } else {

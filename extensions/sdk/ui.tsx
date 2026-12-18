@@ -25,7 +25,7 @@ export {
   Stack,
   Surface,
 } from "./ui/layout";
-export { DisclosureChevron, duration, pressed, Reveal } from "./ui/motion";
+export { DisclosureChevron, duration, pressed, Reveal, reflowOnChange } from "./ui/motion";
 export {
   DesignIcon,
   DesignText,
@@ -38,6 +38,8 @@ export {
 export {
   ContinuousList,
   QueryContent,
+  TabPlaceholder,
+  TabQueryContent,
   useLoadingHint,
   useSwitchHint,
 } from "./ui/resources";

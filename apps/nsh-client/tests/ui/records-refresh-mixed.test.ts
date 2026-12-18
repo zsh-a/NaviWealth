@@ -40,6 +40,13 @@ test("record deletion refreshes the loaded native prefix without losing older ro
     if (row && !row.clipped && dock && row.y + row.height < dock.y) break;
     await app.scroll(pane, 200);
   }
+  // The warm pane must restore the actual row, not just reload its page.
+  const anchor = app.layout(deletion)!;
+  await app.press("label:Assets");
+  await app.waitFor("id:native-assets-overview");
+  await app.press("label:Records");
+  await app.waitFor(deletion);
+  expect(Math.abs(app.layout(deletion)!.y - anchor.y)).toBeLessThan(1);
   await app.press(deletion);
   await app.waitFor("task-sheet >> text:Nutrition");
   const deleteAction = "id:task-body-scroll >> label:Delete meal";

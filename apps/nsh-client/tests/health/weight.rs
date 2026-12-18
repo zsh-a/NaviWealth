@@ -28,6 +28,9 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
     seed_weight(dir.path(), 70.0);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("id:extension-action-body")?;
+    app.wait_for("id:extension-action-all-today-records >> text:Day details (1)")?;
+    assert!(!app.shows("id:extension-action-all-today-records >> text:Recent"));
+    assert!(!app.shows("id:extension-action-latest-record"));
     app.press_ready("id:extension-action-body")?;
     app.press_ready("Edit weight")?;
     app.wait_for("Save weight")?;

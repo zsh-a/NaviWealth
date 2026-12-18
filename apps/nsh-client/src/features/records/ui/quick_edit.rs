@@ -30,7 +30,7 @@ fn form<T: 'static>(
     target: Target,
     current: Option<String>,
     parse: impl Fn(&str) -> Option<T> + Copy + 'static,
-    apply: impl Fn(Option<T>) -> Result<(), String> + 'static,
+    apply: impl Fn(Option<T>) -> Result<(), String> + Copy + 'static,
 ) -> impl IntoElement {
     let draft = signal(current.unwrap_or_default());
     let value = move || {
@@ -63,6 +63,21 @@ fn form<T: 'static>(
         error,
         saved,
     } = target;
+    let save = move || {
+        if !open.get_untracked() || asking.get_untracked() {
+            return false;
+        }
+        let Ok(next) = untracked(value) else {
+            return false;
+        };
+        if let Err(error) = apply(next) {
+            show_toast(error, None);
+            return false;
+        }
+        show_toast(saved, None);
+        close();
+        true
+    };
     task_sheet(
         move || open.get(),
         cancel,
@@ -76,6 +91,7 @@ fn form<T: 'static>(
                 move || title,
                 initial_focus(),
                 invalid,
+                save,
             ))
             .child(note(
                 move || Some(if invalid() { error } else { hint }.into()),
@@ -84,18 +100,7 @@ fn form<T: 'static>(
         Btn::primary()
             .label(|| copy("Save", "保存").into())
             .disabled(invalid)
-            .on_save(move || {
-                let Ok(next) = untracked(value) else {
-                    return false;
-                };
-                if let Err(error) = apply(next) {
-                    show_toast(error, None);
-                    return false;
-                }
-                show_toast(saved, None);
-                close();
-                true
-            }),
+            .on_save(save),
     )
 }
 

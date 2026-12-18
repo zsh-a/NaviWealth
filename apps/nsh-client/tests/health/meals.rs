@@ -113,7 +113,20 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     );
     // Records renders the saved local image without exposing its file to TSX.
     app.press_ready("label:Records")?;
+    app.wait_for("id:record-photo-frame")?;
+    let frame = app
+        .screen()
+        .layout("id:record-photo-frame")?
+        .unwrap()
+        .bounds;
     app.wait_for("id:extension-record-photo")?;
+    assert_eq!(
+        app.screen()
+            .layout("id:extension-record-photo")?
+            .unwrap()
+            .bounds,
+        frame
+    );
     app.press_ready("id:extension-action-record-0")?;
     app.wait_for("task-sheet >> label:Meal photo")?;
     Ok(())

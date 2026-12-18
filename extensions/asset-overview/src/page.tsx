@@ -6,7 +6,7 @@ import { shiftDay } from "naviwealth-sdk/dates";
 import { useInfiniteQuery, usePageGroup, useQuery } from "naviwealth-sdk/queries";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { QueryContent, Screen } from "naviwealth-sdk/ui";
+import { QueryContent, Screen, TabQueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, effect, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
@@ -116,7 +116,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
           : []),
       ]}
     >
-      <QueryContent
+      <TabQueryContent
         query={portfolio}
         render={(data) => (
           <PortfolioPage

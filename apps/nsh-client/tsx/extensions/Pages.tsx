@@ -1,9 +1,15 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { computed, untracked, View } from "nsh";
+import { cleanup, computed, effect, untracked, View } from "nsh";
 import type { Accessor } from "nsh";
 import { NativePages } from "naviwealth/native";
 import type { FeatureInput, PageScope } from "naviwealth-sdk/runtime";
-import { Recovery, RenderModule, type ModuleRef } from "naviwealth-sdk/modules";
+import {
+  isLinked,
+  loadModule,
+  Recovery,
+  RenderModule,
+  type ModuleRef,
+} from "naviwealth-sdk/modules";
 
 interface Feature {
   extension: string;
@@ -30,7 +36,38 @@ function observe<T>(connect: () => Promise<Accessor<T>>) {
 }
 
 export function watchNavigation() {
-  return observe(() => NativePages.navigation() as Promise<Accessor<Navigation>>);
+  const nav = observe(() => NativePages.navigation() as Promise<Accessor<Navigation>>);
+  // Link one built-in provider at a time after the active tab has settled.
+  // No hidden components, query subscriptions or third-party module execution.
+  // The actual mount shares the in-flight import and owns recovery on failure.
+  effect(() => {
+    const current = nav.value();
+    if (!current?.home) return;
+    const tabs = (["today", "records", "assets", "review"] as const).filter((tab) => {
+      const page = current.providers[tab];
+      return tab !== current.tab && page?.bundled && !isLinked(page);
+    });
+    if (!tabs.length) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = async () => {
+      const tab = tabs.shift();
+      if (!tab || cancelled) return;
+      const page = current.providers[tab]!;
+      try {
+        await loadModule(page.extension, page.module, { type: "tab", tab });
+      } catch {
+        // importModule drops rejected revisions; opening the tab retries.
+      }
+      if (!cancelled && tabs.length) timer = setTimeout(next, 180);
+    };
+    timer = setTimeout(next, 480);
+    cleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+    });
+  });
+  return nav;
 }
 
 type NavigationSource = ReturnType<typeof watchNavigation>;

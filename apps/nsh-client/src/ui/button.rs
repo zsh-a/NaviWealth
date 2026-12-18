@@ -17,6 +17,14 @@ use super::{
     theme::{Type, color, material, motion, size},
 };
 
+pub(super) fn save_feedback(saved: bool) {
+    haptic(Haptic::Notification(if saved {
+        HapticNotification::Success
+    } else {
+        HapticNotification::Error
+    }));
+}
+
 /// What a button means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Variant {
@@ -210,13 +218,7 @@ impl Btn {
 
     /// Synchronous saves signal the outcome rather than the tap.
     pub fn on_save(self, save: impl Fn() -> bool + 'static) -> ButtonElement {
-        self.build(move || {
-            haptic(Haptic::Notification(if save() {
-                HapticNotification::Success
-            } else {
-                HapticNotification::Error
-            }));
-        })
+        self.build(move || save_feedback(save()))
     }
 
     fn build(self, press: impl Fn() + 'static) -> ButtonElement {

@@ -16,13 +16,15 @@ import {
   palette,
   pressed,
   Row,
+  reflowOnChange,
   Screen,
   Surface,
+  TabPlaceholder,
   Tabs,
   textStyle,
 } from "naviwealth-sdk/ui";
 import type { Accessor } from "nsh";
-import { batch, cleanup, computed, effect, signal, untracked, View } from "nsh";
+import { batch, cleanup, computed, effect, reduceMotion, signal, untracked, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import type { ViewRef } from "nsh/types";
 import { tr } from "./i18n";
@@ -81,6 +83,10 @@ function Timeline(props: {
   function changeSearch(value: string) {
     searchInput.set(value);
     clearTimeout(searchTimer);
+    if (!value.trim()) {
+      search.set("");
+      return;
+    }
     searchTimer = setTimeout(() => {
       // Only the settled text invalidates the native record query.
       search.set(value);
@@ -141,7 +147,7 @@ function Timeline(props: {
   }
   function returnToday() {
     end.set(undefined);
-    top?.reveal({ vertical: "start", animated: false });
+    top?.reveal({ vertical: "start", animated: !reduceMotion() });
   }
   type Anchor = { revision: number; extension: string } & (
     | { day: string; filter: Kind }
@@ -342,8 +348,11 @@ function Timeline(props: {
       )}
     </View>
   );
+  const settleTools = reflowOnChange(() =>
+    [toolsOpen(), filterOpen(), filterOpen() && rangeOpen()].join(":"),
+  );
   const body = () => (
-    <View style={{ gap: 8 }}>
+    <View ref={settleTools} style={{ gap: 8 }}>
       {props.error && <Note error>{props.error}</Note>}
       {clockError() && <Note error>{clockError()}</Note>}
       {anchorError() && <Note error>{tr("暂时无法在时间线内定位日期，可以打开单日记录。")}</Note>}
@@ -518,6 +527,10 @@ function Timeline(props: {
               autoFocus
               returnKeyType="search"
               submitBehavior="blurAndSubmit"
+              onSubmit={() => {
+                clearTimeout(searchTimer);
+                search.set(searchInput());
+              }}
               onFocus={() => typing.set(true)}
               onBlur={() => typing.set(false)}
               value={searchInput()}
@@ -683,84 +696,89 @@ function Timeline(props: {
               />
             ) : null,
           )}
-        <ContinuousList<TimelineItem>
-          testID="records-timeline"
-          feedbackInset={p().gutter}
-          items={projection().items}
-          resource={query}
-          keyExtractor={(item) => item.key}
-          stickyHeaderIndices={projection().headers}
-          stickyHeaderOffset={tabsHeight()}
-          estimatedItemSize={64}
-          moreLabel={tr("加载更早记录")}
-          loadingLabel={tr("正在加载更早记录…")}
-          endContent={
-            !focus &&
-            (end() || projection().items.at(-1)?.day !== current()) && (
-              <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
-                {(query.total() ?? 0) > 16 && (
-                  <Note>
-                    {period() !== HISTORY_DAYS ? tr("已到所选日期范围末尾") : tr("已到最早记录")}
-                  </Note>
-                )}
-                <Action label={tr("回到今天")} id="records-return-today" run={returnToday} />
-              </View>
-            )
-          }
+        <If
+          when={!!query.display() || !!query.error() || !!clockError()}
+          else={<TabPlaceholder list />}
         >
-          {(read) => {
-            const record = () => {
-              const item = read();
-              return item.type === "record" ? item : null;
-            };
-            const detail = () => {
-              const item = read();
-              return item.type === "day" ? item.detail : undefined;
-            };
-            return (
-              <If
-                when={record()}
-                else={
-                  <If
-                    when={detail()}
-                    else={
-                      <View
-                        style={{
-                          paddingHorizontal: p().gutter,
-                          paddingVertical: 8,
-                          backgroundColor: p().canvas,
-                        }}
-                      >
-                        <DesignText variant="headline">
-                          {dateLabel(read().day, current()).date}
-                        </DesignText>
-                      </View>
-                    }
-                  >
-                    {(day) => (
-                      <DateBand
-                        day={day()}
-                        kind={shown().kind}
-                        filtered={shown().filtered}
-                        current={current()}
-                      />
-                    )}
-                  </If>
-                }
-              >
-                {(item) => (
-                  <TimelineRow
-                    row={item().row}
-                    scope={props.scope}
-                    index={item().index}
-                    last={item().last}
-                    run={() => openRecord(item().row)}
-                  />
-                )}
-              </If>
-            );
-          }}
-        </ContinuousList>
+          <ContinuousList<TimelineItem>
+            testID="records-timeline"
+            feedbackInset={p().gutter}
+            items={projection().items}
+            resource={query}
+            keyExtractor={(item) => item.key}
+            stickyHeaderIndices={projection().headers}
+            stickyHeaderOffset={tabsHeight()}
+            estimatedItemSize={64}
+            moreLabel={tr("加载更早记录")}
+            loadingLabel={tr("正在加载更早记录…")}
+            endContent={
+              !focus &&
+              (end() || projection().items.at(-1)?.day !== current()) && (
+                <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
+                  {(query.total() ?? 0) > 16 && (
+                    <Note>
+                      {period() !== HISTORY_DAYS ? tr("已到所选日期范围末尾") : tr("已到最早记录")}
+                    </Note>
+                  )}
+                  <Action label={tr("回到今天")} id="records-return-today" run={returnToday} />
+                </View>
+              )
+            }
+          >
+            {(read) => {
+              const record = () => {
+                const item = read();
+                return item.type === "record" ? item : null;
+              };
+              const detail = () => {
+                const item = read();
+                return item.type === "day" ? item.detail : undefined;
+              };
+              return (
+                <If
+                  when={record()}
+                  else={
+                    <If
+                      when={detail()}
+                      else={
+                        <View
+                          style={{
+                            paddingHorizontal: p().gutter,
+                            paddingVertical: 8,
+                            backgroundColor: p().canvas,
+                          }}
+                        >
+                          <DesignText variant="headline">
+                            {dateLabel(read().day, current()).date}
+                          </DesignText>
+                        </View>
+                      }
+                    >
+                      {(day) => (
+                        <DateBand
+                          day={day()}
+                          kind={shown().kind}
+                          filtered={shown().filtered}
+                          current={current()}
+                        />
+                      )}
+                    </If>
+                  }
+                >
+                  {(item) => (
+                    <TimelineRow
+                      row={item().row}
+                      scope={props.scope}
+                      index={item().index}
+                      last={item().last}
+                      run={() => openRecord(item().row)}
+                    />
+                  )}
+                </If>
+              );
+            }}
+          </ContinuousList>
+        </If>
       </View>
     </View>
   );

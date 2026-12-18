@@ -113,6 +113,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     let value = signal(start);
     let asking = signal(false);
     let close = move |whole: bool| {
+        dismiss_keyboard();
         open.set(None);
         if whole {
             overview.set(None);
@@ -132,10 +133,13 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     let parsed = move || value.with(|v| parse_number(v));
     let error = move || attempted.get() && !parsed().is_some_and(valid_kg);
     let save = move || {
+        if open.get_untracked() != Some(day) || asking.get_untracked() {
+            return false;
+        }
         attempted.set(true);
         if let Some(kg) = untracked(parsed).filter(|kg| valid_kg(*kg)) {
             if weights::set(day, kg) {
-                open.set(None);
+                close(false);
                 return true;
             }
             write_error.set(Some(s().error_transaction_storage));
@@ -175,7 +179,14 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     let kg_focus = crate::ui::sheet::initial_focus();
     let body = view()
         .gap_2()
-        .child(solo_number(value, || "kg", || s().weight, kg_focus, error))
+        .child(solo_number(
+            value,
+            || "kg",
+            || s().weight,
+            kg_focus,
+            error,
+            save,
+        ))
         .child(note(
             move || {
                 if error() {

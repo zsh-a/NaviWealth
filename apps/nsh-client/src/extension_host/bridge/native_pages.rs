@@ -159,6 +159,7 @@ fn module_ref(owner: &Extension) -> Value {
     json!({
         "extension": owner.manifest().id,
         "module": module_key(owner),
+        "bundled": owner.bundled(),
         "granted": owner.granted,
         "name": owner.manifest().name,
         "page": owner.manifest().slots.contains(&Slot::ExtensionPage),

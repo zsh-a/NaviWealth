@@ -155,7 +155,8 @@ pub struct DesignPendingProps {
     pub label: Prop<String>,
 }
 
-/// Match the SDK header while a cold tab links. Only slow imports need a progress indicator.
+/// Match the SDK header while a cold tab links. Only slow imports need a
+/// progress indicator. Keep the first group in the same column as the result.
 #[component]
 pub fn DesignPending(props: DesignPendingProps) -> impl IntoElement {
     use crate::i18n::s;
@@ -179,35 +180,71 @@ pub fn DesignPending(props: DesignPendingProps) -> impl IntoElement {
                     );
             }
         };
-        view().pt(px(4.0)).px(px(theme::space::GUTTER)).child(
-            view()
-                .min_h(px(theme::size::TOUCH))
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text(title)
-                        .flex_1()
-                        .typo(Type::LargeTitle)
-                        .text_color(theme::color::ink),
-                )
-                .child(when(
-                    move || !props.label.get().is_empty(),
-                    move || {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                text(move || props.label.get())
-                                    .typo(Type::Subhead)
-                                    .text_color(theme::color::muted()),
-                            )
-                            .child(super::feedback::spinner(18.0, theme::color::accent()))
-                    },
-                )),
-        )
+        let records = props.tab.get() == "records";
+        view()
+            .pt(px(4.0))
+            .px(px(theme::space::GUTTER))
+            .child(
+                view()
+                    .min_h(px(theme::size::TOUCH))
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(title)
+                            .flex_1()
+                            .typo(Type::LargeTitle)
+                            .text_color(theme::color::ink),
+                    )
+                    .child(when(
+                        move || !props.label.get().is_empty(),
+                        move || {
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    text(move || props.label.get())
+                                        .typo(Type::Subhead)
+                                        .text_color(theme::color::muted()),
+                                )
+                                .child(super::feedback::spinner(18.0, theme::color::accent()))
+                        },
+                    )),
+            )
+            // Module linking can occupy the script thread before a delayed
+            // progress label runs. Paint geometry with the first native frame.
+            .child(tab_placeholder(records))
     })
+}
+
+fn tab_placeholder(records: bool) -> impl IntoElement {
+    let bars = if records {
+        [(0.76, 26.0), (0.58, 26.0), (0.86, 26.0)]
+    } else {
+        [(0.32, 12.0), (0.64, 30.0), (0.48, 12.0)]
+    };
+    let bar = |fraction, height| {
+        view()
+            .w(relative(fraction))
+            .h(px(height))
+            .rounded_full()
+            .bg(theme::color::line().opacity(0.65))
+    };
+    view()
+        .mt_3()
+        .gap_3()
+        .accessibility_elements_hidden(true)
+        .child(records.then(|| bar(1.0, 38.0)))
+        .child(
+            view()
+                .mx(px(-8.0))
+                .p_4()
+                .gap(px(14.0))
+                .rounded(px(radius::CARD))
+                .bg(theme::color::surface().opacity(0.65))
+                .children(bars.map(|(width, height)| bar(width, height))),
+        )
 }
 
 /// A tab title follows the reading position of the active pane.

@@ -11,6 +11,7 @@ import { useLoadingHint } from "./ui/resources";
 export interface ModuleRef {
   extension: string;
   module: string;
+  bundled: boolean;
   granted: NaviExtension.Permission[];
   name: string;
   page: boolean;
@@ -23,7 +24,12 @@ declare function __nsh_import(id: string, needs: string[]): Promise<ModuleExport
 type ModuleExports = Partial<Record<ExportName, Component<NativePageProps>>> &
   Record<string, unknown>;
 export type ExportName = "Page" | "Contribution";
-const modules = new Map<string, { id: string; promise: Promise<ModuleExports> }>();
+type Link = { id: string; promise: Promise<ModuleExports>; ready?: ModuleExports };
+const modules = new Map<string, Link>();
+
+export function isLinked(ref: ModuleRef) {
+  return modules.get(ref.extension)?.id === ref.module;
+}
 
 // Both component mounts and named handlers share one in-flight import per
 // exact revision. The Rust source resolver consumes its staged source once.
@@ -33,12 +39,18 @@ function importModule(extension: string, id: string, stage: () => Promise<unknow
     return existing.promise;
   }
   const promise = stage().then(() => __nsh_import(id, []));
-  modules.set(extension, { id, promise });
-  void promise.catch(() => {
-    if (modules.get(extension)?.promise === promise) {
-      modules.delete(extension);
-    }
-  });
+  const link: Link = { id, promise };
+  modules.set(extension, link);
+  void promise.then(
+    (value) => {
+      link.ready = value;
+    },
+    () => {
+      if (modules.get(extension) === link) {
+        modules.delete(extension);
+      }
+    },
+  );
   return promise;
 }
 
@@ -58,7 +70,7 @@ export async function invokeHandler(request: unknown): Promise<unknown> {
   return handler(input);
 }
 
-function loadModule(extension: string, id: string, scope: PageScope) {
+export function loadModule(extension: string, id: string, scope: PageScope) {
   return importModule(extension, id, () => NativePages.stageModule(extension, scope, id));
 }
 
@@ -89,13 +101,18 @@ export function RenderModule(props: {
   // Start once, on first activation. A late import warms the code but must
   // not mount a hidden tab. Once mounted it retains its scroll and local state.
   const started = computed((last?: boolean): boolean => last || props.active);
-  const loaded = resource(started, async () => {
-    const exports = await loadModule(ref.extension, ref.module, scope);
+  const component = (exports: ModuleExports) => {
     const view = exports[props.exportName];
     if (typeof view !== "function") {
       throw new Error(tr("扩展模块未导出 %{exportName} 组件", { exportName: props.exportName }));
     }
     return { view };
+  };
+  const loaded = resource(started, () => {
+    const link = modules.get(ref.extension);
+    return link?.id === ref.module && link.ready
+      ? component(link.ready)
+      : loadModule(ref.extension, ref.module, scope).then(component);
   });
   const mounted = computed((last?: boolean): boolean => last || (props.active && !!loaded()));
   const hint = useLoadingHint(() => props.active && loaded.loading());

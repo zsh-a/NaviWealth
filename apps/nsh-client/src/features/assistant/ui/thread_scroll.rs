@@ -44,18 +44,19 @@ impl ThreadScroll {
         self.offset.set(offset);
         let geometry = (event.content_size.height.0, event.size.height.0);
         let prior_geometry = self.scroll_geometry.replace(Some(geometry));
-        let near_end = geometry.0 - geometry.1 - offset < 80.0;
+        let remaining = geometry.0 - geometry.1 - offset;
         if self.prepend_anchor.with(|anchor| anchor.is_some()) {
             return false;
         }
-        if near_end {
+        // A short upward gesture is still a request to read. A resizing
+        // keyboard or streaming bubble is not a gesture. Resume at the end.
+        let moved_up = prior_geometry == Some(geometry) && offset < prior_offset - 0.5;
+        if remaining <= 2.0 {
             self.following.set(true);
-        } else if offset < prior_offset - 0.5
-            || (prior_geometry == Some(geometry) && (offset - prior_offset).abs() > 0.5)
-        {
+        } else if moved_up {
             self.following.set(false);
         }
-        prior_geometry == Some(geometry) && offset < prior_offset - 0.5 && offset <= 96.0
+        moved_up && offset <= 96.0
     }
 
     /// The newly inserted rows are above the old viewport; keep its distance
@@ -122,7 +123,8 @@ impl ThreadScroll {
             });
             let target = (old_offset + height - old_height).max(0.0);
             self.owner.run(|| {
-                set_timeout(Duration::from_millis(16), move || {
+                spawn(async move {
+                    next_frame().await;
                     if self.anchor_generation.try_with(|generation| *generation) == Some(ticket) {
                         self.following.try_set(false);
                         self.offset.try_set(target);
@@ -144,7 +146,7 @@ impl ThreadScroll {
     }
 
     /// Stream bursts can update the reply several times before the next
-    /// layout; issue one scroll-to-end instead of queuing one timer per token.
+    /// layout; issue at most one scroll-to-end per display frame.
     pub fn follow_after_layout(self) {
         if !self.following.get_untracked()
             || assistant::capture_focus().is_some()
@@ -153,11 +155,10 @@ impl ThreadScroll {
         {
             return;
         }
-        // The effect that follows a streamed reply is re-evaluated while the
-        // timer is pending. Keep the coalesced timer on the conversation page,
-        // not on that transient effect or content-layout callback owner.
+        // The effect may rerun before the frame. The page owns this task.
         self.owner.run(|| {
-            set_timeout(Duration::from_millis(40), move || {
+            spawn(async move {
+                next_frame().await;
                 if self
                     .follow_scheduled
                     .try_with(|scheduled| *scheduled = false)

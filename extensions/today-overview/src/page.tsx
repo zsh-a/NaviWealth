@@ -21,7 +21,9 @@ import {
   pressed,
   QueryContent,
   Reveal,
+  reflowOnChange,
   Screen,
+  TabQueryContent,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { Canvas, computed, fontScale, locale, signal, View, windowSize } from "nsh";
@@ -133,7 +135,7 @@ function LogWeight(props: TodayActions & { shortcut?: boolean }) {
     <Action
       label={tr("记录体重")}
       id="log-weight"
-      variant={props.shortcut ? "tonal" : "quiet"}
+      variant={props.shortcut ? "glass" : "quiet"}
       size="compact"
       leading={<DesignIcon icon="scale" size={15} tone="accent" />}
       run={() => props.action("log-weight")}
@@ -156,7 +158,7 @@ function QuickActions(
           id="new-entry"
           label={tr("记一笔")}
           leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
-          variant="tonal"
+          variant="glass"
           size="compact"
           run={() => props.action("new-entry")}
         />
@@ -166,7 +168,7 @@ function QuickActions(
             id="statement-file"
             label={tr("导入账单")}
             leading={<DesignIcon icon="import" size={15} tone="accent" />}
-            variant="tonal"
+            variant="glass"
             size="compact"
             run={() => props.action("statement-file")}
           />
@@ -176,7 +178,7 @@ function QuickActions(
         <Action
           label={tr("收藏餐食")}
           id="favorite-meals"
-          variant="tonal"
+          variant="glass"
           size="compact"
           leading={<DesignIcon icon="meal" size={15} tone="accent" />}
           run={() => props.action("favorite-meals")}
@@ -700,7 +702,7 @@ export function Page(props: NativePageProps) {
   const content = () => (
     <View testID="native-today-overview" style={{ gap: 8 }}>
       {error() && <Note error>{error()}</Note>}
-      <QueryContent
+      <TabQueryContent
         query={data}
         render={(current) => {
           const firstUse = computed(() => current().first_use);
@@ -736,6 +738,29 @@ export function Page(props: NativePageProps) {
           );
           const showShortcuts = computed(() => !firstUse() || current().has_favorites);
           const weigh = computed(() => current().body?.day !== current().day);
+          const shortcuts = computed(
+            () =>
+              showShortcuts() &&
+              (current().account_ready ||
+                (!current().statement_pending && current().receipt_count === 0) ||
+                current().has_favorites ||
+                weigh()),
+          );
+          const settle = reflowOnChange(() =>
+            [
+              firstUse(),
+              hasBody(),
+              bodyFirst(),
+              hasTotals(),
+              !!nutrition(),
+              shortcuts(),
+              current().has_favorites,
+              weigh(),
+              !!pending().pending_count,
+              !!pending().receipt_count,
+              pending().statement_pending,
+            ].join(":"),
+          );
           const body = () => (
             <Body
               day={current().day}
@@ -786,7 +811,7 @@ export function Page(props: NativePageProps) {
             </Reveal>
           );
           return (
-            <View style={{ gap: 12 }}>
+            <View ref={settle} style={{ gap: 12 }}>
               {props.scope.type !== "tab" && date(current())}
               {() => {
                 const s = pending();
@@ -865,7 +890,7 @@ export function Page(props: NativePageProps) {
                     )}
                   </FocusBand>
                 )}
-              {showShortcuts() && (
+              {shortcuts() && (
                 <QuickActions
                   ready={current().account_ready}
                   importing={current().statement_pending || current().receipt_count > 0}
@@ -931,10 +956,12 @@ export function Page(props: NativePageProps) {
                   gap: 4,
                 }}
               >
-                <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                {preview().length > 0 && (
+                  <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                )}
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
-                  <DesignText variant="caption" tone="muted">
-                    {(total() ?? 0) > preview().length
+                  <DesignText variant="caption" tone={preview().length ? "muted" : "accent"}>
+                    {preview().length > 0 && (total() ?? 0) > preview().length
                       ? tr("查看全部 (%{total})", { total: total() ?? 0 })
                       : tr("当日明细 (%{total})", { total: total() ?? 0 })}
                   </DesignText>

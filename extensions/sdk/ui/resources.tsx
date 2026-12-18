@@ -103,6 +103,38 @@ export function QueryContent<T>(props: {
   );
 }
 
+/** A newly visited tab has no previous result to hold. Reserve the first
+ * group immediately, without staging data or delaying the real controls. */
+export function TabPlaceholder(props: { list?: boolean }) {
+  const p = palette();
+  return (
+    <View
+      style={{
+        marginHorizontal: props.list ? 10 : -8,
+        paddingHorizontal: 16,
+        borderRadius: p().cardRadius,
+        backgroundColor: p().group,
+      }}
+    >
+      <Loading list={props.list} />
+    </View>
+  );
+}
+
+export function TabQueryContent<T>(props: {
+  query: QueryResource<T>;
+  render: (value: Accessor<T>) => JSX.Element;
+}) {
+  return (
+    <If
+      when={props.query.display() !== undefined || !!props.query.error()}
+      else={<TabPlaceholder />}
+    >
+      <QueryContent query={props.query} render={props.render} />
+    </If>
+  );
+}
+
 /** One scroll owner for every extension list. Native cells are recycled by
  * the shell's viewport; the resource remains responsible for authorized reads. */
 export function ContinuousList<T>(props: {

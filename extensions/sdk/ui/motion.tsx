@@ -1,11 +1,29 @@
-import { type JSX, reduceMotion, View } from "nsh";
+import { effect, type JSX, reduceMotion, View } from "nsh";
 import { Collapsible } from "nsh/base";
+import type { ViewRef } from "nsh/types";
 import { DesignIcon } from "./primitives";
 
 const motion = { press: 90, control: 160, chart: 180, disclosure: 240 };
 
 export function duration(kind: keyof typeof motion) {
   return reduceMotion() ? 0 : motion[kind];
+}
+
+/** Animate only the layout displaced by this group. A structural key keeps
+ * first paint, scrolling, text input and value-only refreshes immediate. */
+export function reflowOnChange(shape: () => string) {
+  let node: ViewRef | undefined;
+  let previous: string | undefined;
+  effect(() => {
+    const next = shape();
+    if (previous !== undefined && next !== previous && !reduceMotion()) {
+      node?.animateLayout({ type: "easeOut", duration: duration("control") });
+    }
+    previous = next;
+  });
+  return (view: ViewRef) => {
+    node = view;
+  };
 }
 
 export function pressed(kind: "row" | "card" | "button" | "icon") {

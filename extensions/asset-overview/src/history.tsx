@@ -173,7 +173,11 @@ export function HistoryOverview(props: {
           <Caption text={tr("缺失估值日期保留空缺。")} />
         )}
       </If>
-      {loading() && <Caption text={tr("正在读取趋势…")} />}
+      {props.loading && !props.available && (
+        <View style={{ height: 104 + 4 + 48, justifyContent: "center", alignItems: "center" }}>
+          {loading() && <Caption text={tr("正在读取趋势…")} />}
+        </View>
+      )}
       {props.error && (
         <>
           <Caption text={props.available ? tr("读取失败 · 保留上次结果") : props.error} />

@@ -249,6 +249,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.wait_for("text:7h 32m")?;
     let requests = stub.requests();
     assert!(requests.iter().any(|r| r.method == "POST"));
+    assert!(requests.iter().all(|r| r.url.starts_with(GARMIN_CN)));
     assert!(
         requests.iter().all(|r| {
             let expected = if r.method == "POST" {
@@ -373,7 +374,7 @@ fn a_garmin_key_neither_region_knows_is_refused_and_not_kept() -> Result<(), Str
 #[test]
 fn token_http_failure_exposes_status_without_saving_candidate_key() -> Result<(), String> {
     let stub = Arc::new(StubNetwork::new([(
-        format!("POST {GARMIN_COM}/personalapitoken-service/*"),
+        format!("POST {GARMIN_CN}/personalapitoken-service/*"),
         raw(406, "private response body"),
     )]));
     let dir = tempfile::tempdir().unwrap();

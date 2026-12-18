@@ -415,7 +415,11 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
             if tab == Tab::Today {
                 global::<TodayScroll>().update(|v| v.offset = event.offset.y.0);
             }
-            nav::set_reading(tab, event.offset.y.0 > 24.0);
+            let offset = event.offset.y.0;
+            // Small reversals near the sticky threshold should not resize the title.
+            if offset <= 16.0 || offset >= 32.0 {
+                nav::set_reading(tab, offset >= 32.0);
+            }
         })
         .flex_1()
         .element_ref(&list)
@@ -513,20 +517,10 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
 fn pane(tab: Tab) -> impl IntoElement {
     let active = computed(move || nav::tab() == tab);
     let visited = signal(active.get_untracked());
-    // Never composite two pages of text. Only the incoming pane settles;
-    // the initial pane and reduced-motion switches are already at rest.
-    let lift = animated_value(0.0);
-    let was_active = stored(active.get_untracked());
+    // The dock already tracks the gesture. Do not move a restored reading
+    // position or wait for an entrance animation on a cold provider.
     effect(move || {
-        let selected = active.get();
-        let entering = !was_active.replace(selected);
-        if !selected || reduce_motion() {
-            lift.set(0.0);
-        } else if entering {
-            lift.set(3.0);
-            lift.timing(0.0, crate::ui::motion::FAST, crate::ui::motion::SETTLE);
-        }
-        if selected && !visited.get_untracked() {
+        if active.get() && !visited.get_untracked() {
             visited.set(true);
         }
     });
@@ -535,7 +529,6 @@ fn pane(tab: Tab) -> impl IntoElement {
         .z_index(0)
         .absolute()
         .inset_0()
-        .bind_translate_y(&lift)
         .style_when(move || !active.get(), |s| s.hidden())
         .pointer_events(move || {
             if nav::tab() == tab {

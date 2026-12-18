@@ -11,9 +11,10 @@ import {
   FocusBand,
   Metric,
   pressed,
-  QueryContent,
   Reveal,
+  reflowOnChange,
   seriesSelection,
+  TabQueryContent,
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
@@ -92,7 +93,11 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
               "%",
               versus,
             )
-          : null,
+          : spending.current_records && spending_daily.length > 1
+            ? tr("已记录 %{days} 天", {
+                days: spending_daily.filter((point) => point.minor !== null).length,
+              })
+            : null,
       points: spending_daily.map(({ day, minor }) => ({
         day,
         amount: minor === null ? null : amount(minor),
@@ -229,8 +234,13 @@ function Metrics(props: {
       />
     </View>
   );
+  const settle = reflowOnChange(() =>
+    series()
+      .map((card) => card.id)
+      .join(":"),
+  );
   return (
-    <View>
+    <View ref={settle}>
       <If when={!singleDay() && series().length > 1}>
         <View style={{ marginBottom: 12 }}>
           <Tabs
@@ -530,7 +540,7 @@ export function Overview(
         query={summary}
         onChange={props.onChange}
       />
-      <QueryContent
+      <TabQueryContent
         query={summary}
         render={(value) => {
           const metrics = section(() => {

@@ -10,7 +10,7 @@ use crate::{
     ui::{
         Typo,
         surface::card,
-        theme::{Type, color},
+        theme::{Type, color, radius},
     },
 };
 
@@ -36,42 +36,56 @@ pub struct RecordPhotoProps {
 
 #[component]
 pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
-    dynamic(move || {
-        let id = props.extension.get();
-        let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
-            return None;
-        };
-        let Ok(record) = serde_json::from_str::<navi_extensions::RecordRef>(&props.record.get())
-        else {
-            return None;
-        };
-        let owner = extensions::get(&id)?;
-        if !owner.enabled
-            || !owner
-                .granted
-                .contains(&navi_extensions::Permission::ReadRecords)
-            || !extensions::bridge::native_pages::active(&id, &scope)
-        {
-            return None;
-        }
-        let name = extensions::record_photo(owner.manifest(), &scope, &record)?;
-        let source = crate::infrastructure::photos::resource(
-            move || Some(name.clone()),
-            crate::infrastructure::photos::MediaSize::Card,
-        );
-        Some(when(move || source.with(Option::is_some), {
-            let height = props.height.get().clamp(48.0, 160.0);
-            move || {
-                image(move || source.get().unwrap_or_else(|| "".into()))
-                    .test_id("extension-record-photo")
-                    .w_full()
-                    .h(px(height))
-                    .rounded(px(12.0))
-                    .object_fit(ResizeMode::Cover)
-                    .label(|| crate::i18n::s().photo_label)
+    // The row owns its geometry, not the decoder. Releasing a hidden tab's
+    // image lease must not shorten its timeline or move the reading anchor.
+    view()
+        .test_id("record-photo-frame")
+        .w_full()
+        .h(move || px(props.height.get().clamp(48.0, 160.0)))
+        .rounded(px(radius::THUMB))
+        .overflow_hidden()
+        .bg(color::photo_well())
+        .items_center()
+        .justify_center()
+        .child(dynamic(move || {
+            let id = props.extension.get();
+            let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
+                return None;
+            };
+            let Ok(record) =
+                serde_json::from_str::<navi_extensions::RecordRef>(&props.record.get())
+            else {
+                return None;
+            };
+            let owner = extensions::get(&id)?;
+            if !owner.enabled
+                || !owner
+                    .granted
+                    .contains(&navi_extensions::Permission::ReadRecords)
+                || !extensions::bridge::native_pages::active(&id, &scope)
+            {
+                return None;
             }
+            let name = extensions::record_photo(owner.manifest(), &scope, &record)?;
+            let source = crate::infrastructure::photos::resource(
+                move || Some(name.clone()),
+                crate::infrastructure::photos::MediaSize::Card,
+            );
+            Some(
+                when(
+                    move || source.with(Option::is_some),
+                    move || {
+                        image(move || source.get().unwrap_or_else(|| "".into()))
+                            .test_id("extension-record-photo")
+                            .w_full()
+                            .h_full()
+                            .object_fit(ResizeMode::Cover)
+                            .label(|| crate::i18n::s().photo_label)
+                    },
+                )
+                .otherwise(|| crate::ui::icon(crate::ui::Icon::Photo, 20.0, color::muted())),
+            )
         }))
-    })
 }
 
 #[derive(Clone, PartialEq)]

@@ -3,7 +3,7 @@
 
 use nsh_base::{SelectElement, TimeOfDay, input, select, time_field};
 use nsh_core::{
-    element::{Input, KeyboardType},
+    element::{Input, KeyboardType, ReturnKeyType, SubmitBehavior},
     prelude::*,
 };
 
@@ -434,6 +434,7 @@ pub fn solo_number(
     label: impl IntoReactive<SharedString>,
     focus: nsh_core::element::ElementRef,
     invalid: impl Fn() -> bool + Copy + 'static,
+    save: impl Fn() -> bool + 'static,
 ) -> View {
     // Reserve the cursor, not a whole extra digit. The separator is
     // narrower than a tabular digit; include it in the visual center.
@@ -479,6 +480,14 @@ pub fn solo_number(
         .child(
             bound_input(value)
                 .keyboard_type(KeyboardType::Decimal)
+                .select_text_on_focus(true)
+                .return_key_type(ReturnKeyType::Done)
+                .submit_behavior(SubmitBehavior::Submit)
+                .on_submit(move |text: &str| {
+                    // An IME can commit the last digit with its Done event.
+                    value.set(text.to_owned());
+                    super::button::save_feedback(save());
+                })
                 .element_ref(&focus)
                 .label(label)
                 .typo(Type::Display)

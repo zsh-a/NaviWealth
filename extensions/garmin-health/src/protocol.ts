@@ -368,7 +368,7 @@ async function exchange(transport: Transport, region: Region): Promise<string> {
 }
 
 async function connect(transport: Transport): Promise<{ region: Region; token: string }> {
-  for (const region of ["global", "china"] as const) {
+  for (const region of ["china", "global"] as const) {
     try {
       return { region, token: await exchange(transport, region) };
     } catch (error) {

@@ -11,6 +11,7 @@ use crate::shell::presentation::ModalRole;
 #[derive(Clone)]
 struct Lifecycle {
     opened: Signal<bool>,
+    requested: Rc<dyn Fn() -> bool>,
     closed: Rc<dyn Fn()>,
 }
 
@@ -98,6 +99,10 @@ pub(crate) fn retained_after_close<T: Clone + PartialEq + 'static>(
             if !embedded {
                 provide_context(Lifecycle {
                     opened,
+                    requested: Rc::new({
+                        let requested = requested.clone();
+                        move || requested().is_some()
+                    }),
                     closed: Rc::new(move || {
                         if requested().is_none() {
                             finish();
@@ -117,9 +122,10 @@ pub fn initial_focus() -> nsh_core::element::ElementRef {
     if let Some(lifecycle) = use_context::<Lifecycle>() {
         effect(move || {
             if lifecycle.opened.get() {
+                let requested = lifecycle.requested.clone();
                 spawn(async move {
                     next_frame().await;
-                    if lifecycle.opened.get_untracked() {
+                    if lifecycle.opened.try_get() == Some(true) && requested() {
                         target.focus();
                     }
                 });

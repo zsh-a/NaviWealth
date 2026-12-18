@@ -78,14 +78,25 @@ test("three Garmin feeds merge measured fields and retain exact reported values"
   assert.throws(() => mergeFeed(days, "hrv", "{}", range), /hrv-format/);
 });
 
-test("connection tries the correct regional origin without persisting a secret or bearer", async () => {
-  const { transport, calls, patches } = fixtureTransport((request) => request.url.includes("garmin.com") ? response(404, "missing") : ok("aaa.bbb.ccc\n"));
+test("connect tries China first and remembers the successful region, never a secret or bearer", async () => {
+  const local = fixtureTransport(() => ok("aaa.bbb.ccc\n"));
+  assert.deepEqual(await runIntegration(input("connect"), local.transport), { ok: true });
+  assert.equal(local.calls.length, 1);
+  assert.ok(local.calls[0].url.startsWith("https://personal.connectapi.garmin.cn/"));
+  assert.deepEqual(local.patches, [{ state: { region: "china" } }]);
+  const { transport, calls, patches } = fixtureTransport((request) => request.url.includes("garmin.cn") ? response(404, "missing") : ok("aaa.bbb.ccc\n"));
   assert.deepEqual(await runIntegration(input("connect"), transport), { ok: true });
   assert.equal(calls.length, 2);
-  assert.ok(calls[0].url.startsWith("https://personal.connectapi.garmin.com/"));
-  assert.ok(calls[1].url.startsWith("https://personal.connectapi.garmin.cn/"));
+  assert.ok(calls[0].url.startsWith("https://personal.connectapi.garmin.cn/"));
+  assert.ok(calls[1].url.startsWith("https://personal.connectapi.garmin.com/"));
   assert.ok(calls.every((request) => request.method === "POST" && request.accept === "any" && request.auth.kind === "credential" && request.auth.prefix === "ApiKey "));
-  assert.deepEqual(patches, [{ state: { region: "china" } }]);
+  assert.deepEqual(patches, [{ state: { region: "global" } }]);
+  const resume = fixtureTransport((request) => request.method === "POST" ? ok("aaa.bbb.ccc") : bodyFor(request));
+  assert.deepEqual(await runIntegration(input("foreground", patches[0].state), resume.transport), { ok: true });
+  assert.ok(resume.calls.every((request) => request.url.startsWith("https://personal.connectapi.garmin.com/")));
+  const limited = fixtureTransport(() => response(429, ""));
+  assert.equal((await runIntegration(input("connect"), limited.transport)).message, "rate-limited");
+  assert.equal(limited.calls.length, 1);
   const rejected = fixtureTransport(() => response(404, "missing"));
   assert.deepEqual(await runIntegration(input("connect"), rejected.transport), { ok: false, message: "key-rejected" });
   assert.equal(rejected.patches.length, 0);
