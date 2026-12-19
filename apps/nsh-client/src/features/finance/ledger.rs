@@ -860,8 +860,8 @@ fn replace_purpose(
     }
 }
 
-/// A committed category edit never changes dates, own accounts or balances.
-pub(crate) fn publish_categories(updates: Vec<Transaction>) {
+/// A committed description or category edit never changes dates, own accounts or balances.
+pub(crate) fn publish_edits(updates: Vec<Transaction>) {
     update(|ledger| {
         for entry in Arc::make_mut(&mut ledger.transactions) {
             if let Some(next) = updates.iter().find(|next| next.id == entry.id) {

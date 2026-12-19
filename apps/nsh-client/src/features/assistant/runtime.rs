@@ -602,13 +602,21 @@ async fn drive(
                     let _ = reply.send(result);
                     continue;
                 }
-                if name == "search_conversation_history" {
-                    let result = match assistant_tools::string(&args, "query", 500) {
-                        Ok(query) if !cancel.is_cancelled() => {
-                            search_thread_history(session_id.clone(), query.to_owned()).await
+                if matches!(
+                    name.as_str(),
+                    "read_records" | "search_conversation_history"
+                ) {
+                    let result = if cancel.is_cancelled() {
+                        Err("assistant_cancelled".into())
+                    } else if name == "read_records" {
+                        assistant_tools::read(&args, &cancel).await
+                    } else {
+                        match assistant_tools::string(&args, "query", 500) {
+                            Ok(query) => {
+                                search_thread_history(session_id.clone(), query.to_owned()).await
+                            }
+                            Err(error) => Err(error),
                         }
-                        Ok(_) => Err("assistant_cancelled".into()),
-                        Err(error) => Err(error),
                     };
                     let current = !cancel.is_cancelled()
                         && state().with_untracked(|s| {

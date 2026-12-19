@@ -203,13 +203,17 @@ pub fn save(meal: Meal) -> Result<(), String> {
     db::with(|connection| store::save_meal(connection, &meal))
         .ok_or("the database is not open")?
         .map_err(|error| error.to_string())?;
+    publish_saved(meal);
+    Ok(())
+}
+
+pub(crate) fn publish_saved(meal: Meal) {
     let expected = meal.clone();
     reflect(meal);
     crate::extension_host::runtime::emissions::record(
         navi_extensions::ConfirmedRecordKind::Meal,
         move || get(&expected.id).as_ref() == Some(&expected),
     );
-    Ok(())
 }
 
 pub(crate) fn set_complete(day: Day, complete: bool) -> Result<(), String> {

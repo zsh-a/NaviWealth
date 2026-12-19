@@ -1,6 +1,8 @@
 //! Rebuildable in-memory index. Only approved SQLite rows are authoritative;
 //! replacing the memory snapshot (including restore) drops the index with it.
 use super::*;
+mod records;
+pub(super) use records::rank as records;
 use rusqlite::Connection;
 use unicode_segmentation::UnicodeSegmentation;
 

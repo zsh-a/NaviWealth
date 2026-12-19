@@ -98,7 +98,20 @@ fn remove_meal_matching(
     expected: Option<&Meal>,
 ) -> Result<Option<Meal>, Error> {
     let tx = connection.unchecked_transaction()?;
-    let raw = tx
+    let Some(removed) = meal(&tx, id)? else {
+        return Ok(None);
+    };
+    if expected.is_some_and(|expected| expected != &removed) {
+        return Err(Error::Invalid("meal changed"));
+    }
+    tx.execute("DELETE FROM meals WHERE id=?1", [&removed.id])?;
+    tx.commit()?;
+    Ok(Some(removed))
+}
+
+/// Read a single validated meal, including inside a host-owned transaction.
+pub fn meal(connection: &Connection, id: &str) -> Result<Option<Meal>, Error> {
+    let raw = connection
         .query_row(
             "SELECT id, day, logged_at_ms, body FROM meals WHERE id=?1",
             [id],
@@ -108,13 +121,7 @@ fn remove_meal_matching(
     let Some((id, day, at, body)) = raw else {
         return Ok(None);
     };
-    let removed = meal_row(id, day, at, body)?;
-    if expected.is_some_and(|expected| expected != &removed) {
-        return Err(Error::Invalid("meal changed"));
-    }
-    tx.execute("DELETE FROM meals WHERE id=?1", [&removed.id])?;
-    tx.commit()?;
-    Ok(Some(removed))
+    meal_row(id, day, at, body).map(Some)
 }
 
 pub fn favorites(connection: &Connection) -> Result<Vec<Favorite>, Error> {

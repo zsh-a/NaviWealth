@@ -128,6 +128,53 @@ impl Transaction {
         (expense.amount > 0).then_some((own.account.currency(), expense.amount))
     }
 
+    /// Split or recombine the expense side of one purchase. Keep its payment
+    /// posting, identity, dates and provenance, and never round a remainder.
+    pub fn allocate_expense(&self, parts: Vec<Posting>) -> Result<Self, JournalError> {
+        self.validate()?;
+        let mut own = self.own_postings();
+        let payment = own.next().ok_or(JournalError::WrongKind)?;
+        if own.next().is_some()
+            || payment.amount >= 0
+            || parts.is_empty()
+            || matches!(
+                self.source,
+                Source::Investment { .. } | Source::BalanceCheck
+            )
+            || self
+                .postings
+                .iter()
+                .filter(|p| !p.account.kind().is_own())
+                .any(|p| {
+                    p.account.kind() != AccountKind::Expenses
+                        || p.amount <= 0
+                        || p.account.currency() != payment.account.currency()
+                })
+        {
+            return Err(JournalError::WrongKind);
+        }
+        for (i, part) in parts.iter().enumerate() {
+            if part.account.kind() != AccountKind::Expenses {
+                return Err(JournalError::WrongKind);
+            }
+            if part.account.currency() != payment.account.currency() {
+                return Err(JournalError::CurrencyMismatch);
+            }
+            if part.amount <= 0 {
+                return Err(JournalError::NotPositive);
+            }
+            if parts[..i].iter().any(|p| p.account == part.account) {
+                return Err(JournalError::SameAccount);
+            }
+        }
+        let mut result = self.clone();
+        result.postings = parts;
+        result.postings.push(payment.clone());
+        result.category_corrected = true;
+        result.validate()?;
+        Ok(result)
+    }
+
     /// The amount it moves into or out of `account` (zero when untouched).
     pub fn amount_in(&self, account: &Account) -> Minor {
         money::sum(
@@ -479,6 +526,42 @@ mod tests {
         let second = opening(entry("second", day), &b, i64::MAX).unwrap();
         let own = own_balances_checked([&first, &second]).unwrap();
         assert_eq!(own, BTreeMap::from([(a, i64::MAX), (b, i64::MAX)]));
+    }
+
+    #[test]
+    fn expense_allocation_preserves_cash_and_never_invents_a_cent() {
+        let card = acct("负债:Card");
+        let food = defaults::expense("餐饮");
+        let other = defaults::expense("其他");
+        let entry = spend(entry("order", date(2026, 7, 10)), &card, &food, 1001).unwrap();
+        let part = |account: &Account, amount| Posting {
+            account: account.clone(),
+            amount,
+        };
+        let split = entry
+            .allocate_expense(vec![part(&food, 500), part(&other, 501)])
+            .unwrap();
+        assert_eq!(split.amount_in(&card), -1001);
+        assert_eq!(split.amount_in(&other), 501);
+        assert_eq!(split.id, entry.id);
+        let merged = split.allocate_expense(vec![part(&other, 1001)]).unwrap();
+        assert_eq!(merged.purchase(), entry.purchase());
+        assert!(
+            entry
+                .allocate_expense(vec![part(&food, 500), part(&other, 500)])
+                .is_err()
+        );
+        assert!(
+            entry
+                .allocate_expense(vec![part(&food, 500), part(&food, 501)])
+                .is_err()
+        );
+        assert!(
+            entry
+                .allocate_expense(vec![part(&food, -1), part(&other, 1002)])
+                .is_err()
+        );
+        assert!(entry.allocate_expense(vec![part(&card, 1001)]).is_err());
     }
 
     #[test]

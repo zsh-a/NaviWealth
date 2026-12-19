@@ -9,6 +9,7 @@ The host builds a tool list for each [run](overview.md). A result supplies evide
 | Ask for missing details | `ask_user` stages one to three questions with stable IDs and no preselection. Persist choices, reject stale options. |
 | Create records | `propose_record` stages one batch of 1–10 records. Group foods in a meal. Link `capture_drafts` to the message atomically. Reject model-supplied approval and treat inferred accounts as unconfirmed. |
 | Revise a draft | `revise_record` targets the exact offered snapshot. Reject concurrent edits. Repeating a relative correction returns its prior outcome. |
+| Correct saved records | `propose_record_changes` stages up to ten distinct transactions, meals and daily notes together. Review the originals, edit fields inline and select which rows to apply. |
 | Recategorize saved expenses | `propose_reclassification` snapshots up to ten ordinary two-posting expenses in the target category's currency. Commit only selected rows. Recheck all records and the receipt together, including on separately confirmed Undo. |
 | Remember a preference | `propose_memory` requires separate [approval](memory.md). |
 | Generate an extension | Validate inert manifest and script, sign locally and present for [installation review](../extensions.md). Never run code for the preview. |
@@ -22,6 +23,25 @@ A skill is a reusable message. Create one in Plans, customize a built-in, or rev
 All conversations, including skills and retries, use the same live tool registry. The host resolves installed extensions, active grants, memory settings and pending drafts when preparing a request. The title and instructions never restrict the tool set. Older saved skill tool lists are ignored. Missing extensions do not block chat.
 
 `plan_work` is optional. An outline can contain up to the run's model turn limit in steps. A successful call completes one matching outstanding step, in any order. The model can add a lookup, ask, propose or replace unfinished steps without redoing completed work. The host still enforces the advertised tool set, request budget, cancellation and result limits.
+
+## Find and correct a saved record
+
+For “Find my Magnolia lunch and move the meal to dinner”, start with `read_records` and `{"kind":"all","query":"Magnolia"}`. Search covers the dated timeline plus accounts, holdings and favorite meals. A specific kind narrows the search. Use `from` and `to` for dates. The default window is 366 days with a query, 30 days without one. Favorites have no date filter; accounts and holdings are valued as of `to`.
+
+The phone ranks visible descriptions by literal match, keyword overlap and local semantic similarity. The configured chat model receives the requested page, including original IDs and a `match` label. These are candidates, not a complete spending total. Check the date, merchant and meal before choosing an ID. Use `next_offset` for another page.
+
+For a matching meal, send `{"changes":[{"kind":"meal","id":"lunch-42","slot":"dinner"}]}` to `propose_record_changes`. Omit unchanged fields. A transaction accepts a merchant (`payee`), `note` or expense `parts`. A meal accepts `title` or `slot`. A review note takes its `day` and replacement `text`. For example, to divide a ¥36 payment between lunch and a mug:
+
+```json
+{"changes":[{"kind":"transaction","id":"payment-42","parts":[
+  {"category":"支出:餐饮","amount":"22.05"},
+  {"category":"支出:购物","amount":"13.95"}
+]}]}
+```
+
+Use distinct existing expense accounts in the original currency. The amounts must add up exactly. One part recombines a split. The original payment, account balance, date and source stay intact. A payment linked to a meal must keep one expense posting.
+
+Confirm writes selected changes and the receipt in one transaction. A changed or missing original cancels the whole selection. Undo checks the saved result against each current record before restoring the originals. Reopening a pending review never applies it automatically.
 
 ## Linking a meal without another expense
 

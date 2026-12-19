@@ -94,21 +94,20 @@ pub fn set(day: Day, text: &str) -> bool {
             return false;
         }
     }
-    let expected = text.clone();
-    notes().update(|n| {
-        n.0.retain(|(kept, _)| *kept != day);
-        if !text.is_empty() {
-            let at = n.0.partition_point(|(kept, _)| *kept < day);
-            n.0.insert(at, (day, text));
-        }
-    });
-    if !expected.is_empty() {
-        crate::extension_host::runtime::emissions::record(
-            navi_extensions::ConfirmedRecordKind::Note,
-            move || between(day, day).iter().any(|(_, text)| text == &expected),
-        );
+    if text.is_empty() {
+        reflect(day, None);
+    } else {
+        publish_saved(day, text);
     }
     true
+}
+
+pub(crate) fn publish_saved(day: Day, text: String) {
+    reflect(day, Some(text.clone()));
+    crate::extension_host::runtime::emissions::record(
+        navi_extensions::ConfirmedRecordKind::Note,
+        move || between(day, day).iter().any(|(_, value)| value == &text),
+    );
 }
 
 /// One personal review entry per local day, kept as a single line.

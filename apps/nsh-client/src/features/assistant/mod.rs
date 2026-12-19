@@ -83,7 +83,7 @@ struct State {
     capture_focus: Option<String>,
     discarded: std::collections::HashMap<String, conversation::DiscardUndo>,
     // Only this process can grant Undo. Restoring a receipt never grants it.
-    category_undos: std::collections::HashSet<(String, String)>,
+    edit_undos: std::collections::HashSet<(String, String)>,
 }
 thread_local! { static CANCEL: RefCell<Option<CancellationToken>> = const { RefCell::new(None) }; }
 fn state() -> Signal<State> {

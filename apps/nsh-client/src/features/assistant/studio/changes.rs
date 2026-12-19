@@ -1,12 +1,15 @@
 use super::*;
-use crate::features::capture::model::Record;
+use crate::features::{capture::model::Record, dining, review::notes};
+mod records;
 use navi_finance::{journal::Source, money, repository};
+pub use records::Patch;
+use records::{Change, Snapshot};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Edit {
-    pub rows: Vec<Transaction>,
-    pub category: Account,
+    pub rows: Vec<Change>,
+    pub category: Option<Account>,
     pub committed: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undone_at_ms: Option<i64>,
@@ -25,79 +28,95 @@ fn expense(t: &Transaction) -> Option<&Account> {
 }
 impl Edit {
     pub fn valid(&self) -> bool {
-        self.category.kind() == AccountKind::Expenses
-            && (1..=10).contains(&self.rows.len())
-            && self.rows.iter().enumerate().all(|(i, t)| {
-                t.validate().is_ok()
-                    && expense(t).is_some_and(|c| {
-                        c.currency() == self.category.currency() && c != &self.category
-                    })
-                    && self.rows[..i].iter().all(|a| a.id != t.id)
+        (1..=10).contains(&self.rows.len())
+            && self.rows.iter().enumerate().all(|(i, row)| {
+                row.pair(self.category.as_ref()).is_ok()
+                    && self.rows[..i].iter().all(|a| a.key() != row.key())
             })
             && self.committed.as_ref().is_none_or(|ids| {
                 ids.len() <= self.rows.len()
                     && ids.iter().enumerate().all(|(i, id)| {
-                        !ids[..i].contains(id) && self.rows.iter().any(|r| r.id == *id)
+                        !ids[..i].contains(id) && self.rows.iter().any(|r| r.key() == *id)
                     })
             })
             && self.undone_at_ms.is_none_or(|at| {
                 at >= 0 && self.committed.as_ref().is_some_and(|ids| !ids.is_empty())
             })
     }
-    pub fn label(&self, t: &Transaction) -> String {
-        let Some(old) = expense(t) else {
-            return String::new();
-        };
-        let (from, to) = if self.undone_at_ms.is_some() {
-            (&self.category, old)
-        } else {
-            (old, &self.category)
-        };
-        format!(
-            "{} · {} · {}\n{} → {}",
-            t.at.date(),
-            t.payee,
-            crate::i18n::money_format::format(t.amount_in(old), old.currency()),
-            crate::features::records::record_labels::category_label(from),
-            crate::features::records::record_labels::category_label(to)
-        )
+
+    pub fn remap_photos(&mut self, remap: impl Fn(&mut String)) {
+        for row in &mut self.rows {
+            if let Change::Update {
+                before: Snapshot::Meal(m),
+                ..
+            } = row
+                && let Some(name) = &mut m.photo
+            {
+                remap(name);
+            }
+        }
     }
+
     fn replacements(
         &self,
-        entries: &[Transaction],
         chosen: &[String],
         undo: bool,
-    ) -> Result<Vec<Transaction>, String> {
+    ) -> Result<Vec<(Snapshot, Snapshot)>, String> {
         if self.committed.is_some() != undo || self.undone_at_ms.is_some() || !self.valid() {
             return Err("invalid_edit".into());
         }
-        let mut updates = Vec::new();
-        for t in &self.rows {
-            if !chosen.contains(&t.id) {
-                continue;
+        let mut result = Vec::new();
+        for row in &self.rows {
+            if chosen.contains(&row.key()) {
+                let (before, after) = row.pair(self.category.as_ref())?;
+                result.push(if undo {
+                    (after, before)
+                } else {
+                    (before, after)
+                });
             }
-            let mut changed = t.clone();
-            changed.category_corrected = true;
-            for p in &mut changed.postings {
-                if p.account.kind() == AccountKind::Expenses {
-                    p.account = self.category.clone();
-                }
-            }
-            let expected = if undo { &changed } else { t };
-            if !entries.contains(expected) {
-                return Err(copy(
-                    "A record changed. No categories were modified.",
-                    "有记录已变更，本次没有修改任何分类。",
-                ));
-            }
-            updates.push(if undo { t.clone() } else { changed });
         }
-        if updates.len() != chosen.len() {
+        if result.len() != chosen.len() {
             return Err("invalid_selection".into());
         }
-        Ok(updates)
+        Ok(result)
     }
 }
+
+pub fn propose_changes(session: &str, args: &Value) -> Result<Value, String> {
+    let changes = args["changes"]
+        .as_array()
+        .filter(|rows| (1..=10).contains(&rows.len()))
+        .ok_or("invalid_selection")?;
+    let entries = finance::transactions_snapshot();
+    let accounts = finance::accounts_snapshot();
+    let mut rows = Vec::new();
+    for input in changes {
+        let patch: Patch =
+            serde_json::from_value(input.clone()).map_err(|_| "invalid_tool_arguments")?;
+        let row = patch.resolve(&entries)?;
+        if let (_, Snapshot::Transaction(next)) = row.pair(None)? {
+            check_allocation(&next, &accounts, dining::is_linked(&next.id))?;
+        }
+        rows.push(row);
+    }
+    propose(session, rows, None)
+}
+
+fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> Result<(), String> {
+    if linked && entry.purchase().is_none() {
+        return Err("linked_payment_split".into());
+    }
+    if entry
+        .postings
+        .iter()
+        .any(|p| p.account.kind() == AccountKind::Expenses && !accounts.contains(&p.account))
+    {
+        return Err("unknown_category".into());
+    }
+    Ok(())
+}
+
 pub fn propose_edit(session: &str, args: &Value) -> Result<Value, String> {
     let ids = args["ids"]
         .as_array()
@@ -116,9 +135,14 @@ pub fn propose_edit(session: &str, args: &Value) -> Result<Value, String> {
                 .iter()
                 .find(|t| Some(t.id.as_str()) == id.as_str())
                 .cloned()
+                .map(Change::Category)
                 .ok_or("record_missing")
         })
         .collect::<Result<Vec<_>, _>>()?;
+    propose(session, rows, Some(category))
+}
+
+fn propose(session: &str, rows: Vec<Change>, category: Option<Account>) -> Result<Value, String> {
     let edit = Edit {
         rows,
         category,
@@ -126,7 +150,12 @@ pub fn propose_edit(session: &str, args: &Value) -> Result<Value, String> {
         undone_at_ms: None,
     };
     if !edit.valid() {
-        return Err("invalid_expense_category_change".into());
+        return Err(if edit.category.is_some() {
+            "invalid_expense_category_change"
+        } else {
+            "invalid_record_change"
+        }
+        .into());
     }
     let mut s = running(session)?;
     if !s
@@ -144,12 +173,12 @@ pub fn can_undo_edit(message: &str) -> bool {
     state().with_untracked(|s| {
         s.selected
             .as_ref()
-            .is_some_and(|id| s.category_undos.contains(&(id.clone(), message.into())))
+            .is_some_and(|id| s.edit_undos.contains(&(id.clone(), message.into())))
     })
 }
 
-pub fn apply(message: &str, selected: Vec<String>) -> Result<(), String> {
-    change(message, Decision::Confirm(selected))
+pub fn apply(message: &str, selected: Vec<String>, patches: Vec<Patch>) -> Result<(), String> {
+    change(message, Decision::Confirm(selected, patches))
 }
 
 pub fn undo_edit(message: &str) -> Result<(), String> {
@@ -157,8 +186,30 @@ pub fn undo_edit(message: &str) -> Result<(), String> {
 }
 
 enum Decision {
-    Confirm(Vec<String>),
+    Confirm(Vec<String>, Vec<Patch>),
     Undo,
+}
+
+fn change_error(code: &str) -> String {
+    match code {
+        "unknown_category" | "invalid_category" => copy(
+            "Choose an existing expense category.",
+            "请选择已有的支出分类。",
+        ),
+        "invalid_allocation" => copy(
+            "Use different categories and positive amounts that add up to the payment.",
+            "请使用不同的支出分类，金额须为正且合计等于原付款。",
+        ),
+        "linked_payment_split" => copy(
+            "A linked meal payment cannot be split.",
+            "已关联饮食的付款不能拆分。",
+        ),
+        "unchanged_record" => copy("Deselect unchanged records.", "请取消勾选没有变化的记录。"),
+        _ => copy(
+            "Check the edited fields and try again.",
+            "请检查修改内容后重试。",
+        ),
+    }
 }
 
 fn change(message: &str, decision: Decision) -> Result<(), String> {
@@ -178,8 +229,24 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
         return Err("invalid_edit".into());
     };
     let undo = matches!(decision, Decision::Undo);
+    let expected = edit.clone();
     let selected = match decision {
-        Decision::Confirm(ids) => ids,
+        Decision::Confirm(ids, patches) => {
+            if !ids.is_empty() && edit.category.is_none() {
+                if patches.len() != edit.rows.len() {
+                    return Err("invalid_edit".into());
+                }
+                for (row, patch) in edit.rows.iter_mut().zip(patches) {
+                    if ids.contains(&row.key())
+                        && let Change::Update { patch: target, .. } = row
+                    {
+                        *target = patch;
+                        row.pair(None).map_err(|code| change_error(&code))?;
+                    }
+                }
+            }
+            ids
+        }
         Decision::Undo if can_undo_edit(message) => edit
             .committed
             .clone()
@@ -187,18 +254,24 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
             .ok_or("invalid_edit")?,
         Decision::Undo => return Err(copy("Undo is no longer available.", "这次修改已无法撤销。")),
     };
-    let expected = edit.clone();
-    let updates = expected.replacements(&finance::transactions_snapshot(), &selected, undo)?;
+    let updates = edit.replacements(&selected, undo)?;
+    let categories = edit.category.is_some();
     s.updated_at_ms = clock::now_ms().max(s.updated_at_ms);
     row.text = if undo {
         edit.undone_at_ms = Some(s.updated_at_ms);
-        copy("Category changes undone", "分类修改已撤销")
+        if categories {
+            copy("Category changes undone", "分类修改已撤销")
+        } else {
+            copy("Changes undone", "修改已撤销")
+        }
     } else {
         edit.committed = Some(selected.clone());
         if updates.is_empty() {
             copy("Changes discarded", "已放弃修改")
-        } else {
+        } else if categories {
             copy("Categories updated", "分类已更新")
+        } else {
+            copy("Records updated", "记录已更新")
         }
     };
     local(|c| {
@@ -214,29 +287,107 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
                 "核对内容已变化，请重新打开。",
             ));
         }
-        if !updates.is_empty() {
-            let entries = repository::transactions(&tx).map_err(|_| "assistant_storage")?;
-            expected.replacements(&entries, &selected, undo)?;
-            for entry in &updates {
-                repository::save_in_transaction(&tx, entry)
-                    .map_err(|_| copy("Unable to update categories", "分类修改失败"))?;
-            }
-        }
+        save_updates(&tx, &updates, categories, s.updated_at_ms)?;
         store::save_session(&tx, &s)?;
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
-    if !updates.is_empty() {
-        let key = (s.id.clone(), message.to_owned());
-        state().update(|st| {
-            if undo {
-                st.category_undos.remove(&key);
-            } else {
-                st.category_undos.insert(key);
+    batch(|| {
+        if !updates.is_empty() {
+            let key = (s.id.clone(), message.to_owned());
+            state().update(|st| {
+                if undo {
+                    st.edit_undos.remove(&key);
+                } else {
+                    st.edit_undos.insert(key);
+                }
+            });
+            let mut entries = Vec::new();
+            for (_, next) in updates {
+                match next {
+                    Snapshot::Transaction(t) => entries.push(t),
+                    Snapshot::Meal(meal) => meals::publish_saved(meal),
+                    Snapshot::Note { day, text } => notes::publish_saved(day, text),
+                }
             }
-        });
-        finance::publish_categories(updates);
+            if !entries.is_empty() {
+                finance::publish_edits(entries);
+            }
+        }
+        publish(s);
+    });
+    Ok(())
+}
+
+fn save_updates(
+    tx: &rusqlite::Transaction<'_>,
+    updates: &[(Snapshot, Snapshot)],
+    categories: bool,
+    now: i64,
+) -> Result<(), String> {
+    let conflict = || {
+        if categories {
+            copy(
+                "A record changed. No categories were modified.",
+                "有记录已变更，本次没有修改任何分类。",
+            )
+        } else {
+            copy(
+                "A record changed. Nothing was updated.",
+                "有记录已变更，本次没有修改任何记录。",
+            )
+        }
+    };
+    let storage = |_| copy("Could not update records.", "记录修改失败。");
+    let mut ledger = None;
+    for (before, after) in updates {
+        match (before, after) {
+            (Snapshot::Transaction(original), Snapshot::Transaction(next)) => {
+                if ledger.is_none() {
+                    ledger = Some((
+                        repository::transactions(tx).map_err(storage)?,
+                        repository::accounts(tx).map_err(storage)?,
+                    ));
+                }
+                let (entries, accounts) = ledger.as_ref().ok_or("assistant_storage")?;
+                if !entries.contains(original) {
+                    return Err(conflict());
+                }
+                let linked = dining::for_payment(tx, &next.id)
+                    .map_err(|_| "assistant_storage")?
+                    .is_some();
+                check_allocation(next, accounts, linked).map_err(|code| change_error(&code))?;
+                repository::save_in_transaction(tx, next).map_err(storage)?;
+            }
+            (Snapshot::Meal(original), Snapshot::Meal(next)) => {
+                if navi_health::store::meal(tx, &original.id)
+                    .map_err(|_| "assistant_storage")?
+                    .as_ref()
+                    != Some(original)
+                {
+                    return Err(conflict());
+                }
+                navi_health::store::save_meal(tx, next).map_err(|_| "assistant_storage")?;
+            }
+            (
+                Snapshot::Note {
+                    day,
+                    text: original,
+                },
+                Snapshot::Note { text: next, .. },
+            ) => {
+                let written = tx
+                    .execute(
+                        "UPDATE review_notes SET text=?1,updated_at_ms=?2 WHERE day=?3 AND text=?4",
+                        rusqlite::params![next, now, day.to_string(), original],
+                    )
+                    .map_err(|_| "assistant_storage")?;
+                if written != 1 {
+                    return Err(conflict());
+                }
+            }
+            _ => return Err("invalid_edit".into()),
+        }
     }
-    publish(s);
     Ok(())
 }
 

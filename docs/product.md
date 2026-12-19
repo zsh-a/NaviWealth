@@ -16,7 +16,7 @@ Keep the tabs fixed. Filters and chart choices change the current view; they do 
 ## Make a record easy to trust
 
 - **Capture once.** A statement and a payment notification can describe the same purchase. Reconcile evidence before adding a transaction. [Automatic posting](guides/recording.md) requires separate permission, an exact account and merchant rule, and no conflict. Ask about exceptions where they appear.
-- **Keep proposals editable.** One Personal Agent serves the permanent Main conversation and optional topics. Show what will be saved and let the owner correct it inline. Records proposed in conversation, changes to existing expenses and saved memories need approval.
+- **Keep proposals editable.** One Personal Agent serves the permanent Main conversation and optional topics. Show what will be saved and let the owner correct it inline. Records proposed in conversation, changes to saved records and saved memories need approval.
 - **Make corrections visible.** Link a receipt to its record. Offer Undo while the write is still safe to reverse. Show whether an amount was entered, observed or estimated.
 - **Derive the answer.** Compute balances, positions, totals and averages from dated facts. An unknown opening balance, an unpriced currency and an unlogged day are different from zero. Separate estimates from saved snapshots.
 

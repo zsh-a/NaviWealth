@@ -532,6 +532,9 @@ pub fn remap_photos(
             remap(name);
         }
         for message in &mut session.messages {
+            if let Some(super::studio::Exhibit::Edit(edit)) = message.exhibit.as_deref_mut() {
+                edit.remap_photos(remap);
+            }
             for name in message.images.iter_mut().chain(&mut message.request_images) {
                 remap(name);
             }

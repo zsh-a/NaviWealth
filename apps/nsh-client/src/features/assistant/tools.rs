@@ -58,9 +58,10 @@ pub fn specs_for(allow_revise: bool) -> Vec<ToolSpec> {
             json!({"title":{"type":"string","maxLength":48},"prompt":{"type":"string","maxLength":1000}}),&["title","prompt"]),
         spec(
             "read_records",
-            "Read confirmed local records or balances. Use timeline for dated transactions, meals, weights, body metrics, Garmin days and notes together, latest day first. Only linked_payment_id proves a meal link. Eligible purchases have can_link=true. Use favorites for saved meals, ordered by recent use (not date-filtered). Date range at most 366 days, defaults past 30 days. Use offset for all pages; never infer totals from a partial page.",
+            "Read confirmed local records or balances. Add query for ranked local text and semantic search within a kind; use all with query to include accounts, holdings and favorites too. Matches are leads, not proof; check dates and identities before proposing changes. Use timeline for dated transactions, meals, weights, body metrics, Garmin days and notes together, latest day first. Only linked_payment_id proves a meal link. Eligible purchases have can_link=true. Use favorites for saved meals, ordered by recent use (not date-filtered). Date range at most 366 days, defaults to 30 for browsing and 366 for search. Use offset for all pages; never infer totals from a partial page.",
             json!({
-            "kind":{"type":"string","enum":["timeline","transactions","meals","weights","body_metrics","garmin","notes","accounts","holdings","favorites"]},
+            "kind":{"type":"string","enum":["all","timeline","transactions","meals","weights","body_metrics","garmin","notes","accounts","holdings","favorites"]},
+            "query":{"type":"string","minLength":1,"maxLength":250,"description":"Short phrase in the owner’s language; dates belong in from/to. Search defaults to the past 366 days."},
             "from":{"type":"string","description":"Inclusive YYYY-MM-DD"},"to":{"type":"string","description":"Inclusive YYYY-MM-DD"},
             "offset":{"type":"integer","minimum":0,"maximum":100000},"limit":{"type":"integer","minimum":1,"maximum":50}}),
             &["kind"],
@@ -126,6 +127,23 @@ pub fn specs_for(allow_revise: bool) -> Vec<ToolSpec> {
         "reduce_percent":{"type":"integer","minimum":1,"maximum":100},
         "reset":{"type":"boolean"},"also_exclude":{"type":"string","maxLength":75},"filter":{"type":"string","maxLength":75},"exclude":{"type":"string","maxLength":75},"omit_largest":{"type":"boolean"}
     }),&["group"]));
+    tools.push(spec("propose_record_changes",
+        "Propose one editable batch for existing saved records, not pending drafts. Use exact IDs or note day from read_records; specify each record once and only changed fields. transaction: payee, note (empty clears), and/or parts to split or recombine the expense side of one payment. Use full known expense accounts and positive major-unit decimal strings summing exactly to the original payment. Keep linked meal payments in one category. meal: title or slot. note: replace its single line. Nothing is saved before app confirmation.",
+        json!({"changes":{"type":"array","minItems":1,"maxItems":10,"items":{"oneOf":[
+            {"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{
+                "kind":{"type":"string","enum":["transaction"]},"id":{"type":"string"},
+                "payee":{"type":"string","minLength":1,"maxLength":200},"note":{"type":"string","maxLength":500},
+                "parts":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["category","amount"],"properties":{
+                    "category":{"type":"string"},"amount":{"type":"string"}}}}
+            }},
+            {"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{
+                "kind":{"type":"string","enum":["meal"]},"id":{"type":"string"},"title":{"type":"string","minLength":1,"maxLength":200},
+                "slot":{"type":"string","enum":["breakfast","lunch","dinner","snack"]}
+            }},
+            {"type":"object","additionalProperties":false,"required":["kind","day","text"],"properties":{
+                "kind":{"type":"string","enum":["note"]},"day":{"type":"string","description":"YYYY-MM-DD"},"text":{"type":"string","minLength":1,"maxLength":280}
+            }}
+        ]}}}),&["changes"]));
     tools.push(spec("propose_reclassification","Stage an editable selection of up to ten saved, same-currency regular expenses for one new category, by exact local IDs and full known Expenses account. Owner must review and confirm in the app.",json!({"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10},"category":{"type":"string"}}),&["ids","category"]));
     tools.push(spec("propose_review_plan","Prepare a reusable review the owner can adjust and run step by step locally; no scheduling or writes. An optional link narrows a spending step to the highest positive net category or named merchant of an earlier step; chains retain all upstream filters. Alternatively gate a leaf step with when=increased or decreased against the immediately previous step (spending total or logged health mean vs previous period; both need data). Gated steps cannot supply another link. Use unique steps and at most one link per step. Example: category, merchant from category, day from merchant. Inherit report spending filters unless reset. Exclude comma-separated terms from spending.",json!({"title":{"type":"string","maxLength":60},"period":{"type":"string","enum":["week","month","quarter"]},"currency":{"type":"string","enum":["CNY","USD","HKD"]},"steps":{"type":"array","minItems":1,"maxItems":assistant::studio::Dimension::ALL.len(),"items":dimensions},"reset":{"type":"boolean"},"filter":{"type":"string","maxLength":75},"omit_largest":{"type":"boolean"},"links":{"type":"array","maxItems":assistant::studio::Dimension::ALL.len()-1,"items":{"type":"object","additionalProperties":false,"required":["step","from"],"properties":{"step":dimensions,"from":dimensions,"when":{"type":"string","enum":["top","increased","decreased"]}}}},"exclude":{"type":"string","maxLength":75}}),&["title","period","currency","steps"]));
     tools.extend(crate::features::assistant::reports::specs());
@@ -153,6 +171,7 @@ pub fn execute(session: &str, name: &str, args: &Value) -> Result<Value, String>
                 .map_err(|_| "invalid_tool_arguments")?;
             assistant::studio::analyze(session, args, group)
         }
+        "propose_record_changes" => assistant::studio::propose_changes(session, args),
         "propose_reclassification" => assistant::studio::propose_edit(session, args),
         "propose_skill" => assistant::studio::skills::propose(session, args),
         "propose_review_plan" => assistant::studio::propose_plan(session, args),
@@ -181,7 +200,6 @@ pub fn execute(session: &str, name: &str, args: &Value) -> Result<Value, String>
         "inspect_extensions" => {
             crate::features::assistant::extension_drafts::inspect(session, args)
         }
-        "read_records" => read(args),
         _ => Err("unknown_tool".into()),
     }
 }
@@ -195,7 +213,14 @@ fn window(args: &Value) -> Result<(Day, Day, usize, usize), String> {
         }
     };
     let to = date("to", clock::today())?;
-    let from = date("from", to.plus_days(-29))?;
+    let from = date(
+        "from",
+        to.plus_days(if args.get("query").is_some() {
+            -365
+        } else {
+            -29
+        }),
+    )?;
     if from > to || to.days_since(from) > 365 {
         return Err("date_range_limit".into());
     }
@@ -215,15 +240,49 @@ fn window(args: &Value) -> Result<(Day, Day, usize, usize), String> {
     }
     Ok((from, to, offset, limit))
 }
-fn read(args: &Value) -> Result<Value, String> {
+pub(super) async fn read(
+    args: &Value,
+    cancel: &navi_assistant::CancellationToken,
+) -> Result<Value, String> {
     let kind = string(args, "kind", 32)?;
+    let query = args
+        .get("query")
+        .map(|_| string(args, "query", 250))
+        .transpose()?;
+    if kind == "all" && query.is_none() {
+        return Err("invalid_tool_arguments".into());
+    }
     let (from, to, offset, limit) = window(args)?;
-    let entries = if kind == "timeline" {
-        timeline(from, to)?
-    } else {
-        entries(kind, from, to)?
+    let mut rows = match kind {
+        "timeline" | "all" => timeline(from, to)?,
+        _ => entries(kind, from, to)?,
     };
-    page(entries, kind, from, to, offset, limit)
+    if kind == "all" {
+        for source in ["accounts", "holdings", "favorites"] {
+            for mut row in entries(source, from, to)? {
+                row["kind"] = json!(source);
+                rows.push(row);
+            }
+        }
+    }
+    if let Some(query) = query {
+        let q = query.to_owned();
+        let source = kind.to_owned();
+        let stop = cancel.clone();
+        rows = nsh_core::prelude::blocking(move || {
+            assistant::recall::records(&q, &source, rows, &stop)
+        })
+        .await
+        .map_err(|_| "assistant_record_search")??;
+    }
+    let mut result = page(rows, kind, from, to, offset, limit)?;
+    if let Some(query) = query {
+        result["query"] = json!(query);
+        result["order"] = json!(
+            "literal, keyword, then semantic relevance; total counts candidates, not all spending"
+        );
+    }
+    Ok(result)
 }
 
 fn timeline(from: Day, to: Day) -> Result<Vec<Value>, String> {
@@ -269,7 +328,7 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
             .map(|t|json!({"id":t.id,"day":Day(t.at.date()),"purchase":t.purchase().is_some(),"at":t.at.to_string(),"payee":t.payee,"note":t.note,
                 "postings":t.postings.iter().map(|p|json!({"account":p.account.to_string(),"minor_units":p.amount.to_string(),"currency":p.account.currency().code()})).collect::<Vec<_>>()})).collect(),
         "favorites"=>favorites::all().into_iter()
-            .map(|f|json!({"title":f.name(),"foods":f.foods})).collect(),
+            .map(|f|json!({"id":f.id,"title":f.name(),"foods":f.foods})).collect(),
         "meals"=>meals::all().into_iter().rev().filter(|m|between(m.day))
             .map(|m|json!({"id":m.id,"day":m.day,"slot":m.slot,"title":m.title,"foods":m.foods})).collect(),
         "weights"=>weights::all().into_iter().rev().filter(|w|between(w.day))
@@ -356,7 +415,7 @@ fn page(
     }
     let mut out = json!({"kind":kind,"from":from,"to":to,"records":rows,"total":total,
         "next_offset":if next<total {Some(next)}else{None},"money_format":"exact integer minor units, grouped by currency"});
-    if matches!(kind, "garmin" | "timeline") {
+    if matches!(kind, "garmin" | "timeline" | "all") {
         let bounds = wearable::coverage_bounds();
         out["garmin_coverage"] = json!({
             "connected": wearable::connected(),
@@ -375,6 +434,7 @@ pub fn label(name: &str) -> String {
         "propose_skill" => copy("Preparing a skill preview", "整理技能预览"),
         "plan_work" => copy("Organizing steps", "整理任务步骤"),
         "analyze_records" => copy("Comparing confirmed records", "正在对比已确认的记录"),
+        "propose_record_changes" => copy("Reviewing saved records", "核对已有记录"),
         "propose_reclassification" => copy("Checking category changes", "正在核对分类变更"),
         "propose_review_plan" => copy("Preparing your review", "正在整理复盘步骤"),
         "read_records" => copy("Reading local records", "读取本地记录"),
@@ -402,6 +462,27 @@ pub fn label(name: &str) -> String {
 }
 fn error_copy(code: &str) -> (&str, &str, &str) {
     match code {
+        "record_missing" => (code, "This record no longer exists", "这条记录已不存在"),
+        "invalid_record_change" | "unchanged_record" => (
+            code,
+            "Check the changed fields and use each saved record once",
+            "请核对修改字段，每条记录只能修改一次",
+        ),
+        "invalid_allocation" => (
+            code,
+            "Use positive amounts in distinct categories that total the original payment",
+            "各分类金额须为正，分类不可重复，合计须等于原付款",
+        ),
+        "unknown_category" => (
+            code,
+            "Choose an existing expense category",
+            "请选择已有的支出分类",
+        ),
+        "linked_payment_split" => (
+            code,
+            "A linked meal payment cannot be split",
+            "已关联饮食的付款不能拆分",
+        ),
         "payment_unavailable" => (
             code,
             "Payment changed, missing or already linked",
@@ -573,6 +654,7 @@ mod tests {
         for name in [
             "analyze_records",
             "propose_reclassification",
+            "propose_record_changes",
             "propose_review_plan",
         ] {
             assert_eq!(tools.iter().filter(|t| t.name == name).count(), 1);
@@ -601,6 +683,11 @@ mod tests {
         let kinds = read_spec.parameters["properties"]["kind"]["enum"]
             .as_array()
             .unwrap();
+        assert_eq!(
+            read_spec.parameters["properties"]["query"]["type"],
+            "string"
+        );
+        assert!(kinds.iter().any(|k| k == "all"));
         assert!(kinds.iter().any(|k| k == "garmin"));
         assert!(kinds.iter().any(|k| k == "body_metrics"));
     }

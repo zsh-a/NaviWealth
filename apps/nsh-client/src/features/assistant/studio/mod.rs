@@ -32,7 +32,9 @@ pub(super) fn overview(id: &str, name: &str, args: &Value) -> Result<(), String>
     }
 }
 mod changes;
-pub use changes::{Edit, apply, can_undo_edit, duplicate, propose_edit, undo_edit};
+pub use changes::{
+    Edit, Patch, apply, can_undo_edit, duplicate, propose_changes, propose_edit, undo_edit,
+};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lens {

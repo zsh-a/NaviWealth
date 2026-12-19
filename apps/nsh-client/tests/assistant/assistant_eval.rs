@@ -928,6 +928,15 @@ fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String
         Reply::Tool("meal", "propose_record", proposal.clone()),
         Reply::Tool("after", "read_records", json!({"kind":"timeline"})),
         Reply::Tool("repeated", "propose_record", proposal),
+        Reply::Tool(
+            "split",
+            "propose_record_changes",
+            json!({"changes":[{
+                "kind":"transaction","id":"lunch-payment","parts":[
+                {"category":defaults::expense("餐饮").as_str(),"amount":"30"},
+                {"category":defaults::expense("购物").as_str(),"amount":"6"}
+            ]}]}),
+        ),
         Reply::Text("Already linked."),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
@@ -947,6 +956,7 @@ fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String
     let req = provider.requests();
     let tools = req[2]["tools"].to_string();
     assert!(tools.contains("existing_payment") && tools.contains("memory_search"));
+    assert!(tools.contains("propose_record_changes"));
     assert!(tools.contains("web_search") && tools.contains("dining_currency"));
     let last = |request: &Value| -> Value {
         let msg = request["messages"]
@@ -979,6 +989,19 @@ fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String
     assert_eq!(rows["records"][0]["can_link"], false);
     assert_eq!(rows["records"][1]["linked_payment_id"], "lunch-payment");
     assert_eq!(rows["records"][1]["diners"], 2);
+    assert!(
+        req[7]["messages"]
+            .to_string()
+            .contains("linked_payment_split")
+    );
+    assert_eq!(links(), 1);
+    assert_eq!(
+        repository::transactions(&db).unwrap()[0]
+            .purchase()
+            .unwrap()
+            .1,
+        3600
+    );
     assert_eq!(rows["records"][1]["delivery"], true);
     assert!(
         req[6]["messages"]
@@ -986,5 +1009,161 @@ fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String
             .contains("payment_unavailable")
     );
     assert!(records(dir.path(), "capture_drafts").is_empty());
+    Ok(())
+}
+
+#[test]
+fn search_and_edit_saved_records_is_atomic_and_reversible() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    use navi_health::{meal::MealSlot, nutrition::Nutrients, store};
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let dining = defaults::expense("餐饮");
+    let shopping = defaults::expense("购物");
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    let entry = Entry {
+        id: "cafe".into(),
+        at: today().0.at(12, 0, 0, 0),
+        payee: "Magnolia".into(),
+        note: String::new(),
+        source: Source::Manual,
+    };
+    let payment = journal::spend(entry, &cash, &dining, 3600).unwrap();
+    repository::save(&db, &payment).unwrap();
+    let mut meal = food_meal("Magnolia", 150.0, Nutrients::new(130.0, 2.7, 28., 0.3));
+    meal.id = "cafe".into(); // IDs only identify a record within a domain.
+    store::save_meal(&db, &meal).unwrap();
+    db.execute(
+        "INSERT INTO review_notes(day,text,updated_at_ms) VALUES(?1,'Magnolia',1)",
+        [today().to_string()],
+    )
+    .unwrap();
+    let note = || {
+        db.query_row(
+            "SELECT text FROM review_notes WHERE day=?1",
+            [today().to_string()],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    let changes = json!({"changes":[
+        {"kind":"transaction","id":"cafe","payee":"Magnolia Cafe","note":"Lunch and mug","parts":[
+            {"category":dining.as_str(),"amount":"22.05"},{"category":shopping.as_str(),"amount":"13.95"}
+        ]},
+        {"kind":"meal","id":"cafe","title":"Rice bowl","slot":"lunch"},
+        {"kind":"note","day":today(),"text":"Lunch at Magnolia"}
+    ]});
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "find",
+            "read_records",
+            json!({"kind":"all","query":"MaGnOlia","limit":2}),
+        ),
+        Reply::Tool(
+            "more",
+            "read_records",
+            json!({"kind":"all","query":"MaGnOlia","offset":2}),
+        ),
+        Reply::Tool("correct", "propose_record_changes", changes),
+        Reply::Text("Check all three records."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Find Magnolia and correct the lunch records.")?;
+    app.wait_for("text:Confirm changes (3)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let requests = provider.requests();
+    let page = |i: usize| -> Value {
+        let msg = requests[i]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|v| v["role"] == "tool")
+            .unwrap();
+        serde_json::from_str(msg["content"].as_str().unwrap()).unwrap()
+    };
+    let first = page(1);
+    assert_eq!(first["next_offset"], 2);
+    let second = page(2);
+    let mut kinds = first["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(second["records"].as_array().unwrap())
+        .filter(|r| r["match"] == "literal")
+        .map(|v| v["kind"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    kinds.sort();
+    assert_eq!(kinds, ["meals", "notes", "transactions"]);
+    assert_eq!(note(), "Magnolia");
+    assert_eq!(
+        repository::transactions(&db).unwrap().as_slice(),
+        std::slice::from_ref(&payment)
+    );
+    assert_eq!(
+        store::meals(&db).unwrap().as_slice(),
+        std::slice::from_ref(&meal)
+    );
+    app.clear_ready("id:change-0-amount-0")?;
+    app.type_ready("id:change-0-amount-0", "22.06")?;
+    app.press_ready("text:Confirm changes (3)")?;
+    app.wait_for("text:/Use different categories/")?;
+    assert_eq!(note(), "Magnolia");
+    app.clear_ready("id:change-0-amount-0")?;
+    app.type_ready("id:change-0-amount-0", "22.05")?;
+    // A conflict in the final row rolls back both earlier writes and the receipt.
+    db.execute("UPDATE review_notes SET text='Changed elsewhere'", [])
+        .unwrap();
+    app.press_ready("text:Confirm changes (3)")?;
+    app.wait_for("text:A record changed. Nothing was updated.")?;
+    assert_eq!(note(), "Changed elsewhere");
+    assert_eq!(
+        repository::transactions(&db).unwrap().as_slice(),
+        std::slice::from_ref(&payment)
+    );
+    assert_eq!(
+        store::meals(&db).unwrap().as_slice(),
+        std::slice::from_ref(&meal)
+    );
+    db.execute("UPDATE review_notes SET text='Magnolia'", [])
+        .unwrap();
+    app.clear_ready("id:change-1-title")?;
+    app.type_ready("id:change-1-title", "Chicken rice")?;
+    app.press_ready("text:Confirm changes (3)")?;
+    app.wait_for("text:Records updated")?;
+    let entries = repository::transactions(&db).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, payment.id);
+    assert_eq!(entries[0].payee, "Magnolia Cafe");
+    assert_eq!(entries[0].amount_in(&cash), -3600);
+    assert_eq!(entries[0].amount_in(&dining), 2205);
+    assert_eq!(entries[0].amount_in(&shopping), 1395);
+    let changed = store::meal(&db, "cafe").unwrap().unwrap();
+    assert_eq!(changed.title.as_deref(), Some("Chicken rice"));
+    assert_eq!(changed.slot, MealSlot::Lunch);
+    assert_eq!(changed.foods, meal.foods);
+    assert_eq!(note(), "Lunch at Magnolia");
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    let mut newer = changed.clone();
+    newer.title = Some("Later edit".into());
+    store::save_meal(&db, &newer).unwrap();
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:A record changed. Nothing was updated.")?;
+    assert_eq!(repository::transactions(&db).unwrap(), entries);
+    assert_eq!(store::meals(&db).unwrap(), [newer]);
+    store::save_meal(&db, &changed).unwrap();
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(repository::transactions(&db).unwrap(), [payment]);
+    assert_eq!(store::meals(&db).unwrap(), [meal]);
+    assert_eq!(note(), "Magnolia");
+    assert_eq!(provider.requests().len(), 4);
     Ok(())
 }
