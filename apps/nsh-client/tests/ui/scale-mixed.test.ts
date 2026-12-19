@@ -571,6 +571,52 @@ test("scale mixed: pre-connection selection persists when reopening the scale pa
   await app.waitFor("Measurement saved");
 }, 30000);
 
+test("scale mixed: a remembered scale uses the default from settings or an explicitly pinned draft", async () => {
+  const app = await start();
+  await connect(app);
+  await home(app);
+
+  // A saved device reconnects on entry. Changing the default must not require
+  // catching the picker before that happens or starting another BLE session.
+  await app.press("label:Settings");
+  const settings = "label:AFU-WL 体脂秤";
+  await app.waitFor(settings);
+  await reveal(app, settings, 550);
+  await app.press(settings);
+  await app.waitFor("text:Default algorithm");
+  await chooseAlgorithm(app, "Wu 2015");
+  expect(calls(app, "ble.connect").length).toBe(1);
+  await app.back();
+  await app.back();
+  await openScalePage(app);
+  await app.waitFor("Connected. Step onto the scale and stand still.");
+  const session = await connect(app);
+  await packet(app, session, STABLE);
+  await packet(app, session, IMPEDANCE);
+  await app.waitFor("label:Estimated body fat 10.6%");
+  await chooseAlgorithm(app, "Sun 2003");
+  await app.waitFor("text:Default algorithm · Wu 2015");
+  await app.press("label:Set as default");
+  await app.waitFor("label:Set as default", { state: "gone" });
+  await app.waitFor("label:Estimated body fat 12.0%");
+  expect(calls(app, "ble.connect").length).toBe(2);
+  // A subsequent comparison must not silently overwrite the pinned choice.
+  await chooseAlgorithm(app, "Segal BIA");
+  await app.waitFor("text:Default algorithm · Sun 2003");
+  await app.press("Confirm and save");
+  await confirmHost(app);
+  await app.waitFor("Measurement saved");
+  await home(app);
+  await openScalePage(app);
+  await app.waitFor("Connected. Step onto the scale and stand still.");
+  const next = await connect(app);
+  await packet(app, next, STABLE);
+  await packet(app, next, IMPEDANCE);
+  await app.waitFor("label:Estimated body fat 12.0%");
+  await app.waitFor("id:scale-algorithms >> text:Sun 2003");
+  expect(app.shows("label:Set as default")).toBe(false);
+}, 60000);
+
 test("scale mixed: retained draft keeps its chosen algorithm and frozen profile after body profile change", async () => {
   const app = await start();
   const sessionId = await connect(app);

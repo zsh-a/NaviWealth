@@ -2,14 +2,14 @@ import type { MeasurementPreview as Preview } from "naviwealth-sdk/measurements"
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import {
   duration,
-  pressed,
   Action as SharedAction,
   textStyle as typography,
   palette as usePalette,
 } from "naviwealth-sdk/ui";
 import type { Signal } from "nsh";
-import { computed, fontScale, locale, signal, Text, View } from "nsh";
-import { Button, Toggle, ToggleGroup } from "nsh/base";
+import { computed, locale, signal, Text, View } from "nsh";
+import { Button } from "nsh/base";
+import { AlgorithmPicker } from "./algorithms";
 import { copy } from "./copy";
 import { ScaleReading } from "./reading";
 import { createScaleSession } from "./session";
@@ -26,8 +26,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
     finding,
     processing,
     recalculating,
-    algorithms,
-    preferredAlgorithm,
+    preferences,
     activeAlgorithm,
     chooseAlgorithm,
     compositionPhase,
@@ -45,10 +44,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
     cancel,
     openProfile,
   } = createScaleSession(props, labels, props.close, props.busy);
-  const locked = props.busy;
-  const currentAlgorithm = computed(
-    () => preview()?.algorithm ?? activeAlgorithm() ?? preferredAlgorithm(),
-  );
+  const locked = () => props.busy() || preferences.saving();
   const algorithmLocked = computed(
     () =>
       locked() ||
@@ -212,154 +208,20 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
               </Each>
             </View>
           </If>
-          <If when={currentAlgorithm() && state() !== "saved"}>
-            <View testID="scale-algorithms" style={{ gap: 8 }}>
-              <Button
-                accessibilityLabel={
-                  algorithmsOpen() ? labels.hideAlgorithms : labels.chooseAlgorithm
-                }
-                onPress={() => {
-                  if (!algorithmLocked()) {
-                    algorithmsOpen.set(!algorithmsOpen());
-                  }
-                }}
-                disabled={algorithmLocked()}
-                style={{
-                  minHeight: 52,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  paddingVertical: 8,
-                  borderBottomWidth: algorithmsOpen() && !algorithmLocked() ? 0.5 : 0,
-                  borderColor: palette().line,
-                  opacity: algorithmLocked() ? 0.72 : 1,
-                }}
-                activeStyle={pressed("row")}
-              >
-                <View
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    gap: 4,
-                    flexDirection: fontScale() > 1.2 ? "column" : "row",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <Text style={noteStyle()}>{labels.algorithm}</Text>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      gap: 6,
-                      flexShrink: 1,
-                      flexWrap: "wrap",
-                      alignItems: "baseline",
-                    }}
-                  >
-                    <Text style={{ ...textStyle(), fontWeight: 500 }}>
-                      {currentAlgorithm()?.name}
-                    </Text>
-                    <If when={currentAlgorithm()?.experimental}>
-                      <Text style={noteStyle()}>{labels.experimental}</Text>
-                    </If>
-                  </View>
-                </View>
-                <View
-                  style={{
-                    width: 7,
-                    height: 7,
-                    marginRight: 3,
-                    borderRightWidth: 1.5,
-                    borderBottomWidth: 1.5,
-                    borderColor: palette().muted,
-                    transform: [{ rotate: algorithmsOpen() ? "225deg" : "45deg" }],
-                  }}
-                />
-              </Button>
-              <If when={algorithmsOpen() && !algorithmLocked()}>
-                <ToggleGroup testID="scale-algorithm-options" style={{ gap: 4 }}>
-                  <Text style={noteStyle()}>
-                    {preview() ? labels.draftAlgorithmHint : labels.defaultAlgorithmHint}
-                  </Text>
-                  <Each of={algorithms()} key={(option) => option.id}>
-                    {(option) => (
-                      <Toggle
-                        accessibilityLabel={`${labels.chooseAlgorithm}: ${option().name}`}
-                        pressed={currentAlgorithm()?.id === option().id}
-                        onChange={() => {
-                          // The controlled choice stays selected; pressing it again closes the picker.
-                          void chooseAlgorithm(option().id).then(() => {
-                            if (currentAlgorithm()?.id === option().id) {
-                              algorithmsOpen.set(false);
-                            }
-                          });
-                        }}
-                        disabled={algorithmLocked()}
-                        style={{
-                          minHeight: 64,
-                          paddingVertical: 12,
-                          flexDirection: "row",
-                          gap: 12,
-                          borderBottomWidth: 0.5,
-                          borderColor: palette().line,
-                        }}
-                        activeStyle={pressed("row")}
-                      >
-                        <View
-                          style={{
-                            width: 18,
-                            height: 18,
-                            marginTop: 3,
-                            borderRadius: 9,
-                            borderWidth: 1,
-                            borderColor:
-                              currentAlgorithm()?.id === option().id
-                                ? palette().accent
-                                : palette().muted,
-                            alignItems: "center",
-                            justifyContent: "center",
-                          }}
-                        >
-                          <If when={currentAlgorithm()?.id === option().id}>
-                            <View
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: 4,
-                                backgroundColor: palette().accent,
-                              }}
-                            />
-                          </If>
-                        </View>
-                        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                          <Text
-                            style={{
-                              ...textStyle(),
-                              fontWeight: currentAlgorithm()?.id === option().id ? 600 : 400,
-                            }}
-                          >
-                            {option().name}
-                          </Text>
-                          <If when={option().experimental}>
-                            <Text style={{ ...typography("caption"), color: palette().muted }}>
-                              {labels.experimental}
-                            </Text>
-                          </If>
-                          <Text style={noteStyle()}>{option().description}</Text>
-                          <If when={currentAlgorithm()?.id === option().id}>
-                            <Text style={noteStyle()}>{labels.selectedAlgorithm}</Text>
-                          </If>
-                        </View>
-                      </Toggle>
-                    )}
-                  </Each>
-                </ToggleGroup>
-              </If>
-              <If when={recalculating()}>
-                <Text android={{ accessibilityLiveRegion: "polite" }} style={noteStyle()}>
-                  {labels.recalculating}
-                </Text>
-              </If>
-            </View>
+          <If when={state() !== "saved"}>
+            <AlgorithmPicker
+              labels={labels}
+              preferences={preferences}
+              open={algorithmsOpen}
+              locked={algorithmLocked()}
+              sessionAlgorithm={preview()?.algorithm ?? activeAlgorithm()}
+              onDraft={preview() ? chooseAlgorithm : undefined}
+            />
+            <If when={recalculating()}>
+              <Text android={{ accessibilityLiveRegion: "polite" }} style={noteStyle()}>
+                {labels.recalculating}
+              </Text>
+            </If>
           </If>
           <If when={useRemembered() && (state() === "idle" || state() === "failed")}>
             <View

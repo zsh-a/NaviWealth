@@ -3,6 +3,7 @@ import { type MeasurementPreview, measurementClient } from "naviwealth-sdk/measu
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import { ActionRow, DesignIcon, DesignText, Note, SettingsGroup } from "naviwealth-sdk/ui";
 import { cleanup, effect, locale, signal, View } from "nsh";
+import { AlgorithmPicker, algorithmPreferences } from "./algorithms";
 import { copy } from "./copy";
 import { ScalePanel } from "./panel";
 
@@ -27,12 +28,16 @@ export function Page(props: NativePageProps) {
     </If>
   );
 }
-function LastMeasurement(props: NativePageProps) {
+function ScaleSettings(props: NativePageProps) {
   const client = measurementClient(
     props.extension,
     () => props.scope,
     () => props.active !== false,
   );
+  const preferences = algorithmPreferences(client);
+  const open = signal(false);
+  const labels = copy[language()];
+  const unavailable = signal(false);
   const latest = signal<MeasurementPreview | null>(null);
   let revision = 0;
   cleanup(() => {
@@ -44,6 +49,19 @@ function LastMeasurement(props: NativePageProps) {
     }
     const ticket = ++revision;
     void client
+      .algorithms()
+      .then((value) => {
+        if (ticket === revision) {
+          preferences.config.set(value);
+          unavailable.set(false);
+        }
+      })
+      .catch(() => {
+        if (ticket === revision) {
+          unavailable.set(true);
+        }
+      });
+    void client
       .latest()
       .then((value) => {
         if (ticket === revision) {
@@ -53,16 +71,20 @@ function LastMeasurement(props: NativePageProps) {
       .catch(() => {});
   });
   return (
-    <If when={latest()}>
-      {(reading) => (
-        <View style={{ gap: 4 }}>
-          <Note>{reading().day}</Note>
-          <DesignText variant="figure">
-            {(reading().measurement.weight_grams / 1000).toFixed(2)} kg
-          </DesignText>
-        </View>
-      )}
-    </If>
+    <View>
+      <If when={latest()}>
+        {(reading) => (
+          <View style={{ gap: 4 }}>
+            <Note>{reading().day}</Note>
+            <DesignText variant="figure">
+              {(reading().measurement.weight_grams / 1000).toFixed(2)} kg
+            </DesignText>
+          </View>
+        )}
+      </If>
+      <AlgorithmPicker labels={labels} preferences={preferences} open={open} />
+      {unavailable() && <Note error>{labels.loadFailed}</Note>}
+    </View>
   );
 }
 export function Contribution(props: NativePageProps) {
@@ -94,7 +116,7 @@ export function Contribution(props: NativePageProps) {
       <If when={authorized(props)}>
         <If when={props.scope.type === "settings"} else={link(false)}>
           <SettingsGroup>
-            <LastMeasurement
+            <ScaleSettings
               extension={props.extension}
               scope={props.scope}
               active={props.active}

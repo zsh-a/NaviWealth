@@ -8,6 +8,7 @@ import type { NativePageProps } from "naviwealth-sdk/runtime";
 import { outcomeHaptic, selectionHaptic } from "naviwealth-sdk/ui";
 import type { Signal } from "nsh";
 import { cleanup, effect, lifecycle, signal, untracked } from "nsh";
+import { algorithmPreferences } from "./algorithms";
 import type { ScaleCopy } from "./copy";
 import {
   base64,
@@ -19,7 +20,6 @@ import {
 import { rememberedDevice, type DeviceIdentity as ScaleIdentity } from "./remembered";
 
 type Device = Parameters<Parameters<BleSession["onDevice"]>[0]>[0];
-type AlgorithmPreferences = Awaited<ReturnType<ReturnType<typeof measurementClient>["algorithms"]>>;
 type AlgorithmOption = Preview["algorithm"];
 
 const SCAN_TIMEOUT_MS = 12_000;
@@ -52,12 +52,7 @@ export function createScaleSession(
   const finding = signal(false);
   const processing = signal(false);
   const recalculating = signal(false);
-  const preferences = signal<AlgorithmPreferences | null>(null);
-  const algorithms = () => preferences()?.options ?? [];
-  const preferredAlgorithm = () => {
-    const config = preferences();
-    return config?.options.find((option) => option.id === config.selected);
-  };
+  const preferences = algorithmPreferences(scaleNative);
   const activeAlgorithm = signal<AlgorithmOption | null>(null);
   const compositionPhase = signal<
     "none" | "waiting" | "delayed" | "incomplete" | "complete" | "unavailable"
@@ -119,6 +114,7 @@ export function createScaleSession(
     scanId = "";
     const live = liveId;
     liveId = "";
+    activeAlgorithm.set(null);
     const paused = live ? scaleNative.pause(live).catch(() => {}) : undefined;
     let closed: Promise<void> | undefined;
     if (!keepLease && ble) {
@@ -307,11 +303,11 @@ export function createScaleSession(
       return;
     }
     const reviewed = preview();
-    if (!reviewed && (state() === "connecting" || state() === "measuring")) {
-      return;
-    }
-    const currentId = reviewed?.algorithm.id ?? activeAlgorithm()?.id ?? preferredAlgorithm()?.id;
-    if (id === currentId || !algorithms().some((option) => option.id === id)) {
+    if (
+      !reviewed ||
+      reviewed.algorithm.id === id ||
+      !preferences.options().some((option) => option.id === id)
+    ) {
       return;
     }
     const attempt = generation;
@@ -323,29 +319,21 @@ export function createScaleSession(
     replacement.set(false);
     message.set("");
     try {
-      if (reviewed) {
-        const result = await scaleNative.reestimate(reviewed.session_id, reviewed.token, id);
-        if (!isCurrent(attempt) || preview()?.token !== reviewed.token) {
-          return;
-        }
-        if (
-          result.day !== reviewed.day ||
-          result.measured_at_ms !== reviewed.measured_at_ms ||
-          result.measurement.weight_grams !== reviewed.measurement.weight_grams ||
-          result.measurement.profile.height_cm !== reviewed.measurement.profile.height_cm ||
-          result.measurement.profile.age_years !== reviewed.measurement.profile.age_years ||
-          result.measurement.profile.sex !== reviewed.measurement.profile.sex
-        ) {
-          throw new Error("invalid_scale_reestimate_snapshot");
-        }
-        acceptPreview(result, attempt, !!liveId && initialized);
-      } else {
-        await scaleNative.setAlgorithm(id);
-        preferences.set(await scaleNative.algorithms());
-        if (!disposed && !preview()) {
-          activeAlgorithm.set(null);
-        }
+      const result = await scaleNative.reestimate(reviewed.session_id, reviewed.token, id);
+      if (!isCurrent(attempt) || preview()?.token !== reviewed.token) {
+        return;
       }
+      if (
+        result.day !== reviewed.day ||
+        result.measured_at_ms !== reviewed.measured_at_ms ||
+        result.measurement.weight_grams !== reviewed.measurement.weight_grams ||
+        result.measurement.profile.height_cm !== reviewed.measurement.profile.height_cm ||
+        result.measurement.profile.age_years !== reviewed.measurement.profile.age_years ||
+        result.measurement.profile.sex !== reviewed.measurement.profile.sex
+      ) {
+        throw new Error("invalid_scale_reestimate_snapshot");
+      }
+      acceptPreview(result, attempt, !!liveId && initialized);
       if (isCurrent(attempt)) {
         selectionHaptic();
       }
@@ -356,14 +344,13 @@ export function createScaleSession(
       }
       // A response validation failure may follow a successful atomic rotation.
       // Reload the authoritative draft before offering confirmation again.
-      needsRecovery = reviewed !== null;
+      needsRecovery = true;
     } finally {
       // Backgrounding may pause BLE during the request. Refresh its rotated
       // token instead of reusing the preview that preceded recalculation.
       // Invalid packets may already have cleared the draft.
       if (
         !disposed &&
-        reviewed &&
         (needsRecovery || attempt !== generation) &&
         preview()?.session_id === reviewed.session_id
       ) {
@@ -445,7 +432,7 @@ export function createScaleSession(
     const wasScanning = !!scanId;
     halt(true);
     finding.set(false);
-    activeAlgorithm.set(preferredAlgorithm() ?? null);
+    activeAlgorithm.set(preferences.preferred() ?? null);
     devices.set([]);
     const attempt = generation;
     message.set("");
@@ -793,7 +780,7 @@ export function createScaleSession(
       if (!isCurrent(attempt)) {
         return;
       }
-      preferences.set(config);
+      preferences.config.set(config);
       const ready = await scaleNative.profileReady();
       if (!isCurrent(attempt)) {
         return;
@@ -858,8 +845,7 @@ export function createScaleSession(
     finding,
     processing,
     recalculating,
-    algorithms,
-    preferredAlgorithm,
+    preferences,
     activeAlgorithm,
     chooseAlgorithm,
     compositionPhase,

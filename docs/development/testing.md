@@ -46,8 +46,10 @@ Follow [setup](setup.md#nsh-android-debugging-from-wsl2-emulator-on-windows) and
 
 ```bash
 adb devices
-NW_PREVIEW=afu-wl-scale nsh test --target android tests/ui/scale-mixed.test.ts
+nsh test --target android tests/ui/extension-defaults-native.test.ts
 ```
+
+For the scale, run `NW_PREVIEW=afu-wl-scale nsh test tests/ui/scale-mixed.test.ts` for scripted BLE events and `NW_PREVIEW=afu-wl-scale nsh test --target linux tests/ui/afu-wl-scale-native.test.ts` for the installed UI. The preview installer is desktop-only, and simulated host handlers require the headless runner. To check the algorithm picker on Android, install the signed package on the emulator, allow Bluetooth measurements, then open the scale’s settings. No Bluetooth connection is needed to set the default.
 
 The generic emulator host is useful for layout and scripted UI flows. Use the [app-owned host](../../apps/nsh-client/android/README.md) for Kotlin behavior. Neither synthetic BLE events nor a successful debug upgrade closes a [physical gate](../acceptance.md).
 
