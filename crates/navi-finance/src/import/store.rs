@@ -1307,6 +1307,7 @@ mod tests {
             include_str!("../schema.sql"),
             include_str!("../receipt_routes.sql"),
             include_str!("../refunds.sql"),
+            include_str!("../spending_labels.sql"),
         ])
         .unwrap();
         let mut draft = read_parsed("pending.csv", pair(), Rules::default(), vec![])

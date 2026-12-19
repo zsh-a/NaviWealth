@@ -88,6 +88,8 @@ export type ReviewFinanceDetailRow =
   | { type: "holding"; id: string | null; name: string; minor: string }
   | {
       type: "transaction";
+      spending_type?: "routine" | "fixed" | "one-off" | "refund";
+      new_merchant: boolean;
       id: string;
       day: string;
       title: string;
@@ -116,7 +118,22 @@ export type ReviewFinanceTarget =
       day: string;
       currency: CurrencyCode;
     };
+export type ReviewMix = {
+  purchases: number;
+  routine_minor: string;
+  fixed_minor: string;
+  one_off_minor: string;
+  refunds_minor: string;
+};
+export type ReviewDrivers = {
+  current: ReviewMix;
+  previous: ReviewMix;
+  new_merchants: number;
+  new_merchant_minor: string;
+  leading: { account: string; name: string; current: ReviewMix; previous: ReviewMix } | null;
+};
 export type ReviewFinance = {
+  drivers: ReviewDrivers;
   spending: ReviewFlow;
   /** Recorded spending of each current day, oldest first; adds up to `spending.current_minor`. */
   /** Null means no record; a recorded zero is the exact string "0". */

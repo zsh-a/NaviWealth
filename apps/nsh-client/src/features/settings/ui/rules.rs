@@ -249,8 +249,18 @@ fn proposal_row(r: Recommendation, i: usize, selected: Selection) -> impl IntoEl
         .as_ref()
         .map(|a| format!(" · {}", value(a)))
         .unwrap_or_default();
+    let evidence = if r.other_purchases == 0 {
+        String::new()
+    } else {
+        format!(
+            " · {} {} {}",
+            copy("Corrected; other", "已修正，另有"),
+            r.other_purchases,
+            copy("purchases", "笔消费")
+        )
+    };
     let label = format!(
-        "{} · {old}{}\n{} {} · {}{payment}",
+        "{} · {old}{}\n{} {} · {}{payment}{evidence}",
         r.payee,
         value(&r.category),
         r.purchases,
@@ -308,8 +318,8 @@ fn recommendations(items: Signal<Vec<Recommendation>>, revision: Signal<u64>) ->
     };
     let choices = move || {
         let hint = copy(
-            "Consistent purchases in the last 30 days. Only future entries change.",
-            "近 30 天同名消费分类一致。选中保存后，仅用于今后入账。",
+            "Same-name purchases or repeated corrections agree in the last 30 days. Only future entries change.",
+            "近 30 天同名消费分类一致，或至少两次修正为同一分类。仅用于今后入账。",
         );
         let rows = dynamic(move || {
             surface::group().children(
@@ -499,7 +509,21 @@ pub(crate) fn editor(provider: Option<String>, name: String) -> NavPage {
             let totals = p
                 .totals
                 .into_iter()
-                .map(|(cur, n)| format_wide(n, cur))
+                .map(|(cur, n)| match p.refunds.get(&cur) {
+                    Some(refund) => format!(
+                        "{} {} − {} {} · {} {}",
+                        copy("Purchases", "消费"),
+                        format_wide(n + refund, cur),
+                        copy("Refunds", "退款"),
+                        format_wide(*refund, cur),
+                        copy("Net", "净支出"),
+                        format_wide(n, cur)
+                    ),
+                    None if !merchants => {
+                        format!("{} {}", copy("Net outflow", "净流出"), format_wide(n, cur))
+                    }
+                    None => format_wide(n, cur),
+                })
                 .collect::<Vec<_>>()
                 .join(" / ");
             format!(

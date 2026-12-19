@@ -17,7 +17,8 @@ use crate::{
 };
 
 /// Maximum compact JSON for a complete native Review. The conservative
-/// schema-wide bound is 156,909 bytes: finance 50,902, health 4,439,
+/// schema-wide bound is 159,981 bytes: finance 53,974 (including up to 3 KiB
+/// for spending drivers), health 4,439,
 /// events 48,222, notes 53,083, plus header and delimiters. This includes
 /// four-byte Unicode labels, six-byte escaped note controls, maximal exact
 /// amounts/counts and an overestimate for floats and invalid combinations.
@@ -116,6 +117,15 @@ pub struct ReviewFinanceDetail {
     pub page: Page<ReviewFinanceRow>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReviewSpendingType {
+    Routine,
+    Fixed,
+    OneOff,
+    Refund,
+}
+
 /// The full filtered list's total, not merely the returned page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,6 +158,10 @@ pub enum ReviewFinanceRow {
         title: String,
         minor: String,
         currency: ReviewCurrency,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spending_type: Option<ReviewSpendingType>,
+        #[serde(default)]
+        new_merchant: bool,
     },
 }
 
@@ -493,6 +507,7 @@ pub struct ReviewSummary {
 #[serde(deny_unknown_fields)]
 pub struct ReviewFinance {
     pub spending: ReviewFlow,
+    pub drivers: ReviewDrivers,
     /// Recorded spending of each day of the current span, oldest first.
     pub spending_daily: Vec<ReviewFlowDay>,
     pub income: ReviewFlow,
@@ -501,6 +516,36 @@ pub struct ReviewFinance {
     pub net_worth: ReviewNetWorth,
     #[serde(deserialize_with = "required_nullable")]
     pub cash_flow: Option<ReviewCashFlow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewMix {
+    pub purchases: u32,
+    pub routine_minor: String,
+    pub fixed_minor: String,
+    pub one_off_minor: String,
+    pub refunds_minor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDriver {
+    pub account: String,
+    pub name: String,
+    pub current: ReviewMix,
+    pub previous: ReviewMix,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDrivers {
+    pub current: ReviewMix,
+    pub previous: ReviewMix,
+    pub new_merchants: u32,
+    pub new_merchant_minor: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub leading: Option<ReviewDriver>,
 }
 
 /// One day's exact recorded flow in the selected currency.

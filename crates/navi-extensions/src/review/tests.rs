@@ -18,7 +18,7 @@ fn summary() -> ReviewSummary {
         "current":{"from":"2026-12-01","to":"2026-12-05"},
         "previous":{"from":"2026-11-01","to":"2026-11-05"},
         "previous_full":{"from":"2026-11-01","to":"2026-11-30"},
-        "finance":{"spending":spending,"spending_daily":[],"income":income,"budget_minor":"300000","cash_flow":{"status":"empty"},"net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
+        "finance":{"spending":spending,"drivers":{"current":{"purchases":1,"routine_minor":"100","fixed_minor":"0","one_off_minor":"0","refunds_minor":"0"},"previous":{"purchases":0,"routine_minor":"0","fixed_minor":"0","one_off_minor":"0","refunds_minor":"0"},"new_merchants":0,"new_merchant_minor":"0","leading":null},"spending_daily":[],"income":income,"budget_minor":"300000","cash_flow":{"status":"empty"},"net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
         "health":{"current":current,"previous":previous,"daily":daily,"garmin_connected":false,"garmin_covered":false,"goal_kcal":null},
         "events":{"total":1,"items":[{"owner":"tracker","owner_name":"Tracker","name":"Walk","kind":"walk","unit":"times","current":"1","previous":"0","daily":["0","0","0","0","1"]}]},
         "notes":{"items":[{"day":"2026-12-05","text":"Good day"}]}
@@ -48,6 +48,12 @@ pub(crate) fn large_summary() -> ReviewSummary {
             })
             .collect();
     }
+    // Widen the spending projection together with its exact signed decomposition.
+    finance.spending.current_minor = i128::MAX.to_string();
+    finance.spending.previous_minor = i128::MAX.to_string();
+    finance.drivers.current.routine_minor = i128::MAX.to_string();
+    finance.spending.previous_records = 1;
+    finance.drivers.previous = finance.drivers.current.clone();
     let bucket = ReviewCashBucket {
         label: "🌿".repeat(160),
         minor: "1".into(),
@@ -1181,6 +1187,8 @@ fn category_row() -> ReviewFinanceRow {
 
 fn transaction_row(id: &str, currency: ReviewCurrency) -> ReviewFinanceRow {
     ReviewFinanceRow::Transaction {
+        spending_type: None,
+        new_merchant: false,
         id: id.into(),
         day: "2026-12-05".into(),
         title: "Salary".into(),
@@ -1294,6 +1302,8 @@ fn advanced_finance_pages_validate_exact_kind_dates_status_and_identities() {
         finance_detail(
             ReviewFinanceDetailKind::IncomeRecords,
             ReviewFinanceRow::Transaction {
+                spending_type: None,
+                new_merchant: false,
                 id: "tx".into(),
                 day: "2026-12-05".into(),
                 title: "Salary".into(),
@@ -1304,6 +1314,8 @@ fn advanced_finance_pages_validate_exact_kind_dates_status_and_identities() {
         finance_detail(
             ReviewFinanceDetailKind::Adjustments,
             ReviewFinanceRow::Transaction {
+                spending_type: None,
+                new_merchant: false,
                 id: "tx".into(),
                 day: "2026-12-05".into(),
                 title: "Correction".into(),

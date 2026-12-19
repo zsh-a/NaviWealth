@@ -47,6 +47,16 @@ pub enum Source {
     },
 }
 
+/// Owner-confirmed spending classification, independent of category and amount.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpenseType {
+    #[default]
+    Routine,
+    Fixed,
+    OneOff,
+}
+
 /// A balanced entry in the journal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transaction {
@@ -57,6 +67,10 @@ pub struct Transaction {
     pub note: String,
     pub source: Source,
     pub postings: Vec<Posting>,
+    #[serde(default)]
+    pub expense_type: ExpenseType,
+    #[serde(default)]
+    pub category_corrected: bool,
 }
 
 /// Why a transaction cannot be kept.
@@ -130,6 +144,8 @@ pub struct Entry {
 impl Entry {
     fn with(self, postings: Vec<Posting>) -> Transaction {
         Transaction {
+            expense_type: Default::default(),
+            category_corrected: false,
             id: self.id,
             at: self.at,
             payee: self.payee,

@@ -6,7 +6,7 @@
 use jiff::civil::Time;
 use navi_finance::{
     account::{Account, AccountKind, defaults},
-    journal::Source,
+    journal::{ExpenseType, Source},
     money,
 };
 use nsh_core::prelude::*;
@@ -14,7 +14,7 @@ use nsh_core::prelude::*;
 use super::{delete::*, form::*, main_panel::*, panels::*};
 use crate::{
     features::{finance::ledger as finance, settings::preferences as settings},
-    i18n::s,
+    i18n::{catalog::copy, s},
     ui::{
         Btn,
         field::note,
@@ -189,6 +189,40 @@ fn editor(
     let date_choice = crate::ui::date_picker::DraftPicker::new(form.day, None, move || {
         panel.get() == Panel::Date
     });
+    let original_type = existing.expense_type;
+    let expense_type = signal(original_type);
+    let original_category = stored(parsed.as_ref().map(|p| p.2.clone()));
+    let merchant = stored(existing.payee.clone());
+    let expected_rule = stored(
+        finance::mapping_rules()
+            .ok()
+            .map(|m| m.payees.get(&existing.payee).cloned()),
+    );
+    let remember = signal(None::<Account>);
+    let proposed = computed(move || {
+        if form.kind.get() != Kind::Expense
+            || kind != Kind::Expense
+            || form
+                .payee
+                .with(|s| s.trim().is_empty() || merchant.with(|old| s.trim() != old))
+        {
+            return None;
+        }
+        let category = Account::parse(&form.category.get())
+            .ok()?
+            .in_currency(form.own.account()?.currency());
+        if original_category.with(|old| old.as_ref() == Some(&category))
+            || expected_rule.with(|r| {
+                r.as_ref().is_none_or(|old| {
+                    old.as_ref()
+                        .is_some_and(|a| a == &category || a.kind() != AccountKind::Expenses)
+                })
+            })
+        {
+            return None;
+        }
+        Some(category)
+    });
     let initial = stored((
         form.values(),
         last_expense.get_untracked(),
@@ -219,6 +253,8 @@ fn editor(
             batch(|| {
                 initial.with(|(saved, expense, income)| {
                     form.restore(saved);
+                    expense_type.set(original_type);
+                    remember.set(None);
                     last_expense.set(expense.clone());
                     last_income.set(income.clone());
                 });
@@ -226,7 +262,11 @@ fn editor(
                 panel.set(Panel::Detail);
             });
         };
-        if untracked(|| initial.with(|(saved, _, _)| *saved == form.values())) {
+        if untracked(|| {
+            initial.with(|(saved, _, _)| {
+                *saved == form.values() && expense_type.get() == original_type
+            })
+        }) {
             leave_edit();
         } else {
             crate::ui::feedback::confirm_discard(asking, leave_edit);
@@ -241,27 +281,70 @@ fn editor(
         let (id, source) = kept.with(|t| (t.id.clone(), t.source.clone()));
         match untracked(|| form.build(id, source)) {
             Err(message) => error.set(Some(message.to_owned())),
-            Ok(t) => match finance::save(t) {
-                Ok(()) => {
-                    let mut defaults = settings::current().ledger;
-                    defaults.own = form.own.account().map(|a| a.to_string());
-                    match form.kind.get() {
-                        Kind::Expense => defaults.expense = Some(form.category.get()),
-                        Kind::Income => defaults.income = Some(form.category.get()),
-                        Kind::Transfer => {
-                            defaults.other = form.other.account().map(|a| a.to_string())
+            Ok(mut t) => {
+                if form.kind.get_untracked() == Kind::Expense {
+                    t.expense_type = expense_type.get_untracked();
+                    t.category_corrected = kept.with(|e| e.category_corrected)
+                        || (kind == Kind::Expense
+                            && original_category.with(|old| {
+                                old.as_ref()
+                                    .is_some_and(|a| a.as_str() != form.category.get_untracked())
+                            }));
+                }
+                let result = if remember.get_untracked().is_some()
+                    && remember.get_untracked() == proposed.get_untracked()
+                {
+                    match expected_rule.with(|rule| {
+                        finance::correct_and_remember(t, rule.as_ref().and_then(Option::as_ref))
+                    }) {
+                        Ok(finance::MappingChange::Saved) => Ok(()),
+                        Ok(finance::MappingChange::Reviewing) => {
+                            error.set(Some(
+                                copy(
+                                    "Finish the open import or save just this purchase.",
+                                    "请先完成账单核对，或取消勾选仅保存本笔。",
+                                )
+                                .into(),
+                            ));
+                            return false;
                         }
+                        Ok(finance::MappingChange::Stale) => {
+                            error.set(Some(
+                                copy(
+                                    "Rule changed. Reopen this purchase.",
+                                    "规则已变更，请重新打开这笔交易。",
+                                )
+                                .into(),
+                            ));
+                            return false;
+                        }
+                        Err(e) => Err(e.to_string()),
                     }
-                    settings::edit_or_notify(|s| s.ledger = defaults);
-                    dismiss_keyboard();
-                    open.set(None);
-                    return true;
+                } else {
+                    finance::save(t)
+                };
+                match result {
+                    Ok(()) => {
+                        let mut defaults = settings::current().ledger;
+                        defaults.own = form.own.account().map(|a| a.to_string());
+                        match form.kind.get() {
+                            Kind::Expense => defaults.expense = Some(form.category.get()),
+                            Kind::Income => defaults.income = Some(form.category.get()),
+                            Kind::Transfer => {
+                                defaults.other = form.other.account().map(|a| a.to_string())
+                            }
+                        }
+                        settings::edit_or_notify(|s| s.ledger = defaults);
+                        dismiss_keyboard();
+                        open.set(None);
+                        return true;
+                    }
+                    Err(cause) => {
+                        log::error!("finance: save failed: {cause}");
+                        error.set(Some(s().error_transaction_storage.to_owned()));
+                    }
                 }
-                Err(cause) => {
-                    log::error!("finance: save failed: {cause}");
-                    error.set(Some(s().error_transaction_storage.to_owned()));
-                }
-            },
+            }
         }
         false
     };
@@ -313,6 +396,27 @@ fn editor(
                         focus,
                         editable,
                     ))
+                    .child(when(
+                        move || form.kind.get() == Kind::Expense,
+                        move || {
+                            use crate::ui::segmented::{Segment, segmented};
+                            segmented(
+                                vec![
+                                    Segment::new(ExpenseType::Routine, || {
+                                        copy("Routine", "日常").into()
+                                    }),
+                                    Segment::new(ExpenseType::Fixed, || {
+                                        copy("Fixed", "固定支出").into()
+                                    }),
+                                    Segment::new(ExpenseType::OneOff, || {
+                                        copy("One-off", "一次性").into()
+                                    }),
+                                ],
+                                move || expense_type.get(),
+                                move |v| expense_type.set(v),
+                            )
+                        },
+                    ))
                     .child(super::detail::delete_section(delete, asking))
                     .into_element()
             }
@@ -353,6 +457,49 @@ fn editor(
             move || panel.get() == Panel::Date,
             move || date_choice.actions(move || panel.set(Panel::Main)),
         ))
+        .child(dynamic(move || {
+            if panel.get() != Panel::Main {
+                return None;
+            }
+            let category = proposed.get()?;
+            let today = crate::infrastructure::clock::today();
+            let name = merchant.with(|v| v.clone());
+            let preview = navi_finance::import::audit::preview(
+                finance::transactions_snapshot().iter().filter(|t| {
+                    t.payee == name && (today.plus_days(-29).0..=today.0).contains(&t.at.date())
+                }),
+                &category,
+            );
+            let totals = preview
+                .totals
+                .iter()
+                .map(|(cur, n)| crate::i18n::money_format::format_wide(*n, *cur))
+                .collect::<Vec<_>>()
+                .join(" / ");
+            let caption = format!(
+                "{} · {} → {}\n{} {}{} · {} {}{}",
+                copy("Also remember", "同步记住"),
+                name,
+                super::rows::category_label(&category),
+                copy("30-day matches", "近 30 天匹配"),
+                preview.matches,
+                copy("", " 笔"),
+                copy("Different", "分类不同"),
+                preview.different,
+                if totals.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {} {totals}", copy("Net", "净支出"))
+                }
+            );
+            Some(dynamic(move || {
+                let selected = remember.with(|r| r.as_ref() == Some(&category));
+                let value = category.clone();
+                crate::ui::compact::option(caption.clone(), selected, move || {
+                    remember.set((!selected).then(|| value.clone()))
+                })
+            }))
+        }))
         .child(note(move || error.get().map(Into::into), || true))
         .child(when(
             move || panel.get() == Panel::Detail && editable,

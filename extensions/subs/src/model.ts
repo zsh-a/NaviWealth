@@ -432,20 +432,33 @@ export function snapshot(data: NativeData) {
 
 export type FundingAccount = NaviExtension.PortfolioSummary["accounts"]["items"][number];
 
+// Each plan has an independent cycle. A funding change can escalate a
+// dismissed due reminder, but cannot resurface an acknowledged shortage.
+export function reminderKey(day: string, account: string | null, bills: Bill[], shortage: boolean) {
+  return `${shortage ? "gap" : "due"}-${day}-${hash([account, bills.map((b) => b.key).sort()])}`;
+}
+
 export function cashFlow(
   active: readonly Bill[],
   today: string,
   days: 7 | 8 | 30,
   accounts: readonly Pick<
     FundingAccount,
-    "id" | "balance_minor" | "currency" | "kind" | "archived"
+    "id" | "balance_minor" | "currency" | "kind" | "archived" | "checked_day"
   >[],
 ) {
   const start = dayNumber(today);
-  const known = new Map<string, bigint>();
+  const known = new Map<string, { balance: bigint; day: string }>();
   for (const a of accounts) {
-    if (a.currency === "CNY" && !a.archived && a.kind === "asset" && a.balance_minor !== null) {
-      known.set(a.id, BigInt(a.balance_minor));
+    if (
+      a.currency === "CNY" &&
+      !a.archived &&
+      a.kind === "asset" &&
+      a.balance_minor !== null &&
+      a.checked_day &&
+      a.checked_day <= today
+    ) {
+      known.set(a.id, { balance: BigInt(a.balance_minor), day: a.checked_day });
     }
   }
   const liabilities = new Set(accounts.filter((a) => a.kind === "liability").map((a) => a.id));
@@ -473,7 +486,13 @@ export function cashFlow(
   schedule.sort((a, b) => a.day.localeCompare(b.day));
   const projections = new Map<
     string | null,
-    { account: string | null; closing: bigint | null; gap: bigint; lowDay: string }
+    {
+      account: string | null;
+      closing: bigint | null;
+      gap: bigint;
+      lowDay: string;
+      basis: string | null;
+    }
   >();
   const calendar = new Map<string, { day: string; net: bigint; items: typeof schedule }>();
   let income = 0n;
@@ -500,7 +519,8 @@ export function cashFlow(
     for (const [account, amount] of changes) {
       const p = projections.get(account) ?? {
         account,
-        closing: account ? (known.get(account) ?? null) : null,
+        closing: account ? (known.get(account)?.balance ?? null) : null,
+        basis: account ? (known.get(account)?.day ?? null) : null,
         gap: 0n,
         lowDay: day,
       };

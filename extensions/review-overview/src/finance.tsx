@@ -726,7 +726,19 @@ function BreakdownRows(
                   : row.minor,
                 row.currency,
               ),
-              sub: dated(row.day),
+              sub: [
+                dated(row.day),
+                row.spending_type === "fixed"
+                  ? tr("固定支出")
+                  : row.spending_type === "one-off"
+                    ? tr("一次性")
+                    : row.spending_type === "refund"
+                      ? tr("退款")
+                      : null,
+                row.new_merchant ? tr("上期未出现") : null,
+              ]
+                .filter(Boolean)
+                .join(" · "),
               id: `open-transaction-${i}`,
               actionLabel: tr("查看记录 · %{v}", { v: short(row.title, 46) }),
             };

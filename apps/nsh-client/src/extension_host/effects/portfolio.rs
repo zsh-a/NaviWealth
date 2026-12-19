@@ -442,7 +442,7 @@ fn project_current(
         &data.purposes,
         day,
     )?)?;
-    let checked_days = current::checked_days(checks, day);
+    let checked_days = current::balance_dates(&data.entries, checks, day);
     let account_row = |account: &Account| {
         let checked_day = checked_days.get(account).copied();
         let balance = overview

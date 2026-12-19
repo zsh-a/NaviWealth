@@ -9,6 +9,7 @@ use jiff::civil::Date;
 use std::collections::BTreeMap;
 
 pub mod drivers;
+pub mod mix;
 pub mod scope;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -296,6 +297,8 @@ mod tests {
     #[test]
     fn income_is_exact_native_currency_and_reversals_reduce_it() {
         let entry = |id: &str, day: &str, currency: Currency, amount: i64| Transaction {
+            expense_type: Default::default(),
+            category_corrected: false,
             id: id.into(),
             at: format!("{day}T12:00:00").parse().unwrap(),
             payee: String::new(),
@@ -339,6 +342,8 @@ mod tests {
         let acct = |kind, name: &str| Account::new_in(kind, name, Currency::CNY).unwrap();
         let bank = acct(AccountKind::Assets, "Bank");
         let row = |id: &str, source: Source, postings: Vec<(Account, i64)>| Transaction {
+            expense_type: Default::default(),
+            category_corrected: false,
             id: id.into(),
             at: at("2026-11-10"),
             payee: String::new(),
@@ -429,6 +434,8 @@ mod tests {
         let day: Date = "2026-11-01".parse().unwrap();
         let cash = Account::parse("资产:Cash").unwrap();
         let received = |id: &str, name: &str, amount| Transaction {
+            expense_type: Default::default(),
+            category_corrected: false,
             id: id.into(),
             at: day.at(12, 0, 0, 0),
             payee: String::new(),

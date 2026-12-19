@@ -44,10 +44,15 @@ test("Subscription contributions and owner dismissal", async () => {
     const shortage = "text:Renewal service · ¥127.50 short";
     await app.waitFor(shortage);
     expect(app.shows("text:Renewal service due in 2 days")).toBe(false);
+    // Two purchases alone give Other card a negative movement, not a known balance.
+    await app.waitFor("text:Other subscription due in 3 days");
+    expect(app.shows("text:/^Other subscription · .*short/")).toBe(false);
     await reveal(app, shortage, -620);
     await snap("suggestion");
-    await app.press("text:Dismiss");
+    await app.press("text:Dismiss >> nth=0");
     await app.waitFor(shortage, { state: "gone" });
+    await app.waitFor("text:Other subscription due in 3 days");
+    expect(app.shows("text:Renewal service due in 2 days")).toBe(false);
     await app.press("id:extension-action-subscription-page");
     await app.waitFor("text:Plans");
     await snap("page");
@@ -73,6 +78,9 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.press("label:Back");
     await app.press("label:Assets");
     await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
+    await app.waitFor("text:/^Total includes ledger movements/");
+    await app.waitFor("text:/.*Ledger change · Unchecked/");
+    await snap("balances");
     await reveal(app, "id:extension-action-account-1", 500);
     await app.press("id:extension-action-account-1");
     await app.waitFor("text:Fixed expenses");

@@ -29,6 +29,7 @@ import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { readingForPeriod } from "./projection";
 import { ReadingOverview, useOverviewReading } from "./reading";
+import { SpendingStory } from "./story";
 import { MoreLink, PageStack, Panel, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
@@ -298,6 +299,18 @@ function Metrics(props: {
           />
         </FocusBand>
         <View style={{ height: 8 }} />
+      </If>
+      <If when={lead()?.id === "spending" ? props.summary.finance : null}>
+        {(finance) => (
+          <SpendingStory
+            finance={finance()}
+            selection={props.summary.selection}
+            days={props.summary.health?.current.logged_days ?? 0}
+            records={(category) =>
+              props.open("finance-breakdown", { kind: "selected-spending-records", category })
+            }
+          />
+        )}
       </If>
       <Each of={all().filter((c) => c.value && c !== lead())} key={(c) => c.id}>
         {row}

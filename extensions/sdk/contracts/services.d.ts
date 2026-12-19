@@ -105,6 +105,7 @@ export interface FlowLink {
 }
 export interface Suggestion {
   key: string;
+  covers?: string[];
   title: string;
   subtitle: string;
 }

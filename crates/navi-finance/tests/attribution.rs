@@ -32,6 +32,8 @@ fn cash(name: &str, currency: Currency) -> Account {
 
 fn refund(id: &str, day: Date, own: &Account, category: &Account, amount: i64) -> Transaction {
     let t = Transaction {
+        expense_type: Default::default(),
+        category_corrected: false,
         id: id.into(),
         at: day.at(12, 0, 0, 0),
         payee: String::new(),

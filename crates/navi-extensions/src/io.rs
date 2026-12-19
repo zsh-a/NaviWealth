@@ -295,6 +295,9 @@ pub enum FactUnit {
 #[serde(deny_unknown_fields)]
 pub struct Suggestion {
     pub key: String,
+    /// Acknowledging a higher priority item also acknowledges its underlying occurrences.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<String>,
     pub title: String,
     pub subtitle: String,
 }

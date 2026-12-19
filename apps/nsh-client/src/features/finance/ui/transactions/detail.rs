@@ -123,6 +123,48 @@ pub(super) fn body(
             );
         }
     }
+    if let Some((Kind::Expense, _, _, _)) = &parsed {
+        use navi_finance::journal::ExpenseType;
+        let nature = match entry.expense_type {
+            ExpenseType::Routine => copy("Routine", "日常"),
+            ExpenseType::Fixed => copy("Fixed", "固定支出"),
+            ExpenseType::OneOff => copy("One-off", "一次性"),
+        };
+        let origin = if entry.category_corrected {
+            copy("Corrected", "已修正分类")
+        } else if proof.as_ref().is_some_and(|p| p.mode == "auto") {
+            copy("Auto-categorized", "自动分类")
+        } else if matches!(entry.source, Source::Manual) {
+            copy("Manual", "手动分类")
+        } else {
+            copy("Confirmed", "已确认分类")
+        };
+        facts.push(
+            fact(copy("Spending", "支出性质"), format!("{nature} · {origin}")).into_element(),
+        );
+        if let Ok(rules) = crate::features::finance::ledger::mapping_rules()
+            && let Some(target) = rules.payees.get(&entry.payee)
+        {
+            let name = entry.payee.clone();
+            facts.push(
+                linked_fact(
+                    copy("Merchant rule", "商户规则").to_owned(),
+                    category_label(target),
+                    move || {
+                        presentation::follow(
+                            Detail::Transaction(source_id.with(|v| v.clone())),
+                            Link::Page(Route::PaymentRule {
+                                provider: None,
+                                name: name.clone(),
+                            }),
+                            move || open.set(None),
+                        );
+                    },
+                )
+                .into_element(),
+            );
+        }
+    }
     if let Some(proof) = proof {
         let mut value = channel(&proof.channel).to_string();
         if !proof.method.is_empty() {

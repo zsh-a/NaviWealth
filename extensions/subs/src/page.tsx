@@ -30,7 +30,15 @@ import {
 import { computed, Loading, type Signal, signal, View } from "nsh";
 import { accountName, cadence, type Draft, Editor } from "./editor";
 import { tr } from "./i18n";
-import { type Bill, cashFlow, dayNumber, type FundingAccount, hash, snapshot, yuan } from "./model";
+import {
+  type Bill,
+  cashFlow,
+  dayNumber,
+  type FundingAccount,
+  reminderKey,
+  snapshot,
+  yuan,
+} from "./model";
 
 export { assistantTool, readFacts } from "./assistant-tool";
 export { importCommitted as onImportCommitted } from "./import-hook";
@@ -73,9 +81,10 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     }
     const name = bills.length === 1 ? bills[0].name : tr("%{n} 笔扣款", { n: bills.length });
     alerts.push({
-      key: `gap-${day}-${hash([account, bills.map((b) => b.key), gap.toString()])}`,
+      key: reminderKey(day, account, bills, true),
+      covers: bills.map((b) => reminderKey(day, account, [b], false)),
       title: tr("%{name} · 预计缺 %{gap}", { name, gap: yuan(gap) }),
-      subtitle: `${accountName(account)} · ${day}`,
+      subtitle: `${accountName(account)} · ${day} · ${tr("余额依据 %{date}", { date: accounts.find((a) => a.id === account)?.checked_day ?? "" })}`,
     });
   }
   const due = active
@@ -85,7 +94,7 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     .sort((a, b) => a.days - b.days)
     .slice(0, 12)
     .map((item) => ({
-      key: `due-${item.due}-${hash([item.name, item.minor, item.account, item.due])}`,
+      key: reminderKey(item.due, item.account, [item], false),
       title:
         item.kind === "income"
           ? tr("%{name} 预计到账", { name: item.name })
@@ -211,7 +220,16 @@ function Outlook(props: { flow: ReturnType<typeof cashFlow> }) {
       <Each of={props.flow.projections} key={(p) => p.account ?? "unknown"}>
         {(p) => (
           <InfoRow
-            label={p().account ? accountName(p().account ?? "") : tr("未指定账户")}
+            label={
+              p().account
+                ? [
+                    accountName(p().account ?? ""),
+                    p().basis ? tr("余额依据 %{date}", { date: p().basis ?? "" }) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : tr("未指定账户")
+            }
             subtitle={
               p().gap > 0n
                 ? tr("%{date} 预计缺口 %{gap}", { date: p().lowDay, gap: yuan(p().gap) })

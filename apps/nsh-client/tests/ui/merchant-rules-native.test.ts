@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { choosePeriod } from "./review-flow";
 
 // nsh test --target android tests/ui/merchant-rules-native.test.ts
 test("Merchant recommendations only apply to the selected exact name", async () => {
@@ -40,3 +41,48 @@ test("Merchant recommendations only apply to the selected exact name", async () 
     expect(app.shows("label:/^Coffee ·/")).toBe(false);
   }
 }, 240000);
+
+test("A correction remembers only the opted-in rule, and review uses the saved type", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    clock: { time: Date.parse("2026-12-19T12:00:00Z") },
+    reducedMotion: true,
+    storage: { "fixture.finance": "rules" },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("id:native-today-overview");
+  await app.press("label:记录");
+  await app.waitFor("id:extension-action-record-0");
+  await app.press("id:extension-action-record-0");
+  await app.waitFor("task-sheet >> text:编辑");
+  await app.press("task-sheet >> text:编辑");
+  await app.waitFor("text:保存账目");
+  await app.screenshot(".nsh/correction-editor.png");
+  await app.press("task-sheet >> text:一次性");
+  await app.press("task-sheet >> text:餐饮");
+  await app.waitFor("task-sheet >> text:购物");
+  await app.press("task-sheet >> text:购物");
+  await app.waitFor("label:/^同步记住/");
+  await app.press("label:/^同步记住/");
+  await app.screenshot(".nsh/correction-opt-in.png");
+  await app.press("text:保存账目");
+  await app.waitFor("task-sheet", { state: "gone" });
+  await app.press("id:extension-action-record-0");
+  await app.waitFor("text:一次性 · 已修正分类");
+  await app.waitFor("text:商户规则");
+  await app.screenshot(".nsh/correction-saved.png");
+  await app.press("task-header >> label:关闭");
+  await app.waitFor("task-sheet", { state: "gone" });
+  await app.press("label:回顾");
+  await choosePeriod(app,"本周");
+  await app.waitFor("id:extension-action-explain-spending");
+  await app.press("id:extension-action-explain-spending");
+  await app.waitFor("text:一次性");
+  await app.waitFor("text:¥54.00");
+  await app.waitFor("text:¥18.00");
+  await app.screenshot(".nsh/correction-review.png");
+  await app.press("id:extension-action-story-records");
+  await app.waitFor("text:/.* · 一次性/");
+  await app.screenshot(".nsh/correction-records.png");
+}, 120000);

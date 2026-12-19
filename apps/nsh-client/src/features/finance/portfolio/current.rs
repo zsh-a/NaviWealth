@@ -93,6 +93,33 @@ pub(crate) fn checked_days(checks: &[BalanceCheck], day: Date) -> BTreeMap<&Acco
     )
 }
 
+/// A running sum alone describes movement. Only an explicit opening or a
+/// dated balance check anchors it to an actual balance, including zero.
+pub(crate) fn balance_dates<'a>(
+    entries: &'a [Transaction],
+    checks: &'a [BalanceCheck],
+    day: Date,
+) -> BTreeMap<&'a Account, Date> {
+    let mut dates = checked_days(checks, day);
+    let opening = navi_finance::account::defaults::opening();
+    for entry in entries.iter().filter(|t| t.at.date() <= day) {
+        if !entry.postings.iter().any(|p| {
+            p.account.kind() == opening.kind()
+                && p.account == opening.in_currency(p.account.currency())
+        }) {
+            continue;
+        }
+        for posting in entry.own_postings() {
+            let at = entry.at.date();
+            dates
+                .entry(&posting.account)
+                .and_modify(|d| *d = (*d).max(at))
+                .or_insert(at);
+        }
+    }
+    dates
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) struct Positions {
     pub open: Vec<(Security, Position)>,

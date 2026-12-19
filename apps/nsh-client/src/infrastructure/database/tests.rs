@@ -1977,9 +1977,47 @@ fn refund_links_migrate_and_restore_only_within_the_purchase_amount() {
     let source = dir.path().join("refunds.sqlite");
     let mut backup = navi_storage::open(&source, &MIGRATIONS[..3]).unwrap();
     let original = spending("purchase", 3150);
-    repository::save(&backup, &original).unwrap();
+    // Seed the actual v3 schema, before the two spending labels existed.
+    backup
+        .execute(
+            "INSERT INTO finance_transactions(id,at,payee,note,source) VALUES(?1,?2,?3,?4,?5)",
+            rusqlite::params![
+                original.id,
+                original.at.to_string(),
+                original.payee,
+                original.note,
+                serde_json::to_string(&original.source).unwrap()
+            ],
+        )
+        .unwrap();
+    for (index, posting) in original.postings.iter().enumerate() {
+        backup
+            .execute(
+                "INSERT INTO finance_accounts(name) VALUES(?1)",
+                [posting.account.as_str()],
+            )
+            .unwrap();
+        backup
+            .execute(
+                "INSERT INTO finance_postings VALUES(?1,?2,?3,?4)",
+                rusqlite::params![
+                    original.id,
+                    index as i64,
+                    posting.account.as_str(),
+                    posting.amount
+                ],
+            )
+            .unwrap();
+    }
     migrate(&mut backup).unwrap();
-    assert_eq!(repository::transactions(&backup).unwrap(), [original]);
+    assert_eq!(
+        repository::transactions(&backup).unwrap().as_slice(),
+        std::slice::from_ref(&original)
+    );
+    let mut marked = original;
+    marked.expense_type = navi_finance::journal::ExpenseType::Fixed;
+    marked.category_corrected = true;
+    repository::save(&backup, &marked).unwrap();
     let add_refund = |id: &str, amount| {
         let mut refund = spending(id, amount);
         for p in &mut refund.postings {
@@ -1993,6 +2031,11 @@ fn refund_links_migrate_and_restore_only_within_the_purchase_amount() {
     add_refund("partial", 800);
     let current = navi_storage::memory(MIGRATIONS).unwrap();
     restore_file(&current, &source).unwrap();
+    assert!(
+        repository::transactions(&current)
+            .unwrap()
+            .contains(&marked)
+    );
     assert_eq!(refunds::returned(&current).unwrap()["purchase"], 800);
     let before = repository::transactions(&current).unwrap();
     add_refund("excess", 2351);

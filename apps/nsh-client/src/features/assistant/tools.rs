@@ -263,9 +263,19 @@ fn read(args: &Value) -> Result<Value, String> {
         "notes"=>notes::between(from,to).into_iter().map(|(day,text)|json!({"day":day,"text":text})).collect(),
         "accounts"=> {
             let snapshot=finance::transactions_snapshot();
-            let balances=navi_finance::journal::balances(snapshot.iter().filter(|t|t.at.date()<=to.0));
-            finance::accounts().into_iter().map(|account|json!({"account":account.to_string(),
-                "balance_minor_units":balances.get(&account).copied().unwrap_or_default().to_string(),"currency":account.currency().code(),"as_of":to})).collect()
+            let checks=finance::checks_snapshot();
+            let dates=crate::features::finance::portfolio::current::balance_dates(&snapshot,&checks,to.0);
+            let balances=navi_finance::journal::own_balances_checked(snapshot.iter().filter(|t|t.at.date()<=to.0))
+                .map_err(|_|"balances_unavailable")?;
+            finance::accounts().into_iter().map(|account|{
+                let basis=dates.get(&account);
+                let book=balances.get(&account).copied();
+                json!({"account":account.to_string(),
+                    "balance_minor_units":basis.map(|_|book.unwrap_or_default().to_string()),
+                    "unverified_movement_minor_units":book.filter(|_|basis.is_none()).map(|n|n.to_string()),
+                    "balance_basis_day":basis.map(ToString::to_string),
+                    "currency":account.currency().code(),"as_of":to})
+            }).collect()
         }
         "holdings"=> {
             let book=finance::holdings_snapshot();

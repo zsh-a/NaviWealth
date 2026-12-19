@@ -127,7 +127,14 @@ impl ReviewFinanceDetail {
                     title,
                     minor,
                     currency,
+                    spending_type,
+                    new_merchant,
                 } if self.kind.is_transaction() => {
+                    if (spending_type.is_some() || *new_merchant)
+                        && self.kind != ReviewFinanceDetailKind::SelectedSpendingRecords
+                    {
+                        return Err("spending labels require selected spending rows".into());
+                    }
                     self.kind.check_transaction(id, day, *currency)?;
                     if !bounded_text(title, 160, false)
                         || !civil(day).is_some_and(|day| (from..=to).contains(&day))
@@ -348,9 +355,49 @@ impl ReviewCashFlow {
     }
 }
 
+impl ReviewMix {
+    fn net(&self) -> Result<i128, String> {
+        let a = flow_amount(&self.routine_minor)?;
+        let b = flow_amount(&self.fixed_minor)?;
+        let c = flow_amount(&self.one_off_minor)?;
+        let r = flow_amount(&self.refunds_minor)?;
+        if [a, b, c, r].iter().any(|&v| v < 0)
+            || (a == 0 && b == 0 && c == 0) != (self.purchases == 0)
+        {
+            return Err("invalid spending mix".into());
+        }
+        a.checked_add(b)
+            .and_then(|v| v.checked_add(c))
+            .and_then(|v| v.checked_sub(r))
+            .ok_or("spending mix overflow".into())
+    }
+}
+
 impl ReviewFinance {
     pub(super) fn check(&self, selection: ReviewSelection) -> Result<(), String> {
         self.spending.check()?;
+        let d = &self.drivers;
+        let new_total = flow_amount(&d.new_merchant_minor)?;
+        if d.current.net()? != flow_amount(&self.spending.current_minor)?
+            || d.previous.net()? != flow_amount(&self.spending.previous_minor)?
+            || d.current.purchases > self.spending.current_records
+            || d.previous.purchases > self.spending.previous_records
+            || d.new_merchants > d.current.purchases
+            || new_total < 0
+            || (new_total == 0) != (d.new_merchants == 0)
+            || new_total > d.current.net()? + flow_amount(&d.current.refunds_minor)?
+        {
+            return Err("spending drivers disagree with posted totals".into());
+        }
+        if let Some(c) = &d.leading
+            && (!valid_review_category(&c.account)
+                || !bounded_text(&c.name, 160, false)
+                || c.current.net()? == c.previous.net()?
+                || c.current.purchases > self.spending.current_records
+                || c.previous.purchases > self.spending.previous_records)
+        {
+            return Err("invalid change driver".into());
+        }
         self.income.check()?;
         let mut previous: Option<&str> = None;
         let mut daily_total = 0i128;

@@ -51,6 +51,21 @@ test("Review combines the actual leaders and opens the highlighted category", as
   await app.waitFor(top + " >> text:/.*200.00/");
   expect(app.shows(rise)).toBe(false);
   await app.screenshot(".nsh/review-combined.png");
+  await app.waitFor("text:支出较上周同期多 ¥210.00");
+  await app.waitFor("text:同为 2 笔 · 笔均 ¥75.00 → ¥180.00");
+  await app.press("id:extension-action-explain-spending");
+  await app.waitFor("text:2 笔 · 笔均 ¥180.00");
+  await app.waitFor("text:上期 2 笔 · 笔均 ¥75.00");
+  await app.waitFor("text:上期未出现的商户");
+  await app.screenshot(".nsh/review-explanation.png");
+  await app.press("id:extension-action-story-category");
+  await app.waitFor("text:本周午餐");
+  expect(app.shows("text:本周购物")).toBe(false);
+  await app.back();
+  await app.waitFor("id:extension-action-explain-spending");
+  if (app.shows("text:上期未出现的商户")) {
+    await app.press("id:extension-action-explain-spending");
+  }
   await app.press(top);
   await app.waitFor("text:本周午餐");
   expect(app.shows("text:本周购物")).toBe(false);

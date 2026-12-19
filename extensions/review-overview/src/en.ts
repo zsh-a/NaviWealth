@@ -548,4 +548,58 @@ export const en: Readonly<Record<string, string>> = {
   u9c5ws: " min",
   // 记录 %{n} 天 · 前期 %{v}
   "1lbn6no": "Logged on %{n} days · Previous %{v}",
+  // 较上周同期
+  "2pw7vl": "vs. last week to date",
+  // 较上月同期
+  r68gox: "vs. last month to date",
+  // 支出构成
+  hp922g: "Spending breakdown",
+  // 支出%{period}持平
+  hdco4k: "Spending unchanged %{period}",
+  // 支出%{period}多 %{amount}
+  d0gdl9: "Spent %{amount} more %{period}",
+  // 支出%{period}少 %{amount}
+  "8kovbc": "Spent %{amount} less %{period}",
+  // %{count} 笔 · 笔均 %{amount}
+  "16qqric": "%{count} payments · %{amount} avg.",
+  // 饮食已记 %{days} 天
+  hlkqux: "Food logged on %{days} days",
+  // 上期 %{data}
+  ve55ad: "Previous: %{data}",
+  // 上期无支出记录
+  fxl34w: "No prior spending records",
+  // 全部付款
+  mfc8n7: "All payments",
+  // 较上期 %{delta}
+  "1owt032": "Change: %{delta}",
+  // 日常
+  tv5myw: "Routine",
+  // 固定支出
+  "1jbf5ng": "Fixed expenses",
+  // 一次性
+  jto3gn: "One-off",
+  // 退款抵扣
+  "1vh8mtf": "Refunds",
+  // 上期未出现的商户
+  "1tdrm0t": "Merchants absent last period",
+  // %{n} 家 · 已含在付款中
+  "1y2t9dj": "%{n} · Included in payments",
+  // %{name} %{delta}
+  fjgbdq: "%{name} %{delta}",
+  // 退款
+  "1chn46r": "Refund",
+  // 上期未出现
+  gg5f26: "Absent last period",
+  // 本期只有退款
+  "1peuhz": "Refunds only",
+  // 本期无付款
+  yadsfi: "No payments this period",
+  // 付款总额不变，退款 %{before} → %{now}
+  "1902yo3": "Same gross payments · Refunds %{before} → %{now}",
+  // 同为 %{n} 笔
+  ysocyo: "%{n} payments in both periods",
+  // %{before} → %{now} 笔
+  "12bz0pq": "%{before} → %{now} payments",
+  // %{frequency} · 笔均 %{before} → %{now}
+  nd5dc9: "%{frequency} · Avg. %{before} → %{now}",
 };

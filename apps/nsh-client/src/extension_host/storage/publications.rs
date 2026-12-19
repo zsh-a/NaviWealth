@@ -47,15 +47,17 @@ impl Funding {
     }
 
     fn accounts(&self) -> Vec<serde_json::Value> {
-        let Ok(mut balances) =
+        let Ok(balances) =
             journal::own_balances_checked(self.journal.iter().filter(|t| t.at.date() <= self.day))
         else {
             return vec![];
         };
-        for check in self.checks.iter().filter(|c| c.day <= self.day) {
-            balances.entry(check.account.clone()).or_insert(0);
-        }
-        balances
+        let dates = crate::features::finance::portfolio::current::balance_dates(
+            &self.journal,
+            &self.checks,
+            self.day,
+        );
+        dates
             .into_iter()
             .filter(|(account, _)| {
                 account.kind() == AccountKind::Assets
@@ -63,11 +65,13 @@ impl Funding {
                     && !self.archived.contains(account)
             })
             .take(128)
-            .map(|(account, balance)| {
+            .map(|(account, checked_day)| {
+                let balance = balances.get(account).copied().unwrap_or_default();
                 serde_json::json!({
                     "id": account.as_str(),
                     "currency": account.currency().code(),
-                    "balance_minor": balance.to_string()
+                    "balance_minor": balance.to_string(),
+                    "checked_day": checked_day.to_string()
                 })
             })
             .collect()
@@ -282,9 +286,12 @@ fn valid_facts(owner: &Extension, facts: &[Fact]) -> bool {
 fn valid_suggestions(items: &[Suggestion]) -> bool {
     items.len() <= 12
         && items.iter().enumerate().all(|(i, s)| {
-            !s.key.is_empty()
-                && s.key.len() <= 120
-                && !s.key.chars().any(char::is_control)
+            let valid_key = |key: &str| {
+                !key.is_empty() && key.len() <= 120 && !key.chars().any(char::is_control)
+            };
+            valid_key(&s.key)
+                && s.covers.len() <= 64
+                && s.covers.iter().all(|k| valid_key(k))
                 && !s.title.trim().is_empty()
                 && s.title.chars().count() <= 160
                 && s.subtitle.chars().count() <= 160
@@ -458,18 +465,18 @@ pub fn suggestions() -> Vec<(String, String, Suggestion)> {
     })
 }
 pub fn dismiss_suggestion(id: &str, key: &str) -> Result<(), String> {
-    if !untracked(suggestions)
-        .iter()
-        .any(|(owner, _, item)| owner == id && item.key == key)
-    {
-        return Err("Suggestion is no longer available".into());
-    }
+    let (_, _, item) = untracked(suggestions)
+        .into_iter()
+        .find(|(owner, _, item)| owner == id && item.key == key)
+        .ok_or("Suggestion is no longer available")?;
     with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        tx.execute(
-            "INSERT OR IGNORE INTO ext_dismissals VALUES(?1,?2,?3)",
-            rusqlite::params![id, key, clock::now_ms()],
-        )?;
+        for occurrence in item.covers.iter().chain(std::iter::once(&item.key)) {
+            tx.execute(
+                "INSERT OR REPLACE INTO ext_dismissals VALUES(?1,?2,?3)",
+                rusqlite::params![id, occurrence, clock::now_ms()],
+            )?;
+        }
         tx.execute("DELETE FROM ext_dismissals WHERE ext=?1 AND rowid NOT IN (SELECT rowid FROM ext_dismissals WHERE ext=?1 ORDER BY rowid DESC LIMIT 128)",[id])?;
         append_audit(&tx, id, "suggestion-dismissed")?;
         tx.commit()

@@ -392,6 +392,8 @@ mod tests {
     }
     fn entry(id: usize, date: &str, currency: Currency, amount: i64) -> Transaction {
         Transaction {
+            expense_type: Default::default(),
+            category_corrected: false,
             id: format!("e{id}"),
             at: format!("{date}T12:00:00").parse().unwrap(),
             payee: String::new(),

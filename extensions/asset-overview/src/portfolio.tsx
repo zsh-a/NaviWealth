@@ -162,6 +162,14 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
   const data = () => props.data;
   const partial = computed(() => data().missing_currencies.length > 0);
   const known = computed(() => knownBalance(data()));
+  const unverified = computed(() =>
+    [data().accounts, data().debts].some((page) =>
+      page.items.some(
+        (row) =>
+          row.balance_minor !== null && !row.checked_day && (row.currency === "CNY" || row.fx_day),
+      ),
+    ),
+  );
   const comparison = computed<PeriodComparison | null>(() => {
     const row = data().comparison;
     return row
@@ -315,6 +323,9 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                 <Caption text={civilDate(data().day, undefined, true)} />
               </View>
             </Stack>
+          )}
+          {!past() && unverified() && (
+            <Caption text={tr("合计含未核对账户的账面变动。核对余额后估算更准确。")} />
           )}
           {partial() && (
             <Caption
@@ -473,7 +484,7 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
           ? tr("负债账户")
           : tr("资金账户"),
       row.archived ? tr("已归档") : "",
-      row.balance_minor === null || row.checked_day ? "" : tr("未核对"),
+      row.balance_minor === null || row.checked_day ? "" : tr("账面变动 · 未核对"),
       row.currency !== "CNY" && !row.fx_day && row.balance_minor !== null
         ? tr("缺少汇率")
         : row.currency === "CNY"

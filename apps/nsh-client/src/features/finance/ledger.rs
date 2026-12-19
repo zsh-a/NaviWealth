@@ -526,6 +526,8 @@ pub fn record_transfer(
     }
     let now = crate::infrastructure::clock::now_ms();
     let entry = Transaction {
+        expense_type: Default::default(),
+        category_corrected: false,
         id: format!("transfer:{now}:{}", std::process::id()),
         at: crate::infrastructure::clock::zoned(now).datetime(),
         payee,
@@ -878,6 +880,24 @@ pub fn save(entry: Transaction) -> Result<(), String> {
             log::error!("finance: save failed: {error}");
             error.to_string()
         })?;
+    publish_saved(entry, started);
+    Ok(())
+}
+
+pub(crate) fn correct_and_remember(
+    entry: Transaction,
+    expected: Option<&Account>,
+) -> Result<MappingChange, repository::Error> {
+    let started = Instant::now();
+    let outcome = db::with(|c| repository::save_with_merchant_rule(c, &entry, expected))
+        .ok_or(repository::Error::Invalid("database unavailable"))??;
+    if outcome == MappingChange::Saved {
+        publish_saved(entry, started)
+    }
+    Ok(outcome)
+}
+
+fn publish_saved(entry: Transaction, started: Instant) {
     let expected = entry.clone();
     // Derive the mirror from the committed mutation; a second database read
     // cannot make a successful commit appear to have failed.
@@ -901,7 +921,6 @@ pub fn save(entry: Transaction) -> Result<(), String> {
         move || transactions_snapshot().contains(&expected),
     );
     observe_slow("database.finance_save_slow", started);
-    Ok(())
 }
 
 #[derive(Debug)]

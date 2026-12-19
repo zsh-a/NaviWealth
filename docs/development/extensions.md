@@ -203,7 +203,7 @@ Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK c
 | Manifest capability | Named export | Contract |
 |---|---|---|
 | Published facts | `readFacts(data)` → `Fact[]` | Runs without mounting UI; citable by Review/Agent |
-| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows two by default and owns dismissal by extension and stable `key`. With `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`). Treat missing balances as unknown. |
+| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows two by default and owns dismissal by extension and stable `key`. With `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. |
 | `import_committed` | `onImportCommitted(input)` → `HookOutput` | Exact receipt-bound post-import suggestions |
 | `tools` | `assistantTool({ id, data })` → `ToolOutput` | Read-only text/facts for active Personal Agent |
 | `subscriptions` | `onForegroundEvent(event)` → `ForegroundEventOutput` | Metadata-only foreground events; max 4 inert suggestions |

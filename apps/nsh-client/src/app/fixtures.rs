@@ -40,7 +40,7 @@ pub(super) fn seed_subscription_scopes() {
         let due = today.checked_add(jiff::Span::new().days(2)).unwrap();
         for (payee, account, minor, offset) in [
             ("Renewal service", "Renewal card", 3200, 0),
-            ("Other subscription", "Other card", 1200, 6),
+            ("Other subscription", "Other card", 1200, 1),
         ] {
             let own = Account::parse(&format!("资产:{account}")).unwrap();
             let expected = due.checked_add(jiff::Span::new().days(offset)).unwrap();
@@ -60,6 +60,15 @@ pub(super) fn seed_subscription_scopes() {
                 );
             }
         }
+        let opening = today.checked_sub(jiff::Span::new().days(95)).unwrap();
+        finance::confirm_opening(navi_finance::repository::BalanceCheck {
+            account: Account::parse("资产:Renewal card").unwrap(),
+            id: "preview-start".into(),
+            day: opening,
+            checked_at: today.at(8, 0, 0, 0),
+            actual: 0,
+        })
+        .unwrap();
         let own = Account::parse("资产:Renewal card").unwrap();
         let entry = Entry {
             id: "preview-scoped-recent".into(),

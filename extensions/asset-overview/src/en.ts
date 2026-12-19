@@ -352,8 +352,6 @@ export const en: Readonly<Record<string, string>> = {
   "6gdyet": "Holdings without a usable quote or rate, left out of P&L: %{unavailable}.",
   // 已归档
   "1gje7de": "Archived",
-  // 未核对
-  rsxzgy: "Unchecked",
   // 缺少汇率
   u71abu: "Missing rate",
   // 港
@@ -449,4 +447,15 @@ export const en: Readonly<Record<string, string>> = {
   "1imch4z": "No archived accounts.",
   // 已清仓持仓（%{closed_holding_count}）
   "1snjsah": "Closed holdings (%{closed_holding_count})",
+  // 账面变动
+  "19f9omh": "Ledger change",
+  // 账面变动 · 未核对
+  "1j53t79": "Ledger change · Unchecked",
+  // 余额依据 %{day}
+  "1flamx1": "Balance based on %{day}",
+  // 未核对，不用于缺口预测
+  x0vfl1: "Unchecked · Excluded from shortfall forecasts",
+  // 合计含未核对账户的账面变动。核对余额后估算更准确。
+  "1qvrjs9":
+    "Total includes ledger movements from unchecked accounts. Check balances for a better estimate.",
 };

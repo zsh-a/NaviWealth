@@ -142,7 +142,10 @@ pub(crate) fn observation(
         .map(|(last, first)| i128::from(last) - i128::from(first));
     Ok(Observation {
         opening,
-        checked_day: checks.first().map(|check| check.day),
+        checked_day: checks
+            .first()
+            .map(|check| check.day)
+            .max(opening.map(|(day, _)| day)),
         balance,
         change_30d,
         trend,

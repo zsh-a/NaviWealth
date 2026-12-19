@@ -218,4 +218,6 @@ export const en: Readonly<Record<string, string>> = {
   "1iw3y5l": "%{n} payments",
   // %{name} · 预计缺 %{gap}
   "1dk45ga": "%{name} · %{gap} short",
+  // 余额依据 %{date}
+  amckb: "Balance based on %{date}",
 };

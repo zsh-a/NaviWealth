@@ -72,9 +72,11 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
             text={
               selected
                 ? dated(selected.day)
-                : account.kind === "liability"
-                  ? tr("负债余额")
-                  : tr("当前余额")
+                : !account.checked_day && account.balance_minor !== null
+                  ? tr("账面变动")
+                  : account.kind === "liability"
+                    ? tr("负债余额")
+                    : tr("当前余额")
             }
           />
           <Caption
@@ -111,7 +113,15 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
               </DesignText>
             )}
             {selected && change === null && <Caption text={tr("区间起点")} />}
-            {!selected && !account.checked_day && <Caption text={tr("尚未核对")} />}
+            {!selected && (
+              <Caption
+                text={
+                  account.checked_day
+                    ? tr("余额依据 %{day}", { day: dated(account.checked_day) })
+                    : tr("未核对，不用于缺口预测")
+                }
+              />
+            )}
           </View>
         )}
       </Stack>

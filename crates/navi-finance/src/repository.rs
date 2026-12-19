@@ -32,7 +32,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("finance_archived_accounts", "account"),
     (
         "finance_transactions",
-        "id, at, payee, note, source, source_provider, source_id",
+        "id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected",
     ),
     (
         "finance_postings",
@@ -400,6 +400,17 @@ pub fn accounts(connection: &Connection) -> Result<Vec<Account>, Error> {
 
 fn validate_entry(entry: &Transaction) -> Result<(), Error> {
     entry.validate()?;
+    let mut expenses = entry
+        .postings
+        .iter()
+        .filter(|p| p.account.kind() == crate::account::AccountKind::Expenses)
+        .peekable();
+    if (entry.category_corrected && expenses.peek().is_none())
+        || (entry.expense_type != crate::journal::ExpenseType::Routine
+            && !expenses.any(|p| p.amount > 0))
+    {
+        return Err(Error::Invalid("invalid spending labels"));
+    }
     if entry.id.trim().is_empty() || entry.id.chars().any(char::is_control) {
         return Err(Error::Invalid("transaction id"));
     }
@@ -431,6 +442,49 @@ pub fn save(connection: &Connection, entry: &Transaction) -> Result<(), Error> {
     save_in_transaction(&tx, entry)?;
     tx.commit()?;
     Ok(())
+}
+
+/// Saving the correction and remembering the exact name are one decision.
+pub fn save_with_merchant_rule(
+    c: &Connection,
+    entry: &Transaction,
+    expected: Option<&Account>,
+) -> Result<crate::import::audit::MappingChange, Error> {
+    use crate::account::AccountKind;
+    use crate::import::audit::MappingChange;
+    let tx = c.unchecked_transaction()?;
+    if tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Ok(MappingChange::Reviewing);
+    }
+    let mut rules = rules(&tx)?;
+    if rules.payees.get(&entry.payee) != expected
+        || !tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM finance_transactions WHERE id=?1 AND payee=?2)",
+            params![entry.id, entry.payee],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Ok(MappingChange::Stale);
+    }
+    let mut expenses = entry
+        .postings
+        .iter()
+        .filter(|p| p.account.kind() == AccountKind::Expenses && p.amount > 0);
+    let Some(posting) = expenses.next() else {
+        return Err(Error::Invalid("expected a purchase"));
+    };
+    if expenses.next().is_some() || entry.payee.trim().is_empty() || !entry.category_corrected {
+        return Err(Error::Invalid("expected one merchant correction"));
+    }
+    rules.remember_payee(&entry.payee, posting.account.clone());
+    save_in_transaction(&tx, entry)?;
+    save_rules_in_transaction(&tx, &rules)?;
+    tx.commit()?;
+    Ok(MappingChange::Saved)
 }
 
 /// Joins the host's draft-confirmation transaction so the ledger write and
@@ -487,12 +541,21 @@ fn write_entry(tx: &sqlite::Transaction<'_>, entry: &Transaction) -> Result<(), 
         Source::Statement { provider, id } => (Some(provider.as_str()), Some(id.as_str())),
         _ => (None, None),
     };
+    let expense_type = match entry.expense_type {
+        crate::journal::ExpenseType::Routine => "routine",
+        crate::journal::ExpenseType::Fixed => "fixed",
+        crate::journal::ExpenseType::OneOff => "one_off",
+    };
     tx.execute(
-        "INSERT INTO finance_transactions (id, at, payee, note, source, source_provider, source_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT(id) DO UPDATE SET at=excluded.at, payee=excluded.payee, note=excluded.note,
+        "INSERT INTO finance_transactions (id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(id) DO UPDATE SET expense_type=excluded.expense_type,category_corrected=excluded.category_corrected,at=excluded.at, payee=excluded.payee, note=excluded.note,
          source=excluded.source, source_provider=excluded.source_provider, source_id=excluded.source_id",
-        params![entry.id, entry.at.to_string(), entry.payee, entry.note, serde_json::to_string(&entry.source)?, provider, source_id],
+        params![
+            entry.id, entry.at.to_string(), entry.payee, entry.note,
+            serde_json::to_string(&entry.source)?, provider, source_id,
+            expense_type, entry.category_corrected
+        ],
     )?;
     let replaced = tx.execute(
         "DELETE FROM finance_postings WHERE transaction_id=?1",
@@ -535,7 +598,7 @@ pub fn transactions(connection: &Connection) -> Result<Vec<Transaction>, Error> 
         }
         list.push(Posting { account, amount });
     }
-    let mut query = connection.prepare("SELECT id, at, payee, note, source, source_provider, source_id FROM finance_transactions ORDER BY at, id")?;
+    let mut query = connection.prepare("SELECT id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected FROM finance_transactions ORDER BY at, id")?;
     let rows = query.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -545,12 +608,15 @@ pub fn transactions(connection: &Connection) -> Result<Vec<Transaction>, Error> 
             r.get::<_, String>(4)?,
             r.get::<_, Option<String>>(5)?,
             r.get::<_, Option<String>>(6)?,
+            r.get::<_, String>(7)?,
+            r.get::<_, bool>(8)?,
         ))
     })?;
     let mut result = Vec::new();
     let mut identities = HashSet::new();
     for row in rows {
-        let (id, at, payee, note, source, provider, source_id) = row?;
+        let (id, at, payee, note, source, provider, source_id, expense_type, category_corrected) =
+            row?;
         let source: Source = serde_json::from_str(&source)?;
         match &source {
             Source::Statement { provider: p, id: i } => {
@@ -567,6 +633,13 @@ pub fn transactions(connection: &Connection) -> Result<Vec<Transaction>, Error> 
             _ => {}
         }
         let entry = Transaction {
+            expense_type: match expense_type.as_str() {
+                "routine" => crate::journal::ExpenseType::Routine,
+                "fixed" => crate::journal::ExpenseType::Fixed,
+                "one_off" => crate::journal::ExpenseType::OneOff,
+                _ => return Err(Error::Invalid("expense type")),
+            },
+            category_corrected,
             postings: postings.remove(&id).unwrap_or_default(),
             id,
             at: at.parse().map_err(|_| Error::Invalid("transaction date"))?,
@@ -870,6 +943,35 @@ mod tests {
             Err(Error::Invalid("balance overflow"))
         ));
         assert_eq!(ledger_snapshot(&db), before);
+    }
+
+    #[test]
+    fn stale_rules_never_partially_save_a_correction() {
+        use crate::import::audit::MappingChange;
+        let db = removal_db();
+        let buy = entry("a", 2000);
+        save(&db, &buy).unwrap();
+        let mut changed = buy.clone();
+        changed.expense_type = journal::ExpenseType::OneOff;
+        changed.category_corrected = true;
+        let shop = defaults::expense("购物");
+        changed
+            .postings
+            .iter_mut()
+            .find(|p| p.amount > 0)
+            .unwrap()
+            .account = shop.clone();
+        assert_eq!(
+            save_with_merchant_rule(&db, &changed, Some(&shop)).unwrap(),
+            MappingChange::Stale
+        );
+        assert_eq!(transactions(&db).unwrap(), [buy]);
+        assert_eq!(
+            save_with_merchant_rule(&db, &changed, None).unwrap(),
+            MappingChange::Saved
+        );
+        assert_eq!(transactions(&db).unwrap(), [changed]);
+        assert_eq!(rules(&db).unwrap().payees["Lunch"], shop);
     }
 
     #[test]

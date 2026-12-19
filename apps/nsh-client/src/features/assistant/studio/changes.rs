@@ -77,6 +77,7 @@ impl Edit {
                 continue;
             }
             let mut changed = t.clone();
+            changed.category_corrected = true;
             for p in &mut changed.postings {
                 if p.account.kind() == AccountKind::Expenses {
                     p.account = self.category.clone();

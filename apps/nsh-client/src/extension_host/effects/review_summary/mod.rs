@@ -645,6 +645,48 @@ impl FinanceSnapshot {
         }
     }
 
+    fn drivers(
+        &self,
+        (from, to): (Day, Day),
+        (start, end): (Day, Day),
+        selected: Currency,
+        lang: Lang,
+    ) -> navi_extensions::ReviewDrivers {
+        use finance_review::mix::{Mix, period};
+        use navi_extensions::{ReviewDriver, ReviewDrivers, ReviewMix};
+        let mix = |m: &Mix| ReviewMix {
+            purchases: count(m.purchases),
+            routine_minor: m.routine.to_string(),
+            fixed_minor: m.fixed.to_string(),
+            one_off_minor: m.one_off.to_string(),
+            refunds_minor: m.refunds.to_string(),
+        };
+        let now = period(&self.entries, from.0..=to.0, selected);
+        let prior = period(&self.entries, start.0..=end.0, selected);
+        let (merchants, amount) = now.new_merchants(&prior);
+        ReviewDrivers {
+            current: mix(&now.total),
+            previous: mix(&prior.total),
+            new_merchants: count(merchants),
+            new_merchant_minor: amount.to_string(),
+            leading: now.driver(&prior).map(|(name, a, b)| {
+                let account = Account::parse(name).expect("expense account from journal");
+                ReviewDriver {
+                    account: name.into(),
+                    name: crate::features::records::record_labels::category_label_for(
+                        &account, lang,
+                    )
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(160)
+                    .collect(),
+                    current: mix(a),
+                    previous: mix(b),
+                }
+            }),
+        }
+    }
+
     fn summary(
         &self,
         selection: ReviewSelection,
@@ -668,6 +710,7 @@ impl FinanceSnapshot {
             day = day.plus_days(1);
         }
         ReviewFinance {
+            drivers: self.drivers(current, previous, selected, lang),
             spending: self
                 .compared_flow(selected, current, previous, FlowKind::Spending)
                 .summary(),
@@ -793,6 +836,8 @@ impl FinanceSnapshot {
                 );
                 let title = transaction_title(entry, &fallback);
                 rows.push(ReviewFinanceRow::Transaction {
+                    spending_type: None,
+                    new_merchant: false,
                     id: entry.id.clone(),
                     day: entry.at.date().to_string(),
                     title,
@@ -809,12 +854,16 @@ impl FinanceSnapshot {
     /// posting (including investment-sourced entries and zero net postings).
     fn selected_spending_rows(
         &self,
+        (start, end): (Day, Day),
         (from, to): (Day, Day),
         selected: ReviewCurrency,
         category: Option<&str>,
         lang: Lang,
     ) -> Vec<ReviewFinanceRow> {
+        use navi_extensions::ReviewSpendingType as Kind;
+        use navi_finance::journal::ExpenseType;
         let requested = currency(selected);
+        let prior = finance_review::mix::period(&self.entries, start.0..=end.0, requested);
         finance_review::transactions_in(&self.entries, from.0, to.0, category, requested)
             .into_iter()
             .map(|entry| {
@@ -834,6 +883,19 @@ impl FinanceSnapshot {
                 );
                 ReviewFinanceRow::Transaction {
                     title: transaction_title(&entry, &fallback),
+                    new_merchant: !prior.categories.is_empty()
+                        && minor > 0
+                        && !entry.payee.trim().is_empty()
+                        && !prior.merchants.contains_key(entry.payee.as_str()),
+                    spending_type: Some(if minor < 0 {
+                        Kind::Refund
+                    } else {
+                        match entry.expense_type {
+                            ExpenseType::Routine => Kind::Routine,
+                            ExpenseType::Fixed => Kind::Fixed,
+                            ExpenseType::OneOff => Kind::OneOff,
+                        }
+                    }),
                     id: entry.id,
                     day: entry.at.date().to_string(),
                     minor: minor.to_string(),
@@ -886,6 +948,7 @@ impl FinanceSnapshot {
                 return (
                     Status::Complete,
                     self.selected_spending_rows(
+                        periods.previous,
                         periods.current,
                         selection.currency,
                         category,
@@ -946,6 +1009,8 @@ impl FinanceSnapshot {
                             |entry| transaction_title(entry, fallback),
                         );
                         ReviewFinanceRow::Transaction {
+                            spending_type: None,
+                            new_merchant: false,
                             id: correction.transaction,
                             day: correction.day.to_string(),
                             title,
@@ -1276,6 +1341,8 @@ mod tests {
         let row = |id: &str, category: Account, amount: i64, source: Source| {
             let base = entry(id, "2026-12-01");
             Transaction {
+                expense_type: Default::default(),
+                category_corrected: false,
                 id: base.id,
                 at: base.at,
                 payee: base.payee,
@@ -1619,6 +1686,8 @@ mod tests {
         let usd_salary = account(AccountKind::Income, "Consulting", Currency::USD);
         let posting = |account, amount| Posting { account, amount };
         let row = |id: &str, date: &str, source, postings| Transaction {
+            expense_type: Default::default(),
+            category_corrected: false,
             id: id.into(),
             at: day(date).0.at(12, 0, 0, 0),
             payee: String::new(),
@@ -1827,6 +1896,8 @@ mod tests {
         let travel = account(AccountKind::Expenses, "Travel", Currency::USD);
         let posting = |account, amount| Posting { account, amount };
         let row = |id: &str, date: &str, source, postings| Transaction {
+            expense_type: Default::default(),
+            category_corrected: false,
             id: id.into(),
             at: day(date).0.at(12, 0, 0, 0),
             payee: String::new(),

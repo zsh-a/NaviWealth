@@ -213,6 +213,8 @@ pub struct Recommendation {
     pub previous: Option<Account>,
     pub category: Account,
     pub payment: Option<Account>,
+    /// Nonzero only when a mixed history has a consistent set of explicit corrections.
+    pub other_purchases: usize,
     pub purchases: usize,
     pub amount: i128,
 }
@@ -254,9 +256,23 @@ pub fn recommendations(
             continue;
         }
         let previous = rules.payees.get(name);
-        let Some((category, payment, amount)) = consistent_purchases(&purchases) else {
-            continue;
+        let (evidence, other_purchases) = if let Some(all) = consistent_purchases(&purchases) {
+            (all, 0)
+        } else {
+            let corrected: Vec<_> = purchases
+                .iter()
+                .copied()
+                .filter(|t| t.category_corrected)
+                .collect();
+            if corrected.len() < 2 {
+                continue;
+            }
+            let Some(agreed) = consistent_purchases(&corrected) else {
+                continue;
+            };
+            (agreed, purchases.len() - corrected.len())
         };
+        let (category, payment, amount) = evidence;
         if previous == Some(category)
             || previous.is_some_and(|a| a.kind() != AccountKind::Expenses)
             || archived.contains(category)
@@ -269,7 +285,8 @@ pub fn recommendations(
             previous: previous.cloned(),
             category: category.clone(),
             payment: payment.cloned(),
-            purchases: purchases.len(),
+            other_purchases,
+            purchases: purchases.len() - other_purchases,
             amount,
         });
     }
@@ -307,6 +324,7 @@ fn consistent_purchases<'a>(
 pub struct Preview {
     pub matches: usize,
     pub different: usize,
+    pub refunds: std::collections::BTreeMap<super::Currency, i128>,
     pub totals: std::collections::BTreeMap<super::Currency, i128>,
 }
 
@@ -322,7 +340,15 @@ pub fn preview<'a>(entries: impl Iterator<Item = &'a Transaction>, target: &Acco
         }
         out.matches += 1;
         out.different += usize::from(p.account != target.in_currency(p.account.currency()));
-        *out.totals.entry(p.account.currency()).or_default() += i128::from(p.amount).abs();
+        let amount = if p.account.kind() == super::AccountKind::Income || target.is_cash() {
+            -i128::from(p.amount)
+        } else {
+            i128::from(p.amount)
+        };
+        *out.totals.entry(p.account.currency()).or_default() += amount;
+        if amount < 0 && p.account.kind() == super::AccountKind::Expenses {
+            *out.refunds.entry(p.account.currency()).or_default() -= amount;
+        }
     }
     out
 }
@@ -374,6 +400,62 @@ mod tests {
         journal::{self, Entry},
         repository,
     };
+
+    #[test]
+    fn repeated_corrections_can_resolve_mixed_history_but_refunds_are_not_votes() {
+        let day = "2026-11-04".parse::<Date>().unwrap();
+        let food = defaults::expense("餐饮");
+        let shop = defaults::expense("购物");
+        let own = Account::parse("资产:Wallet").unwrap();
+        let make = |id: &str, category: &Account, corrected| {
+            let mut t = journal::spend(
+                Entry {
+                    id: id.into(),
+                    at: day.at(10, 0, 0, 0),
+                    payee: "Shop".into(),
+                    note: String::new(),
+                    source: Source::Manual,
+                },
+                &own,
+                category,
+                1800,
+            )
+            .unwrap();
+            t.category_corrected = corrected;
+            t
+        };
+        let mut refund = make("r", &food, false);
+        for p in &mut refund.postings {
+            p.amount = -p.amount;
+        }
+        let mut entries = vec![make("old", &food, false), make("a", &shop, true), refund];
+        let suggest =
+            |rows: &[Transaction]| recommendations(rows, &Rules::default(), &[], day..=day);
+        assert!(suggest(&entries).is_empty());
+        entries.push(make("b", &shop, true));
+        let items = suggest(&entries);
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            (
+                items[0].purchases,
+                items[0].other_purchases,
+                items[0].amount
+            ),
+            (2, 1, 3600)
+        );
+        let p = preview(entries.iter(), &shop);
+        assert_eq!(
+            (
+                p.matches,
+                p.different,
+                p.totals[&own.currency()],
+                p.refunds[&own.currency()]
+            ),
+            (4, 2, 3600, 1800)
+        );
+        entries.push(make("c", &food, true));
+        assert!(suggest(&entries).is_empty());
+    }
 
     #[test]
     fn review_only_exact_consistent_recent_spending_and_recheck_on_save() {

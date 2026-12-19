@@ -19,11 +19,12 @@ export type PortfolioAccount = {
   id: string;
   name: string;
   currency: string;
-  /** Null when there is no observed balance; not zero. */
+  /** Null if unused. Without checked_day this is ledger movement, not a known opening plus activity. */
   balance_minor: string | null;
   kind: "asset" | "liability";
   purpose: AccountPurpose | null;
   archived: boolean;
+  /** Latest explicit opening or balance check, including zero. */
   checked_day: string | null;
   fx_day: string | null;
   fx_source: string | null;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   cashFlow,
+  reminderKey,
   detect,
   nextDate,
   parseMinor,
@@ -191,8 +192,17 @@ test("cash flow rolls February, separates repayment and expense and never pools 
   },{today});
   assert.equal(result.reserved,10000n);
   assert.equal(result.monthly,10000n);
-  const accounts=["A","B"].map(name=>({id:"资产:"+name,kind:"asset",currency:"CNY",balance_minor:"2000"}));
+  const accounts=["A","B"].map(name=>({id:"资产:"+name,kind:"asset",currency:"CNY",balance_minor:"2000",checked_day:today}));
   const week=cashFlow(result.active,today,7,accounts);
+  const uncertain=cashFlow(result.active,today,7,accounts.map(a=>({...a,checked_day:null})));
+  assert.equal(uncertain.shortages.size,0);
+  assert.equal(uncertain.projections[0].closing,null);
+  const zero=cashFlow(result.active,today,7,accounts.map(a=>({...a,balance_minor:"0"})));
+  assert.equal(zero.shortages.get("资产:A").gap,5000n);
+  const key=(flow,day=today,gap=true)=>reminderKey(day,"资产:A",flow.shortages.get("资产:A").bills,gap);
+  assert.equal(key(week),key(zero));
+  assert.notEqual(key(week),key(week,today,false));
+  assert.notEqual(key(week),key(week,"2026-03-01"));
   assert.equal(week.outgoing,15000n);
   assert.equal(week.income,10000n);
   assert.equal(week.net,-5000n);
