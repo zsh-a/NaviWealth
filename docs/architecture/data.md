@@ -6,6 +6,8 @@ SQLite holds committed facts. The app projects those facts into immutable snapsh
 
 [Database startup](../../apps/nsh-client/src/infrastructure/database/) initializes `naviwealth-v1.sqlite` from a single baseline on a worker. Photos live in `photos-v1/`; the orphan sweep only sees that directory. The primary connection loads the ledger and catalog and marks interrupted Agent runs before publishing. Valuation and the market view share the same quotes. Signed installer verification runs alongside database preparation.
 
+Startup, backup and restore verify each [valuation snapshot](../../crates/navi-finance/src/valuation.rs) using the transaction JSON as captured. Check the ledger fingerprint and the snapshot checksum before applying defaults for newer transaction fields. Then recompute totals from the captured inputs without rewriting the snapshot.
+
 Startup groups the remaining projections into three concurrent WAL reads: drafts and food, measurements and notes, and conversations. Publish the three groups together on the UI thread only after all three reads succeed. The shell waits for the signed package registry before accepting input.
 
 Use the [standalone converter](../guides/backup-restore.md) before restoring a 0.31.72 export. The app never opens the old database or adopts old settings, grants or credentials. Opening or restoring a conversation never executes its proposals.

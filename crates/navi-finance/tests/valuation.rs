@@ -2,6 +2,7 @@ use jiff::{Timestamp, civil::date};
 use navi_finance::{
     currency::{self, Currency, FxRate},
     holdings::{self, Kind, Quote, Security, Trade, store},
+    journal::ExpenseType,
     repository, valuation,
 };
 fn fixture() -> navi_storage::sqlite::Connection {
@@ -12,6 +13,53 @@ fn fixture() -> navi_storage::sqlite::Connection {
 fn instant() -> Timestamp {
     "2026-11-15T08:30:00Z".parse().unwrap()
 }
+
+#[test]
+fn historical_and_labeled_entries_share_an_archive_but_keep_their_own_checksums() {
+    let c = fixture();
+    let old = include_str!("fixtures/valuation-1.0.8.json");
+    c.execute(
+        "INSERT INTO finance_valuation_snapshots(day,captured_at,body)
+         VALUES('2026-12-19','2026-12-19T08:30:00Z',?1)",
+        [old],
+    )
+    .unwrap();
+    let first = valuation::detail(&c, 1).unwrap();
+    let mut entry = first.body.entries[0].clone();
+    assert_eq!(entry.expense_type, ExpenseType::Routine);
+    assert!(!entry.category_corrected);
+    let capture = || valuation::record_current(&c, first.body.day, first.body.captured_at).unwrap();
+    repository::save(&c, &entry).unwrap();
+    let second = capture();
+    entry.expense_type = ExpenseType::Fixed;
+    entry.category_corrected = true;
+    repository::save(&c, &entry).unwrap();
+    let third = capture();
+    assert_eq!(third.body.entries, [entry]);
+    assert_eq!(valuation::load(&c).unwrap(), [first, second, third]);
+
+    // None of these changes affects the derived net worth. The input
+    // checksums must still reject them, including adding default labels.
+    for (id, path, value) in [
+        (1, "$.entries[0].note", "changed"),
+        (1, "$.entries[0].expense_type", "routine"),
+        (2, "$.entries[0].expense_type", "fixed"),
+        (3, "$.entries[0].expense_type", "routine"),
+    ] {
+        let tx = c.unchecked_transaction().unwrap();
+        tx.execute(
+            "UPDATE finance_valuation_snapshots SET body=json_set(body,?2,?3) WHERE id=?1",
+            navi_storage::sqlite::params![id, path, value],
+        )
+        .unwrap();
+        assert!(matches!(
+            valuation::detail(&tx, id),
+            Err(valuation::Error::Invalid)
+        ));
+        tx.rollback().unwrap();
+    }
+}
+
 #[test]
 fn revisions_are_immutable_after_trade_quote_and_fx_changes() {
     let c = fixture();

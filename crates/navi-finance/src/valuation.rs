@@ -9,6 +9,7 @@ use crate::{
 use jiff::{Timestamp, civil::Date};
 use navi_storage::sqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
 // Timestamps are stored in canonical UTC. Removing Z makes a whole second
@@ -46,7 +47,7 @@ pub struct Holding {
     pub source: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Body {
+pub struct Body<Entries = Vec<Transaction>> {
     pub day: Date,
     pub captured_at: Timestamp,
     pub assets: i64,
@@ -57,7 +58,7 @@ pub struct Body {
     pub holdings: Vec<Holding>,
     pub rates: Vec<Rate>,
     /// Full immutable calculation inputs, including the journal, permit restore validation.
-    pub entries: Vec<Transaction>,
+    pub entries: Entries,
     pub securities: Vec<Security>,
     pub trades: Vec<Trade>,
     pub quotes: Vec<Quote>,
@@ -70,14 +71,23 @@ pub struct Snapshot {
     pub id: i64,
     pub body: Body,
 }
-fn fingerprint(entries: &[Transaction]) -> Result<String, Error> {
-    Ok(crate::sha256_hex(&serde_json::to_vec(entries)?))
+fn checksum(value: &impl Serialize) -> Result<String, Error> {
+    Ok(crate::sha256_hex(&serde_json::to_vec(value)?))
 }
-fn integrity(body: &Body) -> Result<String, Error> {
-    let mut body = body.clone();
-    body.integrity.clear();
-    Ok(crate::sha256_hex(&serde_json::to_vec(&body)?))
+
+// Both checksums cover the journal as captured. Deserializing Transaction
+// first would add today's defaults (e.g. spending labels) to older entries.
+fn verify_checksums(json: &str) -> Result<(), Error> {
+    let mut stored: Body<&RawValue> = serde_json::from_str(json)?;
+    let integrity = std::mem::take(&mut stored.integrity);
+    if crate::sha256_hex(stored.entries.get().as_bytes()) != stored.ledger_fingerprint
+        || checksum(&stored)? != integrity
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }
+
 type Derived = (i64, i64, i64, Vec<Currency>, Vec<Balance>, Vec<Holding>);
 fn derive(body: &Body) -> Result<Derived, Error> {
     let book = Book {
@@ -135,9 +145,6 @@ fn derive(body: &Body) -> Result<Derived, Error> {
     ))
 }
 fn validate_body(b: &Body) -> Result<(), Error> {
-    if b.integrity != integrity(b)? {
-        return Err(Error::Invalid);
-    }
     let utc = b.captured_at.to_zoned_datetime(jiff::tz::TimeZone::UTC);
     let earliest = utc
         .checked_sub(jiff::Span::new().hours(14))
@@ -162,7 +169,6 @@ fn validate_body(b: &Body) -> Result<(), Error> {
                 || (r.currency == Currency::CNY && r.rate != currency::RATE_SCALE)
         })
         || b.holdings.iter().any(|h| h.source.trim().is_empty())
-        || fingerprint(&b.entries)? != b.ledger_fingerprint
     {
         return Err(Error::Invalid);
     }
@@ -244,7 +250,7 @@ fn record_in(tx: &Connection, day: Date, captured_at: Timestamp) -> Result<Snaps
             })
             .collect(),
         integrity: String::new(),
-        ledger_fingerprint: fingerprint(&entries)?,
+        ledger_fingerprint: checksum(&entries)?,
         entries,
         securities: book.securities.clone(),
         trades: book.trades.clone(),
@@ -312,8 +318,8 @@ fn record_in(tx: &Connection, day: Date, captured_at: Timestamp) -> Result<Snaps
             };
         }
     }
-    body.integrity = integrity(&body)?;
     validate_body(&body)?;
+    body.integrity = checksum(&body)?;
     tx.execute(
         "INSERT INTO finance_valuation_snapshots(day,captured_at,body) VALUES(?1,?2,?3)",
         params![
@@ -340,6 +346,7 @@ fn decode_snapshot(r: &navi_storage::sqlite::Row<'_>) -> Result<Snapshot, Error>
     let day: String = r.get(1)?;
     let at: String = r.get(2)?;
     let b: String = r.get(3)?;
+    verify_checksums(&b)?;
     let body: Body = serde_json::from_str(&b)?;
     validate_body(&body)?;
     if id <= 0 || body.day.to_string() != day || body.captured_at.to_string() != at {

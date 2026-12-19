@@ -2651,6 +2651,43 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
 }
 
 #[test]
+fn upgrade_and_restore_keep_pre_label_valuation_snapshots_intact() {
+    use crate::features::finance::ledger;
+    use navi_finance::valuation;
+
+    // Captured by nsh-v1.0.8 with a ¥38.50 lunch. The live journal may
+    // have changed or lost that entry since the observation.
+    const BODY: &str =
+        include_str!("../../../../../crates/navi-finance/tests/fixtures/valuation-1.0.8.json");
+    let dir = tempfile::tempdir().unwrap();
+    let old = navi_storage::open(&dir.path().join(FILE), &MIGRATIONS[..5]).unwrap();
+    old.execute(
+        "INSERT INTO finance_valuation_snapshots(day,captured_at,body)
+         VALUES('2026-12-19','2026-12-19T08:30:00Z',?1)",
+        [BODY],
+    )
+    .unwrap();
+    drop(old);
+
+    let db = prepare(Some(dir.path())).unwrap();
+    drop(ledger::read_ledger(&db).unwrap());
+    let original = valuation::detail(&db, 1).unwrap();
+    assert_eq!(original.body.net, -3850);
+    assert_eq!(original.body.entries[0].note, "午餐");
+    let path = dir.path().join("backup.sqlite");
+    snapshot_file(&db, &path).unwrap();
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    restore_file(&target, &path).unwrap();
+    assert_eq!(valuation::detail(&target, 1).unwrap(), original);
+    let stored: String = target
+        .query_row("SELECT body FROM finance_valuation_snapshots", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(stored, BODY);
+}
+
+#[test]
 fn migrations_run_once_and_record_the_version() {
     let mut connection = Connection::open_in_memory().unwrap();
     migrate(&mut connection).unwrap();
