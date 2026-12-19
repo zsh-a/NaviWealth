@@ -1,12 +1,11 @@
-import { Design } from "naviwealth/native";
-import { computed, fontScale, linkedSignal, reduceMotion, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
+import { type AnimatedNode, computed, fontScale, linkedSignal, Text, View, windowSize } from "nsh";
 import { BackHandler } from "nsh/mobile";
-import type { JSX, ViewRef } from "nsh/types";
+import type { GestureResponderEvent, JSX, ResponderGestureState } from "nsh/types";
 import { kindNames, recordDisplayValues, recordSubtitle, recordValue } from "../format";
 import { messages } from "../i18n";
 import type { NaviExtension } from "../index";
-import { Action, DesignText, palette, pressed, reflowOnChange, selectionHaptic } from "../ui";
+import { DesignText, palette, textStyle } from "../ui";
+import { type SwipeAction, SwipeActions } from "../ui/swipe-actions";
 import { en } from "./en";
 
 const tr = messages("journal", en);
@@ -31,6 +30,14 @@ export function useJournalActions(
     return true;
   });
   return {
+    // The native parent owns the vertical scroll. Observe intent without
+    // claiming the gesture or publishing scroll offsets to every row.
+    dismissOnScroll: (_: GestureResponderEvent, g: ResponderGestureState) => {
+      if (tray() && Math.abs(g.dy) > 9 && Math.abs(g.dy) > Math.abs(g.dx)) {
+        tray.set(null);
+      }
+      return false;
+    },
     expanded: (row: NaviExtension.RecordRow) => tray() === row.record,
     toggle: (row: NaviExtension.RecordRow, open: boolean) => tray.set(open ? row.record : null),
     run: (row: NaviExtension.RecordRow, action: JournalAction) => {
@@ -38,6 +45,44 @@ export function useJournalActions(
       dispatch({ type: "record-action", record: row.record, action });
     },
   };
+}
+
+// Keep the natural line count when the actions settle. Clipping the original
+// lines alone would drop words in the middle of a multi-line title.
+function JournalLabel(props: {
+  text: string;
+  caption?: boolean;
+  counter: AnimatedNode;
+  inset: number;
+}) {
+  const p = palette();
+  const style = () => textStyle(props.caption ? "caption" : "headline");
+  let height: number | undefined;
+  let lines: number | undefined;
+  return (
+    <View
+      onLayout={(e) => {
+        if (!props.inset) {
+          height = e.bounds.size.height;
+          const line = style().lineHeight;
+          lines = line && Math.max(1, Math.round(height / (line * fontScale())));
+        }
+      }}
+      style={{ overflow: "hidden", height: props.inset ? height : undefined }}
+    >
+      <View style={{ transform: [{ translateX: props.counter }], paddingRight: props.inset }}>
+        <Text
+          style={{
+            ...style(),
+            color: props.caption ? p().muted : p().ink,
+            numberOfLines: props.inset ? lines : undefined,
+          }}
+        >
+          {props.text}
+        </Text>
+      </View>
+    </View>
+  );
 }
 
 export function JournalRow(props: {
@@ -48,154 +93,28 @@ export function JournalRow(props: {
   inset?: number;
   children?: JSX.Element;
 }) {
-  const expanded = () => props.actions.expanded(props.row);
   const run = (action: JournalAction) => props.actions.run(props.row, action);
-  let panel: ViewRef | undefined;
-  async function revealPanel() {
-    const node = panel;
-    if (!node) {
-      return;
+  const actions = computed(() => {
+    const items: SwipeAction[] = [];
+    if (props.row.actions.includes("edit")) {
+      items.push({
+        id: "extension-action-record-edit",
+        label: tr("编辑"),
+        icon: "pencil",
+        run: () => run("edit"),
+      });
     }
-    const [layout, clearance] = await Promise.all([node.measure(), Design.dockClearance()]);
-    if (!layout || node !== panel || !expanded()) {
-      return;
+    if (props.row.actions.includes("delete")) {
+      items.push({
+        id: "extension-action-record-delete",
+        label: tr("删除"),
+        icon: "trash",
+        danger: true,
+        run: () => run("delete"),
+      });
     }
-    const bottom = layout.pagePosition.y + layout.bounds.size.height;
-    if (bottom > windowSize().height - clearance) {
-      node.reveal({ vertical: "center", animated: !reduceMotion() });
-    }
-  }
-  const allows = (action: "edit" | "delete") => props.row.actions.includes(action);
-  const editable = () => allows("edit") || allows("delete");
-  function toggle(open: boolean) {
-    if (open !== expanded()) {
-      selectionHaptic();
-      props.actions.toggle(props.row, open);
-    }
-  }
-  const settle = reflowOnChange(() => String(expanded()));
-  let origin = 0;
-  // Android may dispatch the child press after the parent claimed a swipe
-  // or the row handled a hold. Only a fresh tap should open the record.
-  let handled = false;
-  return (
-    <View
-      ref={settle}
-      onTouchStartCapture={(e) => {
-        origin = e.pageX;
-        handled = false;
-      }}
-      onMoveShouldSetResponder={(_, g) =>
-        editable() &&
-        g.numberActiveTouches === 1 &&
-        (expanded() ? g.dx > 12 : g.dx < -12) &&
-        Math.abs(g.dx) > 1.8 * Math.abs(g.dy)
-      }
-      onResponderGrant={() => {
-        handled = true;
-        return true;
-      }}
-      onResponderRelease={(e) => {
-        const dx = e.pageX - origin;
-        if (Math.abs(dx) >= 44) {
-          toggle(dx < 0);
-        }
-      }}
-      style={{
-        paddingHorizontal: props.inset ?? 0,
-        paddingBottom: props.last && props.inset ? 12 : 0,
-      }}
-    >
-      <RowContent
-        row={props.row}
-        id={props.id}
-        last={props.last}
-        expanded={editable() ? expanded() : undefined}
-        actionsHint={editable() ? tr("长按或左滑显示操作") : undefined}
-        onActions={
-          editable()
-            ? () => {
-                if (handled) {
-                  return;
-                }
-                handled = true;
-                toggle(!expanded());
-              }
-            : undefined
-        }
-        run={() => {
-          if (handled) {
-            return;
-          }
-          if (expanded()) {
-            toggle(false);
-          } else {
-            run("open");
-          }
-        }}
-      >
-        {props.children}
-      </RowContent>
-      {expanded() && (
-        <View
-          ref={(node) => {
-            panel = node;
-          }}
-          onLayout={revealPanel}
-          testID="journal-actions"
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "flex-end",
-            gap: 12,
-            paddingBottom: 4,
-          }}
-        >
-          <Action label={tr("收起")} variant="quiet" run={() => toggle(false)} />
-          {allows("edit") && (
-            <Action
-              id="record-edit"
-              label={tr("编辑")}
-              variant="tonal"
-              size="compact"
-              run={() => run("edit")}
-            />
-          )}
-          {allows("delete") && (
-            <Button
-              testID="extension-action-record-delete"
-              onPress={() => run("delete")}
-              style={{
-                minWidth: 52,
-                minHeight: 48,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "transparent",
-              }}
-              activeStyle={pressed("row")}
-            >
-              <DesignText variant="subhead" tone="danger">
-                {tr("删除")}
-              </DesignText>
-            </Button>
-          )}
-        </View>
-      )}
-    </View>
-  );
-}
-
-/** The same time, kind, title and exact value on Today and the full timeline. */
-function RowContent(props: {
-  row: NaviExtension.RecordRow;
-  id: string;
-  run: () => void;
-  last: boolean;
-  onActions?: () => void;
-  actionsHint?: string;
-  expanded?: boolean;
-  children?: JSX.Element;
-}) {
+    return items;
+  });
   const p = palette();
   const kind = () => props.row.record.kind;
   const mark = () => {
@@ -234,83 +153,100 @@ function RowContent(props: {
   });
   return (
     <View
-      accessible
-      role="button"
-      testID={`extension-action-${props.id}`}
-      accessibilityLabel={[
-        title(),
-        recordValue(props.row),
-        props.row.time?.slice(0, 5),
-        recordSubtitle(props.row),
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-      accessibilityState={{
-        disabled: !props.row.actions.includes("open"),
-        expanded: props.expanded,
-      }}
-      accessibilityHint={props.actionsHint}
-      onLongPress={props.onActions}
-      onPress={props.row.actions.includes("open") ? props.run : undefined}
       style={{
-        flexDirection: "row",
-        alignItems: "stretch",
-        gap: 9,
-        minHeight: 54,
+        paddingHorizontal: props.inset ?? 0,
+        paddingBottom: props.last && props.inset ? 12 : 0,
       }}
-      activeStyle={{ backgroundColor: p().well }}
     >
-      <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
-        <DesignText variant="caption" tone="muted" numeric>
-          {props.row.time?.slice(0, 5) ?? "—"}
-        </DesignText>
-      </View>
-      <View style={{ width: 8, alignItems: "center" }} accessibilityElementsHidden>
-        <View style={{ width: 1, height: 8 + 9 * fontScale(), backgroundColor: p().line }} />
-        <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: mark() }} />
-        {!props.last && <View style={{ width: 1, flex: 1, backgroundColor: p().line }} />}
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 8, paddingVertical: 10 }}>
-        <View
-          style={{
-            flexDirection: stacked() ? "column" : "row",
-            alignItems: stacked() ? "stretch" : "baseline",
-            gap: stacked() ? 2 : 6,
-          }}
-        >
-          <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 2 }}>
-            <DesignText variant="headline">{title()}</DesignText>
-            {!stacked() && !!subtitle() && (
-              <DesignText variant="caption" tone="muted">
-                {subtitle()}
-              </DesignText>
-            )}
-          </View>
+      <SwipeActions
+        id={`extension-action-${props.id}`}
+        label={[
+          title(),
+          recordValue(props.row),
+          props.row.time?.slice(0, 5),
+          recordSubtitle(props.row),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        hint={tr("长按或左滑显示操作")}
+        actions={actions()}
+        open={props.actions.expanded(props.row)}
+        onChange={(open) => props.actions.toggle(props.row, open)}
+        onPress={props.row.actions.includes("open") ? () => run("open") : undefined}
+      >
+        {(offset, counter, inset) => (
           <View
             style={{
               flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "baseline",
-              columnGap: 8,
-              maxWidth: "100%",
+              alignItems: "stretch",
+              gap: 9,
+              minHeight: 54,
             }}
           >
-            {stacked() && !!subtitle() && (
-              <DesignText variant="caption" tone="muted">
-                {subtitle()}
+            <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
+              <DesignText variant="caption" tone="muted" numeric>
+                {props.row.time?.slice(0, 5) ?? "—"}
               </DesignText>
-            )}
-            <View style={{ flexGrow: 1, alignItems: "flex-end", maxWidth: "100%", gap: 2 }}>
-              {values().map((value) => (
-                <DesignText variant="amount" numeric>
-                  {value}
-                </DesignText>
-              ))}
+            </View>
+            <View style={{ width: 8, alignItems: "center" }} accessibilityElementsHidden>
+              <View style={{ width: 1, height: 8 + 9 * fontScale(), backgroundColor: p().line }} />
+              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: mark() }} />
+              {!props.last && <View style={{ width: 1, flex: 1, backgroundColor: p().line }} />}
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 8, paddingVertical: 10 }}>
+              {/* The amount slides as one column. Counter-translate the title inside
+                  its moving clip to keep the first character and time rail fixed. */}
+              <View style={{ overflow: "hidden" }}>
+                <View
+                  style={{
+                    transform: [{ translateX: offset }],
+                    flexDirection: stacked() ? "column" : "row",
+                    alignItems: stacked() ? "stretch" : "baseline",
+                    gap: stacked() ? 2 : 6,
+                  }}
+                >
+                  <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 2 }}>
+                    <JournalLabel text={title()} counter={counter} inset={inset()} />
+                    {!stacked() && !!subtitle() && (
+                      <JournalLabel caption text={subtitle()} counter={counter} inset={inset()} />
+                    )}
+                  </View>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      alignItems: "baseline",
+                      columnGap: 8,
+                      maxWidth: "100%",
+                    }}
+                  >
+                    {stacked() && !!subtitle() && (
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <JournalLabel caption text={subtitle()} counter={counter} inset={inset()} />
+                      </View>
+                    )}
+                    <View
+                      style={{
+                        flexGrow: stacked() && subtitle() ? 0 : 1,
+                        alignItems: "flex-end",
+                        maxWidth: "100%",
+                        gap: 2,
+                      }}
+                    >
+                      {values().map((value) => (
+                        <DesignText variant="amount" numeric>
+                          {value}
+                        </DesignText>
+                      ))}
+                    </View>
+                  </View>
+                </View>
+              </View>
+              {props.children}
             </View>
           </View>
-        </View>
-        {props.children}
-      </View>
+        )}
+      </SwipeActions>
     </View>
   );
 }

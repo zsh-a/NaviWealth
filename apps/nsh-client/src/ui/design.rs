@@ -328,6 +328,7 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
             "photo" => Icon::Photo,
             "check" => Icon::Check,
             "pencil" => Icon::Pencil,
+            "trash" => Icon::Trash,
             "bank" => Icon::Bank,
             _ => return view().into_element(),
         };

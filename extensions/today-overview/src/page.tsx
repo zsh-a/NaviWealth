@@ -701,7 +701,11 @@ export function Page(props: NativePageProps) {
       .slice(0, PREVIEW),
   );
   const content = () => (
-    <View testID="native-today-overview" style={{ gap: 12 }}>
+    <View
+      testID="native-today-overview"
+      onMoveShouldSetResponderCapture={actions.dismissOnScroll}
+      style={{ gap: 12 }}
+    >
       {error() && <Note error>{error()}</Note>}
       <TabQueryContent
         query={data}

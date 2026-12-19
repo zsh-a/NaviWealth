@@ -126,7 +126,7 @@ Render short days with keyed `Each` rows. Only dense days need another `List` sh
 
 Use `onViewableItemsChange` to track the leading cell rather than publishing scroll offsets every frame. Keep the date tint throughout the list. Only the pinned heading and its approach need live blur over moving rows.
 
-For interactive entries, create `useJournalActions(active, records.display, run)` once per page and pass the result as `actions` to each `JournalRow` from `naviwealth-sdk/journal`. The [shared row](../../extensions/sdk/journal/row.tsx) uses only actions offered by the host. The page's `run` dispatches the command; the host resolves the exact record again and confirms deletion.
+For interactive entries, create `useJournalActions(active, records.display, run)` once per page and pass the result as `actions` to each `JournalRow` from `naviwealth-sdk/journal`. Bind the page container’s `onMoveShouldSetResponderCapture` to `actions.dismissOnScroll` so scrolling closes any open actions without claiming the gesture. The [shared row](../../extensions/sdk/journal/row.tsx) reveals only host-provided actions, inline on the right. Put meal photos in the row’s children so they stay still during the swipe. The page's `run` dispatches the command; the host resolves the exact record again and confirms deletion.
 
 A list can also stand alone. It shows initial and filter-switch feedback
 above the rows and pagination feedback below them. When `QueryContent` and

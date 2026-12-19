@@ -89,6 +89,7 @@ export type IconName =
   | "photo"
   | "check"
   | "pencil"
+  | "trash"
   | "bank";
 export type Children = { children?: JSX.Element };
 export type Variant = "primary" | "tonal" | "glass" | "ghost" | "quiet";

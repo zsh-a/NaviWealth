@@ -19,11 +19,16 @@ const meals = Array.from({ length: 40 }, (_, index) => ({
 }));
 
 test("Today corrects recent records without opening details or losing the tab", async () => {
+  const recent = meals.slice(-3);
+  recent[2] = {
+    ...recent[2],
+    title: "Pasta with roasted tomatoes, basil and mushrooms, with a side salad",
+  };
   const app = await open("../..", {
     locale: "en-US",
     clock: { time: fixtureTime },
     reducedMotion: true,
-    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: meals.slice(-3) }) },
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: recent }) },
     network: {},
     host: { params: { testMode: true } },
   });
@@ -32,8 +37,10 @@ test("Today corrects recent records without opening details or losing the tab", 
   const edit = "id:extension-action-record-edit";
   const tray = "id:journal-actions";
   await app.waitFor(latest);
+  const titleRowHeight = app.layout(latest)!.height;
   await app.longPress(latest);
   await app.waitFor(edit);
+  expect(app.layout(latest)!.height).toBe(titleRowHeight);
   expect(app.shows("task-sheet")).toBe(false);
   await app.back();
   await app.waitFor(tray, { state: "gone" });
@@ -77,16 +84,36 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   const first = "id:extension-action-record-0";
   const second = "id:extension-action-record-1";
   const edit = "id:extension-action-record-edit";
+  const anchorY = app.layout(second)!.y;
+  const height = app.layout(first)!.height;
+  await app.drag(first, { x: -24, y: 1 });
+  expect(app.shows(edit)).toBe(false);
+  expect(app.shows("task-sheet")).toBe(false);
   await app.longPress(first);
   await app.waitFor(edit);
+  expect(app.layout(first)!.height).toBe(height);
+  expect(app.layout(second)!.y).toBe(anchorY);
   expect(app.shows("task-sheet")).toBe(false);
   await app.drag(second, { x: -90, y: 3 });
   await app.waitFor("id:extension-action-record-delete");
   expect(app.count(edit)).toBe(1);
-  expect(app.layout(edit)!.y > app.layout(second)!.y).toBe(true);
+  const active = app.layout(second)!;
+  const button = app.layout(edit)!;
+  expect(active.y).toBe(anchorY);
+  expect(button.y >= active.y && button.y + button.height <= active.y + active.height).toBe(true);
+  expect(button.x > active.x + active.width / 2).toBe(true);
   await app.drag(second, { x: 90, y: 1 });
   await app.waitFor(edit, { state: "gone" });
   expect(app.shows("task-sheet")).toBe(false);
+  await app.drag(first, { x: -150, y: 2 });
+  await app.waitFor(edit);
+  await app.press(first);
+  await app.waitFor(edit, { state: "gone" });
+  expect(app.shows("task-sheet")).toBe(false);
+  await app.longPress(second);
+  await app.waitFor(edit);
+  await app.drag("id:extension-action-record-3", { x: 1, y: -72 });
+  await app.waitFor(edit, { state: "gone" });
   const pane = "id:pane-records";
   // Measure the complete touch target, not a fractional text run that can
   // round outside its clip on Android even when the row is fully visible.
@@ -102,11 +129,10 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   }
   // The warm pane must restore the actual row, not just reload its page.
   await app.waitFor(target + " >> " + deletion);
-  // Leave room for the record but not its actions. Opening the tray must
-  // uncover the buttons without a separate manual scroll.
+  // A partially obscured row should uncover its controls above the dock.
   const row = app.layout(target)!;
   const edge = app.layout("id:floating-dock-bar")!.y;
-  const offset = row.y + row.height - edge + 8;
+  const offset = row.y + 36 - edge;
   if (Math.abs(offset) > 1) await app.scroll(pane, offset);
   await app.longPress(target);
   await app.waitFor(edit);

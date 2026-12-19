@@ -390,7 +390,11 @@ function Timeline(props: {
     </JournalRow>
   );
   const body = () => (
-    <View ref={settleTools} style={{ gap: 8 }}>
+    <View
+      ref={settleTools}
+      onMoveShouldSetResponderCapture={actions.dismissOnScroll}
+      style={{ gap: 8 }}
+    >
       {props.error && <Note error>{props.error}</Note>}
       {clockError() && <Note error>{clockError()}</Note>}
       {anchorError() && <Note error>{tr("暂时无法在时间线内定位日期，可以打开单日记录。")}</Note>}
