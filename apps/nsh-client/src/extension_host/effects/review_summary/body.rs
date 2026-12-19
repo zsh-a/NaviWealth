@@ -363,6 +363,7 @@ mod tests {
         })
         .collect::<Vec<_>>();
         let mut snapshot = ReviewSnapshot {
+            dining: None,
             today,
             week_start: WeekStart::Monday,
             lang: Lang::En,

@@ -23,7 +23,9 @@ A saved skill fills an empty composer. Only Send runs the visible prompt. Its li
 
 ## Reports and calculations
 
-Use `read_records` for pages. For whole periods use `summarize_finances` and `summarize_health`, never a sum of visible rows. Keep currencies separate. Average each health metric over days that contain it.
+Use `read_records` for pages. For whole periods use `summarize_finances` and `summarize_health`, never a sum of visible rows. Keep currencies separate. For intake, use `average_per_complete_day`; `average_per_logged_day` also includes partial days. Missing observations never count as zero.
+
+For meal-cost questions, pass `dining_currency` to `summarize_health`, for example `{"period":"week","dining_currency":"CNY"}`. Without it, a health request returns no payment data. A scoped skill needs both `summarize_health` and `summarize_finances` to request meal costs. With it, use current and previous linked meal counts, means and slot groups from the same projection as Review. Current daily evidence is limited to the latest 31 linked days, with an omission count; period totals use the entire requested span. Delivery requires an explicit flag. A missing link is not a free meal. Do not infer causation from an association.
 
 Local reports and `analyze_records` share host calculations. Save the request, totals, groups and evidence revision for both periods. Recheck sources before drill-down even if totals still match. Offer recalculation on stale evidence. The model may select a supported highlight; the host renders it.
 

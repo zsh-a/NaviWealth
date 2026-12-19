@@ -2,8 +2,16 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import { measured } from "./format";
 import { tr } from "./i18n";
 
+export function coverage(stats: NaviExtension.ReviewHealthStats, days: number) {
+  return tr("完整 %{full} 天 · 部分 %{partial} 天 · 未记 %{missing} 天", {
+    full: stats.complete_days,
+    partial: stats.logged_days - stats.complete_days,
+    missing: days - stats.logged_days,
+  });
+}
+
 export function intake(stats: NaviExtension.ReviewHealthStats): string {
-  return measured(stats.average?.kcal ?? null, tr("kcal/日"));
+  return measured((stats.average ?? stats.logged_average)?.kcal ?? null, tr("kcal/日"));
 }
 
 export function sleep(seconds: number | null): string {

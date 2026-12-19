@@ -419,11 +419,18 @@ fn send_turn(
     });
     let callback = tx.clone();
     let key = search_key();
+    // Health-only skills must not gain access to payment amounts.
+    let allow_dining = scope
+        .as_ref()
+        .is_none_or(|s| s.allows("summarize_health") && s.allows("summarize_finances"));
     let handler: navi_assistant::ToolHandler = Arc::new(move |name, args| {
         let callback = callback.clone();
         let key = key.clone();
         Box::pin(async move {
             match name.as_str() {
+                "summarize_health" if !allow_dining && args.get("dining_currency").is_some() => {
+                    Err("invalid_tool_arguments".into())
+                }
                 "web_search" => {
                     assistant_web::search(assistant_tools::string(&args, "query", 500)?, &key).await
                 }
@@ -443,7 +450,7 @@ fn send_turn(
     let model_identity = (account.model.clone(), fingerprint);
     let mut config = account.assistant_config(system_prompt, Limits::default(), context_summary);
     config.earlier_context = earlier_context;
-    let mut tools = assistant_tools::specs_for(allow_revise);
+    let mut tools = assistant_tools::specs_for(allow_revise, allow_dining);
     tools.retain(|t| match t.name.as_str() {
         "memory_search" => allow_search,
         "propose_memory" => recall,

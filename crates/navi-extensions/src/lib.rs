@@ -112,8 +112,9 @@ pub use records::{
 };
 pub use review::{
     MAX_REVIEW_RESULT_BYTES, ReviewBodyDetail, ReviewBodyTarget, ReviewCashBucket, ReviewCashFlow,
-    ReviewCategory, ReviewContributions, ReviewCurrency, ReviewDay, ReviewDriver, ReviewDrivers,
-    ReviewEvent, ReviewEventDetail, ReviewEventDetailValue, ReviewEventKindRow, ReviewEventQuery,
+    ReviewCategory, ReviewContributions, ReviewCurrency, ReviewDay, ReviewDining, ReviewDiningDay,
+    ReviewDiningGroup, ReviewDiningPeriod, ReviewDriver, ReviewDrivers, ReviewEvent,
+    ReviewEventDetail, ReviewEventDetailValue, ReviewEventKindRow, ReviewEventQuery,
     ReviewEventRecord, ReviewEventRef, ReviewEvents, ReviewFatReading, ReviewFinance,
     ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
     ReviewFinanceTarget, ReviewFlow, ReviewFlowDay, ReviewHealth, ReviewHealthStats, ReviewMix,

@@ -8,12 +8,13 @@ pub(crate) fn manifest() -> Manifest {
 
 fn summary() -> ReviewSummary {
     let recovery = json!({"measured_days":0,"sleep_seconds":null,"sleep_score":null,"resting_hr":null,"hrv_ms":null,"body_battery_high":null,"steps":null,"stress_avg":null,"burned_kcal":null,"burned_days":0});
-    let previous = json!({"logged_days":0,"average":null,"weight_days":0,"weight_change_kg":null,"recovery":recovery});
-    let current = json!({"logged_days":1,"average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"weight_days":1,"weight_change_kg":-0.2,"recovery":recovery});
-    let daily: Vec<_> = (1..=5).map(|day| json!({"day":format!("2026-12-{day:02}"),"kcal":if day==5 {json!(340)} else {Value::Null},"weight_kg": if day==5 {json!(65.0)} else {Value::Null}})).collect();
+    let previous = json!({"complete_days":0,"logged_average":null,"logged_days":0,"average":null,"weight_days":0,"weight_change_kg":null,"recovery":recovery});
+    let current = json!({"complete_days":1,"logged_average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"logged_days":1,"average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"weight_days":1,"weight_change_kg":-0.2,"recovery":recovery});
+    let daily: Vec<_> = (1..=5).map(|day| json!({"day":format!("2026-12-{day:02}"),"complete":day==5,"kcal":if day==5 {json!(340)} else {Value::Null},"weight_kg": if day==5 {json!(65.0)} else {Value::Null}})).collect();
     let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"change_label":null,"category_count":1,"categories":[{"current_present":true,"previous_present":false,"name":"Meals","account":"支出:餐饮","current_minor":"100","previous_minor":"0"}]});
     let income = json!({"current_minor":"1000","current_records":1,"previous_minor":"0","previous_records":0,"change_label":null,"category_count":0,"categories":[]});
     serde_json::from_value(json!({
+        "dining":null,
         "selection":{"period":"month","back":0,"currency":"CNY"},
         "current":{"from":"2026-12-01","to":"2026-12-05"},
         "previous":{"from":"2026-11-01","to":"2026-11-05"},
@@ -79,6 +80,7 @@ pub(crate) fn large_summary() -> ReviewSummary {
     });
     let health = summary.health.as_mut().unwrap();
     health.daily.extend((6..=31).map(|day| ReviewDay {
+        complete: false,
         day: format!("2026-12-{day:02}"),
         kcal: None,
         weight_kg: None,
@@ -1942,6 +1944,8 @@ fn selected_projection_is_strict_and_money_is_exact() {
         ("/finance/spending/categories/0/current_minor", json!(100)),
         ("/finance/spending/category_count", json!(2)),
         ("/health/current/logged_days", json!(2)),
+        ("/health/current/complete_days", json!(0)),
+        ("/health/daily/0/complete", json!(true)),
         ("/health/previous/weight_days", json!(6)),
         ("/health/current/average", json!(null)),
         ("/health/current/recovery/sleep_seconds", json!(1234.0)),
@@ -2182,4 +2186,74 @@ fn review_requests_and_navigation_are_permission_scope_and_area_checked() {
     limited.inputs.review.as_mut().unwrap().sections.pop();
     limited.permissions.clear();
     assert!(limited.check().is_err());
+}
+
+#[test]
+fn dining_requires_both_projections_and_reconciles_meal_costs_to_exact_days() {
+    let mut manifest = manifest();
+    let mut report = summary();
+    let empty = ReviewDiningGroup {
+        meals: 0,
+        minor: "0".into(),
+        mean_minor: None,
+        mean_kcal: None,
+        mean_protein_g: None,
+    };
+    let meal = ReviewDiningGroup {
+        meals: 1,
+        minor: "2625".into(),
+        mean_minor: Some("2625".into()),
+        mean_kcal: Some(340.),
+        mean_protein_g: Some(15.),
+    };
+    let previous = ReviewDiningPeriod {
+        logged_meals: 0,
+        all: empty.clone(),
+        weekdays: empty.clone(),
+        weekends: empty.clone(),
+        delivery: empty.clone(),
+        slots: std::array::from_fn(|_| empty.clone()),
+    };
+    let current = ReviewDiningPeriod {
+        logged_meals: 1,
+        all: meal.clone(),
+        weekends: meal.clone(),
+        delivery: meal.clone(),
+        slots: [empty.clone(), meal.clone(), empty.clone(), empty],
+        ..previous.clone()
+    };
+    report.dining = Some(ReviewDining {
+        current,
+        previous,
+        days: vec![ReviewDiningDay {
+            day: "2026-12-05".into(),
+            linked: meal,
+        }],
+    });
+    for (finance, health) in [(false, false), (false, true), (true, false), (true, true)] {
+        let spec = manifest.inputs.review.as_mut().unwrap();
+        spec.finance_details = finance;
+        spec.health_details = health;
+        assert_eq!(
+            report.check(&manifest, "2026-12-05").is_ok(),
+            finance && health
+        );
+    }
+    for (pointer, bad) in [
+        ("/dining/days/0/day", json!("2026-12-06")),
+        ("/dining/current/slots/1/minor", json!("2625.0")),
+        ("/dining/current/all/mean_minor", json!("2624")),
+        ("/dining/current/logged_meals", json!(0)),
+        ("/dining/days", json!([])),
+    ] {
+        let mut value = serde_json::to_value(&report).unwrap();
+        *value.pointer_mut(pointer).unwrap() = bad;
+        assert!(
+            serde_json::from_value::<ReviewSummary>(value)
+                .unwrap()
+                .check(&manifest, "2026-12-05")
+                .is_err(),
+            "{pointer}"
+        );
+    }
 }

@@ -1275,11 +1275,11 @@ mod tests {
 
     #[test]
     fn revise_record_tool_only_exposed_when_allowed() {
-        let without = super::super::assistant_tools::specs_for(false);
+        let without = super::super::assistant_tools::specs_for(false, true);
         assert!(!without.iter().any(|t| t.name == "revise_record"));
         assert!(without.iter().any(|t| t.name == "propose_record"));
 
-        let with = super::super::assistant_tools::specs_for(true);
+        let with = super::super::assistant_tools::specs_for(true, true);
         assert!(with.iter().any(|t| t.name == "revise_record"));
         assert!(with.iter().any(|t| t.name == "propose_record"));
     }

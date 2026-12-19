@@ -753,10 +753,20 @@ fn remove_matching(
 /// Undo joins one transaction and never replaces a reused identity or recreates
 /// an account whose name changed after deletion.
 pub fn restore_removed(connection: &Connection, removed: &RemovedTransaction) -> Result<(), Error> {
+    let tx = connection.unchecked_transaction()?;
+    restore_in_transaction(&tx, removed)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Restore in a host transaction that also restores dependent record links.
+pub fn restore_in_transaction(
+    tx: &sqlite::Transaction<'_>,
+    removed: &RemovedTransaction,
+) -> Result<(), Error> {
     let entry = &removed.entry;
     require_regular_entry(entry)?;
     validate_entry(entry)?;
-    let tx = connection.unchecked_transaction()?;
     let occupied: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM finance_transactions WHERE id=?1)
              OR EXISTS(SELECT 1 FROM finance_balance_checks WHERE id=?1)",
@@ -776,7 +786,7 @@ pub fn restore_removed(connection: &Connection, removed: &RemovedTransaction) ->
             return Err(Error::RecordChanged);
         }
     }
-    let known: HashSet<_> = accounts(&tx)?.into_iter().collect();
+    let known: HashSet<_> = accounts(tx)?.into_iter().collect();
     if entry.postings.iter().any(|p| !known.contains(&p.account)) {
         return Err(Error::RecordChanged);
     }
@@ -789,26 +799,25 @@ pub fn restore_removed(connection: &Connection, removed: &RemovedTransaction) ->
         }
     }
     // Undo restores the exact original accounts even if they are now archived.
-    write_entry(&tx, entry)?;
+    write_entry(tx, entry)?;
     if let Some(proof) = &removed.proof {
-        proof.insert(&tx, &entry.id)?;
+        proof.insert(tx, &entry.id)?;
     }
     if !removed.refunds.is_empty() {
         for (refund, purchase) in &removed.refunds {
             if refund != &entry.id && purchase != &entry.id {
                 return Err(Error::RecordChanged);
             }
-            crate::import::refunds::insert(&tx, refund, purchase)?;
+            crate::import::refunds::insert(tx, refund, purchase)?;
         }
-        crate::import::refunds::validate(&tx, &transactions(&tx)?)?;
+        crate::import::refunds::validate(tx, &transactions(tx)?)?;
     }
     for receipt in &removed.linked_receipts {
-        crate::import::receipts::group::link(&tx, &entry.id, receipt)?;
+        crate::import::receipts::group::link(tx, &entry.id, receipt)?;
     }
     if let Some(check) = &removed.balance_check {
         tx.execute("INSERT INTO finance_balance_checks(id,account,day,actual,checked_at) VALUES(?1,?2,?3,?4,?5)", params![check.id,check.account.as_str(),check.day.to_string(),check.actual,check.checked_at.to_string()])?;
     }
-    tx.commit()?;
     Ok(())
 }
 

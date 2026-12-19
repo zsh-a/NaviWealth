@@ -308,11 +308,11 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             "Only days with both observations. Grouped by sleep duration, not causality.",
             "只比较同时有饮食与睡眠记录的日期，分组差异不代表因果。",
         ),
-        Dimension::Nutrition
-        | Dimension::Sleep
-        | Dimension::Weight
-        | Dimension::Steps
-        | Dimension::Protein => copy(
+        Dimension::Nutrition | Dimension::Protein => copy(
+            "Logged-day average, including partial days. See Review for complete days only.",
+            "记录日均值含部分记录日。只看已记全的日期，请打开回顾。",
+        ),
+        Dimension::Sleep | Dimension::Weight | Dimension::Steps => copy(
             "Unlogged days are excluded from the average.",
             "仅按有记录的天数计算日均值。",
         ),

@@ -25,6 +25,12 @@ The [statement draft](../../crates/navi-finance/src/import/store.rs) stores the 
 
 [Refund links](../../crates/navi-finance/src/import/refunds.rs) pair a refund with one original purchase without changing either posting date. Review offers simple purchases from the same merchant, including selected rows in the current file. Confirmation checks the account, direction, dates and cumulative amount before committing both records and links. Edits, undo and restore must leave valid links. Removing a record removes its links, not the other records; undo restores those links atomically.
 
+### Meal days and payment links
+
+[Migration 9](../../apps/nsh-client/src/infrastructure/database/schema/dining.sql) starts with no inferred links or complete days. Insert, delete and date changes invalidate affected day confirmations. A quantity edit or photo remap preserves them. The host joins a meal to one ordinary purchase only after confirmation. The bill owns the diner count and delivery flag; removing the last link removes the bill metadata. Both detail workflows restore dependent links in the same transaction as the deleted record.
+
+[Dining reports](../../apps/nsh-client/src/features/dining/report.rs) split the gross purchase before filtering on meal dates. Finance rounds the personal share once to the nearest minor unit and assigns remaining units in stable meal ID order. Review only shares aggregates with a provider declaring both finance and health detail access. Meal photos, names, merchant identities and transaction IDs stay out of this projection.
+
 ## Query runtime
 
 [Query sources](../../apps/nsh-client/src/extension_host/queries/query_sources.rs) bind a typed request to its exact source revisions and permitted scope. A pull to refresh advances the active tab's read sequence without changing grants, remounting the page or refreshing network data.

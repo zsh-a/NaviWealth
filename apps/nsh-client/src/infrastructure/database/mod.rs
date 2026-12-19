@@ -209,6 +209,9 @@ fn restore_tables() -> &'static [(&'static str, &'static str)] {
             navi_finance::repository::TABLES,
             crate::features::assistant::persistence::TABLES,
             &[
+                ("complete_meal_days", "day"),
+                ("dining_bills", "transaction_id, diners, delivery"),
+                ("meal_payments", "meal_id, transaction_id"),
                 ("app_preferences", "id, body"),
                 ("capture_drafts", "id, created_at_ms, body"),
                 ("device_auto_record", "enabled"),

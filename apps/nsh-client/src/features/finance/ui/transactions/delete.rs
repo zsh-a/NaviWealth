@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use navi_finance::{journal::Transaction, repository::RemovedTransaction};
+use navi_finance::journal::Transaction;
 use nsh_core::prelude::*;
 
 use super::rows::*;
@@ -100,10 +100,10 @@ pub(crate) fn request_delete(entry: Transaction) {
     });
 }
 
-fn offer_undo(removed: RemovedTransaction, retry: bool) {
+fn offer_undo(removed: finance::RemovedTransaction, retry: bool) {
     let message = if retry {
         s().error_transaction_restore
-    } else if crate::features::finance::ui::assets::balance_title(&removed.entry).is_some() {
+    } else if crate::features::finance::ui::assets::balance_title(&removed.record.entry).is_some() {
         s().balance_entry_removed
     } else {
         s().transaction_deleted

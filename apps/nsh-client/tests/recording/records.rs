@@ -263,15 +263,26 @@ fn records_empty_state_opens_unified_conversation() -> Result<(), String> {
 }
 
 #[test]
-fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<(), String> {
+fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_share()
+-> Result<(), String> {
     use navi_finance::{
         account::{Account, defaults},
         journal::{self, Entry, Source},
         repository,
     };
     let dir = tempfile::tempdir().unwrap();
-    let seed = pasta_today();
+    use common::provider::{Provider, Reply, send};
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "cost",
+            "summarize_health",
+            json!({"period":"week","dining_currency":"CNY"}),
+        ),
+        Reply::Text("One meal shared between two diners."),
+    ]);
+    let mut seed = pasta_today();
     let meal = decode_meals(&seed[0].1).remove(0);
+    seed.extend(provider.account());
     let at = jiff::Timestamp::from_millisecond(meal.logged_at_ms)
         .unwrap()
         .to_zoned_datetime(jiff::tz::TimeZone::UTC)
@@ -315,8 +326,49 @@ fn meal_and_money_detail_sheets_link_nearby_records_without_editing() -> Result<
     app.press_ready("task-sheet >> text:Lunch payment")?;
     app.wait_for("task-sheet >> text:Spending")?;
     assert!(!app.shows("label:Amount"));
+    let linked = || {
+        db.query_row("SELECT count(*) FROM meal_payments", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(linked(), 0);
+    app.press_sheet_action("text:Choose a meal")?;
+    app.press_sheet_action("label:Previous day")?;
+    app.wait_for("task-sheet >> text:No unlinked meals on this date.")?;
+    app.press_sheet_action("label:Next day")?;
+    app.press_sheet_action("text:Link meal")?;
+    app.press_sheet_action("label:One more diner")?;
+    assert_eq!(linked(), 0);
+    app.press_sheet_action("text:Confirm link")?;
+    app.wait_for("task-sheet >> text:Linked meals")?;
+    assert_eq!(linked(), 1);
     assert_eq!(repository::transactions(&db).unwrap(), [transaction]);
     assert_eq!(stored_meals(dir.path()).len(), 1);
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "How much did my linked meals cost this week?")?;
+    app.wait_for("One meal shared between two diners.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let requests = provider.requests();
+    let message = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["tool_call_id"] == "cost")
+        .unwrap();
+    let body = message["content"].as_str().unwrap();
+    let result: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(
+        result["dining"]["periods"]["current"]["all"]["minor"],
+        "2400"
+    );
+    assert_eq!(
+        result["dining"]["periods"]["days"][0]["day"],
+        meal.day.to_string()
+    );
+    assert!(!body.contains("Lunch payment") && !body.contains("Tomato pasta"));
     Ok(())
 }
 

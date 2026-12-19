@@ -282,6 +282,19 @@ fn editor(
         match untracked(|| form.build(id, source)) {
             Err(message) => error.set(Some(message.to_owned())),
             Ok(mut t) => {
+                if kind == Kind::Expense
+                    && t.purchase().is_none()
+                    && crate::features::dining::is_linked(&t.id)
+                {
+                    error.set(Some(
+                        copy(
+                            "Unlink the meals before changing this payment to another type.",
+                            "请先在付款详情解除餐食关联，再更改交易类型。",
+                        )
+                        .into(),
+                    ));
+                    return false;
+                }
                 if form.kind.get_untracked() == Kind::Expense {
                     t.expense_type = expense_type.get_untracked();
                     t.category_corrected = kept.with(|e| e.category_corrected)

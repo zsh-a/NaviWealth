@@ -167,6 +167,8 @@ impl Meal {
 pub struct DaySummary {
     pub total: Nutrients,
     pub meals: usize,
+    /// Explicitly confirmed by the owner, never inferred from slots or calories.
+    pub complete: bool,
 }
 
 /// The meals of `day`, in the order they were logged.
@@ -184,6 +186,7 @@ pub fn summarize<'a>(meals: impl IntoIterator<Item = &'a Meal>, day: Day) -> Day
         .fold(DaySummary::default(), |summary, meal| DaySummary {
             total: summary.total + meal.total(),
             meals: summary.meals + 1,
+            complete: false,
         })
 }
 

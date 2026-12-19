@@ -158,14 +158,43 @@ export type ReviewRecovery = {
   burned_kcal: number | null;
   burned_days: number;
 };
+export type ReviewDiningGroup = {
+  meals: number;
+  minor: string;
+  mean_minor: string | null;
+  mean_kcal: number | null;
+  mean_protein_g: number | null;
+};
+export type ReviewDiningPeriod = {
+  logged_meals: number;
+  all: ReviewDiningGroup;
+  weekdays: ReviewDiningGroup;
+  weekends: ReviewDiningGroup;
+  delivery: ReviewDiningGroup;
+  /** Breakfast, lunch, dinner, snack. */
+  slots: ReviewDiningGroup[];
+};
+export type ReviewDining = {
+  current: ReviewDiningPeriod;
+  previous: ReviewDiningPeriod;
+  days: { day: string; linked: ReviewDiningGroup }[];
+};
 export type ReviewHealthStats = {
+  complete_days: number;
+  logged_average: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null;
   logged_days: number;
+  /** Only explicitly confirmed complete days. */
   average: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null;
   weight_days: number;
   weight_change_kg: number | null;
   recovery: ReviewRecovery;
 };
-export type ReviewDay = { day: string; kcal: number | null; weight_kg: number | null };
+export type ReviewDay = {
+  day: string;
+  complete: boolean;
+  kcal: number | null;
+  weight_kg: number | null;
+};
 export type ReviewHealth = {
   current: ReviewHealthStats;
   previous: ReviewHealthStats;
@@ -312,6 +341,8 @@ export type ReviewEvents = { total: number; items: ReviewEvent[] };
 export type ReviewNotes = { items: { day: string; text: string }[] };
 /** Selected period's exact native summary. Undeclared sections are null. */
 export type ReviewSummary = {
+  /** Both finance and health detail grants, linked costs in selection.currency, by meal day. */
+  dining: ReviewDining | null;
   selection: ReviewSelection;
   current: ReviewSpan;
   /** Comparable period for both finance and health, elapsed days for an open period. */

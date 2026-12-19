@@ -16,13 +16,9 @@ use crate::{
     portfolio::valid_portfolio_id,
 };
 
-/// Maximum compact JSON for a complete native Review. The conservative
-/// schema-wide bound is 160,995 bytes: finance 54,988 (including up to 3 KiB
-/// for spending drivers), health 4,439,
-/// events 48,222, notes 53,083, plus header and delimiters. This includes
-/// four-byte Unicode labels, six-byte escaped note controls, maximal exact
-/// amounts/counts and an overestimate for floats and invalid combinations.
-pub const MAX_REVIEW_RESULT_BYTES: usize = 160 * 1024;
+/// Finance, health, events and notes plus 31 bounded dining days and
+/// two sets of group statistics. No unbounded lists of individual meals.
+pub const MAX_REVIEW_RESULT_BYTES: usize = 176 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -491,6 +487,9 @@ pub enum ReviewBodyTarget {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewSummary {
+    /// Only when both detailed finance and health projections are authorized.
+    #[serde(deserialize_with = "required_nullable")]
+    pub dining: Option<ReviewDining>,
     pub selection: ReviewSelection,
     pub current: ReviewSpan,
     pub previous: ReviewSpan,
@@ -655,7 +654,49 @@ pub struct ReviewHealth {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ReviewDining {
+    pub current: ReviewDiningPeriod,
+    pub previous: ReviewDiningPeriod,
+    pub days: Vec<ReviewDiningDay>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDiningPeriod {
+    pub logged_meals: u32,
+    pub all: ReviewDiningGroup,
+    pub weekdays: ReviewDiningGroup,
+    pub weekends: ReviewDiningGroup,
+    pub delivery: ReviewDiningGroup,
+    pub slots: [ReviewDiningGroup; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDiningGroup {
+    pub meals: u32,
+    pub minor: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub mean_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub mean_kcal: Option<f64>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub mean_protein_g: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDiningDay {
+    pub day: String,
+    pub linked: ReviewDiningGroup,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReviewHealthStats {
+    pub complete_days: u32,
+    #[serde(deserialize_with = "required_nullable")]
+    pub logged_average: Option<ReviewNutrition>,
     pub logged_days: u32,
     #[serde(deserialize_with = "required_nullable")]
     pub average: Option<ReviewNutrition>,
@@ -700,6 +741,7 @@ pub struct ReviewRecovery {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewDay {
+    pub complete: bool,
     pub day: String,
     #[serde(deserialize_with = "required_nullable")]
     pub kcal: Option<f64>,
@@ -1159,7 +1201,7 @@ impl ReviewNotes {
 impl ReviewSummary {
     pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
         if !serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= MAX_REVIEW_RESULT_BYTES) {
-            return Err("Review summary exceeds 160 KiB".into());
+            return Err("Review summary exceeds 176 KiB".into());
         }
         let spec = manifest
             .inputs
@@ -1185,6 +1227,16 @@ impl ReviewSummary {
                     "Review summary sections must exactly match the declared projection".into(),
                 );
             }
+        }
+        if let Some(dining) = &self.dining {
+            if self.finance.is_none()
+                || self.health.is_none()
+                || !spec.health_details
+                || !spec.finance_details
+            {
+                return Err("Review dining requires both detail grants".into());
+            }
+            dining.check(from, to)?;
         }
         if let Some(finance) = &self.finance {
             finance.check(self.selection)?;

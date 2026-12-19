@@ -10,8 +10,8 @@ use super::{
     rows::{category_label, transaction_title},
 };
 use crate::{
-    features::{finance::ui::currency, health::meals},
-    i18n::{catalog::copy, format, s},
+    features::{dining, finance::ui::currency},
+    i18n::{catalog::copy, s},
     infrastructure::clock,
     shell::{
         components::{
@@ -251,16 +251,6 @@ pub(super) fn body(
     if !entry.note.trim().is_empty() {
         facts.push(fact(copy("Note", "备注"), entry.note.clone()).into_element());
     }
-    let time = i64::from(entry.at.hour()) * 60 + i64::from(entry.at.minute());
-    let related: Vec<_> = meals::all()
-        .into_iter()
-        .filter(|m| {
-            let at = clock::zoned(m.logged_at_ms);
-            m.day.0 == entry.at.date()
-                && at.date() == entry.at.date()
-                && (i64::from(at.hour()) * 60 + i64::from(at.minute()) - time).abs() <= 15
-        })
-        .collect();
     view()
         .gap_3()
         .child(detail_kit::identity(
@@ -298,31 +288,11 @@ pub(super) fn body(
             },
         ))
         .child(record_extensions(entry.id.clone(), open, panel))
-        .child((!related.is_empty()).then(|| {
-            detail_kit::group(
-                copy("Around the same time", "同一时间"),
-                divided(
-                    related
-                        .into_iter()
-                        .map(|m| {
-                            let title = crate::features::health::ui::today::meal_title(&m);
-                            let value = format!(
-                                "{} · {} {}",
-                                clock::time_label(m.logged_at_ms),
-                                format::kcal(m.total().kcal),
-                                s().kcal
-                            );
-                            linked_fact(title, value, move || {
-                                presentation::follow(
-                                    Detail::Transaction(source_id.with(|id| id.clone())),
-                                    Link::Detail(Detail::Meal(m.id.clone())),
-                                    move || open.set(None),
-                                );
-                            })
-                            .into_element()
-                        })
-                        .collect(),
-                ),
+        .child(entry.purchase().map(|_| {
+            dining::ui::links(
+                Detail::Transaction(entry.id.clone()),
+                Day(entry.at.date()),
+                move || open.set(None),
             )
         }))
 }

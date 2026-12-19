@@ -49,6 +49,7 @@ adb devices
 nsh test --target android tests/ui/extension-defaults-native.test.ts
 nsh test --target android tests/ui/merchant-rules-native.test.ts
 nsh test --target android tests/ui/quick-expense-native.test.ts
+nsh test --target android tests/ui/dining-native.test.ts
 nsh test --target android tests/ui/subscription-scopes-native.test.ts
 ```
 

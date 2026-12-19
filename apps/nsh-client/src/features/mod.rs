@@ -1,6 +1,7 @@
 pub(crate) mod assistant;
 pub(crate) mod backup;
 pub mod capture;
+pub(crate) mod dining;
 pub(crate) mod extensions;
 pub(crate) mod finance;
 pub(crate) mod health;

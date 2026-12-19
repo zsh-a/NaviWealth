@@ -70,9 +70,30 @@ pub fn saturate(total: i128) -> Minor {
     i64::try_from(total).unwrap_or(if total < 0 { i64::MIN } else { i64::MAX })
 }
 
+/// Round a positive bill to the owner's nearest minor unit, then distribute
+/// that share in stable item order. No rounding drift when items span periods.
+pub fn shared_cost(paid: Minor, people: u16, items: usize, index: usize) -> Option<Minor> {
+    if paid <= 0 || people == 0 || index >= items {
+        return None;
+    }
+    let people = i128::from(people);
+    let share = (i128::from(paid) + people / 2) / people;
+    let count = items as i128;
+    Some((share / count + i128::from((index as i128) < share % count)) as Minor)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharing_rounds_once_and_keeps_every_cent() {
+        assert_eq!(shared_cost(1001, 2, 2, 0), Some(251));
+        assert_eq!(shared_cost(1001, 2, 2, 1), Some(250));
+        assert_eq!(shared_cost(i64::MAX, 1, 1, 0), Some(i64::MAX));
+        assert_eq!(shared_cost(1, 0, 1, 0), None);
+        assert_eq!(shared_cost(100, 1, 0, 0), None);
+    }
 
     #[test]
     fn decimals_parse_exactly_or_not_at_all() {

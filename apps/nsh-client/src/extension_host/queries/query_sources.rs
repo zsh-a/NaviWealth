@@ -356,6 +356,7 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             }
             if has(MEALS) {
                 meals::observe_changes();
+                crate::features::dining::observe_changes();
             }
             if has(WEIGHTS) {
                 weights::observe_changes();

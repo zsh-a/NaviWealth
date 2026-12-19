@@ -7,7 +7,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     features::{
-        finance::ledger as finance,
+        dining,
         health::{
             favorites, meals,
             ui::today::{meal_title, slot_name},
@@ -78,8 +78,6 @@ pub(crate) fn host() -> impl IntoElement {
 
 fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -> impl IntoElement {
     let photo = meal.photo.clone();
-    let id = meal.id.clone();
-    let source_id = stored(id);
     let total = meal.total();
     let source = if let Some(origin) = &meal.extension_origin {
         format!(
@@ -92,20 +90,6 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
         format!("{} · {model}", copy("AI recognition", "AI 识别"))
     } else {
         copy("Manual record", "手动记录").to_owned()
-    };
-    let at = clock::zoned(meal.logged_at_ms);
-    let time = i64::from(at.hour()) * 60 + i64::from(at.minute());
-    let related = if at.date() == meal.day.0 {
-        finance::transactions_snapshot()
-            .iter()
-            .filter(|t| {
-                t.at.date() == meal.day.0
-                    && (i64::from(t.at.hour()) * 60 + i64::from(t.at.minute()) - time).abs() <= 15
-            })
-            .cloned()
-            .collect::<Vec<_>>()
-    } else {
-        Vec::new()
     };
     view()
         .gap_3()
@@ -183,34 +167,13 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                 })
                 .collect(),
         ))
+        .child(dining::ui::completion(meal.day))
+        .child(dining::ui::links(
+            Detail::Meal(meal.id.clone()),
+            meal.day,
+            close,
+        ))
         .child(record_extensions(meal.id.clone(), active))
-        .child((!related.is_empty()).then(|| {
-            detail_kit::group(
-                copy("Around the same time", "同一时间"),
-                view().children(related.into_iter().enumerate().map(|(index, t)| {
-                    let title = crate::features::finance::ui::transactions::transaction_title(&t);
-                    let value = t
-                        .own_postings()
-                        .next()
-                        .map(|p| {
-                            crate::features::finance::ui::currency::signed(
-                                p.amount,
-                                p.account.currency(),
-                            )
-                        })
-                        .unwrap_or_default();
-                    view()
-                        .child((index > 0).then(|| hairline(0.0)))
-                        .child(detail_kit::linked_fact(title, value, move || {
-                            presentation::follow(
-                                Detail::Meal(source_id.with(|id| id.clone())),
-                                Link::Detail(Detail::Transaction(t.id.clone())),
-                                close,
-                            );
-                        }))
-                })),
-            )
-        }))
 }
 
 fn record_extensions(id: String, active: Signal<Active>) -> AnyElement {
@@ -299,19 +262,19 @@ fn delete_section(id: String, close: impl Fn() + Copy + 'static) -> impl IntoEle
         )
 }
 
-fn offer_undo(removed: Meal) {
+fn offer_undo(removed: meals::RemovedMeal) {
     show_toast(
         s().meal_deleted,
         Some((
             s().undo.into(),
             Rc::new(move || {
-                if meals::get(&removed.id).is_some() {
+                if meals::get(&removed.meal.id).is_some() {
                     show_toast(s().error_transaction_undo_changed, None);
                     return;
                 }
                 crate::ui::feedback::undo_write(Rc::new({
                     let meal = removed.clone();
-                    move || meals::restore(meal.clone())
+                    move || meals::restore(&meal)
                 }));
             }),
         )),

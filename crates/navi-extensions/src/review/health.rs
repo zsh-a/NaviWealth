@@ -9,18 +9,24 @@ impl ReviewHealthStats {
             || self.weight_days > days
             || self.recovery.measured_days > days
             || self.recovery.burned_days > self.recovery.measured_days
-            || self.average.is_some() != (self.logged_days > 0)
+            || self.complete_days > self.logged_days
+            || self.logged_average.is_some() != (self.logged_days > 0)
+            || self.average.is_some() != (self.complete_days > 0)
             || self.recovery.burned_kcal.is_some() != (self.recovery.burned_days > 0)
             || self.weight_change_kg.is_some_and(|v| !v.is_finite())
         {
             return Err("Review health aggregates disagree with observed day counts".into());
         }
-        if let Some(avg) = &self.average
-            && ![avg.kcal, avg.protein_g, avg.carbs_g, avg.fat_g]
+        for avg in [self.average.as_ref(), self.logged_average.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            if ![avg.kcal, avg.protein_g, avg.carbs_g, avg.fat_g]
                 .into_iter()
                 .all(nonnegative)
-        {
-            return Err("invalid Review nutrition average".into());
+            {
+                return Err("invalid Review nutrition average".into());
+            }
         }
         let metrics = [
             self.recovery.sleep_seconds,
@@ -56,6 +62,9 @@ impl ReviewHealth {
         self.current.check(current_days)?;
         self.previous.check(previous_days)?;
         if self.daily.len() != current_days as usize
+            || self.daily.iter().filter(|d| d.complete).count()
+                != self.current.complete_days as usize
+            || self.daily.iter().any(|d| d.complete && d.kcal.is_none())
             || self.daily.iter().filter(|day| day.kcal.is_some()).count()
                 != self.current.logged_days as usize
             || self
@@ -250,5 +259,66 @@ impl ReviewBodyDetail {
             }
         }
         self.garmin.check(&self.health)
+    }
+}
+
+impl ReviewDiningGroup {
+    fn totals(&self) -> Result<(u64, i128), String> {
+        let total = flow_amount(&self.minor)?;
+        let n = i128::from(self.meals);
+        if total < 0
+            || total > n * i128::from(i64::MAX)
+            || self.mean_minor.as_deref().map(amount).transpose()?
+                != (n != 0).then(|| (total + n / 2) / n)
+            || [self.mean_kcal, self.mean_protein_g]
+                .iter()
+                .any(|v| v.is_some() != (n > 0) || v.is_some_and(|x| !nonnegative(x)))
+        {
+            return Err("invalid dining sample or mean".into());
+        }
+        Ok((self.meals.into(), total))
+    }
+}
+
+fn combined<'a>(
+    groups: impl IntoIterator<Item = &'a ReviewDiningGroup>,
+) -> Result<(u64, i128), String> {
+    groups
+        .into_iter()
+        .try_fold((0, 0), |(count, total), group| {
+            let (n, v) = group.totals()?;
+            Ok((count + n, total + v))
+        })
+}
+
+impl ReviewDining {
+    pub(super) fn check(&self, from: Date, to: Date) -> Result<(), String> {
+        for period in [&self.current, &self.previous] {
+            let all = period.all.totals()?;
+            let delivery = period.delivery.totals()?;
+            if period.all.meals > period.logged_meals
+                || delivery.0 > all.0
+                || delivery.1 > all.1
+                || combined(&period.slots)? != all
+                || combined([&period.weekdays, &period.weekends])? != all
+            {
+                return Err("inconsistent dining groups".into());
+            }
+        }
+        let mut previous = None;
+        for row in &self.days {
+            let day = civil(&row.day).ok_or("invalid dining day")?;
+            if !(from..=to).contains(&day)
+                || previous.is_some_and(|last| last >= day)
+                || row.linked.meals == 0
+            {
+                return Err("unexpected dining date or empty sample".into());
+            }
+            previous = Some(day);
+        }
+        if combined(self.days.iter().map(|d| &d.linked))? != self.current.all.totals()? {
+            return Err("dining days disagree with period".into());
+        }
+        Ok(())
     }
 }

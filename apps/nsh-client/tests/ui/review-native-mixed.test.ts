@@ -74,7 +74,7 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("id:extension-action-previous-day");
   await app.waitFor("id:review-daily-plot >> label:2026-12-04");
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
-  await app.waitFor("id:review-metric-intake >> text:Daily intake · 400 kcal");
+  await app.waitFor("id:review-metric-intake >> text:Logged average · 400 kcal");
   await app.press("id:extension-action-previous-day");
   await app.waitFor("id:review-daily-plot >> label:2026-12-03");
   // The day readout opens that exact day. The period headline opens the

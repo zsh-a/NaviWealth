@@ -53,6 +53,7 @@ pub(in crate::extension_host) struct ReviewSnapshot {
     today: Day,
     week_start: WeekStart,
     lang: Lang,
+    dining: Option<crate::features::dining::report::Snapshot>,
     finance: Option<FinanceSnapshot>,
     finance_details: bool,
     health: Option<HealthSnapshot>,
@@ -127,6 +128,12 @@ pub(super) async fn snapshot_for(
         today,
         week_start,
         lang: strings.lang,
+        dining: (includes(ReviewSection::Finance)
+            && includes(ReviewSection::Health)
+            && spec.finance_details
+            && spec.health_details)
+            .then(|| crate::features::dining::report::Snapshot::capture(earliest, latest))
+            .transpose()?,
         finance: includes(ReviewSection::Finance).then(FinanceSnapshot::current),
         finance_details: spec.finance_details,
         health: includes(ReviewSection::Health).then(|| HealthSnapshot {
@@ -302,6 +309,13 @@ impl ReviewSnapshot {
         let (_, previous_to) = periods.previous_full;
         ReviewSummary {
             selection,
+            dining: self.dining.as_ref().and_then(|d| {
+                d.review(
+                    periods.current,
+                    periods.previous,
+                    currency(selection.currency),
+                )
+            }),
             current: span(from, to),
             previous: span(previous_from, comparable_to),
             previous_full: span(previous_from, previous_to),
@@ -1154,7 +1168,9 @@ impl HealthSnapshot {
         let daily: Vec<_> = days
             .iter()
             .zip(intake.kcal)
-            .map(|(&day, kcal)| ReviewDay {
+            .zip(&summaries)
+            .map(|((&day, kcal), summary)| ReviewDay {
+                complete: summary.complete,
                 day: day.to_string(),
                 kcal,
                 weight_kg: weight_by_day(day),
@@ -1167,14 +1183,17 @@ impl HealthSnapshot {
             .map(|(_, data)| data.clone())
             .collect();
         let r = health_review::recovery(&garmin);
+        let nutrition = |n: navi_health::nutrition::Nutrients| ReviewNutrition {
+            kcal: n.kcal,
+            protein_g: n.protein,
+            carbs_g: n.carbs,
+            fat_g: n.fat,
+        };
         let stats = ReviewHealthStats {
             logged_days: count(intake.logged_days),
-            average: intake.average.map(|n| ReviewNutrition {
-                kcal: n.kcal,
-                protein_g: n.protein,
-                carbs_g: n.carbs,
-                fat_g: n.fat,
-            }),
+            complete_days: count(intake.complete_days),
+            average: intake.average.map(nutrition),
+            logged_average: intake.logged_average.map(nutrition),
             weight_days: count(daily.iter().filter(|day| day.weight_kg.is_some()).count()),
             weight_change_kg: {
                 let start = self
@@ -1232,6 +1251,7 @@ mod tests {
             journal::spend(entry("prior-late", "2026-11-15"), &cash, &food, 10_000).unwrap(),
         ];
         let snapshot = ReviewSnapshot {
+            dining: None,
             today: day("2026-12-03"),
             week_start: WeekStart::Monday,
             lang: Lang::En,
@@ -1248,6 +1268,7 @@ mod tests {
                     (
                         day("2026-11-02"),
                         DaySummary {
+                            complete: true,
                             total: Nutrients::new(350.0, 10.0, 30.0, 5.0),
                             meals: 1,
                         },
@@ -1255,6 +1276,7 @@ mod tests {
                     (
                         day("2026-11-15"),
                         DaySummary {
+                            complete: false,
                             total: Nutrients::new(900.0, 50.0, 100.0, 20.0),
                             meals: 1,
                         },
@@ -1262,6 +1284,7 @@ mod tests {
                     (
                         day("2026-12-02"),
                         DaySummary {
+                            complete: false,
                             total: Nutrients::new(500.0, 20.0, 50.0, 10.0),
                             meals: 1,
                         },
@@ -1332,6 +1355,8 @@ mod tests {
         let h = summary.health.unwrap();
         assert_eq!((h.current.logged_days, h.previous.logged_days), (1, 1));
         assert_eq!(h.previous.average.unwrap().kcal, 350.0);
+        assert!(h.current.average.is_none());
+        assert_eq!(h.current.logged_average.unwrap().kcal, 500.0);
         assert_eq!(h.previous.recovery.steps, None);
         assert_eq!(h.previous.weight_days, 0);
         assert_eq!(h.daily[0].kcal, None);
@@ -1487,6 +1512,7 @@ mod tests {
     ) -> (Manifest, ReviewSnapshot, ReviewSelection) {
         let manifest = Manifest::parse(r#"{"id":"finance-detail","name":"Finance detail","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance"],"finance_details":true}}}"#).unwrap();
         let snapshot = ReviewSnapshot {
+            dining: None,
             today: day("2026-12-03"),
             week_start: WeekStart::Monday,
             lang: Lang::En,

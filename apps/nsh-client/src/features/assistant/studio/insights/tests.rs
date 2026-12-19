@@ -106,6 +106,7 @@ fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
     for i in (0..=35).rev() {
         let day = data.today.plus_days(-i);
         let mut meal = DaySummary {
+            complete: false,
             meals: 1,
             ..Default::default()
         };
@@ -178,6 +179,7 @@ fn a_single_spike_stays_in_the_report_and_follow_up_respects_its_window() {
     for i in 1..=35 {
         let day = today.plus_days(-i);
         let mut meal = DaySummary {
+            complete: false,
             meals: 1,
             ..Default::default()
         };

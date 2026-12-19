@@ -86,7 +86,10 @@ pub struct Intake {
     pub kcal: Vec<Option<f64>>,
     /// Days with at least one meal.
     pub logged_days: usize,
-    /// The average per logged day.
+    pub complete_days: usize,
+    /// Includes partial logs. Keep separate from the complete-day baseline.
+    pub logged_average: Option<Nutrients>,
+    /// Only days explicitly marked complete.
     pub average: Option<Nutrients>,
 }
 
@@ -95,17 +98,36 @@ pub fn intake(summaries: &[DaySummary]) -> Intake {
         .iter()
         .map(|day| (day.meals > 0).then_some(day.total.kcal))
         .collect();
-    let logged: Vec<&DaySummary> = summaries.iter().filter(|day| day.meals > 0).collect();
-    let average = (!logged.is_empty()).then(|| {
-        let n = logged.len() as f64;
-        let sum = logged
+    let average = |complete_only: bool| {
+        let mut count = 0;
+        let mut total = Nutrients::ZERO;
+        for day in summaries
             .iter()
-            .fold(Nutrients::ZERO, |sum, day| sum + day.total);
-        Nutrients::new(sum.kcal / n, sum.protein / n, sum.carbs / n, sum.fat / n)
-    });
+            .filter(|day| day.meals > 0 && (!complete_only || day.complete))
+        {
+            count += 1;
+            total += day.total;
+        }
+        let n = f64::from(count);
+        (
+            count as usize,
+            (count > 0).then(|| {
+                Nutrients::new(
+                    total.kcal / n,
+                    total.protein / n,
+                    total.carbs / n,
+                    total.fat / n,
+                )
+            }),
+        )
+    };
+    let (logged_days, logged_average) = average(false);
+    let (complete_days, average) = average(true);
     Intake {
         kcal,
-        logged_days: logged.len(),
+        logged_days,
+        complete_days,
+        logged_average,
         average,
     }
 }
@@ -251,6 +273,7 @@ mod tests {
         let logged = |kcal: f64| DaySummary {
             total: Nutrients::new(kcal, 100.0, 200.0, 50.0),
             meals: 2,
+            complete: true,
         };
         let week = [
             logged(2000.0),
@@ -268,6 +291,15 @@ mod tests {
         let average = intake.average.unwrap();
         assert_eq!((average.kcal, average.protein), (1800.0, 100.0));
         assert_eq!(super::intake(&[DaySummary::default(); 7]).average, None);
+        let partial = DaySummary {
+            complete: false,
+            ..logged(600.)
+        };
+        let mixed = super::intake(&[partial, logged(1920.), DaySummary::default()]);
+        assert_eq!((mixed.logged_days, mixed.complete_days), (2, 1));
+        assert_eq!(mixed.average.unwrap().kcal, 1920.);
+        assert_eq!(mixed.logged_average.unwrap().kcal, 1260.);
+        assert_eq!(super::intake(&[partial]).average, None);
     }
 
     #[test]

@@ -490,8 +490,6 @@ export const en: Readonly<Record<string, string>> = {
   "1y579hi": "Records for this day",
   // 未记录
   japs06: "No entry",
-  // 日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）
-  "1ssjdwm": "Days logged: %{logged_days} · previous %{v} (%{logged_days1} days)",
   // 已记录 %{days} 天
   "144n87": "Days logged: %{days}",
   // 前一天
@@ -598,8 +596,6 @@ export const en: Readonly<Record<string, string>> = {
   nd5dc9: "%{frequency} · Avg. %{before} → %{now}",
   // %{versus}%{change}
   "1ir8iut": "%{change} %{versus}",
-  // 已记录 %{days} 天 · 对比期 %{previous} 天
-  "1lmajrj": "Logged %{days} days · %{previous} in prior period",
   // 对比期 %{amount}
   "9zf6tm": "Prior period: %{amount}",
   // 更新解读
@@ -608,4 +604,55 @@ export const en: Readonly<Record<string, string>> = {
   "1f21094": "The summary has changed since this reading was generated on %{date}.",
   // %{date} · %{by} · 查看来源可核对生成时的数字。
   "1p7hypx": "%{date} · %{by} · Open a source to check the figures used for this reading.",
+  // 已关联 %{linked}/%{total} 餐 · 每餐 %{cost}
+  yidv6i: "Linked %{linked}/%{total} meals · %{cost} per meal",
+  // 我的餐费 · %{cost}
+  "1f1w4d2": "My meal costs · %{cost}",
+  // 对比期餐费
+  "1nmeimy": "Prior meal costs",
+  // 关联餐数与单价
+  oq2kr0: "Linked meals and price",
+  // %{before} → %{now} 餐
+  "135z7hm": "%{before} → %{now} meals",
+  // 每餐 %{before} → %{now}
+  "5lk3o1": "Per meal: %{before} → %{now}",
+  // %{count} 餐 · 每餐 %{cost}
+  rb2cwh: "%{count} meals · %{cost} per meal",
+  // 周一至周五
+  cmflla: "Mon–Fri",
+  // 周末
+  "56nos4": "Weekends",
+  // 其中：标为外卖
+  "129d5yf": "Of which: delivery",
+  // %{count} 餐 · 餐均 %{energy} kcal · 蛋白质 %{protein} g
+  "150z5ul": "%{count} meals · %{energy} kcal and %{protein} g protein per meal",
+  // 早餐
+  kqo6d8: "Breakfast",
+  // 午餐
+  c0b06d: "Lunch",
+  // 晚餐
+  shlwfb: "Dinner",
+  // 加餐
+  gy29fh: "Snacks",
+  // 每餐 %{price}
+  "34lccm": "%{price} per meal",
+  // 按用餐日统计。原付款先按人数、再按关联餐食均分，不扣退款。未关联的餐食不计入。
+  yvw63g:
+    "By meal date. Each bill is split by diners, then by linked meals, before refunds. Unlinked meals are excluded.",
+  // 按日核对
+  "13869i0": "Check by day",
+  // 完整日均摄入
+  "2yjm22": "Intake per complete day",
+  // 记录日均值
+  "10mdzx6": "Logged average",
+  // 仅有部分记录
+  "1ee1anq": "Partial logs only",
+  // 完整 %{full} 天 · 部分 %{partial} 天 · 未记 %{missing} 天
+  apgl2l: "Complete: %{full} · Partial: %{partial} · Missing: %{missing}",
+  // 已记全
+  gn9o1h: "Complete",
+  // 仅有部分记录。可在餐食详情确认当天已记全。
+  rurakd: "Partial logs only. Mark a day complete from a meal’s details.",
+  // 前期完整 %{days} 天 · %{value}
+  "1x5l8zj": "Prior: %{days} complete days · %{value}",
 };

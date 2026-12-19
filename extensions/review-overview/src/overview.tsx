@@ -22,8 +22,10 @@ import { type Accessor, computed, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { DailyPlot, dayIndex, type Observation } from "./daily";
 
+import { DiningStory } from "./dining";
 import { eventAmount } from "./event-format";
 import { short, span, weight } from "./format";
+import { coverage } from "./health-format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -34,7 +36,7 @@ import { SpendingStory } from "./story";
 import { MoreLink, PageStack, Panel, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
-type MetricSummary = Pick<Summary, "current" | "selection" | "health" | "finance">;
+type MetricSummary = Pick<Summary, "current" | "selection" | "health" | "finance" | "dining">;
 type Open = (route: string, params?: Record<string, NaviExtension.Json>) => void;
 
 const kcal = (value: number) => Math.round(value).toLocaleString("en-US");
@@ -117,7 +119,7 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
   }
   if (health) {
     const { daily, current, previous, goal_kcal: goal } = health;
-    const avg = current.average?.kcal;
+    const avg = (current.average ?? current.logged_average)?.kcal;
     const energy = (v: number) => `${kcal(v)} kcal`;
     const kg = (v: number) => `${v.toFixed(1)} kg`;
     const latest = [...daily].reverse().find((d) => d.weight_kg !== null);
@@ -126,27 +128,25 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
         id: "intake",
         action: "open-intake",
         route: "body",
-        label: tr("日均摄入"),
+        label: current.complete_days
+          ? tr("完整日均摄入")
+          : current.logged_days
+            ? tr("记录日均值")
+            : tr("日均摄入"),
         value: avg === undefined ? undefined : energy(avg),
-        coverage:
-          current.logged_days < daily.length
-            ? tr("已记录 %{days} 天", { days: current.logged_days })
-            : undefined,
+        coverage: current.logged_days ? coverage(current, daily.length) : undefined,
         note:
           avg === undefined
             ? null
             : [
-                goal === null && previous.average
-                  ? tr("已记录 %{days} 天 · 对比期 %{previous} 天", {
-                      days: current.logged_days,
-                      previous: previous.logged_days,
-                    })
-                  : daily.length > 1 && tr("已记录 %{days} 天", { days: current.logged_days }),
-                goal !== null
-                  ? comparison(avg - goal, "\u00a0kcal", tr("较目标"))
-                  : previous.average
-                    ? comparison(avg - previous.average.kcal, "\u00a0kcal", versus)
-                    : null,
+                coverage(current, daily.length),
+                !current.complete_days
+                  ? tr("仅有部分记录")
+                  : goal !== null
+                    ? comparison(avg - goal, " kcal", tr("较目标"))
+                    : previous.average
+                      ? comparison(avg - previous.average.kcal, " kcal", versus)
+                      : null,
               ]
                 .filter(Boolean)
                 .join(" · "),
@@ -307,6 +307,17 @@ function Metrics(props: {
       <Each of={all().filter((c) => c.value && c !== lead())} key={(c) => c.id}>
         {row}
       </Each>
+      <If when={props.summary.dining?.current.all.meals ? props.summary.dining : null}>
+        {(data) => (
+          <DiningStory
+            dining={data()}
+            selection={props.summary.selection}
+            onDay={(day) =>
+              props.run({ type: "open-review-day", selection: props.summary.selection, day })
+            }
+          />
+        )}
+      </If>
       <Highlights summary={props.summary} open={props.open} featured={!lead()} />
       <If when={inactive().length === 1 ? inactive()[0] : undefined}>{(card) => row(card)}</If>
       <If when={inactive().length > 1}>
@@ -558,8 +569,8 @@ export function Overview(
         query={summary}
         render={(value) => {
           const metrics = section(() => {
-            const { current, selection, health, finance } = value();
-            return { current, selection, health, finance };
+            const { current, selection, health, finance, dining } = value();
+            return { current, selection, health, finance, dining };
           });
           const selection = section(() => value().selection);
           const canWrite = computed(() => summary.data()?.notes?.items.length === 0);

@@ -143,7 +143,7 @@ impl Nutrition {
         let rows = (0..=span.to.days_since(span.from))
             .map(|d| meals::summary(span.from.plus_days(d)))
             .collect::<Vec<_>>();
-        let avg = navi_health::review::intake(&rows).average?;
+        let avg = navi_health::review::intake(&rows).logged_average?;
         Some(Self {
             protein: avg.protein.round() as i64,
             carbs: avg.carbs.round() as i64,

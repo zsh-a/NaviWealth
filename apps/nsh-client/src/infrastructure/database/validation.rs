@@ -84,6 +84,7 @@ pub(super) fn validate_restored(connection: &Connection) -> Result<(), String> {
     read().map_err(|e| e.to_string())?;
     navi_health::store::validate(connection).map_err(|e| e.to_string())?;
     crate::features::health::measurements::validate_saved(connection)?;
+    crate::features::dining::validate(connection)?;
     crate::features::assistant::persistence::validate(connection)?;
     crate::features::assistant::persistence::validate_conversation_drafts(connection)?;
     navi_finance::repository::validate(connection).map_err(|e| e.to_string())

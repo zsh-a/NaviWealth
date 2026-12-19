@@ -32,19 +32,29 @@ use crate::{
 const DETAIL_LIMIT: usize = 20;
 const OUTPUT_LIMIT: usize = 48_000;
 
-pub fn specs() -> Vec<ToolSpec> {
+pub fn specs(allow_dining: bool) -> Vec<ToolSpec> {
     [
         ("summarize_finances", "Domain-calculated income, spending and category changes by native currency, plus CNY net-worth attribution. Uses ALL confirmed records, not a page. Dates and missing rates are explicit; categories are bounded. For a calendar month/week use period and back (0=current, 1=previous). Otherwise supply both from/to, compared to the preceding equal-length interval. No future dates."),
-        ("summarize_health", "Domain-calculated nutrition averages over logged days, seven-day weight trend and Garmin averages. Missing days are unknown, never zero. Compares calendar month/week (period and back) or an explicit from/to range with its predecessor. Uses all confirmed records; no future dates."),
-    ].into_iter().map(|(name, description)| ToolSpec {
-        name: name.into(), description: description.into(),
-        parameters: json!({"type":"object","additionalProperties":false,"properties":{
+        ("summarize_health", "Daily intake on owner-confirmed complete days, partial log coverage, seven-day weight trend and Garmin averages. Missing days are unknown, never zero. Compares calendar month/week (period and back) or an explicit from/to range with its predecessor. Uses all confirmed records; no future dates."),
+    ]
+    .into_iter()
+    .map(|(name, description)| {
+        let mut properties = json!({
             "period":{"type":"string","enum":["week","month"],"description":"Defaults to month; cannot combine with from/to."},
             "back":{"type":"integer","minimum":0,"maximum":120,"description":"Completed calendar periods ago; only with period or the default month."},
             "from":{"type":"string","description":"Inclusive YYYY-MM-DD; requires to, at most 366 days."},
             "to":{"type":"string","description":"Inclusive YYYY-MM-DD; requires from."}
-        }})
-    }).collect()
+        });
+        if name == "summarize_health" && allow_dining {
+            properties["dining_currency"] = json!({"type":"string","enum":["CNY","USD","HKD"],"description":"For meal costs, habits and deliveries. Only owner-linked shares by meal date. One native currency; no FX conversion."});
+        }
+        ToolSpec {
+            name: name.into(),
+            description: description.into(),
+            parameters: json!({"type":"object","additionalProperties":false,"properties":properties})
+        }
+    })
+    .collect()
 }
 
 pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
@@ -52,8 +62,22 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
         return None;
     }
     Some((|| {
-        let spans = Spans::parse(args, clock::today(), crate::i18n::s().week_start())?;
-        let result = if name == "summarize_finances" {
+        let mut range = args.clone();
+        let dining = if name == "summarize_health" {
+            range
+                .as_object_mut()
+                .and_then(|o| o.remove("dining_currency"))
+                .map(|v| {
+                    v.as_str()
+                        .and_then(Currency::parse)
+                        .ok_or("invalid_tool_arguments")
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let spans = Spans::parse(&range, clock::today(), crate::i18n::s().week_start())?;
+        let mut result = if name == "summarize_finances" {
             finances(
                 &finance::transactions_snapshot(),
                 &finance::holdings_snapshot(),
@@ -79,9 +103,29 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
                     "current_range_covered":wearable::is_range_covered(spans.current.from, spans.current.to),
                     "previous_range_covered":wearable::is_range_covered(spans.previous.from, spans.previous.to)
                 },
-                "missing_data":"Unlogged days are unknown, not zero. Averages describe recorded days, not all intake or activity. Garmin days outside covered_spans are unsynced, not proof of no measurement. Weight trends require at least three measurements in each trailing seven-day window."
+                "missing_data":"Unlogged days are unknown, not zero. Use average_per_complete_day for daily intake. average_per_logged_day includes partial logs, not whole-day intake. Garmin days outside covered_spans are unsynced, not proof of no measurement. Weight trends require at least three measurements in each trailing seven-day window."
             })
         };
+        if let Some(currency) = dining {
+            let snapshot = crate::features::dining::report::Snapshot::capture(
+                spans.previous.from,
+                spans.current.to,
+            )
+            .map_err(|_| "analysis_unavailable")?;
+            let mut linked = snapshot.review(
+                (spans.current.from, spans.current.to),
+                (spans.previous.from, spans.previous.to),
+                currency,
+            );
+            let omitted = linked.as_mut().map_or(0, |report| {
+                let extra = report.days.len().saturating_sub(31);
+                report.days.drain(..extra);
+                extra
+            });
+            result["dining"] = json!({"currency":currency,"periods":linked,"earlier_days_omitted":omitted,
+              "slots":["breakfast","lunch","dinner","snack"],
+              "basis":"Owner-linked meals only. Gross purchase divided by diners, then linked meals, assigned to meal day. Delivery is owner-marked. Counts are meals not payments. Compare coverage first. Missing links are unknown, not free meals. Descriptive, not causal."});
+        }
         if result.to_string().len() > OUTPUT_LIMIT {
             return Err("analysis_output_limit".into());
         }
@@ -355,9 +399,22 @@ fn health(
     let measured: Vec<_> = days.iter().copied().filter_map(garmin_on).collect();
     let recovery = review::recovery(&measured);
     let recorded_weights = weights.iter().filter(|w| span.contains(w.day)).count();
+    let nutrition = |n: navi_health::nutrition::Nutrients| {
+        json!({
+            "kcal": n.kcal, "protein_g": n.protein, "carbs_g": n.carbs, "fat_g": n.fat
+        })
+    };
     json!({
         "range":span.json(),
-        "nutrition":{"logged_days":intake.logged_days,"unknown_days":span.days() as usize-intake.logged_days,"meal_records":summaries.iter().map(|s|s.meals).sum::<usize>(),"average_per_logged_day":intake.average.map(|n|json!({"kcal":n.kcal,"protein_g":n.protein,"carbs_g":n.carbs,"fat_g":n.fat}))},
+        "nutrition":{
+            "logged_days": intake.logged_days,
+            "unknown_days": span.days() as usize-intake.logged_days,
+            "meal_records": summaries.iter().map(|s|s.meals).sum::<usize>(),
+            "complete_days": intake.complete_days,
+            "partial_days": intake.logged_days-intake.complete_days,
+            "average_per_complete_day": intake.average.map(nutrition),
+            "average_per_logged_day": intake.logged_average.map(nutrition)
+        },
         "weight":{"recorded_days":recorded_weights,"start_trend_kg":weight::trend_weight(weights,span.from),"end_trend_kg":weight::trend_weight(weights,span.to),"trend_change_kg":review::weight_change(weights,span.from,span.to),"basis":"trailing seven-day means at each endpoint, including measurements before the requested range"},
         "garmin":{
             "measured_days":recovery.days,
@@ -555,6 +612,7 @@ mod tests {
             |day| {
                 if day == span.from {
                     DaySummary {
+                        complete: false,
                         meals: 2,
                         total: Nutrients::new(1800.0, 90.0, 200.0, 60.0),
                     }

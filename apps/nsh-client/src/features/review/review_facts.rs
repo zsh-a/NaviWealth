@@ -236,15 +236,12 @@ pub(crate) fn facts(context: Context) -> Vec<Fact> {
     for (id, label, (first, last)) in [
         (
             "intake_average",
-            copy("Average intake on logged days", "有记录日的平均摄入"),
+            copy("Intake per complete day", "完整记录日均摄入"),
             context.current,
         ),
         (
             "previous_intake_average",
-            copy(
-                "Previous average on logged days",
-                "对比期有记录日的平均摄入",
-            ),
+            copy("Previous intake per complete day", "对比期完整记录日均摄入"),
             context.previous,
         ),
     ] {
@@ -253,8 +250,35 @@ pub(crate) fn facts(context: Context) -> Vec<Fact> {
             .map(|(_, summary)| summary)
             .collect();
         let intake = navi_health::review::intake(&summaries);
+        let days = last.days_since(first) as usize + 1;
+        if intake.logged_days > 0 {
+            let value = format!(
+                "{} / {} / {}",
+                intake.complete_days,
+                intake.logged_days - intake.complete_days,
+                days - intake.logged_days
+            );
+            out.push(fact(
+                &format!("{id}_coverage"),
+                &format!(
+                    "{first} – {last} · {}",
+                    copy(
+                        "Complete / partial / unlogged days",
+                        "完整 / 部分 / 未记录天数"
+                    )
+                ),
+                value,
+                vec![
+                    copy(
+                        "Only the owner can mark a day complete.",
+                        "只有本人确认的日期才算完整记录。",
+                    )
+                    .into(),
+                ],
+            ));
+        }
         if let Some(average) = intake.average {
-            let coverage = format!("{}/{}", intake.logged_days, last.days_since(first) + 1);
+            let coverage = format!("{}/{}", intake.complete_days, days);
             out.push(fact(
                 id,
                 &format!("{label} ({coverage})"),
@@ -262,16 +286,68 @@ pub(crate) fn facts(context: Context) -> Vec<Fact> {
                 vec![
                     format!(
                         "{first} – {last}: {coverage} {}",
-                        copy("days logged", "天有记录")
+                        copy("complete days", "天完整记录")
                     ),
                     copy(
-                        "Only days with a meal count; missing days are not zero.",
-                        "只计算有餐食记录的日期，缺失日不计为零。",
+                        "Partial and missing days are excluded, never counted as zero.",
+                        "不计入部分记录日和未记录日，也不按零计算。",
                     )
                     .into(),
                 ],
             ));
         }
+    }
+    match crate::features::dining::report::Snapshot::capture(pf, to) {
+        Ok(data) => {
+            if let Some(dining) = data.review(context.current, context.previous, currency) {
+                for (id, label, period, range) in [
+                    (
+                        "dining",
+                        copy("Linked meal cost", "已关联餐费"),
+                        dining.current,
+                        context.current,
+                    ),
+                    (
+                        "previous_dining",
+                        copy("Previous linked meal cost", "对比期已关联餐费"),
+                        dining.previous,
+                        context.previous,
+                    ),
+                ] {
+                    let group = period.all;
+                    if let Some(mean) = group.mean_minor {
+                        let basis = format!(
+                            "{} – {} · {}/{} {}",
+                            range.0,
+                            range.1,
+                            group.meals,
+                            period.logged_meals,
+                            copy("logged meals linked in this currency", "餐关联了该币种付款")
+                        );
+                        let lines = vec![
+                            basis.clone(),
+                            copy(
+                                "Gross bill ÷ diners, then shared across linked meals by meal date. Not all food spending.",
+                                "按用餐日统计，原付款先按人数、再按关联餐食均分，不代表全部餐饮支出。",
+                            ).into()
+                        ];
+                        out.push(fact(
+                            id,
+                            &format!("{label} · {basis}"),
+                            money(group.minor.parse().expect("native dining total")),
+                            lines.clone(),
+                        ));
+                        out.push(fact(
+                            &format!("{id}_mean"),
+                            &format!("{label} · {}", copy("per meal", "每餐")),
+                            money(mean.parse().expect("native dining mean")),
+                            lines,
+                        ));
+                    }
+                }
+            }
+        }
+        Err(error) => log::warn!("review: linked meal totals unavailable: {error}"),
     }
     out
 }

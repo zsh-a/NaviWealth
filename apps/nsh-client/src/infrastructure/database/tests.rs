@@ -2861,3 +2861,48 @@ fn settings_restore_binds_only_matching_device_credentials_and_prunes_stale_choi
     assert_eq!(live["models"][0]["credential_revision"], slot);
     assert_eq!(live["ledger"]["own"], "资产:已删除");
 }
+
+#[test]
+fn dining_migration_keeps_old_meals_partial_and_restore_rejects_dangling_links() {
+    use crate::features::dining::{
+        for_meal,
+        tests::{meal, payment},
+    };
+    let mut source = navi_storage::memory(&MIGRATIONS[..8]).unwrap();
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    let day = "2026-12-05".parse().unwrap();
+    navi_health::store::insert_meal(&source, &meal("a", day)).unwrap();
+    navi_finance::repository::save(&source, &payment(day)).unwrap();
+    migrate(&mut source).unwrap();
+    let complete = |c: &Connection| {
+        c.query_row("SELECT COUNT(*) FROM complete_meal_days", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(complete(&source), 0);
+    assert!(for_meal(&source, "a").unwrap().is_none());
+    source
+        .execute_batch(
+            "INSERT INTO complete_meal_days VALUES('2026-12-05');
+        INSERT INTO dining_bills VALUES('p',2,1); INSERT INTO meal_payments VALUES('a','p');",
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dining.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    restore_file(&target, &path).unwrap();
+    assert_eq!(complete(&target), 1);
+    assert_eq!(for_meal(&target, "a").unwrap().unwrap().diners, 2);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("PRAGMA foreign_keys=OFF; UPDATE meal_payments SET meal_id='ghost';")
+        .unwrap();
+    assert!(restore_file(&target, &path).is_err());
+    assert_eq!(
+        for_meal(&target, "a").unwrap(),
+        for_meal(&source, "a").unwrap()
+    );
+    navi_health::store::insert_meal(&target, &meal("b", day)).unwrap();
+    assert_eq!(complete(&target), 0);
+}

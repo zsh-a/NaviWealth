@@ -14,7 +14,10 @@ use std::{
 use navi_health::store;
 use nsh_core::prelude::*;
 
-use crate::infrastructure::{clock, database as db};
+use crate::{
+    features::dining,
+    infrastructure::{clock, database as db},
+};
 use navi_health::{
     meal::{Day, DaySummary, Meal, meals_of, summarize},
     nutrition::Food,
@@ -61,6 +64,7 @@ impl Meals {
     fn reflect(&mut self, meal: Meal) {
         let day = meal.day;
         let rows = Arc::make_mut(&mut self.rows);
+        let replacing = self.by_id.contains_key(&meal.id);
         let old_day = if let Some(&index) = self.by_id.get(&meal.id) {
             std::mem::replace(&mut rows[index], meal).day
         } else {
@@ -68,9 +72,19 @@ impl Meals {
             rows.push(meal);
             day
         };
+        let keep = replacing && old_day == day && self.summaries[&day].complete;
         self.refresh_day(day);
+        if keep {
+            self.mark(day, true);
+        }
         if old_day != day {
             self.refresh_day(old_day);
+        }
+    }
+
+    fn mark(&mut self, day: Day, complete: bool) {
+        if let Some(summary) = Arc::make_mut(&mut self.summaries).get_mut(&day) {
+            summary.complete = complete;
         }
     }
 
@@ -104,7 +118,20 @@ pub fn load() -> Result<(), String> {
 
 /// Load confirmed records on the storage reader.
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
-    let state = Meals::from_rows(store::meals(c).map_err(|e| e.to_string())?);
+    let mut state = Meals::from_rows(store::meals(c).map_err(|e| e.to_string())?);
+    let mut stmt = c
+        .prepare("SELECT day FROM complete_meal_days")
+        .map_err(|e| e.to_string())?;
+    for row in stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(|e| e.to_string())?
+    {
+        let day = row
+            .map_err(|e| e.to_string())?
+            .parse()
+            .map_err(|_| "invalid meal day")?;
+        state.mark(day, true);
+    }
     Ok(move || {
         meals().set(state);
     })
@@ -185,32 +212,83 @@ pub fn save(meal: Meal) -> Result<(), String> {
     Ok(())
 }
 
-/// Removes a committed meal and returns it for Undo only after success.
-pub fn remove(id: &str) -> Result<Option<Meal>, String> {
-    let removed = db::with(|c| store::remove_meal(c, id))
-        .ok_or("the database is not open")?
-        .map_err(|e| e.to_string())?;
-    if removed.is_some() {
-        forget(id);
+pub(crate) fn set_complete(day: Day, complete: bool) -> Result<(), String> {
+    if summary(day).meals == 0 || day > clock::today() {
+        return Err("no meals for this day".into());
     }
-    Ok(removed)
+    db::with(|c| {
+        c.execute(
+            if complete {
+                "INSERT OR IGNORE INTO complete_meal_days(day) VALUES(?1)"
+            } else {
+                "DELETE FROM complete_meal_days WHERE day=?1"
+            },
+            [day.to_string()],
+        )
+    })
+    .ok_or("database unavailable")?
+    .map_err(|e| e.to_string())?;
+    meals().update(|rows| rows.mark(day, complete));
+    Ok(())
 }
 
-pub fn remove_expected(expected: &Meal) -> Result<Option<Meal>, String> {
-    let removed = db::with(|c| store::remove_meal_expected(c, expected))
-        .ok_or("the database is not open")?
-        .map_err(|e| e.to_string())?;
+#[derive(Clone)]
+pub(crate) struct RemovedMeal {
+    pub meal: Meal,
+    bill: Option<dining::Bill>,
+    complete: bool,
+}
+
+pub fn remove(id: &str) -> Result<Option<RemovedMeal>, String> {
+    let Some(meal) = get(id) else {
+        return Ok(None);
+    };
+    remove_expected(&meal)
+}
+
+pub fn remove_expected(expected: &Meal) -> Result<Option<RemovedMeal>, String> {
+    let complete = summary(expected.day).complete;
+    let removed = db::with(|c| -> Result<_, store::Error> {
+        let bill = dining::for_meal(c, &expected.id)?;
+        Ok(
+            store::remove_meal_expected(c, expected)?.map(|meal| RemovedMeal {
+                meal,
+                bill,
+                complete,
+            }),
+        )
+    })
+    .ok_or("the database is not open")?
+    .map_err(|e| e.to_string())?;
     if removed.is_some() {
         forget(&expected.id);
     }
     Ok(removed)
 }
 
-pub fn restore(meal: Meal) -> Result<(), String> {
-    db::with(|connection| store::insert_meal(connection, &meal))
-        .ok_or("the database is not open")?
-        .map_err(|error| error.to_string())?;
-    reflect(meal);
+pub fn restore(removed: &RemovedMeal) -> Result<(), String> {
+    let meal = &removed.meal;
+    db::with(|c| -> Result<_, store::Error> {
+        let tx = c.unchecked_transaction()?;
+        store::insert_meal(&tx, meal)?;
+        if let Some(bill) = &removed.bill {
+            bill.restore(&tx, Some(&meal.id))?;
+        }
+        if removed.complete {
+            tx.execute(
+                "INSERT INTO complete_meal_days(day) VALUES(?1)",
+                [meal.day.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    })
+    .ok_or("the database is not open")?
+    .map_err(|error| error.to_string())?;
+    meals().update(|rows| {
+        rows.reflect(meal.clone());
+        rows.mark(meal.day, removed.complete);
+    });
     Ok(())
 }
 

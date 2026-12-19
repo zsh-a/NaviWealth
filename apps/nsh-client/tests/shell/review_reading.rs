@@ -80,7 +80,17 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
         meal.day = today().plus_days(offset);
         meal.foods[0].grams = grams;
         navi_health::store::save_meal(&db, &meal).unwrap();
+        db.execute(
+            "INSERT INTO complete_meal_days(day) VALUES(?1)",
+            [meal.day.to_string()],
+        )
+        .unwrap();
     }
+    db.execute_batch(
+        "INSERT INTO dining_bills VALUES('dinner',2,0);
+                      INSERT INTO meal_payments VALUES('review-meal-7','dinner');",
+    )
+    .unwrap();
     let fact_provider = json!({
         "manifest":{"id":"reading-fact-fixture","name":"Reading fact fixture","version":"1.0.0","api":"4","slots":["today-cards","review-sections"],"permissions":["publish-facts"]},
         "script":"export function readFacts(data) { return data.scope.type === 'today' ? [{id:'today-only',label:'Current-day fixture',value:99,unit:'count'}] : [{id:'period-value',label:'Selected-period fixture',value:77,unit:'count'}]; } export function Contribution(){return null;}"
@@ -127,9 +137,11 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     };
     let sent = String::from_utf8_lossy(body);
     assert!(sent.contains("top_category"));
-    assert!(sent.contains("Average intake on logged days (1/7)") && sent.contains("301 kcal"));
-    assert!(sent.contains("Previous average on logged days (1/7)") && sent.contains("175 kcal"));
-    assert!(!sent.contains("Tomato pasta"));
+    assert!(sent.contains("Intake per complete day (1/7)") && sent.contains("301 kcal"));
+    assert!(sent.contains("Previous intake per complete day (1/7)") && sent.contains("175 kcal"));
+    assert!(sent.contains("Linked meal cost") && sent.contains("¥60.00"));
+    assert!(sent.contains("Complete / partial / unlogged days"));
+    assert!(!sent.contains("Tomato pasta") && !sent.contains("review-meal-7"));
     assert!(sent.contains("ext:reading-fact-fixture.period-value") && sent.contains("77"));
     assert!(!sent.contains("Dinner") && !sent.contains("Private note fixture"));
     assert!(

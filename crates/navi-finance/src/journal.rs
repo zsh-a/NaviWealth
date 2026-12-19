@@ -115,6 +115,19 @@ impl Transaction {
         Ok(())
     }
 
+    /// Simple, positive purchases only. Never attribute a transfer, split, or refund.
+    pub fn purchase(&self) -> Option<(Currency, Minor)> {
+        if self.postings.len() != 2 {
+            return None;
+        }
+        let own = self.own_postings().next()?;
+        let expense = self
+            .postings
+            .iter()
+            .find(|p| p.account.kind() == AccountKind::Expenses)?;
+        (expense.amount > 0).then_some((own.account.currency(), expense.amount))
+    }
+
     /// The amount it moves into or out of `account` (zero when untouched).
     pub fn amount_in(&self, account: &Account) -> Minor {
         money::sum(

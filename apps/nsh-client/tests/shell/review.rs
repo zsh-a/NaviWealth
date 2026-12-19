@@ -23,13 +23,14 @@ fn open_note(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
-fn weekly_intake_uses_logged_days_and_past_weeks_stay_empty() -> Result<(), String> {
+fn weekly_intake_labels_partial_days_and_past_weeks_stay_empty() -> Result<(), String> {
     let (mut app, _) = start(pasta_today(), None);
     current_week(&mut app)?;
     action(&mut app, "open-intake")?;
     app.wait_for("text:300 kcal/day")?;
-    app.wait_for("text:Days logged: 1")?;
-    assert!(!app.shows("text:Days logged: 1 · previous — (0 days)"));
+    app.wait_for("text:Logged average")?;
+    app.wait_for("text:/^Complete: 0 · Partial: 1/")?;
+    app.wait_for("text:Partial logs only. Mark a day complete from a meal’s details.")?;
     action(&mut app, "older")?;
     app.wait_for("text:No meal or weight records this period.")?;
     action(&mut app, "newer")?;

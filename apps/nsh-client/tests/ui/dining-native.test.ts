@@ -1,0 +1,90 @@
+import { expect, open, test } from "nsh/test";
+import { choosePeriod } from "./review-flow";
+
+const time = Date.parse("2026-12-05T12:00:00Z");
+const meals = ["午间牛肉面", "昨天的早餐"].map((title, i) => ({
+  id: `dining-${i}`,
+  day: i === 0 ? "2026-12-05" : "2026-12-04",
+  logged_at_ms: time - i * 86400000,
+  title,
+  slot: i === 0 ? "lunch" : "breakfast",
+  foods: [
+    {
+      id: i + 1,
+      name: title,
+      grams: i === 0 ? 300 : 150,
+      per_100g: { kcal: 200, protein: 10, carbs: 30, fat: 4 },
+      source: { kind: "manual" },
+    },
+  ],
+}));
+
+test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关联", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: true,
+    clock: { time },
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const tap = async (selector: string) => {
+    await app.waitFor(selector);
+    await app.press(selector);
+  };
+  const sheet = (title: string) => tap(`task-sheet >> text:${title}`);
+  const close = async () => {
+    await tap("task-sheet >> label:关闭");
+    await app.waitFor("task-sheet", { state: "gone" });
+  };
+  await tap("id:extension-action-quick-expense");
+  await app.waitFor("label:金额");
+  await app.type("label:金额", "52.50");
+  await sheet("保存账目");
+  await app.waitFor("text:已记下支出");
+  await tap("text:午间牛肉面");
+  await sheet("确认全天已记全");
+  await app.waitFor("task-sheet >> text:改为部分记录");
+  await sheet("选择付款");
+  await tap("task-sheet >> label:前一天");
+  await app.waitFor("task-sheet >> text:当天没有可关联的付款。");
+  await tap("task-sheet >> label:后一天");
+  await sheet("关联这笔付款");
+  await tap("task-sheet >> label:增加一人");
+  await sheet("这笔是外卖");
+  await app.waitFor("task-sheet >> text:/.*本餐 ¥26.25/");
+  await app.screenshot(".nsh/dining-split.png");
+  await sheet("确认关联");
+  await app.waitFor("task-sheet >> text:已关联付款");
+  await app.screenshot(".nsh/dining-linked.png");
+  await close();
+  await app.waitFor("text:1 笔支出");
+  await tap("label:回顾");
+  await choosePeriod(app, "本周");
+  await app.waitFor("id:review-metric-intake >> text:600 kcal");
+  await tap("id:extension-action-dining");
+  await app.waitFor("text:已关联 1/2 餐 · 每餐 ¥26.25");
+  await app.waitFor("text:其中：标为外卖");
+  const day = "id:extension-action-dining-2026-12-05";
+  await app.waitFor(day);
+  const row = app.layout(day)!;
+  const dock = app.layout("id:floating-dock-bar")!;
+  if (row.y + row.height > dock.y) {
+    await app.scroll("id:pane-review", row.y + row.height - dock.y + 90);
+  }
+  expect(app.layout(day)!.y + row.height).toBeLessThan(dock.y);
+  await app.screenshot(".nsh/dining-review.png");
+  await tap(day);
+  await tap("text:午间牛肉面");
+  await sheet("分摊或解除关联");
+  await sheet("解除关联");
+  await app.waitFor("task-sheet >> text:关联这笔付款");
+  expect(app.shows("task-sheet >> text:已关联付款")).toBe(false);
+  await close();
+  await app.back();
+  await app.waitFor("id:extension-action-dining", { state: "gone" });
+  await tap("id:extension-action-open-intake");
+  await app.waitFor("text:完整 1 天 · 部分 1 天 · 未记 4 天");
+  await app.screenshot(".nsh/dining-coverage.png");
+}, 120000);

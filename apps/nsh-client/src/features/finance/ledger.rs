@@ -13,7 +13,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::infrastructure::{database as db, diagnostics};
+use crate::{
+    features::dining,
+    infrastructure::{database as db, diagnostics},
+};
 
 pub fn refund_links(id: &str) -> Result<Vec<(String, String)>, String> {
     db::with(|c| navi_finance::import::refunds::links(c, id))
@@ -951,27 +954,46 @@ fn removal_result<T>(
     }
 }
 
-pub fn remove(expected: &Transaction) -> Result<repository::RemovedTransaction, RemovalError> {
+#[derive(Clone)]
+pub struct RemovedTransaction {
+    pub record: repository::RemovedTransaction,
+    bill: Option<dining::Bill>,
+}
+
+pub fn remove(expected: &Transaction) -> Result<RemovedTransaction, RemovalError> {
     let removed = removal_result(
-        db::with(|c| repository::remove_confirmed(c, expected)),
+        db::with(|c| {
+            let bill = dining::for_payment(c, &expected.id)?;
+            let record = repository::remove_confirmed(c, expected)?;
+            Ok(RemovedTransaction { record, bill })
+        }),
         "deletion",
     )?;
     update(|s| {
-        Arc::make_mut(&mut s.transactions).retain(|t| t.id != removed.entry.id);
-        Arc::make_mut(&mut s.checks).retain(|c| c.id != removed.entry.id);
+        Arc::make_mut(&mut s.transactions).retain(|t| t.id != removed.record.entry.id);
+        Arc::make_mut(&mut s.checks).retain(|c| c.id != removed.record.entry.id);
     });
     Ok(removed)
 }
 
-pub fn restore_removed(removed: &repository::RemovedTransaction) -> Result<(), RemovalError> {
+pub fn restore_removed(removed: &RemovedTransaction) -> Result<(), RemovalError> {
     removal_result(
-        db::with(|c| repository::restore_removed(c, removed)),
+        db::with(|c| {
+            let tx = c.unchecked_transaction()?;
+            repository::restore_in_transaction(&tx, &removed.record)?;
+            if let Some(bill) = &removed.bill {
+                bill.restore(&tx, None)
+                    .map_err(|_| repository::Error::RecordChanged)?;
+            }
+            tx.commit()?;
+            Ok(())
+        }),
         "Undo",
     )?;
     update(|s| {
-        Arc::make_mut(&mut s.transactions).push(removed.entry.clone());
+        Arc::make_mut(&mut s.transactions).push(removed.record.entry.clone());
         Arc::make_mut(&mut s.transactions).sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
-        if let Some(check) = &removed.balance_check {
+        if let Some(check) = &removed.record.balance_check {
             Arc::make_mut(&mut s.checks).push(check.clone());
             Arc::make_mut(&mut s.checks)
                 .sort_by(|a, b| a.checked_at.cmp(&b.checked_at).then(a.id.cmp(&b.id)));
@@ -1101,13 +1123,13 @@ mod tests {
                     3151,
                 )
                 .unwrap();
-                let unavailable = repository::RemovedTransaction {
+                let unavailable = RemovedTransaction{bill:None,record:repository::RemovedTransaction {
                     proof: None,
                     entry: ordinary.clone(),
                     balance_check: None,
                     linked_receipts: Vec::new(),
                     refunds: Vec::new(),
-                };
+                }};
                 assert!(matches!(remove(&ordinary), Err(RemovalError::Unavailable)));
                 assert!(matches!(
                     restore_removed(&unavailable),
@@ -1153,7 +1175,7 @@ mod tests {
                 assert_mirrors_match_disk();
                 db::with(|c| c.execute_batch("DROP TRIGGER fail_delete_check")).unwrap().unwrap();
                 let removed = remove(&opening).unwrap();
-                assert_eq!(removed.balance_check, Some(check));
+                assert_eq!(removed.record.balance_check, Some(check));
                 assert_mirrors_match_disk();
                 let deleted = snapshot();
                 db::with(|c| c.execute_batch("CREATE TRIGGER fail_insert_check BEFORE INSERT ON finance_balance_checks BEGIN SELECT RAISE(ABORT,'full disk'); END;")).unwrap().unwrap();

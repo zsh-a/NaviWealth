@@ -869,6 +869,7 @@ fn a_skill_needs_an_owner_save_and_an_explicit_send_with_just_its_tools() -> Res
             .map(|v| v["function"]["name"].as_str().unwrap())
             .collect::<Vec<_>>();
         assert_eq!(names, ["plan_work", "summarize_health"]);
+        assert!(!request["tools"].to_string().contains("dining_currency"));
     }
     assert!(!app.shows("id:skill-scope"));
     send(&mut app, "Thanks")?;

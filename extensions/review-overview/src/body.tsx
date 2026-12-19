@@ -15,7 +15,7 @@ import {
 import { computed, fontScale, signal, View, windowSize } from "nsh";
 import { DailyPlot, DayLink } from "./daily";
 import { dated, measured, span, weight } from "./format";
-import { chartable, intake, oneDecimal, sleep } from "./health-format";
+import { chartable, coverage, intake, oneDecimal, sleep } from "./health-format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -118,10 +118,13 @@ function Intake(props: {
     health().daily.filter((row) => row.kcal !== null || row.weight_kg !== null),
   );
   const points = computed(() =>
-    health().daily.map(({ day, kcal: value }) => ({
+    health().daily.map(({ day, kcal: value, complete }) => ({
       day,
       value,
-      amount: value === null ? null : `${Math.round(value).toLocaleString("en-US")} kcal`,
+      amount:
+        value === null
+          ? null
+          : `${Math.round(value).toLocaleString("en-US")} kcal${complete ? ` · ${tr("已记全")}` : ""}`,
     })),
   );
   const selected = () => points().find((point) => point.day === props.day);
@@ -223,6 +226,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
           const trend = () => summary().trend;
           const current = () => health().current;
           const prior = () => health().previous;
+          const nutrients = () => current().average ?? current().logged_average;
           const openDay = (day: string) =>
             props.run({ type: "open-review-day", selection: summary().selection, day });
           // The selected month can have 31 days; the separate rolling window only has 30.
@@ -258,32 +262,36 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
             >
               <Metric
                 scale="lead"
+                label={current().complete_days ? tr("完整日均摄入") : tr("记录日均值")}
                 value={intake(current())}
-                caption={
-                  !prior().logged_days
-                    ? tr("已记录 %{days} 天", { days: current().logged_days })
-                    : tr("日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）", {
-                        v: intake(prior()),
-                        logged_days: current().logged_days,
-                        logged_days1: prior().logged_days,
-                      })
-                }
+                caption={coverage(current(), health().daily.length)}
               />
+              <If when={!current().complete_days && current().logged_days > 0}>
+                <Footnote>{tr("仅有部分记录。可在餐食详情确认当天已记全。")}</Footnote>
+              </If>
+              <If when={current().complete_days > 0 && prior().complete_days > 0}>
+                <Footnote>
+                  {tr("前期完整 %{days} 天 · %{value}", {
+                    days: prior().complete_days,
+                    value: intake(prior()),
+                  })}
+                </Footnote>
+              </If>
               <Intake summary={summary()} day={day()} onInspect={day.set} onDay={openDay} />
-              {current().average && (
+              {nutrients() && (
                 <MetricsGrid
                   items={[
                     {
                       title: tr("蛋白质"),
-                      value: measured(current().average?.protein_g ?? null, tr("g/日"), 1),
+                      value: measured(nutrients()?.protein_g ?? null, tr("g/日"), 1),
                     },
                     {
                       title: tr("碳水化合物"),
-                      value: measured(current().average?.carbs_g ?? null, tr("g/日"), 1),
+                      value: measured(nutrients()?.carbs_g ?? null, tr("g/日"), 1),
                     },
                     {
                       title: tr("脂肪"),
-                      value: measured(current().average?.fat_g ?? null, tr("g/日"), 1),
+                      value: measured(nutrients()?.fat_g ?? null, tr("g/日"), 1),
                     },
                   ]}
                 />

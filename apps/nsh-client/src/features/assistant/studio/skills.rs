@@ -103,8 +103,8 @@ pub fn builtins(lang: Lang) -> [Skill; 6] {
         skill(
             copy("Weekly review", "每周回顾"),
             copy(
-                "Compare last week with the week before. Summarize spending and logged health trends, then suggest one thing to check next week.",
-                "比较上周和再前一周的支出、饮食与活动。标出记录不足的部分，最后给出下周值得观察的一点。",
+                "Compare last week with the week before. Show spending, activity and intake on complete days. For linked meals, compare coverage, meal counts and average cost by currency. Suggest one thing to check next week.",
+                "比较上周和再前一周的支出、完整日摄入与活动，标出记录不足的部分。按币种对比餐食关联比例、餐数和每餐费用，最后给出下周值得观察的一点。",
             ),
             &[finance, health],
         ),
@@ -135,8 +135,8 @@ pub fn builtins(lang: Lang) -> [Skill; 6] {
         skill(
             copy("Health trends", "健康趋势"),
             copy(
-                "Review recorded sleep, steps, intake and weight last month. Compare logged-day averages and show coverage before describing trends. Do not infer causes.",
-                "回顾上月的睡眠、步数、摄入与体重。先列有效天数，再比较记录日均值；不推断因果。",
+                "Review recorded sleep, steps, intake and weight last month. Show coverage first. Compare intake only on complete days. Do not infer causes.",
+                "回顾上月的睡眠、步数、摄入与体重。先列有效天数，摄入只比较确认记全的日期；不推断因果。",
             ),
             &[health, reports],
         ),
