@@ -172,23 +172,26 @@ fn open_shared(sheets: Sheets) {
                         features::import::{statement_import::automatic, ui::undo_capture},
                         i18n::catalog::copy,
                     };
-                    let mut message = format!(
-                        "{} {saved}{}",
-                        copy("Auto-recorded", "已自动入账"),
-                        copy("", " 笔")
-                    );
+                    let receipt = automatic::last();
+                    let amount = receipt
+                        .as_ref()
+                        .filter(|r| saved == 1 && r.entries().len() == 1)
+                        .and_then(|r| crate::features::import::ui::totals(&r.summary()).next())
+                        .map(|(_, value)| value);
+                    let value = amount.unwrap_or_else(|| format!("{saved}{}", copy("", " 笔")));
+                    let mut message = format!("{} {value}", copy("Auto-recorded", "已自动入账"));
                     if pending > 0 {
                         message.push_str(&format!(
                             " · {pending} {}",
                             copy("receipts to review", "张凭证待核对")
                         ));
                     }
-                    let undo = automatic::last().map(|receipt| {
+                    let undo = receipt.map(|receipt| {
                         let action: std::rc::Rc<dyn Fn()> =
                             std::rc::Rc::new(move || undo_capture(&receipt));
                         (copy("Undo", "撤销").into(), action)
                     });
-                    show_toast(message, undo);
+                    crate::ui::toast::show_success(message, undo);
                 }
                 crate::platform::accessibility::Event::Queued(count) => {
                     let message = if count == 1 {
@@ -254,6 +257,7 @@ pub fn home_page() -> NavPage {
                 .children(Tab::ALL.into_iter().map(pane))
                 .child(dock_fade())
                 .child(dock::dock())
+                .child(super::activity::floating())
                 .child(
                     view()
                         .absolute()

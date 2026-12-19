@@ -3,7 +3,11 @@ package com.naviwealth.app
 import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import com.longbridge.nsh.NaviStandalone
 import java.io.File
 
@@ -24,6 +28,7 @@ class MainActivity : Activity() {
         NaviStandalone.configure(this)
         nsh = NaviStandalone(this)
         DiagnosticsBridge(this, nsh, engineId)
+        nsh.handle("haptics.motor") { _, reply -> reply.resolve(motorProfile()) }
         nsh.handle("storage.exportCache") { _, reply ->
             reply.resolve(File(cacheDir, "naviwealth-exports").absolutePath)
         }
@@ -44,6 +49,21 @@ class MainActivity : Activity() {
             shares.receive(intent)
             accessibility.handleIntent(intent)
         }
+    }
+
+    // Query once; NSH still performs the system haptic, respecting user settings.
+    @Suppress("DEPRECATION")
+    private fun motorProfile(): String {
+        val motor = if (Build.VERSION.SDK_INT >= 31) {
+            getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            getSystemService(Vibrator::class.java)
+        }
+        if (motor == null || !motor.hasVibrator()) return "none"
+        if (Build.VERSION.SDK_INT >= 31 &&
+            motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)
+        ) return "tick"
+        return if (motor.hasAmplitudeControl()) "amplitude" else "basic"
     }
 
     override fun onStart() {

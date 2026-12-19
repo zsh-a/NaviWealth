@@ -47,6 +47,8 @@ import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
 import { dense, type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
 import { DateBand, Drafts } from "./timeline-ui";
 
+import { RecordYear } from "./year";
+
 const HISTORY_DAYS = 3660; // The records-overview manifest grants this inclusive window.
 
 function Timeline(props: {
@@ -111,6 +113,7 @@ function Timeline(props: {
   const rangeOpen = signal(false);
   const typing = signal(false);
   const tabsHeight = signal(48);
+  const yearOpen = signal(false);
   const toolsOpen = signal(false);
   const weightsOnly = signal(false);
   const drafts = useInfiniteQuery<NaviExtension.PendingDraftsResult, NaviExtension.RecordRow>(
@@ -314,6 +317,7 @@ function Timeline(props: {
     utility(focus && day ? { type: "new-entry-on", day } : { type: "new-entry" });
   }
   function calendar() {
+    yearOpen.set(false);
     const day = shown().day;
     if (day) {
       utility({
@@ -418,6 +422,19 @@ function Timeline(props: {
                 run={() => utility({ type: "statement-import" })}
               />
             </Row>
+            {!focus && (
+              <Action
+                id="year-overview"
+                label={tr("年度热力图")}
+                variant="quiet"
+                leading={<DesignIcon icon="calendar" tone="accent" size={16} />}
+                disabled={!to()}
+                run={() => {
+                  toolsOpen.set(false);
+                  yearOpen.set(true);
+                }}
+              />
+            )}
           </Surface>
         </View>
       )}
@@ -697,6 +714,22 @@ function Timeline(props: {
           )}
         </View>
       )}
+      <If when={yearOpen() && !!current() && !!to()}>
+        <RecordYear
+          scope={props.scope}
+          active={props.active}
+          kind={kind()}
+          search={search()}
+          weightsOnly={kind() === "body" && weightsOnly()}
+          earliest={shiftDay(current(), 1 - HISTORY_DAYS)}
+          latest={to() ?? current()}
+          close={() => yearOpen.set(false)}
+          onDay={(day) => {
+            yearOpen.set(false);
+            move(day);
+          }}
+        />
+      </If>
       {!focus && <Drafts resource={drafts} run={props.run} />}
       {!query.previous() &&
         !query.error() &&

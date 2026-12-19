@@ -150,4 +150,26 @@ export const en: Readonly<Record<string, string>> = {
   burkt5: "Review possible duplicate",
   // 核对交易详情
   "62zbsm": "Review payment details",
+  // 日
+  qsy6ow: "Sun",
+  // 一
+  "1hqqsf": "Mon",
+  // 二
+  "12482qz": "Tue",
+  // 三
+  "3fnyn8": "Wed",
+  // 四
+  q67h2y: "Thu",
+  // 五
+  "14c4war": "Fri",
+  // 六
+  "1sgquew": "Sat",
+  // 未记录
+  japs06: "Not logged",
+  // 低于或达到目标
+  "1js0b9g": "At or below goal",
+  // 高于目标
+  "1egfq7c": "Above goal",
+  // 颜色越深偏差越大
+  "13dgv5k": "Darker shades indicate a larger difference",
 };

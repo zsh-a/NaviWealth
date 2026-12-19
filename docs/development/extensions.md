@@ -24,9 +24,21 @@ Use a `FocusBand` inside the page gutter for a related set of figures, a chart w
 
 Let the control own touch feedback. `Tabs`, `PillSwitch` and `DateField` already signal changes in the host. `Action` with `selected` and `SelectRow` signal a new choice. For a toggle that can turn off, or a previous/next button, use `feedback="selection"` and disable unavailable steps. Primary actions give a light impact. For a save, use `feedback="none"` and call `outcomeHaptic(success)` from `naviwealth-sdk/ui` once the result is known. Cancellation stays silent.
 
-For a custom chart, create one `const tick = dragHaptic()` per chart and call `tick()` only when the pointer crosses into another data point. It limits ticks to one per 80 ms without slowing the chart. Keep `selectionHaptic()` for discrete user choices outside shared controls. Never trigger feedback from data refreshes.
+For a custom chart, create one `const tick = dragHaptic()` per chart and call `tick()` only when the pointer crosses into another data point. The host spaces ticks by motor capability and skips repeated ticks on basic motors. Packages that use `dragHaptic` or `InteractiveTrend` need app 1.0.9 or later. Use `thresholdHaptic()` once when a swipe first crosses its action threshold. Keep `selectionHaptic()` for discrete user choices outside shared controls. Never trigger feedback from data refreshes.
 
 Pass exact strings to `Metric`, including sign and currency. Use `scale="report"` for a summary, `tile` for comparisons.
+
+For a changing amount, call `const motion = rollingMotion(() => amount())` once in the component and place `<View style={motion}><Metric value={amount()} /></View>` inside a clipped parent. Only the new value moves; the first render and reduced motion are immediate.
+
+For multi-step work, pass the actual counter to `TaskStatus`. Omit `progress` for an unknown total. Put retry or cancellation beside it; the owner of the operation handles those actions.
+
+```tsx
+import { TaskStatus } from "naviwealth-sdk/ui";
+
+<TaskStatus label={statusLabel()} state="running" progress={syncProgress()} />
+```
+
+For an interactive month, pass `Heatmap` a continuous series of `{ day, value }` points in ascending order. Use `null` for an empty day and `0` for a measured zero. For money, provide the exact formatted `label` and use `value` only for color intensity. Use `MonthTile` for a one-button month overview, then show the daily grid on selection. The [annual record view](../../extensions/records-overview/src/year.tsx) uses `record-days` with `day_index`: up to 366 inclusive days within the manifest window, confirmed kinds only.
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
 

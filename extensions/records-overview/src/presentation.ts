@@ -7,7 +7,7 @@ import { locale } from "nsh";
 // i18n-ignore: Chinese weekday glyphs for the zh date branch.
 export const weekdays = ["日", "一", "二", "三", "四", "五", "六"] as const;
 export const weekdaysEn = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const monthsEn = [
+export const monthsEn = [
   "Jan",
   "Feb",
   "Mar",

@@ -205,7 +205,7 @@ fn track(
 
     // Only the optical layer moves per frame. Labels and haptics change
     // on a boundary crossing, and the caller sees only the final result.
-    let tick = super::haptics::drag_tick();
+    let tick = super::haptics::detent;
     let scrub = move |start: usize, event: &ResponderEvent| {
         let target =
             slots.with(|slots| hit(slots, slots[start].bounds.origin.x.0 + event.location.x.0));

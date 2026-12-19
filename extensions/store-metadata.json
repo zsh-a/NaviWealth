@@ -21,7 +21,7 @@
     "category": "life",
     "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
     "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-    "min_app_version": "1.0.0",
+    "min_app_version": "1.0.9",
     "display": {
       "icon": "calendar",
       "keywords": [
@@ -37,7 +37,7 @@
     "category": "health",
     "description_en": "Sleep, recovery, activity trends and Garmin sync.",
     "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-    "min_app_version": "1.0.0",
+    "min_app_version": "1.0.9",
     "display": {
       "icon": "watch",
       "keywords": [

@@ -11,6 +11,7 @@ pub fn DesignNotices(props: DesignNoticesProps) -> impl IntoElement {
     dynamic(move || {
         if props.today.get() {
             view()
+                .child(super::activity::attention())
                 .child(crate::features::extensions::ui::extension_surfaces::foreground_cards())
                 .child(crate::features::assistant::ui::studio::today_notice())
                 .into_element()

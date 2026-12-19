@@ -52,7 +52,16 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.waitFor("text:/^Next 7 days/");
     await app.press("id:extension-action-month");
     await app.waitFor("text:/^Next 30 days/");
+    await app.waitFor("id:extension-heatmap");
     await snap("calendar");
+    const charge = "label:/^20[0-9-]+ −¥32[.]00$/";
+    await reveal(app, charge, 310);
+    await app.press(charge);
+    await app.waitFor("id:extension-action-clear-flow");
+    await snap("calendar-selected");
+    await app.press("id:extension-action-clear-flow");
+    await app.waitFor("id:extension-action-clear-flow", { state: "gone" });
+    await reveal(app, "id:extension-action-calendar", -310);
     await app.press("id:extension-action-calendar");
     expect(app.shows("id:extension-action-subscription-page")).toBe(false);
     await app.waitFor("text:Renewal service");

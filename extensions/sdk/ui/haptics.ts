@@ -1,3 +1,4 @@
+import { Design } from "naviwealth/native";
 import { Haptics } from "nsh/mobile";
 
 function play(emit: () => void) {
@@ -20,6 +21,11 @@ export function outcomeHaptic(success: boolean) {
   play(() => Haptics.notification(success ? "success" : "error"));
 }
 
+/** One cue per gesture when release will commit, not a drag tick. */
+export function thresholdHaptic() {
+  play(() => Haptics.impact("soft"));
+}
+
 /** One limiter per control. Call only when the drag crosses a discrete value. */
 export function dragHaptic() {
   let last: number | undefined;
@@ -27,7 +33,7 @@ export function dragHaptic() {
     const now = Date.now();
     if (last === undefined || now - last >= 80 || now < last) {
       last = now;
-      selectionHaptic();
+      void Design.detent();
     }
   };
 }

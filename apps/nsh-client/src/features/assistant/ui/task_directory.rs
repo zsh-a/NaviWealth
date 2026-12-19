@@ -308,7 +308,9 @@ fn detail(
             let result = assistant::task_artifacts(id).await;
             if loading.try_set(false) {
                 match result {
-                    Ok(items) => {
+                    Ok(mut items) => {
+                        // Keep source order within each group, with reviewable results first.
+                        items.sort_by_key(|item| item.status != ArtifactStatus::Pending);
                         artifacts.try_set(items);
                         loaded.try_set(true);
                         error.try_set(None);
@@ -461,7 +463,7 @@ fn detail(
                                             icon(
                                                 artifact_glyph(&artifact.get().kind),
                                                 18.0,
-                                                color::muted(),
+                                                artifact.with(|a| artifact_status(&a.status).1),
                                             )
                                             .into_element()
                                         }))

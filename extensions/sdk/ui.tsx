@@ -9,7 +9,9 @@ export {
   type RowListItem,
   SelectRow,
 } from "./ui/actions";
-export { dragHaptic, outcomeHaptic, selectionHaptic } from "./ui/haptics";
+export { Heatmap, type HeatPoint, MonthTile } from "./ui/calendar";
+export { ProgressTrack, rollingMotion, TaskStatus } from "./ui/feedback";
+export { dragHaptic, outcomeHaptic, selectionHaptic, thresholdHaptic } from "./ui/haptics";
 export {
   ContextHeader,
   Figure,

@@ -89,7 +89,7 @@ pub(crate) fn dock() -> impl IntoElement {
     // Android can dispatch the starting tab's press in the same frame as
     // release when the pan stops just inside its neighbour. Consume it once.
     let releasing = stored(false);
-    let tick = crate::ui::haptics::drag_tick();
+    let tick = crate::ui::haptics::detent;
     let scrub = move |event: &ResponderEvent| {
         let width = bar_width.get_untracked();
         // Page coordinates include the outer gutter, not the track padding.
@@ -187,14 +187,11 @@ pub(crate) fn dock() -> impl IntoElement {
                         ),
                 )
                 .child({
-                    let has_activity = move || {
-                        crate::features::assistant::busy()
-                            || !crate::features::capture::workflow::all().is_empty()
-                    };
+                    let has_drafts = || !crate::features::capture::workflow::all().is_empty();
                     view()
                         .relative()
                         .child(capture_button())
-                        .child(when(has_activity, || {
+                        .child(when(has_drafts, || {
                             view()
                                 .absolute()
                                 .top(px(8.0))

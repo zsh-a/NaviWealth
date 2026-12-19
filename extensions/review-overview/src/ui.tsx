@@ -13,10 +13,8 @@ import {
   SelectRow,
   Stack,
 } from "naviwealth-sdk/ui";
-import { computed, locale, localeSettings, View } from "nsh";
-import { Button } from "nsh/base";
+import { computed, View } from "nsh";
 import type { JSX } from "nsh/types";
-import { tr } from "./i18n";
 
 export { ActionGroup, ContextHeader, Footnote, PageStack, SelectRow };
 export type RowItem = RowListItem;
@@ -116,125 +114,4 @@ export function Trend(props: {
   );
 }
 
-export function Heatmap(props: {
-  label: string;
-  unit: string;
-  points: Point[];
-  max: number;
-  goal?: number;
-  marks?: string[];
-  actionPrefix?: string;
-  selected?: string;
-  onDay: (day: string) => void;
-}) {
-  const sunday = () =>
-    !locale().toLowerCase().startsWith("zh") && localeSettings().firstDayOfWeek === 7;
-  const cells = computed(() => {
-    const offset = props.points.length
-      ? (new Date(`${props.points[0].day}T00:00:00Z`).getUTCDay() + (sunday() ? 0 : 6)) % 7
-      : 0;
-    const result = [...Array<null>(offset).fill(null), ...props.points];
-    while (result.length % 7 !== 0) {
-      result.push(null);
-    }
-    return result;
-  });
-  return (
-    <Stack gap={6} testID="extension-heatmap">
-      <Label>
-        {props.label} · {props.unit}
-      </Label>
-      <View style={{ flexDirection: "row", gap: 4 }}>
-        {(sunday()
-          ? [tr("日"), tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六")]
-          : [tr("一"), tr("二"), tr("三"), tr("四"), tr("五"), tr("六"), tr("日")]
-        ).map((day) => (
-          <View style={{ flex: 1, alignItems: "center" }}>
-            <Label small muted>
-              {day}
-            </Label>
-          </View>
-        ))}
-      </View>
-      {Array.from({ length: cells().length / 7 }, (_, week) => (
-        <View style={{ flexDirection: "row", gap: 4 }}>
-          {cells()
-            .slice(week * 7, week * 7 + 7)
-            .map((point) =>
-              point ? (
-                <Button
-                  testID={
-                    point.value !== null || props.marks?.includes(point.day)
-                      ? `extension-action-${props.actionPrefix ?? "day"}-${point.day}`
-                      : undefined
-                  }
-                  accessibilityLabel={`${point.day} ${point.value === null ? tr("未记录") : `${point.value} ${props.unit}`}`}
-                  disabled={point.value === null && !props.marks?.includes(point.day)}
-                  onPress={() => props.onDay(point.day)}
-                  style={{
-                    flex: 1,
-                    minHeight: 44,
-                    borderWidth: props.selected === point.day ? 2 : 0,
-                    borderColor: colors().accentInk,
-                    borderRadius: 6,
-                    padding: 0,
-                    backgroundColor: point.value === null ? colors().line : colors().accentSoft,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <View
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      right: 0,
-                      bottom: 0,
-                      left: 0,
-                      borderRadius: 6,
-                      backgroundColor:
-                        props.goal != null && point.value != null && point.value > props.goal
-                          ? colors().caution
-                          : colors().accent,
-                      opacity:
-                        point.value === null
-                          ? 0
-                          : props.goal != null && props.goal > 0
-                            ? 0.15 +
-                              Math.min(0.4, (Math.abs(point.value - props.goal) / props.goal) * 0.8)
-                            : Math.min(0.55, (Math.abs(point.value) / props.max) * 0.55),
-                    }}
-                  />
-                  <DesignText variant="subhead">{Number(point.day.slice(-2))}</DesignText>
-                  {props.marks?.includes(point.day) && (
-                    <View
-                      style={{
-                        backgroundColor: colors().accent,
-                        borderRadius: 999,
-                        width: 4,
-                        height: 4,
-                      }}
-                    />
-                  )}
-                </Button>
-              ) : (
-                <View style={{ flex: 1 }} />
-              ),
-            )}
-        </View>
-      ))}
-      {props.goal != null && (
-        <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
-          <DesignText tone="accent" variant="caption">
-            {tr("低于或达到目标")}
-          </DesignText>
-          <DesignText tone="caution" variant="caption">
-            {tr("高于目标")}
-          </DesignText>
-          <Label small muted>
-            {tr("颜色越深偏差越大")}
-          </Label>
-        </View>
-      )}
-    </Stack>
-  );
-}
+export { Heatmap } from "naviwealth-sdk/ui";

@@ -735,7 +735,7 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
             file("maybe1",21,"Lunch"),file("maybe2",21,"Lunch")
         ]}),
     )?;
-    app.wait_for("text:Auto-recorded 1 · 3 receipts to review")?;
+    app.wait_for("text:Auto-recorded ¥18.50 · 3 receipts to review")?;
     let rows = repository::transactions(&db).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].id, "wechat:known");
@@ -749,7 +749,7 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
         "accessibility.receipts",
         json!({"files":[file("known",18,"Lunch"),file("again",22,"Lunch")]}),
     )?;
-    app.wait_for("text:Auto-recorded 1")?;
+    app.wait_for("text:Auto-recorded ¥22.50")?;
     assert_eq!(repository::transactions(&db).unwrap()[0].id, "wechat:again");
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Auto-capture receipts, /")?;

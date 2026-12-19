@@ -1,7 +1,7 @@
 import type { QueryResource } from "naviwealth-sdk/queries";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, Note, QueryContent, Row } from "naviwealth-sdk/ui";
+import { Action, DesignText, Note, QueryContent, Row, TaskStatus } from "naviwealth-sdk/ui";
 import { fontScale, signal, View, windowSize } from "nsh";
 import { failureLabel } from "./failure";
 import { tr } from "./i18n";
@@ -56,6 +56,14 @@ export function Connection(props: {
     return statusLabel(value);
   };
   const syncing = () => status()?.running === true;
+  const state = () =>
+    syncing()
+      ? "running"
+      : status()?.error
+        ? "error"
+        : managed() && status()?.connected && readState(status()?.state).last_sync_day
+          ? "success"
+          : "idle";
   const rejected = () => status()?.error === "key-rejected";
   const syncAvailable = () => managed() && status()?.connected && !rejected() && !!props.range;
   const syncDisabled = () => syncing() || props.actions.pending();
@@ -82,13 +90,13 @@ export function Connection(props: {
               when={props.compact}
               else={
                 <>
-                  <DesignText
+                  <TaskStatus
                     testID="garmin-sync-state"
                     variant={props.owner.scope.type === "settings" ? "headline" : "callout"}
-                    tone={syncing() ? "accent" : status()?.error ? "danger" : "ink"}
-                  >
-                    {connectionLabel()}
-                  </DesignText>
+                    label={connectionLabel()}
+                    state={state()}
+                    progress={status()?.progress}
+                  />
                   <If
                     when={status()?.connected && managed() && props.owner.scope.type !== "settings"}
                   >
@@ -154,13 +162,13 @@ export function Connection(props: {
                 }}
               >
                 <View style={{ flex: 1, minWidth: 120 }}>
-                  <DesignText
+                  <TaskStatus
                     testID="garmin-sync-state"
                     variant="caption"
-                    tone={syncing() ? "accent" : status()?.error ? "danger" : "muted"}
-                  >
-                    {connectionLabel()}
-                  </DesignText>
+                    label={connectionLabel()}
+                    state={state()}
+                    progress={status()?.progress}
+                  />
                 </View>
                 <If when={connectable()}>
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

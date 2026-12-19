@@ -752,8 +752,8 @@ impl RecordSnapshot {
             return Err("record calendar requires the declared confirmed-record index".into());
         }
         let requested = self.range(from, to)?;
-        if requested.1.days_since(requested.0) >= 42 {
-            return Err("record calendar requires at most 42 inclusive days".into());
+        if requested.1.days_since(requested.0) >= navi_extensions::MAX_CALENDAR_DAYS.into() {
+            return Err("record calendar requires at most 366 inclusive days".into());
         }
         let matching = self.matching(kinds, search, weights_only, cancellation)?;
         let days = (0..=requested.1.days_since(requested.0))
@@ -1300,9 +1300,19 @@ mod tests {
             snap.days(&start, &end, &[Kind::Weight], None, true)
                 .is_err()
         );
+        let full = snap
+            .days(&first.to_string(), &today.to_string(), &body, None, false)
+            .unwrap();
+        assert_eq!(full.index.days.len(), 100);
         assert!(
-            snap.days(&first.to_string(), &today.to_string(), &body, None, false)
-                .is_err()
+            snap.days(
+                &first.plus_days(-1).to_string(),
+                &today.to_string(),
+                &body,
+                None,
+                false
+            )
+            .is_err()
         );
         let without_index = snapshot_for(&reader(false), &Scope::Page, &query).unwrap();
         assert!(
@@ -1525,9 +1535,11 @@ mod tests {
             assert!(Arc::ptr_eq(&kind,&copied.kind_index(RecordType::Transaction,&cancellation).unwrap().unwrap()));
             let wrong_day = RecordRef { day: local.clone(), ..detail_ref.clone() };
             assert!(copied.prepare_detail(&wrong_day, &cancellation).is_err());
-            let calendar = copied.prepare_days(&today.plus_days(-41).to_string(), &today.to_string(), &kinds, None, false, &cancellation).unwrap();
-            assert_eq!(calendar.index.days.len(), 42);
-            assert_eq!(original.cached_days(), 42);
+            let calendar = copied.prepare_days(&today.plus_days(-365).to_string(), &today.to_string(), &kinds, None, false, &cancellation).unwrap();
+            calendar.check().unwrap();
+            assert_eq!(calendar.index.days.len(), 366);
+            assert_eq!(original.cached_days(), 366);
+            assert!(copied.prepare_days(&today.plus_days(-366).to_string(), &today.to_string(), &kinds, None, false, &cancellation).is_err());
             // Search is a distinct exact filter, normalized once. Repeated
             // pagination and calendar requests share its match projection.
             let search = copied.matching(&kinds, Some(" fixture "), false, &cancellation).unwrap();

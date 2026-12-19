@@ -206,4 +206,14 @@ export const en: Readonly<Record<string, string>> = {
   "1n4ustv": "Load more balances",
   // 收付计划
   ibk54s: "Plans",
+  // 无预计收付
+  bemrqm: "Nothing scheduled",
+  // 每日净额
+  bsh9je: "Daily net",
+  // 净流入
+  g6z30t: "Net inflow",
+  // 净流出
+  "173ubpc": "Net outflow",
+  // 全部日期
+  "4d94n9": "All dates",
 };

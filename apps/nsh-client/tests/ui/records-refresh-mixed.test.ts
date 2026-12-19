@@ -18,6 +18,39 @@ const meals = Array.from({ length: 40 }, (_, index) => ({
   ],
 }));
 
+test("The year view opens a recorded day without loading a year of rows", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    clock: { time: fixtureTime },
+    reducedMotion: true,
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: [
+      meals[0],
+      { ...meals[1], day: "2026-02-15", logged_at_ms: Date.parse("2026-02-15T12:00:00Z") },
+    ] }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("id:native-today-overview");
+  await app.press("label:Records");
+  await app.waitFor("text:Refresh meal 01");
+  const action = (id: string) => `id:extension-action-${id}`;
+  await app.press(action("record-tools"));
+  await app.press(action("year-overview"));
+  await app.waitFor(action("year-month-2"));
+  await app.press(action("previous-year"));
+  await app.waitFor("text:2025");
+  await app.press(action("next-year"));
+  await app.waitFor("text:2026");
+  await app.waitFor(action("year-month-2"));
+  await app.press(action("year-month-2"));
+  await app.waitFor(action("year-day-2026-02-15"));
+  expect(app.shows(action("year-day-2026-02-14"))).toBe(false);
+  await app.press(action("year-day-2026-02-15"));
+  await app.waitFor("text:Refresh meal 02");
+  await app.waitFor("text:Refresh meal 01", { state: "gone" });
+  expect(app.shows("id:record-year")).toBe(false);
+}, 60000);
+
 test("Today corrects recent records without opening details or losing the tab", async () => {
   const recent = meals.slice(-3);
   recent[2] = {

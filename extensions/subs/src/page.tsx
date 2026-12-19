@@ -1,4 +1,6 @@
 import { NativePages } from "naviwealth/native";
+import { shiftDay } from "naviwealth-sdk/dates";
+import { civilDate } from "naviwealth-sdk/format";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, section } from "naviwealth-sdk/runtime";
 import {
@@ -15,6 +17,7 @@ import {
   DesignText,
   FocusBand,
   Hairline,
+  Heatmap,
   InfoRow,
   Metric,
   Note,
@@ -200,6 +203,30 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
   const days = signal<7 | 30>(7);
   const flow = computed(() => cashFlow(props.active, props.today, days(), props.accounts));
   const show = signal(false);
+  const selection = signal<string | null>(null);
+  const chosen = () => flow().calendar.find((g) => g.day === selection());
+  const points = computed(() => {
+    const groups = new Map(flow().calendar.map((g) => [g.day, g.net]));
+    const abs = (n: bigint) => (n < 0n ? -n : n);
+    let peak = 1n;
+    for (const net of groups.values()) {
+      if (abs(net) > peak) {
+        peak = abs(net);
+      }
+    }
+    return Array.from({ length: days() }, (_, i) => {
+      const day = shiftDay(props.today, i);
+      const net = groups.get(day);
+      return net === undefined
+        ? { day, value: null, label: tr("无预计收付") }
+        : {
+            day,
+            value: net === 0n ? 0 : 25 + Number((abs(net) * 75n) / peak),
+            label: yuan(net),
+            caution: net < 0n,
+          };
+    });
+  });
   return (
     <View style={{ gap: 8 }}>
       <ActionRow
@@ -220,18 +247,60 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
             { id: "week", value: "7", label: tr("7 天") },
             { id: "month", value: "30", label: tr("30 天") },
           ]}
-          onChange={(v) => days.set(v === "7" ? 7 : 30)}
+          onChange={(v) => {
+            selection.set(null);
+            days.set(v === "7" ? 7 : 30);
+          }}
         />
-        <Outlook flow={flow()} />
-        <Note>{tr("仅按生效计划估算日终余额。信用消费在还款时计入现金流。")}</Note>
+        <If when={flow().calendar.length > 0}>
+          <Heatmap
+            label={tr("每日净额")}
+            unit={`${civilDate(props.today)} – ${civilDate(shiftDay(props.today, days() - 1))}`}
+            points={points()}
+            max={100}
+            selected={chosen()?.day}
+            actionPrefix="flow"
+            onDay={(day) => selection.set(selection() === day ? null : day)}
+          />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <If when={!chosen()}>
+              <DesignText tone="accent" variant="caption">
+                {tr("净流入")}
+              </DesignText>
+              <DesignText tone="caution" variant="caption">
+                {tr("净流出")}
+              </DesignText>
+            </If>
+            <If when={!!chosen()}>
+              <View style={{ flex: 1 }}>
+                <DesignText numeric variant="headline">
+                  {chosen()?.day} · {yuan(chosen()?.net ?? 0n)}
+                </DesignText>
+              </View>
+              <Action
+                id="clear-flow"
+                variant="quiet"
+                size="compact"
+                label={tr("全部日期")}
+                run={() => selection.set(null)}
+              />
+            </If>
+          </View>
+        </If>
+
         <If when={!flow().calendar.length}>
           <Note>{tr("期间没有预计收付。")}</Note>
         </If>
-        <Each of={flow().calendar} key={(g) => g.day}>
+        <Each
+          of={flow().calendar.filter((g) => !chosen() || g.day === chosen()?.day)}
+          key={(g) => g.day}
+        >
           {(g) => (
             <View style={{ gap: 4 }}>
               <Hairline />
-              <DesignText variant="callout">{`${g().day} · ${yuan(g().net)}`}</DesignText>
+              <If when={!chosen()}>
+                <DesignText variant="callout">{`${g().day} · ${yuan(g().net)}`}</DesignText>
+              </If>
               <Each of={g().items} key={(i) => i.bill.key}>
                 {(i) => (
                   <InfoRow
@@ -244,6 +313,8 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
             </View>
           )}
         </Each>
+        <Outlook flow={flow()} />
+        <Note>{tr("仅按生效计划估算日终余额。信用消费在还款时计入现金流。")}</Note>
       </If>
     </View>
   );

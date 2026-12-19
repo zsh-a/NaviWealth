@@ -238,8 +238,8 @@ impl Query {
                 if kinds.contains(&RecordType::Draft) {
                     return Err("record calendar only exposes confirmed kinds".into());
                 }
-                checked_day_interval(from, to, 42)
-                    .ok_or("record calendar requires at most 42 inclusive days")?;
+                checked_day_interval(from, to, crate::MAX_CALENDAR_DAYS)
+                    .ok_or("record calendar requires at most 366 inclusive days")?;
             }
             Self::PendingDrafts { page } => page.check()?,
             Self::Record { record } => {

@@ -555,7 +555,7 @@ fn error_message(error: Signal<Option<String>>) -> impl IntoElement {
 
 /// The compact selection footer and the final receipt use the same exact,
 /// per-currency totals. A transfer has no income or expense.
-fn totals(summary: &Summary) -> impl Iterator<Item = (&'static str, String)> + '_ {
+pub(crate) fn totals(summary: &Summary) -> impl Iterator<Item = (&'static str, String)> + '_ {
     summary.amounts.iter().flat_map(|(&currency, totals)| {
         [
             (tr::copy("Spending", "支出"), totals.spending),

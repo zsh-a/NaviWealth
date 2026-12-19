@@ -26,6 +26,7 @@ type Action = (SharedString, Rc<dyn Fn()>);
 
 #[derive(Clone)]
 struct Message {
+    success: bool,
     text: SharedString,
     action: Option<Action>,
     shown_at: Instant,
@@ -69,7 +70,19 @@ fn state() -> Signal<State> {
 
 /// Shows `text`, with an optional action.
 pub fn show_toast(text: impl Into<SharedString>, action: Option<Action>) {
-    let text = text.into();
+    show(text.into(), action, false);
+}
+
+pub(crate) fn show_success(text: impl Into<SharedString>, action: Option<Action>) {
+    super::haptics::outcome(true);
+    show(text.into(), action, true);
+}
+
+pub(crate) fn visible() -> bool {
+    state().with(|s| s.manager.iter().next().is_some())
+}
+
+fn show(text: SharedString, action: Option<Action>, success: bool) {
     // The home surface remains mounted while a modal mirrors the toast. Announce
     // on creation, rather than on each Toast mount, to read this message once.
     announce_for_accessibility(text.to_string());
@@ -81,6 +94,7 @@ pub fn show_toast(text: impl Into<SharedString>, action: Option<Action>) {
         s.manager.push(
             s.next,
             Message {
+                success,
                 text,
                 action,
                 shown_at,
@@ -142,6 +156,7 @@ pub fn toast_host(bottom: impl Fn() -> f32 + 'static) -> impl IntoElement {
 
 #[derive(Clone, PartialEq)]
 struct Visible {
+    success: bool,
     id: u64,
     text: SharedString,
     action: Option<SharedString>,
@@ -186,6 +201,7 @@ fn message_elements(inline: bool) -> impl IntoElement {
             s.manager
                 .iter()
                 .map(|(id, m, status)| Visible {
+                    success: m.success,
                     id: *id,
                     text: m.text.clone(),
                     action: m.action.as_ref().map(|(label, _)| label.clone()),
@@ -257,6 +273,11 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
         .min_h(px(52.0))
         .rounded(px(20.0))
         .style_with(super::material::floating)
+        .child(
+            initial
+                .success
+                .then(|| super::icon(super::Icon::Check, 18.0, color::positive())),
+        )
         .child(
             text(initial.text)
                 .typo(Type::Callout)

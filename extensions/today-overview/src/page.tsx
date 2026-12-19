@@ -13,16 +13,17 @@ import {
   DesignIcon,
   DesignText,
   DisclosureChevron,
-  duration,
   FocusBand,
   IconAction,
   Metric,
   Note,
+  ProgressTrack,
   palette,
   pressed,
   QueryContent,
   Reveal,
   reflowOnChange,
+  rollingMotion,
   Screen,
   TabQueryContent,
 } from "naviwealth-sdk/ui";
@@ -55,29 +56,6 @@ function grouped(value: number) {
 }
 
 /** A horizontal progress track; `over` tints the fill as a caution. */
-function Track(props: { ratio: number; over: boolean; label: string }) {
-  const p = palette();
-  return (
-    <View
-      accessibilityLabel={props.label}
-      style={{ height: 4, borderRadius: 2, backgroundColor: p().track, overflow: "hidden" }}
-    >
-      <View
-        style={{
-          height: 4,
-          width: "100%",
-          clipPath: `inset(0 ${100 - Math.max(0, Math.min(100, props.ratio * 100))}% 0 0 round 2px)`,
-          transitionProperty: "clip-path",
-          transitionDuration: duration("chart"),
-          transitionTimingFunction: "ease-out",
-          backgroundColor: props.over ? p().caution : p().accent,
-          borderRadius: 2,
-        }}
-      />
-    </View>
-  );
-}
-
 function hasSpending(s: SpendingSummary) {
   return !!s.budget || s.spending.length > 0;
 }
@@ -298,7 +276,11 @@ function Intake(
             activeStyle={pressed("row")}
           >
             {goal !== null && goal > 0 && (
-              <Track ratio={n.kcal / goal} over={n.kcal > goal} label={tr("热量目标进度")} />
+              <ProgressTrack
+                ratio={n.kcal / goal}
+                over={n.kcal > goal}
+                label={tr("热量目标进度")}
+              />
             )}
             <View
               style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 8 }}
@@ -326,6 +308,18 @@ function Intake(
 
 function Spending(props: TodayActions & { summary: SpendingSummary; paired: boolean }) {
   const budgetOpen = signal(false);
+  const amountMotion = rollingMotion(() => props.summary.spending[0]?.minor);
+  const budgetMotion = rollingMotion(() => {
+    const s = props.summary;
+    return (
+      s.budget &&
+      [
+        s.budget.allowance_minor,
+        s.budget.paid_today_minor,
+        s.spending.find((i) => i.currency === "CNY")?.minor,
+      ].join(":")
+    );
+  });
   return () => {
     const s = props.summary;
     if (!hasSpending(s)) {
@@ -410,11 +404,15 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
               {first && digits ? (
                 <>
                   <FigureLabel label={tr("今日支出")} />
-                  <Metric
-                    value={digits}
-                    scale={props.paired ? "report" : "display"}
-                    accessibilityLabel={amount(first.minor, first.currency)}
-                  />
+                  <View style={{ overflow: "hidden" }}>
+                    <View style={amountMotion}>
+                      <Metric
+                        value={digits}
+                        scale={props.paired ? "report" : "display"}
+                        accessibilityLabel={amount(first.minor, first.currency)}
+                      />
+                    </View>
+                  </View>
                 </>
               ) : (
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
@@ -436,7 +434,7 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
             {allowance !== null && balance !== null && budget && (
               <>
                 {allowance > 0n && availableSpent > 0n && (
-                  <Track
+                  <ProgressTrack
                     ratio={Number(availableSpent) / Number(allowance)}
                     over={over}
                     label={tr("今日预算进度")}
@@ -455,29 +453,37 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
                     backgroundColor: "transparent",
                   }}
                 >
-                  <View style={{ flexShrink: 1 }}>
-                    <DesignText
-                      variant="subhead"
-                      numeric
-                      tone={over || balance < 0n ? "caution" : "accent"}
-                      testID="today-allowance"
-                    >
-                      {balance < 0n
-                        ? tr("本月预算已用完 · 超出 %{v}", {
-                            v: displayAmount((-balance).toString(), "CNY"),
-                          })
-                        : balance === 0n
-                          ? tr("本月预算已用完")
-                          : allowance <= 0n && budget.reserved_minor === "0" && paid === 0n
-                            ? tr("本月还剩 %{v}", { v: displayAmount(balance.toString(), "CNY") })
-                            : over
-                              ? tr("超出今日额度 %{v}", {
-                                  v: displayAmount((availableSpent - allowance).toString(), "CNY"),
-                                })
-                              : tr("今日可花 %{v}", {
-                                  v: displayAmount((allowance - availableSpent).toString(), "CNY"),
-                                })}
-                    </DesignText>
+                  <View style={{ flexShrink: 1, overflow: "hidden" }}>
+                    <View style={budgetMotion}>
+                      <DesignText
+                        variant="subhead"
+                        numeric
+                        tone={over || balance < 0n ? "caution" : "accent"}
+                        testID="today-allowance"
+                      >
+                        {balance < 0n
+                          ? tr("本月预算已用完 · 超出 %{v}", {
+                              v: displayAmount((-balance).toString(), "CNY"),
+                            })
+                          : balance === 0n
+                            ? tr("本月预算已用完")
+                            : allowance <= 0n && budget.reserved_minor === "0" && paid === 0n
+                              ? tr("本月还剩 %{v}", { v: displayAmount(balance.toString(), "CNY") })
+                              : over
+                                ? tr("超出今日额度 %{v}", {
+                                    v: displayAmount(
+                                      (availableSpent - allowance).toString(),
+                                      "CNY",
+                                    ),
+                                  })
+                                : tr("今日可花 %{v}", {
+                                    v: displayAmount(
+                                      (allowance - availableSpent).toString(),
+                                      "CNY",
+                                    ),
+                                  })}
+                      </DesignText>
+                    </View>
                   </View>
                   <DisclosureChevron expanded={budgetOpen()} size={13} />
                 </Button>

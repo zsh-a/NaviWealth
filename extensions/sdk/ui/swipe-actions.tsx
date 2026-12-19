@@ -11,7 +11,7 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX, ViewRef } from "nsh/types";
-import { selectionHaptic } from "./haptics";
+import { selectionHaptic, thresholdHaptic } from "./haptics";
 import { pressed } from "./motion";
 import { DesignIcon, type IconName, palette } from "./primitives";
 
@@ -112,7 +112,7 @@ export function SwipeActions(props: {
       onTouchMoveCapture={(e) => {
         if (dragging && !ticked && crossed(e.pageX - origin)) {
           ticked = true;
-          selectionHaptic();
+          thresholdHaptic();
         }
       }}
       onPanStart={

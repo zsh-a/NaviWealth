@@ -1,6 +1,7 @@
 //! The app shell: the home at the bottom of the navigation stack and the
 //! pages the routes open over it. No page logic here.
 
+mod activity;
 use nsh_base::nav_stack;
 use nsh_core::prelude::*;
 

@@ -320,7 +320,11 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "Remember to walk for short trips.")?;
     provider.wait_for_requests(2)?;
+    app.press_ready("label:Back")?;
+    app.wait(Duration::from_millis(800))?;
+    app.press_ready("id:home-activity")?;
     app.press_ready("text:Stop")?;
+    app.wait_for_gone("id:home-activity", GONE)?;
     app.wait_for_gone("text:Stop", GONE)?;
     let before = records(dir.path(), "assistant_sessions");
     assert_eq!(before[0]["status"], "interrupted");
@@ -331,7 +335,14 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Personal Agent")?;
     app.wait_for("Walk for short trips.")?;
+    app.press_ready("text:Continue")?;
+    app.wait_for_gone("text:Continue", GONE)?;
     settle();
+    assert!(
+        records(dir.path(), "assistant_sessions")[0]["composer"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("Continue from the last completed step."))
+    );
     assert_eq!(provider.requests().len(), 2);
     assert_eq!(
         records(dir.path(), "assistant_sessions")[0]["pending"],

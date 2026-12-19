@@ -439,6 +439,9 @@ fn shell_with_height(
         })
         .on_open_change(move |event: &SheetEvent| {
             if let SheetEvent::OpenChange(false, reason) = event {
+                if matches!(reason, OpenChangeReason::Swipe) {
+                    super::haptics::threshold();
+                }
                 close(*reason);
             }
         })

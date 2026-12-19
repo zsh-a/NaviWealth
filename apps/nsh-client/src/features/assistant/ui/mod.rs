@@ -1178,6 +1178,34 @@ fn message_markdown(message: ReadSignal<DisplayRow>, tint: AdaptiveColor) -> imp
 #[derive(Clone, Copy)]
 struct RetryTarget(Memo<Option<(String, String)>>);
 
+// Continue in the existing conversation without resubmitting the failed
+// request, replacing a draft, or executing a tool before the owner sends.
+fn can_continue(id: &str) -> bool {
+    !assistant::busy()
+        && assistant::can_compose()
+        && assistant::with_current(|current| {
+            current.is_some_and(|session| {
+                session.composer.is_empty()
+                    && session.composer_day.is_none()
+                    && session.attachments.is_empty()
+                    && session.editing_capture.is_none()
+                    && session.editing_extension.is_none()
+                    && session.retry_attempt().is_some_and(|(_, attempt, _)| {
+                        attempt.id == id
+                            && attempt.run_steps.iter().any(|step| {
+                                matches!(
+                                    step,
+                                    assistant::model::RunStep::Tool {
+                                        phase: assistant::model::ToolPhase::Completed,
+                                        ..
+                                    }
+                                )
+                            })
+                    })
+            })
+        })
+}
+
 fn recovery(id: Memo<String>, error: Signal<Option<String>>) -> impl IntoElement {
     let thread = use_context::<ThreadScroll>().expect("conversation scroll context");
     let target = use_context::<RetryTarget>().expect("active request").0;
@@ -1187,6 +1215,7 @@ fn recovery(id: Memo<String>, error: Signal<Option<String>>) -> impl IntoElement
         if key != id.get() {
             return None;
         }
+        let continue_key = key.clone();
         Some(
             view()
                 .mt_1()
@@ -1211,8 +1240,27 @@ fn recovery(id: Memo<String>, error: Signal<Option<String>>) -> impl IntoElement
                                 .text_color(color::muted())
                         })),
                 )
-                .child(
+                .flex_wrap()
+                .child(when(move || can_continue(&id.get()), move || {
+                    let attempt = continue_key.clone();
                     Btn::tonal()
+                        .size(Size::Small)
+                        .label(|| copy("Continue", "继续").into())
+                        .on_press(move || {
+                            if can_continue(&attempt) {
+                                let result = assistant::set_composer(copy(
+                                    "Continue from the last completed step. Check existing results first and do not repeat completed actions.",
+                                    "请先核对已有结果，从上次中断处继续，不要重复已完成的操作。"
+                                ).into());
+                                if result.is_ok() {
+                                    thread.latest();
+                                }
+                                report(error, result);
+                            }
+                        })
+                }))
+                .child(
+                    Btn::ghost()
                         .size(Size::Small)
                         .icon(Icon::Refresh)
                         .label(|| copy("Retry", "重试").into())

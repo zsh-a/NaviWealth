@@ -41,6 +41,11 @@ impl Design {
         computed(|| settings::with(|s| style_key(s.theme, s.visual_effects)))
     }
 
+    /// A discrete drag boundary. Host and signed pages share the motor limit.
+    pub fn detent(_cx: &mut ModuleCx) {
+        super::haptics::detent();
+    }
+
     /// Bottom area occupied by the floating dock on the four main pages.
     pub fn dock_clearance(_cx: &mut ModuleCx) -> f32 {
         if crate::shell::nav::open().is_empty() {

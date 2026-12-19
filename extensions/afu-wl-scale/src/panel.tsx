@@ -2,6 +2,7 @@ import type { MeasurementPreview as Preview } from "naviwealth-sdk/measurements"
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import {
   duration,
+  rollingMotion,
   Action as SharedAction,
   textStyle as typography,
   palette as usePalette,
@@ -44,6 +45,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
     cancel,
     openProfile,
   } = createScaleSession(props, labels, props.close, props.busy);
+  const weightMotion = rollingMotion(() => liveReading()?.weight_grams.toString());
   const locked = () => props.busy() || preferences.saving();
   const algorithmLocked = computed(
     () =>
@@ -284,26 +286,30 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
           <If when={liveReading() && !preview()}>
             <View testID="scale-live-reading" style={{ gap: 8 }}>
               <Text style={noteStyle()}>{labels.liveWeight}</Text>
-              <Text
-                accessibilityLabel={`${labels.liveWeight} ${((liveReading()?.weight_grams ?? 0) / 1000).toFixed(2)} kg`}
-                style={{
-                  ...typography("display"),
-                  fontVariant: ["tabular-nums"],
-                  color: palette().ink,
-                }}
-              >
-                {((liveReading()?.weight_grams ?? 0) / 1000).toFixed(2)}
-                <Text
-                  style={{
-                    fontSize: typography("caption").fontSize,
-                    fontWeight: typography("caption").fontWeight,
-                    lineHeight: typography("display").lineHeight,
-                    color: palette().muted,
-                  }}
-                >
-                  {" kg"}
-                </Text>
-              </Text>
+              <View style={{ overflow: "hidden" }}>
+                <View style={weightMotion}>
+                  <Text
+                    accessibilityLabel={`${labels.liveWeight} ${((liveReading()?.weight_grams ?? 0) / 1000).toFixed(2)} kg`}
+                    style={{
+                      ...typography("display"),
+                      fontVariant: ["tabular-nums"],
+                      color: palette().ink,
+                    }}
+                  >
+                    {((liveReading()?.weight_grams ?? 0) / 1000).toFixed(2)}
+                    <Text
+                      style={{
+                        fontSize: typography("caption").fontSize,
+                        fontWeight: typography("caption").fontWeight,
+                        lineHeight: typography("display").lineHeight,
+                        color: palette().muted,
+                      }}
+                    >
+                      {" kg"}
+                    </Text>
+                  </Text>
+                </View>
+              </View>
               <Text style={noteStyle()}>{labels.liveHint}</Text>
             </View>
           </If>

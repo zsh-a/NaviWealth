@@ -490,28 +490,8 @@ export const en: Readonly<Record<string, string>> = {
   yv0rxi: "Goal %{v} kcal",
   // 查看当天记录
   "1y579hi": "Records for this day",
-  // 日
-  qsy6ow: "S",
-  // 一
-  "1hqqsf": "M",
-  // 二
-  "12482qz": "T",
-  // 三
-  "3fnyn8": "W",
-  // 四
-  q67h2y: "T",
-  // 五
-  "14c4war": "F",
-  // 六
-  "1sgquew": "S",
   // 未记录
   japs06: "No entry",
-  // 低于或达到目标
-  "1js0b9g": "At or below goal",
-  // 高于目标
-  "1egfq7c": "Above goal",
-  // 颜色越深偏差越大
-  "13dgv5k": "Darker means further from goal",
   // 日均摄入 · 已记录 %{logged_days} 天 · 前期 %{v}（%{logged_days1} 天）
   "1ssjdwm": "Days logged: %{logged_days} · previous %{v} (%{logged_days1} days)",
   // 已记录 %{days} 天

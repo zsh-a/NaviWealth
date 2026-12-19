@@ -104,4 +104,22 @@ export const en: Readonly<Record<string, string>> = {
   "1c5rev5": "Weight records only",
   // 管理追踪
   k33ya1: "Manage trackers",
+  // 记录 %{n} 天
+  ue0dk: "%{n} days logged",
+  // 上年
+  "1pvgw7f": "Previous",
+  // 下年
+  "1qflsii": "Next",
+  // 收起
+  gk08uy: "Close",
+  // 每月记录天数
+  wfv78g: "Days logged per month",
+  // 全年
+  "1hu5zix": "All months",
+  // 年度热力图
+  "1vpsvbf": "Year in pixels",
+  // 这一年没有匹配的记录
+  "1vt001v": "No matching records this year",
+  // %{n} 天
+  "1e6v3l7": "%{n}d",
 };

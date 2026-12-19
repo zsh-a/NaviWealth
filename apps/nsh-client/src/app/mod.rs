@@ -19,6 +19,10 @@ use nsh_core::prelude::*;
 /// Open and validate the local snapshot before exposing actionable UI. Heavy
 /// reads execute off the engine; only committed mirrors are published here.
 pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    if !_test_mode {
+        spawn(crate::ui::haptics::detect_motor());
+    }
     let seed = data_dir().map(|dir| dir.join("catalog-seed.ndjson"));
     // Verify immutable installers alongside SQLite preparation. The registry
     // still consumes the same OnceLock result and checks every stored revision.

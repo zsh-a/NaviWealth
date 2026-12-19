@@ -30,6 +30,9 @@ pub const MAX_RECORDS_RESULT_BYTES: usize = 224 * 1024;
 /// window without increasing the row or payload limit of a single response.
 const MAX_RECORD_HISTORY_DAYS: u16 = 3660;
 
+/// One leap year of daily summaries, never full journal entries.
+pub const MAX_CALENDAR_DAYS: u16 = 366;
+
 /// Exact native record categories that a package asks permission to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -693,8 +696,8 @@ impl RecordsResult {
 
 impl RecordDaysResult {
     pub fn check(&self) -> Result<(), String> {
-        let (from, to) = checked_day_interval(&self.from, &self.to, 42)
-            .ok_or("record calendar requires at most 42 inclusive days")?;
+        let (from, to) = checked_day_interval(&self.from, &self.to, MAX_CALENDAR_DAYS)
+            .ok_or("record calendar requires at most 366 inclusive days")?;
         if !valid_kinds(&self.kinds) {
             return Err("invalid record calendar kinds".into());
         }
@@ -1006,7 +1009,7 @@ pub(crate) mod tests {
         invalid.kinds.push(RecordType::Draft);
         assert!(invalid.check().is_err());
         let mut invalid = result;
-        invalid.from = "2026-10-25".into();
+        invalid.from = "2025-12-05".into();
         assert!(invalid.check().is_err());
     }
 
@@ -1086,12 +1089,12 @@ pub(crate) mod tests {
             },
         };
         assert!(
-            days("2026-10-26", weight_kinds.clone())
+            days("2025-12-06", weight_kinds.clone())
                 .check_context(&manifest, &grants, &inputs, None)
                 .is_ok()
         );
         assert!(
-            days("2026-10-25", weight_kinds.clone())
+            days("2025-12-05", weight_kinds.clone())
                 .check_context(&manifest, &grants, &inputs, None)
                 .is_err()
         );

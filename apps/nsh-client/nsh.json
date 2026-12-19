@@ -38,6 +38,7 @@
       "ble.connect",
       "ble.disconnect",
       "ble.write",
+      "haptics.motor",
       "storage.exportCache",
       "storage.pickBackup",
       "accessibility.status",

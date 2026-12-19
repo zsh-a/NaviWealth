@@ -36,6 +36,7 @@ enum TraceTone {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct TraceSummary {
+    completed: usize,
     failures: usize,
     running: bool,
     interrupted: bool,
@@ -53,6 +54,7 @@ impl TraceSummary {
                         matches!(outcome, RoundOutcome::Aborted | RoundOutcome::Length);
                 }
                 RunStep::Tool { phase, .. } => {
+                    summary.completed += usize::from(*phase == ToolPhase::Completed);
                     summary.running |= *phase == ToolPhase::Running;
                     summary.failures += usize::from(*phase == ToolPhase::Failed);
                     summary.interrupted |=
@@ -147,6 +149,10 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
     };
     view()
         .gap_1()
+        .style_when(
+            move || open.get() || summary.get().completed > 0,
+            |s| s.rounded(px(radius::FIELD)).bg(color::surface_2()).px_3(),
+        )
         .child(dynamic(move || {
             status.get().filter(|_| open.get()).map(|v| {
                 text(v)
@@ -188,7 +194,11 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 },
             ),
             button()
-                .on_press(move || open.update(|open| *open = !*open))
+                .test_id("assistant-run-details")
+                .on_press(move || {
+                    crate::ui::haptics::selection();
+                    open.update(|open| *open = !*open);
+                })
                 .flex_row()
                 .items_center()
                 .gap_2()
@@ -196,7 +206,6 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 .py_1()
                 .expanded(move || Some(open.get()))
                 .rounded(px(radius::FIELD))
-                .style_when(move || open.get(), |s| s.bg(color::surface_2()).px_3())
                 .transition_colors()
                 .duration(motion::INSTANT)
                 .hover(|s| s.bg(color::sunken()))
@@ -227,6 +236,19 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                     .min_w(px(0.0))
                     .number_of_lines(2),
                 )
+                .child(dynamic(move || {
+                    let n = summary.get().completed;
+                    (n > 0 && !(summary.get().running && status.get().is_some())).then(|| {
+                        text(if s().lang == Lang::Zh {
+                            format!("已完成 {n} 步")
+                        } else {
+                            format!("{n} done")
+                        })
+                        .typo(Type::Caption)
+                        .text_color(color::positive())
+                        .tabular_nums()
+                    })
+                }))
                 .child(disclosure_chevron(open)),
         ))
 }
@@ -452,6 +474,15 @@ mod tests {
             phase: ToolPhase::Failed,
             error: None,
         };
+        let completed = RunStep::Tool {
+            name: "read".into(),
+            call_id: "2".into(),
+            phase: ToolPhase::Completed,
+            error: None,
+        };
+        let partial = TraceSummary::from_steps(&[completed, prior_failure.clone()]);
+        assert_eq!(partial.completed, 1);
+        assert_eq!(partial.tone(), TraceTone::Failed);
         let round = |outcome| RunStep::Round { number: 2, outcome };
         let active =
             TraceSummary::from_steps(&[prior_failure.clone(), round(RoundOutcome::Running)]);
