@@ -781,68 +781,71 @@ function Timeline(props: {
               )
             }
           >
-            {(group, position) => (
-              <View>
-                {!focus && (
-                  <View
-                    style={{
-                      position: "sticky",
-                      top: tabsHeight(),
-                      zIndex: 1,
-                      ...glassStyle(p(), "date"),
-                      // Keep the tint on the stationary canvas. Sample moving
-                      // content only near the pinned date and its successor.
-                      ...(position() > leading() + 1 ? { backdropFilter: "none" as const } : {}),
-                    }}
-                  >
-                    <If
-                      when={group().detail}
-                      else={
-                        <View style={{ paddingVertical: 8, paddingHorizontal: p().gutter }}>
-                          <DesignText variant="headline">
-                            {dateLabel(group().day, current()).date}
-                          </DesignText>
-                        </View>
-                      }
+            {(group, position) => {
+              // Only the pinned band and its neighbour on either side can
+              // cross moving text. Older recycled groups need no sampling.
+              const sampling = computed(() => Math.abs(position() - leading()) <= 1);
+              return (
+                <View>
+                  {!focus && (
+                    <View
+                      style={{
+                        position: "sticky",
+                        top: tabsHeight(),
+                        zIndex: 1,
+                        ...glassStyle(p(), "date"),
+                        ...(!sampling() ? { backdropFilter: "none" as const } : {}),
+                      }}
                     >
-                      {(day) => (
-                        <DateBand
-                          day={day()}
-                          kind={shown().kind}
-                          filtered={shown().filtered}
-                          current={current()}
-                        />
-                      )}
-                    </If>
-                  </View>
-                )}
-                <If
-                  when={dense(group())}
-                  else={
-                    <Each of={group().items} key={(item) => item.key}>
-                      {(item) => record(item)}
-                    </Each>
-                  }
-                >
-                  {/* A page may extend just this day. Let its row count,
-                      rather than the unchanged date count, re-arm paging. */}
-                  <List<TimelineItem>
-                    viewport="parent"
-                    each={group().items}
-                    keyExtractor={(item) => item.key}
-                    estimatedItemSize={68}
-                    loadMoreThreshold={1}
-                    onLoadMore={() => {
-                      if (group().day === days().at(-1)?.day) {
-                        query.loadMore();
-                      }
-                    }}
+                      <If
+                        when={group().detail}
+                        else={
+                          <View style={{ paddingVertical: 8, paddingHorizontal: p().gutter }}>
+                            <DesignText variant="headline">
+                              {dateLabel(group().day, current()).date}
+                            </DesignText>
+                          </View>
+                        }
+                      >
+                        {(day) => (
+                          <DateBand
+                            day={day()}
+                            kind={shown().kind}
+                            filtered={shown().filtered}
+                            current={current()}
+                          />
+                        )}
+                      </If>
+                    </View>
+                  )}
+                  <If
+                    when={dense(group())}
+                    else={
+                      <Each of={group().items} key={(item) => item.key}>
+                        {(item) => record(item)}
+                      </Each>
+                    }
                   >
-                    {(item) => record(item)}
-                  </List>
-                </If>
-              </View>
-            )}
+                    {/* A page may extend just this day. Let its row count,
+                      rather than the unchanged date count, re-arm paging. */}
+                    <List<TimelineItem>
+                      viewport="parent"
+                      each={group().items}
+                      keyExtractor={(item) => item.key}
+                      estimatedItemSize={68}
+                      loadMoreThreshold={1}
+                      onLoadMore={() => {
+                        if (group().day === days().at(-1)?.day) {
+                          query.loadMore();
+                        }
+                      }}
+                    >
+                      {(item) => record(item)}
+                    </List>
+                  </If>
+                </View>
+              );
+            }}
           </ContinuousList>
         </If>
       </View>

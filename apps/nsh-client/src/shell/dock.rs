@@ -3,9 +3,8 @@
 
 use nsh_base::{tab, tabs};
 use nsh_core::{
-    TouchEvent, TouchPhase, TransformKind,
-    element::{AnimatedValue, ElementRef, LayoutTransition, Spring},
-    input::VelocityTracker,
+    PanActivation, TransformKind,
+    element::{AnimatedValue, ElementRef, Spring},
     prelude::*,
 };
 
@@ -31,8 +30,14 @@ fn gutter() -> f32 {
 }
 /// The bar's padding around the lens.
 const PAD: f32 = 4.0;
-fn travel() -> LayoutTransition {
-    LayoutTransition::spring(Spring::new(motion::LENS).damping_ratio(0.94))
+fn slot_width(width: f32) -> f32 {
+    (width - 2.0 * PAD).max(1.0) / Tab::ALL.len() as f32
+}
+
+// The finger locates the centre, but neither end of the lens can leave the track.
+fn lens_offset(x: f32, width: f32) -> f32 {
+    let slot = slot_width(width);
+    (x - PAD - slot * 0.5).clamp(0.0, slot * (Tab::ALL.len() - 1) as f32)
 }
 
 pub(crate) fn tab_name(tab: Tab) -> &'static str {
@@ -54,60 +59,66 @@ pub(crate) fn tab_index(tab: Tab) -> usize {
 
 /// The tab under `x` points from the bar's leading edge, `width` wide.
 fn tab_at(x: f32, width: f32) -> Tab {
-    let span = (width - 2.0 * PAD).max(1.0);
-    let slot = ((x - PAD) / span * Tab::ALL.len() as f32).floor();
+    let slot = ((x - PAD) / slot_width(width)).floor();
     Tab::ALL[slot.clamp(0.0, (Tab::ALL.len() - 1) as f32) as usize]
 }
 
-/// A finger on the bar: the lens goes where it is; lifting it after a drag
-/// onto another tab chooses that tab. A tap is left to the tab's own press,
-/// so the bar never second-guesses it.
-#[derive(Debug, Default)]
-struct Steer {
-    start: Option<Tab>,
-    dragged: bool,
-}
-
-impl Steer {
-    /// The tab the lens should be on while the finger is down, and the tab
-    /// to choose once it lifts.
-    fn touch(&mut self, phase: TouchPhase, under: Tab) -> (Option<Tab>, Option<Tab>) {
-        match phase {
-            TouchPhase::Start => {
-                *self = Steer {
-                    start: Some(under),
-                    dragged: false,
-                };
-                (Some(under), None)
-            }
-            TouchPhase::Move if self.start.is_some() => {
-                self.dragged |= self.start != Some(under);
-                (Some(under), None)
-            }
-            TouchPhase::End if self.start.is_some() => {
-                let commit = self.dragged.then_some(under);
-                *self = Steer::default();
-                (None, commit)
-            }
-            _ => {
-                *self = Steer::default();
-                (None, None)
-            }
-        }
-    }
-}
-
 pub(crate) fn dock() -> impl IntoElement {
-    let targets = std::array::from_fn(|_| element_ref());
+    let origin = element_ref();
     // The tab a finger is on, while one is down on the bar.
     let pressed: Signal<Option<Tab>> = signal(None);
     let lens_tab = move || pressed.get().unwrap_or_else(nav::tab);
-    let bar_width = stored(0.0_f32);
-    let drift = animated_value(0.0);
+    let bar_width = signal(0.0_f32);
+    let offset = animated_value(0.0);
+    let travel = Spring::new(motion::LENS).damping_ratio(0.94);
+    // While held, only the gesture writes the transform. On release (including
+    // cancellation) settle at the selected tab, also covering keyboard navigation.
+    effect(move || {
+        let width = bar_width.get();
+        let instant = reduce_motion();
+        if width > 0.0 && pressed.get().is_none() {
+            let target = slot_width(width) * tab_index(nav::tab()) as f32;
+            if instant {
+                offset.set(target);
+            } else {
+                offset.spring(target, travel);
+            }
+        }
+    });
     let stretch = animated_value(0.0);
-    let speed = stored(VelocityTracker::default());
-    let steer = stored(Steer::default());
+    // Android can dispatch the starting tab's press in the same frame as
+    // release when the pan stops just inside its neighbour. Consume it once.
+    let releasing = stored(false);
     let tick = crate::ui::haptics::drag_tick();
+    let scrub = move |event: &ResponderEvent| {
+        let width = bar_width.get_untracked();
+        // Page coordinates include the outer gutter, not the track padding.
+        let x = event.page.x.0 - untracked(gutter);
+        let under = tab_at(x, width);
+        let previous = pressed.get_untracked();
+        let instant = untracked(reduce_motion);
+        if !instant {
+            offset.set(lens_offset(x, width));
+        }
+        if previous != Some(under) {
+            if instant {
+                offset.set(slot_width(width) * tab_index(under) as f32);
+            }
+            if previous.unwrap_or_else(nav::tab) != under {
+                tick();
+                if !instant {
+                    stretch.spring(
+                        0.0,
+                        Spring {
+                            velocity: Some((event.gesture.vx.abs() / 260.0).min(4.6)),
+                            ..motion::PRESS
+                        },
+                    );
+                }
+            }
+            pressed.set(Some(under));
+        }
+    };
     view()
         .absolute()
         .left_0()
@@ -125,72 +136,36 @@ pub(crate) fn dock() -> impl IntoElement {
                 .pointer_events(PointerEvents::BoxNone)
                 .gap(px(10.0))
                 .child(
-                    // The touches of the whole bar steer the lens; the tabs inside
-                    // keep their own presses.
+                    // Claim only a horizontal pan. The child press must not
+                    // reselect its starting tab when a short drag ends.
                     view()
                         .flex_1()
                         .on_layout(move |b: &Bounds<Points>| {
-                            bar_width.replace(b.size.width.0);
+                            if bar_width.get_untracked() != b.size.width.0 {
+                                bar_width.set(b.size.width.0);
+                            }
                         })
-                        .on_touch(move |e: &TouchEvent| {
-                            let Some(point) = e.points.iter().find(|p| p.changed) else {
-                                return;
-                            };
-                            let width = bar_width.get();
-                            if width <= 0.0 {
-                                return; // Not laid out yet: the tabs' own presses suffice.
-                            }
-                            // page.x is in surface space. The gutter is the bar's
-                            // only left inset; do not subtract its layout origin twice.
-                            let x = point.page.x.0 - untracked(gutter);
-                            let under = tab_at(x, width);
-                            let velocity = speed.with(|tracker| {
-                                if e.phase == TouchPhase::Start {
-                                    *tracker = VelocityTracker::default();
-                                }
-                                tracker.add(e.timestamp, point.page);
-                                tracker.velocity().0.abs()
+                        .claim_touches(TouchClaim::on_pan(PanActivation::horizontal(
+                            px(7.0),
+                            px(8.0),
+                        )))
+                        .on_responder_grant(scrub)
+                        .on_responder_move(scrub)
+                        .on_responder_release(move |event: &ResponderEvent| {
+                            scrub(event);
+                            releasing.replace(true);
+                            spawn(async move {
+                                next_frame().await;
+                                releasing.replace(false);
                             });
-                            let was = pressed.get_untracked();
-                            let (now, commit) = steer.with(|steer| steer.touch(e.phase, under));
-                            if !untracked(reduce_motion) {
-                                if let Some(tab) = now {
-                                    // Lean within the slot without moving the glyph or target.
-                                    let slot = (width - 2.0 * PAD) / Tab::ALL.len() as f32;
-                                    let center = PAD + (tab_index(tab) as f32 + 0.5) * slot;
-                                    drift.spring(
-                                        ((x - center) * 0.16).clamp(-5.0, 5.0),
-                                        motion::PRESS,
-                                    );
-                                } else {
-                                    drift.spring(0.0, motion::PRESS);
-                                }
-                            } else {
-                                drift.set(0.0);
-                                stretch.set(0.0);
-                            }
-                            if now != was {
-                                if was.is_some() && now.is_some() {
-                                    tick();
-                                    // One optical impulse per boundary, at finger speed. The lens
-                                    // relaxes even when the drag pauses without lifting.
-                                    if !untracked(reduce_motion) {
-                                        stretch.spring(
-                                            0.0,
-                                            Spring {
-                                                velocity: Some((velocity / 260.0).min(4.6)),
-                                                ..motion::PRESS
-                                            },
-                                        );
-                                    }
-                                }
-                                pressed.set(now);
-                            }
-                            if let Some(chosen) = commit.filter(|t| *t != nav::tab()) {
-                                // The boundary crossing already supplied the selection tick.
+                            if let Some(chosen) =
+                                pressed.get_untracked().filter(|t| *t != nav::tab())
+                            {
                                 nav::select(chosen);
                             }
+                            pressed.set(None);
                         })
+                        .on_responder_terminate(move |_: &ResponderEvent| pressed.set(None))
                         .child(
                             tabs()
                                 .flex_row()
@@ -198,12 +173,17 @@ pub(crate) fn dock() -> impl IntoElement {
                                 .p(px(PAD))
                                 .test_id("floating-dock-bar")
                                 .style_with(material::dock_face)
-                                .child(lens(targets, pressed, lens_tab, drift, stretch))
-                                .children(
-                                    Tab::ALL.iter().zip(targets).map(|(tab_of, target)| {
-                                        tab_item(*tab_of, target, lens_tab)
-                                    }),
-                                ),
+                                .child(lens(origin, pressed, offset, stretch))
+                                .children(Tab::ALL.into_iter().map(|tab_of| {
+                                    tab_item(
+                                        tab_of,
+                                        (tab_of == Tab::ALL[0]).then_some(origin),
+                                        lens_tab,
+                                        move || {
+                                            releasing.get() || pressed.get_untracked().is_some()
+                                        },
+                                    )
+                                })),
                         ),
                 )
                 .child({
@@ -265,10 +245,9 @@ fn capture_button() -> impl IntoElement {
 
 /// The selected tab follows a drag without scaling text or shifting its baseline.
 fn lens(
-    targets: [ElementRef; 4],
+    origin: ElementRef,
     pressed: Signal<Option<Tab>>,
-    lens_tab: impl Fn() -> Tab + Copy + 'static,
-    drift: AnimatedValue,
+    offset: AnimatedValue,
     stretch: AnimatedValue,
 ) -> impl IntoElement {
     // Only the optical layer moves. Hit areas and label baselines stay fixed.
@@ -277,7 +256,6 @@ fn lens(
     effect(move || {
         if reduce_motion() {
             lift.set(0.0);
-            drift.set(0.0);
             stretch.set(0.0);
         } else {
             lift.spring(if down.get() { 1.0 } else { 0.0 }, motion::PRESS);
@@ -287,14 +265,14 @@ fn lens(
         .absolute()
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
-        // `follow` places it along the bar; its height is the bar's inside.
-        .follow(move || Some(targets[tab_index(lens_tab())]))
-        .follow_transition(move || (!reduce_motion()).then(travel))
+        // A single measured slot supplies the width. Crossing a label never
+        // retargets layout or starts a second animation under the finger.
+        .follow(move || Some(origin))
         .top(px(PAD))
         .bottom(px(PAD))
         .test_id("floating-dock-lens")
         .style_with(material::dock_lens)
-        .bind_translate_x(&drift)
+        .bind_translate_x(&offset)
         .bind_transform(
             TransformKind::ScaleX,
             &lift.interpolate(&[0.0, 1.0], &[1.0, 1.085]).add(&stretch),
@@ -310,14 +288,16 @@ fn lens(
 
 fn tab_item(
     tab_of: Tab,
-    target: ElementRef,
+    target: Option<ElementRef>,
     lens_tab: impl Fn() -> Tab + Copy + 'static,
+    dragging: impl Fn() -> bool + 'static,
 ) -> impl IntoElement {
     let chosen = move || nav::tab() == tab_of;
     // The lens and its label share the same selection role as in-page tabs.
+    let highlighted = computed(move || lens_tab() == tab_of);
     let tint = move || {
         let p = crate::ui::theme::active();
-        if lens_tab() == tab_of {
+        if highlighted.get() {
             p.accent_ink
         } else {
             p.on_glass_muted
@@ -332,6 +312,9 @@ fn tab_item(
     tab()
         .selected(chosen)
         .on_press(move |_: &()| {
+            if dragging() {
+                return;
+            }
             crate::ui::haptics::selection();
             if chosen() {
                 nav::retap(tab_of);
@@ -344,7 +327,7 @@ fn tab_item(
         .h(|| px(bar_height() - 2.0 * PAD))
         .rounded_full()
         // The lens's target: the whole tab.
-        .child(view().absolute().inset_0().element_ref(&target))
+        .child(target.map(|target| view().absolute().inset_0().element_ref(&target)))
         .child(
             view()
                 .flex_1()
@@ -361,10 +344,6 @@ fn tab_item(
                         .text_center()
                         .max_w(relative(1.0))
                         .font_weight(FontWeight::MEDIUM)
-                        .style_when(
-                            move || lens_tab() == tab_of,
-                            |s| s.font_weight(FontWeight::SEMIBOLD),
-                        )
                         .text_color(tint),
                 ),
         )
@@ -386,43 +365,12 @@ mod tests {
     }
 
     #[test]
-    fn a_tap_is_left_to_the_tab_and_only_a_drag_onto_another_tab_chooses() {
-        let mut steer = Steer::default();
-        assert_eq!(
-            steer.touch(TouchPhase::Start, Tab::Records),
-            (Some(Tab::Records), None)
-        );
-        assert_eq!(steer.touch(TouchPhase::End, Tab::Records), (None, None));
-
-        assert_eq!(
-            steer.touch(TouchPhase::Start, Tab::Today),
-            (Some(Tab::Today), None)
-        );
-        assert_eq!(
-            steer.touch(TouchPhase::Move, Tab::Records),
-            (Some(Tab::Records), None)
-        );
-        assert_eq!(
-            steer.touch(TouchPhase::Move, Tab::Assets),
-            (Some(Tab::Assets), None)
-        );
-        assert_eq!(
-            steer.touch(TouchPhase::End, Tab::Assets),
-            (None, Some(Tab::Assets))
-        );
-
-        // Dragging away and back still chooses where the finger lifts.
-        steer.touch(TouchPhase::Start, Tab::Today);
-        steer.touch(TouchPhase::Move, Tab::Review);
-        assert_eq!(
-            steer.touch(TouchPhase::End, Tab::Today),
-            (None, Some(Tab::Today))
-        );
-
-        // A cancelled touch chooses nothing, nor does a stray end.
-        steer.touch(TouchPhase::Start, Tab::Today);
-        steer.touch(TouchPhase::Move, Tab::Review);
-        assert_eq!(steer.touch(TouchPhase::Cancel, Tab::Review), (None, None));
-        assert_eq!(steer.touch(TouchPhase::End, Tab::Review), (None, None));
+    fn lens_tracks_the_finger_across_boundaries_and_stays_in_the_bar() {
+        let width = 280.0; // 68 pt slots, starting at 4
+        assert_eq!(lens_offset(-10.0, width), 0.0);
+        assert_eq!(lens_offset(71.0, width), 33.0);
+        assert_eq!(lens_offset(73.0, width), 35.0);
+        assert_eq!(lens_offset(174.0, width), 136.0);
+        assert_eq!(lens_offset(300.0, width), 204.0);
     }
 }

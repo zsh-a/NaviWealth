@@ -11,7 +11,7 @@ import {
   palette,
   QueryContent,
 } from "naviwealth-sdk/ui";
-import { fontScale, View } from "nsh";
+import { computed, fontScale, View } from "nsh";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import type { Kind } from "./queries";
@@ -151,8 +151,8 @@ export function DateBand(props: {
   filtered: boolean;
   current?: string;
 }) {
-  const label = () => dateLabel(props.day.day, props.current);
-  const totals = () =>
+  const label = computed(() => dateLabel(props.day.day, props.current));
+  const totals = computed(() =>
     [
       ...(props.kind === "transaction" || props.kind === "all" ? props.day.spending : []).map(
         (item) => tr("净支出 %{v}", { v: displayAmount(item.minor, item.currency) }),
@@ -169,7 +169,8 @@ export function DateBand(props: {
       (props.kind === "body" || props.kind === "garmin") && props.day.garmin
         ? tr("有 Garmin 记录")
         : null,
-    ].filter((value): value is string => value !== null);
+    ].filter((value): value is string => value !== null),
+  );
   const p = palette();
   const single = () => props.day.records === 1 && !props.filtered;
   const inline = () => !single() && !props.filtered && totals().length === 1;
@@ -184,9 +185,9 @@ export function DateBand(props: {
       <View
         style={{
           borderTopWidth: props.focused ? 0 : 0.5,
-          borderColor: p().lineStrong,
-          paddingTop: props.focused ? 4 : 14,
-          paddingBottom: 6,
+          borderColor: p().line,
+          paddingTop: props.focused ? 4 : 10,
+          paddingBottom: 9,
           gap: 4,
         }}
       >

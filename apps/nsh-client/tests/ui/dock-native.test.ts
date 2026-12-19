@@ -40,6 +40,14 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     });
     await app.waitFor("id:native-today-overview");
     const today = app.layout("label:Today")!;
+    // A release just across the boundary must not also press the starting tab.
+    await app.dragAndHold("label:Today", { x: today.width * 0.68, y: 0 });
+    expect(app.accessibility("label:Today")?.selected).toBe(true);
+    await app.drop();
+    await app.waitFor("id:native-records-overview");
+    expect(app.accessibility("label:Records")?.selected).toBe(true);
+    await app.press("label:Today");
+    await app.waitFor("id:native-today-overview");
     const assets = app.layout("label:Assets")!;
     await app.drag("label:Today", {
       x: assets.x + assets.width / 2 - today.x - today.width / 2,

@@ -147,7 +147,7 @@ function TodayChange(props: { result: NaviExtension.AssetHistoryBreakdownResult 
             <DesignText variant="caption" tone="muted">
               {parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日")}
             </DesignText>
-            <DesignText numeric variant="subhead" tone={tone(change)}>
+            <DesignText numeric variant="callout" tone={tone(change)}>
               {displayAmount(change.toString(), "CNY", true)}
             </DesignText>
             {parts.length > 1 && <DisclosureChevron expanded={expanded()} size={13} />}
@@ -179,10 +179,11 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
   const changeHeight = signal(0);
   const settle = reflowOnChange(() => String(props.hasTrend || props.historyLoading));
   const inspection = signal<Inspection | null>(null);
+  const historyByDay = computed(() => new Map(props.history().map((row) => [row.day, row])));
   const past = computed(() => {
     const point = inspection();
     return point && point.key === "month" && point.day !== data().day && props.hasTrend
-      ? props.history().find((p) => p.day === point.day)
+      ? historyByDay().get(point.day)
       : undefined;
   });
   const action = AssetActions();

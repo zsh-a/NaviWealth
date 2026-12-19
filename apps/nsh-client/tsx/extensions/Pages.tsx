@@ -1,5 +1,5 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { cleanup, computed, effect, untracked, View } from "nsh";
+import { cleanup, computed, effect, lifecycle, untracked, View } from "nsh";
 import type { Accessor } from "nsh";
 import { BackHandler } from "nsh/mobile";
 import { NativePages } from "naviwealth/native";
@@ -53,7 +53,7 @@ export function watchNavigation() {
   effect(() => {
     const current = nav.value();
     const available = providers.value();
-    if (!current?.home || !available) return;
+    if (!current?.home || !available || lifecycle() !== "active") return;
     const tabs = (["today", "records", "assets", "review"] as const).filter((tab) => {
       const page = available[tab];
       return tab !== current.tab && page?.bundled && !isLinked(page);
@@ -97,7 +97,12 @@ function mount<T>(read: () => T | null | undefined) {
 export function TabPage(props: { tab: NaviExtension.PageTab; nav: NavigationSource }) {
   const nav = props.nav;
   const scope: PageScope = { type: "tab", tab: props.tab };
-  const active = computed(() => nav.value()?.home === true && nav.value()?.tab === props.tab);
+  // Keep the last accepted page mounted. The query queue cancels pending
+  // reads on suspension and requests only a changed revision on resume.
+  const active = computed(
+    () =>
+      nav.value()?.home === true && nav.value()?.tab === props.tab && lifecycle() !== "background",
+  );
   const visited = computed((seen?: boolean): boolean => seen || active());
   const pages = mount(() => (visited() ? nav.providers.value()?.[props.tab] : null));
   return (

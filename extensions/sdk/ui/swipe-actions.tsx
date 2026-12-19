@@ -198,8 +198,18 @@ export function SwipeActions(props: {
             right: 0,
             flexDirection: "row",
             pointerEvents: props.open ? "auto" : "none",
-            opacity: x.interpolate({ inputRange: [-width(), 0], outputRange: [1, 0] }),
-            transform: [{ translateX: offset().add(width()) }],
+            opacity: x.interpolate({
+              inputRange: [-width(), -width() * 0.4, 0],
+              outputRange: [1, 0.72, 0],
+            }),
+            transform: [
+              { translateX: offset().add(width()) },
+              {
+                scale: reduceMotion()
+                  ? 1
+                  : x.interpolate({ inputRange: [-width(), 0], outputRange: [1, 0.88] }),
+              },
+            ],
           }}
         >
           {props.actions.map((action) => (

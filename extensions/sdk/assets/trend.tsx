@@ -5,7 +5,7 @@ import { tr } from "../copy";
 import { civilDate } from "../format";
 import { Action, DesignIcon, DesignText, palette } from "../ui";
 import { dragHaptic } from "../ui/haptics";
-import { pressed } from "../ui/motion";
+import { duration, pressed } from "../ui/motion";
 import { seriesSelection } from "../ui/selection";
 import { displayMoneyLabel } from "./money";
 
@@ -119,14 +119,21 @@ function usePlotModel(props: TrendProps) {
   );
 }
 type Model = ReturnType<typeof plotModel>;
-function fractionX(x: number, model: Model) {
-  return (x - model.xDomain[0]) / (model.xDomain[1] - model.xDomain[0]);
-}
-function fractionY(y: number, model: Model) {
-  return 1 - (y - model.yDomain[0]) / (model.yDomain[1] - model.yDomain[0]);
-}
-function position(fraction: number): `${number}%` {
-  return `${fraction * 100}%`;
+// Dense indices and sparse civil dates share the same ascending x axis.
+// Choose the earlier observation on a tie, including at a missing value.
+function nearestRow({ rows, xDomain }: Model, fraction: number) {
+  const x = xDomain[0] + fraction * (xDomain[1] - xDomain[0]);
+  let low = 0;
+  let high = rows.length - 1;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (rows[mid].x < x) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low > 0 && x - rows[low - 1].x <= rows[low].x - x ? low - 1 : low;
 }
 
 function TrendMarks(props: {
@@ -134,6 +141,7 @@ function TrendMarks(props: {
   color: string;
   reference?: TrendProps["reference"];
   selected?: Row;
+  historical?: boolean;
   interactive: boolean;
   label: string;
   onInspect?: (index: number) => void;
@@ -157,6 +165,11 @@ function TrendMarks(props: {
       xScale={{ type: "linear", domain: props.model.xDomain }}
       yScale={{ type: "linear", domain: props.model.yDomain }}
       interactive={props.interactive}
+      motion={
+        props.interactive && duration("chart")
+          ? { update: { duration: duration("chart"), easing: "easeOut" } }
+          : null
+      }
       style={{ height: "100%" }}
       accessibilityLabel={props.label}
       accessibilityValue={{
@@ -198,6 +211,34 @@ function TrendMarks(props: {
       ))}
       {props.reference && (
         <Grid y={[props.reference.value]} style={{ stroke: p().muted, strokeWidth: 1 }} />
+      )}
+      {/* Keep cursor and curve on the same native scales during a range change. */}
+      {props.selected && (
+        <Grid
+          x={[props.selected.x]}
+          style={{
+            stroke: props.historical ? props.color : p().lineStrong,
+            strokeWidth: 1,
+            opacity: 0.58,
+          }}
+        />
+      )}
+      {props.selected?.value != null && (
+        <Line<Row>
+          data={[props.selected]}
+          x="x"
+          y="value"
+          dot
+          dotStyle={{
+            width: 14,
+            height: 14,
+            borderRadius: 7,
+            backgroundColor: props.color,
+            borderColor: p().canvas,
+            borderWidth: props.historical ? 2 : 3,
+          }}
+          style={{ stroke: props.color }}
+        />
       )}
     </Plot>
   );
@@ -289,12 +330,12 @@ export function InteractiveTrend(props: InspectionProps) {
   const selection =
     props.headline ?? seriesSelection<Inspection | null>(() => props.selectionKey, null);
   const latest = () => (props.latestObserved && model().observed.at(-1)) || model().rows.at(-1);
+  const byDay = computed(() => new Map(model().rows.map((row) => [row.day, row])));
   const selected = computed(() => {
     const current = selection();
     return (
-      (current?.key === props.selectionKey
-        ? model().rows.find((row) => row.day === current?.day)
-        : undefined) ?? latest()
+      (current?.key === props.selectionKey ? byDay().get(current?.day ?? "") : undefined) ??
+      latest()
     );
   });
   const historical = () => selected()?.day !== latest()?.day;
@@ -305,8 +346,6 @@ export function InteractiveTrend(props: InspectionProps) {
   // disappears, without painting a placeholder or moving the plot.
   const blank = "\u00a0";
   const status = () => props.status ?? (empty() ? tr("暂无可用数据") : null);
-  const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
-  const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
   const tick = dragHaptic();
   function select(index: number) {
     const row = model().rows[index];
@@ -322,16 +361,7 @@ export function InteractiveTrend(props: InspectionProps) {
     }
   }
   function inspect(target: number) {
-    let nearest = 0;
-    for (let i = 1; i < model().rows.length; i++) {
-      if (
-        Math.abs(fractionX(model().rows[i].x, model()) - target) <
-        Math.abs(fractionX(model().rows[nearest].x, model()) - target)
-      ) {
-        nearest = i;
-      }
-    }
-    select(nearest);
+    select(nearestRow(model(), target));
   }
   const dateLabel = (day: string) => {
     const rows = model().rows;
@@ -427,45 +457,10 @@ export function InteractiveTrend(props: InspectionProps) {
           interactive={true}
           label={props.label}
           reference={props.reference}
-          selected={selected()}
+          selected={empty() ? undefined : selected()}
+          historical={historical()}
           onInspect={select}
         />
-        {!empty() && selected() && (
-          <View
-            style={{
-              pointerEvents: "none",
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              left: selectedX(),
-              width: 1,
-              opacity: 0.58,
-              backgroundColor: historical()
-                ? props.health
-                  ? p().bodyMark
-                  : p().accent
-                : p().lineStrong,
-            }}
-          />
-        )}
-        {selected()?.value != null && (
-          <View
-            style={{
-              pointerEvents: "none",
-              position: "absolute",
-              top: selectedY(),
-              left: selectedX(),
-              marginLeft: -7,
-              marginTop: -7,
-              width: 14,
-              height: 14,
-              borderRadius: 7,
-              backgroundColor: props.health ? p().bodyMark : p().accent,
-              borderWidth: historical() ? 2 : 3,
-              borderColor: p().canvas,
-            }}
-          />
-        )}
         <If when={!!status()}>
           <View
             style={{

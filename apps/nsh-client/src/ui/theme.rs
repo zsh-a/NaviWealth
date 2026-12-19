@@ -66,10 +66,7 @@ impl ThemePalette {
         if effects == VisualEffects::Simple {
             return self.surface;
         }
-        AdaptiveColor {
-            light: self.surface.opacity(0.58).light,
-            dark: self.surface.opacity(0.72).dark,
-        }
+        material::adaptive(self.surface, 0.53, 0.68)
     }
 
     /// A light lens lifts off the track; at night the accent lights it from within.
@@ -584,15 +581,15 @@ pub mod material {
     }
 
     pub fn edge() -> AdaptiveColor {
-        adaptive(EDGE, 0.065, 0.085)
+        adaptive(EDGE, 0.05, 0.09)
     }
 
     pub fn rim() -> AdaptiveColor {
-        adaptive(HIGHLIGHT, 0.84, 0.14)
+        adaptive(HIGHLIGHT, 0.92, 0.19)
     }
 
     pub fn sheen() -> AdaptiveColor {
-        adaptive(HIGHLIGHT, 0.20, 0.034)
+        adaptive(HIGHLIGHT, 0.32, 0.046)
     }
 
     pub fn enhanced() -> bool {
@@ -619,7 +616,6 @@ pub mod material {
         refracts(settings::visual_effects(), settings::android_api())
     }
 
-    // Repeated sticky bands already mask 84% of the passing content.
     pub const DATE_BLUR: f32 = 12.0;
     pub const PANEL_BLUR: f32 = 18.0;
     pub const SHEET_BLUR: f32 = 32.0;
@@ -631,7 +627,7 @@ pub mod material {
     pub const DOCK_OPACITY: f32 = 0.74;
     // Let the fixed light continue through the title at rest.
     pub const HEADER_OPACITY: f32 = 0.05;
-    pub const DATE_OPACITY: f32 = 0.84;
+    pub const DATE_OPACITY: f32 = 0.90;
     pub const SHEET_OPACITY: f32 = 0.87;
 }
 
@@ -713,6 +709,9 @@ pub mod shadow {
             inset: false,
         }
     }
+
+    pub const LENS: [BoxShadow; 1] = [layer(1.0, 3.0, -0.5, 0x15284B19)];
+    pub const LENS_DARK: [BoxShadow; 1] = [layer(1.0, 3.0, -0.5, 0x00000038)];
 
     /// A narrow contact shadow and a second, broad shadow for the lift.
     pub const FLOAT: [BoxShadow; 2] = [

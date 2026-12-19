@@ -112,12 +112,15 @@ export function DailyPlot(props: {
     }
     prior = next;
   });
-  const active = computed(() => dayIndex(points(), props.day, props.marks));
+  // The calendar changes on a period switch, not on every drag sample.
+  const byDay = computed(() => new Map(points().map((point, i) => [point.day, i])));
+  const fallback = computed(() => dayIndex(points(), undefined, props.marks));
+  const active = computed(() => byDay().get(props.day ?? "") ?? fallback());
   const selected = () => points()[active()];
   const tick = dragHaptic();
   const choose = (index: number) => {
     const point = points()[index];
-    if (point) {
+    if (point && point.day !== props.day) {
       if (active() !== index) {
         tick();
       }
@@ -208,7 +211,7 @@ export function DailyPlot(props: {
                   clip: `inset(${top}px 0px ${90 - top - height}px 0px round 4px)`,
                 };
               });
-              const focused = () => i === active();
+              const focused = computed(() => i === active());
               return (
                 <View
                   accessibilityElementsHidden
@@ -289,7 +292,7 @@ export function DailyPlot(props: {
             }
           </View>
         )}
-        <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", minHeight: 48 }}>
           {step(-1)}
           <DayLink
             point={selected()}

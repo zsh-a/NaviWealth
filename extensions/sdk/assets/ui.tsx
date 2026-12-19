@@ -132,21 +132,21 @@ export function MoneyMetric(props: {
   testID?: string;
   signed?: boolean;
 }) {
-  return () => {
-    const { minor, currency, label, caption, scale, testID, signed } = props;
-    return (
-      <DesignMetric
-        value={minor === null ? "—" : displayAmount(minor, currency, signed)}
-        label={label}
-        caption={caption}
-        scale={scale}
-        testID={testID}
-        accessibilityLabel={
-          minor === null ? undefined : formatNativeAmount(minor, currency, signed)
-        }
-      />
-    );
-  };
+  // Keep the measured text box when the chart cursor changes the amount.
+  return (
+    <DesignMetric
+      value={props.minor === null ? "—" : displayAmount(props.minor, props.currency, props.signed)}
+      label={props.label}
+      caption={props.caption}
+      scale={props.scale}
+      testID={props.testID}
+      accessibilityLabel={
+        props.minor === null
+          ? undefined
+          : formatNativeAmount(props.minor, props.currency, props.signed)
+      }
+    />
+  );
 }
 export function Metric(props: { value: string; caption?: string }) {
   return <DesignMetric value={props.value} caption={props.caption} scale="lead" />;

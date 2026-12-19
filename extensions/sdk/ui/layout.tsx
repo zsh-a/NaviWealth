@@ -63,7 +63,7 @@ export function FocusBand(props: Children & { gap?: number; testID?: string }) {
         paddingVertical: 16,
         gap: props.gap ?? 10,
         borderRadius: p().cardRadius,
-        ...glassStyle(p(), "content"),
+        ...glassStyle(p(), "focus"),
       }}
     >
       {props.children}

@@ -145,6 +145,11 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   await app.waitFor(target + " >> " + deletion);
   const anchor = app.layout(target)!;
   expect(anchor.clipped).toBe(false);
+  // Background suspension must not discard the accepted second page.
+  await app.setLifecycle("background");
+  await app.setLifecycle("active");
+  expect(app.shows(target + " >> " + deletion)).toBe(true);
+  expect(Math.abs(app.layout(target)!.y - anchor.y)).toBeLessThan(1);
   await app.press("label:Assets");
   await app.waitFor("id:native-assets-overview");
   await app.press("label:Records");

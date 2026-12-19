@@ -45,14 +45,14 @@
       },
       "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
       "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "api": "4",
       "min_app_version": "1.0.0",
       "dependencies": [],
-      "package": "events-1.0.5-c26c72aab98b81ebfd0c5609b19b58210eade29d5244204507fbb9c54f7fc8be.nshpkg",
-      "root": "DzI/egANMoNK0o51cWBO1IJtl4plFsfah1Olj1VQ+sU=",
-      "bytes": 33112,
-      "sha256": "c26c72aab98b81ebfd0c5609b19b58210eade29d5244204507fbb9c54f7fc8be"
+      "package": "events-1.0.6-f71fe0a9260215e663e1512f9e507359d3ae8425502455d388338a065e8ece3e.nshpkg",
+      "root": "vW2pAmuUndcvMZ3bmBLEDfC3m5aee+1LNwOticlSxJQ=",
+      "bytes": 33110,
+      "sha256": "f71fe0a9260215e663e1512f9e507359d3ae8425502455d388338a065e8ece3e"
     },
     {
       "id": "garmin-health",
@@ -73,14 +73,14 @@
       },
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "api": "4",
       "min_app_version": "1.0.0",
       "dependencies": [],
-      "package": "garmin-health-1.0.6-83e59beb925766d427a01b7edd1e5e81b1c9a835c8ffa8524d809df737c10c09.nshpkg",
-      "root": "P2uL10uh4ZC9rj2D+18m3tRYkoB6rDi6xr/Qri8LFiM=",
-      "bytes": 62971,
-      "sha256": "83e59beb925766d427a01b7edd1e5e81b1c9a835c8ffa8524d809df737c10c09"
+      "package": "garmin-health-1.0.7-fb75da488a02b3db4a1c9542eb1bee726483cc765e35abbf4e6e03967df1ec84.nshpkg",
+      "root": "vxh+E6yoGjgCSGD0EhfhvRuUHuIPetMOr78ODmE0v0E=",
+      "bytes": 62827,
+      "sha256": "fb75da488a02b3db4a1c9542eb1bee726483cc765e35abbf4e6e03967df1ec84"
     },
     {
       "id": "subs",
@@ -103,14 +103,14 @@
       },
       "description_en": "Reserve upcoming charges in your budget and forecast cash flow from confirmed expenses, income and card repayments.",
       "description_zh": "按实际扣款日预留预算，结合收入和信用卡还款计划，查看未来 7 天或 30 天的现金流。",
-      "version": "1.0.6",
+      "version": "1.0.7",
       "api": "4",
       "min_app_version": "1.0.9",
       "dependencies": [],
-      "package": "subs-1.0.6-6fdb673ac281e211b43740f0ce1c67a91da7b8fab1cf49c29d46fc2352f28047.nshpkg",
-      "root": "0MCCGRacsFvWhjcbK6yAj3P8YUlChz2m7/fHH0WeH28=",
-      "bytes": 54457,
-      "sha256": "6fdb673ac281e211b43740f0ce1c67a91da7b8fab1cf49c29d46fc2352f28047"
+      "package": "subs-1.0.7-11782cbfd5635dd478dbc42b44dbd387a96cdb30e14e69dd71efcc11f2469222.nshpkg",
+      "root": "jiYGFba+E0t6pbmis5OY0ZTjEuz0EJoSHldDuODdUKQ=",
+      "bytes": 54455,
+      "sha256": "11782cbfd5635dd478dbc42b44dbd387a96cdb30e14e69dd71efcc11f2469222"
     }
   ]
 }

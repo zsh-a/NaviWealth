@@ -13,6 +13,7 @@ import {
   DesignIcon,
   DesignText,
   DisclosureChevron,
+  duration,
   FocusBand,
   IconAction,
   Metric,
@@ -64,7 +65,11 @@ function Track(props: { ratio: number; over: boolean; label: string }) {
       <View
         style={{
           height: 4,
-          width: `${Math.max(0, Math.min(100, props.ratio * 100))}%`,
+          width: "100%",
+          clipPath: `inset(0 ${100 - Math.max(0, Math.min(100, props.ratio * 100))}% 0 0 round 2px)`,
+          transitionProperty: "clip-path",
+          transitionDuration: duration("chart"),
+          transitionTimingFunction: "ease-out",
           backgroundColor: props.over ? p().caution : p().accent,
           borderRadius: 2,
         }}
@@ -452,8 +457,9 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
                 >
                   <View style={{ flexShrink: 1 }}>
                     <DesignText
-                      variant="caption"
-                      tone={over || balance < 0n ? "caution" : "muted"}
+                      variant="subhead"
+                      numeric
+                      tone={over || balance < 0n ? "caution" : "accent"}
                       testID="today-allowance"
                     >
                       {balance < 0n

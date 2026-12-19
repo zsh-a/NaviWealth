@@ -1,7 +1,7 @@
 import { Design } from "naviwealth/native";
 import type { ViewStyle } from "nsh/types";
 
-export type GlassRole = "content" | "pending" | "header" | "date" | "toolbar";
+export type GlassRole = "focus" | "content" | "pending" | "header" | "date" | "toolbar";
 
 export interface Palette {
   theme?: string;

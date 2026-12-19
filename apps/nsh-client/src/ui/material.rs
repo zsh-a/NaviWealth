@@ -44,6 +44,14 @@ pub(super) fn styles(
         }
         style
     };
+    // Lift the primary reading only. Repeated groups and timeline rows
+    // have no shadow or extra backdrop pass.
+    let mut focus = panel(p.panel(effects));
+    if liquid {
+        let contact = hex(material::adaptive(p.ink, 0.07, 0.0));
+        let ambient = hex(material::adaptive(p.accent, 0.075, 0.05));
+        focus["boxShadow"] = format!("0 1px 3px -1px {contact}, 0 9px 24px -8px {ambient}").into();
+    }
     let chrome = |alpha, radius| {
         json!({
             "backgroundColor": hex(if live { p.canvas.opacity(alpha) } else { p.canvas }),
@@ -52,6 +60,7 @@ pub(super) fn styles(
     };
     json!({
         "content": panel(p.panel(effects)),
+        "focus": focus,
         "pending": panel(if simple { p.caution_soft } else { p.caution_soft.opacity(0.80) }),
         "header": chrome(material::HEADER_OPACITY, material::GLASS_BLUR),
         "date": chrome(material::DATE_OPACITY, material::DATE_BLUR),
@@ -123,12 +132,8 @@ fn lift<E: Styled>(element: E) -> E {
 
 /// The native glass shader already whitens and resaturates its backdrop.
 /// A lighter wash keeps the refracted edge visible; dark glass needs more ink.
-fn liquid<E: Styled>(
-    element: E,
-    interactive: bool,
-    tint: fn(&theme::ThemePalette) -> AdaptiveColor,
-) -> E {
-    let glass = if interactive && !reduce_motion() {
+fn liquid<E: Styled>(element: E, tint: fn(&theme::ThemePalette) -> AdaptiveColor) -> E {
+    let glass = if !reduce_motion() {
         GlassEffect::Regular.interactive()
     } else {
         GlassEffect::Regular.into()
@@ -147,7 +152,7 @@ pub fn floating<E: Styled>(element: E) -> E {
 
 pub fn toolbar<E: Styled>(element: E) -> E {
     if material::liquid() {
-        liquid(element, true, material::glass_ink).bg(|| material::toolbar_tint(theme::active()))
+        liquid(element, material::glass_ink).bg(|| material::toolbar_tint(theme::active()))
     } else {
         card_face(element)
     }
@@ -162,7 +167,7 @@ pub fn page_header_face<E: Styled>(element: E) -> E {
 /// Only the fixed, softly graded page wash lies below the timeline.
 /// Sample moving content at the sticky bands and dock, not across the screen.
 pub fn journal_face<E: Styled>(element: E) -> E {
-    element.bg(|| reading_tint(theme::active().canvas, 0.78))
+    element.bg(|| reading_tint(theme::active().canvas, 0.54))
 }
 
 pub fn date_band<E: Styled>(element: E) -> E {
@@ -174,8 +179,12 @@ pub fn date_band<E: Styled>(element: E) -> E {
 pub fn dock_face<E: Styled>(element: E) -> E {
     let bar = element.rounded_full();
     if material::liquid() {
-        let face = liquid(bar, false, material::glass_ink)
-            .bg(|| material::adaptive(theme::active().surface, 0.47, 0.52));
+        // The system's interactive glass stretches its entire subtree.
+        // Leave the track fixed: only the lens should react to a drag.
+        let face = bar
+            .glass_effect(GlassEffect::Regular)
+            .glass_tint_color(|| Some(material::glass_ink(theme::active())))
+            .bg(|| material::adaptive(theme::active().surface, 0.38, 0.60));
         lift(face)
     } else {
         floating(bar)
@@ -184,8 +193,7 @@ pub fn dock_face<E: Styled>(element: E) -> E {
 
 pub fn dock_action<E: Styled>(element: E) -> E {
     let face = if material::liquid() {
-        liquid(element, true, |p| p.action.opacity(0.94))
-            .bg(|| theme::active().action.opacity(0.46))
+        liquid(element, |p| p.action.opacity(0.94)).bg(|| theme::active().action.opacity(0.46))
     } else {
         element.bg(|| theme::active().action)
     };
@@ -197,9 +205,19 @@ pub fn dock_lens<E: Styled>(element: E) -> E {
         .rounded_full()
         .bg(|| theme::active().accent_soft)
         .style_when(material::rich, |s| {
-            s.bg_linear_to_b()
-                .gradient_from(material::sheen())
-                .gradient_to(material::HIGHLIGHT.opacity(0.0))
+            // The bar owns live refraction. Its moving lens adds only a rim,
+            // contact shadow and tint, never a second backdrop filter.
+            s.bg(|| material::adaptive(theme::active().accent, 0.14, 0.24))
+                .border(px(0.5))
+                .border_color(material::adaptive(material::HIGHLIGHT, 0.50, 0.10))
+                .border_t_color(material::rim())
+                .shadow(shadow::LENS)
+                .dark(|s| s.shadow(shadow::LENS_DARK))
+                .bg_linear_to_b()
+                .gradient_from(material::adaptive(material::HIGHLIGHT, 0.56, 0.13))
+                .gradient_via(material::HIGHLIGHT.opacity(0.0))
+                .gradient_via_position(percentage(0.56))
+                .gradient_to(material::adaptive(material::HIGHLIGHT, 0.22, 0.04))
         })
 }
 
@@ -220,7 +238,7 @@ mod tests {
         let simple = styles(p, VisualEffects::Simple, Some(33), hex);
         let frosted = styles(p, VisualEffects::Frosted, Some(33), hex);
         let liquid = styles(p, VisualEffects::Liquid, Some(33), hex);
-        for role in ["content", "pending", "header", "date", "toolbar"] {
+        for role in ["focus", "content", "pending", "header", "date", "toolbar"] {
             assert_eq!(simple[role]["backdropFilter"], "none");
             assert!(
                 frosted[role]["backdropFilter"]
@@ -235,6 +253,10 @@ mod tests {
                 );
             }
         }
+        assert_eq!(simple["focus"], simple["content"]);
+        assert_eq!(frosted["focus"], frosted["content"]);
+        assert!(liquid["focus"]["boxShadow"].is_string());
+        assert!(liquid["content"]["boxShadow"].is_null());
         assert_eq!(simple["header"]["backgroundColor"], hex(p.canvas));
         assert_eq!(simple["date"]["backgroundColor"], hex(p.canvas));
         assert_eq!(simple["toolbar"]["glassEffect"], "none");
