@@ -214,8 +214,8 @@ pub(crate) fn permission_label(p: Permission) -> &'static str {
             "读取人民币交易（仅近期）",
         ),
         Permission::PublishFacts => copy(
-            "Publish figures for the Review reading",
-            "为回顾解读提供数字",
+            "Provide figures for Today and Review",
+            "为今天和回顾提供数字",
         ),
         Permission::ReadHealth => copy("Read health summary", "读取健康摘要"),
         Permission::ReadHealthSeries => copy("Read recent health series", "读取近期健康序列"),

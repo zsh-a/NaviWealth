@@ -3,7 +3,10 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 
 type Txn = NaviExtension.Txn;
 export type Cycle = 1 | 3 | 12;
+export type FlowKind = "expense" | "income" | "repayment";
 export type Plan = {
+  kind?: FlowKind;
+  reserve?: boolean;
   name: string;
   payee: string | null;
   minor: number;
@@ -15,9 +18,10 @@ export type Plan = {
 };
 export type Bill = Plan & {
   key: string;
-  status: "candidate" | "active" | "overdue" | "changed" | "paused" | "ignored";
+  status: "candidate" | "active" | "overdue" | "changed" | "overlap" | "paused" | "ignored";
   last?: string;
   previous?: number;
+  paidToday?: number;
 };
 type AccountChange = {
   name: string;
@@ -54,6 +58,9 @@ export function decimal(value: number | bigint) {
   return `${n / 100n}.${String(n % 100n).padStart(2, "0")}`;
 }
 export function yuan(value: number | bigint) {
+  if (BigInt(value) < 0n) {
+    return `−¥${decimal(-BigInt(value))}`;
+  }
   return `¥${decimal(value)}`;
 }
 
@@ -227,6 +234,11 @@ export function validPlan(value: unknown): value is Plan {
   }
   const p = value as Partial<Plan>;
   return (
+    (p.kind === undefined ||
+      p.kind === "expense" ||
+      p.kind === "repayment" ||
+      p.kind === "income") &&
+    (p.reserve === undefined || typeof p.reserve === "boolean") &&
     typeof p.name === "string" &&
     !!p.name.trim() &&
     (p.payee === null || typeof p.payee === "string") &&
@@ -237,6 +249,7 @@ export function validPlan(value: unknown): value is Plan {
     typeof p.due === "string" &&
     /^\d{4}-\d{2}-\d{2}$/.test(p.due) &&
     Number.isFinite(dayNumber(p.due)) &&
+    new Date(dayNumber(p.due) * 86400000).toISOString().slice(0, 10) === p.due &&
     Number.isInteger(p.anchor) &&
     Number(p.anchor) > 0 &&
     Number(p.anchor) <= 31 &&
@@ -246,7 +259,22 @@ export function validPlan(value: unknown): value is Plan {
 
 export function savedPlan(b: Plan): Plan {
   const { name, payee, minor, cycle, due, anchor, account, state } = b;
-  return { name, payee, minor, cycle, due, anchor, account, state };
+  return {
+    name,
+    payee,
+    minor,
+    cycle,
+    due,
+    anchor,
+    account,
+    state,
+    ...(b.kind && b.kind !== "expense" ? { kind: b.kind } : {}),
+    ...(isExpense(b) && b.reserve ? { reserve: true } : {}),
+  };
+}
+
+export function isExpense(b: Plan) {
+  return !b.kind || b.kind === "expense";
 }
 
 function reconcile(key: string, plan: Plan, rows: Txn[], today: string): Bill {
@@ -268,6 +296,9 @@ function reconcile(key: string, plan: Plan, rows: Txn[], today: string): Bill {
       continue;
     }
     bill.last = row.day;
+    if (row.day === today && plan.reserve) {
+      bill.paidToday = -row.minor;
+    }
     scheduled = nextDate(scheduled, plan.cycle, plan.anchor);
     bill.due = scheduled;
     bill.minor = -row.minor;
@@ -289,7 +320,9 @@ export function readPlans(data: NativeData) {
 export function snapshot(data: NativeData) {
   const granted = data.permissions.includes("read-finance") && !!data.transactions;
   const account = data.scope.type === "account" ? data.scope.id : undefined;
-  const ledger = groups(granted ? (data.transactions ?? []) : []);
+  const ledger = groups(
+    granted ? (data.transactions ?? []).filter((t) => t.day <= data.today) : [],
+  );
   const candidates = new Map<string, Bill>();
   const plans = new Map<string, Plan>();
   const moves = new Map<string, string>();
@@ -339,15 +372,25 @@ export function snapshot(data: NativeData) {
     }
   }
   const bills: Bill[] = [];
+  const claimed = new Set<string>();
   for (const [key, plan] of plans) {
     const moved = moves.get(key);
     const linked = moved ?? (plan.payee ? `bill-${hash([plan.payee, plan.account])}` : key);
     candidates.delete(linked);
     candidates.delete(key);
-    const rows = ledger.get(linked) ?? [];
+    const rows = isExpense(plan) ? (ledger.get(linked) ?? []) : [];
     const current = moved && rows.length ? { ...plan, account: rows[0].account ?? null } : plan;
     if (account && current.account !== account) {
       continue;
+    }
+    // Two plans can converge after a payment-account change. A single
+    // debit must never release both reserves.
+    if (current.payee && current.state === "active") {
+      if (claimed.has(linked)) {
+        bills.push({ ...current, key, status: "overlap" });
+        continue;
+      }
+      claimed.add(linked);
     }
     // Without ledger access we cannot infer that a scheduled debit was missed.
     bills.push(
@@ -360,9 +403,118 @@ export function snapshot(data: NativeData) {
     .filter((b) => b.status === "active")
     .sort((a, b) => a.due.localeCompare(b.due));
   const pending = bills
-    .filter((b) => b.status === "changed" || b.status === "overdue")
+    .filter((b) => b.status === "changed" || b.status === "overlap" || b.status === "overdue")
     .concat([...candidates.values()].sort((a, b) => b.minor - a.minor));
   const inactive = bills.filter((b) => b.status === "paused" || b.status === "ignored");
-  const annual = active.reduce((sum, b) => sum + BigInt(b.minor) * (12n / BigInt(b.cycle)), 0n);
-  return { active, pending, inactive, history, annual, monthly: (annual + 6n) / 12n, granted };
+  const expenses = active.filter(isExpense);
+  const annual = expenses.reduce((sum, b) => sum + BigInt(b.minor) * (12n / BigInt(b.cycle)), 0n);
+  const reserved = granted
+    ? expenses
+        .filter(
+          (b) => b.reserve && b.due >= data.today && b.due.slice(0, 7) === data.today.slice(0, 7),
+        )
+        .reduce((sum, b) => sum + BigInt(b.minor), 0n)
+    : 0n;
+  const paidToday = bills.reduce((sum, b) => sum + BigInt(b.paidToday ?? 0), 0n);
+  return {
+    active,
+    expenses,
+    pending,
+    inactive,
+    history,
+    annual,
+    reserved,
+    paidToday,
+    monthly: (annual + 6n) / 12n,
+    granted,
+  };
+}
+
+export type FundingAccount = NaviExtension.PortfolioSummary["accounts"]["items"][number];
+
+export function cashFlow(
+  active: readonly Bill[],
+  today: string,
+  days: 7 | 30,
+  accounts: readonly FundingAccount[],
+) {
+  const start = dayNumber(today);
+  const known = new Map<string, bigint>();
+  for (const a of accounts) {
+    if (a.currency === "CNY" && !a.archived && a.kind === "asset" && a.balance_minor !== null) {
+      known.set(a.id, BigInt(a.balance_minor));
+    }
+  }
+  const liabilities = new Set(accounts.filter((a) => a.kind === "liability").map((a) => a.id));
+  const schedule: { day: string; bill: Bill; amount: bigint }[] = [];
+  for (const bill of active) {
+    if (bill.status !== "active" || bill.due < today) {
+      continue;
+    }
+    // A credit purchase consumes budget now, but cash moves on repayment.
+    if (bill.account && (liabilities.has(bill.account) || bill.account.startsWith("负债:"))) {
+      continue;
+    }
+    for (
+      let day = bill.due;
+      dayNumber(day) - start < days;
+      day = nextDate(day, bill.cycle, bill.anchor)
+    ) {
+      schedule.push({
+        day,
+        bill,
+        amount: BigInt(bill.minor) * (bill.kind === "income" ? 1n : -1n),
+      });
+    }
+  }
+  schedule.sort((a, b) => a.day.localeCompare(b.day));
+  const projections = new Map<
+    string | null,
+    { account: string | null; closing: bigint | null; gap: bigint; lowDay: string }
+  >();
+  const calendar = new Map<string, { day: string; net: bigint; items: typeof schedule }>();
+  let income = 0n;
+  let outgoing = 0n;
+  for (const item of schedule) {
+    const { day, amount } = item;
+    if (amount > 0n) {
+      income += amount;
+    } else {
+      outgoing -= amount;
+    }
+    const group = calendar.get(day) ?? { day, net: 0n, items: [] as typeof schedule };
+    group.net += amount;
+    group.items.push(item);
+    calendar.set(day, group);
+  }
+  // One account's salary cannot cover another account's debit without a transfer.
+  for (const { day, items } of calendar.values()) {
+    const changes = new Map<string | null, bigint>();
+    for (const { bill, amount } of items) {
+      changes.set(bill.account, (changes.get(bill.account) ?? 0n) + amount);
+    }
+    for (const [account, amount] of changes) {
+      const p = projections.get(account) ?? {
+        account,
+        closing: account ? (known.get(account) ?? null) : null,
+        gap: 0n,
+        lowDay: day,
+      };
+      if (p.closing !== null) {
+        p.closing += amount;
+        if (-p.closing > p.gap) {
+          p.gap = -p.closing;
+          p.lowDay = day;
+        }
+      }
+      projections.set(account, p);
+    }
+  }
+  return {
+    income,
+    outgoing,
+    net: income - outgoing,
+    calendar: [...calendar.values()],
+    projections: [...projections.values()],
+  };
 }

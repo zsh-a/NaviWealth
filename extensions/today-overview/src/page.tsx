@@ -335,7 +335,9 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
     const balance = budget
       ? BigInt(budget.monthly_minor) - BigInt(budget.spent_before_minor) - spent
       : null;
-    const over = allowance !== null && spent > allowance;
+    const paid = budget ? BigInt(budget.paid_today_minor) : 0n;
+    const availableSpent = spent - paid;
+    const over = allowance !== null && availableSpent > allowance;
     const inline = !first && !props.paired && wideMetrics() && budget !== null && !over;
     return (
       <Column testID="today-spending" paired={props.paired}>
@@ -344,12 +346,33 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
           gap={6}
           content={
             budget && (
-              <DesignText variant="caption" tone="muted">
-                {tr("月预算 %{v} · 剩 %{days_left} 天", {
-                  v: displayAmount(budget.monthly_minor, "CNY"),
-                  days_left: budget.days_left,
-                })}
-              </DesignText>
+              <View style={{ gap: 4 }}>
+                <DesignText variant="caption" tone="muted">
+                  {tr("月预算 %{v} · 剩 %{days_left} 天", {
+                    v: displayAmount(budget.monthly_minor, "CNY"),
+                    days_left: budget.days_left,
+                  })}
+                </DesignText>
+                <DesignText variant="caption" tone="muted">
+                  {tr("此前已用 %{spent} · 待扣预留 %{reserve}", {
+                    spent: displayAmount(budget.spent_before_minor, "CNY"),
+                    reserve: displayAmount(budget.reserved_minor, "CNY"),
+                  })}
+                </DesignText>
+                {paid > 0n && (
+                  <DesignText variant="caption" tone="muted">
+                    {tr("今日已扣固定支出 %{v}", {
+                      v: displayAmount(budget.paid_today_minor, "CNY"),
+                    })}
+                  </DesignText>
+                )}
+                <DesignText variant="caption" tone="muted">
+                  {tr("日均可用 %{pace} · 今日已用 %{spent}", {
+                    pace: displayAmount(budget.allowance_minor, "CNY"),
+                    spent: displayAmount(availableSpent.toString(), "CNY"),
+                  })}
+                </DesignText>
+              </View>
             )
           }
         >
@@ -407,9 +430,9 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
             )}
             {allowance !== null && balance !== null && budget && (
               <>
-                {allowance > 0n && spent > 0n && (
+                {allowance > 0n && availableSpent > 0n && (
                   <Track
-                    ratio={Number(spent) / Number(allowance)}
+                    ratio={Number(availableSpent) / Number(allowance)}
                     over={over}
                     label={tr("今日预算进度")}
                   />
@@ -439,14 +462,14 @@ function Spending(props: TodayActions & { summary: SpendingSummary; paired: bool
                           })
                         : balance === 0n
                           ? tr("本月预算已用完")
-                          : allowance <= 0n
+                          : allowance <= 0n && budget.reserved_minor === "0" && paid === 0n
                             ? tr("本月还剩 %{v}", { v: displayAmount(balance.toString(), "CNY") })
                             : over
                               ? tr("超出今日额度 %{v}", {
-                                  v: displayAmount((spent - allowance).toString(), "CNY"),
+                                  v: displayAmount((availableSpent - allowance).toString(), "CNY"),
                                 })
                               : tr("今日可花 %{v}", {
-                                  v: displayAmount((allowance - spent).toString(), "CNY"),
+                                  v: displayAmount((allowance - availableSpent).toString(), "CNY"),
                                 })}
                     </DesignText>
                   </View>

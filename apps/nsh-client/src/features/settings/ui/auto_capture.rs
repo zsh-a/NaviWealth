@@ -308,7 +308,119 @@ fn automatic_recording() -> impl IntoElement {
         })))
 }
 
+#[derive(Default, Clone, PartialEq)]
+struct Quality {
+    received: usize,
+    automatic: usize,
+    manual: usize,
+    corrected: usize,
+    last: Option<i64>,
+}
+
+fn quality(events: &[diagnostics::Event]) -> Quality {
+    use std::collections::HashSet;
+    let mut seen = HashSet::new();
+    let mut result = Quality::default();
+    // Newest first. Only count a receipt if the sample also contains its
+    // successful enqueue. Undo and re-queue supersede earlier outcomes.
+    for (i, e) in events.iter().enumerate() {
+        let Some(trace) = e.trace_id.as_ref() else {
+            continue;
+        };
+        if e.outcome != "success" {
+            continue;
+        }
+        if e.event == "ledger.committed" {
+            result.last.get_or_insert(e.ts_ms);
+        }
+        if e.event != "queue.inserted" || !seen.insert(trace) {
+            continue;
+        }
+        result.received += 1;
+        let mut earlier = events[..i]
+            .iter()
+            .rev()
+            .filter(|v| v.trace_id.as_ref() == Some(trace) && v.outcome == "success");
+        let (mut committed, mut edited) = (None, false);
+        for v in &mut earlier {
+            match v.event.as_str() {
+                "ledger.committed" => committed = v.reason.as_deref(),
+                "review.corrected" => edited = true,
+                "ledger.undone" | "review.discarded" | "review.linked" => {
+                    committed = None;
+                    edited = false;
+                }
+                _ => {}
+            }
+        }
+        match committed {
+            Some("auto_record") => result.automatic += 1,
+            Some("manual_record") => {
+                result.manual += 1;
+                result.corrected += usize::from(edited);
+            }
+            _ => {}
+        }
+    }
+    result
+}
+
+fn quality_summary(q: Quality, missing: Option<(usize, usize)>) -> impl IntoElement {
+    let mut lines = Vec::new();
+    if q.received > 0 {
+        lines.push(format!(
+            "{} {} · {} {} ({}%)",
+            copy("Recent receipts", "近期样本 · 收到"),
+            q.received,
+            copy("Auto-posted", "自动入账"),
+            q.automatic,
+            q.automatic * 100 / q.received
+        ));
+        lines.push(format!(
+            "{} {} · {} {}",
+            copy("Reviewed & posted", "人工入账"),
+            q.manual,
+            copy("Edited before posting", "其中修改分类或商户"),
+            q.corrected
+        ));
+    }
+    if let Some(ts) = q.last {
+        let t = clock::zoned(ts);
+        lines.push(format!(
+            "{} {} {:02}:{:02}",
+            copy("Last posting", "最近入账"),
+            t.date(),
+            t.hour(),
+            t.minute()
+        ));
+    }
+    if let Some((m, p)) = missing
+        && m + p > 0
+    {
+        lines.push(format!(
+            "{} · {} {m} · {} {p}",
+            copy("Missing exact rules", "待核对中缺少规则"),
+            copy("Methods", "付款方式"),
+            copy("Merchants", "商户")
+        ));
+    }
+    if let Some((matched, compared)) = statement_import::last_audit() {
+        lines.push(format!(
+            "{} {}/{}",
+            copy("Last file matched this session", "本次运行最近账单匹配"),
+            matched,
+            compared
+        ));
+    }
+    view().gap_1().children(
+        lines
+            .into_iter()
+            .map(|line| text(line).typo(Type::Subhead).text_color(color::body())),
+    )
+}
+
 fn recent_receipts() -> impl IntoElement {
+    let stats = signal(None);
     let recent = signal(None::<Result<Vec<diagnostics::Event>, ()>>);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
     effect(move || {
@@ -320,44 +432,61 @@ fn recent_receipts() -> impl IntoElement {
         generation.set(request);
         let generation = generation.clone();
         spawn(async move {
-            let result = diagnostics::query(Some("payment.ingest"), None, None, 100)
-                .await
-                .map(|query| recent_events(query.events));
+            let result = diagnostics::query(Some("payment.ingest"), None, None, 200).await;
+            let missing = crate::infrastructure::database::read(|c| {
+                let reports = navi_finance::import::receipts::pending_reports(c)
+                    .map_err(|e| e.to_string())?;
+                let rules = navi_finance::repository::rules(c).map_err(|e| e.to_string())?;
+                Ok(navi_finance::import::audit::missing_rules(&reports, &rules))
+            })
+            .await
+            .ok();
+            let sample = result
+                .as_ref()
+                .map(|r| quality(&r.events))
+                .unwrap_or_default();
+            let result = result.map(|query| recent_events(query.events));
             if generation.get() == request {
+                stats.try_set(Some((sample, missing)));
                 recent.try_set(Some(result));
             }
         });
     });
-    dynamic(move || match recent.get() {
-        None => None,
-        Some(Ok(v)) if v.is_empty() => {
-            if overview().running == 0 || statement_import::receipt_count() != 0 {
-                return None;
+    view()
+        .gap_2()
+        .child(dynamic(move || {
+            stats.get().map(|(q, missing)| quality_summary(q, missing))
+        }))
+        .child(dynamic(move || match recent.get() {
+            None => None,
+            Some(Ok(v)) if v.is_empty() => {
+                if overview().running == 0 || statement_import::receipt_count() != 0 {
+                    return None;
+                }
+                let hint = note(|| {
+                    copy(
+                        "No recent receipts. Check the capture channel if a payment is missing.",
+                        "近期未收到支付凭证。若已付款，请检查对应的采集渠道。",
+                    )
+                });
+                Some(hint.into_element())
             }
-            let hint = note(|| {
-                copy(
-                    "No recent receipts. Check the capture channel if a payment is missing.",
-                    "近期未收到支付凭证。若已付款，请检查对应的采集渠道。",
+            Some(Err(())) => Some(
+                note(|| copy("Could not read recent results.", "暂时无法读取最近结果。"))
+                    .into_element(),
+            ),
+            Some(Ok(events)) => Some(
+                settings_kit::section(
+                    || copy("Recent receipt results", "最近凭证处理"),
+                    view().children(events.into_iter().enumerate().map(|(i, event)| {
+                        view()
+                            .child((i > 0).then(|| hairline(0.)))
+                            .child(activity_row(event))
+                    })),
                 )
-            });
-            Some(hint.into_element())
-        }
-        Some(Err(())) => Some(
-            note(|| copy("Could not read recent results.", "暂时无法读取最近结果。"))
                 .into_element(),
-        ),
-        Some(Ok(events)) => Some(
-            settings_kit::section(
-                || copy("Recent receipt results", "最近凭证处理"),
-                view().children(events.into_iter().enumerate().map(|(i, event)| {
-                    view()
-                        .child((i > 0).then(|| hairline(0.)))
-                        .child(activity_row(event))
-                })),
-            )
-            .into_element(),
-        ),
-    })
+            ),
+        }))
 }
 
 // The newest outcome wins; earlier events supply the channel, not the result.
@@ -679,6 +808,53 @@ mod tests {
                 }))
                 .unwrap()
             };
+        let sample = vec![
+            event(
+                "orphan",
+                "ledger.committed",
+                "success",
+                Some("auto_record"),
+                None,
+            ),
+            event(
+                "d",
+                "ledger.committed",
+                "success",
+                Some("auto_record"),
+                None,
+            ),
+            event("d", "queue.inserted", "success", None, None),
+            event("d", "queue.inserted", "success", None, None),
+            event("a", "ledger.undone", "success", None, None),
+            event(
+                "a",
+                "ledger.committed",
+                "success",
+                Some("auto_record"),
+                None,
+            ),
+            event("a", "queue.inserted", "success", None, None),
+            event(
+                "b",
+                "ledger.committed",
+                "success",
+                Some("manual_record"),
+                None,
+            ),
+            event("b", "review.corrected", "success", None, None),
+            event("b", "queue.inserted", "success", None, None),
+            event("c", "queue.inserted", "failed", None, None),
+        ];
+        let result = quality(&sample);
+        assert_eq!(
+            (
+                result.received,
+                result.automatic,
+                result.manual,
+                result.corrected
+            ),
+            (3, 1, 1, 1)
+        );
         let rows = recent_events(vec![
             event("a", "ledger.undone", "success", None, None),
             event(

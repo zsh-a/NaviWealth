@@ -1,4 +1,5 @@
 import { NativePages } from "naviwealth/native";
+import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, section } from "naviwealth-sdk/runtime";
 import {
   type NativeData,
@@ -26,7 +27,7 @@ import {
 import { computed, Loading, type Signal, signal, View } from "nsh";
 import { accountName, cadence, type Draft, Editor } from "./editor";
 import { tr } from "./i18n";
-import { type Bill, dayNumber, hash, snapshot, yuan } from "./model";
+import { type Bill, cashFlow, dayNumber, type FundingAccount, hash, snapshot, yuan } from "./model";
 
 export { assistantTool, readFacts } from "./assistant-tool";
 export { importCommitted as onImportCommitted } from "./import-hook";
@@ -58,9 +59,13 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     .map((item) => ({
       key: `due-${item.due}-${hash([item.name, item.minor, item.account, item.due])}`,
       title:
-        item.days === 0
-          ? tr("%{name} 预计今天扣款", { name: item.name })
-          : tr("%{name} 预计 %{days} 天后扣款", { name: item.name, days: item.days }),
+        item.kind === "income"
+          ? tr("%{name} 预计到账", { name: item.name })
+          : item.kind === "repayment"
+            ? tr("%{name} 预计还款", { name: item.name })
+            : item.days === 0
+              ? tr("%{name} 预计今天扣款", { name: item.name })
+              : tr("%{name} 预计 %{days} 天后扣款", { name: item.name, days: item.days }),
       subtitle: `${yuan(item.minor)} · ${item.due}`,
     }));
 }
@@ -132,18 +137,31 @@ function OpenPlans(props: { extension: string; label: string; subtitle?: string;
 
 function detail(b: Bill) {
   const status =
-    b.status === "candidate"
-      ? tr("待确认")
-      : b.status === "overdue"
-        ? tr("已过期")
-        : b.status === "changed"
-          ? tr("金额变化")
-          : b.status === "paused"
-            ? tr("已暂停")
-            : b.status === "ignored"
-              ? tr("已忽略")
-              : "";
-  return [status, cadence(b.cycle), b.account ? accountName(b.account) : ""]
+    b.status === "overlap"
+      ? tr("商户计划重叠")
+      : b.status === "candidate"
+        ? tr("待确认")
+        : b.status === "overdue"
+          ? tr("已过期")
+          : b.status === "changed"
+            ? tr("金额变化")
+            : b.status === "paused"
+              ? tr("已暂停")
+              : b.status === "ignored"
+                ? tr("已忽略")
+                : "";
+  return [
+    status,
+    b.kind === "income"
+      ? tr("收入")
+      : b.kind === "repayment"
+        ? tr("信用卡还款")
+        : b.reserve
+          ? tr("从预算预留")
+          : "",
+    cadence(b.cycle),
+    b.account ? accountName(b.account) : "",
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -158,8 +176,84 @@ function useReport(props: Props) {
   });
   return computed(() => snapshot(input()));
 }
+function Outlook(props: { flow: ReturnType<typeof cashFlow> }) {
+  return (
+    <View style={{ gap: 6 }}>
+      <Each of={props.flow.projections} key={(p) => p.account ?? "unknown"}>
+        {(p) => (
+          <InfoRow
+            label={p().account ? accountName(p().account ?? "") : tr("未指定账户")}
+            subtitle={
+              p().gap > 0n
+                ? tr("%{date} 预计缺口 %{gap}", { date: p().lowDay, gap: yuan(p().gap) })
+                : tr("预计期末余额")
+            }
+            value={p().closing === null ? tr("余额未知") : yuan(p().closing ?? 0n)}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function Calendar(props: { active: Bill[]; today: string; accounts: readonly FundingAccount[] }) {
+  const days = signal<7 | 30>(7);
+  const flow = computed(() => cashFlow(props.active, props.today, days(), props.accounts));
+  const show = signal(false);
+  return (
+    <View style={{ gap: 8 }}>
+      <ActionRow
+        id="calendar"
+        label={tr("未来 %{days} 天", { days: days() })}
+        value={yuan(flow().net)}
+        subtitle={tr("预计收入 %{inc} · 流出 %{out}", {
+          inc: yuan(flow().income),
+          out: yuan(flow().outgoing),
+        })}
+        run={() => show.set(!show())}
+      />
+      <If when={show()}>
+        <Tabs
+          label={tr("现金流日历")}
+          selected={String(days())}
+          options={[
+            { id: "week", value: "7", label: tr("7 天") },
+            { id: "month", value: "30", label: tr("30 天") },
+          ]}
+          onChange={(v) => days.set(v === "7" ? 7 : 30)}
+        />
+        <Outlook flow={flow()} />
+        <Note>{tr("仅按生效计划估算日终余额。信用消费在还款时计入现金流。")}</Note>
+        <If when={!flow().calendar.length}>
+          <Note>{tr("期间没有预计收付。")}</Note>
+        </If>
+        <Each of={flow().calendar} key={(g) => g.day}>
+          {(g) => (
+            <View style={{ gap: 4 }}>
+              <Hairline />
+              <DesignText variant="callout">{`${g().day} · ${yuan(g().net)}`}</DesignText>
+              <Each of={g().items} key={(i) => i.bill.key}>
+                {(i) => (
+                  <InfoRow
+                    label={i().bill.name}
+                    subtitle={detail(i().bill)}
+                    value={yuan(i().amount)}
+                  />
+                )}
+              </Each>
+            </View>
+          )}
+        </Each>
+      </If>
+    </View>
+  );
+}
+
 function Overview(
   props: Props & {
+    accounts: readonly FundingAccount[];
+    hasMore: boolean;
+    more: () => void;
     limit: Signal<number>;
     filter: Signal<Filter | null>;
     edit: (draft: Draft) => void;
@@ -183,7 +277,7 @@ function Overview(
   const items = section(() => report()[current()]);
   const note = () =>
     current() === "pending"
-      ? tr("只列出候选、变价和已过期的计划。确认前不计入合计。")
+      ? tr("候选、变价、重叠和过期计划暂不计入合计。")
       : current() === "inactive"
         ? tr("暂停和忽略的项目不会提醒或计入合计。")
         : tr("还没有生效的计划，可手动添加房租、保险或会员费。");
@@ -198,12 +292,26 @@ function Overview(
           scale="lead"
           caption={tr("全年 %{v} · %{n} 项生效", {
             v: yuan(report().annual),
-            n: report().active.length,
+            n: report().expenses.length,
           })}
         />
+        <If when={report().reserved > 0n && props.data.permissions.includes("publish-facts")}>
+          <Note>{`${tr("本月待扣预留")} · ${yuan(report().reserved)}`}</Note>
+        </If>
       </FocusBand>
+      <If when={report().active.length > 0}>
+        <Calendar active={report().active} today={props.data.today} accounts={props.accounts} />
+        {props.hasMore && (
+          <Action
+            id="more-balances"
+            variant="quiet"
+            label={tr("读取更多账户余额")}
+            run={props.more}
+          />
+        )}
+      </If>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <DesignText variant="headline">{tr("支出计划")}</DesignText>
+        <DesignText variant="headline">{tr("收付计划")}</DesignText>
         <Action
           label={tr("新增")}
           id="add-plan"
@@ -285,6 +393,15 @@ export function Page(props: NativePageProps) {
 
 function Plans(props: NativePageProps) {
   const resource = useExtensionData(props.extension, () => props.scope);
+  const first = { offset: 0, limit: 1 };
+  const funds = useInfiniteQuery<NaviExtension.PortfolioSummary, FundingAccount>(
+    props.extension,
+    () => props.scope,
+    (page) => ({ type: "portfolio", accounts: page, holdings: first, debts: first }),
+    () => props.active !== false && props.granted.includes("read-portfolio"),
+    16,
+    (result) => result.accounts,
+  );
   const filter = signal<Filter | null>(null);
   const limit = signal(12);
   const draft = signal<Draft | null>(null);
@@ -294,12 +411,24 @@ function Plans(props: NativePageProps) {
         <If
           when={draft()}
           else={
-            <Overview {...props} data={data()} filter={filter} limit={limit} edit={draft.set} />
+            <Overview
+              {...props}
+              accounts={funds.items()}
+              hasMore={funds.hasMore()}
+              more={funds.loadMore}
+              data={data()}
+              filter={filter}
+              limit={limit}
+              edit={draft.set}
+            />
           }
         >
           {(editing) => (
             <Editor
               {...props}
+              accounts={funds.items()}
+              hasMore={funds.hasMore()}
+              more={funds.loadMore}
               draft={editing()}
               close={() => {
                 draft.set(null);
@@ -315,17 +444,19 @@ function Plans(props: NativePageProps) {
 function Summary(props: Props) {
   const report = useReport(props);
   if (props.scope.type === "today") {
-    const next = computed(() => report().active[0]?.due);
+    const next = computed(() => report().expenses[0]?.due);
     const pending = computed(() => report().pending.length);
     return (
-      <If when={!!next() || pending() > 0}>
+      <If when={report().active.length > 0 || pending() > 0}>
         <OpenPlans
           extension={props.extension}
           label={next() ? tr("月均固定支出") : tr("固定支出")}
           subtitle={
             pending()
               ? tr("%{n} 项待确认", { n: pending() })
-              : tr("下次扣款 %{date}", { date: next() ?? "" })
+              : next()
+                ? tr("下次扣款 %{date}", { date: next() ?? "" })
+                : tr("现金流日历")
           }
           value={next() ? yuan(report().monthly) : undefined}
         />
@@ -333,12 +464,31 @@ function Summary(props: Props) {
     );
   }
   if (props.scope.type === "account") {
+    const id = props.scope.id;
+    const one = { offset: 0, limit: 1 };
+    const balance = useQuery<NaviExtension.AccountDetailResult>(
+      props.extension,
+      () => props.scope,
+      () => ({ type: "account-detail", id, transactions: one, checks: one }),
+      () =>
+        props.active !== false &&
+        props.granted.includes("read-portfolio") &&
+        props.granted.includes("read-account-details"),
+    );
+    const projection = computed(() => {
+      const a = balance.data()?.account;
+      return cashFlow(report().active, props.data.today, 30, a ? [a] : []);
+    });
     const bills = computed(() => [...report().active, ...report().pending, ...report().history]);
     return (
       <If when={bills().length > 0}>
         <Section title={tr("固定支出")}>
           <If when={report().active.length > 0}>
             <Note>{tr("月均 %{v}", { v: yuan(report().monthly) })}</Note>
+          </If>
+          <If when={projection().projections.length > 0}>
+            <Note>{tr("未来 %{days} 天", { days: 30 })}</Note>
+            <Outlook flow={projection()} />
           </If>
           <Each of={bills()} key={(bill) => bill.key}>
             {(bill) => (

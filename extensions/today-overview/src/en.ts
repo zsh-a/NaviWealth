@@ -117,4 +117,10 @@ export const en: Readonly<Record<string, string>> = {
   xxjfey: "Set goal",
   // 当日明细 (%{total})
   "148a5sn": "Day details (%{total})",
+  // 此前已用 %{spent} · 待扣预留 %{reserve}
+  "1ohfgfg": "Spent before today %{spent} · reserved %{reserve}",
+  // 今日已扣固定支出 %{v}
+  "1ianl0b": "Fixed payments today %{v}",
+  // 日均可用 %{pace} · 今日已用 %{spent}
+  ir4kmj: "Daily allowance %{pace} · used today %{spent}",
 };

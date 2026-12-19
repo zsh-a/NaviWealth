@@ -142,6 +142,70 @@ pub(super) fn account_panel(
             if currencies.len() > 1 {
                 body = body.child(text(tr::copy("A payment mapping uses one native currency. Other-currency rows need a matching account before importing.", "每种付款方式只关联一个币种。请为其他币种的交易另选账户。")).typo(Type::Caption).text_color(color::caution()));
             }
+            // Offer both rules together only when this method has one unambiguous
+            // merchant in the review. A suggestion never makes a row eligible by itself.
+            let rows = data::rows();
+            let mut matching = rows
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.method == method && c.exact.is_none());
+            if let Some((i, c)) = matching.next()
+                && matching.next().is_none()
+                && c.status == Status::NeedsAccount
+                && !d.corrections.contains_key(&i)
+                && c.row.payment_method.is_some()
+                && !d
+                    .rules
+                    .methods
+                    .get(provider.key())
+                    .is_some_and(|m| m.contains_key(&method))
+                && let Some(payee) = c.row.payee.clone()
+                && !d.rules.payees.contains_key(&payee)
+                && let Some(suggestion) =
+                    navi_finance::import::suggested_category(&d.journal, &c.row)
+                && let Some(account) = suggestion.payment
+                && accounts.iter().any(|(a, _)| a == &account)
+                && purpose_hint.is_none_or(|hint| account.kind() == hint.kind())
+                && !finance::archived_accounts().contains(&suggestion.account)
+            {
+                let category = suggestion.account;
+                let label = format!(
+                    "{} · {} · {}",
+                    tr::copy("Use & remember", "采用并记住"),
+                    selected_account_label(&account),
+                    crate::features::finance::ui::transactions::category_label(&category)
+                );
+                let method = method.clone();
+                let provider = provider.clone();
+                let done = done.clone();
+                body = body
+                    .child(
+                        text(format!(
+                            "{payee} · {} {}",
+                            suggestion.purchases,
+                            tr::copy("consistent purchases", "笔历史消费一致")
+                        ))
+                        .typo(Type::Caption)
+                        .text_color(color::muted()),
+                    )
+                    .child(
+                        Btn::tonal()
+                            .label(move || label.clone().into())
+                            .on_press(move || {
+                                match data::update(|d| {
+                                    d.rules.remember_method(
+                                        provider.clone(),
+                                        &method,
+                                        account.clone(),
+                                    );
+                                    d.rules.remember_payee(&payee, category.clone());
+                                }) {
+                                    Ok(()) => done(),
+                                    Err(_) => error.set(Some(tr::failed().into())),
+                                }
+                            }),
+                    );
+            }
             let mut options = view();
             let mut shown = false;
             for (account, purpose) in accounts.into_iter().filter(|(a, _)| {
@@ -381,7 +445,14 @@ pub(super) fn edit_row(
             ExactMatch::Journal(_) => tr::copy("Existing record", "账本记录"),
             ExactMatch::File(_) => tr::copy("Same reference in file", "文件内相同单号"),
         };
-        let note = if c.status == Status::Conflict {
+        let note = if !d.receipt_batch
+            && data::current_audit().is_some_and(|a| a.account_changes.contains(&i))
+        {
+            tr::copy(
+                "The payment rule points to another account. Check the rule or the original payment. Do not import twice.",
+                "当前付款规则指向其他账户，请核实映射或原交易。此行不会重复导入。",
+            )
+        } else if c.status == Status::Conflict {
             tr::copy(
                 "Same reference, different amount, direction or currency. Check the original. This row won’t be imported.",
                 "单号相同，但金额、方向或币种不同。请核对原交易，本行不会导入。",
@@ -645,17 +716,67 @@ pub(super) fn remember_category(
     if !draft.rules.payees.contains_key(&payee)
         && !draft.corrections.contains_key(&i)
         && let Some(suggestion) = navi_finance::import::suggested_category(&draft.journal, &row.row)
+        && !finance::archived_accounts().contains(&suggestion.account)
     {
         let suggested = suggestion.account;
+        let alias = if suggestion.includes_variants {
+            use navi_finance::import::merchant_key;
+            let names: BTreeSet<_> = draft
+                .journal
+                .iter()
+                .filter(|t| {
+                    !t.payee.is_empty()
+                        && merchant_key(&t.payee).eq(merchant_key(&payee))
+                        && t.postings
+                            .iter()
+                            .any(|p| p.account == suggested && p.amount > 0)
+                })
+                .map(|t| t.payee.clone())
+                .chain([payee.clone()])
+                .collect();
+            let category = suggested.clone();
+            (names.len() > 1
+                && names.len() <= 5
+                && names
+                    .iter()
+                    .all(|n| draft.rules.payees.get(n).is_none_or(|a| *a == category)))
+            .then(|| {
+                let label = format!(
+                    "{} · {}",
+                    tr::copy("Remember these spellings too", "同时记住以下商户名"),
+                    names.iter().cloned().collect::<Vec<_>>().join(" / ")
+                );
+                Btn::tonal()
+                    .label(move || label.clone().into())
+                    .on_press(move || {
+                        fail(
+                            error,
+                            data::update(|d| {
+                                for name in &names {
+                                    d.rules.remember_payee(name, category.clone());
+                                }
+                                d.corrections.insert(
+                                    i,
+                                    Correction {
+                                        kind: Kind::Expense,
+                                        category: category.clone(),
+                                        other: None,
+                                    },
+                                );
+                            }),
+                        )
+                    })
+            })
+        } else {
+            None
+        };
         let n = suggestion.purchases;
         let name = crate::features::finance::ui::transactions::category_label(&suggested);
         let title = if suggestion.includes_variants {
             if crate::i18n::catalog::is_zh() {
-                format!("相近商户名的 {n} 笔消费都记为「{name}」，仅为本次商户名保存规则。")
+                format!("相近商户名的 {n} 笔消费都记为「{name}」。")
             } else {
-                format!(
-                    "{n} purchases with similar names used {name}. The rule applies only to this spelling."
-                )
+                format!("{n} purchases with similar names used {name}.")
             }
         } else if crate::i18n::catalog::is_zh() {
             format!("此前 {n} 笔都记为「{name}」")
@@ -686,6 +807,7 @@ pub(super) fn remember_category(
                             )
                         }),
                 )
+                .child(alias)
                 .into_element(),
         );
     }

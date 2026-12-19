@@ -195,6 +195,7 @@ fn emit_with_details(
                         | "ledger.undone"
                         | "review.discarded"
                         | "review.linked"
+                        | "review.corrected"
                         | "review.prepared"
                         | "parse.finished"
                 )

@@ -54,13 +54,16 @@
   },
   "subs": {
     "category": "finance",
-    "description_en": "Confirm recurring payments, plan monthly, quarterly or annual costs and see upcoming charges.",
-    "description_zh": "识别并确认固定支出，管理月付、季付和年付计划，查看年度成本和扣款提醒。",
-    "min_app_version": "1.0.0",
+    "description_en": "Reserve upcoming charges in your budget and forecast cash flow from confirmed expenses, income and card repayments.",
+    "description_zh": "按实际扣款日预留预算，结合收入和信用卡还款计划，查看未来 7 天或 30 天的现金流。",
+    "min_app_version": "1.0.9",
     "display": {
       "icon": "calendar",
       "keywords": [
         "固定支出管理",
+        "现金流",
+        "预算",
+        "还款",
         "订阅",
         "提前提醒",
         "续费",

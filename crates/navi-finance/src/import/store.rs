@@ -924,6 +924,66 @@ mod tests {
         save(db, &d).unwrap();
         d
     }
+    #[test]
+    fn audit_is_directional_and_never_decides_to_post() {
+        use crate::import::audit::{
+            Clue, audit, explain, ledger_only, missing_rules, reverse_range,
+        };
+        let conn = db();
+        let mut d = mapped(&conn);
+        let rows = d.review();
+        let day = rows[1].row.at.date();
+        let bank = Account::parse("资产:银行").unwrap();
+        let mut kept = rows[0].transaction.clone().unwrap();
+        let mut extra = kept.clone();
+        extra.source = Source::Statement {
+            provider: "alipay".into(),
+            id: "other".into(),
+        };
+        let period = (None, day);
+        let reports = vec![d.parsed.clone()];
+        assert_eq!(missing_rules(&reports, &d.rules), (0, 1));
+        assert_eq!(
+            explain(&bank, period, -7800, &[], &reports, None, &d.rules).len(),
+            1
+        );
+        assert!(explain(&bank, period, 7800, &[], &reports, None, &d.rules).is_empty());
+        assert!(
+            explain(
+                &bank,
+                (Some(kept.at.date()), day),
+                -6800,
+                &[],
+                &reports,
+                None,
+                &d.rules
+            )
+            .is_empty()
+        );
+        d.journal = Arc::new(vec![kept.clone(), extra]);
+        assert!(matches!(
+            explain(&bank, period, 6800, &d.journal, &[], None, &d.rules).as_slice(),
+            [Clue::Repeated(..)]
+        ));
+        assert!(explain(&bank, period, -6800, &d.journal, &reports, None, &d.rules).is_empty());
+        let rows = d.review();
+        let summary = audit(&d, &rows);
+        assert_eq!((summary.matched, summary.compared), (1, 2));
+        assert_eq!(summary.movement["CNY"], (-7800, -6800));
+        assert_eq!(summary.expenses, [1]);
+        assert_eq!(ledger_only(&d, &rows), [1]);
+        kept.postings
+            .iter_mut()
+            .find(|p| p.account == bank)
+            .unwrap()
+            .account = Account::parse("资产:别的卡").unwrap();
+        d.journal = Arc::new(vec![kept]);
+        assert_eq!(audit(&d, &d.review()).account_changes, [0]);
+        d.rules.methods.clear();
+        assert!(reverse_range(&d, &d.review()).is_none());
+        assert!(repository::transactions(&conn).unwrap().is_empty());
+    }
+
     fn parsed_report(id: &str, version: &str) -> statement::Report {
         statement::Report {
             provider: Provider::Extension(
@@ -1401,6 +1461,7 @@ mod tests {
             Some(crate::import::CategorySuggestion {
                 account: defaults::expense("餐饮"),
                 purchases: 2,
+                payment: Some(Account::parse("资产:零钱").unwrap()),
                 includes_variants: false
             })
         );

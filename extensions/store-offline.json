@@ -90,6 +90,9 @@
         "icon": "calendar",
         "keywords": [
           "固定支出管理",
+          "现金流",
+          "预算",
+          "还款",
           "订阅",
           "提前提醒",
           "续费",
@@ -98,16 +101,16 @@
           "reminders"
         ]
       },
-      "description_en": "Confirm recurring payments, plan monthly, quarterly or annual costs and see upcoming charges.",
-      "description_zh": "识别并确认固定支出，管理月付、季付和年付计划，查看年度成本和扣款提醒。",
-      "version": "1.0.5",
+      "description_en": "Reserve upcoming charges in your budget and forecast cash flow from confirmed expenses, income and card repayments.",
+      "description_zh": "按实际扣款日预留预算，结合收入和信用卡还款计划，查看未来 7 天或 30 天的现金流。",
+      "version": "1.0.6",
       "api": "4",
-      "min_app_version": "1.0.0",
+      "min_app_version": "1.0.9",
       "dependencies": [],
-      "package": "subs-1.0.5-4a0544f9a74b2d3650802acf78b9339f50b2ca866fd83d07e6a010493bdd5c1f.nshpkg",
-      "root": "lgIfaLTFC/JLDoza7DyQirzCbr9KINkf9OP0Pv8mT9Q=",
-      "bytes": 39852,
-      "sha256": "4a0544f9a74b2d3650802acf78b9339f50b2ca866fd83d07e6a010493bdd5c1f"
+      "package": "subs-1.0.6-6fdb673ac281e211b43740f0ce1c67a91da7b8fab1cf49c29d46fc2352f28047.nshpkg",
+      "root": "0MCCGRacsFvWhjcbK6yAj3P8YUlChz2m7/fHH0WeH28=",
+      "bytes": 54457,
+      "sha256": "6fdb673ac281e211b43740f0ce1c67a91da7b8fab1cf49c29d46fc2352f28047"
     }
   ]
 }

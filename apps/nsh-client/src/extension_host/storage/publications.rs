@@ -242,6 +242,35 @@ pub(in crate::extension_host) fn published_facts(
 ) -> Vec<Fact> {
     published_facts_checked(id, scope, expected).unwrap_or_default()
 }
+// A single live publisher can contribute the two parts of a reserve.
+// Never add competing forecasts for the same month's payments together.
+pub(in crate::extension_host) fn budget_reserve() -> (i128, i128) {
+    cache().with(|c| {
+        let mut providers = c.0.iter().filter_map(|p| {
+            if p.slot != Slot::TodayCards || p.scope != Scope::Today || p.pending || p.failed {
+                return None;
+            }
+            let amount = |id: &str| {
+                p.facts
+                    .iter()
+                    .find(|f| {
+                        f.id == id && f.value >= 0 && f.unit == navi_extensions::FactUnit::CnyMinor
+                    })
+                    .map(|f| i128::from(f.value))
+            };
+            let pair = (amount("budget-reserve")?, amount("budget-paid-today")?);
+            let owner = available(p)?;
+            (owner.granted.contains(&Permission::ReadFinance)
+                && owner.granted.contains(&Permission::PublishFacts))
+            .then_some(pair)
+        });
+        match (providers.next(), providers.next()) {
+            (Some(pair), None) => pair,
+            _ => (0, 0),
+        }
+    })
+}
+
 fn facts_for(scope: Option<&Scope>) -> Vec<(String, String, Fact)> {
     let mut out = Vec::new();
     cache().with(|c| {

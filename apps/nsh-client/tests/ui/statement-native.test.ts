@@ -16,12 +16,16 @@ test("V5 native statement review, duplicate, confirmation and receipt", async ()
     const snap = (name: string) => app.screenshot(`.nsh/v5-import-${colorScheme}-${name}.png`);
     await app.waitFor("id:import-summary >> text:Selected 2");
     await snap("review");
+    await app.press("text:/^Matched .*Compare$/");
+    await app.waitFor("text:/^CNY .*File net/");
+    await snap("audit");
+    await app.press("text:/^Matched .*Compare$/");
     await app.press("label:Map 花呗");
     await app.waitFor("task-sheet >> text:Credit wallet");
     await snap("mapping");
     await app.press("task-sheet >> label:/^Credit wallet, /");
     await app.waitFor("id:import-summary >> text:Selected 3");
-    await app.scroll("text:Transactions", 300);
+    await app.scroll("text:Statement check", 235);
     await app.press("text:Duplicates 1");
     await app.press("label:Select Duplicate cafe");
     await app.waitFor("task-sheet >> text:Kept cafe");

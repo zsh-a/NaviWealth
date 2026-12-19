@@ -506,6 +506,48 @@ fn holding_and_money_detail_mounts_read_only_the_exact_granted_object() -> Resul
 }
 
 #[test]
+fn today_reserves_only_unpaid_dues_and_restores_the_reserve_after_undo() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    repository::set_monthly_budget(&db, Some(600_000)).unwrap();
+    let card = Account::parse("资产:Checking").unwrap();
+    confirmed_plans(
+        &db,
+        &[("Rent", card.as_str(), 160_000, today().to_string())],
+    );
+    db.execute("UPDATE ext_storage SET body=json_set(body,'$.plans.bill-0.reserve',json('true')) WHERE ext='subs'",[]).unwrap();
+    let check = |paid: bool| -> Result<(), String> {
+        let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+        app.press_ready("id:today-budget-details")?;
+        if paid {
+            app.wait_for("text:Fixed payments today ¥1,600.00")?;
+            app.wait_for("text:/^Spent before today .*reserved ¥0.00/")?;
+        } else {
+            app.wait_for("text:/^Spent before today .*reserved ¥1,600.00/")?;
+        }
+        app.wait_for("text:/^Daily allowance .*used today ¥0.00/")?;
+        Ok(())
+    };
+    check(false)?;
+    let entry = journal::Entry {
+        id: "rent".into(),
+        at: today().0.at(8, 0, 0, 0),
+        payee: "Rent".into(),
+        note: String::new(),
+        source: journal::Source::Manual,
+    };
+    repository::save(
+        &db,
+        &journal::spend(entry, &card, &defaults::other_expense(), 160_000).unwrap(),
+    )
+    .unwrap();
+    check(true)?;
+    repository::remove(&db, "rent").unwrap();
+    check(false)
+}
+
+#[test]
 fn saved_costs_survive_revoked_ledger_access_across_restarts() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
@@ -565,14 +607,14 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.press_ready("text:固定支出管理")?;
     app.open_extension_section("Permissions")?;
     app.wait_for("text:Read CNY transactions (recent days only)")?;
-    app.wait_for("text:Publish figures for the Review reading")?;
+    app.wait_for("text:Provide figures for Today and Review")?;
     app.press_ready("label:Back")?;
     // Off: its card leaves at once; the unrelated event extension stays granted.
     app.press_ready("id:extension-subs >> label:Enable 固定支出管理")?;
     app.press_ready("text:日常追踪")?;
     app.open_extension_section("Permissions")?;
     assert!(!app.shows("text:/^Add own event records/"));
-    app.wait_for("text:Publish figures for the Review reading")?;
+    app.wait_for("text:Provide figures for Today and Review")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     assert!(granted("events", "write-events") && granted("events", "publish-facts"));

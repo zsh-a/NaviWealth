@@ -9,7 +9,7 @@ async function reveal(app: App, selector: string, distance: number) {
   }
 }
 
-// NW_PREVIEW=subscription-scopes nsh test --target linux tests/ui/subscription-scopes-native.test.ts
+// NW_PREVIEW=subscription-scopes,cash-flow nsh test --target linux tests/ui/subscription-scopes-native.test.ts
 // Subscription contributions against actual synthetic ledger values.
 test("Subscription contributions and owner dismissal", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
@@ -31,6 +31,7 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.press("text:Renewal service");
     await app.waitFor("id:extension-action-save-plan");
     await snap("confirm");
+    await app.press("id:extension-action-reserve-yes");
     await reveal(app, "id:extension-action-save-plan", 440);
     await app.press("id:extension-action-save-plan");
     await app.waitFor("text:¥32.00");
@@ -47,6 +48,12 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.press("id:extension-action-subscription-page");
     await app.waitFor("text:Plans");
     await snap("page");
+    await app.press("id:extension-action-calendar");
+    await app.waitFor("text:/^Next 7 days/");
+    await app.press("id:extension-action-month");
+    await app.waitFor("text:/^Next 30 days/");
+    await snap("calendar");
+    await app.press("id:extension-action-calendar");
     expect(app.shows("id:extension-action-subscription-page")).toBe(false);
     await app.waitFor("text:Renewal service");
     await app.waitFor("text:Other subscription");

@@ -21,6 +21,7 @@ pub(super) struct TodaySnapshot {
     summary: TodaySummary,
     /// Read on the reactive thread; `project` may run elsewhere.
     monthly_budget: Option<i64>,
+    reserve: (i128, i128),
 }
 
 impl TodaySnapshot {
@@ -87,6 +88,7 @@ impl TodaySnapshot {
             entries,
             summary,
             monthly_budget: finance::monthly_budget(),
+            reserve: crate::extension_host::storage::publications::budget_reserve(),
         }
     }
 
@@ -109,7 +111,8 @@ impl TodaySnapshot {
     pub(super) fn project(mut self) -> TodaySummary {
         (self.summary.spending_count, self.summary.spending) =
             today::today_spending(&self.entries, self.day);
-        self.summary.budget = today::budget_pace(&self.entries, self.day, self.monthly_budget);
+        self.summary.budget =
+            today::budget_pace(&self.entries, self.day, self.monthly_budget, self.reserve);
         self.summary
     }
 }

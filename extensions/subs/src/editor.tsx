@@ -18,6 +18,8 @@ import {
   type Bill,
   type Cycle,
   decimal,
+  type FlowKind,
+  type FundingAccount,
   hash,
   nextDate,
   type Plan,
@@ -36,9 +38,21 @@ export function accountName(s: string) {
 }
 
 export type Draft = { bill: Bill | null; data: NativeData };
-export function Editor(props: NativePageProps & { draft: Draft; close: () => void }) {
+export function Editor(
+  props: NativePageProps & {
+    accounts: readonly FundingAccount[];
+    more: () => void;
+    hasMore: boolean;
+    draft: Draft;
+    close: () => void;
+  },
+) {
   const { bill, data } = props.draft;
   const p = palette();
+  const kind = signal<FlowKind>(bill?.kind ?? "expense");
+  const reserve = signal(bill?.reserve ?? false);
+  const account = signal(bill?.account ?? null);
+  const picking = signal(false);
   const name = signal(bill?.name ?? "");
   const amount = signal(bill ? decimal(bill.minor) : "");
   const cycle = signal<Cycle>(bill?.cycle ?? 1);
@@ -49,7 +63,7 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
   const deleting = signal(false);
   const candidate = bill?.status === "candidate";
   const inactive = bill?.state === "paused" || bill?.state === "ignored";
-  const title = !bill ? tr("新增固定支出") : candidate ? tr("确认固定支出") : tr("编辑计划");
+  const title = !bill ? tr("新增计划") : candidate ? tr("确认固定支出") : tr("编辑计划");
   const fieldStyle = () => ({
     ...textStyle("body"),
     minHeight: 48,
@@ -105,7 +119,7 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
       return;
     }
     if (due() < data.today) {
-      failed(tr("请选择今天或之后的扣款日。"));
+      failed(tr("请选择今天或之后的收付日。"));
       return;
     }
     const existing = readPlans(data);
@@ -118,6 +132,17 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
       failed(tr("已有同名计划，请修改名称。"));
       return;
     }
+    const payee = bill?.payee ?? (kind() === "expense" && account() ? label : null);
+    if (
+      payee &&
+      Object.entries(existing).some(
+        ([id, plan]) =>
+          id !== bill?.key && validPlan(plan) && plan.payee === payee && plan.account === account(),
+      )
+    ) {
+      failed(tr("该账户已有此商户的计划。"));
+      return;
+    }
     let key = bill?.key;
     if (!key) {
       let index = 0;
@@ -125,15 +150,27 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
         key = `bill-${hash(["manual", label, index++])}`;
       } while (Object.hasOwn(existing, key));
     }
+    // Editing a label or a reserve must not turn a ledger-derived advance
+    // into a permanent one: undo should still restore the original due date.
+    const original = existing[key];
+    const preserve =
+      validPlan(original) &&
+      bill?.due === due() &&
+      bill.cycle === cycle() &&
+      bill.minor === minor &&
+      original.account === account() &&
+      original.payee === payee;
     store(key, {
       name: label,
       minor,
       cycle: cycle(),
-      due: due(),
+      due: preserve ? original.due : due(),
       anchor: anchor(),
       state: "active",
-      payee: bill?.payee ?? null,
-      account: bill?.account ?? null,
+      payee,
+      account: account(),
+      kind: kind(),
+      reserve: kind() === "expense" && reserve(),
     });
   }
   return (
@@ -148,6 +185,18 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
           disabled={busy()}
         />
       </View>
+      {!bill?.payee && (
+        <Tabs
+          label={tr("计划类型")}
+          selected={kind()}
+          options={[
+            { value: "expense", id: "kind-expense", label: tr("支出") },
+            { value: "income", id: "kind-income", label: tr("收入") },
+            { value: "repayment", id: "kind-repayment", label: tr("信用卡还款") },
+          ]}
+          onChange={(v) => kind.set(v as FlowKind)}
+        />
+      )}
       {bill?.payee && (
         <FocusBand gap={6}>
           <DesignText variant="callout">
@@ -168,10 +217,10 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
       <View style={{ gap: 6 }}>
         <Note>{tr("名称")}</Note>
         <Input
-          accessibilityLabel={tr("支出名称")}
+          accessibilityLabel={tr("计划名称")}
           value={name()}
           maxLength={80}
-          placeholder={tr("例如房租、视频会员")}
+          placeholder={tr("例如房租、工资、信用卡")}
           onChange={(e) => name.set(e.value)}
           style={fieldStyle()}
         />
@@ -187,8 +236,66 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
           style={{ ...fieldStyle(), fontVariant: ["tabular-nums"] }}
         />
       </View>
+      {!bill?.payee && (
+        <View style={{ gap: 4 }}>
+          <Action
+            id="funding"
+            variant="quiet"
+            label={account() ? accountName(account() ?? "") : tr("关联收付账户")}
+            run={() => picking.set(!picking())}
+          />
+          <If when={picking()}>
+            <Action
+              id="unassigned"
+              label={tr("不指定账户")}
+              run={() => {
+                account.set(null);
+                picking.set(false);
+              }}
+            />
+            <Each
+              of={props.accounts.filter(
+                (a) => a.currency === "CNY" && !a.archived && a.kind === "asset",
+              )}
+              key={(a) => a.id}
+            >
+              {(a, i) => (
+                <Action
+                  id={`funding-${i()}`}
+                  label={a().name}
+                  run={() => {
+                    account.set(a().id);
+                    picking.set(false);
+                  }}
+                />
+              )}
+            </Each>
+            {props.hasMore && <Action id="more-accounts" label={tr("查看更多")} run={props.more} />}
+            {!data.permissions.includes("read-portfolio") && (
+              <Note>{tr("允许读取资产后可选择账户。")}</Note>
+            )}
+          </If>
+          <If when={kind() === "expense" && !!account()}>
+            <Note>{tr("按名称与账户匹配扣款日前后 3 天的支出。")}</Note>
+          </If>
+        </View>
+      )}
+      <If when={kind() === "expense"}>
+        <Tabs
+          label={tr("预算预留")}
+          selected={reserve() ? "yes" : "no"}
+          options={[
+            { value: "no", id: "reserve-no", label: tr("不预留") },
+            { value: "yes", id: "reserve-yes", label: tr("从预算预留") },
+          ]}
+          onChange={(v) => reserve.set(v === "yes")}
+        />
+        <If when={reserve()}>
+          <Note>{tr("只预留本月待扣金额。需允许读取交易、为今天和回顾提供数字。")}</Note>
+        </If>
+      </If>
       <Tabs
-        label={tr("扣款周期")}
+        label={tr("重复周期")}
         selected={String(cycle())}
         options={([1, 3, 12] as const).map((n) => ({
           value: String(n),
@@ -198,10 +305,10 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
         onChange={(v) => cycle.set(Number(v) as Cycle)}
       />
       <View style={{ gap: 6 }}>
-        <Note>{tr("下次扣款日")}</Note>
+        <Note>{tr("下次收付日")}</Note>
         <DateField
           testID="bill-date"
-          label={tr("下次扣款日")}
+          label={tr("下次收付日")}
           value={due()}
           earliest={data.today}
           onChange={(date) => {
@@ -209,9 +316,9 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
             anchor.set(Number(date.slice(8)));
           }}
         />
-        {bill && due() < data.today && (
+        {bill && !candidate && (
           <Action
-            label={tr("顺延至下期")}
+            label={due() < data.today ? tr("顺延至下期") : tr("本期已处理，顺延一次")}
             id="advance"
             variant="quiet"
             feedback="selection"
@@ -225,6 +332,9 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
           />
         )}
         <Note>{tr("只管理计划和提醒，不会自动记账。")}</Note>
+        <If when={kind() !== "expense" || (!account() && !bill?.payee)}>
+          <Note>{tr("收付完成后，请手动顺延计划。")}</Note>
+        </If>
       </View>
       {!!problem() && <Note error>{problem()}</Note>}
       <Action

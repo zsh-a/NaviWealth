@@ -141,6 +141,152 @@ fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> 
         )
 }
 
+fn audit_summary(
+    draft: Arc<Draft>,
+    rows: Arc<Vec<Candidate>>,
+    open_panel: impl Fn(Panel) + Copy + 'static,
+) -> impl IntoElement {
+    use navi_finance::import::audit::{ledger_only, reverse_range};
+    let Some(audit) = data::current_audit() else {
+        return view();
+    };
+    let expanded = signal(false);
+    let reverse = signal(false);
+    let limit = signal(12usize);
+    let label = format!(
+        "{} {}/{} · {}",
+        tr::copy("Matched", "账单匹配"),
+        audit.matched,
+        audit.compared,
+        tr::copy("Compare", "查看差异")
+    );
+    view()
+        .gap_2()
+        .child(
+            Btn::tonal()
+                .label(move || label.clone().into())
+                .on_press(move || expanded.update(|v| *v = !*v)),
+        )
+        .child(dynamic(move || {
+            if !expanded.get() {
+                return view();
+            }
+            let mut body = view().gap_2().child(
+                text(tr::copy(
+                    "Unique non-conflicting rows. Unmatched does not mean missing.",
+                    "按唯一流水核对，排除冲突。未匹配不代表漏记。",
+                ))
+                .typo(Type::Caption)
+                .text_color(color::muted()),
+            );
+            for (currency, (total, matched)) in &audit.movement {
+                let amount = |minor: i128| {
+                    format!(
+                        "{}{}.{:02}",
+                        if minor < 0 { "−" } else { "" },
+                        minor.abs() / 100,
+                        minor.abs() % 100
+                    )
+                };
+                body = body.child(
+                    text(format!(
+                        "{currency} · {} {} · {} {}",
+                        tr::copy("File net", "文件净额"),
+                        amount(*total),
+                        tr::copy("Matched net", "匹配净额"),
+                        amount(*matched)
+                    ))
+                    .typo(Type::Subhead)
+                    .text_color(color::body()),
+                );
+            }
+            let groups = [
+                (
+                    tr::copy("Account differs", "账户不符"),
+                    &audit.account_changes,
+                ),
+                (tr::copy("Refund to link", "退款待关联"), &audit.refunds),
+                (tr::copy("Possible duplicate", "疑似重复"), &audit.possible),
+                (tr::copy("Unmatched expense", "支出待核实"), &audit.expenses),
+            ];
+            for (title, indices) in groups {
+                if indices.is_empty() {
+                    continue;
+                }
+                body = body.child(
+                    text(format!("{title} · {}", indices.len()))
+                        .typo(Type::Headline)
+                        .text_color(color::ink()),
+                );
+                for &i in indices.iter().take(limit.get()) {
+                    let row = &rows[i];
+                    let label = format!(
+                        "{} · {} · {}",
+                        row.row.at.date(),
+                        row_name(row),
+                        row_amount(row)
+                    );
+                    body = body.child(
+                        row_button(move || open_panel(Panel::Row(i)))
+                            .child(text(label).typo(Type::Subhead).text_color(color::body())),
+                    );
+                }
+            }
+            let mut more = groups.iter().any(|(_, items)| items.len() > limit.get());
+            if let Some((first, last)) = reverse_range(&draft, &rows) {
+                let label = format!(
+                    "{first} – {last} · {}",
+                    tr::copy("Full export: check ledger", "确认区间完整，反查账本")
+                );
+                body = body.child(
+                    Btn::tonal()
+                        .label(move || label.clone().into())
+                        .on_press(move || reverse.update(|v| *v = !*v)),
+                );
+                if reverse.get() {
+                    let indices = ledger_only(&draft, &rows);
+                    body = body.child(
+                        text(format!(
+                            "{} · {}",
+                            tr::copy(
+                                "Same source and accounts, absent from file",
+                                "同来源、同账户，文件中未找到"
+                            ),
+                            indices.len()
+                        ))
+                        .typo(Type::Caption)
+                        .text_color(color::muted()),
+                    );
+                    more |= indices.len() > limit.get();
+                    for j in indices.into_iter().take(limit.get()) {
+                        let t = &draft.journal[j];
+                        let amounts = t
+                            .own_postings()
+                            .map(|p| {
+                                format!(
+                                    "{} {}",
+                                    p.account.currency().code(),
+                                    navi_finance::money::format(p.amount)
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" / ");
+                        body = body.child(
+                            text(format!("{} · {} · {amounts}", t.at.date(), t.payee))
+                                .typo(Type::Subhead)
+                                .text_color(color::body()),
+                        );
+                    }
+                }
+            }
+            body.child(more.then(|| {
+                Btn::tonal()
+                    .label(|| tr::copy("More", "查看更多").into())
+                    .on_press(move || limit.update(|n| *n += 12))
+            }))
+        }))
+}
+
 pub(super) fn review_body(
     draft: Arc<Draft>,
     filter: Signal<ReviewFilter>,
@@ -222,6 +368,9 @@ pub(super) fn review_body(
             .into_element()
     };
     let mut body = view().gap_4().child(header);
+    if !draft.receipt_batch {
+        body = body.child(audit_summary(draft.clone(), rows.clone(), open_panel));
+    }
     if single_receipt
         && draft.companions.is_empty()
         && (data::automatic::enabled() || rows[0].status == Status::NeedsAccount)

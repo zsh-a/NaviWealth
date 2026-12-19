@@ -130,6 +130,7 @@ enum State {
         report: Arc<statement::Report>,
         rows: Arc<Vec<navi_finance::import::Candidate>>,
         selected: Summary,
+        audit: Option<Arc<navi_finance::import::audit::Audit>>,
     },
 }
 
@@ -155,13 +156,19 @@ impl State {
             Arc::new(review.draft),
             Arc::new(review.report),
             Arc::new(review.rows),
+            None,
         )
     }
     fn from_parts(
         draft: Arc<Draft>,
         report: Arc<statement::Report>,
         rows: Arc<Vec<navi_finance::import::Candidate>>,
+        cached_audit: Option<Arc<navi_finance::import::audit::Audit>>,
     ) -> Self {
+        let audit = (!draft.receipt_batch).then(|| {
+            cached_audit
+                .unwrap_or_else(|| Arc::new(navi_finance::import::audit::audit(&draft, &rows)))
+        });
         let selected = Summary::from_entries(
             rows.iter()
                 .enumerate()
@@ -173,6 +180,7 @@ impl State {
             report,
             rows,
             selected,
+            audit,
         }
     }
 }
@@ -186,7 +194,24 @@ pub(crate) fn generation() -> u64 {
     global::<Generation>().with(|g| g.0)
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct LastAudit(Option<(usize, usize)>);
+
+pub(crate) fn last_audit() -> Option<(usize, usize)> {
+    global::<LastAudit>().with(|a| a.0)
+}
+
+pub(crate) fn current_audit() -> Option<Arc<navi_finance::import::audit::Audit>> {
+    state().with(|s| match s {
+        State::Review { audit, .. } => audit.clone(),
+        State::Empty => None,
+    })
+}
+
 fn publish_state(next: State) {
+    if let State::Review { audit: Some(a), .. } = &next {
+        global::<LastAudit>().set(LastAudit(Some((a.matched, a.compared))));
+    }
     global::<Generation>().update(|g| g.0 += 1);
     state().set(next);
 }
@@ -296,14 +321,21 @@ pub fn selected_summary() -> Summary {
     })
 }
 pub fn load() -> Result<(), String> {
-    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
+    let publish = db::with(|c| snapshot(c, false)).ok_or("database unavailable")??;
     publish();
     Ok(())
 }
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    snapshot(c, true)
+}
+
+fn snapshot(c: &rusqlite::Connection, reset: bool) -> Result<impl FnOnce() + use<>, String> {
     let next = read_review(c)?;
     let count = receipts::count(c).map_err(|e| e.to_string())?;
     Ok(move || {
+        if reset {
+            global::<LastAudit>().set(LastAudit::default());
+        }
         publish_state(next);
         publish_receipt_count(count);
     })
@@ -829,6 +861,7 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
         draft: old,
         report,
         rows: previous,
+        mut audit,
         ..
     } = state().get_untracked()
     else {
@@ -857,8 +890,12 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
         && old.payee_overrides == draft.payee_overrides
         && Arc::ptr_eq(&old.journal, &draft.journal)
     {
+        if old.refunds != draft.refunds {
+            audit = None;
+        }
         previous
     } else {
+        audit = None;
         let rows = draft.review_report(&report);
         // A new duplicate (or changed duplicate evidence) needs another
         // deliberate selection; a stored toggle must not silently override it.
@@ -880,7 +917,7 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
         store::save(c, &draft).map_err(|e| e.to_string())
     })
     .ok_or("database unavailable")??;
-    publish_state(State::from_parts(Arc::new(draft), report, rows));
+    publish_state(State::from_parts(Arc::new(draft), report, rows, audit));
     Ok(())
 }
 pub fn discard() -> Result<(), String> {
@@ -1001,6 +1038,24 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
     } else {
         Vec::new()
     };
+    let corrected = if draft.receipt_batch
+        && (!draft.corrections.is_empty() || !draft.payee_overrides.is_empty())
+    {
+        traces_for(
+            &draft.parsed.provider,
+            untracked(rows)
+                .iter()
+                .enumerate()
+                .filter(|(i, row)| {
+                    draft.is_selected(*i, row)
+                        && (draft.corrections.contains_key(i)
+                            || draft.payee_overrides.contains_key(i))
+                })
+                .map(|(_, row)| &row.row),
+        )
+    } else {
+        Vec::new()
+    };
     let result = db::with(|c| store::confirm(c, &draft))
         .ok_or_else(|| "database unavailable".to_string())
         .and_then(|result| result.map_err(|error| error.to_string()));
@@ -1023,6 +1078,13 @@ pub fn confirm(expected: &Draft) -> Result<Option<Receipt>, String> {
         );
         refresh_review()?;
     } else if let Some(receipt) = result.as_ref() {
+        receipt_event(
+            "review.corrected",
+            "success",
+            None,
+            corrected.iter().map(String::as_str),
+            false,
+        );
         reflect_commit(receipt, &draft.journal, draft.receipt_batch, false)?;
     }
     Ok(result)

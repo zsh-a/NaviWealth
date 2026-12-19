@@ -62,5 +62,7 @@ export type TodaySummary = {
     spent_before_minor: string;
     days_left: number;
     allowance_minor: string;
+    reserved_minor: string;
+    paid_today_minor: string;
   } | null;
 };

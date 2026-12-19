@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  cashFlow,
   detect,
   nextDate,
   parseMinor,
@@ -153,4 +154,52 @@ test("manual amounts use integer cents and round the monthly average once", () =
   });
   assert.equal(result.annual, 970203n);
   assert.equal(result.monthly, 80850n);
+});
+
+test("budget reserves actual dues only and releases on posting, reversal and price review", () => {
+  const [candidate] = detect(history);
+  const plans = {
+    [candidate.key]: {...savedPlan(candidate),reserve:true},
+    "bill-annual":{...manual,reserve:true,cycle:12},
+    "bill-today":{...manual,due:"2026-03-31",anchor:31},
+  };
+  const now={today:"2026-03-31"};
+  const overlap=report([...history,charge(now.today)],{...plans,"bill-overlap":plans[candidate.key]},now);
+  assert.equal(overlap.paidToday,1200n);
+  assert.equal(overlap.pending[0].status,"overlap");
+  assert.equal(report(history,plans,now).reserved,1200n);
+  assert.equal(report(history,plans,{permissions:[]}).reserved,0n);
+  for(const actual of [1200,1400]){
+    const paid=report([...history,charge(now.today,-actual)],plans,now);
+    assert.equal(paid.reserved,0n);
+    assert.equal(paid.paidToday,BigInt(actual));
+  }
+  assert.equal(report(history,plans,now).reserved,1200n);
+  assert.equal(report(history,plans,{today:"2026-04-01"}).reserved,240050n);
+});
+
+test("cash flow rolls February, separates repayment and expense and never pools balances",()=>{
+  const today="2026-02-01";
+  const bill={...manual,due:today,cycle:1,minor:5000,account:"资产:A",reserve:true};
+  const result=report([],{
+    "bill-rent":bill,
+    "bill-pay":{...bill,due:"2026-02-03",kind:"income",minor:10000},
+    "bill-credit":{...bill,account:"负债:Card"},
+    "bill-repay":{...bill,account:"资产:B",kind:"repayment"},
+    "bill-unknown":{...bill,account:null,kind:"repayment"},
+    "bill-paused":{...bill,state:"paused"},
+  },{today});
+  assert.equal(result.reserved,10000n);
+  assert.equal(result.monthly,10000n);
+  const accounts=["A","B"].map(name=>({id:"资产:"+name,kind:"asset",currency:"CNY",balance_minor:"2000"}));
+  const week=cashFlow(result.active,today,7,accounts);
+  assert.equal(week.outgoing,15000n);
+  assert.equal(week.income,10000n);
+  assert.equal(week.net,-5000n);
+  assert.equal(week.calendar.length,2);
+  assert.equal(week.projections[0].gap,3000n);
+  assert.equal(week.projections[0].closing,7000n);
+  assert.equal(week.projections[1].closing,-3000n);
+  assert.equal(week.projections[2].closing,null);
+  assert.equal(cashFlow(result.active,today,30,accounts).calendar[2].day,"2026-03-01");
 });

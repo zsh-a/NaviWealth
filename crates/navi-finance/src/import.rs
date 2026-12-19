@@ -7,6 +7,7 @@
 //! day, or near-simultaneous wallet and bank evidence). Nothing is kept
 //! here; the client keeps what is confirmed.
 
+pub mod audit;
 mod payment_match;
 pub mod receipts;
 pub mod refunds;
@@ -197,7 +198,7 @@ fn card_signature(method: &str) -> Option<CardSignature> {
 
 // Normalize typography only for suggestions. Keep branch names, digits,
 // punctuation and word boundaries. Never use this key for posting or identity.
-fn merchant_key(name: &str) -> impl Iterator<Item = char> {
+pub fn merchant_key(name: &str) -> impl Iterator<Item = char> {
     name.split_whitespace().flat_map(|word| {
         word.chars()
             .map(|ch| match ch {
@@ -214,6 +215,7 @@ fn merchant_key(name: &str) -> impl Iterator<Item = char> {
 pub struct CategorySuggestion {
     pub account: Account,
     pub purchases: usize,
+    pub payment: Option<Account>,
     pub includes_variants: bool,
 }
 
@@ -228,6 +230,8 @@ pub fn suggested_category(journal: &[Transaction], row: &Row) -> Option<Category
     let mut count = 0;
     let key: String = merchant_key(payee).collect();
     let mut includes_variants = false;
+    let mut payment = None;
+    let mut consistent = true;
     for entry in journal
         .iter()
         .filter(|t| t.payee == payee || merchant_key(&t.payee).eq(key.chars()))
@@ -243,6 +247,17 @@ pub fn suggested_category(journal: &[Transaction], row: &Row) -> Option<Category
         if expenses.next().is_some() || previous.is_some_and(|a| a != &expense.account) {
             return None;
         }
+        let mut own = entry.own_postings();
+        if let Some(source) = own.next()
+            && own.next().is_none()
+            && source.amount == -expense.amount
+            && source.account.currency() == expense.account.currency()
+            && payment.is_none_or(|a| a == &source.account)
+        {
+            payment = Some(&source.account);
+        } else {
+            consistent = false;
+        }
         includes_variants |= entry.payee != payee;
         previous = Some(&expense.account);
         count += 1;
@@ -252,6 +267,7 @@ pub fn suggested_category(journal: &[Transaction], row: &Row) -> Option<Category
         || CategorySuggestion {
             account: account.clone(),
             purchases: count,
+            payment: payment.filter(|_| consistent).cloned(),
             includes_variants,
         },
     )

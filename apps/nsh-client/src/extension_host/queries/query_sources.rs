@@ -49,6 +49,7 @@ const EVENT_KINDS: u32 = 1 << 27;
 const EVENT_FACTS: u32 = 1 << 28;
 const HEIGHT: u32 = 1 << 29;
 const WEEK_START: u32 = 1 << 30;
+const RESERVE: u32 = 1 << 31;
 const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS | WEARABLE_COVERAGE;
 
 const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
@@ -81,6 +82,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
                 | READING
                 | MODEL
                 | BUDGET
+                | RESERVE
         }
         Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
         Query::ValuationRates { .. } => FINANCIAL | PRICES,
@@ -295,6 +297,8 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             (set & WEEK_START != 0).then(|| computed(|| crate::i18n::s().week_start()));
         let goal = (set & GOAL != 0).then(|| computed(settings::goal));
         let weight_goal = (set & WEIGHT_GOAL != 0).then(|| computed(settings::goal_kg));
+        let reserve = (set & RESERVE != 0)
+            .then(|| computed(crate::extension_host::storage::publications::budget_reserve));
         let budget = (set & BUDGET != 0).then(|| computed(finance::monthly_budget));
         let favorites =
             (set & FAVORITES != 0).then(|| computed(crate::features::health::favorites::any));
@@ -385,6 +389,9 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             }
             if let Some(goal) = weight_goal {
                 goal.get();
+            }
+            if let Some(reserve) = reserve {
+                reserve.get();
             }
             if let Some(budget) = budget {
                 budget.get();

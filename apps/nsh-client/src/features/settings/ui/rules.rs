@@ -84,6 +84,7 @@ struct Binding {
     title: String,
     value: String,
     search: String,
+    issue: bool,
 }
 impl Binding {
     fn new(provider: Option<String>, name: String, target: Account) -> Self {
@@ -96,6 +97,7 @@ impl Binding {
             title,
             value,
             search,
+            issue: false,
         }
     }
 
@@ -128,17 +130,58 @@ impl Binding {
 fn bindings(merchants: bool) -> Option<Vec<Binding>> {
     let data = ledger::mapping_rules().ok()?;
     let mut entries = Vec::with_capacity(counts(&data, merchants));
+    use navi_finance::import::merchant_key;
+    let archived = ledger::archived_accounts();
+    let mut add = |provider, name: String, target: &Account, issue: Option<&str>| {
+        let mut entry = Binding::new(provider, name, target.clone());
+        if let Some(reason) = if archived.contains(target) {
+            Some(copy("Archived", "已归档"))
+        } else {
+            issue
+        } {
+            entry.issue = true;
+            entry.value = format!("{reason} · {}", entry.value);
+        }
+        entries.push(entry);
+    };
     if merchants {
-        for (name, target) in data.payees {
-            entries.push(Binding::new(None, name, target));
+        let mut variants =
+            std::collections::BTreeMap::<String, std::collections::BTreeSet<&Account>>::new();
+        for (name, target) in &data.payees {
+            variants
+                .entry(merchant_key(name).collect())
+                .or_default()
+                .insert(target);
+        }
+        let journal = ledger::transactions_snapshot();
+        let used: std::collections::HashSet<_> = journal.iter().map(|t| t.payee.as_str()).collect();
+        for (name, target) in &data.payees {
+            let issue = if variants[&merchant_key(name).collect::<String>()].len() > 1 {
+                Some(copy("Conflicting aliases", "相近名称分类冲突"))
+            } else if !used.contains(name.as_str()) {
+                Some(copy("No history", "账本无记录"))
+            } else {
+                None
+            };
+            add(None, name.clone(), target, issue);
         }
     } else {
-        for (key, methods) in data.methods {
+        for (key, methods) in &data.methods {
             for (name, target) in methods {
-                entries.push(Binding::new(Some(key.clone()), name, target));
+                let conflict = data
+                    .methods
+                    .iter()
+                    .any(|(other, m)| key != other && m.get(name).is_some_and(|a| a != target));
+                add(
+                    Some(key.clone()),
+                    name.clone(),
+                    target,
+                    conflict.then(|| copy("Different across sources", "跨来源账户不同")),
+                );
             }
         }
     }
+    entries.sort_by_key(|entry| !entry.issue);
     Some(entries)
 }
 
@@ -151,8 +194,10 @@ pub(crate) fn page(merchants: bool) -> NavPage {
             entries.set(bindings(merchants));
         }
     });
+    let flagged = signal(false);
     let limit = nsh_core::element::linked_signal(move || {
         query.get();
+        flagged.get();
         30usize
     });
     let results = dynamic(move || {
@@ -163,9 +208,9 @@ pub(crate) fn page(merchants: bool) -> NavPage {
                     .into_element();
             };
             let q = query.get().trim().to_lowercase();
-            let mut matching = data.iter().filter(|entry| entry.search.contains(&q)).peekable();
+            let mut matching = data.iter().filter(|entry| entry.search.contains(&q) && (!flagged.get() || entry.issue)).peekable();
             if matching.peek().is_none() {
-                let hint = if q.is_empty() {
+                let hint = if q.is_empty() && !flagged.get() {
                     copy(
                         "Confirm an account or remember a category during receipt review to add a rule.",
                         "核对凭证时确认付款账户或记住商户分类，即可添加规则。",
@@ -199,6 +244,24 @@ pub(crate) fn page(merchants: bool) -> NavPage {
                 false,
                 None::<fn()>,
                 move || query.set(String::new()),
+            ))
+            .child(when(
+                move || {
+                    entries.with(|e| e.as_ref().is_some_and(|v| v.iter().any(|b| b.issue)))
+                        || flagged.get()
+                },
+                move || {
+                    Btn::tonal()
+                        .label(move || {
+                            if flagged.get() {
+                                copy("All rules", "全部规则")
+                            } else {
+                                copy("Needs review", "只看需检查")
+                            }
+                            .into()
+                        })
+                        .on_press(move || flagged.update(|v| *v = !*v))
+                },
             ))
             .child(results),
     )

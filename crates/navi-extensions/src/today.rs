@@ -50,17 +50,30 @@ pub struct TodayBudget {
     pub spent_before_minor: String,
     pub days_left: u32,
     pub allowance_minor: String,
+    pub reserved_minor: String,
+    pub paid_today_minor: String,
 }
 
 impl TodayBudget {
     /// Spread the remaining budget over the days left; floor division keeps
     /// the allowance from promising money the month does not have.
-    pub fn pace(monthly: i128, spent_before: i128, days_left: u32) -> Option<Self> {
-        if monthly <= 0 || days_left == 0 || days_left > 31 {
+    pub fn pace(
+        monthly: i128,
+        spent_before: i128,
+        days_left: u32,
+        reserved: i128,
+        paid_today: i128,
+    ) -> Option<Self> {
+        if reserved < 0 || paid_today < 0 || monthly <= 0 || days_left == 0 || days_left > 31 {
             return None;
         }
-        let left = monthly.checked_sub(spent_before)?;
+        let left = monthly
+            .checked_sub(spent_before)?
+            .checked_sub(reserved)?
+            .checked_sub(paid_today)?;
         Some(Self {
+            reserved_minor: reserved.to_string(),
+            paid_today_minor: paid_today.to_string(),
             monthly_minor: monthly.to_string(),
             spent_before_minor: spent_before.to_string(),
             days_left,
@@ -70,8 +83,15 @@ impl TodayBudget {
 
     fn check(&self) -> Result<(), String> {
         let parse = |value: &str| value.parse::<i128>().ok();
-        let expected = match (parse(&self.monthly_minor), parse(&self.spent_before_minor)) {
-            (Some(monthly), Some(spent)) => Self::pace(monthly, spent, self.days_left),
+        let expected = match (
+            parse(&self.monthly_minor),
+            parse(&self.spent_before_minor),
+            parse(&self.reserved_minor),
+            parse(&self.paid_today_minor),
+        ) {
+            (Some(monthly), Some(spent), Some(reserved), Some(paid)) => {
+                Self::pace(monthly, spent, self.days_left, reserved, paid)
+            }
             _ => None,
         };
         if expected.as_ref() != Some(self) {
@@ -265,17 +285,27 @@ mod tests {
 
     #[test]
     fn today_budget_spreads_what_is_left_and_rejects_altered_paces() {
-        let pace = TodayBudget::pace(300_000, 100_000, 21).unwrap();
+        for (reserve, paid, spent) in [(160_000, 0, 8650), (0, 160_000, 168_650)] {
+            let pace = TodayBudget::pace(600_000, 300_000, 10, reserve, paid).unwrap();
+            assert_eq!(pace.allowance_minor, "14000");
+            assert_eq!(
+                pace.allowance_minor.parse::<i128>().unwrap()
+                    - (spent - pace.paid_today_minor.parse::<i128>().unwrap()),
+                5350
+            );
+        }
+        assert!(TodayBudget::pace(1, 0, 1, -1, 0).is_none());
+        let pace = TodayBudget::pace(300_000, 100_000, 21, 0, 0).unwrap();
         assert_eq!(pace.allowance_minor, "9523");
         // Overspent months floor toward the larger debt, never a rounded promise.
         assert_eq!(
-            TodayBudget::pace(100_000, 100_001, 2)
+            TodayBudget::pace(100_000, 100_001, 2, 0, 0)
                 .unwrap()
                 .allowance_minor,
             "-1"
         );
-        assert!(TodayBudget::pace(0, 0, 3).is_none());
-        assert!(TodayBudget::pace(1, 0, 0).is_none());
+        assert!(TodayBudget::pace(0, 0, 3, 0, 0).is_none());
+        assert!(TodayBudget::pace(1, 0, 0, 0, 0).is_none());
         let mut good = summary();
         good.budget = Some(pace.clone());
         assert!(good.check("2026-12-06").is_ok());

@@ -42,8 +42,6 @@ export const en: Readonly<Record<string, string>> = {
   lsqcej: "Paused",
   // 已忽略
   "1s1zmcn": "Ignored",
-  // 只列出候选、变价和已过期的计划。确认前不计入合计。
-  "1pq93p8": "New, changed and overdue plans stay out of totals until confirmed.",
   // 暂停和忽略的项目不会提醒或计入合计。
   "1qb3610": "Paused and ignored items are excluded from reminders and totals.",
   // 还没有生效的计划，可手动添加房租、保险或会员费。
@@ -52,8 +50,6 @@ export const en: Readonly<Record<string, string>> = {
   "7rwnjo": "%{v} per year · %{n} active",
   // 下次扣款 %{date}
   m3sevb: "Next charge %{date}",
-  // 支出计划
-  "19sbl33": "Plans",
   // 新增
   "159s6ub": "Add",
   // 计划状态
@@ -89,8 +85,6 @@ export const en: Readonly<Record<string, string>> = {
   "1m0z4ur": "Quarterly",
   // 每年
   exfmym: "Yearly",
-  // 新增固定支出
-  "12cp28a": "Add expense plan",
   // 确认固定支出
   "2sa8e": "Confirm expense plan",
   // 编辑计划
@@ -101,8 +95,6 @@ export const en: Readonly<Record<string, string>> = {
   "1369l5w": "Use a name of up to 80 characters.",
   // 请输入大于零的人民币金额，最多两位小数。
   "15koqf5": "Enter a positive CNY amount with up to two decimals.",
-  // 请选择今天或之后的扣款日。
-  x3phtq: "Choose today or a later date.",
   // 已有同名计划，请修改名称。
   "1v2wlip": "Choose a different plan name.",
   // 取消
@@ -113,18 +105,10 @@ export const en: Readonly<Record<string, string>> = {
   "1dokje7": "Previously %{v}. Check the new amount.",
   // 名称
   hzx914: "Name",
-  // 支出名称
-  "1jo2bax": "Expense name",
-  // 例如房租、视频会员
-  "17ils36": "Rent, streaming, insurance…",
   // 每次金额（元）
   wwrkrp: "Charge amount (CNY)",
   // 每次金额
   pd0n57: "Charge amount",
-  // 扣款周期
-  "1xd4ltt": "Billing cycle",
-  // 下次扣款日
-  "6hurtz": "Next charge",
   // 顺延至下期
   "1gw5k": "Move to next cycle",
   // 只管理计划和提醒，不会自动记账。
@@ -143,4 +127,83 @@ export const en: Readonly<Record<string, string>> = {
   uiyixn: "Confirm removal · keep ledger entries",
   // 移除计划
   "9szcg9": "Remove plan",
+  // 本月待扣预留
+  "1yztaku": "Reserved this month",
+  // 今日已扣预留
+  "1drvnqo": "Reserved payments made today",
+  // 新增计划
+  "2tnrvg": "New plan",
+  // 请选择今天或之后的收付日。
+  "11npywx": "Choose today or a later date.",
+  // 该账户已有此商户的计划。
+  g56q1y: "A plan already exists for this merchant and account.",
+  // 计划类型
+  "1ungoo8": "Plan type",
+  // 支出
+  "1eqfv3g": "Expense",
+  // 收入
+  bovgck: "Income",
+  // 信用卡还款
+  "1pnzr4p": "Card repayment",
+  // 计划名称
+  iuncnz: "Plan name",
+  // 例如房租、工资、信用卡
+  "1f7frjp": "Rent, pay or card payment",
+  // 关联收付账户
+  "1y1jiej": "Choose an account",
+  // 不指定账户
+  iu4e7u: "Leave unassigned",
+  // 允许读取资产后可选择账户。
+  kzzkbg: "Allow portfolio access to choose an account.",
+  // 按名称与账户匹配扣款日前后 3 天的支出。
+  "1pq4enk": "Matches expenses by name and account within 3 days of the due date.",
+  // 预算预留
+  "12bbu8j": "Budget reserve",
+  // 不预留
+  xsq7sn: "No reserve",
+  // 从预算预留
+  "1mus8p3": "Reserve in budget",
+  // 只预留本月待扣金额。需允许读取交易、为今天和回顾提供数字。
+  dlm2dr:
+    "Only pending charges this month. Requires transaction access and figures for Today and Review.",
+  // 重复周期
+  "1aods5q": "Repeat",
+  // 下次收付日
+  "1cwpnq": "Next date",
+  // 本期已处理，顺延一次
+  hqyqjn: "Mark handled and advance",
+  // 收付完成后，请手动顺延计划。
+  "1sw3ld0": "Advance this plan manually after payment.",
+  // %{name} 预计到账
+  ac3x1e: "%{name} expected income",
+  // %{name} 预计还款
+  "1c3r342": "%{name} repayment due",
+  // 商户计划重叠
+  eq8xqs: "Overlapping plans",
+  // 未指定账户
+  rslvyz: "Unassigned",
+  // %{date} 预计缺口 %{gap}
+  "1slixdv": "%{date} · projected shortfall %{gap}",
+  // 预计期末余额
+  "13i9lea": "Projected closing balance",
+  // 余额未知
+  "1xady2q": "Unknown balance",
+  // 未来 %{days} 天
+  "17poqc9": "Next %{days} days",
+  // 预计收入 %{inc} · 流出 %{out}
+  "3b7195": "Expected in %{inc} · out %{out}",
+  // 现金流日历
+  "1bw1dr2": "Cash flow",
+  // 30 天
+  "16arzm9": "30 days",
+  // 仅按生效计划估算日终余额。信用消费在还款时计入现金流。
+  "3hspbp": "Day-end estimates use active plans only. Credit purchases affect cash on repayment.",
+  // 期间没有预计收付。
+  "1g7zg59": "No scheduled payments in this period.",
+  // 候选、变价、重叠和过期计划暂不计入合计。
+  "1o9gvsm": "Suggestions, price changes, overlaps and overdue plans are excluded.",
+  // 读取更多账户余额
+  "1n4ustv": "Load more balances",
+  // 收付计划
+  ibk54s: "Plans",
 };

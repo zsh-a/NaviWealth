@@ -57,6 +57,17 @@ pub(super) fn linked_identity(report: &Report) -> Result<(&str, &str), Error> {
     ))
 }
 
+pub fn pending_reports(connection: &Connection) -> Result<Vec<Report>, Error> {
+    let mut stmt = connection.prepare("SELECT body FROM finance_receipt_queue ORDER BY rowid")?;
+    stmt.query_map([], |row| row.get::<_, String>(0))?
+        .map(|s| {
+            let report: Report = serde_json::from_str(&s?)?;
+            identity(&report)?;
+            Ok(report)
+        })
+        .collect()
+}
+
 pub fn count(connection: &Connection) -> Result<usize, Error> {
     let count: u32 =
         connection.query_row("SELECT count(*) FROM finance_receipt_queue", [], |r| {

@@ -7,11 +7,30 @@ export function readFacts(data: NativeData): NaviExtension.Fact[] {
   if (!data.permissions.includes("publish-facts")) {
     return [];
   }
-  const { active, monthly, annual } = snapshot(data);
-  if (!active.length) {
-    return [];
+  const { expenses, monthly, annual, reserved, paidToday } = snapshot(data);
+  const facts = expenses.length ? costFacts(monthly, annual) : [];
+  if (
+    data.scope.type === "today" &&
+    (reserved > 0n || paidToday > 0n) &&
+    reserved <= BigInt(Number.MAX_SAFE_INTEGER) &&
+    paidToday <= BigInt(Number.MAX_SAFE_INTEGER)
+  ) {
+    facts.push(
+      {
+        id: "budget-reserve",
+        label: tr("本月待扣预留"),
+        value: Number(reserved),
+        unit: "cny_minor",
+      },
+      {
+        id: "budget-paid-today",
+        label: tr("今日已扣预留"),
+        value: Number(paidToday),
+        unit: "cny_minor",
+      },
+    );
   }
-  return costFacts(monthly, annual);
+  return facts;
 }
 
 function costFacts(monthly: bigint, annual: bigint) {
@@ -40,7 +59,7 @@ export function assistantTool(input: { id: string; data: NativeData }): NaviExte
   if (id !== "monthly-charges" || !data.permissions.includes("assistant-tools")) {
     throw new Error("Unknown or unavailable fixed expense tool");
   }
-  const { active, monthly, annual, pending } = snapshot(data);
+  const { expenses: active, monthly, annual, pending } = snapshot(data);
   const facts: NaviExtension.Fact[] = [
     { id: "plan-count", label: tr("已确认计划"), value: active.length, unit: "count" },
     ...costFacts(monthly, annual),

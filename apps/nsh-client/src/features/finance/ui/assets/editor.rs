@@ -428,6 +428,109 @@ struct Preview {
     actual: i64,
 }
 
+fn balance_clues(a: Account, day: Day, difference: i64, open: Signal<bool>) -> impl IntoElement {
+    use crate::{
+        features::import::statement_import as import,
+        shell::nav::{self, Route},
+    };
+    use navi_finance::import::{
+        audit::{Clue, explain},
+        receipts,
+    };
+    let hints = signal(None);
+    let draft = import::current();
+    let journal = finance::transactions_snapshot();
+    let after = finance::checks_snapshot()
+        .iter()
+        .filter(|c| c.account == a && c.day < day.0)
+        .map(|c| c.day)
+        .max();
+    spawn(async move {
+        let result = crate::infrastructure::database::read(move |c| {
+            let reports = receipts::pending_reports(c).map_err(|e| e.to_string())?;
+            let rules = navi_finance::repository::rules(c).map_err(|e| e.to_string())?;
+            Ok(explain(
+                &a,
+                (after, day.0),
+                difference,
+                &journal,
+                &reports,
+                draft.as_deref(),
+                &rules,
+            ))
+        })
+        .await;
+        hints.try_set(Some(result));
+    });
+    dynamic(move || {
+        let mut body = view().gap_1();
+        let clues = match hints.get() {
+            None => return body,
+            Some(Err(_)) => {
+                return body.child(
+                    text(copy("Comparison unavailable", "暂时无法比对差额"))
+                        .typo(Type::Caption)
+                        .text_color(color::muted()),
+                );
+            }
+            Some(Ok(v)) => v,
+        };
+        if clues.is_empty() {
+            return body;
+        }
+        body = body.child(
+            text(copy(
+                "Possible causes · check before adjusting",
+                "可能的原因 · 调整前请核实",
+            ))
+            .typo(Type::Callout)
+            .text_color(color::ink()),
+        );
+        let pending = clues
+            .iter()
+            .any(|v| matches!(v, Clue::Unposted(..) | Clue::Pair(..)));
+        for clue in clues.iter().take(4) {
+            let (label, date, name, minor) = match clue {
+                Clue::Unposted(d, n, m) => (copy("Pending", "待入账"), d, n, m),
+                Clue::Pair((day, name, minor), (day2, name2, minor2)) => {
+                    body = body.child(
+                        text(format!(
+                            "{} · {day} · {name} {}\n{day2} · {name2} {}",
+                            copy("Two pending payments", "两笔合计相符"),
+                            money::format(*minor),
+                            money::format(*minor2)
+                        ))
+                        .typo(Type::Subhead)
+                        .text_color(color::body()),
+                    );
+                    continue;
+                }
+                Clue::Repeated(d, n, m) => (copy("Possible duplicate", "疑似重复"), d, n, m),
+            };
+            body = body.child(
+                text(format!(
+                    "{label} · {date} · {name} · {}",
+                    money::format(*minor)
+                ))
+                .typo(Type::Subhead)
+                .text_color(color::body()),
+            );
+        }
+        body.child(pending.then(|| {
+            Btn::tonal()
+                .label(|| copy("Review first", "先核对待入账记录").into())
+                .on_press(move || {
+                    open.set(false);
+                    nav::push(if import::statement_pending() {
+                        Route::StatementImport
+                    } else {
+                        Route::ReceiptReview
+                    });
+                })
+        }))
+    })
+}
+
 pub(super) fn balance_editor_after_close(
     open: Signal<bool>,
     own: Signal<Account>,
@@ -538,6 +641,10 @@ pub(super) fn balance_editor_after_close(
                                     assets::displayed(&a, difference),
                                     a.currency(),
                                 ))
+                                .child(
+                                    (difference != 0 && !opening.get_untracked())
+                                        .then(|| balance_clues(a.clone(), p.day, difference, open)),
+                                )
                                 .child(
                                     text(if difference == 0 {
                                         s().balance_equal

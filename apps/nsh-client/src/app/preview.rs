@@ -149,7 +149,14 @@ pub fn apply() {
             || has("subscription-hook")
             || route.as_deref() == Some("extension-detail")
         {
-            seed_optional_extension(examples::SUBSCRIPTIONS, &[ReadFinance, PublishFacts]);
+            seed_optional_extension(
+                examples::SUBSCRIPTIONS,
+                if has("cash-flow") {
+                    &[ReadFinance, PublishFacts, ReadPortfolio, ReadAccountDetails]
+                } else {
+                    &[ReadFinance, PublishFacts]
+                },
+            );
         }
         if has("afu-wl-scale") {
             seed_optional_extension(examples::AFU_WL_SCALE, &[UseBle, WriteMeasurementDrafts]);
@@ -164,6 +171,9 @@ pub fn apply() {
     }
     if has("subscription-scopes") {
         seed_subscription_scopes();
+        if has("cash-flow") {
+            finance::set_monthly_budget(Some(600_000)).expect("preview budget");
+        }
     }
     if has("event-review") && !untracked(wearable::has_any_data) {
         let today = clock::today();

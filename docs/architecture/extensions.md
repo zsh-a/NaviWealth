@@ -54,6 +54,12 @@ Persist the validated report. Resume and restore show it without running the par
 
 [AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Bluetooth access and measurement drafts are granted together and checked separately at runtime. The host freezes the body profile, computes estimates and presents evidence for confirmation.
 
+### Today budget reserves
+
+For an owner-selected reserve, a Today card with `read-finance` and `publish-facts` can publish a pair of nonnegative `cny_minor` facts: `budget-reserve` (still due this month) and `budget-paid-today` (posted against reserves today). Use actual due dates, not annual averages. Publish neither when both are zero. The host accepts one current pair, never overlapping estimates from several publishers. It caps the paid amount at today's gross expenses. Missing, denied or ambiguous input leaves the ledger-only pace in effect.
+
+The daily allowance is the floor of (monthly budget − spending before today − pending reserve − paid today) divided by remaining calendar days, including today. Subtract only today's net spending **less** the paid portion from that allowance. Neither forecasts nor repayments modify ledger spending.
+
 ## Distribution and upgrades
 
 - **APK:** [resolve](../../apps/nsh-client/src/extension_host/registry/registry_snapshot.rs) six signed defaults directly from the app. Store enablement and grants separately. Only a reviewed installation or override writes package bytes to SQLite. APK updates refresh defaults, never replace a user-installed override based on its version number. Keep one active revision per ID. Disabling a built-in keeps it available; removing an override reveals the disabled default. An ID identifies the provider role, not the code’s origin. Only the exact APK package receives built-in access. A replacement appears as an installed add-on, and the shell keeps Settings reachable even if a replacement Today page omits it.

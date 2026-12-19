@@ -99,7 +99,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Provider package")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Publish figures for the Review reading")?;
+    app.press_ready("text:Provide figures for Today and Review")?;
     home(&mut app, 3)?;
     assert!(!app.shows("text:/^Reader count /"));
     assert!(
@@ -108,7 +108,7 @@ fn pair_grants_on_both_details_suspend_without_failures_and_update_never_expands
     );
     detail(&mut app, "Provider package")?;
     app.open_extension_section("Permissions")?;
-    app.press_ready("text:Publish figures for the Review reading")?;
+    app.press_ready("text:Provide figures for Today and Review")?;
     home(&mut app, 3)?;
     app.wait_for("text:Reader count 2 total 7 hidden true")?;
     detail(&mut app, "Provider package")?;

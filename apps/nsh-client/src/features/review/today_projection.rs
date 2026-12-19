@@ -52,6 +52,7 @@ pub(crate) fn budget_pace(
     entries: &[navi_finance::journal::Transaction],
     day: Day,
     monthly: Option<i64>,
+    (reserved, paid_today): (i128, i128),
 ) -> Option<navi_extensions::TodayBudget> {
     use navi_finance::{
         currency::Currency,
@@ -75,7 +76,31 @@ pub(crate) fn budget_pace(
         0
     };
     let days_left = u32::try_from(day.0.days_in_month() - day.0.day() + 1).ok()?;
-    navi_extensions::TodayBudget::pace(i128::from(monthly), spent_before, days_left)
+    // A forecast may never excuse more than actual gross CNY expenses.
+    let paid_today = if paid_today > 0 {
+        let start = entries.partition_point(|t| t.at.date() < day.0);
+        let gross = entries[start..]
+            .iter()
+            .take_while(|t| t.at.date() == day.0)
+            .flat_map(|t| &t.postings)
+            .filter(|p| {
+                p.account.kind() == navi_finance::account::AccountKind::Expenses
+                    && p.account.currency() == Currency::CNY
+                    && p.amount > 0
+            })
+            .map(|p| i128::from(p.amount))
+            .sum::<i128>();
+        paid_today.min(gross)
+    } else {
+        0
+    };
+    navi_extensions::TodayBudget::pace(
+        i128::from(monthly),
+        spent_before,
+        days_left,
+        reserved,
+        paid_today,
+    )
 }
 
 /// Today intentionally shows at most two short draft teasers, across all
