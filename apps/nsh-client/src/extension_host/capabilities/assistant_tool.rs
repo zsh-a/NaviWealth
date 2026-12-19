@@ -215,6 +215,7 @@ impl RegisteredTools {
             .bindings
             .iter()
             .map(|binding| ToolSpec {
+                completion: navi_assistant::Completion::Continue,
                 name: binding.name.clone(),
                 description: binding.description.clone(),
                 parameters: binding.parameters.clone(),
@@ -222,6 +223,7 @@ impl RegisteredTools {
             .collect::<Vec<_>>();
         if !self.fact_providers.is_empty() {
             tools.push(ToolSpec {
+                completion: navi_assistant::Completion::Continue,
                 name: FACTS_TOOL.into(),
                 description: "Read currently available facts from enabled extensions with both the explicit assistant-tools and publish-facts grants for their Today slot. Facts can have differing periods in their labels; no selected Review period or historical results are reused. The result names the provider, version, date and unavailable or omitted providers.".into(),
                 parameters: zero_args(),

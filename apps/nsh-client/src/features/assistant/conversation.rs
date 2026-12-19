@@ -101,7 +101,7 @@ fn edit_composer(
         session.updated_at_ms = change.updated_at_ms;
         session.composer = change.draft.text;
         session.composer_day = change.draft.day;
-        session.workspace = change.draft.workspace;
+        session.context = change.draft.context;
         session.attachments = change.draft.attachments;
         session.editing_capture = change.draft.editing_capture;
         session.editing_extension = change.draft.editing_extension;
@@ -118,9 +118,11 @@ pub(super) fn edit_outbox(
     })
 }
 
-pub(super) fn workspace(edit: impl FnOnce(&mut super::studio::Workspace)) -> Result<(), String> {
+pub(super) fn edit_context(
+    edit: impl FnOnce(&mut super::studio::DraftContext),
+) -> Result<(), String> {
     edit_composer(false, |change| {
-        edit(&mut change.draft.workspace);
+        edit(&mut change.draft.context);
         Ok(true)
     })
 }
@@ -164,18 +166,16 @@ pub fn start_question(text: String) -> Result<(), String> {
 
 pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
     start_prompt(|edit| {
-        edit.draft.workspace.skill = Some(studio::skills::Run {
+        edit.draft.context.skill = Some(studio::skills::Run {
             title: skill.name.title.clone(),
-            source: edit
-                .draft
-                .workspace
+            source: studio::workspace()
                 .skills
                 .iter()
                 .find(|saved| saved.current == *skill)
                 .map(studio::skills::Saved::revision),
         });
         edit.draft.text = skill.prompt.clone();
-        if !edit.has_messages && !edit.draft.workspace.named {
+        if !edit.has_messages && !edit.draft.context.named {
             edit.title = skill.name.title.clone();
         }
     })
@@ -183,7 +183,7 @@ pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
 
 pub fn follow_up(request: &studio::Request) -> Result<(), String> {
     start_prompt(|edit| {
-        edit.draft.workspace.lens = Some(request.lens());
+        edit.draft.context.lens = Some(request.lens());
         edit.draft.text = if request.group.health() {
             copy(
                 "Which changes stand out in this report? How complete are the records?",
@@ -203,9 +203,9 @@ pub(super) fn reference(text: String, scope: studio::Lens) -> Result<(), String>
     edit_composer(true, |change| {
         change.draft.text = text;
         if matches!(scope.source.as_str(), "period" | "report") {
-            change.draft.workspace.lens = Some(scope);
+            change.draft.context.lens = Some(scope);
         } else {
-            let refs = &mut change.draft.workspace.references;
+            let refs = &mut change.draft.context.references;
             if !refs.contains(&scope) {
                 if refs.len() >= 4 {
                     return Err(copy("Choose up to four items", "最多同时引用四项内容"));
@@ -226,9 +226,9 @@ pub fn set_composer(text: String) -> Result<(), String> {
         change.draft.text = text;
         if change.draft.text.trim().is_empty() {
             change.draft.editing_extension = None;
-            change.draft.workspace.skill = None;
+            change.draft.context.skill = None;
         }
-        if !change.draft.workspace.named
+        if !change.draft.context.named
             && !change.has_messages
             && !change.draft.text.trim().is_empty()
         {
@@ -258,7 +258,7 @@ pub fn add_attachment(name: String) -> Result<(), String> {
             return Err(copy("Attach up to four images", "每条消息最多添加四张图片"));
         }
         change.draft.attachments.push(name);
-        if !change.draft.workspace.named
+        if !change.draft.context.named
             && !change.has_messages
             && change.draft.text.trim().is_empty()
         {
@@ -317,7 +317,7 @@ pub(super) fn refresh_sessions() -> Result<(), String> {
     let ids = state().with_untracked(|s| {
         s.selected
             .iter()
-            .chain(s.running.iter())
+            .chain(s.running())
             .cloned()
             .collect::<HashSet<_>>()
     });
@@ -782,13 +782,20 @@ pub(crate) fn propose_records(
     let mut session = state()
         .with_untracked(|s| s.sessions.iter().find(|v| v.id == session_id).cloned())
         .ok_or("session_missing")?;
-    let (images, snapshots, request_id) = state().with_untracked(|s| {
-        (
-            s.active_images.clone(),
-            s.draft_snapshots.clone(),
-            s.request_id.clone(),
-        )
-    });
+    let (images, snapshots, request_id) = state()
+        .with_untracked(|s| {
+            s.active
+                .as_ref()
+                .filter(|a| a.start.segment_id == session_id)
+                .map(|a| {
+                    (
+                        a.images.clone(),
+                        a.draft_snapshots.clone(),
+                        a.start.turn_id.clone(),
+                    )
+                })
+        })
+        .ok_or("run_missing")?;
     let owner = session
         .messages
         .iter()
@@ -1317,11 +1324,14 @@ mod tests {
 
     #[test]
     fn revise_record_tool_only_exposed_when_allowed() {
-        let without = super::super::assistant_tools::specs_for(false);
+        let without = super::super::assistant_tools::specs_for(Default::default());
         assert!(!without.iter().any(|t| t.name == "revise_record"));
         assert!(without.iter().any(|t| t.name == "propose_record"));
 
-        let with = super::super::assistant_tools::specs_for(true);
+        let with = super::super::assistant_tools::specs_for(super::super::assistant_tools::Offer {
+            revise: true,
+            ..Default::default()
+        });
         assert!(with.iter().any(|t| t.name == "revise_record"));
         assert!(with.iter().any(|t| t.name == "propose_record"));
     }

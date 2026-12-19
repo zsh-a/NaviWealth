@@ -34,7 +34,9 @@ pub(super) fn overview(
     Ok(())
 }
 mod changes;
-pub use changes::{Edit, Patch, apply, can_undo_edit, duplicate, propose_changes, undo_edit};
+pub use changes::{
+    Edit, EditState, Patch, apply, can_undo_edit, duplicate, propose_changes, undo_edit,
+};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lens {
@@ -203,13 +205,20 @@ fn page_lens(tab: Tab) -> Option<Lens> {
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Workspace {
+pub struct DraftContext {
     pub named: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outbox: Vec<queue::Queued>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<Lens>,
     pub lens: Option<Lens>,
+    #[serde(rename = "skill_scope", skip_serializing_if = "Option::is_none")]
+    pub skill: Option<skills::Run>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Workspace {
     pub pause_memory: bool,
     pub plan: Option<Plan>,
     pub routines: Vec<Plan>,
@@ -217,14 +226,10 @@ pub struct Workspace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub today_view: Option<views::Layout>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub today_skill: Option<usize>,
-    #[serde(rename = "skill_scope", skip_serializing_if = "Option::is_none")]
-    pub skill: Option<skills::Run>,
+    pub today_skill: Option<String>,
 }
-impl Workspace {
-    pub fn empty(&self) -> bool {
-        self == &Self::default()
-    }
+
+impl DraftContext {
     pub fn check(&self) -> Result<(), String> {
         if self.references.len() > 4
             || self.references.iter().any(|l| !l.valid())
@@ -236,17 +241,29 @@ impl Workspace {
                     || self.outbox[..i].iter().any(|other| other.id == q.id)
             })
             || self.lens.as_ref().is_some_and(|l| !l.valid())
-            || self.routines.len() > 12
+            || self.skill.as_ref().is_some_and(|s| !s.valid())
+        {
+            return Err("invalid_draft_context".into());
+        }
+        Ok(())
+    }
+}
+
+impl Workspace {
+    pub fn check(&self) -> Result<(), String> {
+        if self.routines.len() > 12
             || self.skills.len() > 12
             || self.today_view.as_ref().is_some_and(|v| !v.valid())
-            || self.today_skill.is_some_and(|i| i >= self.skills.len())
+            || self
+                .today_skill
+                .as_ref()
+                .is_some_and(|id| !self.skills.iter().any(|s| &s.id == id))
             || self.skills.iter().enumerate().any(|(i, s)| {
                 !s.valid()
                     || self.skills[..i]
                         .iter()
                         .any(|v| v.id == s.id || v.current == s.current)
             })
-            || self.skill.as_ref().is_some_and(|s| !s.valid())
             || self.routines.iter().chain(&self.plan).any(|p| !p.valid())
         {
             return Err("invalid_workspace".into());
@@ -254,21 +271,57 @@ impl Workspace {
         Ok(())
     }
 }
-pub fn workspace() -> Workspace {
-    with_current(|s| s.map(|s| s.workspace.clone()).unwrap_or_default())
+pub fn draft() -> DraftContext {
+    with_current(|s| s.map(|s| s.context.clone()).unwrap_or_default())
 }
-pub fn configure(f: impl FnOnce(&mut Workspace)) -> Result<(), String> {
+
+pub fn edit_draft(edit: impl FnOnce(&mut DraftContext)) -> Result<(), String> {
     if busy() {
         return Err(copy("Stop the current run first", "请先停止当前任务"));
     }
-    conversation::workspace(f)
+    conversation::edit_context(edit)
 }
+
+pub fn workspace() -> Rc<Workspace> {
+    reads().workspace.get()
+}
+
+// A run may finish while the owner is browsing a different topic.
+pub(super) fn run_workspace(segment: &str) -> Result<(String, Workspace), String> {
+    local(|c| {
+        let thread = store::thread_for_session(c, segment)?.ok_or("thread_missing")?;
+        let workspace = store::workspace(c, &thread)?;
+        Ok((thread, workspace))
+    })
+}
+
+fn publish_workspace(thread: &str, workspace: Workspace) {
+    state().update(|s| {
+        if s.selected_thread.as_deref() == Some(thread) {
+            s.workspace = Rc::new(workspace);
+        }
+    });
+}
+
+pub fn configure(edit: impl FnOnce(&mut Workspace)) -> Result<(), String> {
+    if busy() {
+        return Err(copy("Stop the current run first", "请先停止当前任务"));
+    }
+    ensure_current()?;
+    let thread = selected_thread().ok_or("thread_missing")?;
+    let mut workspace = workspace().as_ref().clone();
+    edit(&mut workspace);
+    local(|c| store::save_workspace(c, &thread, &workspace))?;
+    publish_workspace(&thread, workspace);
+    Ok(())
+}
+
 pub fn attach(lens: Lens, text: String) -> Result<(), String> {
     if busy() {
         return Err(copy("Please wait for this task", "请等待任务结束"));
     }
     prefill_question(text)?;
-    configure(|w| w.lens = Some(lens))
+    edit_draft(|w| w.lens = Some(lens))
 }
 pub fn attach_page(tab: Tab) -> Result<(), String> {
     if !busy()
@@ -277,19 +330,19 @@ pub fn attach_page(tab: Tab) -> Result<(), String> {
             s.is_none_or(|s| {
                 s.composer.trim().is_empty()
                     && s.attachments.is_empty()
-                    && s.workspace.references.is_empty()
+                    && s.context.references.is_empty()
                     && s.composer_day.is_none()
                     && s.editing_capture.is_none()
                     && s.editing_extension.is_none()
-                    && s.workspace.lens.as_ref().is_none_or(|l| {
+                    && s.context.lens.as_ref().is_none_or(|l| {
                         matches!(l.source.as_str(), "today" | "assets" | "records" | "review")
                     })
             })
         })
     {
         let lens = page_lens(tab);
-        if workspace().lens != lens {
-            configure(|w| w.lens = lens)?;
+        if draft().lens != lens {
+            edit_draft(|w| w.lens = lens)?;
         }
     }
     Ok(())
@@ -339,7 +392,11 @@ fn append_overview(mut session: Session, exhibit: Exhibit) -> Result<(), String>
     };
     publish(session);
     if grounded {
-        state().update(|s| s.fact_source = Some(source));
+        state().update(|s| {
+            if let Some(active) = &mut s.active {
+                active.fact_source = Some(source);
+            }
+        });
     }
     Ok(())
 }
@@ -348,14 +405,26 @@ fn select_report(s: &mut Session, exhibit: &Exhibit) {
     if let Exhibit::Report(report) = exhibit
         && s.composer.trim().is_empty()
         && s.attachments.is_empty()
-        && s.workspace.references.is_empty()
+        && s.context.references.is_empty()
         && s.composer_day.is_none()
     {
-        s.workspace.lens = Some(report.request.lens());
+        s.context.lens = Some(report.request.lens());
     }
 }
 
 fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
+    local(|c| {
+        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        append_in(&tx, s, exhibit)?;
+        tx.commit().map_err(|_| "assistant_storage".into())
+    })
+}
+
+fn append_in(
+    tx: &rusqlite::Transaction<'_>,
+    s: &mut Session,
+    exhibit: Exhibit,
+) -> Result<(), String> {
     s.updated_at_ms = clock::now_ms().max(s.updated_at_ms);
     let text = match &exhibit {
         Exhibit::Portfolio(_) => copy("Net worth", "净资产概览"),
@@ -365,7 +434,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         Exhibit::View(board) => board.layout.title.clone(),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
     };
-    if s.messages.is_empty() && !s.workspace.named {
+    if s.messages.is_empty() && !s.context.named {
         s.title = text.clone();
     }
     select_report(s, &exhibit);
@@ -377,20 +446,16 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         created_at_ms: s.updated_at_ms,
         ..Default::default()
     });
-    local(|c| {
-        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
-        store::save_session(&tx, s)?;
-        let message = s.messages.last().unwrap();
-        register_active_artifact(
-            &tx,
-            &s.id,
-            ArtifactKind::Response,
-            &message.id,
-            &message.text,
-            s.updated_at_ms,
-        )?;
-        tx.commit().map_err(|_| "assistant_storage".into())
-    })
+    store::save_session(tx, s)?;
+    let message = s.messages.last().unwrap();
+    register_active_artifact(
+        tx,
+        &s.id,
+        ArtifactKind::Response,
+        &message.id,
+        &message.text,
+        s.updated_at_ms,
+    )
 }
 pub use conversation::{follow_up, start_question, start_skill};
 impl Request {
@@ -480,7 +545,7 @@ fn refine(args: &Value, lens: Option<&Lens>, group: Dimension) -> Result<Request
 pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, String> {
     let mut s = running(session)?;
     let lens = s
-        .workspace
+        .context
         .lens
         .as_ref()
         .or_else(|| {
@@ -525,7 +590,7 @@ fn show_report(session: Session, request: Request, blocks: Vec<Block>) -> Result
     let result = json!({"display":"Native report and sources displayed. Explain freely in the owner's language. In your answer use {{current}}, {{previous}}, {{change}}, {{leader}}, {{coverage}}, {{drivers}}, {{trend}} or {{scenario}} for figures from the latest report. Do not type digits yourself; lines with unverified numbers are omitted. Scenarios are hypothetical. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
         "analysis":explanation.facts(&request),
         "request":request,"current":facts(&report.now),"previous":facts(&report.before),"groups_total":report.group_count,
-        "groups":report.groups.iter().map(|g|json!({"key":g.name,"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
+        "groups":report.groups.iter().map(|g|json!({"key":g.key,"label":request.group.group_label(&g.key),"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
     append_overview(session, Exhibit::Report(report))?;
     Ok(result)
 }
@@ -616,11 +681,7 @@ impl Report {
                 Some(format!(
                     "{} · {} · {}",
                     copy("Highest spending", "本期支出最高"),
-                    if g.name.is_empty() {
-                        copy("Unspecified", "未填写")
-                    } else {
-                        g.name.clone()
-                    },
+                    r.group.group_label(&g.key),
                     g.now.figure(r)
                 ))
             }

@@ -222,11 +222,11 @@ fn run_case(
         }
         Expected::Plan { steps, period } => {
             let body: String = db
-                .query_row("SELECT body FROM assistant_composers LIMIT 1", [], |r| {
+                .query_row("SELECT body FROM assistant_workspaces LIMIT 1", [], |r| {
                     r.get(0)
                 })
                 .unwrap();
-            let plan = &serde_json::from_str::<Value>(&body).unwrap()["workspace"]["plan"];
+            let plan = &serde_json::from_str::<Value>(&body).unwrap()["plan"];
             plan["steps"] == *steps && plan["period"] == *period && plan["done"] == 0
         }
         Expected::Question => session["pending"]

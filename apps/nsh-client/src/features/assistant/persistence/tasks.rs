@@ -545,11 +545,24 @@ pub fn resolve_artifact(
             WHERE segment_id=?1 AND source_id=?2 AND kind IN ('question','memory_proposal','record_proposal','extension_proposal')",
             params![segment_id,source_id,status.name()]).map_err(|e|e.to_string())?;
         }
-        connection.execute("UPDATE assistant_tasks SET updated_at_ms=MAX(updated_at_ms,?3)
-             WHERE id IN(SELECT task_id FROM assistant_artifacts WHERE segment_id=?1 AND source_id=?2)",
-             params![segment_id,source_id,now]).map_err(|e|e.to_string())?;
-        Ok(())
+        touch_artifact_tasks(connection, segment_id, source_id, now)
     })
+}
+
+pub(crate) fn touch_artifact_tasks(
+    connection: &Connection,
+    segment_id: &str,
+    source_id: &str,
+    now: i64,
+) -> Result<(), String> {
+    connection
+        .execute(
+            "UPDATE assistant_tasks SET updated_at_ms=MAX(updated_at_ms,?3)
+             WHERE id IN(SELECT task_id FROM assistant_artifacts WHERE segment_id=?1 AND source_id=?2)",
+            params![segment_id, source_id, now],
+        )
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn artifact_status(
@@ -560,17 +573,16 @@ fn artifact_status(
     resolved: Option<&str>,
 ) -> Result<ArtifactStatus, String> {
     if kind == ArtifactKind::Response {
-        let state:Option<i64>=connection.query_row(
-            "SELECT CASE WHEN json_type(body,'$.exhibit.Edit.committed') = 'null' THEN -1
-                    ELSE json_array_length(body,'$.exhibit.Edit.committed') END FROM assistant_messages
-            WHERE session_id=?1 AND json_extract(body,'$.id')=?2 AND json_type(body,'$.exhibit.Edit')='object'",
-            params![segment,source],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
-        if let Some(value) = state {
-            return Ok(match value {
-                -1 => ArtifactStatus::Pending,
-                0 => ArtifactStatus::Dismissed,
-                _ => ArtifactStatus::Completed,
-            });
+        let status = connection
+            .query_row(
+                "SELECT status FROM assistant_edit_receipts WHERE segment_id=?1 AND message_id=?2",
+                params![segment, source],
+                |r| ArtifactStatus::parse(&r.get::<_, String>(0)?),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(status) = status {
+            return Ok(status);
         }
     }
     if kind == ArtifactKind::Capture {
@@ -717,9 +729,8 @@ pub fn list_tasks_page(
         SELECT a.task_id,COUNT(*) AS count,MAX(a.kind='question') AS question
         FROM assistant_artifacts a JOIN selected t ON t.id=a.task_id
         WHERE (a.kind='capture' AND EXISTS(SELECT 1 FROM capture_drafts d WHERE d.id=a.source_id))
-          OR (a.kind='response' AND EXISTS(SELECT 1 FROM assistant_messages m
-              WHERE m.session_id=a.segment_id AND json_extract(m.body,'$.id')=a.source_id
-              AND json_type(m.body,'$.exhibit.Edit.committed')='null'))
+          OR (a.kind='response' AND EXISTS(SELECT 1 FROM assistant_edit_receipts e
+              WHERE e.segment_id=a.segment_id AND e.message_id=a.source_id AND e.status='pending'))
           OR (a.kind IN ('question','memory_proposal','record_proposal','extension_proposal')
               AND EXISTS(SELECT 1 FROM assistant_proposals p WHERE p.session_id=a.segment_id
               AND json_extract(p.body,'$.id')=a.source_id

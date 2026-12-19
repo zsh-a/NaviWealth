@@ -2,7 +2,6 @@
 //! snapshots; only the explanatory category/holding lists are bounded.
 use std::collections::BTreeMap;
 
-use navi_assistant::ToolSpec;
 use navi_finance::{
     attribution::{self, Outcome},
     currency::{self, Currency, FxRate},
@@ -32,38 +31,28 @@ use crate::{
 const DETAIL_LIMIT: usize = 20;
 const OUTPUT_LIMIT: usize = 48_000;
 
-pub fn specs() -> Vec<ToolSpec> {
-    [
-        ("summarize_finances", "Domain-calculated income, spending and category changes by native currency, plus CNY net-worth attribution. Uses ALL confirmed records, not a page. Dates and missing rates are explicit; categories are bounded. For a calendar month/week use period and back (0=current, 1=previous). Otherwise supply both from/to, compared to the preceding equal-length interval. No future dates."),
-        ("summarize_health", "Daily intake on owner-confirmed complete days, partial log coverage, seven-day weight trend and Garmin averages. Missing days are unknown, never zero. Compares calendar month/week (period and back) or an explicit from/to range with its predecessor. Uses all confirmed records; no future dates."),
-    ]
-    .into_iter()
-    .map(|(name, description)| {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Summary {
+    Finances,
+    Health,
+}
+impl Summary {
+    pub(super) fn parameters(self) -> Value {
         let mut properties = json!({
             "period":{"type":"string","enum":["week","month"],"description":"Defaults to month; cannot combine with from/to."},
             "back":{"type":"integer","minimum":0,"maximum":120,"description":"Completed calendar periods ago; only with period or the default month."},
             "from":{"type":"string","description":"Inclusive YYYY-MM-DD; requires to, at most 366 days."},
             "to":{"type":"string","description":"Inclusive YYYY-MM-DD; requires from."}
         });
-        if name == "summarize_health" {
+        if self == Self::Health {
             properties["dining_currency"] = json!({"type":"string","enum":["CNY","USD","HKD"],"description":"For meal costs, habits and deliveries. Only owner-linked shares by meal date. One native currency; no FX conversion."});
         }
-        ToolSpec {
-            name: name.into(),
-            description: description.into(),
-            parameters: json!({"type":"object","additionalProperties":false,"properties":properties})
-        }
-    })
-    .collect()
-}
-
-pub fn execute(session: Option<&str>, name: &str, args: &Value) -> Option<Result<Value, String>> {
-    if !matches!(name, "summarize_finances" | "summarize_health") {
-        return None;
+        json!({"type":"object","additionalProperties":false,"properties":properties})
     }
-    Some((|| {
+
+    pub(crate) fn execute(self, session: Option<&str>, args: &Value) -> Result<Value, String> {
         let mut range = args.clone();
-        let dining = if name == "summarize_health" {
+        let dining = if self == Self::Health {
             range
                 .as_object_mut()
                 .and_then(|o| o.remove("dining_currency"))
@@ -78,7 +67,7 @@ pub fn execute(session: Option<&str>, name: &str, args: &Value) -> Option<Result
         };
         let spans = Spans::parse(&range, clock::today(), crate::i18n::s().week_start())?;
         let mut intake = None;
-        let mut result = if name == "summarize_finances" {
+        let mut result = if self == Self::Finances {
             finances(
                 &finance::transactions_snapshot(),
                 &finance::holdings_snapshot(),
@@ -137,7 +126,7 @@ pub fn execute(session: Option<&str>, name: &str, args: &Value) -> Option<Result
             super::studio::overview(id, spans, intake)?;
         }
         Ok(result)
-    })())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

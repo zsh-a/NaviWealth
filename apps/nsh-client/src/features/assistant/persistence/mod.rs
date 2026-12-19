@@ -191,7 +191,7 @@ fn validate_session(session: &Session) -> Result<(), String> {
     let mut ids = HashSet::new();
     let mut outcome_ids = HashSet::new();
     let mut record_ids = HashSet::new();
-    session.workspace.check()?;
+    session.context.check()?;
     if !valid_id(&session.id)
         || session.title.trim().is_empty()
         || session.title.len() > 512

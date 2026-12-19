@@ -2,6 +2,7 @@
 //! the model must issue every call, and the host still owns every permission.
 //! Only native tool results count towards progress after a restart.
 use super::*;
+use assistant_tools::Handler;
 use navi_assistant::{ToolHandler, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use std::collections::HashSet;
@@ -82,12 +83,13 @@ pub fn bind(tools: &[ToolSpec], invoke: ToolHandler) -> ToolHandler {
         let invoke = invoke.clone();
         let allowed = allowed.clone();
         Box::pin(async move {
+            if !allowed.contains(&name) {
+                return Err("unknown_tool".into());
+            }
+            let handler = assistant_tools::handler(&name);
             {
                 let mut plan = state.lock().map_err(|_| "assistant_tool")?;
-                if !allowed.contains(&name) {
-                    return Err("unknown_tool".into());
-                }
-                if name == NAME {
+                if matches!(handler, Handler::Plan) {
                     return plan.update(&args, &allowed).and_then(ToolOutput::encode);
                 }
                 if let Some((tool, request, response)) = &plan.last_web
@@ -99,7 +101,7 @@ pub fn bind(tools: &[ToolSpec], invoke: ToolHandler) -> ToolHandler {
                     return Ok(value);
                 }
             }
-            let web = matches!(name.as_str(), "web_fetch" | "web_search");
+            let web = matches!(handler, Handler::WebFetch | Handler::WebSearch);
             let request = web.then(|| args.clone());
             let result = invoke(name.clone(), args).await;
             let mut plan = state.lock().map_err(|_| "assistant_tool")?;

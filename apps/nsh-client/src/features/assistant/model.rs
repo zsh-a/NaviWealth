@@ -435,11 +435,8 @@ pub struct Session {
     pub composer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub composer_day: Option<Day>,
-    #[serde(
-        default,
-        skip_serializing_if = "crate::features::assistant::studio::Workspace::empty"
-    )]
-    pub workspace: crate::features::assistant::studio::Workspace,
+    #[serde(default)]
+    pub context: crate::features::assistant::studio::DraftContext,
     #[serde(default)]
     pub attachments: Vec<String>,
     #[serde(default)]

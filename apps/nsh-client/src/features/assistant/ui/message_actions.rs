@@ -89,8 +89,9 @@ pub(super) fn menu(
         .and_then(|source| {
             work::workspace()
                 .skills
-                .into_iter()
+                .iter()
                 .find(|s| s.id == source.id)
+                .cloned()
         });
     let mut sheet = Actions::new(copy("Message", "消息"))
         .action("copy", copy("Copy", "复制全文"))
@@ -199,7 +200,7 @@ pub(super) fn menu(
                 if action == "edit"
                     && (!assistant::composer_text().is_empty()
                         || !assistant::attachments().is_empty()
-                        || !work::workspace().references.is_empty()
+                        || !work::draft().references.is_empty()
                         || assistant::composer_day().is_some())
                 {
                     let confirm = alert_dialog()

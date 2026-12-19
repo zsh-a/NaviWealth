@@ -195,6 +195,8 @@ pub struct Change {
     pub before: Skill,
     pub source: Revision,
     pub next: Skill,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<Skill>,
     pub reason: String,
 }
 
@@ -203,21 +205,24 @@ impl Change {
         self.source.valid()
             && self.before.valid()
             && self.next.valid()
+            && self
+                .accepted
+                .as_ref()
+                .is_none_or(|v| v.valid() && *v != self.before)
             && self.before != self.next
             && valid_reason(&self.reason)
     }
 }
 
 pub fn inspect(id: &str) -> Result<Value, String> {
-    let w = running(id)?.workspace;
+    let (_, w) = run_workspace(id)?;
     let skills = w
         .skills
         .iter()
-        .enumerate()
-        .map(|(i, item)| {
+        .map(|item| {
             json!({
                 "id":item.id,"title":item.current.name.title,"prompt":item.current.prompt,
-                "version":item.version,"pinned":w.today_skill==Some(i)
+                "version":item.version,"pinned":w.today_skill.as_ref()==Some(&item.id)
             })
         })
         .collect::<Vec<_>>();
@@ -237,8 +242,8 @@ pub fn propose(id: &str, args: &Value) -> Result<Value, String> {
     }
     let mut s = running(id)?;
     let exhibit = if let Some(target) = args.get("replace") {
-        let old = s
-            .workspace
+        let (_, w) = run_workspace(id)?;
+        let old = w
             .skills
             .iter()
             .find(|item| target["id"] == item.id && target["version"] == item.version)
@@ -247,6 +252,7 @@ pub fn propose(id: &str, args: &Value) -> Result<Value, String> {
             before: old.current.clone(),
             source: old.revision(),
             next: skill,
+            accepted: None,
             reason: assistant_tools::string(target, "reason", 240)?.to_owned(),
         };
         if !change.valid() {
@@ -280,7 +286,13 @@ pub fn save(
             "请填写名称（最多 48 字）和指令（最多 1000 字）。",
         ));
     }
-    let items = workspace().skills;
+    if busy() {
+        return Err(copy("Stop the current run first", "请先停止当前任务"));
+    }
+    ensure_current()?;
+    let thread = selected_thread().ok_or("thread_missing")?;
+    let mut workspace = workspace().as_ref().clone();
+    let items = &workspace.skills;
     let target = if let Some((source, reason)) = original {
         let i = items
             .iter()
@@ -314,41 +326,84 @@ pub fn save(
             "请先移除一个已保存的技能。",
         ));
     }
-    configure(|w| match target {
-        Some((i, reason)) => w.skills[i].revise(skill.clone(), reason),
-        None => w.skills.push(Saved {
+    let mut updated = None;
+    match target {
+        Some((i, reason)) => {
+            if let Some(origin) = origin {
+                let mut session = current().ok_or("session_missing")?;
+                let Some(Exhibit::SkillChange(change)) = session
+                    .messages
+                    .iter_mut()
+                    .find(|m| m.id == origin)
+                    .and_then(|m| m.exhibit.as_deref_mut())
+                else {
+                    return Err("skill_changed".into());
+                };
+                if change.source != items[i].revision()
+                    || change.before != items[i].current
+                    || change.accepted.is_some()
+                    || change.reason != reason
+                {
+                    return Err("skill_changed".into());
+                }
+                change.accepted = Some(skill.clone());
+                updated = Some(session);
+            }
+            workspace.skills[i].revise(skill.clone(), reason);
+        }
+        None => workspace.skills.push(Saved {
             id: id(),
             origin: origin.map(str::to_owned),
             current: skill.clone(),
             version: 1,
             history: Vec::new(),
         }),
-    })
+    }
+    local(|c| {
+        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        store::save_workspace(&tx, &thread, &workspace)?;
+        if let Some(session) = &updated {
+            store::save_session(&tx, session)?;
+        }
+        tx.commit().map_err(|_| "assistant_storage".into())
+    })?;
+    batch(|| {
+        if let Some(session) = updated {
+            publish(session);
+        }
+        publish_workspace(&thread, workspace);
+    });
+    Ok(())
 }
 
 /// Only owner-edited instructions are candidates. Never reuse a model answer
 /// or infer a standing preference from a single run.
 pub fn last_edit(saved: &Saved) -> Option<String> {
-    with_current(|session| {
-        session?.messages.iter().rev().find_map(|m| {
-            let source = m.skill.as_ref()?.source.as_ref()?;
-            if source.id != saved.id {
-                return None;
-            }
-            let original = match saved.version.checked_sub(source.version)? {
-                0 => &saved.current,
-                n => &saved.history.get(n as usize - 1)?.skill,
-            };
-            if original.prompt == m.text || saved.current.prompt == m.text {
-                return None;
-            }
-            let candidate = Skill {
-                name: saved.current.name.clone(),
-                prompt: m.text.clone(),
-            };
-            candidate.valid().then_some(candidate.prompt)
-        })
-    })
+    let thread = selected_thread()?;
+    local(|c| store::last_skill_edit(c, &thread, saved))
+        .ok()
+        .flatten()
+}
+
+impl Saved {
+    pub(crate) fn edited_wording(&self, m: &Message) -> Option<String> {
+        let source = m.skill.as_ref()?.source.as_ref()?;
+        if source.id != self.id {
+            return None;
+        }
+        let original = match self.version.checked_sub(source.version)? {
+            0 => &self.current,
+            n => &self.history.get(n as usize - 1)?.skill,
+        };
+        if original.prompt == m.text || self.current.prompt == m.text {
+            return None;
+        }
+        let candidate = Skill {
+            name: self.current.name.clone(),
+            prompt: m.text.clone(),
+        };
+        candidate.valid().then_some(candidate.prompt)
+    }
 }
 
 pub fn remove(source: &Revision) -> Result<(), String> {
@@ -359,13 +414,9 @@ pub fn remove(source: &Revision) -> Result<(), String> {
             .position(|v| v.id == source.id && v.version == source.version)
         {
             w.skills.remove(i);
-            w.today_skill = w.today_skill.and_then(|p| {
-                if p == i {
-                    None
-                } else {
-                    Some(p - usize::from(p > i))
-                }
-            });
+            if w.today_skill.as_ref() == Some(&source.id) {
+                w.today_skill = None;
+            }
         }
     })
 }

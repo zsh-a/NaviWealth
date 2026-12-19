@@ -91,7 +91,7 @@ pub(super) fn options(
         move |_| {
             let run = queue::live();
             let original = input.get_untracked();
-            let scope = work::workspace().lens;
+            let scope = work::draft().lens;
             let mut destination = assistant::target();
             if let Some(lens) = &scope {
                 destination.push_str(&format!(" · {}", lens.title()));
@@ -100,7 +100,7 @@ pub(super) fn options(
                 close();
                 if queue::live() != run
                     || input.get_untracked() != original
-                    || work::workspace().lens != scope
+                    || work::draft().lens != scope
                 {
                     error.set(Some(
                         copy(

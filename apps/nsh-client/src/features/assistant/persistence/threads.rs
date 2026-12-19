@@ -1,6 +1,7 @@
 //! Logical conversations outlive their bounded provider-context segments.
 //! Membership is durable and ordered independently of per-segment activity.
 
+use super::super::studio::Workspace;
 use super::*;
 use normalized::{atomic, header_row, parse_status, write_all};
 
@@ -33,6 +34,63 @@ pub struct PendingItem {
     pub segment_id: String,
     pub id: String,
     pub title: String,
+}
+
+pub(crate) fn workspace(connection: &Connection, thread: &str) -> Result<Workspace, String> {
+    let data: Option<String> = connection.query_row(
+        "SELECT CASE WHEN length(CAST(body AS BLOB))<=?2 THEN body END FROM assistant_workspaces WHERE thread_id=?1",
+        params![thread, MAX_SESSION_BYTES as i64], |row| row.get(0),
+    ).optional().map_err(|e| e.to_string())?;
+    let Some(body) = data else {
+        return Ok(Workspace::default());
+    };
+    let workspace: Workspace = serde_json::from_str(&body).map_err(|_| "invalid_workspace")?;
+    workspace.check()?;
+    Ok(workspace)
+}
+
+pub(crate) fn save_workspace(
+    connection: &Connection,
+    thread: &str,
+    workspace: &Workspace,
+) -> Result<(), String> {
+    workspace.check()?;
+    let body = encode(workspace, MAX_SESSION_BYTES)?;
+    atomic(connection, || {
+        connection
+            .execute(
+                "INSERT INTO assistant_workspaces(thread_id,body) VALUES(?1,?2)
+             ON CONFLICT(thread_id) DO UPDATE SET body=excluded.body WHERE body<>excluded.body",
+                params![thread, body],
+            )
+            .map_err(|e| e.to_string())?;
+        normalized::usage(connection)?;
+        Ok(())
+    })
+}
+
+/// Owner-only lookup. Never append this wording to provider history.
+pub(crate) fn last_skill_edit(
+    connection: &Connection,
+    thread: &str,
+    saved: &super::super::studio::skills::Saved,
+) -> Result<Option<String>, String> {
+    let mut query = connection.prepare(
+        "SELECT m.body FROM assistant_thread_segments s JOIN assistant_messages m ON m.session_id=s.session_id
+         WHERE s.thread_id=?1 AND json_extract(m.body,'$.skill_scope.source.id')=?2
+         ORDER BY s.ordinal DESC,m.position DESC"
+    ).map_err(|e|e.to_string())?;
+    let rows = query
+        .query_map(params![thread, saved.id], |row| row.get::<_, String>(0))
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let message: Message = serde_json::from_str(&row.map_err(|e| e.to_string())?)
+            .map_err(|_| "invalid_skill_run")?;
+        if let Some(text) = saved.edited_wording(&message) {
+            return Ok(Some(text));
+        }
+    }
+    Ok(None)
 }
 
 fn topic_id(session_id: &str) -> String {
@@ -193,16 +251,15 @@ WITH refs AS (
         ROW_NUMBER() OVER(PARTITION BY m.thread_id,r.id ORDER BY m.ordinal DESC) AS rank
     FROM refs r JOIN assistant_thread_segments m ON m.session_id=r.session_id
 ), edits AS (
-    SELECT t.thread_id,a.segment_id AS session_id,a.message_id AS id,a.label
-    FROM assistant_artifacts a JOIN assistant_tasks t ON t.id=a.task_id
-    JOIN assistant_messages m ON m.session_id=a.segment_id AND json_extract(m.body,'$.id')=a.message_id
-    WHERE a.kind='response' AND json_type(m.body,'$.exhibit.Edit.committed')='null'
+    SELECT m.thread_id,e.segment_id AS session_id,e.message_id AS id,e.label
+    FROM assistant_edit_receipts e JOIN assistant_thread_segments m ON m.session_id=e.segment_id
+    WHERE e.status='pending'
 ), unsent AS (
     SELECT m.thread_id,m.session_id,c.body
     FROM assistant_composers c
     JOIN assistant_thread_segments m ON m.session_id=c.session_id
     WHERE trim(json_extract(c.body,'$.text'))<>'' OR json_array_length(c.body,'$.attachments')>0
-       OR json_array_length(c.body,'$.workspace.outbox')>0
+       OR json_array_length(c.body,'$.context.outbox')>0
 )";
 
 /// Pending approvals, unresolved durable record drafts and unsent composer
@@ -612,6 +669,10 @@ pub(super) fn validate_thread_inventory(connection: &Connection) -> Result<(), S
            (SELECT COUNT(*) FROM assistant_threads WHERE id='assistant:main')<>1
            OR (SELECT COUNT(*) FROM assistant_threads)>?1
            OR EXISTS(SELECT 1 FROM assistant_threads GROUP BY id HAVING COUNT(*)<>1)
+           OR EXISTS(SELECT 1 FROM assistant_workspaces w LEFT JOIN assistant_threads t ON t.id=w.thread_id
+                    WHERE t.id IS NULL OR length(CAST(w.body AS BLOB))<>w.stored_bytes
+                    OR w.stored_bytes>?2)
+           OR EXISTS(SELECT 1 FROM assistant_workspaces GROUP BY thread_id HAVING COUNT(*)<>1)
            OR EXISTS(SELECT 1 FROM assistant_threads t WHERE t.id<>'assistant:main'
                     AND NOT EXISTS(SELECT 1 FROM assistant_thread_segments m WHERE m.thread_id=t.id))
            OR EXISTS(SELECT 1 FROM assistant_sessions s WHERE
@@ -621,7 +682,7 @@ pub(super) fn validate_thread_inventory(connection: &Connection) -> Result<(), S
                      LEFT JOIN assistant_sessions s ON s.id=m.session_id
                      WHERE s.id IS NULL OR t.id IS NULL OR typeof(m.ordinal)<>'integer' OR m.ordinal<0)
            OR EXISTS(SELECT 1 FROM assistant_thread_segments GROUP BY thread_id,ordinal HAVING COUNT(*)<>1)",
-        [MAX_SESSIONS + 1],
+        [MAX_SESSIONS + 1,MAX_SESSION_BYTES as i64],
         |row| row.get(0),
     ).map_err(|e| e.to_string())?;
     if malformed {
@@ -634,7 +695,9 @@ pub(super) fn validate_thread_inventory(connection: &Connection) -> Result<(), S
         .query_map([], |row| row.get::<_, String>(0))
         .map_err(|e| e.to_string())?
     {
-        if !valid_thread_id(&id.map_err(|e| e.to_string())?) {
+        let id = id.map_err(|e| e.to_string())?;
+        workspace(connection, &id)?;
+        if !valid_thread_id(&id) {
             return Err("Invalid assistant thread identifier".into());
         }
     }

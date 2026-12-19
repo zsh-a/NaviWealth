@@ -2,7 +2,6 @@
 //! The model can create an inert proposal or inspect package code, never grant,
 //! install, enable, update or execute it on live data.
 
-use navi_assistant::ToolSpec;
 use navi_extensions::Package;
 use serde_json::{Value, json};
 
@@ -36,21 +35,6 @@ Declare only necessary permissions and exact scopes: read-finance with inputs.tr
 For Personal Agent capabilities, declare assistant-tools and the exact domain read grant. agent_contexts contains {id,label,kind} entries, with kind today-summary, spending, health, review-summary, or portfolio. These use the host's bounded canonical queries, not package-defined SQL or unrestricted scope. Model tasks may opt into active-agent structured completion with model_tasks:[{id,label,instructions,input:[{name,type}],output:[{name,type}],max_output_tokens,agent:true}], requiring model-tasks and assistant-tools. The active model supplies typed input and output; the host validates and saves a receipt. This never starts a separate model request or authorizes a business write. Use capability IDs up to 18 characters.
 
 Native logic uses named exports where the corresponding contribution is declared: readFacts(data), readSuggestions(data), onImportCommitted(input), assistantTool({id,data}), onForegroundEvent(event), callService({id,version,input,source}), parseStatement, enrichStatement. Inspect existing registered implementations for their signatures and return shapes before proposing one. Use these named exports and native NSH elements only. Do not automatically write business records, send model requests, access credentials, or request network/file access outside the declared host workflow. Provide a concise summary in the owner's language. Metadata validation is not execution or a runtime test; the owner inspects the manifest and code before separately authorizing installation."#;
-
-pub(crate) fn specs() -> [ToolSpec; 2] {
-    [
-        ToolSpec {
-            name: "inspect_extensions".into(),
-            description: "Inspect installed extensions (omit arguments to list), one package by id or one pending proposal by proposal_id. Request guide=true alone for the native package authoring guide and examples.".into(),
-            parameters: json!({"type":"object","properties":{"id":{"type":"string","maxLength":40},"proposal_id":{"type":"string","maxLength":200},"guide":{"type":"boolean","enum":[true]}},"additionalProperties":false}),
-        },
-        ToolSpec {
-            name: "propose_extension".into(),
-            description: "Prepare a native package for owner review, never execute or install it. Read inspect_extensions({guide:true}) for the format before authoring. Use proposal_id to revise the selected draft, preserving its package ID. Never embed personal data, secrets or memories.".into(),
-            parameters: json!({"type":"object","required":["summary","source_json"],"properties":{"summary":{"type":"string","maxLength":400},"source_json":{"type":"string","maxLength":150000,"description":"JSON text of one native extension source draft, containing only manifest and script."},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
-        },
-    ]
-}
 
 pub(crate) fn inspect(session_id: &str, args: &Value) -> Result<Value, String> {
     if args == &json!({"guide":true}) {

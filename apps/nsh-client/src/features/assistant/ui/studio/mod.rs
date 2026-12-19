@@ -84,19 +84,20 @@ pub(super) use skills::improve_prompt;
 mod views;
 
 pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
-    let ws = computed(work::workspace);
+    let ws = assistant::reads().workspace;
+    let context = computed(work::draft);
     view()
         .gap_1()
-        .child(dynamic(move || ws.get().skill.map(skills::active)))
+        .child(dynamic(move || context.get().skill.map(skills::active)))
         .child(when(
-            move || ws.with(|w| !w.references.is_empty()),
+            move || context.with(|w| !w.references.is_empty()),
             move || {
                 crate::ui::surface::form_scroll()
                     .max_h(px(104.))
                     .child(dynamic(move || {
                         view()
                             .gap_1()
-                            .children(ws.get().references.into_iter().map(move |lens| {
+                            .children(context.get().references.into_iter().map(move |lens| {
                                 let label = lens.title();
                                 view()
                                     .flex_row()
@@ -129,7 +130,7 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
                                             move || {
                                                 report(
                                                     error,
-                                                    work::configure(|w| {
+                                                    work::edit_draft(|w| {
                                                         w.references.retain(|r| r != &lens)
                                                     }),
                                                 )
@@ -142,11 +143,12 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
         ))
         .child(dynamic(move || {
             let w = ws.get();
-            if w.lens.is_none() && !w.pause_memory && w.plan.is_none() {
+            let lens = context.get().lens;
+            if lens.is_none() && !w.pause_memory && w.plan.is_none() {
                 return None;
             }
             let mut parts = Vec::new();
-            if let Some(l) = &w.lens {
+            if let Some(l) = &lens {
                 parts.push(l.title());
             }
             if let Some(p) = &w.plan {
@@ -205,7 +207,7 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
                                     .test_id("continue-in-thread")
                             }),
                     )
-                    .child(w.lens.map(|lens| {
+                    .child(lens.map(|lens| {
                         IconBtn::new(Icon::Close, || copy("Remove context", "移除上下文").into())
                             .disabled(assistant::busy)
                             .on_press(move || {
@@ -219,7 +221,7 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
                                     error.set(Some(e));
                                     return;
                                 }
-                                report(error, work::configure(|w| w.lens = None));
+                                report(error, work::edit_draft(|w| w.lens = None));
                             })
                     })),
             )
@@ -462,7 +464,8 @@ enum Section {
 }
 
 pub fn page() -> NavPage {
-    let ws = computed(work::workspace);
+    let ws = assistant::reads().workspace;
+    let context = computed(work::draft);
     let initial = ws.get_untracked();
     let section = signal(if initial.plan.is_some() {
         Section::Plans
@@ -472,13 +475,15 @@ pub fn page() -> NavPage {
     let draft = initial.plan.clone().unwrap_or_else(Plan::standard);
     let period = signal(draft.period.clone());
     let currency = signal(
-        initial
+        context
+            .get_untracked()
             .lens
             .as_ref()
             .and_then(|l| l.currency)
             .unwrap_or(draft.currency),
     );
-    let selection = initial
+    let selection = context
+        .get_untracked()
         .lens
         .as_ref()
         .map(work::Lens::spending)
@@ -500,7 +505,8 @@ pub fn page() -> NavPage {
             || merchant.get_untracked().is_some(),
     );
     let use_lens = signal(
-        initial
+        context
+            .get_untracked()
             .lens
             .as_ref()
             .and_then(|l| l.current)
@@ -521,7 +527,7 @@ pub fn page() -> NavPage {
             json!({"period":period.get()})
         };
         if use_lens.get()
-            && let Some(lens) = ws.get().lens
+            && let Some(lens) = context.get().lens
             && let Some(span) = lens.current
         {
             args = json!({"from":span.from,"to":span.to});
@@ -581,7 +587,8 @@ pub fn page() -> NavPage {
         .gap_2()
         .child(heading(copy("Period", "分析范围")))
         .child(dynamic(move || {
-            ws.get()
+            context
+                .get()
                 .lens
                 .filter(|_| !editing.get())
                 .and_then(|l| l.current)
@@ -705,7 +712,7 @@ pub fn page() -> NavPage {
             },
         ));
     let plan_panel = dynamic(move || {
-        ws.get().plan.filter(|_| !editing.get()).map(move |p| {
+        ws.get().plan.as_ref().filter(|_| !editing.get()).map(move |p| {
             let next = p.steps.get(p.done).copied();
             let completed = p.done;
             let prerequisite = p.prerequisite();
@@ -864,7 +871,7 @@ pub fn page() -> NavPage {
                         })
                     }))
                     .child(action(copy("Adjust", "调整步骤").into(), move || {
-                        if let Some(plan) = ws.get().plan {
+                        if let Some(plan) = ws.get().plan.clone() {
                             title.set(plan.title);
                             period.set(plan.period);
                             currency.set(plan.currency);
@@ -1008,7 +1015,7 @@ pub fn page() -> NavPage {
                 .gap_2()
                 .child(heading(copy("Saved routines", "常用复盘")))
                 .child(dynamic(move || routine_error.get().map(note)))
-                .children(w.routines.into_iter().enumerate().map(move |(i, p)| {
+                .children(w.routines.iter().cloned().enumerate().map(move |(i, p)| {
                     let plan_source = p.clone();
                     view()
                         .flex_row()
@@ -1306,7 +1313,7 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 Exhibit::Report(r) | Exhibit::HealthOverview(r) => {
                     analysis(r, history).into_element()
                 }
-                Exhibit::Edit(e) if e.committed.as_ref().is_some_and(Vec::is_empty) => return None,
+                Exhibit::Edit(e) if e.receipt == work::EditState::Discarded => return None,
                 Exhibit::Edit(e) => edits(id, e, history).into_element(),
             });
         }

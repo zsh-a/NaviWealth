@@ -18,19 +18,22 @@ pub struct Queued {
 }
 
 pub fn items() -> Vec<Queued> {
-    with_current(|s| s.map(|s| s.workspace.outbox.clone()).unwrap_or_default())
+    with_current(|s| s.map(|s| s.context.outbox.clone()).unwrap_or_default())
 }
 
 pub fn active(id: &str) -> bool {
     state().with(|s| {
-        s.running.is_some() && s.running == s.selected && s.permits.iter().any(|p| p == id)
+        s.active.is_some()
+            && s.running() == s.selected.as_ref()
+            && s.permits.iter().any(|p| p == id)
     })
 }
 
 pub fn live() -> Option<(u64, String)> {
     state().with(|s| {
-        let running = s.running.as_ref()?;
-        (Some(running) == s.selected.as_ref()).then(|| (s.generation, running.clone()))
+        let active = s.active.as_ref()?;
+        let running = &active.start.segment_id;
+        (Some(running) == s.selected.as_ref()).then(|| (active.generation, running.clone()))
     })
 }
 
@@ -52,16 +55,16 @@ pub fn enqueue(text: String, mode: Delivery) -> Result<(), String> {
     let key = id();
     conversation::edit_outbox(|draft| {
         if draft.text != text
-            || !draft.workspace.references.is_empty()
+            || !draft.context.references.is_empty()
             || !draft.attachments.is_empty()
             || draft.day.is_some()
         {
             return Err(copy("Check your draft first.", "请先检查草稿。"));
         }
-        if draft.workspace.outbox.len() >= 5 {
+        if draft.context.outbox.len() >= 5 {
             return Err(copy("Up to five messages can wait.", "最多等待 5 条消息。"));
         }
-        draft.workspace.outbox.push(Queued {
+        draft.context.outbox.push(Queued {
             id: key.clone(),
             text: std::mem::take(&mut draft.text),
             mode,
@@ -78,11 +81,11 @@ pub fn enqueue(text: String, mode: Delivery) -> Result<(), String> {
 
 pub fn withdraw(key: &str) -> Result<(), String> {
     conversation::edit_outbox(|draft| {
-        let Some(i) = draft.workspace.outbox.iter().position(|q| q.id == key) else {
+        let Some(i) = draft.context.outbox.iter().position(|q| q.id == key) else {
             return Err(copy("Already delivered", "已送达"));
         };
         if draft.day.is_some()
-            || !draft.workspace.references.is_empty()
+            || !draft.context.references.is_empty()
             || !draft.attachments.is_empty()
             || draft.editing_capture.is_some()
             || draft.editing_extension.is_some()
@@ -93,10 +96,10 @@ pub fn withdraw(key: &str) -> Result<(), String> {
             ));
         }
         if draft.text.trim().is_empty() {
-            draft.text = draft.workspace.outbox.remove(i).text;
+            draft.text = draft.context.outbox.remove(i).text;
         } else {
             // The old draft stays paused; the send permission is revoked below.
-            std::mem::swap(&mut draft.workspace.outbox[i].text, &mut draft.text);
+            std::mem::swap(&mut draft.context.outbox[i].text, &mut draft.text);
         }
         conversation::validate_composer(&draft.text)
     })?;
@@ -113,7 +116,7 @@ pub fn change(key: &str, mode: Delivery) -> Result<(), String> {
     }
     conversation::edit_outbox(|draft| {
         let item = draft
-            .workspace
+            .context
             .outbox
             .iter_mut()
             .find(|q| q.id == key)
@@ -141,21 +144,23 @@ pub(super) fn retry_text(session: &Session, owner: &Message) -> String {
     text
 }
 
+fn awaiting_review(session: &Session) -> bool {
+    !session.pending.is_empty()
+        || conversation::offered_drafts(session).next().is_some()
+        || session.messages.iter().any(|m| {
+            matches!(
+                m.exhibit.as_deref(),
+                Some(studio::Exhibit::Edit(edit)) if edit.receipt == studio::EditState::Pending
+            )
+        })
+}
+
 pub fn pause_reason() -> String {
     with_current(|s| match s {
-        Some(s)
-            if !s.pending.is_empty()
-                || s.messages
-                    .iter()
-                    .rev()
-                    .take_while(|m| m.role != Role::User)
-                    .any(|m| m.capture_id.is_some()) =>
-        {
-            copy(
-                "Review pending items before sending.",
-                "请先处理待确认内容，再取回发送。",
-            )
-        }
+        Some(s) if awaiting_review(s) => copy(
+            "Review pending items before sending.",
+            "请先处理待确认内容，再取回发送。",
+        ),
         Some(s) if s.status == Status::Interrupted => copy(
             "Interrupted. Review and resend manually.",
             "任务已中断，取回后可重新发送。",
@@ -173,7 +178,7 @@ pub fn pause_reason() -> String {
 
 pub fn discard(key: &str) -> Result<(), String> {
     conversation::edit_outbox(|draft| {
-        draft.workspace.outbox.retain(|q| q.id != key);
+        draft.context.outbox.retain(|q| q.id != key);
         Ok(())
     })?;
     state().update(|s| s.permits.retain(|p| p != key));
@@ -189,10 +194,12 @@ pub(super) fn pull() -> Result<Option<String>, String> {
         return Ok(None);
     }
     let mut session = current().ok_or("session_missing")?;
-    if !check_target(&session) || !session.pending.is_empty() {
+    if !check_target(&session) || awaiting_review(&session) {
         return Ok(None);
     }
-    let request = state().with_untracked(|s| s.request_id.clone());
+    let request = state()
+        .with_untracked(|s| s.active.as_ref().map(|a| a.start.turn_id.clone()))
+        .ok_or("run_missing")?;
     let Some(owner) = session.messages.iter().find(|m| m.id == request) else {
         return Ok(None);
     };
@@ -200,7 +207,7 @@ pub(super) fn pull() -> Result<Option<String>, String> {
     let mut consumed = Vec::new();
     let mut additions = Vec::new();
     let mut full = false;
-    session.workspace.outbox.retain(|q| {
+    session.context.outbox.retain(|q| {
         if q.mode != Delivery::Steer || !active(&q.id) || full {
             return true;
         }
@@ -243,7 +250,7 @@ pub(super) fn advance(segment: &str, cancelled: bool) {
     };
     let permitted = |item: &&Queued| state().with_untracked(|s| s.permits.contains(&item.id));
     let next = session
-        .workspace
+        .context
         .outbox
         .iter()
         .filter(permitted)
@@ -252,26 +259,20 @@ pub(super) fn advance(segment: &str, cancelled: bool) {
             if cancelled {
                 None
             } else {
-                session.workspace.outbox.iter().find(permitted)
+                session.context.outbox.iter().find(permitted)
             }
         });
     let Some(item) = next else {
         return;
     };
     // A queued follow-up must not consume a separate draft or pending action.
-    if !session.pending.is_empty()
+    if awaiting_review(&session)
         || session.editing_capture.is_some()
         || session.editing_extension.is_some()
         || session.composer_day.is_some()
         || !session.attachments.is_empty()
-        || !session.workspace.references.is_empty()
-        || session.workspace.skill.is_some()
-        || session
-            .messages
-            .iter()
-            .rev()
-            .take_while(|m| m.role != Role::User)
-            .any(|m| m.capture_id.is_some())
+        || !session.context.references.is_empty()
+        || session.context.skill.is_some()
         || !network().online()
         || session.messages.len() >= 1000
         || session.history.len() >= 1000

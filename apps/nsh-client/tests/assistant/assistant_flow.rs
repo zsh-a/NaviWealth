@@ -1305,7 +1305,7 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
             .as_array()
             .unwrap()
             .iter()
-            .any(|m| m["exhibit"]["Edit"]["undone_at_ms"].is_number())
+            .any(|m| m["exhibit"]["Edit"]["receipt"]["state"] == "undone")
     );
     assert_eq!(provider.requests().len(), 4);
     Ok(())
@@ -1329,9 +1329,9 @@ fn review_steps_only_advance_on_request_across_restart() -> Result<(), String> {
     app.wait_for_gone("text:Stop", GONE)?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let progress = || -> (i64, i64) {
-        db.query_row("SELECT json_extract(body,'$.workspace.plan.done'),
+        db.query_row("SELECT json_extract(body,'$.plan.done'),
            (SELECT count(*) FROM assistant_messages WHERE json_type(body,'$.exhibit.Report')='object')
-           FROM assistant_composers WHERE json_type(body,'$.workspace.plan')='object'",
+           FROM assistant_workspaces WHERE json_type(body,'$.plan')='object'",
            [], |row|Ok((row.get(0)?,row.get(1)?))).unwrap()
     };
     assert_eq!(progress(), (0, 0));

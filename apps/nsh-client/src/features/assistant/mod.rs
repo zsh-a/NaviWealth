@@ -61,31 +61,47 @@ static IDS: AtomicU64 = AtomicU64::new(0);
 struct State {
     // Only selected and active-running transcripts are retained.
     sessions: Vec<Session>,
+    workspace: Rc<studio::Workspace>,
     summaries: Vec<ThreadSummary>,
     selected: Option<String>,
     selected_thread: Option<String>,
     starting_topic: bool,
     history_focus: Option<String>,
-    running: Option<String>,
+    active: Option<ActiveRun>,
     permits: Vec<String>,
-    run_id: Option<String>,
-    generation: u64,
     error: Option<String>,
     activity: String,
     consent: std::collections::BTreeMap<String, access::Access>,
     search_key: String,
-    active_images: Vec<String>,
-    draft_snapshots: std::collections::HashMap<String, crate::features::capture::model::Draft>,
-    request_id: String,
-    // Retry markers have their own progress, but share the original request.
-    attempt_id: String,
-    // Last structured result in this attempt, even when its card was reused.
-    fact_source: Option<String>,
     answering: Option<String>,
     capture_focus: Option<String>,
     discarded: std::collections::HashMap<String, conversation::DiscardUndo>,
     // Only this process can grant Undo. Restoring a receipt never grants it.
     edit_undos: std::collections::HashSet<(String, String)>,
+}
+/// All authority and transient inputs for one live attempt expire together.
+#[derive(Clone, PartialEq)]
+struct ActiveRun {
+    start: RunStart,
+    generation: u64,
+    images: Vec<String>,
+    draft_snapshots: std::collections::HashMap<String, crate::features::capture::model::Draft>,
+    fact_source: Option<String>,
+}
+impl State {
+    fn running(&self) -> Option<&String> {
+        self.active.as_ref().map(|a| &a.start.segment_id)
+    }
+    fn is_running(&self, segment: &str, generation: u64) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.generation == generation && a.start.segment_id == segment)
+    }
+    fn active_attempt(&self, message: &str) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|a| a.start.message_id == message)
+    }
 }
 thread_local! { static CANCEL: RefCell<Option<CancellationToken>> = const { RefCell::new(None) }; }
 fn state() -> Signal<State> {
@@ -123,6 +139,7 @@ pub(crate) fn copy(en: &str, zh: &str) -> String {
 struct LoadedConversations {
     summaries: Vec<ThreadSummary>,
     session: Option<Session>,
+    workspace: studio::Workspace,
     selected_thread: Option<String>,
     memories: Vec<Memory>,
 }
@@ -142,7 +159,13 @@ fn read_conversations(
         .map(|id| store::session(connection, id))
         .transpose()?
         .flatten();
+    let workspace = selected
+        .as_deref()
+        .map(|id| store::workspace(connection, id))
+        .transpose()?
+        .unwrap_or_default();
     Ok(LoadedConversations {
+        workspace,
         summaries,
         session,
         selected_thread: selected,
@@ -156,13 +179,13 @@ fn publish_conversations(loaded: LoadedConversations) {
     state().set(State {
         selected: loaded.session.as_ref().map(|session| session.id.clone()),
         selected_thread: loaded.selected_thread,
+        workspace: Rc::new(loaded.workspace),
         sessions: loaded.session.into_iter().collect(),
         summaries: loaded.summaries,
         consent: Storage::get_item(CONSENT)
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
         search_key: Storage::get_item(SEARCH_KEY).unwrap_or_default(),
-        generation: IDS.fetch_add(1, Ordering::Relaxed),
         ..State::default()
     });
 }
@@ -202,11 +225,12 @@ fn refresh_summaries() {
 }
 
 fn keep_session(state: &mut State, session: Session) {
+    let running = state.active.as_ref().map(|a| &a.start.segment_id);
     state.sessions.retain(|old| {
         old.id != session.id
-            && (state.selected.as_ref() == Some(&old.id) || state.running.as_ref() == Some(&old.id))
+            && (state.selected.as_ref() == Some(&old.id) || running == Some(&old.id))
     });
-    if state.selected.as_ref() == Some(&session.id) || state.running.as_ref() == Some(&session.id) {
+    if state.selected.as_ref() == Some(&session.id) || running == Some(&session.id) {
         state.sessions.push(session);
     }
 }
@@ -249,6 +273,7 @@ pub(crate) fn with_current<R>(read: impl FnOnce(Option<&Session>) -> R) -> R {
 struct ReadSelectors {
     selected: Memo<Option<String>>,
     selected_thread: Memo<Option<String>>,
+    workspace: Memo<Rc<studio::Workspace>>,
     busy: Memo<bool>,
     error: Memo<Option<String>>,
     status: Memo<String>,
@@ -274,8 +299,9 @@ fn reads() -> ReadSelectors {
         let history = stored(HistoryProjection::default());
         ReadSelectors {
             selected: computed(|| state().with(|s| s.selected.clone())),
+            workspace: computed(|| state().with(|s| s.workspace.clone())),
             selected_thread: computed(|| state().with(|s| s.selected_thread.clone())),
-            busy: computed(|| state().with(|s| s.running.is_some())),
+            busy: computed(|| state().with(|s| s.active.is_some())),
             error: computed(|| state().with(|s| s.error.clone())),
             status: computed(project_status),
             composer: computed(|| {
@@ -338,7 +364,7 @@ pub fn status_text() -> String {
 }
 fn project_status() -> String {
     state().with(|s| {
-        if s.running.is_some() && s.running == s.selected {
+        if s.active.is_some() && s.running() == s.selected.as_ref() {
             return s.activity.clone();
         }
         match s
@@ -387,7 +413,9 @@ pub(crate) fn begin_topic() {
         s.starting_topic = true;
         s.selected = None;
         s.selected_thread = None;
-        s.sessions.retain(|v| Some(&v.id) == s.running.as_ref());
+        s.workspace = Rc::default();
+        let running = s.active.as_ref().map(|a| &a.start.segment_id);
+        s.sessions.retain(|v| Some(&v.id) == running);
         s.history_focus = None;
         s.capture_focus = None;
         s.error = None;
@@ -477,16 +505,14 @@ fn begin_scoped_message(text: String, day: Option<Day>) -> Result<(), String> {
     });
     if available && !busy() {
         if day.is_some() {
-            if studio::workspace().lens.is_some() {
-                conversation::workspace(|w| w.lens = None)?;
+            if studio::draft().lens.is_some() {
+                conversation::edit_context(|w| w.lens = None)?;
             }
             return set_composer_day(day);
         }
         set_composer(text)
     } else {
         let mut session = fresh_segment(text);
-        session.workspace = studio::workspace();
-        session.workspace.lens = None;
         session.composer_day = day;
         local(|c| store::append_segment(c, MAIN_THREAD_ID, &session))?;
         refresh_summaries();
@@ -624,7 +650,7 @@ fn finish_active_run(
                 .iter()
                 .find(|session| session.id == session_id)
                 .cloned(),
-            s.run_id.clone(),
+            s.active.as_ref().map(|a| a.start.run_id.clone()),
         )
     });
     let mut session = session.ok_or("session_missing")?;
@@ -667,14 +693,26 @@ fn register_active_artifact(
     now: i64,
 ) -> Result<(), String> {
     let run_id = state().with_untracked(|s| {
-        (s.running.as_deref() == Some(session_id))
-            .then(|| s.run_id.clone())
-            .flatten()
+        s.active
+            .as_ref()
+            .filter(|a| a.start.segment_id == session_id)
+            .map(|a| a.start.run_id.clone())
     });
     if let Some(run_id) = run_id {
         store::register_artifact(connection, &run_id, kind, source_id, label, now)?;
     }
     Ok(())
+}
+
+// Repeated proposals share one review card, but every task must link to it.
+fn link_existing_artifact(
+    session: &Session,
+    kind: ArtifactKind,
+    source_id: &str,
+    label: &str,
+) -> Result<(), String> {
+    let now = clock::now_ms().max(session.updated_at_ms);
+    local(|c| register_active_artifact(c, &session.id, kind, source_id, label, now))
 }
 
 fn runtime() -> Result<&'static tokio::runtime::Runtime, String> {
@@ -702,12 +740,6 @@ pub(crate) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
     {
         return Ok(json!({"status":"already_saved"}));
     }
-    if let Some(existing) = session.pending.iter().find(|p| p.kind == kind) {
-        return Ok(json!({"status":"awaiting_confirmation","proposal_id":existing.id}));
-    }
-    if session.pending.len() >= 8 {
-        return Err("too_many_proposals".into());
-    }
     let extension = matches!(&kind, PendingKind::Extension { .. });
     let (artifact_kind, label) = match &kind {
         PendingKind::Questions { request, .. } => (
@@ -724,6 +756,13 @@ pub(crate) fn propose(session_id: &str, kind: PendingKind) -> Result<Value, Stri
             proposal.package.manifest.name.clone(),
         ),
     };
+    if let Some(existing) = session.pending.iter().find(|p| p.kind == kind) {
+        link_existing_artifact(&session, artifact_kind, &existing.id, &label)?;
+        return Ok(json!({"status":"awaiting_confirmation","proposal_id":existing.id}));
+    }
+    if session.pending.len() >= 8 {
+        return Err("too_many_proposals".into());
+    }
     let proposal = PendingAction { id: id(), kind };
     let proposal_id = proposal.id.clone();
     session.pending.push(proposal);

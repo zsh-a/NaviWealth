@@ -1,8 +1,9 @@
 #[cfg(test)]
-pub(super) const SCHEMA: &str = include_str!("schema.sql");
+pub(super) const SCHEMA: &str = concat!(include_str!("schema.sql"), include_str!("workspaces.sql"));
 
 pub const TABLES: &[(&str, &str)] = &[
     ("assistant_threads", "id"),
+    ("assistant_workspaces", "thread_id, body"),
     (
         "assistant_sessions",
         "id, updated_at_ms, created_at_ms, title, status, stored_bytes",

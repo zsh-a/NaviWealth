@@ -9,9 +9,34 @@ use records::{Change, Snapshot};
 #[serde(deny_unknown_fields)]
 pub struct Edit {
     pub rows: Vec<Change>,
-    pub committed: Option<Vec<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undone_at_ms: Option<i64>,
+    pub receipt: EditState,
+}
+
+/// The receipt is the state. Directory and task queries read this exact tag.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EditState {
+    Pending,
+    #[serde(rename = "dismissed")]
+    Discarded,
+    #[serde(rename = "completed")]
+    Applied {
+        selected: Vec<String>,
+    },
+    Undone {
+        selected: Vec<String>,
+        at_ms: i64,
+    },
+}
+
+impl EditState {
+    pub fn selected(&self) -> Option<&[String]> {
+        match self {
+            Self::Pending => None,
+            Self::Discarded => Some(&[]),
+            Self::Applied { selected } | Self::Undone { selected, .. } => Some(selected),
+        }
+    }
 }
 fn expense(t: &Transaction) -> Option<&Account> {
     if t.postings.len() != 2
@@ -31,15 +56,17 @@ impl Edit {
             && self.rows.iter().enumerate().all(|(i, row)| {
                 row.pair().is_ok() && self.rows[..i].iter().all(|a| a.key() != row.key())
             })
-            && self.committed.as_ref().is_none_or(|ids| {
-                ids.len() <= self.rows.len()
-                    && ids.iter().enumerate().all(|(i, id)| {
-                        !ids[..i].contains(id) && self.rows.iter().any(|r| r.key() == *id)
-                    })
-            })
-            && self.undone_at_ms.is_none_or(|at| {
-                at >= 0 && self.committed.as_ref().is_some_and(|ids| !ids.is_empty())
-            })
+            && !matches!(self.receipt, EditState::Undone { at_ms, .. } if at_ms < 0)
+            && match &self.receipt {
+                EditState::Pending | EditState::Discarded => true,
+                EditState::Applied { selected } | EditState::Undone { selected, .. } => {
+                    !selected.is_empty()
+                        && selected.len() <= self.rows.len()
+                        && selected.iter().enumerate().all(|(i, id)| {
+                            !selected[..i].contains(id) && self.rows.iter().any(|r| r.key() == *id)
+                        })
+                }
+            }
     }
 
     pub fn remap_photos(&mut self, remap: impl Fn(&mut String)) {
@@ -60,7 +87,11 @@ impl Edit {
         chosen: &[String],
         undo: bool,
     ) -> Result<Vec<(Snapshot, Snapshot)>, String> {
-        if self.committed.is_some() != undo || self.undone_at_ms.is_some() || !self.valid() {
+        if !matches!(
+            (&self.receipt, undo),
+            (EditState::Pending, false) | (EditState::Applied { .. }, true)
+        ) || !self.valid()
+        {
             return Err("invalid_edit".into());
         }
         let mut result = Vec::new();
@@ -118,18 +149,19 @@ fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> 
 fn propose(session: &str, rows: Vec<Change>) -> Result<Value, String> {
     let edit = Edit {
         rows,
-        committed: None,
-        undone_at_ms: None,
+        receipt: EditState::Pending,
     };
     if !edit.valid() {
         return Err("invalid_record_change".into());
     }
     let mut s = running(session)?;
-    if !s
+    if let Some(existing) = s
         .messages
         .iter()
-        .any(|m| matches!(m.exhibit.as_deref(),Some(Exhibit::Edit(e)) if e==&edit))
+        .find(|m| matches!(m.exhibit.as_deref(), Some(Exhibit::Edit(e)) if e == &edit))
     {
+        link_existing_artifact(&s, ArtifactKind::Response, &existing.id, &existing.text)?;
+    } else {
         append(&mut s, Exhibit::Edit(edit))?;
         publish(s);
     }
@@ -183,9 +215,7 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
     if busy() {
         return Err(copy("Wait for the current task", "请等待任务结束"));
     }
-    if is_archived_segment() {
-        return Err(copy("Return to latest messages", "请先返回最新消息"));
-    }
+    // A closed provider context still owns its original, locally reviewable cards.
     let mut s = current().ok_or("session_missing")?;
     let row = s
         .messages
@@ -212,25 +242,26 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
             }
             ids
         }
-        Decision::Undo if can_undo_edit(message) => edit
-            .committed
-            .clone()
-            .filter(|v| !v.is_empty())
-            .ok_or("invalid_edit")?,
+        Decision::Undo if can_undo_edit(message) => match &edit.receipt {
+            EditState::Applied { selected } => selected.clone(),
+            _ => return Err("invalid_edit".into()),
+        },
         Decision::Undo => return Err(copy("Undo is no longer available.", "这次修改已无法撤销。")),
     };
     let updates = edit.replacements(&selected, undo)?;
     s.updated_at_ms = clock::now_ms().max(s.updated_at_ms);
     row.text = if undo {
-        edit.undone_at_ms = Some(s.updated_at_ms);
+        edit.receipt = EditState::Undone {
+            selected,
+            at_ms: s.updated_at_ms,
+        };
         copy("Changes undone", "修改已撤销")
+    } else if updates.is_empty() {
+        edit.receipt = EditState::Discarded;
+        copy("Changes discarded", "已放弃修改")
     } else {
-        edit.committed = Some(selected.clone());
-        if updates.is_empty() {
-            copy("Changes discarded", "已放弃修改")
-        } else {
-            copy("Records updated", "记录已更新")
-        }
+        edit.receipt = EditState::Applied { selected };
+        copy("Records updated", "记录已更新")
     };
     local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
@@ -247,6 +278,7 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
         }
         save_updates(&tx, &updates, s.updated_at_ms)?;
         store::save_session(&tx, &s)?;
+        store::touch_artifact_tasks(&tx, &s.id, message, s.updated_at_ms)?;
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
     batch(|| {

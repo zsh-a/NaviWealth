@@ -139,6 +139,13 @@ impl Default for Limits {
     }
 }
 
+/// What to do after a successful tool result. Failures always allow correction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Completion {
+    Continue,
+    EndTurn,
+}
+
 /// Transport ceiling, large enough for the full extension registry plus
 /// built-ins. The host must not silently truncate a tool list to fit.
 pub const MAX_TOOLS: usize = 128;
@@ -147,6 +154,7 @@ pub const MAX_TOOL_RESULT_BYTES: usize = 64_000;
 
 #[derive(Debug, Clone)]
 pub struct ToolSpec {
+    pub completion: Completion,
     pub name: String,
     pub description: String,
     pub parameters: Value,

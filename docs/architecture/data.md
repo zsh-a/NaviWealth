@@ -69,7 +69,7 @@ Recompute civil dates at foreground entry, timezone changes and day boundaries. 
 
 ## Durable conversation
 
-[Conversation storage](../../apps/nsh-client/src/features/assistant/persistence/) separates headers, composers, messages, replay history, attempts, proposals and receipts. The directory loads metadata; selected and running conversations hydrate their contents. Composer edits do not rewrite history. A readable message is retryable only with a saved attempt boundary. Restart marks unfinished attempts interrupted.
+[Conversation storage](../../apps/nsh-client/src/features/assistant/persistence/) separates headers, composers, messages, replay history, attempts, proposals and receipts. The directory loads metadata; selected and running conversations hydrate their contents. Each thread owns one workspace in `assistant_workspaces`. Editing the composer writes neither the workspace nor history. A saved-record edit has one tagged receipt on its source message. The directory and task list query the same `assistant_edit_receipts` view; confirming, discarding or undoing the edit changes that receipt without rewriting a second status. A readable message is retryable only with a saved attempt boundary. Restart marks unfinished attempts interrupted.
 
 [Memory versions](agent/memory.md) are durable. Current heads, text and vector search indexes are derived.
 

@@ -34,7 +34,7 @@ Open a saved skill in Plans and choose **Improve with AI**. For an earlier respo
  "replace":{"id":"assistant-42-1","version":1,"reason":"Show the comparison before the details."}}
 ```
 
-The owner reviews the original, reason and editable replacement. A stale proposal cannot overwrite a later edit. Saving keeps the Today pin and the five most recent prior versions. A run refers to its original version even after a rename. Only wording that differs from that version counts as an owner edit. Older title-only runs cannot identify a saved skill. In **Version history**, restoring a version opens it in the editor. Saving creates a new version.
+The owner reviews the original, reason and editable replacement. A stale proposal cannot overwrite a later edit. Saving writes the accepted wording on the exact suggestion card in the same transaction as the new version. The Today pin follows the skill ID. Keep the five most recent prior versions. A run refers to its original version even after a rename. Only wording that differs from that version counts as an owner edit. Older title-only runs cannot identify a saved skill. In **Version history**, restoring a version opens it in the editor. Saving creates a new version.
 
 ## Build a live view for Today
 
@@ -71,7 +71,7 @@ For a transaction, change `payee`, `note` or its expense allocation in the same 
 
 Use distinct existing expense accounts in the original currency. The amounts must add up exactly. One part recombines a split. The original payment, account balance, date and source stay intact. A payment linked to a meal must keep one expense posting.
 
-Confirm writes selected changes and the receipt in one transaction. A changed or missing original cancels the whole selection. Undo checks the saved result against each current record before restoring the originals. Reopening a pending review never applies it automatically.
+Confirm writes selected changes and the receipt in one transaction. A changed or missing original cancels the whole selection. Undo checks the saved result against each current record before restoring the originals. After changing models, open the original card in Drafts & approvals to confirm or discard it without sending another message. Reopening a pending review never applies it automatically.
 
 ## Linking a meal without another expense
 
@@ -85,7 +85,7 @@ Use `read_records` for pages. For whole periods use `summarize_finances` and `su
 
 For meal-cost questions, pass `dining_currency` to `summarize_health`, for example `{"period":"week","dining_currency":"CNY"}`. Without it, a health request returns no payment data. With it, use current and previous linked meal counts, means and slot groups from the same projection as Review. Current daily evidence is limited to the latest 31 linked days, with an omission count; period totals use the entire requested span. Delivery requires an explicit flag. A missing link is not a free meal. Do not infer causation from an association.
 
-Local reports and `analyze_records` share host calculations. Save the request, totals, groups and evidence revision for both periods. Recheck sources before drill-down even if totals still match. Offer recalculation on stale evidence. Optional `blocks` select and order native comparisons, groups, trends, nutrients, spending drivers and scenarios. For example, `{"group":"merchant","period":"month","blocks":["groups","drivers","comparison"]}`. Scope, coverage and source access remain visible.
+Local reports and `analyze_records` share host calculations. Save the request, totals, groups and evidence revision for both periods. Category keys use the full account identifier, and weekday groups use `weekday` and `weekend`. Translate labels when rendering; filter evidence by key. Recheck sources before drill-down even if totals still match. Offer recalculation on stale evidence. Optional `blocks` select and order native comparisons, groups, trends, nutrients, spending drivers and scenarios. For example, `{"group":"merchant","period":"month","blocks":["groups","drivers","comparison"]}`. Scope, coverage and source access remain visible.
 
 The host resolves references such as `{{current}}` or `{{a.current}}` against the last report or view requested in this attempt. Asking for A, B, then A again shows two distinct cards and cites A. The host drops lines containing raw numeric digits or unresolved references.
 

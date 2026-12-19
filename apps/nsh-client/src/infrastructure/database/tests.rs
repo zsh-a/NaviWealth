@@ -1652,9 +1652,12 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
     let source = navi_storage::memory(MIGRATIONS).unwrap();
     let mut chat = assistant_session("source-chat");
     summarize_chat(&mut chat);
-    chat.workspace.pause_memory = true;
+    let mut workspace = crate::features::assistant::studio::Workspace {
+        pause_memory: true,
+        ..Default::default()
+    };
     use crate::features::assistant::studio::{Dimension, Link, Plan};
-    chat.workspace.plan = Some(Plan {
+    workspace.plan = Some(Plan {
         title: "Weekly review".into(),
         steps: vec![Dimension::Category, Dimension::Sleep, Dimension::Merchant],
         period: "week".into(),
@@ -1677,6 +1680,7 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
     });
 
     assistant::create_session(&source, &chat).unwrap();
+    assistant::save_workspace(&source, assistant::MAIN_THREAD_ID, &workspace).unwrap();
     let memory = assistant::Memory {
         rule: None,
         preference: true,
@@ -1716,6 +1720,10 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
     let mut expected = chat;
     expected.status = assistant::Status::Interrupted;
     assert_eq!(assistant::sessions(&destination).unwrap(), [expected]);
+    assert_eq!(
+        assistant::workspace(&destination, assistant::MAIN_THREAD_ID).unwrap(),
+        workspace
+    );
     assert_eq!(
         assistant::memory_history(&destination, &memory.id).unwrap()[1].memory,
         original
@@ -2568,13 +2576,20 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
     use serde_json::{Value, json};
 
     let mut db = navi_storage::memory(&MIGRATIONS[..9]).unwrap();
-    assistant::create_session(&db, &assistant_session("old")).unwrap();
+    assistant::write_fixture_unchecked(&db, &json!(assistant_session("old"))).unwrap();
+    db.execute(
+        "INSERT INTO assistant_thread_segments VALUES ('assistant:main','old',0)",
+        [],
+    )
+    .unwrap();
     let original: String = db
         .query_row("SELECT body FROM assistant_composers", [], |r| r.get(0))
         .unwrap();
     let before = json!({"scope":{"title":"午餐"},"prompt":"查本周","version":1});
     let next = json!({"scope":{"title":"午餐"},"prompt":"对比上周"});
     let mut composer: Value = serde_json::from_str(&original).unwrap();
+    composer["workspace"]["pause_memory"] = json!(true);
+    composer["workspace"]["outbox"] = json!([{"id":"queued","text":"Check lunch","mode":"After"}]);
     composer["workspace"]["skills"] = json!([next, before]);
     composer["workspace"]["today_skill"] = json!(1);
     let body = composer.to_string();
@@ -2591,6 +2606,8 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
         json!({"Edit":{"rows":[refund],"category":"支出:购物","committed":["p"]}}),
         json!({"Edit":{"rows":[refund],"category":"支出:购物","committed":null}}),
         json!({"SkillChange":{"before":skill,"version":1,"next":{"scope":{"title":"午餐"},"prompt":"列出明细"},"reason":"看明细"}}),
+        json!({"Edit":{"rows":[refund],"category":"支出:购物","committed":[]}}),
+        json!({"Edit":{"rows":[refund],"category":"支出:购物","committed":["p"],"undone_at_ms":52}}),
     ].into_iter().enumerate() {
         let mut message = serde_json::to_value(assistant::Message {
             id: format!("tool-{i}"), role: assistant::Role::Tool, text: "核对".into(), ..Default::default()
@@ -2610,12 +2627,22 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
     let session = assistant::session(&db, "old").unwrap().unwrap();
     let edits = serde_json::to_value(&session.messages).unwrap();
     let applied = &edits[1]["exhibit"]["Edit"];
-    assert_eq!(applied["committed"], json!(["transaction:p"]));
+    assert_eq!(
+        applied["receipt"],
+        json!({"state":"completed","selected":["transaction:p"]})
+    );
     assert_eq!(applied["rows"][0]["before"]["Transaction"], json!(refund));
     assert_eq!(applied["rows"][0]["patch"]["category"], "支出:购物");
-    assert_eq!(edits[2]["exhibit"]["Edit"]["committed"], Value::Null);
-    let w = session.workspace;
-    assert_eq!(w.today_skill, Some(1));
+    assert_eq!(edits[2]["exhibit"]["Edit"]["receipt"]["state"], "pending");
+    assert_eq!(edits[4]["exhibit"]["Edit"]["receipt"]["state"], "dismissed");
+    assert_eq!(
+        edits[5]["exhibit"]["Edit"]["receipt"],
+        json!({"state":"undone","selected":["transaction:p"],"at_ms":52})
+    );
+    assert_eq!(session.context.outbox[0].text, "Check lunch");
+    let w = assistant::workspace(&db, assistant::MAIN_THREAD_ID).unwrap();
+    assert!(w.pause_memory);
+    assert_eq!(w.today_skill.as_ref(), Some(&w.skills[1].id));
     assert_ne!(w.skills[0].id, w.skills[1].id);
     assert_eq!(
         edits[3]["exhibit"]["SkillChange"]["source"],

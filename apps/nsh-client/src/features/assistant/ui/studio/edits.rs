@@ -198,18 +198,18 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
 }
 
 pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoElement {
-    let pending = e.committed.is_none() && !historical;
+    let pending = e.receipt == work::EditState::Pending && !historical;
     let patches: Vec<_> = e.rows.iter().map(|r| signal(r.patch.clone())).collect();
     let selected = signal(
-        e.committed
-            .clone()
+        e.receipt
+            .selected()
+            .map(<[_]>::to_vec)
             .unwrap_or_else(|| e.rows.iter().map(|t| t.key()).collect()),
     );
     let error = signal(None::<String>);
     let cancel = id.clone();
     let allow_undo = !historical
-        && e.undone_at_ms.is_none()
-        && e.committed.as_ref().is_some_and(|v| !v.is_empty())
+        && matches!(e.receipt, work::EditState::Applied { .. })
         && work::can_undo_edit(&id);
     let undo_id = id.clone();
     crate::ui::surface::card()
@@ -220,8 +220,8 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
                 .iter()
                 .enumerate()
                 .filter(|(_, t)| {
-                    e.committed
-                        .as_ref()
+                    e.receipt
+                        .selected()
                         .is_none_or(|ids| ids.contains(&t.key()))
                 })
                 .map(|(index, t)| {

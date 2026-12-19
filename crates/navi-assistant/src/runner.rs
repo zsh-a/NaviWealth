@@ -32,14 +32,6 @@ struct HostTool {
     terminal: bool,
 }
 
-fn terminal_tool(enabled: bool, name: &str) -> bool {
-    enabled
-        && matches!(
-            name,
-            "propose_record" | "revise_record" | "ask_user" | "propose_extension"
-        )
-}
-
 #[async_trait]
 impl AgentTool for HostTool {
     fn schema(&self) -> &Tool {
@@ -107,7 +99,6 @@ pub async fn run(
         handler,
         events,
         cancel,
-        false,
         None,
         config.earlier_context,
     )
@@ -116,8 +107,7 @@ pub async fn run(
 
 /// Run a unified conversation turn with up to four prepared images. The host
 /// persists attachment references; every emitted checkpoint omits image bytes.
-/// Successful record proposals and clarification-only batches end this run and
-/// wait for the next explicit owner action, without a redundant model request.
+/// The host marks tools that end the turn without a redundant model request.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_multimodal(
     config: Config,
@@ -194,7 +184,6 @@ pub async fn run_interactive(
         handler,
         events,
         cancel,
-        true,
         steering,
         config.earlier_context,
     )
@@ -228,7 +217,6 @@ async fn execute_with_summary(
         handler,
         events,
         cancel,
-        false,
         None,
         None,
     )
@@ -248,7 +236,6 @@ async fn execute_input(
     handler: ToolHandler,
     events: EventHandler,
     cancel: CancellationToken,
-    terminal_tools: bool,
     steering: Option<Steering>,
     earlier_context: Option<crate::EarlierContext>,
 ) -> Result<RunResult, String> {
@@ -287,11 +274,16 @@ async fn execute_input(
     }
     let deadline_at = tokio::time::Instant::now() + limits.timeout;
     let transcript = history::decode(values)?;
+    let terminal: std::collections::HashSet<_> = tools
+        .iter()
+        .filter(|spec| spec.completion == crate::Completion::EndTurn)
+        .map(|spec| spec.name.clone())
+        .collect();
     let tool_impls: Vec<Arc<dyn AgentTool>> = tools
         .into_iter()
         .map(|spec| {
             Arc::new(HostTool {
-                terminal: terminal_tool(terminal_tools, &spec.name),
+                terminal: terminal.contains(&spec.name),
                 schema: Tool {
                     name: spec.name,
                     description: spec.description,
@@ -398,7 +390,7 @@ async fn execute_input(
             let needs_next_request = turn
                 .tool_results
                 .iter()
-                .any(|result| result.is_error || !terminal_tool(terminal_tools, &result.tool_name));
+                .any(|result| result.is_error || !terminal.contains(&result.tool_name));
             if needs_next_request && control.calls.load(Ordering::Relaxed) >= control.max_calls {
                 control.fail("assistant_step_limit");
             }

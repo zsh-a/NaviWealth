@@ -203,11 +203,7 @@ impl Explanation {
                     continue;
                 }
                 rest -= delta;
-                let name = if g.name.is_empty() {
-                    copy("Unspecified", "未填写")
-                } else {
-                    g.name.clone()
-                };
+                let name = request.group.group_label(&g.key);
                 contributors.push(format!("{name} · {}", signed(delta, request.currency)));
             }
             if rest != 0 {

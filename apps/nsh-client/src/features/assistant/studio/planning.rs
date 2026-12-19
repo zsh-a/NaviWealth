@@ -329,18 +329,17 @@ pub fn other_routines() -> Result<Vec<(String, Plan)>, String> {
     local(|c| {
         let mut query = c
             .prepare(
-                "SELECT json_extract(body,'$.workspace.routines')
-            FROM assistant_composers WHERE session_id=?1",
+                "SELECT json_extract(body,'$.routines') FROM assistant_workspaces WHERE thread_id=?1",
             )
             .map_err(|_| "assistant_storage")?;
         let mut output = Vec::new();
         for topic in topics {
-            let Some(head) = &topic.active_segment else {
-                continue;
-            };
+            use rusqlite::OptionalExtension;
             let data: Option<String> = query
-                .query_row([head], |r| r.get(0))
-                .map_err(|_| "assistant_storage")?;
+                .query_row([&topic.id], |r| r.get(0))
+                .optional()
+                .map_err(|_| "assistant_storage")?
+                .flatten();
             let Some(data) = data else { continue };
             let plans: Vec<Plan> = serde_json::from_str(&data).map_err(|_| "invalid_plan")?;
             for plan in plans {
@@ -366,7 +365,8 @@ pub fn other_routines() -> Result<Vec<(String, Plan)>, String> {
 
 pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
     let mut s = running(session)?;
-    if s.workspace.plan.is_some() {
+    let (thread, mut workspace) = run_workspace(session)?;
+    if workspace.plan.is_some() {
         return Err("plan_already_exists".into());
     }
     let currency =
@@ -381,7 +381,7 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
         currency,
         spending: {
             let prior = s
-                .workspace
+                .context
                 .lens
                 .as_ref()
                 .filter(|l| l.source == "report" && args["reset"] != true);
@@ -418,8 +418,14 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
     if !plan.valid() {
         return Err("invalid_plan".into());
     }
-    s.workspace.plan = Some(plan);
-    local(|c| store::save_session(c, &s))?;
+    workspace.plan = Some(plan);
+    local(|c| {
+        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        store::save_workspace(&tx, &thread, &workspace)?;
+        store::save_session(&tx, &s)?;
+        tx.commit().map_err(|_| "assistant_storage".into())
+    })?;
+    publish_workspace(&thread, workspace);
     publish(s);
     Ok(
         json!({"status":"Plan ready in the local analysis menu. Owner controls each step; nothing has run."}),
@@ -439,22 +445,35 @@ fn progress(skip: bool) -> Result<(), String> {
     if is_archived_segment() {
         return Err(copy("Return to latest messages", "请先返回最新消息"));
     }
-    let p = s.workspace.plan.as_mut().ok_or("plan_missing")?;
+    let thread = selected_thread().ok_or("thread_missing")?;
+    let mut workspace = workspace().as_ref().clone();
+    let p = workspace.plan.as_mut().ok_or("plan_missing")?;
     p.anchor.get_or_insert_with(clock::today);
     let request = p.next()?;
     if p.unmet() != skip {
         return Err(copy("Review the condition again", "请重新核对条件"));
     }
     p.done += 1;
-    if skip {
+    let report = if skip {
         p.skipped.push(request.group);
-        local(|c| store::save_session(c, &s))?;
+        None
     } else {
         let report = request.calculate()?;
         p.checkpoints.push(Checkpoint::from_report(&report)?);
-        append(&mut s, Exhibit::Report(report))?;
-    }
-    publish(s);
+        Some(report)
+    };
+    local(|c| {
+        let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        store::save_workspace(&tx, &thread, &workspace)?;
+        if let Some(report) = report {
+            append_in(&tx, &mut s, Exhibit::Report(report))?;
+        }
+        tx.commit().map_err(|_| "assistant_storage".into())
+    })?;
+    batch(|| {
+        publish_workspace(&thread, workspace);
+        publish(s);
+    });
     Ok(())
 }
 

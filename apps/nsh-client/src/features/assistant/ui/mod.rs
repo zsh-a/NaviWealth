@@ -1617,8 +1617,7 @@ fn message_row(
             move || {
                 message.with(|row| {
                     row.message.run_steps.is_empty()
-                        && assistant::state()
-                            .with(|s| s.running.is_some() && s.attempt_id == row.message.id)
+                        && assistant::state().with(|s| s.active_attempt(&row.message.id))
                 })
             },
             || {

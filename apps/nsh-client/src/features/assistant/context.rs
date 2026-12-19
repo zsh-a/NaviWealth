@@ -4,6 +4,9 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use studio::insights::{self, Kind, Overview};
 
+const PROMPT_MEMORIES: usize = 3;
+const LOCAL_EXCLUSIONS: usize = 3;
+
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
@@ -22,7 +25,7 @@ impl Selection {
         }
     }
     pub fn valid(&self) -> bool {
-        self.memories.len() <= 3
+        self.memories.len() <= PROMPT_MEMORIES + LOCAL_EXCLUSIONS
             && self.memories.iter().all(|id| store::valid_id(id))
             && self.excluded.len() <= 40
             && self.excluded.iter().all(|id| store::valid_id(id))
@@ -38,6 +41,7 @@ impl Selection {
 pub struct Candidate {
     memory: Option<String>,
     conflict: bool,
+    calculation: bool,
     pub label: String,
     pub text: String,
 }
@@ -119,6 +123,7 @@ fn suggestions(overview: &Overview, today: Day) -> Vec<(String, Candidate)> {
                 Candidate {
                     memory: None,
                     conflict: false,
+                    calculation: false,
                     label,
                     text,
                 },
@@ -172,6 +177,7 @@ fn candidates(rows: &[Memory]) -> Vec<Candidate> {
             Candidate {
                 label,
                 conflict,
+                calculation: matches!(m.rule, Some(MemoryRule::ExcludeSpending { .. })),
                 memory: Some(m.receipt_id().into()),
                 text: m.text.clone(),
             }
@@ -194,8 +200,7 @@ fn defaults(rows: &Memories, thread: &str, day: Day) -> Vec<Candidate> {
 
     let selected = style
         .into_iter()
-        .chain(exclusions)
-        .take(3)
+        .chain(exclusions.take(LOCAL_EXCLUSIONS))
         .cloned()
         .collect::<Vec<_>>();
     candidates(&selected)
@@ -287,7 +292,8 @@ pub fn watch(input: nsh_core::element::LinkedSignal<String>) -> Signal<Preview> 
     });
     effect(move || {
         let mut items = fixed.get();
-        items.extend(matched.get().into_iter().take(3 - items.len()));
+        let remaining = PROMPT_MEMORIES - items.iter().filter(|item| !item.calculation).count();
+        items.extend(matched.get().into_iter().take(remaining));
         items.extend(related.get());
         preview.update(|v| v.items = items);
     });
@@ -298,7 +304,7 @@ pub fn watch(input: nsh_core::element::LinkedSignal<String>) -> Signal<Preview> 
 /// turn, and still be in scope. A memory_search result alone is insufficient.
 pub(super) fn spending_defaults(session: &mut Session, args: &Value) -> Result<Value, String> {
     let mut fields = args.clone();
-    if session.workspace.pause_memory || args.get("exclude").is_some() || args["reset"] == true {
+    if args.get("exclude").is_some() || args["reset"] == true {
         return Ok(fields);
     }
     let Some(owner) = session
@@ -312,7 +318,10 @@ pub(super) fn spending_defaults(session: &mut Session, args: &Value) -> Result<V
     let Some(selected) = owner.turn_context.as_ref() else {
         return Ok(fields);
     };
-    let thread = local(|c| store::thread_for_session(c, &session.id))?.ok_or("thread_missing")?;
+    let (thread, workspace) = studio::run_workspace(&session.id)?;
+    if workspace.pause_memory {
+        return Ok(fields);
+    }
     let terms = memory_state().with_untracked(|rows| {
         selected
             .active(&rows.0, &thread, clock::today())
@@ -389,7 +398,8 @@ pub(super) fn assemble(
     }
 
     let mut prompt = assistant_tools::system_prompt();
-    let mut allow_search = !session.workspace.pause_memory;
+    let workspace = studio::workspace();
+    let mut allow_search = !workspace.pause_memory;
     if let Some(selection) = &owner.turn_context {
         if allow_search {
             // Spending defaults apply at calculation time. Don't send their
@@ -397,6 +407,7 @@ pub(super) fn assemble(
             context["relevant_memories"] = memory_state().with_untracked(|rows| {
                 Value::Array(selection.active(&rows.0, thread, clock::today())
                     .filter(|m| !matches!(m.rule, Some(MemoryRule::ExcludeSpending { .. })))
+                    .take(PROMPT_MEMORIES)
                     .map(|m| {
                         if online {
                             remember(&mut owner.recalled, m.receipt_id());
@@ -408,7 +419,7 @@ pub(super) fn assemble(
         allow_search &= !selection.skip_search;
         context["shared_observations"] = json!(selection.notes);
     }
-    if let Some(plan) = &session.workspace.plan {
+    if let Some(plan) = &workspace.plan {
         context["active_plan"] = json!({"title":plan.title,"steps":plan.steps,"done":plan.done,"skipped":plan.skipped,
             "period":plan.period,"anchor":plan.anchor,"currency":plan.currency,"links":plan.links,"spending":plan.spending});
     }

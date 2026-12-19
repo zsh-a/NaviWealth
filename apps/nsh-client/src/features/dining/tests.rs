@@ -81,13 +81,12 @@ fn DiningProbe() -> impl IntoElement {
             assert!(save(&entry, None, &Bill::new(entry.id.clone())).is_err());
             assert_eq!(ledger::transactions_snapshot().len(), 1);
             let read = |unit: &str| {
-                reports::execute(
-                    None,
-                    "summarize_health",
-                    &json!({"from":today,"to":today,"dining_currency":unit}),
-                )
-                .unwrap()
-                .unwrap()
+                reports::Summary::Health
+                    .execute(
+                        None,
+                        &json!({"from":today,"to":today,"dining_currency":unit}),
+                    )
+                    .unwrap()
             };
             let days = report::Snapshot::capture(today.plus_days(-1), today)
                 .unwrap()
@@ -108,8 +107,8 @@ fn DiningProbe() -> impl IntoElement {
             assert!(result["previous"]["nutrition"]["average_per_complete_day"].is_null());
             assert!(read("USD")["dining"]["periods"].is_null());
             assert!(
-                reports::execute(None, "summarize_health", &json!({}))
-                    .unwrap()
+                reports::Summary::Health
+                    .execute(None, &json!({}))
                     .unwrap()
                     .get("dining")
                     .is_none()

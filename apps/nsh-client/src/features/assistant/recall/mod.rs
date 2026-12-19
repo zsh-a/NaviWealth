@@ -413,11 +413,8 @@ pub async fn search(
     let (owner, excluded) = state()
         .with_untracked(|s| {
             let running = s.sessions.iter().find(|item| item.id == session)?;
-            let message = running
-                .messages
-                .iter()
-                .rev()
-                .find(|m| m.id == s.request_id)?;
+            let request = &s.active.as_ref()?.start.turn_id;
+            let message = running.messages.iter().rev().find(|m| &m.id == request)?;
             let excluded = message
                 .turn_context
                 .as_ref()
@@ -458,8 +455,7 @@ pub async fn search(
     if cancel.is_cancelled()
         || day != clock::today()
         || !memory_state().with_untracked(|rows| Arc::ptr_eq(&version, &rows.1))
-        || !state()
-            .with_untracked(|s| s.generation == generation && s.running.as_deref() == Some(session))
+        || !state().with_untracked(|s| s.is_running(session, generation))
     {
         return Err("assistant_cancelled".into());
     }

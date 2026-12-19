@@ -55,6 +55,23 @@ pub(super) fn preview(
             .child(details(&c.before))
             .child(hairline(0.));
     }
+    if let Some(accepted) = change.as_ref().and_then(|c| c.accepted.clone()) {
+        return body
+            .child(text(accepted.name.title.clone()).typo(Type::Headline))
+            .child(details(&accepted))
+            .child(note(
+                copy(
+                    "Skill updated · View history in Plans",
+                    "技能已更新，可在复盘中查看历史版本",
+                )
+                .into(),
+            ))
+            .child((!history).then(|| {
+                action(copy("Open in composer", "填入对话").into(), move || {
+                    show(work::start_skill(&accepted))
+                })
+            }));
+    }
     if history {
         return body
             .child(text(draft.name.title.clone()).typo(Type::Headline))
@@ -63,19 +80,12 @@ pub(super) fn preview(
     let title = signal(draft.name.title.clone());
     let prompt = signal(draft.prompt.clone());
     body.child(dynamic(move || {
-        let items = work::workspace().skills;
+        let workspace = work::workspace();
+        let items = &workspace.skills;
         let saved = if let Some(c) = &change {
-            let item = items.into_iter().find(|s| s.id == c.source.id);
+            let item = items.iter().find(|s| s.id == c.source.id);
             match item {
                 Some(s) if s.version == c.source.version && s.current == c.before => None,
-                Some(s)
-                    if c.source.version.checked_add(1) == Some(s.version)
-                        && s.history
-                            .first()
-                            .is_some_and(|v| v.skill == c.before && v.reason == c.reason) =>
-                {
-                    Some(s.current)
-                }
                 _ => {
                     return note(
                         copy(
@@ -89,19 +99,12 @@ pub(super) fn preview(
             }
         } else {
             items
-                .into_iter()
+                .iter()
                 .find(|s| s.origin.as_ref() == Some(&id) || s.current == draft)
-                .map(|s| s.current)
+                .map(|s| s.current.clone())
         };
         if let Some(item) = saved {
-            let status = if change.is_some() {
-                copy(
-                    "Skill updated · View history in Plans",
-                    "技能已更新，可在复盘中查看历史版本",
-                )
-            } else {
-                copy("Saved in Plans", "已保存到复盘")
-            };
+            let status = copy("Saved in Plans", "已保存到复盘");
             return view()
                 .gap_1()
                 .child(text(item.name.title.clone()).typo(Type::Headline))
@@ -322,14 +325,8 @@ fn entry(
                 let selected = skill.clone();
                 let source = skill.clone();
                 let revision = revision.clone();
-                let pin = skill.clone();
-                let pinned = custom
-                    && work::workspace().today_skill.is_some_and(|i| {
-                        work::workspace()
-                            .skills
-                            .get(i)
-                            .is_some_and(|v| v.current == pin)
-                    });
+                let pin = revision.as_ref().map(|r| r.id.clone());
+                let pinned = custom && work::workspace().today_skill == pin;
                 view()
                     .gap_2()
                     .pb_3()
@@ -371,11 +368,9 @@ fn entry(
                                     .into(),
                                     move || {
                                         show(work::configure(|w| {
-                                            w.today_skill = w
-                                                .skills
-                                                .iter()
-                                                .position(|s| s.current == pin)
-                                                .filter(|i| Some(*i) != w.today_skill);
+                                            w.today_skill = pin
+                                                .clone()
+                                                .filter(|id| Some(id) != w.today_skill.as_ref());
                                         }));
                                     },
                                 )
@@ -467,7 +462,11 @@ fn fields(title: Signal<String>, prompt: Signal<String>) -> impl IntoElement {
 pub(super) fn today() -> impl IntoElement {
     let pinned = computed(|| {
         let w = work::workspace();
-        w.skills.get(w.today_skill?).map(|s| s.current.clone())
+        let pin = w.today_skill.as_ref()?;
+        w.skills
+            .iter()
+            .find(|s| &s.id == pin)
+            .map(|s| s.current.clone())
     });
     dynamic(move || {
         pinned.get().map(|skill| {
@@ -540,7 +539,7 @@ pub(super) fn library() -> impl IntoElement {
                     ))
                     .child(dynamic(move || error.get().map(note)))
                     .child(dynamic(move || {
-                        view().children(work::workspace().skills.into_iter().map(|item| {
+                        view().children(work::workspace().skills.iter().cloned().map(|item| {
                             entry(item.current.clone(), Some(item), opened, error, editing)
                         }))
                     }))

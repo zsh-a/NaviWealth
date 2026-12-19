@@ -260,7 +260,7 @@ impl Edit {
         let Ok((mut before, mut after)) = row.pair() else {
             return String::new();
         };
-        if self.undone_at_ms.is_some() {
+        if matches!(self.receipt, EditState::Undone { .. }) {
             std::mem::swap(&mut before, &mut after);
         }
         match (before, after) {

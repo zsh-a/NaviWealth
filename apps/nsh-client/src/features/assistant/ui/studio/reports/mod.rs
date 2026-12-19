@@ -124,7 +124,7 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
         && current.to > current.from
         && r.groups
             .iter()
-            .any(|g| g.name >= current.to.plus_days(-6).to_string()))
+            .any(|g| g.key >= current.to.plus_days(-6).to_string()))
     .then(|| {
         let days = current.to.days_since(current.from).min(6);
         let selected = signal(None::<String>);
@@ -161,7 +161,7 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
                     }))
                     .children((0..=days).rev().map(|offset| {
                         let day = current.to.plus_days(-offset).to_string();
-                        let total = r.groups.iter().find(|g| g.name == day).map(|g| &g.now);
+                        let total = r.groups.iter().find(|g| g.key == day).map(|g| &g.now);
                         let below = total.is_some_and(|v| v.value < 0);
                         let height = total
                             .map_or(0., |v| (magnitude(v) as f32 / scale as f32 * 72.).max(2.));
@@ -249,14 +249,10 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
                     }
                 );
             }
-            let name = if g.name.is_empty() {
-                copy("Unspecified", "未填写").to_owned()
-            } else {
-                g.name.clone()
-            };
+            let name = request.group.group_label(&g.key);
             let amount = magnitude(&g.now) as f32 / scale as f32;
             let percent = relative(amount);
-            let name_key = g.name.clone();
+            let name_key = g.key.clone();
             let day_group = request.group.daily();
             let before = (!day_group && g.before.count > 0).then(|| {
                 let mut label =
@@ -555,7 +551,7 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
                                 } else {
                                     copy("Current period", "本期明细")
                                 }))
-                                .child(selected.filter(|s| !s.is_empty()).map(note))
+                                .child(selected.map(|key| note(req.group.group_label(&key))))
                                 .child(note(format!("{} – {} · {count}", span.from, span.to)))
                                 .children(rows.into_iter().take(limit.get()).map(|row| {
                                     let amount = Total {
@@ -800,7 +796,7 @@ fn weight_line(r: &Report, days: i32) -> impl IntoElement {
             let key = r.request.current.to.plus_days(-i).to_string();
             r.groups
                 .iter()
-                .find(|g| g.name == key)
+                .find(|g| g.key == key)
                 .map(|g| g.now.value as f64 / g.now.count.max(1) as f64)
         })
         .collect::<Vec<_>>();

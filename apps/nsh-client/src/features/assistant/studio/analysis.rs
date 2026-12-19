@@ -31,6 +31,19 @@ impl Dimension {
         Self::Sleep,
         Self::Paired,
     ];
+    /// Localize only at presentation. The key also selects evidence and must
+    /// not depend on the language in which the snapshot was first rendered.
+    pub fn group_label(self, key: &str) -> String {
+        match (self, key) {
+            (_, "") => copy("Unspecified", "未填写"),
+            (Self::Category, key) => Account::parse(key)
+                .map(|a| crate::features::records::record_labels::category_label(&a))
+                .unwrap_or_else(|_| key.to_owned()),
+            (Self::Weekday, "weekend") => copy("Weekend", "周末"),
+            (Self::Weekday, "weekday") => copy("Weekdays", "工作日"),
+            _ => key.to_owned(),
+        }
+    }
     pub fn title(self) -> String {
         match self {
             Self::Category => copy("Spending by category", "分类支出"),
@@ -172,7 +185,8 @@ impl Total {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Group {
-    pub name: String,
+    #[serde(rename = "name")]
+    pub key: String,
     pub now: Total,
     pub before: Total,
 }
@@ -286,7 +300,7 @@ impl Report {
             && self.request.valid()
             && self.groups.len() <= 20
             && self.group_count >= self.groups.len()
-            && self.groups.iter().all(|g| g.name.len() <= 1024)
+            && self.groups.iter().all(|g| g.key.len() <= 1024)
     }
 }
 impl Exhibit {
@@ -485,14 +499,12 @@ impl Request {
             let mut parts = BTreeMap::new();
             for (account, value) in entry.parts {
                 let key = match self.group {
-                    Dimension::Category => {
-                        crate::features::records::record_labels::category_label(account)
-                    }
+                    Dimension::Category => account.to_string(),
                     Dimension::Weekday => {
                         if day.0.weekday().to_monday_one_offset() > 5 {
-                            copy("Weekend", "周末")
+                            "weekend".into()
                         } else {
-                            copy("Weekdays", "工作日")
+                            "weekday".into()
                         }
                     }
                     Dimension::Day => day.to_string(),
@@ -513,7 +525,7 @@ impl Request {
                     category,
                     named: !merchant.is_empty(),
                     label: if merchant.is_empty() {
-                        key.clone()
+                        self.group.group_label(&key)
                     } else {
                         merchant.into()
                     },
@@ -613,11 +625,11 @@ impl Request {
             .filter(|(key, (a, b))| {
                 self.group != Dimension::Repeat || (!key.is_empty() && a.count.max(b.count) >= 2)
             })
-            .map(|(name, (now, before))| Group { name, now, before })
+            .map(|(key, (now, before))| Group { key, now, before })
             .collect::<Vec<_>>();
         if self.group.daily() {
             groups.retain(|g| g.now.count != 0);
-            groups.sort_by(|a, b| b.name.cmp(&a.name));
+            groups.sort_by(|a, b| b.key.cmp(&a.key));
         } else {
             groups.sort_by_key(|g| {
                 std::cmp::Reverse((i128::from(g.now.value) - i128::from(g.before.value)).abs())
@@ -633,9 +645,9 @@ impl Request {
                 .map(|(account, _)| Focus::Category(account)),
             Dimension::Merchant => groups
                 .iter()
-                .filter(|g| g.now.value > 0 && !g.name.is_empty())
-                .max_by_key(|g| (g.now.value, &g.name))
-                .map(|g| Focus::Merchant(g.name.clone())),
+                .filter(|g| g.now.value > 0 && !g.key.is_empty())
+                .max_by_key(|g| (g.now.value, &g.key))
+                .map(|g| Focus::Merchant(g.key.clone())),
             _ => None,
         };
         let group_count = groups.len();

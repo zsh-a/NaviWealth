@@ -164,6 +164,7 @@ pub(super) fn composer(
         let original = input.get_untracked();
         let photos = assistant::attachments();
         let workspace = work::workspace();
+        let draft = work::draft();
         let day = assistant::composer_day();
         asking.set(true);
         let offer_history = assistant::with_current(|s| {
@@ -218,6 +219,7 @@ pub(super) fn composer(
                 || input.get_untracked() != original
                 || assistant::attachments() != photos
                 || work::workspace() != workspace
+                || work::draft() != draft
                 || assistant::composer_day() != day
             {
                 error.set(Some(

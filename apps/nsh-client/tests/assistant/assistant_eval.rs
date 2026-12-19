@@ -71,6 +71,18 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
     app.wait_for("id:assistant-report")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(totals(), [2500]);
+    // Display is English, but drill-down must retain the full account identity.
+    let messages = &records(dir.path(), "assistant_sessions")[0]["messages"];
+    let report = messages
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["exhibit"].get("Report"))
+        .unwrap();
+    assert_eq!(
+        report["groups"][0]["name"],
+        defaults::expense("餐饮").as_str()
+    );
     send(&mut app, "By merchant, also leave out gear.")?;
     app.wait_for("text:/Start here: Highest spending · Coffee B.*Total: ¥18/")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -101,8 +113,8 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
     assert_eq!(totals(), [2500, 1800]);
     let done: i64 = db
         .query_row(
-            "SELECT json_extract(body,'$.workspace.plan.done')
-        FROM assistant_composers WHERE json_type(body,'$.workspace.plan')='object'",
+            "SELECT json_extract(body,'$.plan.done')
+        FROM assistant_workspaces WHERE json_type(body,'$.plan')='object'",
             [],
             |row| row.get(0),
         )
@@ -384,13 +396,15 @@ fn skipped_condition_and_reused_routine_never_replay_a_report() -> Result<(), St
     app.press_ready("id:assistant-scope")?;
     app.wait_for("id:advance-review")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let counts: (i64, i64, i64) = db.query_row(
-        "SELECT count(*), sum(json_extract(body,'$.workspace.plan.done')),
+    let counts: (i64, i64, i64) = db
+        .query_row(
+            "SELECT count(*), sum(json_extract(body,'$.plan.done')),
         (SELECT count(*) FROM assistant_messages WHERE json_type(body,'$.exhibit.Report')='object')
-        FROM assistant_composers WHERE json_extract(body,'$.workspace.plan.links[0].when')='decreased'",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-    ).unwrap();
+        FROM assistant_workspaces WHERE json_extract(body,'$.plan.links[0].when')='decreased'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
     assert_eq!(counts, (2, 2, 1));
     assert_eq!(model.requests().len(), 2);
     Ok(())
@@ -1235,7 +1249,7 @@ fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -
     assert!(!app.shows("text:/Invented/"));
     app.press_ready("id:pin-view")?;
     app.wait_for("text:Unpin from Today")?;
-    let spec:String=db.query_row("SELECT json_extract(body,'$.workspace.today_view') FROM assistant_composers WHERE json_type(body,'$.workspace.today_view')='object'",[],|r|r.get(0)).unwrap();
+    let spec:String=db.query_row("SELECT json_extract(body,'$.today_view') FROM assistant_workspaces WHERE json_type(body,'$.today_view')='object'",[],|r|r.get(0)).unwrap();
     assert!(spec.contains("Corner") && !spec.contains("1245"));
     drop(app);
     pay(1525);
@@ -1279,7 +1293,13 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let saved = || -> Value {
-        let json:String=db.query_row("SELECT json_extract(body,'$.workspace') FROM assistant_composers WHERE json_array_length(body,'$.workspace.skills')>0",[],|r|r.get(0)).unwrap();
+        let json: String = db
+            .query_row(
+                "SELECT body FROM assistant_workspaces WHERE json_array_length(body,'$.skills')>0",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         serde_json::from_str(&json).unwrap()
     };
     app.press_ready("label:Personal Agent")?;
@@ -1311,11 +1331,15 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
     app.wait_for("text:/Skill updated/")?;
     let w = saved();
     assert_eq!(w["skills"][0]["version"], 2);
+    let accepted: String = db.query_row(
+        "SELECT json_extract(body,'$.exhibit.SkillChange.accepted.prompt') FROM assistant_messages WHERE json_type(body,'$.exhibit.SkillChange')='object'",
+        [], |r| r.get(0)).unwrap();
+    assert_eq!(accepted, "Compare first. Then show evidence.");
     assert_eq!(
         w["skills"][0]["prompt"],
         "Compare first. Then show evidence."
     );
-    assert_eq!(w["today_skill"], 0);
+    assert_eq!(w["today_skill"], w["skills"][0]["id"]);
     send(&mut app, "Check that suggestion again.")?;
     app.wait_for("text:That version changed.")?;
     app.wait_for_gone("text:Stop", GONE)?;
@@ -1351,15 +1375,16 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
         w["skills"][0]["history"][0]["skill"]["prompt"],
         "Compare first. Then show evidence."
     );
-    assert_eq!(w["today_skill"], 0);
+    assert_eq!(w["today_skill"], w["skills"][0]["id"]);
     assert_eq!(provider.requests().len(), 5);
     Ok(())
 }
 
 #[test]
 fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
     let provider = Provider::new(vec![Reply::Text("The lunch records are ready.")]);
-    let (mut app, _) = start(provider.account(), None);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
     app.press_ready("text:Local analysis & plans")?;
     app.press_ready("text:Plans")?;
@@ -1382,6 +1407,14 @@ fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Resu
             .is_some_and(|s| s.contains("Lunch") && s.contains("List costs first."))
     })?;
     app.clear_ready("label:Message")?;
+    drop(app);
+    let next = Provider::new(vec![Reply::Text("Fresh context.")]);
+    let (mut app, _) = start_in(Some(dir.path()), next.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "New question.")?;
+    app.wait_for("text:Fresh context.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(!next.requests()[0].to_string().contains("List costs first."));
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Analysis")?;
     app.press_ready("text:Plans")?;
@@ -1397,5 +1430,47 @@ fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Resu
         Some("Review lunch. List costs first.")
     );
     assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn local_spending_defaults_do_not_crowd_out_or_leak_into_sleep_context() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    for (id, text, rule) in [
+        ("style", "Short replies", json!({"kind":"brief"})),
+        (
+            "rent",
+            "Leave my apartment out",
+            json!({"kind":"exclude_spending","term":"Rent"}),
+        ),
+        (
+            "travel",
+            "Skip flights",
+            json!({"kind":"exclude_spending","term":"Airline"}),
+        ),
+        ("sleep", "Sleep target is eight hours", Value::Null),
+    ] {
+        let body = json!({"id":id,"revision":id,"valid_from":"1970-01-01","updated_at_ms":1,
+            "text":text,"preference":!rule.is_null(),"rule":rule});
+        db.execute(
+            "INSERT INTO assistant_memory_versions(memory_id,version,operation,schema_version,body)
+            VALUES(?1,1,'create',1,?2)",
+            rusqlite::params![id, body.to_string()],
+        )
+        .unwrap();
+    }
+    let provider = Provider::new(vec![Reply::Text("I have the target.")]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    app.type_ready("label:Message", "Sleep target")?;
+    app.wait_for("text:Included with this message · 4")?;
+    app.press_ready("label:Send message")?;
+    app.wait_for("text:I have the target.")?;
+    let request = provider.requests()[0].to_string();
+    assert!(request.contains("Sleep target is eight hours"));
+    assert!(request.contains("Short replies"));
+    assert!(!request.contains("Leave my apartment out"));
+    assert!(!request.contains("Skip flights"));
     Ok(())
 }

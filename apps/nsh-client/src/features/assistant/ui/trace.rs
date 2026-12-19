@@ -126,8 +126,7 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         let mut result = steps.with(|steps| TraceSummary::from_steps(steps));
         if message.with(|row| {
             row.message.metrics.is_none()
-                && assistant::state()
-                    .with(|s| s.running.is_some() && s.attempt_id == row.message.id)
+                && assistant::state().with(|s| s.active_attempt(&row.message.id))
         }) {
             result.running = true;
         }

@@ -49,7 +49,7 @@ pub(crate) struct Composer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub day: Option<Day>,
     #[serde(default)]
-    pub workspace: crate::features::assistant::studio::Workspace,
+    pub context: crate::features::assistant::studio::DraftContext,
     pub attachments: Vec<String>,
     pub editing_capture: Option<String>,
     pub editing_extension: Option<String>,
@@ -60,7 +60,7 @@ impl Composer {
         Self {
             text: session.composer.clone(),
             day: session.composer_day,
-            workspace: session.workspace.clone(),
+            context: session.context.clone(),
             attachments: session.attachments.clone(),
             editing_capture: session.editing_capture.clone(),
             editing_extension: session.editing_extension.clone(),
@@ -68,7 +68,7 @@ impl Composer {
     }
 
     fn check(&self, connection: &Connection, id: &str) -> Result<(), String> {
-        self.workspace.check()?;
+        self.context.check()?;
         if self.text.chars().count() > 8000
             || !valid_images(&self.attachments)
             || self
@@ -150,10 +150,10 @@ fn header(connection: &Connection, id: &str) -> Result<Option<SessionHeader>, St
 
 /// Cheap aggregate check; unlike SUM(length(body)), it reads only small
 /// metadata rows. Exact accounting is independently verified at backup/load.
-fn usage(connection: &Connection) -> Result<(i64, i64), String> {
+pub(super) fn usage(connection: &Connection) -> Result<(i64, i64), String> {
     let (count, bytes): (i64, i64) = connection
         .query_row(
-            "SELECT COUNT(*),COALESCE(SUM(stored_bytes),0) FROM assistant_sessions",
+            "SELECT COUNT(*),COALESCE(SUM(stored_bytes),0) + (SELECT COALESCE(SUM(stored_bytes),0) FROM assistant_workspaces) FROM assistant_sessions",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -304,7 +304,7 @@ fn hydrate(connection: &Connection, header: SessionHeader) -> Result<Session, St
         context_summary: run.context_summary,
         composer: composer.text,
         composer_day: composer.day,
-        workspace: composer.workspace,
+        context: composer.context,
         attachments: composer.attachments,
         editing_capture: composer.editing_capture,
         editing_extension: composer.editing_extension,

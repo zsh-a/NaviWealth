@@ -20,6 +20,7 @@ fn events() -> (EventHandler, Arc<Mutex<Vec<Event>>>) {
 
 fn tool() -> ToolSpec {
     ToolSpec {
+        completion: crate::Completion::Continue,
         name: "lookup".into(),
         description: "Read a local fact".into(),
         parameters: json!({"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}),
@@ -870,12 +871,7 @@ fn image_prompt() -> UserMessage {
 
 #[tokio::test]
 async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools() {
-    for name in [
-        "ask_user",
-        "propose_record",
-        "revise_record",
-        "propose_extension",
-    ] {
+    for name in ["wait_for_owner", "another_terminal_tool"] {
         let provider = FauxProvider::new(
             FauxScript::new()
                 .with_tool_call(name, json!({"query":"details"}))
@@ -883,6 +879,7 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
         );
         let mut spec = tool();
         spec.name = name.into();
+        spec.completion = crate::Completion::EndTurn;
         let calls = Arc::new(AtomicUsize::new(0));
         let copy = calls.clone();
         let host: ToolHandler = Arc::new(move |_, _| {
@@ -902,7 +899,6 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
             host.clone(),
             emit,
             CancellationToken::new(),
-            true,
             None,
             None,
         )
@@ -942,7 +938,6 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
             host,
             events().0,
             CancellationToken::new(),
-            true,
             None,
             None,
         )
@@ -962,6 +957,7 @@ async fn rejected_proposal_does_not_suspend_the_model_loop() {
     );
     let mut spec = tool();
     spec.name = "propose_record".into();
+    spec.completion = crate::Completion::EndTurn;
     let result = execute_input(
         provider.default_model().clone(),
         provider.clone(),
@@ -974,7 +970,6 @@ async fn rejected_proposal_does_not_suspend_the_model_loop() {
         Arc::new(|_, _| async { Err("assistant_tool".into()) }.boxed()),
         events().0,
         CancellationToken::new(),
-        true,
         None,
         None,
     )
@@ -1007,7 +1002,6 @@ async fn cancelled_image_turn_preserves_text_only_checkpoint_and_tool_identity()
         }),
         emit,
         cancel,
-        true,
         None,
         None,
     )
@@ -1069,7 +1063,6 @@ async fn image_history_summary_bindings_survive_redaction_and_restart() {
         handler(),
         emit,
         CancellationToken::new(),
-        true,
         None,
         None,
     )
@@ -1097,7 +1090,6 @@ async fn image_history_summary_bindings_survive_redaction_and_restart() {
         handler(),
         events().0,
         CancellationToken::new(),
-        true,
         None,
         None,
     )
@@ -1213,7 +1205,6 @@ async fn earlier_segment_aid_does_not_cover_current_messages_or_become_an_instru
         handler(),
         events().0,
         CancellationToken::new(),
-        true,
         None,
         Some(crate::EarlierContext {
             summary: Some("Goal: buy a bicycle.".into()),
@@ -1497,7 +1488,6 @@ async fn interrupted_archive_does_not_block_the_next_segment_or_replay_a_tool() 
         handler(),
         emit,
         CancellationToken::new(),
-        true,
         None,
         Some(crate::EarlierContext {
             history: old,

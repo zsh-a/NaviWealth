@@ -74,7 +74,7 @@ pub(super) fn card(board: Board, history: bool) -> impl IntoElement {
 }
 
 fn pinned() -> Option<views::Layout> {
-    assistant::with_current(|s| s.and_then(|s| s.workspace.today_view.clone()))
+    work::workspace().today_view.clone()
 }
 
 pub(super) fn today() -> impl IntoElement {

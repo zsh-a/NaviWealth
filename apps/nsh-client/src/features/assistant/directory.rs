@@ -42,7 +42,7 @@ pub fn is_archived_segment() -> bool {
 
 pub fn can_compose() -> bool {
     !is_archived_segment()
-        || state().with(|s| s.running.is_some() && s.running == s.selected)
+        || state().with(|s| s.active.is_some() && s.running() == s.selected.as_ref())
         || with_current(|session| {
             session.is_some_and(|s| {
                 !s.composer.trim().is_empty()
@@ -204,8 +204,8 @@ pub fn select_segment(id: &str) -> Result<(), String> {
 }
 
 pub(super) fn select_context(thread_id: &str, segment_id: Option<&str>) -> Result<(), String> {
-    let running =
-        state().with_untracked(|s| segment_id.is_some() && s.running.as_deref() == segment_id);
+    let running = state()
+        .with_untracked(|s| segment_id.is_some() && s.running().map(String::as_str) == segment_id);
     let session = if running {
         None
     } else if let Some(id) = segment_id {
@@ -213,10 +213,12 @@ pub(super) fn select_context(thread_id: &str, segment_id: Option<&str>) -> Resul
     } else {
         None
     };
+    let workspace = local(|c| store::workspace(c, thread_id))?;
     Storage::set_item(conversation::SELECTED, thread_id).map_err(|_| "thread_selection_storage")?;
     state().update(|s| {
         s.starting_topic = false;
         s.selected_thread = Some(thread_id.into());
+        s.workspace = Rc::new(workspace);
         s.selected = segment_id.map(str::to_owned);
         s.capture_focus = None;
         s.history_focus = None;
@@ -224,7 +226,8 @@ pub(super) fn select_context(thread_id: &str, segment_id: Option<&str>) -> Resul
         if let Some(session) = session {
             keep_session(s, session);
         } else {
-            s.sessions.retain(|v| Some(&v.id) == s.running.as_ref());
+            let running = s.active.as_ref().map(|a| &a.start.segment_id);
+            s.sessions.retain(|v| Some(&v.id) == running);
         }
     });
     Ok(())
@@ -241,12 +244,12 @@ pub(super) fn rename(thread: &str, title: String) -> Result<(), String> {
     local(|c| {
         let mut session = store::session(c, id)?.ok_or("session_missing")?;
         session.title = title.clone();
-        session.workspace.named = true;
+        session.context.named = true;
         store::save_session(c, &session)
     })?;
     mutate_session(id, |s| {
         s.title = title;
-        s.workspace.named = true;
+        s.context.named = true;
     });
     refresh_summaries();
     Ok(())

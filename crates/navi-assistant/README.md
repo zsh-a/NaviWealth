@@ -10,6 +10,11 @@ only the operations the application registers. The application owns consent,
 draft confirmation, business transactions and persistence. Tool failures use
 safe machine-readable codes; raw upstream diagnostics are not exposed.
 
+Set `ToolSpec.completion` to `Completion::Continue` for evidence the model needs
+to read, or `Completion::EndTurn` for a successful call that should wait for
+the owner. Errors allow correction within the remaining request budget.
+The runtime does not infer this behavior from a tool name.
+
 Use `run_interactive` to supply an optional `Steering` callback. The loop
 polls it between provider turns for owner-approved text. Corrections share the
 current run's request budget. The host owns the queue and starts a separate run

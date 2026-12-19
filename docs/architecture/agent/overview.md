@@ -27,7 +27,7 @@ A run shares a budget of eight model requests and 150 seconds, including compact
 | After reply | Start a new task after success. A correction still waiting at the end can follow this path. |
 | Stop and send | Cancel, wait for terminal persistence, then send only the replacement. Leave other drafts paused. |
 
-Each segment can keep five waiting drafts. Recheck destination and consent at delivery. A failed or stopped run, unresolved proposal, restart or restore pauses delivery. Only the live process holds delivery permission.
+Each segment can keep five waiting drafts. An unresolved edit to a saved record pauses delivery just like a new record draft. Recheck destination and consent at delivery. A failed or stopped run, unresolved proposal, restart or restore pauses delivery. Only the live process holds delivery permission.
 
 Manual retry creates an attempt under the same task. Use the matching `history_start`, delivered corrections and original `request_images`. A queued draft is not a correction. Keep the replaced attempt for inspection without replaying it as continuation. Deleting a thread leaves confirmed records and approved memories intact.
 
@@ -41,6 +41,8 @@ A Review reading uses one request without retries, history, images or tool execu
 
 ## Implementation map
 
-Start in [the client](../../../apps/nsh-client/src/features/assistant/): `queue.rs` for delivery, `runtime.rs` and `orchestration.rs` for cancellation and dispatch, `approvals.rs` for confirmation, `persistence/` for durable state. The [runtime crate](../../../crates/navi-assistant/src/) owns providers, requests and compaction.
+Start in [the client](../../../apps/nsh-client/src/features/assistant/). [Runtime](../../../apps/nsh-client/src/features/assistant/runtime.rs) coordinates a single live attempt and closes it before handing off to the queue. Its [modules](../../../apps/nsh-client/src/features/assistant/runtime/) own distinct phases: `prepare` binds and persists the submission, `worker` runs the provider loop, `dispatch` checks host results against the active attempt, and `stream` updates the visible reply. The [runtime crate](../../../crates/navi-assistant/src/) owns providers, requests and compaction.
+
+Add a built-in to [the tool registry](../../../apps/nsh-client/src/features/assistant/tools.rs) with its label, schema and handler. Declare any offer condition and whether success ends the turn there. The same completion policy governs the loop and its last-request budget check. [Orchestration](../../../apps/nsh-client/src/features/assistant/orchestration.rs) tracks optional plan steps; it does not decide what tools a skill can use.
 
 [Context](context.md) · [Memory](memory.md) · [Tools](tools.md) · [Evaluation](../../development/evaluation.md)
