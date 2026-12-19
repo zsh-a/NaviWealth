@@ -154,6 +154,14 @@ fn start_prompt(fill: impl FnOnce(&mut ComposerEdit)) -> Result<(), String> {
     })
 }
 
+/// Start a follow-up in the same conversation without replacing an unsent draft.
+pub fn start_question(text: String) -> Result<(), String> {
+    validate_composer(&text)?;
+    start_prompt(|edit| {
+        edit.draft.text = text;
+    })
+}
+
 pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
     start_prompt(|edit| {
         edit.draft.workspace.skill = Some(skill.name.clone());

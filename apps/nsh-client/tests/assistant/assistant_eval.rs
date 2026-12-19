@@ -1167,3 +1167,218 @@ fn search_and_edit_saved_records_is_atomic_and_reversible() -> Result<(), String
     assert_eq!(provider.requests().len(), 4);
     Ok(())
 }
+
+#[test]
+fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -> Result<(), String>
+{
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let pay = |amount| {
+        let entry = Entry {
+            id: "cafe".into(),
+            at: today().0.at(12, 0, 0, 0),
+            payee: "Corner".into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+        repository::save(
+            &db,
+            &journal::spend(entry, &cash, &defaults::expense("餐饮"), amount).unwrap(),
+        )
+        .unwrap();
+    };
+    pay(1245);
+    let layout = json!({"title":"My week","blocks":[
+        {"kind":"reading","days":7,"group":"day","style":"trend","filter":"Corner"},
+        {"kind":"reading","days":7,"group":"weight","style":"comparison"},
+        {"kind":"ask","label":"Check the receipt","prompt":"Check the original Corner payment."}
+    ]});
+    let provider = Provider::new(vec![
+        Reply::Tool("view", "compose_view", layout),
+        Reply::Text("Spending: {{a.current}}\nWeight: {{b.current}}\nInvented 888."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("id:create-today-view")?;
+    app.wait_for("label:Message")?;
+    assert!(
+        app.screen()
+            .input_text("label:Message")?
+            .unwrap()
+            .contains("pin to Today")
+    );
+    assert!(provider.requests().is_empty());
+    app.press_ready("label:Send message")?;
+    app.wait_for("id:agent-view")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:/Spending: .*12.45/")?;
+    assert!(!app.shows("text:/Invented/"));
+    app.press_ready("id:pin-view")?;
+    app.wait_for("text:Unpin from Today")?;
+    let spec:String=db.query_row("SELECT json_extract(body,'$.workspace.today_view') FROM assistant_composers WHERE json_type(body,'$.workspace.today_view')='object'",[],|r|r.get(0)).unwrap();
+    assert!(spec.contains("Corner") && !spec.contains("1245"));
+    drop(app);
+    pay(1525);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.wait_for("id:today-view")?;
+    app.wait_for("id:today-view >> text:/15.25/")?;
+    app.press_ready("id:expand-today-view")?;
+    app.wait_for("id:today-view >> text:Average weight")?;
+    app.press_ready("text:Check the receipt")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Check the original Corner payment.")
+    );
+    app.wait_for("id:agent-view >> text:/12.45/")?;
+    app.press_ready("id:agent-view >> id:pin-view")?;
+    app.wait_for("text:Pin view to Today")?;
+    app.press_ready("label:Back")?;
+    app.wait_for_gone("id:today-view", GONE)?;
+    assert_eq!(provider.requests().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let replacement = json!({"title":"Lunch habits","prompt":"Compare my lunch with last week.",
+        "replace":{"slot":1,"title":"Lunch","version":1,"reason":"Show comparison before details."}});
+    let provider = Provider::new(vec![
+        Reply::Tool("library", "inspect_workspace", json!({})),
+        Reply::Tool("change", "propose_skill", replacement.clone()),
+        Reply::Text("Check the proposed wording."),
+        Reply::Tool("stale", "propose_skill", replacement),
+        Reply::Text("That version changed."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let saved = || -> Value {
+        let json:String=db.query_row("SELECT json_extract(body,'$.workspace') FROM assistant_composers WHERE json_array_length(body,'$.workspace.skills')>0",[],|r|r.get(0)).unwrap();
+        serde_json::from_str(&json).unwrap()
+    };
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("text:Local analysis & plans")?;
+    app.press_ready("text:Plans")?;
+    app.press_ready("text:New skill")?;
+    app.type_ready("id:skill-name", "Lunch")?;
+    app.type_ready("id:skill-prompt", "Review my lunch.")?;
+    app.press_ready("id:skill-save")?;
+    app.press_ready("text:Pin to Today")?;
+    app.press_ready("text:Improve with AI")?;
+    app.wait_for("label:Message")?;
+    assert!(
+        app.screen()
+            .input_text("label:Message")?
+            .unwrap()
+            .contains("Lunch")
+    );
+    assert!(provider.requests().is_empty());
+    send(&mut app, " Show the comparison first.")?;
+    app.wait_for("text:Show comparison before details.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(saved()["skills"][0]["version"], 1);
+    let req = provider.requests();
+    assert!(req[1]["messages"].to_string().contains("Review my lunch."));
+    app.clear_ready("id:skill-prompt")?;
+    app.type_ready("id:skill-prompt", "Compare first. Then show evidence.")?;
+    app.press_ready("id:accept-skill-update")?;
+    app.wait_for("text:/Skill updated/")?;
+    let w = saved();
+    assert_eq!(w["skills"][0]["version"], 2);
+    assert_eq!(
+        w["skills"][0]["prompt"],
+        "Compare first. Then show evidence."
+    );
+    assert_eq!(w["today_skill"], 0);
+    send(&mut app, "Check that suggestion again.")?;
+    app.wait_for("text:That version changed.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(
+        provider.requests()[4]["messages"]
+            .to_string()
+            .contains("skill_changed")
+    );
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.wait_for("id:today-skill >> text:Lunch habits")?;
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Analysis")?;
+    app.press_ready("text:Plans")?;
+    app.press_ready("text:Lunch habits")?;
+    app.press_ready("text:Version history · Current 2")?;
+    app.press_ready("text:Restore this version")?;
+    assert_eq!(
+        app.screen().input_text("id:skill-prompt")?,
+        Some("Review my lunch.")
+    );
+    assert_eq!(saved()["skills"][0]["version"], 2);
+    app.press_ready("id:skill-save")?;
+    let w = saved();
+    assert_eq!(w["skills"][0]["version"], 3);
+    assert_eq!(w["skills"][0]["prompt"], "Review my lunch.");
+    assert_eq!(
+        w["skills"][0]["history"][0]["skill"]["prompt"],
+        "Compare first. Then show evidence."
+    );
+    assert_eq!(w["today_skill"], 0);
+    assert_eq!(provider.requests().len(), 5);
+    Ok(())
+}
+
+#[test]
+fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Result<(), String> {
+    let provider = Provider::new(vec![Reply::Text("The lunch records are ready.")]);
+    let (mut app, _) = start(provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("text:Local analysis & plans")?;
+    app.press_ready("text:Plans")?;
+    app.press_ready("text:New skill")?;
+    app.type_ready("id:skill-name", "Lunch")?;
+    app.type_ready("id:skill-prompt", "Review lunch.")?;
+    app.press_ready("id:skill-save")?;
+    app.press_ready("id:open-skill")?;
+    app.wait_for("id:active-skill")?;
+    send(&mut app, " List costs first.")?;
+    app.wait_for("text:The lunch records are ready.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("label:Message options")?;
+    app.press_ready("text:Improve this skill")?;
+    app.wait_until("improve request", GONE, |screen| {
+        screen
+            .input_text("label:Message")
+            .ok()
+            .flatten()
+            .is_some_and(|s| s.contains("Lunch") && s.contains("List costs first."))
+    })?;
+    app.clear_ready("label:Message")?;
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Analysis")?;
+    app.press_ready("text:Plans")?;
+    app.press_ready("text:Lunch")?;
+    app.press_ready("text:Review my last wording")?;
+    app.wait_for("id:skill-prompt")?;
+    assert_eq!(
+        app.screen().input_text("id:skill-prompt")?,
+        Some("Review lunch. List costs first.")
+    );
+    assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}

@@ -14,7 +14,7 @@ The live SQLite database is **not encrypted by the app**. It relies on Android's
 
 | Operation | Local work | Recipient and payload |
 |---|---|---|
-| Conversation | Thread storage, context selection, tool execution, memory retrieval and confirmation | The [selected model endpoint](agent/overview.md#destination-and-consent) can receive submitted text/images, bounded history, account context, recalled memories and relevant tool results after destination consent. This includes model-assisted summarization. |
+| Conversation | Thread storage, context selection, tool execution, memory retrieval and confirmation | The [selected model endpoint](agent/overview.md#destination-and-consent) can receive submitted text/images, bounded history, account context, recalled memories and relevant tool results after destination consent. This includes model-assisted summarization. The workspace tool can return the current conversation’s saved skill prompts and pinned Today layout. Refreshing a pinned view is local. |
 | Review reading | Period calculations and figure insertion | The authorized service receives period summary facts or the selected event and its permitted companion facts. Period readings exclude raw entries, notes and photos. |
 | Receipt capture | Offline OCR on an explicitly shared image; a sanitized copy stays with the pending receipt and can travel in photo-inclusive backups; local parsers for supported payments | Automatic capture makes no model or network request. An unsent image or text draft can later be sent by the owner. |
 | Public research | Validate and bound requests | Optional Brave Search receives queries using the owner's key. Fetching a public page contacts its publisher. |

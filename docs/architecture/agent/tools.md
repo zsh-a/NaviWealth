@@ -24,6 +24,35 @@ All conversations, including skills and retries, use the same live tool registry
 
 `plan_work` is optional. An outline can contain up to the run's model turn limit in steps. A successful call completes one matching outstanding step, in any order. The model can add a lookup, ask, propose or replace unfinished steps without redoing completed work. The host still enforces the advertised tool set, request budget, cancellation and result limits.
 
+## Improve a skill using corrections
+
+Open a saved skill in Plans and choose **Improve with AI**. For an earlier response, use its message menu to turn the request into a skill or improve the skill used for that turn. Add feedback in the composer before sending. If you rewrote a saved skill before running it, **Review my last wording** opens those instructions for local editing without a model call.
+
+`inspect_workspace` returns the current conversation’s saved titles, prompts, slots, versions, pin state and Today layout. To revise an existing skill, `propose_skill` includes the new title and prompt alongside a `replace` object:
+
+```json
+{"title":"Lunch comparison","prompt":"Compare lunch costs with last week. Show the linked meals.",
+ "replace":{"slot":1,"title":"Lunch","version":1,"reason":"Show the comparison before the details."}}
+```
+
+The owner reviews the original, reason and editable replacement. A stale proposal cannot overwrite a later edit. Saving keeps the Today pin and the five most recent prior versions. In **Version history**, restoring a version opens it in the editor. Saving creates a new version, so the intervening change can still be recovered.
+
+## Build a live view for Today
+
+Choose **Personalize Today with AI** or ask the Agent to combine spending and health in one view. Each reading shows its scope and coverage. Tap the figure or chart to inspect the source records. A question opens an editable draft in the same conversation.
+
+```json
+{"title":"Meals and spending","blocks":[
+  {"kind":"reading","group":"day","days":7,"style":"trend","currency":"CNY"},
+  {"kind":"reading","group":"protein","days":7,"style":"comparison"},
+  {"kind":"ask","label":"What changed?","prompt":"Compare this week’s linked lunches with last week."}
+]}
+```
+
+`compose_view` accepts one to six ordered blocks with at least one reading. Choose a metric, comparison, breakdown or daily trend. The host computes figures from confirmed records. Windows end today and compare with the preceding equal number of days. The trend shows the latest seven calendar slots without filling gaps. Health averages use observed days, including partially recorded intake days. Use `summarize_health` for complete-day intake.
+
+The conversation keeps the dated results. Use `{{a.current}}`, `{{b.previous}}` or `{{a.coverage}}` in prose; letters count readings, not questions. **Pin view to Today** saves the layout in this conversation. Today recalculates locally when records or the date change. **Adapt with AI** prepares a request for an alternative layout. Replacing or removing the pin does not change past messages or run any tools.
+
 ## Find and correct a saved record
 
 For “Find my Magnolia lunch and move the meal to dinner”, start with `read_records` and `{"kind":"all","query":"Magnolia"}`. Search covers the dated timeline plus accounts, holdings and favorite meals. A specific kind narrows the search. Use `from` and `to` for dates. The default window is 366 days with a query, 30 days without one. Favorites have no date filter; accounts and holdings are valued as of `to`.

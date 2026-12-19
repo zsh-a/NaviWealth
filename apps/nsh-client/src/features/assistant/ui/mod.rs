@@ -1421,11 +1421,13 @@ fn message_row(
             .pb_2()
             .child(icon(
                 message.with_untracked(|r| match r.message.exhibit.as_deref() {
-                    Some(work::Exhibit::Report(_) | work::Exhibit::HealthOverview(_)) => {
-                        Icon::Chart
-                    }
+                    Some(
+                        work::Exhibit::Report(_)
+                        | work::Exhibit::HealthOverview(_)
+                        | work::Exhibit::View(_),
+                    ) => Icon::Chart,
                     Some(work::Exhibit::Portfolio(_)) => Icon::Wallet,
-                    Some(work::Exhibit::Skill(_)) => Icon::Bolt,
+                    Some(work::Exhibit::Skill(_) | work::Exhibit::SkillChange(_)) => Icon::Bolt,
                     _ => Icon::Pencil,
                 }),
                 18.,

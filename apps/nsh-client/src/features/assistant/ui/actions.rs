@@ -48,6 +48,7 @@ impl Actions {
 fn glyph(id: &str) -> Icon {
     match id {
         "copy" => Icon::Copy,
+        "skill" => Icon::Bolt,
         "select" => Icon::List,
         "quote" | "sources" => Icon::Link,
         "memory" | "pin" => Icon::Bookmark,

@@ -213,7 +213,9 @@ pub struct Workspace {
     pub pause_memory: bool,
     pub plan: Option<Plan>,
     pub routines: Vec<Plan>,
-    pub skills: Vec<skills::Skill>,
+    pub skills: Vec<skills::Saved>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub today_view: Option<views::Layout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub today_skill: Option<usize>,
     #[serde(rename = "skill_scope", skip_serializing_if = "Option::is_none")]
@@ -236,8 +238,13 @@ impl Workspace {
             || self.lens.as_ref().is_some_and(|l| !l.valid())
             || self.routines.len() > 12
             || self.skills.len() > 12
+            || self.today_view.as_ref().is_some_and(|v| !v.valid())
             || self.today_skill.is_some_and(|i| i >= self.skills.len())
-            || self.skills.iter().any(|s| !s.valid())
+            || self
+                .skills
+                .iter()
+                .enumerate()
+                .any(|(i, s)| !s.valid() || self.skills[..i].iter().any(|v| v.current == s.current))
             || self.skill.as_ref().is_some_and(|s| !s.valid())
             || self.routines.iter().chain(&self.plan).any(|p| !p.valid())
         {
@@ -293,6 +300,7 @@ pub use explain::Explanation;
 mod planning;
 pub(crate) use planning::routine_sources;
 pub(crate) mod skills;
+pub(crate) mod views;
 pub use analysis::{Block, Dimension, Exhibit, Report, Request, Spending, Total};
 use analysis::{Focus, periods};
 pub use planning::{Link, Plan, When, advance, other_routines, propose_plan, skip};
@@ -333,6 +341,8 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         Exhibit::Portfolio(_) => copy("Net worth", "净资产概览"),
         Exhibit::Report(r) | Exhibit::HealthOverview(r) => r.request.group.title(),
         Exhibit::Skill(skill) => skill.name.title.clone(),
+        Exhibit::SkillChange(_) => copy("Review skill update", "核对技能修改"),
+        Exhibit::View(board) => board.layout.title.clone(),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
     };
     if s.messages.is_empty() && !s.workspace.named {
@@ -369,7 +379,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
         tx.commit().map_err(|_| "assistant_storage".into())
     })
 }
-pub use conversation::{follow_up, start_skill};
+pub use conversation::{follow_up, start_question, start_skill};
 impl Request {
     pub(super) fn lens(&self) -> Lens {
         let r = self;
@@ -526,20 +536,21 @@ pub fn local_report(request: Request) -> Result<(), String> {
 pub(crate) mod insights;
 
 pub fn has_report(session: &Session) -> bool {
-    session
-        .attempt_messages()
-        .any(|m| matches!(m.exhibit.as_deref(), Some(Exhibit::Report(_))))
+    session.attempt_messages().any(|m| {
+        matches!(
+            m.exhibit.as_deref(),
+            Some(Exhibit::Report(_) | Exhibit::View(_))
+        )
+    })
 }
 
 /// Free commentary can reference multiple exact host facts. Never stream
 /// an unfinished claim or publish a line with a model-authored figure.
 pub fn narrative(session: &Session, text: String) -> String {
-    let Some(report) = session
+    let Some(item) = session
         .attempt_messages()
-        .find_map(|m| match m.exhibit.as_deref() {
-            Some(Exhibit::Report(r)) => Some(r),
-            _ => None,
-        })
+        .filter_map(|m| m.exhibit.as_deref())
+        .find(|item| matches!(item, Exhibit::Report(_) | Exhibit::View(_)))
     else {
         return text;
     };
@@ -555,7 +566,11 @@ pub fn narrative(session: &Session, text: String) -> String {
             let Some((key, rest)) = token.split_once("}}") else {
                 return false;
             };
-            let Some(fact) = facts.entry(key).or_insert_with(|| report.fact(key)) else {
+            let Some(fact) = facts.entry(key).or_insert_with(|| match item {
+                Exhibit::Report(r) => r.fact(key),
+                Exhibit::View(v) => v.fact(key),
+                _ => None,
+            }) else {
                 return false;
             };
             rendered.push_str(fact);

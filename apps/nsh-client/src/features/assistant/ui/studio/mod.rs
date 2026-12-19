@@ -80,6 +80,8 @@ fn choice(
         }))
 }
 mod skills;
+pub(super) use skills::improve_prompt;
+mod views;
 
 pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
     let ws = computed(work::workspace);
@@ -1296,6 +1298,8 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         if let Some(item) = exhibit {
             return Some(match *item {
                 Exhibit::Skill(skill) => skills::preview(skill, history).into_element(),
+                Exhibit::SkillChange(change) => skills::revision(*change, history).into_element(),
+                Exhibit::View(board) => views::card(board, history).into_element(),
                 Exhibit::Portfolio(p) => reports::portfolio(*p).into_element(),
                 Exhibit::Report(r) | Exhibit::HealthOverview(r) => {
                     analysis(r, history).into_element()
@@ -1370,6 +1374,7 @@ use edits::edits;
 mod insights;
 pub(crate) fn today_notice() -> impl IntoElement {
     view()
+        .child(views::today())
         .child(skills::today())
         .child(insights::today_notice())
 }

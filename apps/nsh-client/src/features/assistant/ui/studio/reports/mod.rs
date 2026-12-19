@@ -3,8 +3,24 @@ use super::*;
 mod explain;
 
 pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
-    use work::Block;
-    let blocks = if r.blocks.is_empty() {
+    render(r, historical, None)
+}
+
+pub(super) fn reading(r: Report, style: work::views::Style) -> impl IntoElement {
+    render(r, false, Some(style))
+}
+
+fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> impl IntoElement {
+    use work::{Block, views::Style};
+    let compact = style.is_some();
+    let blocks = if let Some(style) = style {
+        match style {
+            Style::Metric => vec![],
+            Style::Comparison => vec![Block::Comparison],
+            Style::Breakdown => vec![Block::Groups],
+            Style::Trend => vec![Block::Trend],
+        }
+    } else if r.blocks.is_empty() {
         vec![
             Block::Comparison,
             Block::Nutrients,
@@ -66,12 +82,22 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
     } else {
         copy("entries", "笔记录")
     };
-    let mut label = format!(
-        "{} – {} · {} {}",
-        current.from, current.to, r.now.count, sources
-    );
+    let period = if compact && current.from == current.to {
+        current.to.to_string()
+    } else {
+        format!("{} – {}", current.from, current.to)
+    };
+    let mut label = format!("{period} · {} {sources}", r.now.count);
     if let Some(summary) = request.spending.summary() {
         label.push_str(&format!(" · {summary}"));
+    }
+    if compact
+        && matches!(
+            request.group,
+            Dimension::Nutrition | Dimension::Protein | Dimension::Paired
+        )
+    {
+        label.push_str(copy(" · includes partial days", " · 含部分记录日"));
     }
     let large = signal(false);
     let alternate = if request.group == Dimension::Paired {
@@ -90,20 +116,11 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
     let health = request.group.health();
     let missing = r.now.count == 0 && r.before.count == 0;
     let omit = request.clone();
-    let detail = (!missing).then(|| explain::button(report, health));
+    let detail = (!compact && !missing).then(|| explain::button(report, health));
     // The latest seven calendar slots retain gaps. Use the same evidence key
     // as the table; only the drawing scales, never the accounting totals.
-    let daily = matches!(
-        request.group,
-        Dimension::Day
-            | Dimension::Nutrition
-            | Dimension::Weight
-            | Dimension::Sleep
-            | Dimension::Protein
-            | Dimension::Steps
-    );
     let mut trend = (blocks.contains(&Block::Trend)
-        && daily
+        && request.group.daily()
         && current.to > current.from
         && r.groups
             .iter()
@@ -113,21 +130,22 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
         let selected = signal(None::<String>);
         let weight = request.group == Dimension::Weight;
         let negative = r.groups.iter().any(|g| g.now.value < 0);
+        let range = (!compact || current.to.days_since(current.from) > 6)
+            .then(|| format!("{} – {}", current.to.plus_days(-days), current.to));
         view()
             .gap_1()
-            .child(
-                text(move || {
-                    selected
-                        .get()
-                        .filter(|_| open.get() && key.with(Option::is_some))
-                        .unwrap_or_else(|| {
-                            format!("{} – {}", current.to.plus_days(-days), current.to)
-                        })
-                })
-                .typo(Type::Subhead)
-                .tabular_nums()
-                .text_color(color::accent_ink()),
-            )
+            .child(dynamic(move || {
+                selected
+                    .get()
+                    .filter(|_| open.get() && key.with(Option::is_some))
+                    .or_else(|| range.clone())
+                    .map(|label| {
+                        text(label)
+                            .typo(Type::Subhead)
+                            .tabular_nums()
+                            .text_color(color::accent_ink())
+                    })
+            }))
             .child(
                 view()
                     .flex_row()
@@ -239,7 +257,7 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             let amount = magnitude(&g.now) as f32 / scale as f32;
             let percent = relative(amount);
             let name_key = g.name.clone();
-            let day_group = daily;
+            let day_group = request.group.daily();
             let before = (!day_group && g.before.count > 0).then(|| {
                 let mut label =
                     format!("{} {}", copy("Previous", "上期"), g.before.figure(&request));
@@ -397,10 +415,15 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             }
         })
         .collect::<Vec<_>>();
+    let title = r.request.reading_title();
     view()
         .gap_2()
-        .test_id("assistant-report")
-        .child(note(label))
+        .test_id(if compact {
+            "view-reading"
+        } else {
+            "assistant-report"
+        })
+        .child((!compact).then(|| note(label.clone())))
         .child(
             row_button(move || {
                 key.set(None);
@@ -408,9 +431,17 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             })
             .min_h(px(48.))
             .px_0()
+            .child(compact.then(|| {
+                text(title)
+                    .typo(Type::Body)
+                    .text_color(color::ink())
+                    .flex_1()
+                    .min_w(px(0.))
+            }))
             .child(
                 text(figure)
-                    .typo(Type::Lead)
+                    .typo(if compact { Type::Headline } else { Type::Lead })
+                    .style_when(move || compact, |s| s.text_right())
                     .tabular_nums()
                     .text_color(color::ink())
                     .flex_1()
@@ -419,20 +450,23 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             )
             .child(crate::ui::surface::disclosure_chevron(open)),
         )
-        .child(note(
-            if missing {
-                copy(
-                    "No matching records in either period. Try a wider range.",
-                    "两个期间都没有匹配的记录，请扩大范围。",
-                )
-            } else {
-                info
-            }
-            .into(),
-        ))
+        .child(compact.then(|| note(label)))
+        .child((!compact || missing).then(|| {
+            note(
+                if missing {
+                    copy(
+                        "No matching records in either period. Try a wider range.",
+                        "两个期间都没有匹配的记录，请扩大范围。",
+                    )
+                } else {
+                    info
+                }
+                .into(),
+            )
+        }))
         .children(ordered)
         .child(detail)
-        .child(
+        .child((!compact).then(|| {
             view()
                 .flex_row()
                 .flex_wrap()
@@ -476,8 +510,8 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                                 },
                             )
                         }),
-                ),
-        )
+                )
+        }))
         .child(when(
             move || open.get(),
             move || {

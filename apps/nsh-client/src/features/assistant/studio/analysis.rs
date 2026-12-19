@@ -47,6 +47,14 @@ impl Dimension {
             Self::Paired => copy("Intake on days with sleep data", "有睡眠记录日的摄入"),
         }
     }
+    /// One group per calendar day, suitable for a dated trend.
+    pub fn daily(self) -> bool {
+        matches!(
+            self,
+            Self::Day | Self::Nutrition | Self::Protein | Self::Weight | Self::Steps | Self::Sleep
+        )
+    }
+
     pub fn health(self) -> bool {
         matches!(
             self,
@@ -253,21 +261,28 @@ pub struct Evidence {
 pub enum Exhibit {
     Portfolio(Box<Portfolio>),
     Skill(skills::Skill),
+    SkillChange(Box<skills::Change>),
+    View(views::Board),
     Report(Report),
     HealthOverview(Report),
     Edit(Edit),
+}
+impl Report {
+    pub(super) fn valid(&self) -> bool {
+        Block::valid(&self.blocks)
+            && self.request.valid()
+            && self.groups.len() <= 20
+            && self.group_count >= self.groups.len()
+            && self.groups.iter().all(|g| g.name.len() <= 1024)
+    }
 }
 impl Exhibit {
     pub fn valid(&self) -> bool {
         match self {
             Self::Portfolio(p) => p.valid(),
-            Self::Report(r) | Self::HealthOverview(r) => {
-                Block::valid(&r.blocks)
-                    && r.request.valid()
-                    && r.groups.len() <= 20
-                    && r.group_count >= r.groups.len()
-                    && r.groups.iter().all(|g| g.name.len() <= 1024)
-            }
+            Self::Report(r) | Self::HealthOverview(r) => r.valid(),
+            Self::SkillChange(c) => c.valid(),
+            Self::View(v) => v.valid(),
             Self::Skill(skill) => skill.valid(),
             Self::Edit(edit) => edit.valid(),
         }
@@ -548,31 +563,13 @@ impl Request {
             })
             .map(|(name, (now, before))| Group { name, now, before })
             .collect::<Vec<_>>();
-        if matches!(
-            self.group,
-            Dimension::Day
-                | Dimension::Nutrition
-                | Dimension::Sleep
-                | Dimension::Weight
-                | Dimension::Steps
-                | Dimension::Protein
-        ) {
+        if self.group.daily() {
+            groups.retain(|g| g.now.count != 0);
             groups.sort_by(|a, b| b.name.cmp(&a.name));
         } else {
             groups.sort_by_key(|g| {
                 std::cmp::Reverse((i128::from(g.now.value) - i128::from(g.before.value)).abs())
             });
-        }
-        if matches!(
-            self.group,
-            Dimension::Nutrition
-                | Dimension::Sleep
-                | Dimension::Day
-                | Dimension::Weight
-                | Dimension::Steps
-                | Dimension::Protein
-        ) {
-            groups.retain(|g| g.now.count != 0);
         }
         // Compute the winner over the entire population, before the display
         // cap. Ties break on the stable account key or exact payee name.

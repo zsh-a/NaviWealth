@@ -83,6 +83,16 @@ pub(super) fn menu(
             );
         }
     }
+    let skill = owner
+        .as_ref()
+        .and_then(|m| m.skill.as_ref())
+        .filter(|name| {
+            work::workspace()
+                .skills
+                .iter()
+                .any(|s| s.current.name == **name)
+        })
+        .cloned();
     let mut sheet = Actions::new(copy("Message", "消息"))
         .action("copy", copy("Copy", "复制全文"))
         .action("select", copy("Select text", "选择文字"));
@@ -91,6 +101,17 @@ pub(super) fn menu(
     }
     if assistant::can_compose() && !assistant::busy() {
         sheet = sheet.action("quote", copy("Quote", "引用回复"));
+        if !item.historical
+            && item.message.role == Role::Assistant
+            && owner.as_ref().is_some_and(|m| !m.text.trim().is_empty())
+        {
+            let label = if skill.is_some() {
+                copy("Improve this skill", "改进此技能")
+            } else {
+                copy("Turn into a skill", "提炼为技能")
+            };
+            sheet = sheet.action("skill", label);
+        }
         if user {
             sheet = sheet.action("edit", copy("Edit as draft", "重新编辑"));
         }
@@ -126,6 +147,22 @@ pub(super) fn menu(
             "copy" => copy_text(value),
             "select" => selection.set(Some(value)),
             "sources" => selection.set(Some(sources.join("\n\n"))),
+            "skill" => {
+                let mut prompt=match skill {
+                    Some(skill)=>studio::improve_prompt(&skill.title),
+                    None=>copy("Turn this request and my feedback into a reusable skill. Keep one-off details out and preview the instructions.",
+                        "把这次请求和我的反馈提炼为可复用技能，去掉仅适用于本次的细节，先给我预览指令。").to_owned(),
+                };
+                if let Some(m) = owner {
+                    prompt.push_str(copy("\nOriginal request: ", "\n原始请求："));
+                    prompt.push_str(&m.text);
+                }
+                let result = work::start_question(prompt);
+                if result.is_ok() {
+                    tools.focus.focus();
+                }
+                report(error, result);
+            }
             "memory" => {
                 let confirm = alert_dialog()
                     .title(copy("Save memory?", "保存为记忆？"))
