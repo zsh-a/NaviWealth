@@ -438,6 +438,28 @@ export function reminderKey(day: string, account: string | null, bills: Bill[], 
   return `${shortage ? "gap" : "due"}-${day}-${hash([account, bills.map((b) => b.key).sort()])}`;
 }
 
+/** Resolve against current plans, independent of how many account balances have loaded. */
+export function reminderBills(active: readonly Bill[], key: string) {
+  if (key.startsWith("due-")) {
+    return active.filter((b) => reminderKey(b.due, b.account, [b], false) === key);
+  }
+  const day = key.slice(4, 14);
+  const groups = new Map<string, Bill[]>();
+  for (const bill of active) {
+    if (bill.due === day && bill.account && bill.kind !== "income") {
+      const group = groups.get(bill.account) ?? [];
+      group.push(bill);
+      groups.set(bill.account, group);
+    }
+  }
+  for (const [account, bills] of groups) {
+    if (reminderKey(day, account, bills, true) === key) {
+      return bills;
+    }
+  }
+  return [];
+}
+
 export function cashFlow(
   active: readonly Bill[],
   today: string,

@@ -211,7 +211,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
   };
   const compare = () => {
     const result = query.display();
-    return result ? tr("对比期间：%{v}", { v: span(result.previous_full) }) : undefined;
+    return result ? tr("前期完整区间：%{v}", { v: span(result.previous_full) }) : undefined;
   };
   return (
     <PageStack>

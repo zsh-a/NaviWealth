@@ -209,10 +209,21 @@ impl ReviewFinanceTarget {
     }
 }
 
+fn check_change_label(label: Option<&str>, comparable: bool) -> Result<(), String> {
+    if label.is_some() != comparable || label.is_some_and(|text| !bounded_text(text, 80, false)) {
+        return Err("invalid Review relative change label".into());
+    }
+    Ok(())
+}
+
 impl ReviewFlow {
     pub(super) fn check(&self) -> Result<(), String> {
         flow_amount(&self.current_minor)?;
-        flow_amount(&self.previous_minor)?;
+        let previous = flow_amount(&self.previous_minor)?;
+        check_change_label(
+            self.change_label.as_deref(),
+            self.current_records > 0 && self.previous_records > 0 && previous > 0,
+        )?;
         if self.categories.len() != self.category_count.min(12) as usize {
             return Err(
                 "Review categories must contain the bounded projection of their count".into(),
@@ -269,10 +280,13 @@ impl ReviewNetWorth {
                 start_minor,
                 end_minor,
                 change_minor,
+                change_label,
                 contributions,
             } => {
                 let change = amount(change_minor)?;
-                if amount(end_minor)? - amount(start_minor)? != change {
+                let start = amount(start_minor)?;
+                check_change_label(change_label.as_deref(), start > 0)?;
+                if amount(end_minor)? - start != change {
                     return Err("Review net worth change does not equal end minus start".into());
                 }
                 let parts = [

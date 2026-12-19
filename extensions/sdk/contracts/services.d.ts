@@ -104,6 +104,8 @@ export interface FlowLink {
   value: number;
 }
 export interface Suggestion {
+  /** Today only: an owner page with a single text parameter named key. */
+  route?: string;
   key: string;
   covers?: string[];
   title: string;

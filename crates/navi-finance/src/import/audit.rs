@@ -1,4 +1,5 @@
-//! Read-only comparisons. Evidence is never a decision to import or adjust.
+//! Statement comparisons. Evidence is never a decision to import or adjust.
+pub mod history;
 use super::{
     Account, Candidate, Date, ExactMatch, Kind, Report, Rules, Source, Status, Transaction,
     store::Draft,
@@ -14,6 +15,7 @@ pub struct Audit {
     pub expenses: Vec<usize>,
     pub refunds: Vec<usize>,
     pub account_changes: Vec<usize>,
+    pub date_changes: Vec<usize>,
     pub possible: Vec<usize>,
 }
 
@@ -36,6 +38,8 @@ pub fn audit(draft: &Draft, rows: &[Candidate]) -> Audit {
                     .any(|p| p.account == account && p.amount == c.row.amount)
             {
                 out.account_changes.push(i);
+            } else if draft.journal[j].at.date() != c.row.at.date() {
+                out.date_changes.push(i);
             } else {
                 out.matched += 1;
                 movement.1 += i128::from(c.row.amount);
@@ -54,16 +58,28 @@ pub fn audit(draft: &Draft, rows: &[Candidate]) -> Audit {
 // Only compare a complete export from the same source. A manual payment or
 // a different wallet on the same card is not evidence of an extra posting.
 pub fn reverse_range(d: &Draft, rows: &[Candidate]) -> Option<(Date, Date)> {
-    if d.receipt_batch
-        || !d.parsed.issues.is_empty()
-        || rows.iter().any(|c| {
-            c.status == Status::Conflict
-                || d.rules
-                    .resolve_method(&d.parsed.provider, &c.method)
-                    .is_none()
-        })
-    {
+    if d.receipt_batch || !d.parsed.issues.is_empty() {
         return None;
+    }
+    let mut identities = std::collections::HashMap::new();
+    for row in rows {
+        let account = d.rules.resolve_method(&d.parsed.provider, &row.method)?;
+        if row.status == Status::Conflict
+            || row.row.kind == Kind::NeedsDirection
+            || account.currency().code() != row.row.currency
+        {
+            return None;
+        }
+        // A reference repeated against two accounts cannot be allocated to
+        // either account's coverage denominator.
+        let identity = (account, row.row.at.date(), row.row.kind);
+        if let Some(prior) = identities.get(&row.id) {
+            if prior != &identity {
+                return None;
+            }
+        } else {
+            identities.insert(&row.id, identity);
+        }
     }
     let days = rows.iter().map(|c| c.row.at.date());
     Some((days.clone().min()?, days.max()?))

@@ -67,30 +67,45 @@ impl Draft {
     /// Suggest one existing payment even when a bank SMS has no account rule.
     /// Multiple candidates, a group in progress or conflicting identities need review.
     pub fn payment_target(&self, i: usize) -> Option<&Transaction> {
-        let row = self.parsed.rows.get(i)?;
-        let reference = row.reference.as_ref()?;
-        if !self.companions.is_empty()
-            || self.links.contains_key(reference)
-            || self.corrections.contains_key(&i)
-            || self.payee_overrides.contains_key(&i)
-            || self
-                .parsed
-                .rows
-                .iter()
-                .filter(|r| r.reference.as_ref() == Some(reference))
-                .count()
-                != 1
-        {
-            return None;
-        }
-        payment_match::unique(self.parsed.provider.key(), row, &self.journal)
+        let mut candidates = self.payment_candidates(i);
+        let entry = candidates.next()?;
+        candidates.next().is_none().then_some(entry)
+    }
+
+    /// Compare all nearby candidates even before a method has a mapping.
+    /// A list of two or more is context, never permission to link one.
+    pub fn payment_candidates(&self, i: usize) -> impl Iterator<Item = &Transaction> {
+        self.parsed
+            .rows
+            .get(i)
+            .into_iter()
+            .filter(move |row| {
+                let Some(reference) = row.reference.as_ref() else {
+                    return false;
+                };
+                self.companions.is_empty()
+                    && !self.links.contains_key(reference)
+                    && !self.corrections.contains_key(&i)
+                    && !self.payee_overrides.contains_key(&i)
+                    && self
+                        .parsed
+                        .rows
+                        .iter()
+                        .filter(|r| r.reference.as_ref() == Some(reference))
+                        .take(2)
+                        .count()
+                        == 1
+            })
+            .flat_map(|row| {
+                payment_match::candidates(self.parsed.provider.key(), row, &self.journal)
+            })
     }
 }
 
 /// Use the same comparison when previewing a single queued receipt before
 /// opening a draft. The ledger snapshot is ordered by transaction time.
 pub fn receipt_has_match(report: &Report, journal: &[Transaction]) -> bool {
-    matches!(report.rows.as_slice(), [row] if payment_match::unique(report.provider.key(), row, journal).is_some())
+    matches!(report.rows.as_slice(), [row] if payment_match::candidates(report.provider.key(), row, journal).next().is_some())
 }
 
 /// Deleting a payment also deletes its evidence. Reject a stale batch undo
@@ -172,6 +187,9 @@ pub fn resolve_duplicate(
     let row = rows.get(index).ok_or(Error::RecordChanged)?;
     let target = match decision {
         Resolution::Link => {
+            if queued {
+                receipts::ocr::check_reviewed(&tx, &draft.parsed)?;
+            }
             if !matches!(row.status, Status::PossibleDuplicate | Status::NeedsAccount)
                 || row.exact.is_some()
             {
@@ -200,7 +218,14 @@ pub fn resolve_duplicate(
     let evidence = if queued {
         Some(receipts::remove(&tx, provider, &row.id)?.ok_or(Error::RecordChanged)?)
     } else {
-        receipts::consume_matching(&tx, provider, &row.id, row.row.amount, &row.row.currency)?
+        receipts::consume_matching(
+            &tx,
+            provider,
+            &row.id,
+            row.row.amount,
+            &row.row.currency,
+            row.row.at.date(),
+        )?
     };
     let link = if let Some(entry) = target {
         let report = if queued {

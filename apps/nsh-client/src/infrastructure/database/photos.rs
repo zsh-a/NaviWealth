@@ -27,6 +27,8 @@ pub(super) fn remap_photos(
         return Ok(0);
     }
     crate::features::assistant::persistence::remap_photos(connection, &mapping)?;
+    navi_finance::import::receipts::ocr::remap_photos(connection, &mapping)
+        .map_err(|e| e.to_string())?;
     for table in ["meals", "saved_meals"] {
         let mut statement = connection
             .prepare(&format!("SELECT id, json_extract(body, '$.photo') FROM {table} WHERE json_extract(body, '$.photo') IS NOT NULL"))

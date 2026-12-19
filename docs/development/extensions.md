@@ -196,14 +196,16 @@ Keep transient filters in signals. Read grant-filtered observations with `useExt
 
 Call `NativePages.command` from a visible owner action. For a new record, declare the draft kinds and use `propose-records`. Business writes go through native confirmation. For a route with a toolbar, consume each `props.input.revision` once in the mounted frame.
 
+To open a blank local expense editor, Today can send `{type: "today-action", target: "quick-expense"}`. A Records provider with transaction and day-index access can send `{type: "record-utility", target: {type: "quick-expense", day}}` for a day in its granted window. Only the owner can enter the amount and save.
+
 ## Choose a handler
 
 Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK contracts](../../extensions/sdk/contracts/).
 
 | Manifest capability | Named export | Contract |
 |---|---|---|
-| Published facts | `readFacts(data)` → `Fact[]` | Runs without mounting UI; citable by Review/Agent |
-| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows two by default and owns dismissal by extension and stable `key`. With `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. |
+| Published facts | `readFacts(data)` → `Fact[]` | Runs without mounting UI. Review readings use only `review-sections` facts for the selected dates. Today facts are not historical evidence. |
+| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows two by default and owns dismissal by extension and stable `key`. With `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. Set `route` to an owner feature declaring exactly `{"key":"text"}` for a direct link. The host rechecks the live suggestion and passes its key, never a command or a destination owned by another package. |
 | `import_committed` | `onImportCommitted(input)` → `HookOutput` | Exact receipt-bound post-import suggestions |
 | `tools` | `assistantTool({ id, data })` → `ToolOutput` | Read-only text/facts for active Personal Agent |
 | `subscriptions` | `onForegroundEvent(event)` → `ForegroundEventOutput` | Metadata-only foreground events; max 4 inert suggestions |

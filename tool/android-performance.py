@@ -5,12 +5,14 @@ import json
 import re
 from statistics import median
 import subprocess
+import threading
 import time
 import xml.etree.ElementTree as ET
 
 TABS = (("Today", "今天"), ("Records", "记录"), ("Assets", "资产"), ("Review", "回顾"))
 
 PERIODS = (("Period: Week", "期间: 周"), ("Period: Month", "期间: 月"))
+READY = ("Quick expense", "快捷支出")
 
 
 def number(pattern, data):
@@ -53,9 +55,14 @@ def main():
     parser.add_argument("--package", required=True)
     parser.add_argument("--cold-start", action="store_true",
                         help="Force-stop this test install before launching")
+    parser.add_argument("--sample-pss", action="store_true",
+                        help="Sample memory during navigation in a separate run; adds overhead")
     args = parser.parse_args()
     package = args.package
-    if not re.fullmatch(r"com\.naviwealth\.app(?:\.[A-Za-z0-9_]+)*", package):
+    if package == "com.longbridge.nsh.host":
+        if args.cold_start:
+            parser.error("Cold start requires an app-owned installation")
+    elif not re.fullmatch(r"com\.naviwealth\.app(?:\.[A-Za-z0-9_]+)*", package):
         parser.error("Expected a NaviWealth package")
 
     def adb(*command):
@@ -64,7 +71,7 @@ def main():
             timeout=60, text=True,
         )
 
-    def screen(selected):
+    def screen(selected, ready=False):
         # Retain only the named controls and anonymous clickable geometry.
         # Never save the hierarchy: it can contain amounts or merchant names.
         deadline = time.monotonic() + 45
@@ -81,14 +88,18 @@ def main():
                 bounds = tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
                 geometry.append(bounds)
                 label = node.get("content-desc")
-                for names in TABS + PERIODS:
-                    if label in names:
+                for names in TABS + PERIODS + (READY,):
+                    if label in names and node.get("enabled") == "true":
                         controls[names] = (bounds, node.get("selected") == "true")
             if not all(names in controls for names in TABS):
+                continue
+            if ready and READY not in controls:
                 continue
             if selected and not controls.get(selected, (None, False))[1]:
                 raise SystemExit(f"Control not selected: {selected[0]}")
             return controls, geometry
+        if ready:
+            raise SystemExit("Quick expense unavailable. Use the bundled Today page at the top.")
         raise SystemExit("Dock unavailable. Unlock the test device and close any sheets.")
 
     def press(controls, target):
@@ -113,7 +124,26 @@ def main():
             "frame_p95_ms": number(r"95th percentile: (\d+)ms", stats),
         }
 
-    metrics = {}
+    def pss():
+        return number(r"TOTAL PSS:\s*(\d+)", adb("dumpsys", "meminfo", package))
+
+    memory = []
+    stop = threading.Event()
+
+    def sample_memory():
+        try:
+            while not stop.is_set():
+                memory.append(pss())
+                stop.wait(1)
+        except (OSError, SystemExit, subprocess.SubprocessError):
+            # Even the final in-flight sample must succeed.
+            memory.clear()
+
+    metrics = {
+        "package": package,
+        "android_api": int(adb("getprop", "ro.build.version.sdk").strip()),
+        "emulator": adb("getprop", "ro.kernel.qemu").strip() == "1",
+    }
     if args.cold_start:
         started = time.monotonic()
         launch = adb("am", "start", "-S", "-W", "-n", package + "/com.naviwealth.app.MainActivity")
@@ -122,7 +152,13 @@ def main():
     if args.cold_start:
         # Includes UI Automator's wait for idle and the ADB round trip.
         metrics["dock_observed_ms"] = round(1000 * (time.monotonic() - started))
+        if READY not in controls:
+            controls, _ = screen(TABS[0], ready=True)
+        metrics["today_action_observed_ms"] = round(1000 * (time.monotonic() - started))
     controls, _ = press(controls, TABS[0])
+    if args.sample_pss:
+        sampler = threading.Thread(target=sample_memory, daemon=True)
+        sampler.start()
     scenarios = {}
     for name in ("first_pass", "warm_tabs"):
         start()
@@ -155,7 +191,15 @@ def main():
     finish("review_period")
     press(controls, TABS[0])
     metrics["scenarios"] = scenarios
-    metrics["pss_kib"] = number(r"TOTAL PSS:\s*(\d+)", adb("dumpsys", "meminfo", package))
+    if args.sample_pss:
+        stop.set()
+        sampler.join()
+        if not memory:
+            raise SystemExit("Navigation memory samples incomplete")
+        metrics["navigation_pss_kib"] = {
+            "samples": len(memory), "median": median(memory), "max_observed": max(memory)
+        }
+    metrics["pss_kib"] = pss()
     print(json.dumps(metrics))
 
 

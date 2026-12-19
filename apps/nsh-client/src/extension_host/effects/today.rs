@@ -387,14 +387,7 @@ mod tests {
 
         // A kept native reading for the completed locale week suppresses
         // the invitation without populating the reactive reading cache.
-        let days = navi_health::review::period_days_starting(
-            navi_health::review::Period::Week,
-            day,
-            1,
-            crate::i18n::s().week_start(),
-        );
-        let key =
-            crate::features::review::review_context::key(navi_health::review::Period::Week, &days);
+        let key = crate::features::review::review_context::review_key(day);
         db::with(|connection|{
             connection.execute("CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY,body TEXT NOT NULL,facts TEXT NOT NULL,by TEXT NOT NULL,created_at_ms INTEGER NOT NULL)",[]).unwrap();
             connection.execute("INSERT INTO review_readings(period,body,facts,by,created_at_ms) VALUES(?1,?2,?3,?4,?5)",

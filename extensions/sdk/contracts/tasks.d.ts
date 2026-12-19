@@ -68,7 +68,7 @@ export interface StorageChange {
   expected?: Scalar | null;
   value: Scalar;
 }
-export interface HookSuggestion extends Suggestion {
+export interface HookSuggestion extends Omit<Suggestion, "route"> {
   patch?: StorageChange[];
 }
 export interface HookOutput {

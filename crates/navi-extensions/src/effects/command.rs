@@ -91,7 +91,7 @@ impl Command {
                     .as_ref()
                     .ok_or("missing Review input spec")?;
                 spec.check_selection(selection)?;
-                target.check(spec)?;
+                target.check(spec, *selection)?;
             }
             Self::OpenReviewEvent {
                 selection,
@@ -382,6 +382,7 @@ impl Command {
                     );
                 }
                 if let RecordUtility::NewEntryOn { day }
+                | RecordUtility::QuickExpense { day }
                 | RecordUtility::ChooseDay { day, .. }
                 | RecordUtility::ChooseTimelineDay { day, .. } = target
                 {

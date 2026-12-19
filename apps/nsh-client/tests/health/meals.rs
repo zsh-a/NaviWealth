@@ -12,7 +12,7 @@ fn an_empty_day_explains_what_to_do() -> Result<(), String> {
     assert!(app.screen().enabled("text:Set up model")?);
     assert!(app.screen().enabled("text:Import statement")?);
     assert!(!app.shows("text:Start recording"));
-    app.wait_for("Set up a model to record by text or photo, or import a statement without one.")?;
+    assert!(app.screen().enabled("text:Quick expense")?);
     Ok(())
 }
 

@@ -100,6 +100,53 @@ fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), Str
     Ok(())
 }
 
+#[test]
+fn quick_expense_requires_confirmation_and_undo_removes_only_that_entry() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    let entries = || repository::transactions(&db).unwrap();
+    ready(&mut app, "quick-expense")?;
+    app.clear_ready("label:New cash account · CNY")?;
+    app.type_ready("label:New cash account · CNY", "Lunch wallet")?;
+    app.type_ready("label:Amount", "0")?;
+    app.press_ready("text:Save transaction")?;
+    app.wait_for("Enter an amount above zero with at most two decimal places.")?;
+    assert!(entries().is_empty());
+    assert!(
+        !repository::accounts(&db)
+            .unwrap()
+            .iter()
+            .any(Account::is_cash)
+    );
+    app.clear_ready("label:Amount")?;
+    app.type_ready("label:Amount", "12.34")?;
+    app.press_ready("text:Save transaction")?;
+    app.wait_for("text:Expense saved")?;
+    let first = entries();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].source, Source::Manual);
+    assert_eq!(first[0].own_postings().next().unwrap().amount, -1234);
+    assert_eq!(
+        first[0].own_postings().next().unwrap().account.name(),
+        "Lunch wallet"
+    );
+    ready(&mut app, "quick-expense")?;
+    app.type_ready("label:Amount", "12.34")?;
+    app.press_ready("text:Save transaction")?;
+    app.wait_for("text:Save as another expense")?;
+    assert_eq!(entries(), first);
+    app.clear_ready("label:Amount")?;
+    app.wait_for("text:Save transaction")?;
+    app.type_ready("label:Amount", "12.34")?;
+    app.press_ready("text:Save transaction")?;
+    app.press_ready("text:Save as another expense")?;
+    assert_eq!(entries().len(), 2);
+    app.press_ready("text:Undo")?;
+    assert_eq!(entries(), first);
+    Ok(())
+}
+
 fn day(d: i8) -> Day {
     Day(date(2026, 12, d))
 }

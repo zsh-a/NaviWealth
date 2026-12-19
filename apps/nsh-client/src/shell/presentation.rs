@@ -21,6 +21,7 @@ use navi_health::meal::Day;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Task {
     Goal,
+    QuickExpense(Day),
     WeightGoal,
     SearchSettings,
     ModelPicker,
@@ -180,6 +181,7 @@ pub(crate) fn host() -> impl IntoElement {
         untracked(move || {
             let closed = move || finish(serial);
             match frame.task {
+                Task::QuickExpense(day) => finance::quick_expense_sheet(day, closed).into_element(),
                 Task::Goal => quick_edit::goal_sheet(closed).into_element(),
                 Task::FavoriteMeals => {
                     crate::features::capture::ui::favorites::favorite_sheet(closed).into_element()

@@ -154,7 +154,7 @@ impl State {
     fn prepared(review: store::Prepared) -> Self {
         Self::from_parts(
             Arc::new(review.draft),
-            Arc::new(review.report),
+            review.report,
             Arc::new(review.rows),
             None,
         )
@@ -194,11 +194,10 @@ pub(crate) fn generation() -> u64 {
     global::<Generation>().with(|g| g.0)
 }
 
-#[derive(Clone, Default, PartialEq)]
-struct LastAudit(Option<(usize, usize)>);
-
-pub(crate) fn last_audit() -> Option<(usize, usize)> {
-    global::<LastAudit>().with(|a| a.0)
+pub(crate) fn save_reconciliation(draft: &Draft) -> Result<(), String> {
+    db::with(|c| navi_finance::import::audit::history::save(c, draft))
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())
 }
 
 pub(crate) fn current_audit() -> Option<Arc<navi_finance::import::audit::Audit>> {
@@ -209,9 +208,6 @@ pub(crate) fn current_audit() -> Option<Arc<navi_finance::import::audit::Audit>>
 }
 
 fn publish_state(next: State) {
-    if let State::Review { audit: Some(a), .. } = &next {
-        global::<LastAudit>().set(LastAudit(Some((a.matched, a.compared))));
-    }
     global::<Generation>().update(|g| g.0 += 1);
     state().set(next);
 }
@@ -252,8 +248,13 @@ pub(crate) async fn receipt_action(
         return Ok(None);
     }
     if let Some(draft) = current() {
+        if ocr_source(&draft).is_some_and(|source| source.needs_review()) {
+            return Ok(Some(navi_extensions::ReceiptAction::Details));
+        }
         return Ok(rows().first().and_then(|row| {
-            review_action(row, &draft.rules, || draft.payment_target(0).is_some())
+            review_action(row, &draft.rules, || {
+                draft.payment_candidates(0).next().is_some()
+            })
         }));
     }
     let journal = finance::transactions_snapshot();
@@ -261,6 +262,12 @@ pub(crate) async fn receipt_action(
         let Some(report) = receipts::next_batch(c).map_err(|e| e.to_string())? else {
             return Ok(None);
         };
+        if receipts::ocr::pending(c, &report)
+            .map_err(|e| e.to_string())?
+            .is_some_and(|source| source.needs_review())
+        {
+            return Ok(Some(navi_extensions::ReceiptAction::Details));
+        }
         let rules = repository::rules(c).map_err(|e| e.to_string())?;
         let candidates = navi_finance::import::prepare(&report, &rules, &journal);
         Ok(candidates.first().and_then(|row| {
@@ -321,21 +328,14 @@ pub fn selected_summary() -> Summary {
     })
 }
 pub fn load() -> Result<(), String> {
-    let publish = db::with(|c| snapshot(c, false)).ok_or("database unavailable")??;
+    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
     publish();
     Ok(())
 }
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
-    snapshot(c, true)
-}
-
-fn snapshot(c: &rusqlite::Connection, reset: bool) -> Result<impl FnOnce() + use<>, String> {
     let next = read_review(c)?;
     let count = receipts::count(c).map_err(|e| e.to_string())?;
     Ok(move || {
-        if reset {
-            global::<LastAudit>().set(LastAudit::default());
-        }
         publish_state(next);
         publish_receipt_count(count);
     })
@@ -394,14 +394,48 @@ pub async fn enqueue_receipt(text: &str) -> Result<bool, OpenFailure> {
     enqueue(text, Some(&trace), Delivery::Shared).await
 }
 
-pub(crate) async fn enqueue_ocr(text: &str, trace: Option<&str>) -> Result<bool, OpenFailure> {
-    enqueue(text, trace, Delivery::Ocr).await
+pub(crate) async fn enqueue_ocr(
+    ocr: navi_ocr::Candidate,
+    image: Vec<u8>,
+    trace: Option<&str>,
+) -> Result<bool, OpenFailure> {
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|_| OpenFailure::Storage)?;
+    let stem = format!("receipt-{:032x}", u128::from_be_bytes(random));
+    let source = receipts::ocr::Source {
+        image: crate::infrastructure::photos::capture_name(&stem, &image),
+        check_amount: ocr.check_amount,
+        check_time: ocr.check_time,
+        check_reference: ocr.check_reference,
+    };
+    enqueue(&ocr.text, trace, Delivery::Ocr(source, image)).await
+}
+
+pub(super) fn ocr_source(draft: &Draft) -> Option<receipts::ocr::Source> {
+    if !draft.receipt_batch || draft.parsed.rows.len() != 1 {
+        return None;
+    }
+    // A completed check can change the flags without changing parsed values.
+    generation();
+    db::with(|c| receipts::ocr::pending(c, &draft.parsed))?.ok()?
+}
+
+pub(super) fn correct_ocr(
+    draft: &Draft,
+    amount: &str,
+    time: &str,
+    reference: &str,
+) -> Result<(), repository::Error> {
+    let updated = db::with(|c| receipts::ocr::correct(c, draft, amount, time, reference))
+        .ok_or(repository::Error::Missing)??;
+    publish_review(updated);
+    Ok(())
 }
 
 enum Delivery<'a> {
     Capture(&'a mut store::automatic::Captures),
     Shared,
-    Ocr,
+    Ocr(receipts::ocr::Source, Vec<u8>),
 }
 
 async fn enqueue(
@@ -449,7 +483,16 @@ async fn enqueue(
         let added = match delivery {
             Delivery::Capture(batch) => batch.enqueue(c, report, trace)?,
             Delivery::Shared => receipts::enqueue_from(c, &report, trace, "shared")?,
-            Delivery::Ocr => receipts::enqueue_from(c, &report, trace, "ocr")?,
+            Delivery::Ocr(source, image) => {
+                let tx = c.unchecked_transaction()?;
+                let outcome = receipts::ocr::enqueue(&tx, &report, trace, &source)?;
+                if outcome.inserted() {
+                    crate::infrastructure::photos::keep(&source.image, &image)
+                        .map_err(|_| repository::Error::Invalid("could not keep receipt image"))?;
+                }
+                tx.commit()?;
+                outcome
+            }
         };
         Ok((added, receipts::count(c)?))
     })
@@ -885,7 +928,7 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
     draft.prune_pending_purposes();
     let combined_changed = (old.combine == Some(true)) != (draft.combine == Some(true));
     let report = if combined_changed {
-        Arc::new(draft.report())
+        draft.report()
     } else {
         report
     };
@@ -919,7 +962,7 @@ pub fn update(edit: impl FnOnce(&mut Draft)) -> Result<(), String> {
     db::with(|c| {
         navi_finance::import::refunds::check_selection(c, &draft, &rows)
             .map_err(|_| "refund purchase changed".to_string())?;
-        store::save(c, &draft).map_err(|e| e.to_string())
+        store::save_edit(c, &old, &draft).map_err(|e| e.to_string())
     })
     .ok_or("database unavailable")??;
     publish_state(State::from_parts(Arc::new(draft), report, rows, audit));

@@ -294,12 +294,21 @@ pub enum FactUnit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Suggestion {
+    /// Optional owner feature. The host supplies only this occurrence's key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
     pub key: String,
     /// Acknowledging a higher priority item also acknowledges its underlying occurrences.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub covers: Vec<String>,
     pub title: String,
     pub subtitle: String,
+}
+
+impl Suggestion {
+    pub fn route_params(&self) -> BTreeMap<String, crate::RouteParam> {
+        BTreeMap::from([("key".into(), crate::RouteParam::Text(self.key.clone()))])
+    }
 }
 
 pub const MAX_STORAGE: usize = 64 * 1024;

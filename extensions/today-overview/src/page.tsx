@@ -136,6 +136,14 @@ function QuickActions(
 ) {
   return (
     <View testID="today-actions" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8 }}>
+      <Action
+        id="quick-expense"
+        label={tr("快捷支出")}
+        leading={<DesignIcon icon="plus" size={15} tone="accent" />}
+        variant="glass"
+        size="compact"
+        run={() => props.action("quick-expense")}
+      />
       {props.entry ? (
         <Action
           id="new-entry"
@@ -776,7 +784,14 @@ export function Page(props: NativePageProps) {
           const bodyFirst = computed(
             () => !firstUse() && !current().spending.length && !nutrition() && hasBody(),
           );
-          const showShortcuts = computed(() => !firstUse() || current().has_favorites);
+          const showShortcuts = computed(
+            () =>
+              !firstUse() ||
+              current().has_favorites ||
+              !!current().pending_count ||
+              !!current().receipt_count ||
+              current().statement_pending,
+          );
           const weigh = computed(() => current().body?.day !== current().day);
           // The dock already opens the focused composer on the main tab.
           const entry = () => props.scope.type !== "tab" && current().account_ready;
@@ -784,10 +799,6 @@ export function Page(props: NativePageProps) {
             !current().account_ready &&
             !current().statement_pending &&
             current().receipt_count === 0;
-          const shortcuts = computed(
-            () =>
-              showShortcuts() && (entry() || importFile() || current().has_favorites || weigh()),
-          );
           const settle = reflowOnChange(() =>
             [
               firstUse(),
@@ -795,7 +806,7 @@ export function Page(props: NativePageProps) {
               bodyFirst(),
               hasTotals(),
               !!nutrition(),
-              shortcuts(),
+              showShortcuts(),
               current().has_favorites,
               weigh(),
               !!pending().pending_count,
@@ -884,59 +895,61 @@ export function Page(props: NativePageProps) {
                     </PendingWork>
                   );
                 }}
-                <TodaySuggestions extension={ID} scope={props.scope} />
                 {props.scope.type === "tab" && <DesignNotices today />}
+                <TodaySuggestions extension={ID} scope={props.scope} />
               </View>
-              {firstUse() &&
-                !current().has_favorites &&
-                current().pending_count === 0 &&
-                !current().receipt_count &&
-                !current().statement_pending && (
-                  <FocusBand gap={12}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
-                        <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
-                        <Note>
-                          {current().account_ready
-                            ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
-                            : tr("先设置模型，再用文字或照片记录。也可以直接导入账单。")}
-                        </Note>
-                      </View>
-                      {wideMetrics() && <Notebook />}
+              {!showShortcuts() && (
+                <FocusBand gap={12}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+                      <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
+                      <Note>
+                        {current().account_ready
+                          ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
+                          : tr("输入金额就能记支出。用文字或照片记录，请先设置模型。")}
+                      </Note>
                     </View>
+                    {wideMetrics() && <Notebook />}
+                  </View>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      gap: 12,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Action
+                      primary
+                      label={tr("快捷支出")}
+                      id="quick-expense"
+                      run={() => action("quick-expense")}
+                    />
                     {current().account_ready ? (
                       <Action
-                        primary
+                        variant="quiet"
                         label={tr("开始记录")}
                         id="new-entry"
                         run={() => action("new-entry")}
                       />
                     ) : (
-                      <View
-                        style={{
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: 12,
-                          alignItems: "center",
-                        }}
-                      >
-                        <Action
-                          primary
-                          label={tr("设置模型")}
-                          id="setup-model"
-                          run={() => action("model-settings")}
-                        />
-                        <Action
-                          variant="quiet"
-                          label={tr("导入账单")}
-                          id="statement-file"
-                          run={() => action("statement-file")}
-                        />
-                      </View>
+                      <Action
+                        variant="quiet"
+                        label={tr("设置模型")}
+                        id="setup-model"
+                        run={() => action("model-settings")}
+                      />
                     )}
-                  </FocusBand>
-                )}
-              {shortcuts() && (
+                    <Action
+                      variant="quiet"
+                      label={tr("导入账单")}
+                      id="statement-file"
+                      run={() => action("statement-file")}
+                    />
+                  </View>
+                </FocusBand>
+              )}
+              {showShortcuts() && (
                 <QuickActions
                   entry={entry()}
                   importFile={importFile()}

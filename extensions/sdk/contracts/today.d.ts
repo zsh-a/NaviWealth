@@ -5,6 +5,7 @@ import type { CurrencyCode } from "./scope";
 
 export type TodayAction =
   | "new-entry"
+  | "quick-expense"
   | "review-draft"
   | "records"
   | "day-records"

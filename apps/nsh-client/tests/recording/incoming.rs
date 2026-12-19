@@ -148,12 +148,12 @@ fn explicitly_shared_payment_receipt_queues_local_review_without_writing_ledger(
     // confirmed first must not become a second purchase on later import.
     use navi_finance::{account::Account, import};
     draft.rules.remember_method(
-        report.provider,
+        report.provider.clone(),
         "零钱",
         Account::parse("资产:零钱").unwrap(),
     );
     let entry = draft.review()[0].transaction.clone().unwrap();
-    let mut official = draft.report();
+    let mut official = (*draft.report()).clone();
     official.rows[0].line = Some(3);
     official.rows[0].description = "示例餐厅 · 午餐 · 商户消费 · 零钱".into();
     official.rows[0].item = Some("Lunch".into());
@@ -209,6 +209,46 @@ fn explicitly_shared_image_with_complete_local_ocr_queues_receipt() -> Result<()
         .unwrap();
     assert_eq!(report.rows[0].amount, -3850);
     assert_eq!(report.rows[0].reference.as_deref(), Some("example-001"));
+    let source = navi_finance::import::receipts::ocr::pending(&db, &report)
+        .unwrap()
+        .unwrap();
+    assert!(source.check_reference);
+    let screenshot = dir.path().join("photos-v1").join(&source.image);
+    let expected = image::load_from_memory(include_bytes!(
+        "../../../../crates/navi-ocr/tests/fixtures/receipt-wechat.png"
+    ))
+    .unwrap()
+    .to_rgb8();
+    let actual = image::open(&screenshot).unwrap().to_rgb8();
+    assert!(
+        actual == expected,
+        "The receipt must be legible without another model call."
+    );
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.wait_for("id:receipt-original")?;
+    app.press_ready("label:Enlarge receipt")?;
+    app.press_ready("label:Shrink receipt")?;
+    app.clear_ready("task-sheet >> label:Amount paid")?;
+    app.type_ready("task-sheet >> label:Amount paid", "38.505")?;
+    app.press_ready("task-sheet >> text:Finish checking")?;
+    app.wait_for("text:Enter a positive amount with at most two decimals.")?;
+    app.clear_ready("task-sheet >> label:Amount paid")?;
+    app.type_ready("task-sheet >> label:Amount paid", "38.80")?;
+    app.clear_ready("task-sheet >> label:Transaction reference")?;
+    app.type_ready("task-sheet >> label:Transaction reference", "Example-001")?;
+    app.press_ready("task-sheet >> text:Finish checking")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("text:View and correct receipt")?;
+    let corrected = navi_finance::import::store::active(&db).unwrap().unwrap();
+    assert_eq!(corrected.parsed.rows[0].amount, -3880);
+    assert_eq!(
+        corrected.parsed.rows[0].reference.as_deref(),
+        Some("Example-001")
+    );
+    assert_eq!(
+        navi_finance::import::receipts::ocr::photo_names(&db).unwrap(),
+        [source.image]
+    );
     assert!(
         navi_finance::repository::transactions(&db)
             .unwrap()
@@ -890,6 +930,44 @@ fn bank_sms_receipt(reference: &str, amount: &str) -> String {
         "银行短信\n银行：招商银行\n卡种：信用卡\n尾号：1234\n交易类型：消费\n交易时间：{} 12:34:00\n实付金额：¥{amount}\n凭证编号：{reference}",
         today()
     )
+}
+
+#[test]
+fn ambiguous_sms_shows_both_saved_payments_before_mapping_without_offering_a_link()
+-> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        import::receipts,
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let own = Account::parse("资产:Wallet").unwrap();
+    for (minute, name) in [(33, "Coffee"), (35, "Lunch")] {
+        let entry = Entry {
+            id: name.into(),
+            at: today().0.at(12, minute, 0, 0),
+            payee: name.into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(entry, &own, &defaults::expense("餐饮"), 3850).unwrap(),
+        )
+        .unwrap();
+    }
+    let sms = bank_sms_receipt("sms-00000000000000000000000000000003", "38.50");
+    let mut app = share_in(dir.path(), &sms, vec![]);
+    app.press_ready("id:extension-action-review-receipts")?;
+    app.wait_for("task-sheet >> text:Multiple possible matches")?;
+    app.wait_for("task-sheet >> text:Coffee")?;
+    app.wait_for("task-sheet >> text:Lunch")?;
+    assert!(!app.shows("task-sheet >> text:Link to saved payment"));
+    assert_eq!(receipts::count(&db).unwrap(), 1);
+    assert_eq!(repository::transactions(&db).unwrap().len(), 2);
+    Ok(())
 }
 
 #[test]

@@ -50,6 +50,9 @@ pub(crate) fn record_for_account(account: Account) -> Result<(), String> {
 pub(crate) fn today_action(target: TodayAction) -> Result<(), String> {
     let day = clock::today();
     match target {
+        TodayAction::QuickExpense => {
+            crate::shell::presentation::present(crate::shell::presentation::Task::QuickExpense(day))
+        }
         TodayAction::NewEntry => {
             crate::features::assistant::ui::open_to(crate::features::assistant::ui::Opening::Type)
         }

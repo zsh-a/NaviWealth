@@ -122,14 +122,18 @@ pub(crate) fn set_detailed(enabled: bool) -> Result<(), String> {
 
 pub(crate) struct Capture(Vec<u8>);
 
+pub(crate) fn capture_name(stem: &str, bytes: &[u8]) -> String {
+    let extension = if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else {
+        "jpg"
+    };
+    format!("{stem}.{extension}")
+}
+
 impl Capture {
     pub fn save(self, stem: &str) -> Result<String, String> {
-        let extension = if self.0.starts_with(b"\x89PNG") {
-            "png"
-        } else {
-            "jpg"
-        };
-        let name = format!("{stem}.{extension}");
+        let name = capture_name(stem, &self.0);
         keep(&name, &self.0)?;
         Ok(name)
     }
@@ -408,9 +412,13 @@ pub fn sweep_orphans() {
     let mut referenced = crate::features::health::meals::photo_names();
     referenced.extend(crate::features::health::favorites::photo_names());
     referenced.extend(crate::features::capture::workflow::photo_names());
-    match crate::infrastructure::database::with(
-        crate::features::assistant::persistence::photo_names,
-    ) {
+    match crate::infrastructure::database::with(|c| {
+        let mut names = crate::features::assistant::persistence::photo_names(c)?;
+        names.extend(
+            navi_finance::import::receipts::ocr::photo_names(c).map_err(|e| e.to_string())?,
+        );
+        Ok::<_, String>(names)
+    }) {
         Some(Ok(names)) => referenced.extend(names),
         // If any durable reference cannot be read, retaining files is safer
         // than collecting a still-live conversation attachment.

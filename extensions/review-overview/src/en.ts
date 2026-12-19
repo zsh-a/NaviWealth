@@ -467,8 +467,6 @@ export const en: Readonly<Record<string, string>> = {
   lswd2v: "Retry",
   // 另有 %{v} 项解读内容
   "1umjara": "More in the reading: %{v}",
-  // 模型 · %{by} · 数字来自你的记录，查看来源可核对应用计算依据。
-  lvqola: "Model · %{by} · numbers come from your records; open a source to check the calculation.",
   // 重新生成
   "1oqld67": "Regenerate",
   // 本期解读
@@ -496,10 +494,6 @@ export const en: Readonly<Record<string, string>> = {
   "1ssjdwm": "Days logged: %{logged_days} · previous %{v} (%{logged_days1} days)",
   // 已记录 %{days} 天
   "144n87": "Days logged: %{days}",
-  // 前一周
-  "1tfcqg0": "previous week",
-  // 前一月
-  "374gg0": "previous month",
   // 前一天
   cfc7qr: "Previous day",
   // 后一天
@@ -602,4 +596,16 @@ export const en: Readonly<Record<string, string>> = {
   "12bz0pq": "%{before} → %{now} payments",
   // %{frequency} · 笔均 %{before} → %{now}
   nd5dc9: "%{frequency} · Avg. %{before} → %{now}",
+  // %{versus}%{change}
+  "1ir8iut": "%{change} %{versus}",
+  // 已记录 %{days} 天 · 对比期 %{previous} 天
+  "1lmajrj": "Logged %{days} days · %{previous} in prior period",
+  // 对比期 %{amount}
+  "9zf6tm": "Prior period: %{amount}",
+  // 更新解读
+  "6uocgv": "Update reading",
+  // 汇总已变化，原解读生成于 %{date}。
+  "1f21094": "The summary has changed since this reading was generated on %{date}.",
+  // %{date} · %{by} · 查看来源可核对生成时的数字。
+  "1p7hypx": "%{date} · %{by} · Open a source to check the figures used for this reading.",
 };

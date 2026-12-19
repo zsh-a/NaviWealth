@@ -74,9 +74,16 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     let dir = tempfile::tempdir().unwrap();
     seeded(dir.path());
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    for (offset, grams) in [(-7, 300.5), (-14, 175.0)] {
+        let mut meal = decode_meals(&pasta_today()[0].1).remove(0);
+        meal.id = format!("review-meal{offset}");
+        meal.day = today().plus_days(offset);
+        meal.foods[0].grams = grams;
+        navi_health::store::save_meal(&db, &meal).unwrap();
+    }
     let fact_provider = json!({
-        "manifest":{"id":"reading-fact-fixture","name":"Reading fact fixture","version":"1.0.0","api":"4","slots":["review-sections"],"permissions":["publish-facts"]},
-        "script":"export function readFacts() { return [{id:'period-value',label:'Selected-period fixture',value:77,unit:'count'}]; } export function Contribution(){return null;}"
+        "manifest":{"id":"reading-fact-fixture","name":"Reading fact fixture","version":"1.0.0","api":"4","slots":["today-cards","review-sections"],"permissions":["publish-facts"]},
+        "script":"export function readFacts(data) { return data.scope.type === 'today' ? [{id:'today-only',label:'Current-day fixture',value:99,unit:'count'}] : [{id:'period-value',label:'Selected-period fixture',value:77,unit:'count'}]; } export function Contribution(){return null;}"
     });
     let package =
         navi_extensions::Package::from_source_json(fact_provider.to_string().as_bytes()).unwrap();
@@ -120,8 +127,15 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     };
     let sent = String::from_utf8_lossy(body);
     assert!(sent.contains("top_category"));
+    assert!(sent.contains("Average intake on logged days (1/7)") && sent.contains("301 kcal"));
+    assert!(sent.contains("Previous average on logged days (1/7)") && sent.contains("175 kcal"));
+    assert!(!sent.contains("Tomato pasta"));
     assert!(sent.contains("ext:reading-fact-fixture.period-value") && sent.contains("77"));
     assert!(!sent.contains("Dinner") && !sent.contains("Private note fixture"));
+    assert!(
+        !sent.contains("today-only"),
+        "a historical reading cannot include today's facts"
+    );
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large reading text", |e| e.font_scale = 1.3)?;
@@ -180,6 +194,77 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
         1,
         "restart loads the saved reading without sending"
     );
+    Ok(())
+}
+
+#[test]
+fn stale_reading_preserves_original_citations_until_explicit_update() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    seeded(dir.path());
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let purchase = |id: &str, offset, amount| {
+        let entry = Entry {
+            id: id.into(),
+            at: today().plus_days(offset).0.at(12, 0, 0, 0),
+            payee: "Lunch".into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+        repository::save(
+            &db,
+            &journal::spend(entry, &cash, &defaults::expense("餐饮"), amount).unwrap(),
+        )
+        .unwrap();
+    };
+    purchase("comparison", -14, 7_200);
+    let model = network(200, reading_reply("Last week you spent "));
+    let (mut app, storage) = start_in(Some(dir.path()), account(true), Some(model.clone()));
+    app.press_ready("label:Review")?;
+    app.wait_for("id:review-metric-spending >> text:66.7% more vs. prior week")?;
+    extension_action(&mut app, "generate-reading")?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    let nsh_core::platform::HttpBody::Bytes(body) = &model.requests()[0].body else {
+        panic!("expected JSON request");
+    };
+    assert!(String::from_utf8_lossy(body).contains("66.7% more"));
+    open_reading(&mut app)?;
+    app.press_ready("label:Currency: USD")?;
+    app.wait_for("text:Generate reading")?;
+    assert!(!app.shows("text:Last week you spent ¥120.00."));
+    app.press_ready("label:Currency: CNY")?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    let kept = storage.entries().into_iter().collect();
+    drop(app);
+
+    purchase("late", -7, 3000);
+    let (mut app, _) = start_in(Some(dir.path()), kept, Some(model.clone()));
+    app.press_ready("label:Review")?;
+    app.wait_for("text:Update reading")?;
+    app.wait_for("id:review-metric-spending >> text:¥150.00")?;
+    assert!(!app.shows("text:Last week you spent ¥120.00."));
+    open_reading(&mut app)?;
+    app.wait_for("text:Last week you spent ¥120.00.")?;
+    app.wait_for("text:Update reading")?;
+    extension_dialog(&mut app, "id:extension-action-reading-fact-1")?;
+    assert!(
+        app.pending_dialog()
+            .unwrap()
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("Confirmed spending ¥120.00")
+    );
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Done".into()))?;
+    assert_eq!(
+        model.requests().len(),
+        1,
+        "a data change must not contact the model"
+    );
+    extension_action(&mut app, "generate-reading")?;
+    app.wait_for("text:Last week you spent ¥150.00.")?;
+    assert_eq!(model.requests().len(), 2);
+    assert!(!app.shows("text:Update reading"));
     Ok(())
 }
 
@@ -278,8 +363,11 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     app.press_ready("label:Review")?;
     open_reading(&mut app)?;
     app.wait_for("id:review-presented-period")?;
-    common::review::choose(&mut app, "This week")?;
-    app.wait_for("text:Readings are available once this period ends.")?;
+    for active in ["This week", "This month"] {
+        common::review::choose(&mut app, active)?;
+        app.wait_for("text:Readings are available once this period ends.")?;
+        assert!(!app.shows("id:extension-action-generate-reading"));
+    }
     common::review::choose(&mut app, "Last week")?;
     extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:No model account yet")?;
@@ -661,6 +749,10 @@ fn current_week_questions_stop_at_today_and_reading_questions_keep_historical_da
         .to_owned();
     assert!(draft.starts_with("How is my weight trending?"));
     assert!(draft.contains(&format!("to {} (inclusive)", today())));
+    assert!(draft.contains(&format!(
+        "to {}; spending currency: CNY.",
+        today().plus_days(-7)
+    )));
     assert!(model.requests().is_empty());
     app.press_ready("label:Back")?;
     app.wait_for("id:review-presented-period")?;

@@ -65,6 +65,7 @@ pub(crate) fn undo_capture(receipt: &Rc<Receipt>) {
 
 #[derive(Clone, PartialEq)]
 enum Panel {
+    Ocr,
     Method(String),
     RowMethod(usize, String),
     Row(usize),
@@ -218,11 +219,16 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
         tasks::spawn_app(async move {
             if data::refresh_receipt_batch().await.is_err() {
                 error.try_set(Some(tr::failed().into()));
+            } else if let Some(draft) = data::current()
+                && data::ocr_source(&draft).is_some_and(|source| source.needs_review())
+            {
+                panel.try_set(Some(Panel::Ocr));
             } else if data::receipt_count() == 1
                 && let Some(draft) = data::current().filter(|d| d.receipt_batch)
                 && let [row] = data::rows().as_slice()
-                && let Some(action) =
-                    data::review_action(row, &draft.rules, || draft.payment_target(0).is_some())
+                && let Some(action) = data::review_action(row, &draft.rules, || {
+                    draft.payment_candidates(0).next().is_some()
+                })
             {
                 let next = match action {
                     navi_extensions::ReceiptAction::Account => Panel::Method(row.method.clone()),
@@ -236,8 +242,12 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
     if receipts_first && untracked(data::receipt_count) > 0 {
         crate::ui::toast::clear_notice();
         if let Some(index) = focus {
-            if untracked(data::current).is_some_and(|draft| draft.companions.is_empty()) {
-                panel.set(Some(Panel::Row(index)));
+            if let Some(draft) = untracked(data::current) {
+                if data::ocr_source(&draft).is_some_and(|source| source.needs_review()) {
+                    panel.set(Some(Panel::Ocr));
+                } else if draft.companions.is_empty() {
+                    panel.set(Some(Panel::Row(index)));
+                }
             }
         } else {
             review_receipts();
@@ -427,7 +437,9 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                         });
                     };
                     let single = is_receipt_batch && rows.len() == 1;
-                    let required = if count == 0 && !undecided { next_review(&rows) } else { None };
+                    let required = if draft.as_deref().and_then(data::ocr_source).is_some_and(|source|source.needs_review()) {
+                        Some((Panel::Ocr,tr::copy("Check screenshot", "核对截图")))
+                    } else if count == 0 && !undecided { next_review(&rows) } else { None };
                     let primary_label = if let Some((_, label)) = &required { (*label).to_owned() }
                         else if undecided { tr::copy("Compare receipts first", "请先核对付款凭证").into() }
                         else if count == 0 && rows.iter().all(|c| c.status == Status::Duplicate) {
@@ -495,6 +507,8 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                     let edits_open = signal(false);
                     (view().child(dynamic(move || edit_row(i, panel, error, edits_open, resolve).into_element())),
                      view().child(dynamic(move || panel_actions(Panel::Row(i), panel, error, move |draft, i| resolve(draft, i, Resolution::Dismiss)).into_element())))
+                } else if p == Panel::Ocr {
+                    ocr::panel(panel)
                 } else {
                     account_panel(p, panel, error)
                 };
@@ -509,6 +523,7 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                             }
                             method.clone().into()
                         },
+                        Panel::Ocr => tr::copy("Check screenshot", "核对截图").into(),
                         Panel::Other(_) => tr::other().into(),
                         Panel::Row(i) => data::rows().get(*i).map(row_name).unwrap_or_default().into(),
                     }, None, || s().close.into(), close_panel).flex_1()),
@@ -745,6 +760,7 @@ fn row_amount(c: &Candidate) -> String {
     )
 }
 
+mod ocr;
 mod review;
 use review::*;
 mod editor;

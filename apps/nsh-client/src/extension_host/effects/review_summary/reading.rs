@@ -19,9 +19,9 @@ use crate::{
     ui::toast::show_toast,
 };
 use navi_extensions::{
-    Manifest, Page, PageRequest, ReviewPeriod, ReviewReadingDetail, ReviewReadingFollowUp,
-    ReviewReadingRow, ReviewReadingStatus, ReviewReadingTarget, ReviewReadingTextRole,
-    ReviewSection, ReviewSelection,
+    Manifest, Page, PageRequest, ReviewReadingDetail, ReviewReadingFollowUp, ReviewReadingRow,
+    ReviewReadingStatus, ReviewReadingTarget, ReviewReadingTextRole, ReviewSection,
+    ReviewSelection,
 };
 use nsh_core::{platform::Lifecycle, prelude::*};
 
@@ -31,6 +31,18 @@ pub(super) struct ReadingSnapshot {
     selection: ReviewSelection,
     status: Status,
     pending: bool,
+    stale: bool,
+}
+
+impl Periods {
+    fn context(&self, selection: ReviewSelection) -> review_context::Context {
+        review_context::Context {
+            period: selection_period(selection),
+            current: self.current,
+            previous: self.previous,
+            currency: currency(selection.currency),
+        }
+    }
 }
 
 impl ReadingSnapshot {
@@ -39,18 +51,33 @@ impl ReadingSnapshot {
         periods: &Periods,
     ) -> Result<Self, String> {
         let has_data = review_context::has_review_data();
-        let status = if has_data && !(selection.period == ReviewPeriod::Week && selection.back == 0)
-        {
-            let key = review_context::key(selection_period(selection), &periods.days);
-            review_reading::projected_status(key, settings::ready_account().is_some()).await?
+        let available = has_data && selection.back != 0;
+        let context = periods.context(selection);
+        let status = if available {
+            review_reading::projected_status(context.key(), settings::ready_account().is_some())
+                .await?
         } else {
             Status::Idle
+        };
+        let pending = available && context.pending();
+        // Compare local, confirmed facts only. Never replace a citation's
+        // original value or ask the model to refresh a reading automatically.
+        let stale = match &status {
+            Status::Done {
+                facts,
+                generated_on,
+                ..
+            } if !pending => {
+                *generated_on <= periods.current.1 || *facts != review_facts::facts(context)
+            }
+            _ => false,
         };
         Ok(Self {
             has_data,
             selection,
             status,
-            pending: review_facts::pending(&periods.days),
+            pending,
+            stale,
         })
     }
 }
@@ -134,10 +161,11 @@ fn done_rows(reading: &Reading, facts: &[Fact]) -> Result<Vec<ReviewReadingRow>,
 fn project_status(
     status: Status,
     pending: bool,
+    stale: bool,
     page: &PageRequest,
 ) -> Result<ReviewReadingStatus, String> {
     Ok(match status {
-        Status::Idle if pending => ReviewReadingStatus::Preparing,
+        Status::Idle | Status::Done { .. } if pending => ReviewReadingStatus::Preparing,
         Status::Idle => ReviewReadingStatus::Idle,
         Status::Running => ReviewReadingStatus::Running,
         Status::Failed {
@@ -151,11 +179,18 @@ fn project_status(
             code: display(&code, 80),
             setup,
         },
-        Status::Done { reading, facts, by } => {
+        Status::Done {
+            reading,
+            facts,
+            by,
+            generated_on,
+        } => {
             let rows = done_rows(&reading, &facts)?;
             let total = u32::try_from(rows.len()).map_err(|_| "too many Review reading rows")?;
             ReviewReadingStatus::Done {
                 by: display(&by, 200),
+                generated_on: generated_on.to_string(),
+                stale,
                 page: Page {
                     offset: page.offset,
                     limit: page.limit,
@@ -188,10 +223,10 @@ impl ReviewSnapshot {
         let periods = Periods::new(selection, self.today, self.week_start);
         let status = if !reading.has_data {
             ReviewReadingStatus::Empty
-        } else if selection.period == ReviewPeriod::Week && selection.back == 0 {
+        } else if selection.back == 0 {
             ReviewReadingStatus::InProgress
         } else {
-            project_status(reading.status.clone(), reading.pending, page)?
+            project_status(reading.status.clone(), reading.pending, reading.stale, page)?
         };
         Ok(ReviewReadingDetail {
             selection,
@@ -220,17 +255,11 @@ pub(in crate::extension_host::effects) fn reading_target(
         return Err("review reading page is no longer active".into());
     }
     let periods = Periods::new(selection, clock::today(), s().week_start());
-    let period = selection_period(selection);
-    let key = review_context::key(period, &periods.days);
-    let context = review_context::Context::selected(
-        period,
-        &periods.days,
-        &periods.previous_days,
-        currency(selection.currency),
-    );
+    let context = periods.context(selection);
+    let key = context.key();
     use ReviewReadingTarget as Target;
     // Asking and account settings remain native owner workflows, even when
-    // the period is empty or this week's reading is still in progress.
+    // the period is empty or the period is still in progress.
     match target {
         Target::Ask { question } => {
             if question.trim().is_empty()
@@ -308,9 +337,7 @@ pub(in crate::extension_host::effects) fn reading_target(
         }
         _ => {}
     }
-    if !review_context::has_review_data()
-        || (selection.period == ReviewPeriod::Week && selection.back == 0)
-    {
+    if !review_context::has_review_data() || selection.back == 0 {
         return Err("review reading is not available for this period".into());
     }
     let status = review_reading::status(&key);
@@ -319,17 +346,12 @@ pub(in crate::extension_host::effects) fn reading_target(
             if matches!(status, Status::Running | Status::Failed { setup: true, .. }) {
                 return Err("review reading cannot generate now".into());
             }
-            if review_facts::pending(&periods.days) {
+            if context.pending() {
                 return Err("review reading facts are still preparing".into());
             }
-            let facts = review_facts::facts(
-                period,
-                &periods.days,
-                &periods.previous_days,
-                currency(selection.currency),
-            );
+            let facts = review_facts::facts(context);
             let expected = facts.clone();
-            let label = review_context::name(period, &periods.days);
+            let label = context.name();
             let expected_label = label.clone();
             let expected_key = key.clone();
             // Consent covers this exact native data. Recheck provider
@@ -345,18 +367,13 @@ pub(in crate::extension_host::effects) fn reading_target(
                 if current.current != periods.current
                     || current.previous != periods.previous
                     || current.previous_full != periods.previous_full
-                    || review_context::name(period, &current.days) != expected_label
+                    || current.context(selection).name() != expected_label
                     || review_reading::status(&expected_key) != status
-                    || review_facts::pending(&current.days)
+                    || current.context(selection).pending()
                 {
                     return false;
                 }
-                review_facts::facts(
-                    period,
-                    &current.days,
-                    &current.previous_days,
-                    currency(selection.currency),
-                ) == expected
+                review_facts::facts(current.context(selection)) == expected
             })
         }
         Target::Stop => {
@@ -396,7 +413,7 @@ pub(in crate::extension_host::effects) fn reading_target(
 mod tests {
     use super::*;
     use crate::features::review::reading::{Highlight, Segment};
-    use navi_extensions::ReviewCurrency;
+    use navi_extensions::{ReviewCurrency, ReviewPeriod};
 
     fn reading_fixture() -> (Reading, Vec<Fact>) {
         let text = "长期观察".repeat(88);
@@ -486,12 +503,17 @@ mod tests {
             reading,
             facts,
             by: "fixture-model".into(),
+            generated_on: navi_health::meal::Day("2026-12-02".parse().unwrap()),
         };
         let mut all = Vec::new();
         for offset in (0..rows.len() as u32).step_by(2) {
-            let ReviewReadingStatus::Done { page, .. } =
-                project_status(status.clone(), false, &PageRequest { offset, limit: 2 }).unwrap()
-            else {
+            let ReviewReadingStatus::Done { page, .. } = project_status(
+                status.clone(),
+                false,
+                false,
+                &PageRequest { offset, limit: 2 },
+            )
+            .unwrap() else {
                 panic!("expected saved reading")
             };
             assert_eq!(page.total, rows.len() as u32);
@@ -502,6 +524,7 @@ mod tests {
             project_status(
                 Status::Idle,
                 true,
+                false,
                 &PageRequest {
                     offset: 0,
                     limit: 16
@@ -561,22 +584,35 @@ mod tests {
                     .reading_detail(current_week, &page)
                     .is_err()
             );
-            assert_eq!(
-                snapshot(current_week)
-                    .reading_detail(current_week, &page)
-                    .unwrap()
-                    .status,
-                ReviewReadingStatus::InProgress
-            );
+            for current in [
+                current_week,
+                ReviewSelection {
+                    back: 0,
+                    ..selection
+                },
+            ] {
+                assert_eq!(
+                    snapshot(current)
+                        .reading_detail(current, &page)
+                        .unwrap()
+                        .status,
+                    ReviewReadingStatus::InProgress
+                );
+                assert!(
+                    reading_target(&manifest, current, &ReviewReadingTarget::Generate, || true)
+                        .is_err()
+                );
+            }
             assert!(review_reading::cache_is_empty());
             let (reading, facts) = reading_fixture();
             let periods = Periods::new(selection, clock::today(), s().week_start());
-            let key = review_context::key(selection_period(selection), &periods.days);
+            let key = periods.context(selection).key();
             let body = serde_json::to_string(&reading).unwrap();
             let facts = serde_json::to_string(&facts).unwrap();
+            let now = clock::now_ms();
             crate::infrastructure::database::with(|connection| {
                 connection.execute("CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL, facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL)",[]).unwrap();
-                connection.execute("INSERT INTO review_readings(period,body,facts,by,created_at_ms) VALUES(?1,?2,?3,?4,?5)",rusqlite::params![key,body,facts,"saved-model",1]).unwrap();
+                connection.execute("INSERT INTO review_readings(period,body,facts,by,created_at_ms) VALUES(?1,?2,?3,?4,?5)",rusqlite::params![key,body,facts,"saved-model",now]).unwrap();
             }).unwrap();
             let detail = snapshot(selection)
                 .reading_detail(selection, &page)
@@ -584,7 +620,17 @@ mod tests {
             detail
                 .check(&manifest, &clock::today().to_string())
                 .unwrap();
-            assert!(matches!(detail.status,ReviewReadingStatus::Done{by,..} if by=="saved-model"));
+            assert!(
+                matches!(detail.status,ReviewReadingStatus::Done{by,stale:true,generated_on,..} if by=="saved-model" && generated_on == clock::today().to_string())
+            );
+            let usd = ReviewSelection {
+                currency: ReviewCurrency::Usd,
+                ..selection
+            };
+            assert_eq!(
+                snapshot(usd).reading_detail(usd, &page).unwrap().status,
+                ReviewReadingStatus::Idle
+            );
             assert!(
                 review_reading::cache_is_empty(),
                 "extension reads do not warm the cache"

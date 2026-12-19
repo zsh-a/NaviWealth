@@ -4,7 +4,7 @@ use crate::{
     features::{
         finance::ledger as finance,
         health::{meals, wearable, weights},
-        review::notes,
+        review::{notes, review_facts::change_label},
         settings::preferences as settings,
     },
     i18n::s,
@@ -315,7 +315,10 @@ impl ReviewSnapshot {
                 .clone()
             }),
             health: self.health.as_ref().map(|snapshot| {
-                snapshot.summary(&periods.days, &periods.previous_days, self.today)
+                let length = periods
+                    .previous_days
+                    .partition_point(|day| *day <= comparable_to);
+                snapshot.summary(&periods.days, &periods.previous_days[..length], self.today)
             }),
             events: self
                 .events
@@ -497,7 +500,7 @@ impl ComparedFlow {
             })
             .collect()
     }
-    fn summary(&self) -> ReviewFlow {
+    fn summary(&self, lang: Lang) -> ReviewFlow {
         let categories = self.categories();
         let category_count = count(categories.len());
         // Keep the first category in native order on equal increases.
@@ -520,6 +523,11 @@ impl ComparedFlow {
             current_records: count(self.current.records),
             previous_minor: self.previous.total.to_string(),
             previous_records: count(self.previous.records),
+            change_label: if self.current.records > 0 {
+                change_label(self.current.total, self.previous.total, lang)
+            } else {
+                None
+            },
             category_count,
             categories,
             largest_increase,
@@ -713,16 +721,16 @@ impl FinanceSnapshot {
             drivers: self.drivers(current, previous, selected, lang),
             spending: self
                 .compared_flow(selected, current, previous, FlowKind::Spending)
-                .summary(),
+                .summary(lang),
             spending_daily,
             income: self
                 .compared_flow(selected, current, previous, FlowKind::Income)
-                .summary(),
+                .summary(lang),
             budget_minor: (selection.period == ReviewPeriod::Month && selected == Currency::CNY)
                 .then_some(self.budget)
                 .flatten()
                 .map(|budget| budget.to_string()),
-            net_worth: self.net_worth(current),
+            net_worth: self.net_worth(current, lang),
             cash_flow: (selection.period == ReviewPeriod::Month).then(|| {
                 project_cash_flow(
                     finance_review::cash_flow(&self.entries, from.0, to.0, selected),
@@ -748,21 +756,22 @@ impl FinanceSnapshot {
         .map(Some)
     }
 
-    fn net_worth(&self, current: (Day, Day)) -> ReviewNetWorth {
+    fn net_worth(&self, current: (Day, Day), lang: Lang) -> ReviewNetWorth {
         match self.attribution(current) {
             Ok(None) => ReviewNetWorth::NoRecords,
             Ok(Some(Outcome::Complete(a))) => ReviewNetWorth::Complete {
                 start_minor: a.start.to_string(),
                 end_minor: a.end.to_string(),
                 change_minor: a.change().to_string(),
-                contributions: ReviewContributions {
+                change_label: change_label(a.end.into(), a.start.into(), lang),
+                contributions: Box::new(ReviewContributions {
                     income_minor: a.income.to_string(),
                     spending_minor: a.spending.to_string(),
                     investment_minor: a.investment.to_string(),
                     openings_minor: a.openings.to_string(),
                     adjustments_minor: a.adjustments.to_string(),
                     exchange_minor: a.exchange.to_string(),
-                },
+                }),
             },
             Ok(Some(Outcome::Missing(currencies))) => ReviewNetWorth::MissingRates {
                 currencies: currencies.into_iter().map(review_currency).collect(),
@@ -1212,7 +1221,7 @@ mod tests {
     }
 
     #[test]
-    fn review_summary_matches_native_elapsed_finance_and_full_health_periods() {
+    fn review_summary_compares_the_same_elapsed_days_for_finance_and_health() {
         let manifest = Manifest::parse(r#"{"id":"review-test","name":"Review","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-review"],"inputs":{"review":{"max_back":12,"sections":["finance","health","notes"]}}}"#).unwrap();
         let cash = Account::parse("资产:现金").unwrap();
         let food = Account::parse("支出:餐饮").unwrap();
@@ -1236,6 +1245,13 @@ mod tests {
             }),
             health: Some(HealthSnapshot {
                 meals: vec![
+                    (
+                        day("2026-11-02"),
+                        DaySummary {
+                            total: Nutrients::new(350.0, 10.0, 30.0, 5.0),
+                            meals: 1,
+                        },
+                    ),
                     (
                         day("2026-11-15"),
                         DaySummary {
@@ -1297,6 +1313,7 @@ mod tests {
         let f = summary.finance.unwrap();
         assert_eq!(f.spending.current_minor, "12345");
         assert_eq!(f.spending.previous_minor, "1000");
+        assert_eq!(f.spending.change_label.as_deref(), Some("1134.5% more"));
         assert_eq!(
             (f.spending.current_records, f.spending.previous_records),
             (1, 1)
@@ -1314,8 +1331,9 @@ mod tests {
         );
         let h = summary.health.unwrap();
         assert_eq!((h.current.logged_days, h.previous.logged_days), (1, 1));
-        assert_eq!(h.previous.average.unwrap().kcal, 900.0);
-        assert_eq!(h.previous.recovery.steps, Some(1234.0));
+        assert_eq!(h.previous.average.unwrap().kcal, 350.0);
+        assert_eq!(h.previous.recovery.steps, None);
+        assert_eq!(h.previous.weight_days, 0);
         assert_eq!(h.daily[0].kcal, None);
         assert_eq!(h.daily[1].kcal, Some(500.0));
         assert_eq!(h.daily[2].weight_kg, Some(71.0));

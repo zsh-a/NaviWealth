@@ -60,6 +60,18 @@ fn refunds_reduce_totals_and_drilldown_contains_exact_expense_rows() {
 }
 #[test]
 fn elapsed_days_and_completed_calendar_months_compare_fairly() {
+    // November is still open on the 30th. The 31st of October joins
+    // the comparison only once the calendar rolls over to December.
+    assert_eq!(
+        review::comparison_end(
+            date("2026-11-01"),
+            date("2026-11-30"),
+            date("2026-10-01"),
+            date("2026-10-31"),
+            date("2026-11-30")
+        ),
+        date("2026-10-30")
+    );
     assert_eq!(
         review::comparison_end(
             date("2026-11-01"),

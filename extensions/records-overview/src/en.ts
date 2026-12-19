@@ -1,5 +1,7 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
+  // 快捷支出
+  "19s0urq": "Quick expense",
   // 搜索：%{v}
   "143gv1a": "Search: %{v}",
   // 近 %{v} 天

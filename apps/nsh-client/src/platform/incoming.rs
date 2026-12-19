@@ -219,9 +219,17 @@ async fn open(shared: Shared) -> Opened {
         let scratch = path.parent().expect("verified share folder").to_owned();
         let input = bytes.clone();
         let operation = Operation::start("ocr", "ocr.recognize");
-        match blocking(move || navi_ocr::recognize(&input, &scratch)).await {
-            Ok(Some(ocr)) if receipt_text(&ocr) => {
-                match statement_import::enqueue_ocr(&ocr, operation.trace_id()).await {
+        match blocking(move || {
+            let ocr = navi_ocr::recognize(&input, &scratch)?;
+            // Keep the same bounded, metadata-free image as a detailed
+            // capture. A receipt without reviewable pixels stays unsent.
+            let image = photos::prepare_capture(&input, true)?;
+            Some((ocr, image))
+        })
+        .await
+        {
+            Ok(Some((ocr, image))) if receipt_text(&ocr.text) => {
+                match statement_import::enqueue_ocr(ocr, image, operation.trace_id()).await {
                     Ok(added) => {
                         if added {
                             operation.finish_as("success", "ocr.receipt_queued");

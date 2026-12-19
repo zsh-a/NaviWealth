@@ -29,6 +29,8 @@ export type ReviewFlow = {
   current_records: number;
   previous_minor: string;
   previous_records: number;
+  /** Host-formatted relative change, absent without records or a positive base. */
+  change_label: string | null;
   category_count: number;
   /** Largest current totals first, capped at 12. */
   categories: ReviewCategory[];
@@ -43,6 +45,7 @@ export type ReviewNetWorth =
       start_minor: string;
       end_minor: string;
       change_minor: string;
+      change_label: string | null;
       contributions: {
         income_minor: string;
         spending_minor: string;
@@ -285,7 +288,13 @@ export type ReviewReadingRow =
 export type ReviewReadingStatus =
   | { status: "empty" | "in-progress" | "preparing" | "idle" | "running" }
   | { status: "failed"; title: string; detail: string; code: string; setup: boolean }
-  | { status: "done"; by: string; page: Page<ReviewReadingRow> };
+  | {
+      status: "done";
+      by: string;
+      generated_on: string;
+      stale: boolean;
+      page: Page<ReviewReadingRow>;
+    };
 /** Host-filled, paged reading; no direct model access or raw record disclosure. */
 export type ReviewReading = {
   selection: ReviewSelection;
@@ -305,9 +314,9 @@ export type ReviewNotes = { items: { day: string; text: string }[] };
 export type ReviewSummary = {
   selection: ReviewSelection;
   current: ReviewSpan;
-  /** Comparable elapsed finance period. */
+  /** Comparable period for both finance and health, elapsed days for an open period. */
   previous: ReviewSpan;
-  /** Full prior calendar period for health and events. */
+  /** Full prior calendar period for body detail and events. */
   previous_full: ReviewSpan;
   finance: ReviewFinance | null;
   health: ReviewHealth | null;

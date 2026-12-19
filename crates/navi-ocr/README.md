@@ -2,7 +2,7 @@
 
 Sharing one image can produce a payment candidate without a model request. The [incoming-share handler](../../apps/nsh-client/src/platform/incoming.rs) bounds decoding and invokes [the recognizer](src/) on a worker. The [model snapshot](../../third_party/ppocr-v6-tiny/VENDORED.md) ships with the app.
 
-Only complete, high-confidence receipt text goes to the signed parser. Incomplete or conflicting input stays in the unsent composer. Even a parsed image requires [payment review](../../docs/architecture/android/capture.md); recognition does not authorize a ledger write.
+Only complete, high-confidence receipt text goes to the signed parser. Incomplete or conflicting input stays in the unsent composer. Even a parsed image requires [payment review](../../docs/architecture/android/capture.md); recognition does not authorize a ledger write. The candidate includes separate checks for amount, payment time and transaction reference. These indicate what to compare against the shared image, not calibrated probabilities.
 
 ## Check a change
 

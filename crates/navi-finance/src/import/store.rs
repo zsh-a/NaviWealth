@@ -24,8 +24,11 @@ pub struct Correction {
 #[serde(deny_unknown_fields)]
 pub struct Draft {
     pub name: String,
+    /// Cheap identity check for edits, even if a different file has the same name.
+    #[serde(skip)]
+    source_key: i64,
     /// Imports persist validated typed rows, never the picked file or script.
-    pub parsed: statement::Report,
+    pub parsed: Arc<statement::Report>,
     /// Stable snapshot of the pending receipt queue, rather than a picked file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub receipt_batch: bool,
@@ -70,7 +73,7 @@ impl Draft {
         remap(&mut self.selected, keep);
         remap(&mut self.corrections, keep);
         remap(&mut self.payee_overrides, keep);
-        self.parsed.rows = keep
+        let rows = keep
             .iter()
             .enumerate()
             .map(|(new, &old)| {
@@ -79,7 +82,9 @@ impl Draft {
                 row
             })
             .collect();
-        self.parsed.candidates = keep.len();
+        let report = Arc::make_mut(&mut self.parsed);
+        report.rows = rows;
+        report.candidates = keep.len();
         self.prune_pending_purposes();
     }
 
@@ -154,10 +159,10 @@ impl Draft {
         }
         Ok(())
     }
-    pub fn report(&self) -> statement::Report {
+    pub fn report(&self) -> Arc<statement::Report> {
         let mut report = self.parsed.clone();
         if self.combine == Some(true) {
-            super::receipts::group::supplement(&mut report, &self.companions);
+            super::receipts::group::supplement(Arc::make_mut(&mut report), &self.companions);
         }
         report
     }
@@ -286,7 +291,7 @@ impl Draft {
 /// A file parsed and checked away from the UI thread.
 pub struct Prepared {
     pub draft: Draft,
-    pub report: statement::Report,
+    pub report: Arc<statement::Report>,
     pub rows: Vec<Candidate>,
 }
 /// The approved extension parser has already run. Store the exact report,
@@ -298,8 +303,10 @@ pub fn read_parsed(
     journal: Vec<Transaction>,
 ) -> Result<Prepared, Error> {
     report.check_external().map_err(Error::Invalid)?;
+    let report = Arc::new(report);
     let draft = Draft {
         name: name.into(),
+        source_key: 0,
         parsed: report.clone(),
         receipt_batch: false,
         companions: Vec::new(),
@@ -413,14 +420,16 @@ fn write_prepared(connection: &Connection, prepared: &mut Prepared) -> Result<()
     } else {
         prepared.draft.apply_links(&mut prepared.rows);
     }
+    prepared.draft.source_key = connection.query_row("SELECT random()", [], |r| r.get(0))?;
     persist(connection, &prepared.draft, false)
 }
 
 fn persist(connection: &Connection, draft: &Draft, needs_review: bool) -> Result<(), Error> {
     connection.execute(
-        "INSERT INTO finance_import_drafts(singleton,body,needs_review) VALUES(1,?1,?2)
-         ON CONFLICT(singleton) DO UPDATE SET body=excluded.body, needs_review=excluded.needs_review",
-        params![serde_json::to_string(draft)?,needs_review],
+        "INSERT INTO finance_import_drafts(singleton,body,needs_review,source_key) VALUES(1,?1,?2,?3)
+         ON CONFLICT(singleton) DO UPDATE SET body=excluded.body,
+         needs_review=excluded.needs_review, source_key=excluded.source_key",
+        params![serde_json::to_string(draft)?, needs_review, draft.source_key],
     )?;
     Ok(())
 }
@@ -454,8 +463,10 @@ pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
 }
 
 fn stored(connection: &Connection) -> Result<Option<(Draft, bool)>, Error> {
-    let mut query =
-        connection.prepare("SELECT singleton,body,needs_review FROM finance_import_drafts")?;
+    let mut query = connection.prepare(
+        "SELECT d.singleton,d.body,d.needs_review,e.decisions,d.source_key
+            FROM finance_import_drafts d LEFT JOIN finance_import_edits e USING(singleton)",
+    )?;
     let mut rows = query.query([])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
@@ -464,6 +475,8 @@ fn stored(connection: &Connection) -> Result<Option<(Draft, bool)>, Error> {
         return Err(Error::Invalid("import draft key"));
     }
     let body: String = row.get(1)?;
+    let edits: Option<String> = row.get(3)?;
+    let source_key = row.get(4)?;
     let stale = match row.get::<_, i64>(2)? {
         0 => false,
         1 => true,
@@ -472,7 +485,21 @@ fn stored(connection: &Connection) -> Result<Option<(Draft, bool)>, Error> {
     if rows.next()?.is_some() {
         return Err(Error::Invalid("multiple import drafts"));
     }
-    let draft: Draft = serde_json::from_str(&body)?;
+    let mut draft: Draft = serde_json::from_str(&body)?;
+    draft.source_key = source_key;
+    if let Some(edits) = edits {
+        if draft.receipt_batch {
+            return Err(Error::Invalid("file edits on receipts"));
+        }
+        (
+            draft.rules,
+            draft.selected,
+            draft.corrections,
+            draft.refunds,
+            draft.payee_overrides,
+            draft.pending_purposes,
+        ) = serde_json::from_str(&edits)?;
+    }
     check(&draft)?;
     Ok(Some((draft, stale)))
 }
@@ -518,6 +545,11 @@ fn check(draft: &Draft) -> Result<(), Error> {
     } else if draft.combine.is_some() {
         return Err(Error::Invalid("no receipts to compare"));
     }
+    check_choices(draft)
+}
+
+fn check_choices(draft: &Draft) -> Result<(), Error> {
+    let report = &draft.parsed;
     if report.candidates == 0
         || !report.accounts_for_every_candidate()
         || draft
@@ -545,6 +577,51 @@ fn check(draft: &Draft) -> Result<(), Error> {
     check_payee_overrides(&draft.payee_overrides)?;
     Ok(())
 }
+/// Persist only the mutable choices of the current file. Full replacements,
+/// receipt groups and changes to the ledger go through the normal save path.
+pub fn save_edit(connection: &Connection, old: &Draft, draft: &Draft) -> Result<(), Error> {
+    if old.receipt_batch
+        || draft.receipt_batch
+        || !Arc::ptr_eq(&old.parsed, &draft.parsed)
+        || !Arc::ptr_eq(&old.journal, &draft.journal)
+        || old.name != draft.name
+        || old.baseline_rules != draft.baseline_rules
+        || !draft.companions.is_empty()
+        || draft.combine.is_some()
+    {
+        return save(connection, draft);
+    }
+    draft.check_purposes()?;
+    draft.check_active_accounts(connection)?;
+    check_choices(draft)?;
+    let decisions = serde_json::to_string(&(
+        &draft.rules,
+        &draft.selected,
+        &draft.corrections,
+        &draft.refunds,
+        &draft.payee_overrides,
+        &draft.pending_purposes,
+    ))?;
+    let written = connection.execute(
+        "INSERT INTO finance_import_edits(singleton,decisions)
+         SELECT singleton,?1 FROM finance_import_drafts
+         WHERE singleton=1 AND needs_review=0 AND source_key=?2
+         ON CONFLICT(singleton) DO UPDATE SET decisions=excluded.decisions",
+        params![decisions, old.source_key],
+    )?;
+    if written == 0 {
+        let current = active(connection)?.ok_or(Error::RecordChanged)?;
+        if current.source_key != old.source_key
+            || current.parsed != old.parsed
+            || current.name != old.name
+        {
+            return Err(Error::RecordChanged);
+        }
+        return save(connection, draft);
+    }
+    Ok(())
+}
+
 pub fn save(connection: &Connection, draft: &Draft) -> Result<(), Error> {
     draft.check_purposes()?;
     draft.check_active_accounts(connection)?;
@@ -759,8 +836,9 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
     }
     if draft.receipt_batch {
         draft.validate_receipts(&tx)?;
+        super::receipts::ocr::check_reviewed(&tx, &draft.parsed)?;
     }
-    let rows = draft.review();
+    let mut rows = draft.review();
     let selected: Vec<_> = rows
         .iter()
         .enumerate()
@@ -797,21 +875,31 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
             }
         }
     }
+    let entries = selected
+        .iter()
+        .map(|(_, c)| {
+            c.transaction
+                .as_ref()
+                .ok_or(Error::Invalid("missing import transaction"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    repository::save_entries_in_transaction(&tx, entries.iter().copied())?;
     let mut consumed_receipts = Vec::new();
-    for (_, c) in &selected {
-        let entry = c
-            .transaction
-            .as_ref()
-            .ok_or(Error::Invalid("missing import transaction"))?;
-        repository::save_in_transaction(&tx, entry)?;
+    let pending_receipts = super::receipts::count(&tx)?;
+    for ((_, c), entry) in selected.iter().zip(entries) {
         if let Source::Statement { provider, id } = &entry.source {
-            let evidence = super::receipts::consume_matching(
-                &tx,
-                provider,
-                id,
-                c.row.amount,
-                &c.row.currency,
-            )?;
+            let evidence = if consumed_receipts.len() < pending_receipts {
+                super::receipts::consume_matching(
+                    &tx,
+                    provider,
+                    id,
+                    c.row.amount,
+                    &c.row.currency,
+                    c.row.at.date(),
+                )?
+            } else {
+                None
+            };
             let mode = if draft.receipt_batch {
                 "review"
             } else {
@@ -871,13 +959,15 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
             params![1],
         )?;
     }
+    let indices = selected.into_iter().map(|(i, _)| i).collect::<Vec<_>>();
     let receipt = Receipt {
         name: draft.name.clone(),
-        entries: selected
+        entries: indices
             .into_iter()
-            .map(|(_, c)| {
-                c.transaction
-                    .clone()
+            .map(|i| {
+                rows[i]
+                    .transaction
+                    .take()
                     .expect("selected validated transaction")
             })
             .collect(),
@@ -939,6 +1029,232 @@ mod tests {
         d
     }
     #[test]
+    fn large_file_edits_leave_source_untouched_and_expire_with_review() {
+        let db = db();
+        let mut report = pair();
+        let template = report.rows[0].clone();
+        report.rows = (1..=10_000)
+            .map(|i| {
+                let mut row = template.clone();
+                row.reference = Some(format!("trade-{i}"));
+                row.line = Some(i);
+                row
+            })
+            .collect();
+        report.candidates = report.rows.len();
+        let old = create(&db, "review.csv", report).unwrap();
+        let mut draft = old.clone();
+        assert!(Arc::ptr_eq(&old.parsed, &draft.report()));
+        draft.rules.remember_method(
+            Provider::Alipay,
+            "银行卡",
+            Account::parse("资产:银行").unwrap(),
+        );
+        draft.selected.insert(4_999, false);
+        db.execute_batch(
+            "CREATE TRIGGER reject_rewrite BEFORE UPDATE OF body ON finance_import_drafts
+            BEGIN SELECT RAISE(ABORT,'source rewritten'); END;",
+        )
+        .unwrap();
+        save_edit(&db, &old, &draft).unwrap();
+        let mut last = draft.clone();
+        last.payee_overrides.insert(8_000, "Grocer".into());
+        save_edit(&db, &draft, &last).unwrap();
+        let (source, choices): (i64, i64) = db
+            .query_row(
+                "SELECT length(CAST(body AS BLOB)),length(CAST(decisions AS BLOB))
+            FROM finance_import_drafts JOIN finance_import_edits USING(singleton)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        eprintln!("10,000 rows: {source} source bytes, {choices} bytes per edit");
+        assert!(choices < 512 && source > 1_000_000);
+        assert_eq!(active(&db).unwrap().as_ref(), Some(&last));
+        let started = std::time::Instant::now();
+        let receipt = confirm(&db, &last).unwrap().unwrap();
+        eprintln!("10,000-row confirmation: {:?}", started.elapsed());
+        assert_eq!(receipt.entries().len(), 9_999);
+        assert_eq!(repository::transactions(&db).unwrap().len(), 9_999);
+        assert!(active(&db).unwrap().is_none());
+        let next = create(&db, "review.csv", pair()).unwrap();
+        assert!(matches!(
+            save_edit(&db, &draft, &last),
+            Err(Error::RecordChanged)
+        ));
+        assert_eq!(active(&db).unwrap(), Some(next));
+    }
+
+    #[test]
+    fn history_tracks_current_differences_without_counting_file_rows_as_capture() {
+        use crate::import::{
+            audit::history::{self, Reason},
+            receipts,
+        };
+        let db = db();
+        let not_mapped = create(&db, "first.csv", pair()).unwrap();
+        assert!(history::save(&db, &not_mapped).is_err());
+        discard(&db).unwrap();
+        let draft = mapped(&db);
+        assert!(history::recent(&db, 4, None, 0).unwrap().is_empty());
+        let mut one = pair();
+        one.rows.truncate(1);
+        one.rows[0].line = Some(1);
+        one.candidates = 1;
+        receipts::enqueue_from(&db, &one, None, "capture").unwrap();
+        history::save(&db, &draft).unwrap();
+        let first = history::recent(&db, 4, Some(1), 1).unwrap().remove(0);
+        assert_eq!(
+            (
+                first.total,
+                first.captured,
+                first.matched_then,
+                first.outstanding
+            ),
+            (2, 1, 0, 2)
+        );
+        assert_eq!(first.differences.len(), 1);
+        assert_eq!(first.differences[0].reason, Reason::Unmatched);
+        assert!(!first.changed);
+        assert!(repository::transactions(&db).unwrap().is_empty());
+        let batch = confirm(&db, &draft).unwrap().unwrap();
+        let after = history::recent(&db, 4, Some(1), 2).unwrap().remove(0);
+        assert_eq!((after.outstanding, after.captured), (0, 1));
+        assert!(after.changed);
+        let second = mapped(&db);
+        history::save(&db, &second).unwrap();
+        let latest = || history::recent(&db, 1, Some(2), 12).unwrap().remove(0);
+        let then = latest();
+        assert_eq!((then.matched_then, then.expenses, then.captured), (2, 2, 1));
+        assert!(!then.changed);
+        let mut changed = batch.entries()[1].clone();
+        for p in &mut changed.postings {
+            p.amount *= 2;
+        }
+        repository::save(&db, &changed).unwrap();
+        assert!(matches!(
+            history::save(&db, &second),
+            Err(Error::RecordChanged)
+        ));
+        let changed_report = latest();
+        assert!(changed_report.changed);
+        assert_eq!(changed_report.differences[0].reason, Reason::Different);
+        assert_eq!(
+            changed_report.differences[0].transaction.as_ref(),
+            Some(&changed.id)
+        );
+        repository::remove(&db, &changed.id).unwrap();
+        let removed = latest();
+        assert_eq!(removed.differences[0].reason, Reason::Unmatched);
+        assert_eq!(removed.captured, 1);
+        discard(&db).unwrap();
+        let tx = db.unchecked_transaction().unwrap();
+        let renamed = Account::parse("资产:新名字").unwrap();
+        repository::rename_account(&tx, &removed.account, &renamed).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(latest().account, renamed);
+        history::validate(&db).unwrap();
+        db.execute(
+            "UPDATE finance_reconciliations SET body='{}' WHERE id=1",
+            [],
+        )
+        .unwrap();
+        assert!(history::validate(&db).is_err());
+    }
+
+    #[test]
+    fn wrong_day_is_not_a_match_or_capture_even_with_the_same_reference_and_amount() {
+        use crate::import::{
+            audit::{self, history},
+            receipts,
+        };
+        let conn = db();
+        let draft = mapped(&conn);
+        let wrong_day = "2026-07-01T19:30:00".parse().unwrap();
+        let mut pending = pair();
+        pending.rows.truncate(1);
+        pending.rows[0].line = Some(1);
+        pending.rows[0].at = wrong_day;
+        pending.candidates = 1;
+        receipts::enqueue_from(&conn, &pending, None, "capture").unwrap();
+        history::save(&conn, &draft).unwrap();
+        assert_eq!(history::recent(&conn, 1, None, 0).unwrap()[0].captured, 0);
+        confirm(&conn, &draft).unwrap().unwrap();
+        assert_eq!(receipts::count(&conn).unwrap(), 1);
+
+        let conn = db();
+        let draft = mapped(&conn);
+        pending.rows[0].at = draft.parsed.rows[0].at;
+        receipts::enqueue_from(&conn, &pending, None, "capture").unwrap();
+        let batch = confirm(&conn, &draft).unwrap().unwrap();
+        let mut edited = batch.entries()[0].clone();
+        edited.at = wrong_day;
+        repository::save(&conn, &edited).unwrap();
+        let draft = mapped(&conn);
+        let preview = audit::audit(&draft, &draft.review());
+        assert_eq!(preview.date_changes, [0]);
+        assert_eq!(preview.matched, 1);
+        history::save(&conn, &draft).unwrap();
+        let saved = history::recent(&conn, 1, Some(1), 10).unwrap().remove(0);
+        assert_eq!(
+            (saved.captured, saved.matched_then, saved.outstanding),
+            (0, 1, 1)
+        );
+        assert!(!saved.changed);
+        assert_eq!(saved.uncaptured.len(), 2);
+        assert_eq!(saved.uncaptured[0].transaction.as_ref(), Some(&edited.id));
+    }
+
+    #[test]
+    fn history_scopes_reverse_comparisons_and_excludes_repeated_rows_and_income() {
+        use crate::import::audit::history::{self, Reason};
+        let db = db();
+        let draft = mapped(&db);
+        let batch = confirm(&db, &draft).unwrap().unwrap();
+        let mut manual = batch.entries()[0].clone();
+        manual.id = "m".into();
+        manual.source = Source::Manual;
+        repository::save(&db, &manual).unwrap();
+        let mut report = pair();
+        report.rows[1].reference = Some("another".into());
+        report.rows[1].amount = 1000;
+        report.rows[1].kind = Kind::Income;
+        report.rows[1].payment_method = Some("钱包".into());
+        let mut repeat = report.rows[0].clone();
+        repeat.line = Some(5);
+        report.rows.push(repeat);
+        report.candidates = 3;
+        let mut file = create(&db, "compare.csv", report).unwrap();
+        file.rules.remember_method(
+            Provider::Alipay,
+            "钱包",
+            Account::parse("资产:钱包").unwrap(),
+        );
+        save(&db, &file).unwrap();
+        history::save(&db, &file).unwrap();
+        let reports = history::recent(&db, 4, None, 0).unwrap();
+        assert_eq!(reports.len(), 2);
+        let wallet = reports.iter().find(|r| r.account.name() == "钱包").unwrap();
+        assert_eq!(
+            (wallet.expenses, wallet.total, wallet.outstanding),
+            (0, 1, 1)
+        );
+        let bank = reports.iter().find(|r| r.account.name() == "银行").unwrap();
+        assert_eq!(
+            (bank.expenses, bank.total, bank.captured, bank.outstanding),
+            (1, 1, 0, 1)
+        );
+        assert!(!bank.changed);
+        let expanded = history::recent(&db, 4, Some(bank.id), 1).unwrap();
+        let detail = expanded.iter().find(|r| r.id == bank.id).unwrap();
+        assert_eq!(detail.differences[0].reason, Reason::LedgerOnly);
+        assert_eq!(
+            detail.differences[0].transaction.as_ref(),
+            Some(&batch.entries()[1].id)
+        );
+    }
+
+    #[test]
     fn audit_is_directional_and_never_decides_to_post() {
         use crate::import::audit::{
             Clue, audit, explain, ledger_only, missing_rules, reverse_range,
@@ -955,7 +1271,7 @@ mod tests {
             id: "other".into(),
         };
         let period = (None, day);
-        let reports = vec![d.parsed.clone()];
+        let reports = vec![d.parsed.as_ref().clone()];
         assert_eq!(missing_rules(&reports, &d.rules), (0, 1));
         assert_eq!(
             explain(&bank, period, -7800, &[], &reports, None, &d.rules).len(),
@@ -1046,7 +1362,7 @@ mod tests {
                 .get("text")
                 .is_none()
         );
-        assert_eq!(resumed.report(), report);
+        assert_eq!(*resumed.report(), report);
         assert_eq!(resumed.review()[0].status, Status::New);
         let receipt = confirm(&db, &resumed).unwrap().unwrap();
         let journal = repository::transactions(&db).unwrap();
@@ -1089,7 +1405,7 @@ mod tests {
         .unwrap();
         keep_prepared(&db, &mut prepared).unwrap();
         let mut stored = active(&db).unwrap().unwrap();
-        stored.parsed.rows[0].amount = i64::MIN;
+        Arc::make_mut(&mut stored.parsed).rows[0].amount = i64::MIN;
         assert!(save(&db, &stored).is_err());
         db.execute(
             "UPDATE finance_import_drafts SET body=?1",
@@ -1342,6 +1658,8 @@ mod tests {
         )
         .unwrap();
         db.execute_batch(include_str!("../compact_drafts.sql"))
+            .unwrap();
+        db.execute_batch(include_str!("../reconciliation.sql"))
             .unwrap();
         let resumed = active(&db).unwrap().unwrap();
         assert_eq!(resumed.journal.len(), 10_000);

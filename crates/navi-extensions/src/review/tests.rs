@@ -11,14 +11,14 @@ fn summary() -> ReviewSummary {
     let previous = json!({"logged_days":0,"average":null,"weight_days":0,"weight_change_kg":null,"recovery":recovery});
     let current = json!({"logged_days":1,"average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"weight_days":1,"weight_change_kg":-0.2,"recovery":recovery});
     let daily: Vec<_> = (1..=5).map(|day| json!({"day":format!("2026-12-{day:02}"),"kcal":if day==5 {json!(340)} else {Value::Null},"weight_kg": if day==5 {json!(65.0)} else {Value::Null}})).collect();
-    let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"category_count":1,"categories":[{"current_present":true,"previous_present":false,"name":"Meals","account":"支出:餐饮","current_minor":"100","previous_minor":"0"}]});
-    let income = json!({"current_minor":"1000","current_records":1,"previous_minor":"0","previous_records":0,"category_count":0,"categories":[]});
+    let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"change_label":null,"category_count":1,"categories":[{"current_present":true,"previous_present":false,"name":"Meals","account":"支出:餐饮","current_minor":"100","previous_minor":"0"}]});
+    let income = json!({"current_minor":"1000","current_records":1,"previous_minor":"0","previous_records":0,"change_label":null,"category_count":0,"categories":[]});
     serde_json::from_value(json!({
         "selection":{"period":"month","back":0,"currency":"CNY"},
         "current":{"from":"2026-12-01","to":"2026-12-05"},
         "previous":{"from":"2026-11-01","to":"2026-11-05"},
         "previous_full":{"from":"2026-11-01","to":"2026-11-30"},
-        "finance":{"spending":spending,"drivers":{"current":{"purchases":1,"routine_minor":"100","fixed_minor":"0","one_off_minor":"0","refunds_minor":"0"},"previous":{"purchases":0,"routine_minor":"0","fixed_minor":"0","one_off_minor":"0","refunds_minor":"0"},"new_merchants":0,"new_merchant_minor":"0","leading":null},"spending_daily":[],"income":income,"budget_minor":"300000","cash_flow":{"status":"empty"},"net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
+        "finance":{"spending":spending,"drivers":{"current":{"purchases":1,"routine_minor":"100","fixed_minor":"0","one_off_minor":"0","refunds_minor":"0"},"previous":{"purchases":0,"routine_minor":"0","fixed_minor":"0","one_off_minor":"0","refunds_minor":"0"},"new_merchants":0,"new_merchant_minor":"0","leading":null},"spending_daily":[],"income":income,"budget_minor":"300000","cash_flow":{"status":"empty"},"net_worth":{"status":"complete","start_minor":"9007199254740993","end_minor":"9007199254741893","change_minor":"900","change_label":"<0.1% more","contributions":{"income_minor":"1000","spending_minor":"-100","investment_minor":"0","openings_minor":"0","adjustments_minor":"0","exchange_minor":"0"}}},
         "health":{"current":current,"previous":previous,"daily":daily,"garmin_connected":false,"garmin_covered":false,"goal_kcal":null},
         "events":{"total":1,"items":[{"owner":"tracker","owner_name":"Tracker","name":"Walk","kind":"walk","unit":"times","current":"1","previous":"0","daily":["0","0","0","0","1"]}]},
         "notes":{"items":[{"day":"2026-12-05","text":"Good day"}]}
@@ -53,6 +53,13 @@ pub(crate) fn large_summary() -> ReviewSummary {
     finance.spending.previous_minor = i128::MAX.to_string();
     finance.drivers.current.routine_minor = i128::MAX.to_string();
     finance.spending.previous_records = 1;
+    finance.spending.change_label = Some("🌿".repeat(80));
+    finance.income.previous_records = 1;
+    finance.income.previous_minor = i128::MAX.to_string();
+    finance.income.change_label = Some("🌿".repeat(80));
+    if let ReviewNetWorth::Complete { change_label, .. } = &mut finance.net_worth {
+        *change_label = Some("🌿".repeat(80));
+    }
     finance.drivers.previous = finance.drivers.current.clone();
     let bucket = ReviewCashBucket {
         label: "🌿".repeat(160),
@@ -160,7 +167,16 @@ fn reading_manifest() -> Manifest {
 }
 
 fn reading_detail(status: ReviewReadingStatus) -> ReviewReadingDetail {
-    let summary = summary();
+    let mut summary = summary();
+    if !matches!(status, ReviewReadingStatus::InProgress) {
+        summary.selection.back = 1;
+        summary.current = summary.previous_full;
+        summary.previous = ReviewSpan {
+            from: "2026-10-01".into(),
+            to: "2026-10-31".into(),
+        };
+        summary.previous_full = summary.previous.clone();
+    }
     ReviewReadingDetail {
         selection: summary.selection,
         current: summary.current,
@@ -174,6 +190,8 @@ fn reading_detail(status: ReviewReadingStatus) -> ReviewReadingDetail {
 fn reading_status_and_rows_are_bounded_and_exact() {
     let manifest = reading_manifest();
     let detail = reading_detail(ReviewReadingStatus::Done {
+        stale: false,
+        generated_on: "2026-12-01".into(),
         by: "Model".into(),
         page: Page {
             offset: 0,
@@ -205,6 +223,7 @@ fn reading_status_and_rows_are_bounded_and_exact() {
     let wire = serde_json::to_value(&detail).unwrap();
     for (pointer, bad) in [
         ("/status/by", json!("界".repeat(201))),
+        ("/status/generated_on", json!("2026-11-31")),
         ("/status/page/total", json!(5)),
         ("/status/page/items/0/text", json!("")),
         ("/status/page/items/0/text", json!("界".repeat(161))),
@@ -277,6 +296,8 @@ fn reading_largest_fact_page_stays_under_ordinary_query_cap() {
         value: "🌿".repeat(400),
     };
     let detail = reading_detail(ReviewReadingStatus::Done {
+        stale: false,
+        generated_on: "2026-12-01".into(),
         by: "🌿".repeat(200),
         page: Page {
             offset: 0,
@@ -355,8 +376,38 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
         id: "open".into(),
         payload: None,
     };
-    let command = |target| Effect::Command {
+    let reading = |selection, target| Effect::Command {
         command: Command::ReviewReading { selection, target },
+    };
+    for period in [ReviewPeriod::Week, ReviewPeriod::Month] {
+        let active = ReviewSelection {
+            period,
+            ..selection
+        };
+        assert!(
+            reading(active, ReviewReadingTarget::Generate)
+                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .is_err()
+        );
+        assert!(
+            reading(
+                active,
+                ReviewReadingTarget::Ask {
+                    question: "What changed?".into()
+                }
+            )
+            .check_context(&manifest, &grants, &inputs, Some(&action))
+            .is_ok()
+        );
+    }
+    let command = |target| {
+        reading(
+            ReviewSelection {
+                back: 1,
+                ..selection
+            },
+            target,
+        )
     };
     for target in [
         ReviewReadingTarget::Generate,
@@ -1854,6 +1905,20 @@ fn day_commands_use_declared_sections_and_exact_period() {
 }
 
 #[test]
+fn an_open_short_month_compares_only_elapsed_days_on_its_last_day() {
+    let span = |from: &str, to: &str| ReviewSpan {
+        from: from.into(),
+        to: to.into(),
+    };
+    let current = span("2026-11-01", "2026-11-30");
+    let previous = span("2026-10-01", "2026-10-30");
+    let full = span("2026-10-01", "2026-10-31");
+    let today = civil("2026-11-30").unwrap();
+    assert!(check_spans(summary().selection, &current, &previous, &full, today).is_ok());
+    assert!(check_spans(summary().selection, &current, &full, &full, today).is_err());
+}
+
+#[test]
 fn selected_projection_is_strict_and_money_is_exact() {
     let manifest = manifest();
     let good = summary();
@@ -1867,6 +1932,8 @@ fn selected_projection_is_strict_and_money_is_exact() {
             json!({"status":"missing-rates","currencies":["CNY"]}),
         ),
         ("/finance/net_worth/change_minor", json!("901")),
+        ("/finance/net_worth/change_label", json!(null)),
+        ("/finance/spending/change_label", json!("unchanged")),
         (
             "/finance/net_worth/contributions/spending_minor",
             json!("100"),
@@ -1875,6 +1942,7 @@ fn selected_projection_is_strict_and_money_is_exact() {
         ("/finance/spending/categories/0/current_minor", json!(100)),
         ("/finance/spending/category_count", json!(2)),
         ("/health/current/logged_days", json!(2)),
+        ("/health/previous/weight_days", json!(6)),
         ("/health/current/average", json!(null)),
         ("/health/current/recovery/sleep_seconds", json!(1234.0)),
         ("/health/daily/0/day", json!("2026-12-02")),

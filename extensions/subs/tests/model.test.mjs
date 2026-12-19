@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   cashFlow,
   reminderKey,
+  reminderBills,
   detect,
   nextDate,
   parseMinor,
@@ -217,4 +218,14 @@ test("cash flow rolls February, separates repayment and expense and never pools 
   assert.equal(week.projections[1].closing,-3000n);
   assert.equal(week.projections[2].closing,null);
   assert.equal(cashFlow(result.active,today,30,accounts).calendar[2].day,"2026-03-01");
+});
+
+test("a reminder opens exactly its occurrence or the same-day debits behind its shortfall", () => {
+  const a = { ...manual, key: "a", account: "资产:Cash", kind: "expense" };
+  const b = { ...a, key: "b", kind: "repayment" };
+  const plans = [a, b, { ...a, key: "c", kind: "income" }, { ...a, key: "d", account: "资产:Other" }];
+  const gap = reminderKey(a.due, a.account, [b, a], true);
+  assert.deepEqual(reminderBills(plans, gap), [a, b]);
+  assert.deepEqual(reminderBills(plans.slice(1), gap), []);
+  assert.deepEqual(reminderBills(plans, reminderKey(a.due, a.account, [b], false)), [b]);
 });

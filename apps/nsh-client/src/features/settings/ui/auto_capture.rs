@@ -1,5 +1,7 @@
 //! Settings for the three independent Android payment-capture channels.
 
+mod history;
+
 use nsh_base::button;
 use nsh_core::{element::NavPage, prelude::*};
 
@@ -406,14 +408,6 @@ fn quality_summary(q: Quality, stats: Option<((usize, usize), Activity)>) -> imp
             copy("Merchants", "商户")
         ));
     }
-    if let Some((matched, compared)) = statement_import::last_audit() {
-        lines.push(format!(
-            "{} {}/{}",
-            copy("Last file matched this session", "本次运行最近账单匹配"),
-            matched,
-            compared
-        ));
-    }
     view().gap_1().children(
         lines
             .into_iter()
@@ -657,6 +651,7 @@ pub fn auto_capture_page() -> NavPage {
                         .child(sms_channel()))
             }))
             .child(super::rules::group())
+            .child(history::section())
             .child(when(|| overview().available > 0, recent_receipts))
             .child(settings_kit::section(|| copy("Review & troubleshoot", "核对与排查"),
                 view().overflow_hidden()

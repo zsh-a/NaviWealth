@@ -49,10 +49,18 @@ pub const TABLES: &[(&str, &str)] = &[
     ("finance_receipt_duplicates", "day,hits"),
     ("finance_refunds", "refund_id,purchase_id"),
     ("finance_mapping_rules", "kind, provider, pattern, account"),
-    ("finance_import_drafts", "singleton, body, needs_review"),
+    (
+        "finance_import_drafts",
+        "singleton, body, needs_review, source_key",
+    ),
+    ("finance_import_edits", "singleton,decisions"),
+    (
+        "finance_reconciliations",
+        "id,provider,account,first_day,last_day,checked,body",
+    ),
     (
         "finance_receipt_queue",
-        "ordinal,provider,reference,body,trace_id,origin",
+        "ordinal,provider,reference,body,trace_id,origin,image,ocr_flags",
     ),
     (
         "finance_balance_checks",
@@ -347,6 +355,7 @@ pub fn rename_account(
         ("finance_postings", "account"),
         ("finance_mapping_rules", "account"),
         ("finance_balance_checks", "account"),
+        ("finance_reconciliations", "account"),
         ("finance_trades", "cash"),
     ] {
         tx.execute(
@@ -368,10 +377,11 @@ fn account(text: &str) -> Result<Account, Error> {
 }
 
 fn keep_account(connection: &Connection, account: &Account) -> Result<(), Error> {
-    connection.execute(
-        "INSERT INTO finance_accounts (name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
-        [account.as_str()],
-    )?;
+    connection
+        .prepare_cached(
+            "INSERT INTO finance_accounts (name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
+        )?
+        .execute([account.as_str()])?;
     Ok(())
 }
 
@@ -490,23 +500,35 @@ pub fn save_with_merchant_rule(
 /// Joins the host's draft-confirmation transaction so the ledger write and
 /// removal of its draft either both happen or neither does.
 pub fn save_in_transaction(tx: &sqlite::Transaction<'_>, entry: &Transaction) -> Result<(), Error> {
-    require_regular_entry(entry)?;
+    save_entries_in_transaction(tx, [entry])
+}
+
+/// The set of archived accounts cannot change while a confirmed batch is written.
+pub(crate) fn save_entries_in_transaction<'a>(
+    tx: &sqlite::Transaction<'_>,
+    entries: impl IntoIterator<Item = &'a Transaction>,
+) -> Result<(), Error> {
     let archived = archived_accounts(tx)?;
-    for posting in entry
-        .own_postings()
-        .filter(|p| archived.contains(&p.account))
-    {
-        // Allow an existing entry to keep its original, now archived account.
-        let was_used: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM finance_postings WHERE transaction_id=?1 AND account=?2)",
-            params![entry.id, posting.account.as_str()],
-            |r| r.get(0),
-        )?;
-        if !was_used {
-            return Err(Error::Invalid("archived account"));
+    for entry in entries {
+        require_regular_entry(entry)?;
+        for posting in entry
+            .own_postings()
+            .filter(|p| archived.contains(&p.account))
+        {
+            // Allow an existing entry to keep its original, now archived account.
+            let was_used: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM finance_postings
+                 WHERE transaction_id=?1 AND account=?2)",
+                params![entry.id, posting.account.as_str()],
+                |r| r.get(0),
+            )?;
+            if !was_used {
+                return Err(Error::Invalid("archived account"));
+            }
         }
+        write_entry(tx, entry)?;
     }
-    write_entry(tx, entry)
+    Ok(())
 }
 
 fn require_regular_entry(entry: &Transaction) -> Result<(), Error> {
@@ -546,26 +568,40 @@ fn write_entry(tx: &sqlite::Transaction<'_>, entry: &Transaction) -> Result<(), 
         crate::journal::ExpenseType::Fixed => "fixed",
         crate::journal::ExpenseType::OneOff => "one_off",
     };
-    tx.execute(
-        "INSERT INTO finance_transactions (id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected)
+    tx.prepare_cached(
+        "INSERT INTO finance_transactions (id, at, payee, note, source, source_provider,
+         source_id, expense_type, category_corrected)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT(id) DO UPDATE SET expense_type=excluded.expense_type,category_corrected=excluded.category_corrected,at=excluded.at, payee=excluded.payee, note=excluded.note,
-         source=excluded.source, source_provider=excluded.source_provider, source_id=excluded.source_id",
-        params![
-            entry.id, entry.at.to_string(), entry.payee, entry.note,
-            serde_json::to_string(&entry.source)?, provider, source_id,
-            expense_type, entry.category_corrected
-        ],
+         ON CONFLICT(id) DO UPDATE SET expense_type=excluded.expense_type,
+         category_corrected=excluded.category_corrected, at=excluded.at, payee=excluded.payee,
+         note=excluded.note, source=excluded.source, source_provider=excluded.source_provider,
+         source_id=excluded.source_id",
+    )?
+    .execute(params![
+        entry.id,
+        entry.at.to_string(),
+        entry.payee,
+        entry.note,
+        serde_json::to_string(&entry.source)?,
+        provider,
+        source_id,
+        expense_type,
+        entry.category_corrected
+    ])?;
+    let replaced = tx
+        .prepare_cached("DELETE FROM finance_postings WHERE transaction_id=?1")?
+        .execute([&entry.id])?
+        > 0;
+    let mut insert = tx.prepare_cached(
+        "INSERT INTO finance_postings (transaction_id, position, account, amount) VALUES (?1, ?2, ?3, ?4)",
     )?;
-    let replaced = tx.execute(
-        "DELETE FROM finance_postings WHERE transaction_id=?1",
-        [&entry.id],
-    )? > 0;
     for (position, posting) in entry.postings.iter().enumerate() {
-        tx.execute(
-            "INSERT INTO finance_postings (transaction_id, position, account, amount) VALUES (?1, ?2, ?3, ?4)",
-            params![entry.id, position as i64, posting.account.as_str(), posting.amount],
-        )?;
+        insert.execute(params![
+            entry.id,
+            position as i64,
+            posting.account.as_str(),
+            posting.amount
+        ])?;
     }
     if replaced && !crate::import::refunds::links(tx, &entry.id)?.is_empty() {
         crate::import::refunds::validate(tx, &transactions(tx)?)?;
@@ -861,7 +897,10 @@ pub(crate) fn save_rules_in_transaction(
 
 /// Validates imported databases independently of their declared constraints.
 pub fn validate(connection: &Connection) -> Result<(), Error> {
-    validated_ledger(connection).map(|_| ())
+    validated_ledger(connection)?;
+    // Reconciliation snapshots are not ledger inputs. Validate all on restore,
+    // and only the requested pages when browsing the local history.
+    crate::import::audit::history::validate(connection)
 }
 
 /// Full integrity validation with the exact checked ledger rows returned to

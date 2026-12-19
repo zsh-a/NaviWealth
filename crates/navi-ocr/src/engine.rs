@@ -7,7 +7,7 @@ use rusto_core::{
 };
 use std::{collections::BTreeMap, fs, io::Cursor, path::Path, sync::Mutex};
 
-use crate::{Line, candidate_from_lines};
+use crate::{Candidate, Line, candidate_from_lines};
 
 const DET_MODEL: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -69,7 +69,7 @@ pub fn recognize_lines(bytes: &[u8], scratch: &Path) -> Result<Vec<Line>, OcrErr
 
 /// Normalize a complete receipt candidate; anything uncertain remains an
 /// ordinary image share for the caller. Does not parse or save a payment.
-pub fn recognize(bytes: &[u8], scratch: &Path) -> Option<String> {
+pub fn recognize(bytes: &[u8], scratch: &Path) -> Option<Candidate> {
     candidate_from_lines(&recognize_lines(bytes, scratch).ok()?)
 }
 

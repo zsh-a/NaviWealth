@@ -212,8 +212,30 @@ function ReadingContent(props: {
           </Stack>
         );
       case "done": {
+        const regenerate = (
+          <View style={{ alignItems: "flex-start" }}>
+            <Action
+              label={status.stale ? tr("更新解读") : tr("重新生成")}
+              variant={status.stale ? "tonal" : "quiet"}
+              size="compact"
+              id="generate-reading"
+              disabled={props.disabled}
+              run={() => props.execute({ type: "generate" })}
+            />
+          </View>
+        );
+        const notice = status.stale && (
+          <Stack gap={6}>
+            <Label>{tr("汇总已变化，原解读生成于 %{date}。", { date: status.generated_on })}</Label>
+            {regenerate}
+          </Stack>
+        );
+        if (props.compact && notice) {
+          return notice;
+        }
         return (
           <Stack gap={8}>
+            {notice}
             {props.query ? (
               <ContinuousList
                 items={entries()}
@@ -250,22 +272,12 @@ function ReadingContent(props: {
               </Footnote>
             )}
             <Footnote>
-              {tr("模型 · %{by} · 数字来自你的记录，查看来源可核对应用计算依据。", {
+              {tr("%{date} · %{by} · 查看来源可核对生成时的数字。", {
+                date: status.generated_on,
                 by: status.by,
               })}
             </Footnote>
-            {!props.compact && (
-              <View style={{ alignItems: "flex-start" }}>
-                <Action
-                  label={tr("重新生成")}
-                  variant="quiet"
-                  size="compact"
-                  id="generate-reading"
-                  disabled={props.disabled}
-                  run={() => props.execute({ type: "generate" })}
-                />
-              </View>
-            )}
+            {!props.compact && !status.stale && regenerate}
           </Stack>
         );
       }

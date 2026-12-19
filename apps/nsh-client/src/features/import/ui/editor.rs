@@ -327,7 +327,7 @@ pub(super) fn account_panel(
             body = body.child(form);
             actions = button;
         }
-        Panel::Row(_) => unreachable!("row details use edit_row"),
+        Panel::Row(_) | Panel::Ocr => unreachable!("not an account panel"),
     }
     (body, actions)
 }
@@ -452,6 +452,13 @@ pub(super) fn edit_row(
                 "The payment rule points to another account. Check the rule or the original payment. Do not import twice.",
                 "当前付款规则指向其他账户，请核实映射或原交易。此行不会重复导入。",
             )
+        } else if !d.receipt_batch
+            && data::current_audit().is_some_and(|a| a.date_changes.contains(&i))
+        {
+            tr::copy(
+                "Same reference, different date. Check the original payment. This row won’t be imported again.",
+                "单号相同，但日期不同。请核实原交易，本行不会重复导入。",
+            )
         } else if c.status == Status::Conflict {
             tr::copy(
                 "Same reference, different amount, direction or currency. Check the original. This row won’t be imported.",
@@ -482,6 +489,20 @@ pub(super) fn edit_row(
                     .on_press(move || resolve(&expected, i, Resolution::Link)),
             ),
         ));
+    }
+    if c.status == Status::NeedsAccount && target.is_none() {
+        let nearby = d.payment_candidates(i).collect::<Vec<_>>();
+        if nearby.len() > 1 {
+            body = body.child(detail_kit::group(
+                tr::copy("Multiple possible matches", "有多笔可能匹配的交易"),
+                comparisons(None, &nearby),
+            )).child(
+                text(tr::copy(
+                    "Compare the accounts and times. Only select this as another payment if it is separate.",
+                    "请核对账户和时间。只有确认是另一笔交易，才另行记账。",
+                )).typo(Type::Subhead).text_color(color::caution()),
+            );
+        }
     }
     if crate::extension_host::enrich_available() {
         body = body.child(enrichment_panel(i, error));

@@ -437,7 +437,13 @@ mod tests {
         for detail in [&d30, &d90] {
             detail.check(&spec, "2026-12-03").unwrap();
         }
-        assert_eq!(d30.health, snapshot.summary(selection()).health.unwrap());
+        let overview = snapshot.summary(selection()).health.unwrap();
+        assert_eq!(d30.health.current, overview.current);
+        assert_eq!(d30.health.daily, overview.daily);
+        // The body page labels the full previous month explicitly. The
+        // overview only compares the first three days, excluding Nov 20.
+        assert_eq!(d30.health.previous.recovery.steps, Some(5000.0));
+        assert_eq!(overview.previous.recovery.steps, None);
         assert_eq!(d30.health, d90.health);
         assert_eq!(d30.trend.points.len(), 30);
         assert_eq!(d90.trend.points.len(), 90);

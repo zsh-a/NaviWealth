@@ -879,6 +879,22 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
     assert!(!dav.files().contains_key(&format!("{id}.nwimg")));
     drop(app);
 
+    // Both snapshots depend on this one image. A truncated download must
+    // stop verification before the owner can replace the live journal.
+    dav.put(path, object[..object.len() - 1].to_vec());
+    let (mut app, _, live) = fresh_with(&dav, "correct horse battery", true);
+    let before = stored_meals(live.path());
+    std::fs::create_dir_all(photo_dir(live.path())).unwrap();
+    let local = photo_dir(live.path()).join("m1.jpg");
+    std::fs::write(&local, b"local photo").unwrap();
+    check_latest(&mut app, &dav)?;
+    wait_for_restore(&mut app, "text:Not a readable NaviWealth backup.")?;
+    assert!(!app.shows("id:restore-review"));
+    assert_eq!(stored_meals(live.path()), before);
+    assert_eq!(std::fs::read(local).unwrap(), b"local photo");
+    drop(app);
+    dav.put(path, object.clone());
+
     let (mut app, _, fresh) = fresh_with(&dav, "correct horse battery", false);
     open_backup(&mut app)?;
     app.press_ready("Backup history")?;

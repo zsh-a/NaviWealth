@@ -1,4 +1,8 @@
 export const en: Readonly<Record<string, string>> = {
+  // 预计缺口
+  yjaibp: "Projected shortfall",
+  // 这条提醒对应的计划已变更。
+  "3xg7cz": "The plans for this reminder have changed.",
   // 月均固定支出
   "1cnyh09": "Monthly average",
   // 年度固定支出

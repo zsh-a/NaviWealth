@@ -1,13 +1,8 @@
 use super::*;
 
-#[test]
-fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restore() {
-    use navi_finance::{
-        import::{receipts, store},
-        statement::{self, CanonicalSource, Provider},
-    };
-    let source = navi_storage::memory(MIGRATIONS).unwrap();
-    let report = statement::Report {
+fn payment_report() -> navi_finance::statement::Report {
+    use navi_finance::statement::{self, CanonicalSource, Provider};
+    statement::Report {
         provider: Provider::Extension(
             statement::ExtensionProvider::canonical(
                 "statement-importers",
@@ -34,8 +29,71 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
         }],
         issues: Vec::new(),
         candidates: 1,
-    };
+    }
+}
+
+#[test]
+fn saved_reconciliation_and_open_edits_restore_together_or_not_at_all() {
+    use navi_finance::import::{Rules, audit::history, store};
+    let source = navi_storage::memory(MIGRATIONS).unwrap();
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    let mut file =
+        store::read_parsed("export.csv", payment_report(), Rules::default(), vec![]).unwrap();
+    store::keep_prepared(&source, &mut file).unwrap();
+    let mut edited = file.draft.clone();
+    edited.rules.remember_method(
+        edited.parsed.provider.clone(),
+        "零钱",
+        navi_finance::account::Account::parse("资产:Wallet").unwrap(),
+    );
+    edited.selected.insert(0, false);
+    store::save_edit(&source, &file.draft, &edited).unwrap();
+    history::save(&source, &edited).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    restore_file(&target, &path).unwrap();
+    assert_eq!(store::active(&target).unwrap().as_ref(), Some(&edited));
+    let saved = history::recent(&target, 1, Some(1), 1).unwrap();
+    assert_eq!(saved[0].outstanding, 1);
+    store::discard(&target).unwrap();
+    Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE finance_reconciliations SET first_day='invalid'", [])
+        .unwrap();
+    assert!(restore_file(&target, &path).is_err());
+    assert!(store::active(&target).unwrap().is_none());
+    assert_eq!(history::recent(&target, 1, Some(1), 1).unwrap(), saved);
+}
+
+#[test]
+fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restore() {
+    use navi_finance::import::{receipts, store};
+    let source = navi_storage::memory(MIGRATIONS).unwrap();
+    let report = payment_report();
     let trace = "1234567890abcdef1234567890abcdef";
+    let shared = navi_storage::memory(MIGRATIONS).unwrap();
+    let image = receipts::ocr::Source {
+        image: "receipt.png".into(),
+        check_amount: true,
+        check_reference: false,
+        check_time: false,
+    };
+    receipts::ocr::enqueue(&shared, &report, None, &image).unwrap();
+    assert!(
+        snapshot_photo_names(&shared)
+            .unwrap()
+            .contains("receipt.png")
+    );
+    let remapped = [("receipt.png".to_owned(), "restored.png".to_owned())].into();
+    assert_eq!(remap_photos(&shared, &remapped).unwrap(), 0);
+    assert_eq!(
+        receipts::ocr::photo_names(&shared).unwrap(),
+        ["restored.png"]
+    );
+    assert_eq!(remap_photos(&shared, &Default::default()).unwrap(), 1);
+    let fallback = receipts::ocr::pending(&shared, &report).unwrap().unwrap();
+    assert!(fallback.image.starts_with("unavailable-") && fallback.check_amount);
     receipts::enqueue_from(&source, &report, Some(trace), "capture").unwrap();
     let mut prepared = store::prepare_receipts(&source, None).unwrap().unwrap();
     store::keep_prepared(&source, &mut prepared).unwrap();

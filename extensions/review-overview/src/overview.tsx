@@ -23,12 +23,13 @@ import { Button } from "nsh/base";
 import { DailyPlot, dayIndex, type Observation } from "./daily";
 
 import { eventAmount } from "./event-format";
-import { short, weight } from "./format";
+import { short, span, weight } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { readingForPeriod } from "./projection";
 import { ReadingOverview, useOverviewReading } from "./reading";
+import { comparisonLabel } from "./selection";
 import { SpendingStory } from "./story";
 import { MoreLink, PageStack, Panel, Rows } from "./ui";
 
@@ -38,12 +39,8 @@ type Open = (route: string, params?: Record<string, NaviExtension.Json>) => void
 
 const kcal = (value: number) => Math.round(value).toLocaleString("en-US");
 
-/** A signed relative change, or null when there is no prior base. */
-function percent(current: bigint, previous: bigint): number | null {
-  if (previous <= 0n) {
-    return null;
-  }
-  return Number(((current - previous) * 1000n) / previous) / 10;
+function financialComparison(change: string | null, versus: string) {
+  return change === null ? null : tr("%{versus}%{change}", { versus, change });
 }
 
 type Card = {
@@ -72,7 +69,7 @@ function comparison(value: number | null, unit: string, versus: string) {
 
 function cards({ finance, health, selection }: MetricSummary): Card[] {
   const items: Card[] = [];
-  const versus = selection.period === "week" ? tr("较前一周") : tr("较前一月");
+  const versus = comparisonLabel(selection);
   if (finance) {
     const { spending, spending_daily, net_worth: worth } = finance;
     const amount = (n: string) => displayAmount(n, selection.currency);
@@ -88,12 +85,8 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
       label: tr("支出"),
       value: spending.current_records ? amount(spending.current_minor) : undefined,
       note:
-        spending.current_records && spending.previous_records
-          ? comparison(
-              percent(BigInt(spending.current_minor), BigInt(spending.previous_minor)),
-              "%",
-              versus,
-            )
+        spending.change_label !== null
+          ? financialComparison(spending.change_label, versus)
           : spending.current_records && spending_daily.length > 1
             ? tr("已记录 %{days} 天", {
                 days: spending_daily.filter((point) => point.minor !== null).length,
@@ -119,13 +112,7 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
             : undefined,
       tone: change === 0n ? "ink" : change > 0n ? "gain" : "loss",
       note:
-        worth.status === "complete"
-          ? comparison(
-              percent(BigInt(worth.end_minor), BigInt(worth.start_minor)),
-              "%",
-              tr("较期初"),
-            )
-          : null,
+        worth.status === "complete" ? financialComparison(worth.change_label, tr("较期初")) : null,
     });
   }
   if (health) {
@@ -149,7 +136,12 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
           avg === undefined
             ? null
             : [
-                daily.length > 1 && tr("已记录 %{days} 天", { days: current.logged_days }),
+                goal === null && previous.average
+                  ? tr("已记录 %{days} 天 · 对比期 %{previous} 天", {
+                      days: current.logged_days,
+                      previous: previous.logged_days,
+                    })
+                  : daily.length > 1 && tr("已记录 %{days} 天", { days: current.logged_days }),
                 goal !== null
                   ? comparison(avg - goal, "\u00a0kcal", tr("较目标"))
                   : previous.average
@@ -370,7 +362,7 @@ function highlights(summary: MetricSummary, open: Open): Highlight[] {
   const items: Highlight[] = [];
   const { finance, health, selection } = summary;
   const currency = selection.currency;
-  const versus = selection.period === "week" ? tr("前一周") : tr("前一月");
+  const versus = comparisonLabel(selection);
   const categories = finance?.spending.categories ?? [];
   const breakdown = (category: string) =>
     open("finance-breakdown", { kind: "selected-spending-records", category });
@@ -394,7 +386,7 @@ function highlights(summary: MetricSummary, open: Open): Highlight[] {
         rise?.account === top.account
           ? tr("增加最多 · %{name}", { name: increase })
           : top.previous_present
-            ? `${versus} ${displayAmount(top.previous_minor, currency)}`
+            ? tr("对比期 %{amount}", { amount: displayAmount(top.previous_minor, currency) })
             : undefined,
       onPress: () => breakdown(top.account),
     });
@@ -539,6 +531,12 @@ export function Overview(
     (last?: NaviExtension.ReviewReading) =>
       readingForPeriod(summary.display(), reading.display(), last),
   );
+  const compare = () => {
+    const result = summary.display();
+    return result?.selection.back === 0
+      ? tr("对比期间：%{v}", { v: span(result.previous) })
+      : undefined;
+  };
   const preview = {
     ...reading,
     display: displayed,
@@ -553,6 +551,7 @@ export function Overview(
         headerSwitch={props.headerSwitch}
         selection={props.selection}
         query={summary}
+        compare={compare()}
         onChange={props.onChange}
       />
       <TabQueryContent

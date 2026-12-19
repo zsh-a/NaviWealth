@@ -13,4 +13,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../../../../../crates/navi-finance/src/compact_drafts.sql"),
     include_str!("../../../../../crates/navi-finance/src/payment_proofs.sql"),
     include_str!("../../../../../crates/navi-finance/src/spending_labels.sql"),
+    include_str!("../../../../../crates/navi-finance/src/reconciliation.sql"),
 ];

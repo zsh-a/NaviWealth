@@ -11,27 +11,26 @@ use crate::{
     features::{
         finance::ledger as finance,
         health::{meals, weights},
-        review::review_reading::Fact,
+        review::{review_context::Context, review_reading::Fact},
     },
     i18n::{
         catalog::copy,
-        money_format::{format, signed},
+        money_format::{format, format_wide, signed},
     },
-    infrastructure::clock,
 };
-use navi_health::{meal::Day, review::Period};
+use navi_health::{meal::Day, recognition::Lang, review::Period};
 
-/// The attribution of `days` (a period up to today), or `None` without a
-/// ledger. Reads the ledger, holdings and rates, so callers track them.
-pub(crate) fn period_outcome(days: &[Day]) -> Option<Outcome> {
-    let entries = finance::transactions_snapshot();
+/// The same opening and closing dates as the selected net worth report.
+fn period_outcome(
+    entries: &[navi_finance::journal::Transaction],
+    (from, to): (Day, Day),
+) -> Option<Outcome> {
     if entries.is_empty() {
         return None;
     }
-    let start = days.first()?.plus_days(-1).0;
-    let end = days.last()?.0.min(clock::today().0);
+    let start = from.plus_days(-1).0;
     let (book, rates) = (finance::holdings_snapshot(), finance::rates_snapshot());
-    attribution::attribute(&book, &entries, &rates, start, end)
+    attribution::attribute(&book, entries, &rates, start, to.0)
         .inspect_err(|error| log::warn!("review: no net worth attribution: {error}"))
         .ok()
 }
@@ -45,52 +44,28 @@ fn fact(id: &str, label: &str, value: String, lines: Vec<String>) -> Fact {
     }
 }
 
-/// An exact one-decimal percentage of `part` over `whole`, in integer arithmetic.
-fn percent(part: i64, whole: i64) -> String {
-    let tenths = (i128::from(part.abs()) * 1000 + i128::from(whole.abs()) / 2)
-        / i128::from(whole.abs().max(1));
-    format!("{}.{}%", tenths / 10, tenths % 10)
+/// Presentation shared by the native reading and the signed overview.
+pub(crate) fn change_label(current: i128, previous: i128, lang: Lang) -> Option<String> {
+    use review::RelativeChange::*;
+    Some(match (review::relative_change(current, previous)?, lang) {
+        (Increase(p), Lang::En) => format!("{p} more"),
+        (Decrease(p), Lang::En) => format!("{p} less"),
+        (Unchanged, Lang::En) => "unchanged".into(),
+        (Increase(p), Lang::Zh) => format!("增加 {p}"),
+        (Decrease(p), Lang::Zh) => format!("减少 {p}"),
+        (Unchanged, Lang::Zh) => "持平".into(),
+    })
 }
 
-pub(crate) fn span(days: &[Day]) -> Option<(Day, Day)> {
-    let first = *days.first()?;
-    let last = Day(days.last()?.0.min(clock::today().0));
-    (first <= last).then_some((first, last))
-}
-/// Finance's comparison rule: current periods compare only elapsed days;
-/// completed periods compare their full calendar predecessor.
-pub(crate) fn comparison_span(period: Period, days: &[Day], before: &[Day]) -> Option<(Day, Day)> {
-    let (from, _) = span(days)?;
-    let (pf, pt) = span(before)?;
-    let full_end = match period {
-        Period::Week => from.plus_days(6).0,
-        Period::Month => from.0.last_of_month(),
-    };
-    Some((
-        pf,
-        Day(review::comparison_end(
-            from.0,
-            full_end,
-            pf.0,
-            pt.0,
-            clock::today().0,
-        )),
-    ))
-}
-
-pub fn pending(days: &[Day]) -> bool {
-    span(days).is_some_and(|(from, to)| crate::extension_host::review_pending(from, to))
-}
-
-/// Facts for `days` against the preceding `before`, money in `currency`.
-pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -> Vec<Fact> {
+/// Cite only the dates and currency shown in Review and used for follow-ups.
+pub(crate) fn facts(context: Context) -> Vec<Fact> {
     let mut out = Vec::new();
-    let Some((from, to)) = span(days) else {
-        return out;
-    };
+    let (from, to) = context.current;
+    let (pf, pt) = context.previous;
+    let currency = context.currency;
     let entries = finance::transactions_snapshot();
-    let money = |v: i64| format(v, currency);
-    let spent = review::spending_in(&entries, from.0, to.0, currency);
+    let money = |v: i128| format_wide(v, currency);
+    let spent = review::flow_in(&entries, from.0, to.0, currency, review::FlowKind::Spending);
     if spent.records > 0 {
         out.push(fact(
             "spend",
@@ -115,33 +90,26 @@ pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -
                 vec![format!("{label} {}", money(*amount))],
             ));
         }
-        if let Some((pf, pt)) = comparison_span(period, days, before) {
-            let prev = review::spending_in(&entries, pf.0, pt.0, currency);
-            if prev.records > 0 && prev.total > 0 {
-                let delta = spent.total - prev.total;
-                let word = if delta <= 0 {
-                    copy("less", "减少")
-                } else {
-                    copy("more", "增加")
-                };
-                out.push(fact(
-                    "spend_change",
-                    copy("Spending vs the previous period", "支出比上一期"),
-                    format!("{} {word}", percent(delta, prev.total)),
-                    vec![
-                        format!(
-                            "{} − {} = {}",
-                            money(spent.total),
-                            money(prev.total),
-                            signed(delta, currency)
-                        ),
-                        format!("÷ {} = {}", money(prev.total), percent(delta, prev.total)),
-                    ],
-                ));
-            }
+        let prev = review::flow_in(&entries, pf.0, pt.0, currency, review::FlowKind::Spending);
+        if let Some(label) = change_label(spent.total, prev.total, crate::i18n::s().lang) {
+            out.push(fact(
+                "spend_change",
+                copy("Spending vs the previous period", "支出比上一期"),
+                label,
+                vec![
+                    format!("{from} – {to}: {}", money(spent.total)),
+                    format!("{pf} – {pt}: {}", money(prev.total)),
+                    format!(
+                        "({} − {}) ÷ {}",
+                        money(spent.total),
+                        money(prev.total),
+                        money(prev.total)
+                    ),
+                ],
+            ));
         }
     }
-    let income = review::income_in(&entries, from.0, to.0, currency);
+    let income = review::flow_in(&entries, from.0, to.0, currency, review::FlowKind::Income);
     if income.records > 0 {
         out.push(fact(
             "income",
@@ -159,16 +127,16 @@ pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -
             out.push(fact(
                 "kept",
                 copy("Kept", "留存"),
-                money(flow.kept),
+                money(flow.kept.into()),
                 vec![copy("Income − spending − holding buys", "收入 − 支出 − 买入持仓").into()],
             ));
         }
     }
-    if let Some(Outcome::Complete(a)) = period_outcome(days) {
+    if let Some(Outcome::Complete(a)) = period_outcome(&entries, context.current) {
         out.push(fact(
             "net_worth_change",
             copy("Net worth change", "净资产变化"),
-            signed(a.end - a.start, Currency::CNY),
+            signed(a.change(), Currency::CNY),
             vec![
                 format!(
                     "{} {}",
@@ -187,13 +155,39 @@ pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -
                 ),
                 format!(
                     "{} {}",
+                    copy("Opening balances", "期初余额录入"),
+                    signed(a.openings, Currency::CNY)
+                ),
+                format!(
+                    "{} {}",
+                    copy("Adjustments", "调整"),
+                    signed(a.adjustments, Currency::CNY)
+                ),
+                format!(
+                    "{} {}",
                     copy("Exchange rates", "汇率"),
                     signed(a.exchange, Currency::CNY)
                 ),
             ],
         ));
+        if let Some(label) = change_label(a.end.into(), a.start.into(), crate::i18n::s().lang) {
+            out.push(fact(
+                "net_worth_relative_change",
+                copy("Net worth vs opening", "净资产较期初"),
+                label,
+                vec![
+                    format!("{}: {}", from.plus_days(-1), format(a.start, Currency::CNY)),
+                    format!("{to}: {}", format(a.end, Currency::CNY)),
+                    format!(
+                        "{} ÷ {}",
+                        signed(a.change(), Currency::CNY),
+                        format(a.start, Currency::CNY)
+                    ),
+                ],
+            ));
+        }
     }
-    let history = weights::all();
+    let history = weights::snapshot();
     if let Some(change) = navi_health::review::weight_change(&history, from, to)
         && let Some(first) = navi_health::weight::records::trend_weight(&history, from)
         && let Some(last) = navi_health::weight::records::trend_weight(&history, to)
@@ -218,7 +212,7 @@ pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -
         .chain(crate::extension_host::event_facts(
             from,
             to,
-            days.len() <= 7,
+            context.period == Period::Week,
         ))
     {
         let value = match f.unit {
@@ -239,30 +233,65 @@ pub fn facts(period: Period, days: &[Day], before: &[Day], currency: Currency) -
             )],
         ));
     }
-    let summaries: Vec<_> = days.iter().copied().map(meals::summary).collect();
-    let intake = navi_health::review::intake(&summaries);
-    if let Some(average) = intake.average {
-        out.push(fact(
+    for (id, label, (first, last)) in [
+        (
             "intake_average",
             copy("Average intake on logged days", "有记录日的平均摄入"),
-            format!("{:.0} kcal", average.kcal),
-            vec![format!(
-                "{} {} / {}",
-                intake.logged_days,
-                copy("logged days of", "天有记录，共"),
-                days.len()
-            )],
-        ));
+            context.current,
+        ),
+        (
+            "previous_intake_average",
+            copy(
+                "Previous average on logged days",
+                "对比期有记录日的平均摄入",
+            ),
+            context.previous,
+        ),
+    ] {
+        let summaries: Vec<_> = meals::summaries_between(first, last)
+            .into_iter()
+            .map(|(_, summary)| summary)
+            .collect();
+        let intake = navi_health::review::intake(&summaries);
+        if let Some(average) = intake.average {
+            let coverage = format!("{}/{}", intake.logged_days, last.days_since(first) + 1);
+            out.push(fact(
+                id,
+                &format!("{label} ({coverage})"),
+                format!("{:.0} kcal", average.kcal.round()),
+                vec![
+                    format!(
+                        "{first} – {last}: {coverage} {}",
+                        copy("days logged", "天有记录")
+                    ),
+                    copy(
+                        "Only days with a meal count; missing days are not zero.",
+                        "只计算有餐食记录的日期，缺失日不计为零。",
+                    )
+                    .into(),
+                ],
+            ));
+        }
     }
     out
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn percentages_round_exactly_in_integers() {
-        assert_eq!(super::percent(-150, 1000), "15.0%");
-        assert_eq!(super::percent(1, 3), "33.3%");
-        assert_eq!(super::percent(2, 3), "66.7%");
+    fn reading_and_overview_use_the_same_localized_direction() {
+        assert_eq!(
+            change_label(10, 30, Lang::En).as_deref(),
+            Some("66.7% less")
+        );
+        assert_eq!(
+            change_label(50, 30, Lang::Zh).as_deref(),
+            Some("增加 66.7%")
+        );
+        assert_eq!(change_label(30, 30, Lang::Zh).as_deref(), Some("持平"));
+        assert_eq!(change_label(30, 30, Lang::En).as_deref(), Some("unchanged"));
+        assert_eq!(change_label(30, 0, Lang::En), None);
     }
 }

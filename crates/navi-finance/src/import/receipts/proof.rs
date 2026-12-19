@@ -63,8 +63,8 @@ pub(in crate::import) fn record(
             },
         },
     };
-    c.execute("INSERT INTO finance_payment_proofs(transaction_id,channel,mode,method) VALUES(?1,?2,?3,?4)",
-        params![id,channel,mode,method])?;
+    c.prepare_cached("INSERT INTO finance_payment_proofs(transaction_id,channel,mode,method) VALUES(?1,?2,?3,?4)")?
+        .execute(params![id,channel,mode,method])?;
     Ok(())
 }
 

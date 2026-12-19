@@ -9,7 +9,7 @@ use crate::{
     extension_host as extensions,
     ui::{
         Typo,
-        surface::card,
+        surface::{group, hairline},
         theme::{Type, color, radius},
     },
 };
@@ -172,6 +172,23 @@ pub(crate) fn foreground_cards() -> AnyElement {
     foreground::panel()
 }
 
+fn open_suggestion(owner: &str, expected: &navi_extensions::Suggestion) -> Result<(), String> {
+    let live = untracked(extensions::suggestions)
+        .into_iter()
+        .any(|(id, _, item)| id == owner && item == *expected);
+    if !live {
+        return Err(
+            crate::i18n::catalog::copy("This reminder has changed.", "这条提醒已变更。").into(),
+        );
+    }
+    match &expected.route {
+        Some(route) => {
+            crate::shell::nav::open_extension_page(owner, route, &expected.route_params())
+        }
+        None => crate::shell::nav::open_extension_root(owner),
+    }
+}
+
 fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
     let expanded = signal(false);
     let all = computed(extensions::suggestions);
@@ -184,7 +201,7 @@ fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
             items
         },
         |(owner, _, item)| (owner.clone(), item.key.clone()),
-        move |entry, _| {
+        move |entry, index| {
             dynamic(move || {
                 let (id, name, item) = entry.get();
                 let key = item.key.clone();
@@ -192,9 +209,9 @@ fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
                     .is_some_and(|ext| ext.manifest().slots.contains(&Slot::ExtensionPage))
                     && extensions::dependencies_available(&id))
                 .then_some(id.clone());
-                card()
-                    .p(px(crate::ui::space::CARD))
-                    .gap_1()
+                view()
+                    .child(when(move || index.get() > 0, || hairline(0.0)))
+                    .child(view().h(px(8.0)))
                     .child(
                         view()
                             .flex_row()
@@ -209,10 +226,12 @@ fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
                                 view()
                                     .flex_1()
                                     .child(
-                                        text(item.title).typo(Type::Body).text_color(color::ink()),
+                                        text(item.title.clone())
+                                            .typo(Type::Body)
+                                            .text_color(color::ink()),
                                     )
                                     .child(
-                                        text(item.subtitle)
+                                        text(item.subtitle.clone())
                                             .typo(Type::Subhead)
                                             .text_color(color::muted()),
                                     ),
@@ -243,22 +262,25 @@ fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
                                     }),
                             )
                             .children(page.map(|id| {
+                                let detail = item.route.is_some();
                                 crate::ui::Btn::ghost()
                                     .size(crate::ui::button::Size::Small)
-                                    .label(|| {
-                                        crate::i18n::catalog::copy(
-                                            "Open extension page",
-                                            "打开扩展页面",
-                                        )
+                                    .label(move || {
+                                        if detail {
+                                            crate::i18n::catalog::copy("View details", "查看明细")
+                                        } else {
+                                            crate::i18n::catalog::copy(
+                                                "Open extension page",
+                                                "打开扩展页面",
+                                            )
+                                        }
                                         .into()
                                     })
                                     .on_press(move || {
                                         if !interactive.get_untracked() {
                                             return;
                                         }
-                                        if let Err(error) =
-                                            crate::shell::nav::open_extension_root(&id)
-                                        {
+                                        if let Err(error) = open_suggestion(&id, &item) {
                                             crate::ui::toast::show_toast(error, None);
                                         }
                                     })
@@ -286,7 +308,11 @@ fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
                 .on_press(move || expanded.update(|v| *v = !*v))
         },
     );
-    view().gap_2().child(rows).child(more).into_element()
+    group()
+        .style_when(move || all.with(Vec::is_empty), |s| s.hidden())
+        .child(rows)
+        .child(more)
+        .into_element()
 }
 
 /// Native system UI within a provider's contribution surface.

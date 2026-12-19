@@ -316,6 +316,15 @@ function Timeline(props: {
     const day = shown().day;
     utility(focus && day ? { type: "new-entry-on", day } : { type: "new-entry" });
   }
+  const quickExpense = () => (
+    <Action
+      id="quick-expense"
+      label={tr("快捷支出")}
+      variant="tonal"
+      size="compact"
+      run={() => utility({ type: "quick-expense", day: (focus && shown().day) || current() })}
+    />
+  );
   function calendar() {
     yearOpen.set(false);
     const day = shown().day;
@@ -406,10 +415,11 @@ function Timeline(props: {
         <View testID="extension-record-tools-panel">
           <Surface padding={10} gap={2} radius={18}>
             <Row>
+              {quickExpense()}
               <Action
                 label={addLabel()}
                 leading={<DesignIcon icon="plus" tone="accent" size={16} />}
-                variant="tonal"
+                variant="quiet"
                 size="compact"
                 id="new-entry"
                 run={add}
@@ -749,12 +759,14 @@ function Timeline(props: {
             )}
             {focus && !toolsOpen() && !shown().filtered && (
               <Row>
+                {quickExpense()}
                 <Action variant="quiet" label={addLabel()} id="new-entry" run={add} />
               </Row>
             )}
             {empty() && !toolsOpen() && (
               <Row>
-                <Action primary label={tr("新增记录")} id="new-entry" run={add} />
+                {quickExpense()}
+                <Action variant="quiet" label={tr("新增记录")} id="new-entry" run={add} />
                 <Action
                   label={tr("导入账单")}
                   id="statement-import"

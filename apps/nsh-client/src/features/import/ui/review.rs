@@ -4,7 +4,7 @@ fn review_hint(draft: &Draft, row: &Candidate) -> Option<&'static str> {
     if row.exact.is_some() || row.status == Status::PossibleDuplicate {
         return None;
     }
-    if row.status == Status::NeedsAccount && draft.payment_target(0).is_some() {
+    if row.status == Status::NeedsAccount && draft.payment_candidates(0).next().is_some() {
         return Some(tr::copy(
             "A saved payment may match. Compare it before choosing an account.",
             "已找到同额交易，可先核对是否为同一笔。",
@@ -49,7 +49,7 @@ fn review_hint(draft: &Draft, row: &Candidate) -> Option<&'static str> {
 
 fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> impl IntoElement {
     let mut sources = view().gap_2();
-    for (index, report) in std::iter::once(&draft.parsed)
+    for (index, report) in std::iter::once(draft.parsed.as_ref())
         .chain(&draft.companions)
         .enumerate()
     {
@@ -57,6 +57,10 @@ fn comparison(draft: &Draft, row: &Candidate, error: Signal<Option<String>>) -> 
         let mut label = tr::provider_name(report.provider.key());
         if receipt.is_payment_notice() {
             label.push_str(tr::copy(" · notification time", " · 通知时间"));
+        } else if receipt.reference.as_deref().is_some_and(|id| {
+            navi_finance::import::receipts::is_observation(report.provider.key(), id)
+        }) {
+            label.push_str(tr::copy(" · payment screen", " · 支付结果页"));
         }
         let at = receipt.at;
         let time = if at.date() == row.row.at.date() {
@@ -152,6 +156,7 @@ fn audit_summary(
     };
     let expanded = signal(false);
     let reverse = signal(false);
+    let saved = signal(false);
     let limit = signal(12usize);
     let label = format!(
         "{} {}/{} · {}",
@@ -205,6 +210,7 @@ fn audit_summary(
                     tr::copy("Account differs", "账户不符"),
                     &audit.account_changes,
                 ),
+                (tr::copy("Date differs", "日期不符"), &audit.date_changes),
                 (tr::copy("Refund to link", "退款待关联"), &audit.refunds),
                 (tr::copy("Possible duplicate", "疑似重复"), &audit.possible),
                 (tr::copy("Unmatched expense", "支出待核实"), &audit.expenses),
@@ -257,6 +263,32 @@ fn audit_summary(
                         .typo(Type::Caption)
                         .text_color(color::muted()),
                     );
+                    if saved.get() {
+                        body = body.child(
+                            text(tr::copy(
+                                "Saved in Auto-capture receipts → Reconciliation history",
+                                "已保存至「自动记账 → 账单核对历史」",
+                            ))
+                            .typo(Type::Subhead)
+                            .text_color(color::body()),
+                        );
+                    } else {
+                        let draft = draft.clone();
+                        body = body.child(
+                            Btn::tonal()
+                                .label(|| tr::copy("Save reconciliation", "保存核对结果").into())
+                                .on_press(move || match data::save_reconciliation(&draft) {
+                                    Ok(()) => saved.set(true),
+                                    Err(_) => crate::ui::toast::show_toast(
+                                        tr::copy(
+                                            "Could not save. Reopen the review and try again.",
+                                            "保存失败，请重新打开账单后再试。",
+                                        ),
+                                        None,
+                                    ),
+                                }),
+                        );
+                    }
                     more |= indices.len() > limit.get();
                     for j in indices.into_iter().take(limit.get()) {
                         let t = &draft.journal[j];
@@ -368,6 +400,12 @@ pub(super) fn review_body(
             .into_element()
     };
     let mut body = view().gap_4().child(header);
+    if let Some(source) = data::ocr_source(&draft) {
+        body = body.child(ocr::review(&draft, &source, open_panel));
+        if source.needs_review() {
+            return body;
+        }
+    }
     if !draft.receipt_batch {
         body = body.child(audit_summary(draft.clone(), rows.clone(), open_panel));
     }
@@ -750,8 +788,9 @@ pub(super) fn review_row(
     let amount = row_amount(&c);
     let selected = draft.is_selected(i, &c);
     let status = c.status;
-    let has_target =
-        single_receipt && status == Status::NeedsAccount && draft.payment_target(i).is_some();
+    let has_target = single_receipt
+        && status == Status::NeedsAccount
+        && draft.payment_candidates(i).next().is_some();
     let selectable =
         matches!(status, Status::New | Status::PossibleDuplicate) && c.transaction.is_some();
     let status_tag = match status {

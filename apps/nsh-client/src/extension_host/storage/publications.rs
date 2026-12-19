@@ -240,7 +240,7 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
                 if slot == Slot::TodaySuggestions {
                     let items: Vec<Suggestion> =
                         serde_json::from_value(value).map_err(|error| error.to_string())?;
-                    if !valid_suggestions(&items) {
+                    if !valid_suggestions(&owner, &items) {
                         return Err("invalid suggestion publication".into());
                     }
                     settled.suggestions = items;
@@ -283,13 +283,16 @@ fn valid_facts(owner: &Extension, facts: &[Fact]) -> bool {
                     || !f.id.starts_with("event-"))
         })
 }
-fn valid_suggestions(items: &[Suggestion]) -> bool {
+fn valid_suggestions(owner: &Extension, items: &[Suggestion]) -> bool {
     items.len() <= 12
         && items.iter().enumerate().all(|(i, s)| {
             let valid_key = |key: &str| {
                 !key.is_empty() && key.len() <= 120 && !key.chars().any(char::is_control)
             };
             valid_key(&s.key)
+                && s.route
+                    .as_deref()
+                    .is_none_or(|route| owner.manifest().route(route, &s.route_params()).is_ok())
                 && s.covers.len() <= 64
                 && s.covers.iter().all(|k| valid_key(k))
                 && !s.title.trim().is_empty()
@@ -371,10 +374,7 @@ fn facts_for(scope: Option<&Scope>) -> Vec<(String, String, Fact)> {
     cache().with(|c| {
         for slot in [Slot::TodayCards, Slot::ReviewSections] {
             for entry in c.0.iter().filter(|p| {
-                p.slot == slot
-                    && !p.pending
-                    && !p.failed
-                    && (slot == Slot::TodayCards || scope.is_none_or(|s| s == &p.scope))
+                p.slot == slot && !p.pending && !p.failed && scope.is_none_or(|s| s == &p.scope)
             }) {
                 if let Some(owner) = available(entry) {
                     for f in &entry.facts {
@@ -415,7 +415,7 @@ pub(crate) struct ReadingFactState {
 pub(crate) fn reading_fact_state() -> Vec<ReadingFactState> {
     cache().with(|c| {
         c.0.iter()
-            .filter(|p| p.slot != Slot::TodaySuggestions)
+            .filter(|p| p.slot == Slot::ReviewSections)
             .map(|p| ReadingFactState {
                 owner: p.owner.clone(),
                 revision: p.revision,
@@ -431,13 +431,12 @@ pub fn review_pending(from: Day, to: Day) -> bool {
         from: from.to_string(),
         to: to.to_string(),
     };
-    request_slot(Slot::TodayCards, Scope::Today, None);
     request_slot(Slot::ReviewSections, scope.clone(), None);
     cache().with(|c| {
         c.0.iter().any(|p| {
             p.pending
-                && p.slot != Slot::TodaySuggestions
-                && (p.scope == Scope::Today || p.scope == scope)
+                && p.slot == Slot::ReviewSections
+                && p.scope == scope
                 && available(p).is_some()
         })
     })

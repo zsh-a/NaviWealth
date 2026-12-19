@@ -13,7 +13,9 @@ fn embedded_models_recognize_complete_receipt_and_decline_incomplete_receipt() {
         include_bytes!("fixtures/receipt-wechat.png"),
         scratch.path(),
     );
-    assert_eq!(candidate.as_deref(), Some(EXPECTED));
+    let candidate = candidate.unwrap();
+    assert_eq!(candidate.text, EXPECTED);
+    assert!(candidate.check_reference);
 
     // Assert inference itself worked rather than accepting any failure as a
     // safe fallback. The fixture deliberately omits the transaction reference.

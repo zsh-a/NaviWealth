@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// Maximum compact JSON for a complete native Review. The conservative
-/// schema-wide bound is 159,981 bytes: finance 53,974 (including up to 3 KiB
+/// schema-wide bound is 160,995 bytes: finance 54,988 (including up to 3 KiB
 /// for spending drivers), health 4,439,
 /// events 48,222, notes 53,083, plus header and delimiters. This includes
 /// four-byte Unicode labels, six-byte escaped note controls, maximal exact
@@ -284,7 +284,7 @@ pub enum ReviewSleepAssociation {
 
 /// The largest legal Reading page is under the usual 64 KiB query bound:
 /// a conservative 16 maximal fact rows plus model label/header encode in
-/// 61,255 bytes (four-byte Unicode, bounded non-control display strings).
+/// 61,297 bytes (four-byte Unicode, bounded non-control display strings).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewReadingDetail {
@@ -311,6 +311,8 @@ pub enum ReviewReadingStatus {
     },
     Done {
         by: String,
+        generated_on: String,
+        stale: bool,
         page: Page<ReviewReadingRow>,
     },
 }
@@ -565,6 +567,8 @@ pub struct ReviewFlow {
     pub current_records: u32,
     pub previous_minor: String,
     pub previous_records: u32,
+    #[serde(deserialize_with = "required_nullable")]
+    pub change_label: Option<String>,
     pub category_count: u32,
     pub categories: Vec<ReviewCategory>,
     /// Largest positive difference across all categories observed in both periods.
@@ -620,7 +624,9 @@ pub enum ReviewNetWorth {
         start_minor: String,
         end_minor: String,
         change_minor: String,
-        contributions: ReviewContributions,
+        #[serde(deserialize_with = "required_nullable")]
+        change_label: Option<String>,
+        contributions: Box<ReviewContributions>,
     },
 }
 
@@ -956,7 +962,7 @@ fn check_spans(
     )?;
     let previous_last = day_shift(first, -1)?;
     let end = last.min(today);
-    let comparable_end = if end == last {
+    let comparable_end = if selection.back != 0 {
         previous_last
     } else {
         day_shift(previous_first, i64::from((end - first).get_days()))?.min(previous_last)
@@ -1032,6 +1038,11 @@ impl ReviewReadingDetail {
             &self.previous_full,
             civil(today).ok_or("invalid Review origin day")?,
         )?;
+        if !matches!(self.status, ReviewReadingStatus::Empty)
+            && (self.selection.back == 0) != matches!(self.status, ReviewReadingStatus::InProgress)
+        {
+            return Err("Review reading does not match period completion".into());
+        }
         match &self.status {
             ReviewReadingStatus::Failed {
                 title,
@@ -1048,9 +1059,14 @@ impl ReviewReadingDetail {
                     );
                 }
             }
-            ReviewReadingStatus::Done { by, page } => {
-                if !reading_text(by, 200) {
-                    return Err("invalid Review reading model label".into());
+            ReviewReadingStatus::Done {
+                by,
+                generated_on,
+                page,
+                ..
+            } => {
+                if !reading_text(by, 200) || civil(generated_on).is_none() {
+                    return Err("invalid Review reading model label or date".into());
                 }
                 page.check()?;
                 let mut follow_ups = std::collections::HashSet::new();
@@ -1087,8 +1103,15 @@ impl ReviewReadingDetail {
 }
 
 impl ReviewReadingTarget {
-    pub(crate) fn check(&self, spec: &ReviewSpec) -> Result<(), String> {
+    pub(crate) fn check(
+        &self,
+        spec: &ReviewSpec,
+        selection: ReviewSelection,
+    ) -> Result<(), String> {
         spec.check_reading_details()?;
+        if selection.back == 0 && !matches!(self, Self::Ask { .. } | Self::ModelSettings) {
+            return Err("a Review reading requires a completed period".into());
+        }
         match self {
             Self::Fact { id } if !reading_fact_id(id) => {
                 Err("invalid Review reading fact identity".into())
@@ -1144,7 +1167,7 @@ impl ReviewSummary {
             .as_ref()
             .ok_or("missing Review input spec")?;
         spec.check_selection(&self.selection)?;
-        let (from, to, previous_days) = check_spans(
+        let (from, to, _) = check_spans(
             self.selection,
             &self.current,
             &self.previous,
@@ -1167,7 +1190,8 @@ impl ReviewSummary {
             finance.check(self.selection)?;
         }
         if let Some(health) = &self.health {
-            health.check(from, to, previous_days)?;
+            let (start, end) = self.previous.dates()?;
+            health.check(from, to, span_days(start, end))?;
         }
         if let Some(events) = &self.events {
             events.check(span_days(from, to))?;

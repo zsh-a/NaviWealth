@@ -10,6 +10,7 @@ import {
 import { computed, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
+import { comparisonLabel } from "./selection";
 import { Rows } from "./ui";
 
 type Mix = NaviExtension.ReviewMix;
@@ -32,14 +33,7 @@ function story(
   const money = (n: bigint, signed = false) =>
     displayAmount(n.toString(), selection.currency, signed);
   const change = net(current) - net(previous);
-  const versus =
-    selection.back === 0
-      ? selection.period === "week"
-        ? tr("较上周同期")
-        : tr("较上月同期")
-      : selection.period === "week"
-        ? tr("较前一周")
-        : tr("较前一月");
+  const versus = comparisonLabel(selection);
   const title = !comparable
     ? tr("支出构成")
     : change === 0n

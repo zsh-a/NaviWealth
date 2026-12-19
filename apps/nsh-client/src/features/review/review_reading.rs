@@ -6,6 +6,8 @@
 use std::{cell::RefCell, collections::HashMap};
 
 use futures::future::{AbortHandle, Abortable};
+use jiff::tz::TimeZone;
+use navi_health::meal::Day;
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +38,7 @@ pub enum Status {
         reading: Reading,
         facts: Vec<Fact>,
         by: String,
+        generated_on: Day,
     },
     Failed {
         title: String,
@@ -75,18 +78,24 @@ thread_local! {
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL, facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL)";
 
 fn stored(key: &str) -> Option<Status> {
-    db::with(|c| stored_in(c, key))?.ok().flatten()
+    let zone = clock::zone();
+    db::with(|c| stored_in(c, key, zone))?.ok().flatten()
 }
 
 /// Decode the selected persisted reading on a consistent storage worker.
-fn stored_in(c: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<Status>> {
-    let mut q = c.prepare("SELECT body, facts, by FROM review_readings WHERE period=?1")?;
+fn stored_in(
+    c: &rusqlite::Connection,
+    key: &str,
+    zone: TimeZone,
+) -> rusqlite::Result<Option<Status>> {
+    let mut q =
+        c.prepare("SELECT body, facts, by, created_at_ms FROM review_readings WHERE period=?1")?;
     let mut rows = q.query([key])?;
     Ok(match rows.next()? {
         Some(row) => {
             let body: String = row.get(0)?;
             let facts: String = row.get(1)?;
-            decoded(&body, &facts, row.get(2)?)
+            decoded(&body, &facts, row.get(2)?, row.get(3)?, zone)
         }
         None => None,
     })
@@ -96,11 +105,21 @@ fn cached(key: &str) -> Option<Status> {
     readings().with(|readings| readings.0.get(key).cloned())
 }
 
-fn decoded(body: &str, facts: &str, by: String) -> Option<Status> {
+fn decoded(
+    body: &str,
+    facts: &str,
+    by: String,
+    created_at_ms: i64,
+    zone: TimeZone,
+) -> Option<Status> {
     Some(Status::Done {
         reading: serde_json::from_str(body).ok()?,
         facts: serde_json::from_str(facts).ok()?,
         by,
+        generated_on: Day(jiff::Timestamp::from_millisecond(created_at_ms)
+            .ok()?
+            .to_zoned_datetime(zone)
+            .date()),
     })
 }
 
@@ -109,7 +128,7 @@ pub(crate) fn cache_is_empty() -> bool {
     readings().with(|cached| cached.0.is_empty())
 }
 
-fn keep(key: &str, reading: &Reading, facts: &[Fact], by: &str) {
+fn keep(key: &str, reading: &Reading, facts: &[Fact], by: &str, created_at_ms: i64) {
     let saved = db::with(|c| -> Result<(), String> {
         c.execute(TABLE, []).map_err(|e| e.to_string())?;
         c.execute(
@@ -119,7 +138,7 @@ fn keep(key: &str, reading: &Reading, facts: &[Fact], by: &str) {
                 serde_json::to_string(reading).map_err(|e| e.to_string())?,
                 serde_json::to_string(facts).map_err(|e| e.to_string())?,
                 by,
-                clock::now_ms()
+                created_at_ms
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -154,6 +173,7 @@ pub(crate) async fn projected_status(key: String, model_ready: bool) -> Result<S
     if let Some(status) = cached(&key) {
         return Ok(effective(status, model_ready));
     }
+    let zone = clock::zone();
     db::read(move |c| {
         if !c
             .table_exists(None, "review_readings")
@@ -161,7 +181,7 @@ pub(crate) async fn projected_status(key: String, model_ready: bool) -> Result<S
         {
             return Ok(Status::Idle);
         }
-        stored_in(c, &key)
+        stored_in(c, &key, zone)
             .map(|row| row.unwrap_or(Status::Idle))
             .map_err(|e| e.to_string())
     })
@@ -224,11 +244,13 @@ pub fn generate(key: String, period: String, facts: Vec<Fact>) {
         let status = match reply {
             Ok((content, model)) => match review_reading::parse(&content, &ids) {
                 Ok(reading) => {
-                    keep(&key, &reading, &facts, &model);
+                    let created_at_ms = clock::now_ms();
+                    keep(&key, &reading, &facts, &model, created_at_ms);
                     Status::Done {
                         reading,
                         facts,
                         by: model,
+                        generated_on: clock::day_of(created_at_ms),
                     }
                 }
                 Err(invalid) => Status::Failed {

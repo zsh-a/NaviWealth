@@ -7,7 +7,7 @@ mod engine;
 mod receipt;
 
 pub use engine::{OcrError, recognize, recognize_lines};
-pub use receipt::candidate_from_lines;
+pub use receipt::{Candidate, candidate_from_lines};
 
 /// One recognized text region in reading order and its OCR confidence.
 #[derive(Debug, Clone, PartialEq)]

@@ -93,6 +93,46 @@ fn reconciliation_excludes_matches_and_conflicts_and_saves_only_confirmed_links_
 }
 
 #[test]
+fn saved_reconciliation_survives_restart_and_does_not_count_file_as_capture() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    pick(&mut app, "complete.csv", &text());
+    enter(&mut app)?;
+    app.press_ready("Choose statement file")?;
+    app.press_ready("id:import-summary >> text:Choose payment account")?;
+    app.type_ready("task-sheet >> label:Account name", "History wallet")?;
+    app.press_ready("task-sheet >> text:Use account")?;
+    app.press_ready("text:/^Matched .*Compare$/")?;
+    app.press_ready("text:/Full export: check ledger/")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert!(
+        navi_finance::import::audit::history::recent(&db, 1, None, 0)
+            .unwrap()
+            .is_empty()
+    );
+    app.press_ready("text:Save reconciliation")?;
+    app.wait_for("text:/Saved in Auto-capture receipts/")?;
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    app.press_ready("id:import-summary >> text:Import 1")?;
+    app.press_ready("task-sheet >> text:Confirm import")?;
+    app.wait_for("1 record saved")?;
+    drop(app);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "Auto-capture receipts")?;
+    app.press_ready("text:Auto-capture receipts")?;
+    app.press_ready("text:Alipay · History wallet")?;
+    app.wait_for("text:Captured purchases 0/1 · No differences")?;
+    app.wait_for("text:/Matched when checked 0.1/")?;
+    app.wait_for("text:/Ledger changed since this check/")?;
+    app.press_ready("text:Purchases without capture evidence · 1")?;
+    app.press_ready("text:/No capture evidence · View record/")?;
+    app.wait_for("text:Statement lunch")?;
+    Ok(())
+}
+
+#[test]
 fn picker_review_resumes_and_confirmation_remembers_mapping_only_once() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));

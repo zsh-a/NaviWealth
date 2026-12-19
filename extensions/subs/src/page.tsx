@@ -35,6 +35,7 @@ import {
   cashFlow,
   dayNumber,
   type FundingAccount,
+  reminderBills,
   reminderKey,
   snapshot,
   yuan,
@@ -81,6 +82,7 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     }
     const name = bills.length === 1 ? bills[0].name : tr("%{n} 笔扣款", { n: bills.length });
     alerts.push({
+      route: "payment-reminder",
       key: reminderKey(day, account, bills, true),
       covers: bills.map((b) => reminderKey(day, account, [b], false)),
       title: tr("%{name} · 预计缺 %{gap}", { name, gap: yuan(gap) }),
@@ -94,6 +96,7 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     .sort((a, b) => a.days - b.days)
     .slice(0, 12)
     .map((item) => ({
+      route: "payment-reminder",
       key: reminderKey(item.due, item.account, [item], false),
       title:
         item.kind === "income"
@@ -398,6 +401,45 @@ function Overview(
         : tr("还没有生效的计划，可手动添加房租、保险或会员费。");
   const limit = props.limit;
   const open = (bill: Bill | null) => props.edit({ bill, data: props.data });
+  if (props.scope.type === "feature" && props.scope.route === "payment-reminder") {
+    const key = String(props.scope.params.key);
+    const bills = computed(() => reminderBills(report().active, key));
+    const gap = computed(() => {
+      const account = bills()[0]?.account;
+      if (!key.startsWith("gap-") || !account) {
+        return null;
+      }
+      const flow = cashFlow(report().active, props.data.today, 8, props.accounts);
+      const current = flow.shortages.get(account);
+      return current && reminderKey(current.day, account, current.bills, true) === key
+        ? current.gap
+        : null;
+    });
+    return (
+      <View style={{ gap: 12 }} testID="payment-reminder">
+        <If when={gap()}>
+          {(amount) => <Metric label={tr("预计缺口")} value={yuan(amount())} scale="lead" />}
+        </If>
+        <Each of={bills()} key={(bill) => bill.key}>
+          {(bill) => (
+            <ActionRow
+              id={`plan-${bill().key}`}
+              label={bill().name}
+              subtitle={detail(bill())}
+              value={yuan(bill().minor)}
+              valueDetail={bill().due}
+              run={() => open(bill())}
+            />
+          )}
+        </Each>
+        <If when={!bills().length}>
+          <Note>{tr("这条提醒对应的计划已变更。")}</Note>
+        </If>
+        <Hairline />
+        <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 16 }}>
       <FocusBand gap={12}>

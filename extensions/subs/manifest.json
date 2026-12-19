@@ -1,7 +1,7 @@
 {
   "id": "subs",
   "name": "固定支出管理",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "api": "4",
   "slots": [
     "today-cards",
@@ -9,6 +9,9 @@
     "account-details",
     "settings",
     "extension-page"
+  ],
+  "routes": [
+    {"id": "payment-reminder", "title": "收付明细", "title_en": "Payment details", "params": {"key": "text"}}
   ],
   "inputs": {
     "transactions_days": 366

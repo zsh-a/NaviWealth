@@ -49,6 +49,13 @@ test("Subscription contributions and owner dismissal", async () => {
     expect(app.shows("text:/^Other subscription · .*short/")).toBe(false);
     await reveal(app, shortage, -620);
     await snap("suggestion");
+    await app.press("text:View details >> nth=0");
+    await app.waitFor("id:payment-reminder");
+    await app.waitFor("text:Renewal service");
+    expect(app.shows("text:Other subscription")).toBe(false);
+    await snap("reminder");
+    await app.back();
+    await app.waitFor(shortage);
     await app.press("text:Dismiss >> nth=0");
     await app.waitFor(shortage, { state: "gone" });
     await app.waitFor("text:Other subscription due in 3 days");

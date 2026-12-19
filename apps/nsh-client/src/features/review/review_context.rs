@@ -8,54 +8,61 @@ use crate::{
 };
 use navi_finance::currency::Currency;
 use navi_health::{meal::Day, review::Period};
-pub(crate) fn key(period: Period, days: &[Day]) -> String {
-    format!(
+
+/// Preserve the historical key for the default report. Other currencies
+/// have independent saved readings, requests and cancellation handles.
+fn key(period: Period, first: Day, currency: Currency) -> String {
+    let mut key = format!(
         "{}-{}",
         if period == Period::Month {
             "month"
         } else {
             "week"
         },
-        days.first().map(ToString::to_string).unwrap_or_default()
-    )
-}
-
-pub(crate) fn name(period: Period, days: &[Day]) -> String {
-    let range = match (days.first(), days.last()) {
-        (Some(a), Some(b)) => format!("{} – {}", s().long_date(*a), s().long_date(*b)),
-        _ => String::new(),
-    };
-    let kind = match period {
-        Period::Month => copy(" (month)", "（月）"),
-        _ => copy(" (week)", "（周）"),
-    };
-    range + kind
+        first
+    );
+    if currency != Currency::CNY {
+        key.push('-');
+        key.push_str(currency.code());
+    }
+    key
 }
 
 /// The dates and currency actually selected in Review. A question keeps
 /// those dates even after the owner changes tabs or opens a historical span.
 #[derive(Clone, Copy)]
 pub(crate) struct Context {
-    from: Day,
-    to: Day,
-    before: Option<(Day, Day)>,
-    currency: Currency,
+    pub period: Period,
+    pub current: (Day, Day),
+    pub previous: (Day, Day),
+    pub currency: Currency,
 }
 
 impl Context {
-    pub(crate) fn selected(
-        period: Period,
-        days: &[Day],
-        before: &[Day],
-        currency: Currency,
-    ) -> Option<Self> {
-        let (from, to) = crate::features::review::review_facts::span(days)?;
-        Some(Self {
-            from,
-            to,
-            before: crate::features::review::review_facts::comparison_span(period, days, before),
-            currency,
-        })
+    pub(crate) fn key(self) -> String {
+        key(self.period, self.current.0, self.currency)
+    }
+
+    pub(crate) fn name(self) -> String {
+        let (from, to) = self.current;
+        let kind = match self.period {
+            Period::Month => copy(" (month)", "（月）"),
+            Period::Week => copy(" (week)", "（周）"),
+        };
+        let (previous_from, previous_to) = self.previous;
+        format!(
+            "{} – {}{kind} · {}: {} – {} · {}",
+            s().long_date(from),
+            s().long_date(to),
+            copy("Compared with", "对比期"),
+            s().long_date(previous_from),
+            s().long_date(previous_to),
+            self.currency.code()
+        )
+    }
+
+    pub(crate) fn pending(self) -> bool {
+        crate::extension_host::review_pending(self.current.0, self.current.1)
     }
 
     pub(crate) fn lens(self) -> crate::features::assistant::studio::Lens {
@@ -64,38 +71,30 @@ impl Context {
             source: "review".into(),
             label: copy("Review", "回顾").into(),
             current: Some(Span {
-                from: self.from,
-                to: self.to,
+                from: self.current.0,
+                to: self.current.1,
             }),
-            previous: self.before.map(|(from, to)| Span { from, to }),
+            previous: Some(Span {
+                from: self.previous.0,
+                to: self.previous.1,
+            }),
             currency: Some(self.currency),
             selection: self.question("").trim().into(),
         }
     }
     pub(crate) fn question(self, question: &str) -> String {
-        let Self {
-            from,
-            to,
-            before,
-            currency,
-        } = self;
-        let mut context = if crate::i18n::catalog::is_zh() {
-            format!("回顾期间：{from} 至 {to}（含首尾）")
+        let (from, to) = self.current;
+        let (a, b) = self.previous;
+        let currency = self.currency.code();
+        let context = if crate::i18n::catalog::is_zh() {
+            format!(
+                "回顾期间：{from} 至 {to}（含首尾）；对比期间：{a} 至 {b}；支出币种：{currency}。"
+            )
         } else {
-            format!("Review period: {from} to {to} (inclusive)")
+            format!(
+                "Review period: {from} to {to} (inclusive); previous comparison: {a} to {b}; spending currency: {currency}."
+            )
         };
-        if let Some((a, b)) = before {
-            context.push_str(&if crate::i18n::catalog::is_zh() {
-                format!("；对比期间：{a} 至 {b}")
-            } else {
-                format!("; previous comparison: {a} to {b}")
-            });
-        }
-        context.push_str(&if crate::i18n::catalog::is_zh() {
-            format!("；支出币种：{}。", currency.code())
-        } else {
-            format!("; spending currency: {}.", currency.code())
-        });
         // Put the owner's question first, so the draft's history title is
         // recognisable rather than a list of dates.
         format!("{}\n\n{context}", question.trim())
@@ -122,18 +121,10 @@ pub(crate) fn has_review_data() -> bool {
         || !finance::checks_snapshot().is_empty()
         || !finance::holdings_snapshot().trades.is_empty()
 }
-fn last_week(day: navi_health::meal::Day) -> Vec<navi_health::meal::Day> {
-    navi_health::review::period_days_starting(
-        navi_health::review::Period::Week,
-        day,
-        1,
-        s().week_start(),
-    )
-}
 
 /// The last completed locale week is ready for its first native reading.
 /// This is a read-only status check (never starts a model or warms the cache).
 pub(crate) fn review_key(day: Day) -> String {
-    let days = last_week(day);
-    key(navi_health::review::Period::Week, &days)
+    let days = navi_health::review::period_days_starting(Period::Week, day, 1, s().week_start());
+    key(Period::Week, days[0], Currency::CNY)
 }

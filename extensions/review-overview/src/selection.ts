@@ -106,6 +106,16 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
   return { route, selection };
 }
 
+export function comparisonLabel(selection: Selection): string {
+  return selection.back === 0
+    ? selection.period === "week"
+      ? tr("较上周同期")
+      : tr("较上月同期")
+    : selection.period === "week"
+      ? tr("较前一周")
+      : tr("较前一月");
+}
+
 export function periodLabel(selection: Selection): string {
   if (selection.period === "week") {
     return selection.back === 0

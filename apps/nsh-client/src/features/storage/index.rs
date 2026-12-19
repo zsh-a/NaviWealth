@@ -231,9 +231,14 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
     let favorites = favorites::all();
     let drafts = capture::workflow::photo_names();
     let zone = clock::zone();
-    let chat = db::read(persistence::photo_links)
-        .await
-        .map_err(|_| Failure::Storage)?;
+    let (chat, receipts) = db::read(|c| {
+        Ok((
+            persistence::photo_links(c)?,
+            navi_finance::import::receipts::ocr::photo_names(c).map_err(|e| e.to_string())?,
+        ))
+    })
+    .await
+    .map_err(|_| Failure::Storage)?;
     blocking(move || {
         let (database, safety) = sizes(&dir, &safety)?;
         let date = |ms| {
@@ -268,7 +273,7 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
                 Link::Conversation(link.session, link.title),
             ));
         }
-        for name in drafts {
+        for name in drafts.into_iter().chain(receipts) {
             refs.entry(name).or_default().push((None, Link::Draft));
         }
         let cache: Estimates = fs::read(dir.parent().unwrap().join(CACHE))

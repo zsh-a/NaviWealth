@@ -109,26 +109,25 @@ pub(super) fn related(a: &Transaction, b: &Transaction) -> bool {
     compatible(&a, &b)
 }
 
-pub(super) fn unique<'a>(
-    provider: &str,
-    row: &crate::statement::Row,
+pub(super) fn candidates<'a>(
+    provider: &'a str,
+    row: &'a crate::statement::Row,
     journal: &'a [Transaction],
-) -> Option<&'a Transaction> {
-    if row.kind != crate::statement::Kind::Expense
-        || row.amount >= 0
-        || !row.has_time
-        || row.currency != "CNY"
-    {
-        return None;
-    }
+) -> impl Iterator<Item = &'a Transaction> {
     let (start, end) = window(row.at);
-    let from = journal.partition_point(|t| t.at < start);
-    let mut matches = journal[from..]
+    let from = if row.kind == crate::statement::Kind::Expense
+        && row.amount < 0
+        && row.has_time
+        && row.currency == "CNY"
+    {
+        journal.partition_point(|t| t.at < start)
+    } else {
+        journal.len()
+    };
+    journal[from..]
         .iter()
-        .take_while(|t| t.at <= end)
-        .filter(|t| candidate(provider, row, t));
-    let entry = matches.next()?;
-    matches.next().is_none().then_some(entry)
+        .take_while(move |t| t.at <= end)
+        .filter(move |t| candidate(provider, row, t))
 }
 
 fn candidate(provider: &str, row: &crate::statement::Row, other: &Transaction) -> bool {

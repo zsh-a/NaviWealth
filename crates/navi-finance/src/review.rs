@@ -47,6 +47,42 @@ pub struct FlowTotals {
     pub categories: Vec<(String, i128)>,
 }
 
+/// A comparison against a positive recorded baseline. Direction comes from
+/// the amounts, never from the rounded display percentage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RelativeChange {
+    Increase(String),
+    Decrease(String),
+    Unchanged,
+}
+
+/// Round the absolute change to tenths of a percent, ties away from zero.
+/// Keep sub-resolution changes distinct from exact equality.
+pub fn relative_change(current: i128, previous: i128) -> Option<RelativeChange> {
+    if previous <= 0 {
+        return None;
+    }
+    if current == previous {
+        return Some(RelativeChange::Unchanged);
+    }
+    let base = previous as u128;
+    let tenths = current
+        .abs_diff(previous)
+        .checked_mul(1000)?
+        .checked_add(base / 2)?
+        / base;
+    let percent = if tenths == 0 {
+        "<0.1%".to_owned()
+    } else {
+        format!("{}.{}%", tenths / 10, tenths % 10)
+    };
+    Some(if current > previous {
+        RelativeChange::Increase(percent)
+    } else {
+        RelativeChange::Decrease(percent)
+    })
+}
+
 pub fn flow_in(
     entries: &[Transaction],
     from: Date,
@@ -178,7 +214,7 @@ pub fn comparison_end(
     previous_to: Date,
     today: Date,
 ) -> Date {
-    if today >= to {
+    if today > to {
         return previous_to;
     }
     let elapsed = (today - from).get_days().max(0);
@@ -293,6 +329,31 @@ mod tests {
         account::Account,
         journal::{Posting, Source},
     };
+
+    #[test]
+    fn relative_changes_round_in_minor_units_without_losing_direction() {
+        use RelativeChange::*;
+        for (current, previous, expected) in [
+            (50, 30, Increase("66.7%".into())),
+            (10, 30, Decrease("66.7%".into())),
+            (30, 30, Unchanged),
+            (0, 30, Decrease("100.0%".into())),
+            (-3, 3, Decrease("200.0%".into())),
+            (2001, 2000, Increase("0.1%".into())),
+            (1999, 2000, Decrease("0.1%".into())),
+            (3001, 3000, Increase("<0.1%".into())),
+            (2999, 3000, Decrease("<0.1%".into())),
+            (
+                i128::from(i64::MIN),
+                i128::from(i64::MAX),
+                Decrease("200.0%".into()),
+            ),
+        ] {
+            assert_eq!(relative_change(current, previous), Some(expected));
+        }
+        assert_eq!(relative_change(0, 0), None);
+        assert_eq!(relative_change(20, -10), None);
+    }
 
     #[test]
     fn income_is_exact_native_currency_and_reversals_reduce_it() {

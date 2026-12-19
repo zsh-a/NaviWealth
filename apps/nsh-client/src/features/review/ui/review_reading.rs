@@ -6,14 +6,7 @@ use crate::{
 };
 use nsh_base::alert_dialog;
 use nsh_core::{platform::Lifecycle, prelude::*};
-pub(crate) fn ask_question(context: Option<Context>, question: &str) -> Result<(), String> {
-    let context = context.ok_or_else(|| {
-        copy(
-            "The selected Review period is unavailable.",
-            "所选回顾期间不可用。",
-        )
-        .to_owned()
-    })?;
+pub(crate) fn ask_question(context: Context, question: &str) -> Result<(), String> {
     crate::features::assistant::ui::ask_context(context.question(question), context.lens())
 }
 
@@ -65,12 +58,12 @@ pub(crate) fn start_guarded(
     }
     let target = format!("{} · {}", account.normalized_base_url(), account.model);
     let answer = alert_dialog()
-        .title(copy("Send this period's summary to your model?", "将本期汇总发送给你的模型？"))
+        .title(copy("Send both period summaries to your model?", "将两期汇总发送给你的模型？"))
         .description(format!(
             "{target}\n\n{}",
             copy(
-                "Allow reviews at this service. This request sends only period figures and labels. Future reviews may also include events you select. Change access in model settings.",
-                "本次只发送本期汇总数字及名称。此后向该服务发送汇总或所选事件复盘时不再询问，可在模型设置中撤销。",
+                "Allow reviews at this service. Only summary figures and labels for the selected and comparison periods are sent. Future reviews may also include events you select. Change access in model settings.",
+                "本次只发送所选期间和对比期的汇总数字及名称。此后向该服务发送汇总或所选事件复盘时不再询问，可在模型设置中撤销。",
             )
         ))
         .cancel("cancel", s().cancel)

@@ -1,5 +1,6 @@
 //! Durable payment evidence. Enqueue never writes the ledger.
 pub(crate) mod group;
+pub mod ocr;
 pub mod proof;
 use crate::{
     account::Account,
@@ -26,6 +27,7 @@ pub(super) struct Evidence {
     pub report: Report,
     pub origin: String,
     pub trace_id: Option<String>,
+    ocr: Option<ocr::Source>,
 }
 
 pub(super) fn identity(report: &Report) -> Result<(&str, &str), Error> {
@@ -110,19 +112,13 @@ impl EnqueueOutcome {
 
 // Successful payment screens without an order number carry a local observation
 // ID. Real order IDs remain authoritative; notices have their own review policy.
-pub(super) fn is_observation(provider: &str, reference: &str) -> bool {
+pub fn is_observation(provider: &str, reference: &str) -> bool {
     let prefix = match provider {
         "alipay" => "auto-ali-result-",
         "wechat" => "auto-wx-result-",
         _ => return false,
     };
     reference.starts_with(prefix)
-}
-
-fn recent_match(provider: &str, first: &str, second: &str) -> bool {
-    !first.starts_with("notice-")
-        && !second.starts_with("notice-")
-        && (is_observation(provider, first) || is_observation(provider, second))
 }
 
 /// Deduplicate observations before exposing them to an import review.
@@ -144,7 +140,17 @@ pub fn enqueue_from(
     trace_id: Option<&str>,
     origin: &str,
 ) -> Result<EnqueueOutcome, Error> {
-    let outcome = enqueue_inner(connection, report, trace_id, origin, true)?;
+    enqueue_source(connection, report, trace_id, origin, None)
+}
+
+fn enqueue_source(
+    connection: &Connection,
+    report: &Report,
+    trace_id: Option<&str>,
+    origin: &str,
+    ocr: Option<&ocr::Source>,
+) -> Result<EnqueueOutcome, Error> {
+    let outcome = enqueue_inner(connection, report, trace_id, origin, ocr, true)?;
     if !outcome.inserted() {
         proof::count_duplicate(connection)?;
     }
@@ -158,6 +164,7 @@ pub(super) fn restore(connection: &Connection, evidence: &Evidence) -> Result<()
         &evidence.report,
         evidence.trace_id.as_deref(),
         &evidence.origin,
+        evidence.ocr.as_ref(),
         false,
     )?;
     Ok(())
@@ -168,6 +175,7 @@ fn enqueue_inner(
     report: &Report,
     trace_id: Option<&str>,
     origin: &str,
+    ocr: Option<&ocr::Source>,
     check_recent: bool,
 ) -> Result<EnqueueOutcome, Error> {
     if trace_id.is_some_and(|id| !valid_trace(id)) {
@@ -236,7 +244,9 @@ fn enqueue_inner(
             Err(Error::Invalid("conflicting payment receipt"))
         };
     }
-    if check_recent && matches!(provider, "alipay" | "wechat") && !row.is_payment_notice() {
+    // A real order number arriving after a transient screen is new
+    // evidence, not a repeated observation. Keep it for comparison.
+    if check_recent && is_observation(provider, reference) {
         let span = jiff::Span::new().seconds(RECENT_SECONDS);
         let start = row.at.saturating_sub(span);
         let end = row.at.saturating_add(span);
@@ -251,7 +261,7 @@ fn enqueue_inner(
             ))
         })? {
             let (other_ref, body, related_trace) = candidate?;
-            if !recent_match(provider, reference, &other_ref) {
+            if other_ref.starts_with("notice-") {
                 continue;
             }
             let old: Report = serde_json::from_str(&body)?;
@@ -272,7 +282,7 @@ fn enqueue_inner(
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )? {
             let (other_ref, account) = candidate?;
-            if recent_match(provider, reference, &other_ref) {
+            if !other_ref.starts_with("notice-") {
                 let account = Account::parse(&account)
                     .map_err(|_| Error::Invalid("invalid kept receipt account"))?;
                 if account.kind().is_own() && account.currency() == Currency::CNY {
@@ -288,8 +298,8 @@ fn enqueue_inner(
         return Err(Error::Invalid("receipt queue full"));
     }
     connection.execute(
-        "INSERT INTO finance_receipt_queue(provider, reference, body, trace_id,origin) VALUES(?1,?2,?3,?4,?5)",
-        params![provider, reference, body, trace_id,origin],
+        "INSERT INTO finance_receipt_queue(provider, reference, body, trace_id,origin,image,ocr_flags) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![provider, reference, body, trace_id,origin,ocr.map(|source| source.image.as_str()),ocr.map_or(0, ocr::Source::flags)],
     )?;
     Ok(EnqueueOutcome::Inserted)
 }
@@ -358,11 +368,16 @@ pub fn trace_ids<'a>(
 /// A stable batch from one source and parser revision. Newly supplied receipts
 /// do not alter an open review and remain in the queue for the next batch.
 pub fn next_batch(connection: &Connection) -> Result<Option<Report>, Error> {
-    let mut query =
-        connection.prepare("SELECT body FROM finance_receipt_queue ORDER BY ordinal")?;
+    let mut query = connection
+        .prepare("SELECT body, image IS NOT NULL FROM finance_receipt_queue ORDER BY ordinal")?;
     let mut result: Option<Report> = None;
-    for body in query.query_map([], |r| r.get::<_, String>(0))? {
-        let mut receipt: Report = serde_json::from_str(&body?)?;
+    for item in query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))? {
+        let (body, image) = item?;
+        // Never bury a shared image in a batch of checked text receipts.
+        if image && result.is_some() {
+            continue;
+        }
+        let mut receipt: Report = serde_json::from_str(&body)?;
         identity(&receipt)?;
         if let Some(batch) = &mut result {
             if batch.provider != receipt.provider {
@@ -377,6 +392,9 @@ pub fn next_batch(connection: &Connection) -> Result<Option<Report>, Error> {
             }
         } else {
             result = Some(receipt);
+            if image {
+                break;
+            }
         }
     }
     Ok(result)
@@ -395,11 +413,14 @@ pub(super) fn validate_batch(connection: &Connection, report: &Report) -> Result
         if !seen.insert(reference) {
             return Err(Error::Invalid("duplicate receipt in batch"));
         }
-        let body: String = connection.query_row(
-            "SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
+        let (body,image): (String,bool) = connection.query_row(
+            "SELECT body,image IS NOT NULL FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
             params![report.provider.key(), reference],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?,r.get(1)?)),
         )?;
+        if image && report.rows.len() != 1 {
+            return Err(Error::Invalid("review receipt images individually"));
+        }
         let receipt: Report = serde_json::from_str(&body)?;
         identity(&receipt)?;
         let mut comparison = row.clone();
@@ -418,16 +439,17 @@ pub(super) fn remove(
     provider: &str,
     reference: &str,
 ) -> Result<Option<Evidence>, Error> {
-    let body: Option<(String, Option<String>,String)> = connection
+    let body = connection
         .query_row(
-            "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body, trace_id,origin",
+            "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body, trace_id, origin, image, ocr_flags",
             params![provider, reference],
-            |r| Ok((r.get(0)?, r.get(1)?,r.get(2)?)),
+            |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, ocr::read(r.get(3)?,r.get(4)?))),
         )
         .optional()?;
-    body.map(|(body, trace_id, origin)| {
+    body.map(|(body, trace_id, origin, ocr)| {
         Ok(Evidence {
             origin,
+            ocr,
             report: serde_json::from_str(&body)?,
             trace_id,
         })
@@ -435,26 +457,25 @@ pub(super) fn remove(
     .transpose()
 }
 
-/// An identical source reference with a different amount needs another look,
-/// not silent removal. Keep that receipt in the pending queue for review.
+/// A conflicting amount or day, or an unverified OCR reading, may refer
+/// to a different purchase. Keep it pending even if a file reuses the ID.
 pub(super) fn consume_matching(
     connection: &Connection,
     provider: &str,
     reference: &str,
     amount: i64,
     currency: &str,
+    day: jiff::civil::Date,
 ) -> Result<Option<Evidence>, Error> {
     let body: Option<String> = connection
-        .query_row(
-            "SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2",
-            params![provider, reference],
-            |r| r.get(0),
-        )
+        .prepare_cached("SELECT body FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 AND ocr_flags=0")?
+        .query_row(params![provider, reference], |r| r.get(0))
         .optional()?;
     if let Some(body) = body {
         let receipt: Report = serde_json::from_str(&body)?;
         identity(&receipt)?;
-        if receipt.rows[0].amount == amount && receipt.rows[0].currency == currency {
+        let row = &receipt.rows[0];
+        if row.amount == amount && row.currency == currency && row.at.date() == day {
             return remove(connection, provider, reference);
         }
     }
@@ -463,6 +484,7 @@ pub(super) fn consume_matching(
 
 pub fn validate(connection: &Connection) -> Result<(), Error> {
     group::validate(connection)?;
+    ocr::validate(connection)?;
     if connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM finance_payment_proofs p
          LEFT JOIN finance_transactions t ON t.id=p.transaction_id
@@ -591,7 +613,7 @@ mod tests {
         enqueue(&db, &other).unwrap();
         enqueue_traced(&db, &target, Some(trace)).unwrap();
         let focus = || store::prepare_receipts(&db, Some(trace)).unwrap().unwrap();
-        assert_eq!(focus().report, target);
+        assert_eq!(*focus().report, target);
         assert!(
             store::prepare_receipts(&db, Some("absent"))
                 .unwrap()
@@ -653,6 +675,8 @@ mod tests {
         enqueue(&db, &bank).unwrap();
         let draft = store::open_receipts(&db).unwrap().unwrap().draft;
         assert_eq!(draft.journal.len(), 2);
+        assert_eq!(draft.payment_candidates(0).count(), 2);
+        assert!(store::receipt_has_match(&bank, &draft.journal));
         assert!(draft.payment_target(0).is_none());
         assert!(store::resolve_duplicate(&db, &draft, 0, store::Resolution::Link).is_err());
         assert_eq!(next_batch(&db).unwrap(), Some(bank));
@@ -703,7 +727,7 @@ mod tests {
         enqueue_traced(&db, &bank, Some(trace)).unwrap();
         enqueue(&db, &payment).unwrap();
         let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
-        assert_eq!(draft.parsed, payment);
+        assert_eq!(*draft.parsed, payment);
         assert_eq!(draft.companions, [bank.clone()]);
         assert!(!draft.is_selected(0, &draft.review()[0]));
         assert!(store::confirm(&db, &draft).is_err());
@@ -761,7 +785,7 @@ mod tests {
             enqueue(&db, report).unwrap();
         }
         let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
-        assert_eq!(draft.report(), screen);
+        assert_eq!(*draft.report(), screen);
         draft.combine = Some(true);
         let combined = draft.review().remove(0);
         assert_eq!(combined.method, "招商银行信用卡(1234)");
@@ -769,11 +793,11 @@ mod tests {
         assert_eq!(combined.row.reference.as_deref(), Some("order"));
         assert_eq!(combined.status, crate::import::Status::New);
         draft.combine = Some(false);
-        assert_eq!(draft.report(), screen);
+        assert_eq!(*draft.report(), screen);
         draft.combine = Some(true);
         store::save(&db, &draft).unwrap();
         let resumed = store::active(&db).unwrap().unwrap();
-        assert_eq!(resumed.parsed, screen);
+        assert_eq!(*resumed.parsed, screen);
         assert_eq!(resumed.report(), draft.report());
         let saved = store::confirm(&db, &resumed).unwrap().unwrap();
         assert_eq!(saved.entries().len(), 1);
@@ -1153,6 +1177,123 @@ mod tests {
         assert_eq!(count(&db).unwrap(), 3);
         assert!(store::active(&db).unwrap().unwrap().journal.is_empty());
         store::validate(&db).unwrap();
+    }
+
+    #[test]
+    fn ocr_review_rechecks_identity_and_preserves_the_image_through_undo() {
+        let db = db();
+        known_wallet(&db);
+        let source = ocr::Source {
+            image: "local.png".into(),
+            check_amount: true,
+            check_time: false,
+            check_reference: true,
+        };
+        let image = receipt(CanonicalSource::Wechat, "OCR-1", -3850);
+        let ordinary = receipt(CanonicalSource::Wechat, "order-2", -4000);
+        assert!(ocr::enqueue(&db, &image, None, &source).unwrap().inserted());
+        assert!(enqueue(&db, &ordinary).unwrap());
+        let draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(*draft.parsed, image);
+        assert!(matches!(
+            store::confirm(&db, &draft),
+            Err(Error::Invalid("check the receipt image first"))
+        ));
+        assert_eq!(ocr::pending(&db, &draft.parsed).unwrap(), Some(source));
+        let correct = |amount, time, id| ocr::correct(&db, &draft, amount, time, id);
+        let at = "2026-12-08 12:10:33";
+        assert!(correct("38.505", at, "ocr-1").is_err());
+        assert!(correct("38.80", "2026-02-31 12:10:33", "ocr-1").is_err());
+        assert!(correct("38.80", at, "order-2").is_err());
+        assert_eq!(store::active(&db).unwrap().unwrap(), draft);
+        let fixed = correct("38.80", at, "ocr-1").unwrap();
+        assert!(correct("70", at, "ocr-2").is_err());
+        assert_eq!(store::active(&db).unwrap().unwrap(), fixed);
+        assert!(repository::transactions(&db).unwrap().is_empty());
+        assert_eq!(fixed.parsed.rows[0].amount, -3880);
+        assert_eq!(fixed.parsed.rows[0].at.second(), 33);
+        assert!(ocr::pending(&db, &draft.parsed).unwrap().is_none());
+        ocr::remap_photos(&db, &[("local.png".into(), "restored.png".into())].into()).unwrap();
+        let saved = store::confirm(&db, &fixed).unwrap().unwrap();
+        assert_eq!(saved.entries()[0].id, "wechat:ocr-1");
+        assert!(ocr::photo_names(&db).unwrap().is_empty());
+        store::undo(&db, &saved).unwrap();
+        let after = ocr::pending(&db, &fixed.parsed).unwrap().unwrap();
+        assert_eq!(after.image, "restored.png");
+        assert!(!after.check_amount && !after.check_reference);
+        assert_eq!(next_batch(&db).unwrap(), Some(ordinary));
+        validate(&db).unwrap();
+        db.execute(
+            "UPDATE finance_receipt_queue SET image='../bad.png' WHERE origin='ocr'",
+            [],
+        )
+        .unwrap();
+        assert!(validate(&db).is_err());
+    }
+
+    #[test]
+    fn numbered_receipt_after_an_observation_can_anchor_four_sources_only_by_choice() {
+        let db = db();
+        known_wallet(&db);
+        let observed = receipt(CanonicalSource::Wechat, "auto-wx-result-1234", -3850);
+        let numbered = receipt(CanonicalSource::Wechat, "order-1234", -3850);
+        let notice = receipt(
+            CanonicalSource::Wechat,
+            "notice-0123456789abcdef0123456789abcdef",
+            -3850,
+        );
+        let bank = sms(1, -3850);
+        for report in [&observed, &bank, &numbered, &notice] {
+            assert!(enqueue(&db, report).unwrap());
+        }
+        let mut draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert_eq!(*draft.parsed, numbered);
+        assert_eq!(draft.companions, [observed, notice, bank]);
+        assert!(store::confirm(&db, &draft).is_err());
+        draft.combine = Some(true);
+        store::save(&db, &draft).unwrap();
+        let saved = store::confirm(&db, &draft).unwrap().unwrap();
+        assert_eq!(saved.entries().len(), 1);
+        assert_eq!(saved.entries()[0].id, "wechat:order-1234");
+        assert_eq!(
+            linked(&db, &saved.entries()[0].id).unwrap(),
+            draft.companions
+        );
+        store::undo(&db, &saved).unwrap();
+        assert_eq!(count(&db).unwrap(), 4);
+        assert!(
+            enqueue(
+                &db,
+                &receipt(CanonicalSource::Wechat, "another-order", -3850)
+            )
+            .unwrap()
+        );
+        assert!(group::next(&db, None).unwrap().is_none());
+    }
+
+    #[test]
+    fn correcting_ocr_rechecks_nearby_evidence_and_never_absorbs_an_ambiguous_pair() {
+        let db = db();
+        known_wallet(&db);
+        let image = receipt(CanonicalSource::Wechat, "ocr-order", -3800);
+        let source = ocr::Source {
+            image: "local.png".into(),
+            check_amount: true,
+            check_time: false,
+            check_reference: false,
+        };
+        ocr::enqueue(&db, &image, None, &source).unwrap();
+        let first = sms(1, -3850);
+        enqueue(&db, &first).unwrap();
+        let draft = store::open_receipts(&db).unwrap().unwrap().draft;
+        assert!(draft.companions.is_empty());
+        let at = "2026-12-08 12:10:03";
+        let matched = ocr::correct(&db, &draft, "38.50", at, "ocr-order").unwrap();
+        assert_eq!(matched.companions, [first]);
+        enqueue(&db, &sms(2, -3850)).unwrap();
+        let refreshed = ocr::correct(&db, &matched, "38.50", at, "ocr-order-new").unwrap();
+        assert!(refreshed.companions.is_empty());
+        assert_eq!(count(&db).unwrap(), 3);
     }
 
     #[test]

@@ -3,11 +3,31 @@
 use super::{Connection, Error, Report, identity, params};
 use crate::import::payment_match;
 
-fn channel(report: &Report) -> u8 {
-    if report.provider.key() == "bank-sms" {
-        2
+// Put a real order number first so confirming a match preserves the
+// identity that a later official export will use.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Channel {
+    Order,
+    Screen,
+    Notice,
+    Sms,
+}
+
+fn channel(report: &Report) -> Channel {
+    let provider = report.provider.key();
+    let row = &report.rows[0];
+    if provider == "bank-sms" {
+        Channel::Sms
+    } else if row.is_payment_notice() {
+        Channel::Notice
+    } else if row
+        .reference
+        .as_deref()
+        .is_some_and(|id| super::is_observation(provider, id))
+    {
+        Channel::Screen
     } else {
-        u8::from(report.rows[0].is_payment_notice())
+        Channel::Order
     }
 }
 
@@ -20,16 +40,16 @@ fn nearby(a: &Report, b: &Report) -> bool {
 // A screen has the merchant and usually a payment method. Prefer it to a
 // notice or SMS regardless of arrival order. Never pair two wallets.
 fn compatible(main: &Report, peers: &[Report]) -> bool {
-    if !(1..=2).contains(&peers.len()) {
+    if !(1..=3).contains(&peers.len()) {
         return false;
     }
     let mut last = channel(main);
-    for peer in peers {
+    for (i, peer) in peers.iter().enumerate() {
         let next = channel(peer);
         if next <= last
-            || (next != 2 && peer.provider.key() != main.provider.key())
+            || (next != Channel::Sms && peer.provider.key() != main.provider.key())
             || !nearby(main, peer)
-            || !nearby(&peers[0], peer)
+            || peers[..i].iter().any(|other| !nearby(other, peer))
         {
             return false;
         }
@@ -97,7 +117,7 @@ pub(in crate::import) fn next(
             end += 1;
         }
         let group = &pending[start..end];
-        if (2..=3).contains(&group.len())
+        if (2..=4).contains(&group.len())
             && target.is_none_or(|id| group.iter().any(|(ordinal, _)| *ordinal == id))
         {
             let oldest = group.iter().map(|(id, _)| *id).min().unwrap();

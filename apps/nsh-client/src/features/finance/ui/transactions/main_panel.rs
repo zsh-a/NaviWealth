@@ -55,6 +55,22 @@ pub(super) fn main_panel(
                 }
             },
         ))
+        .child(fields(form, panel, focus, None))
+        .child((!editable).then(|| {
+            text(|| s().error_transaction)
+                .typo(Type::Subhead)
+                .text_color(color::danger())
+        }))
+}
+
+pub(super) fn fields(
+    form: Form,
+    panel: Signal<Panel>,
+    focus: nsh_core::element::ElementRef,
+    new_cash: Option<Input>,
+) -> View {
+    view()
+        .gap_1()
         .child(crate::ui::field::value_editor(
             text_input(form.amount)
                 .label(|| s().money_amount)
@@ -70,25 +86,33 @@ pub(super) fn main_panel(
         ))
         .child(
             view()
-                .child(picker_row(
-                    move || {
-                        if form.kind.get() == Kind::Transfer {
-                            s().from_account
-                        } else {
-                            s().own_account
-                        }
-                    },
-                    move || {
-                        form.own
-                            .account()
-                            .map(|a| selected_account_label(&a))
-                            .unwrap_or_else(|| s().choose_account.into())
-                    },
-                    move || {
-                        dismiss_keyboard();
-                        panel.set(Panel::Own);
-                    },
-                ))
+                .child(if let Some(name) = new_cash {
+                    let label = || {
+                        crate::i18n::catalog::copy("New cash account · CNY", "新建现金账户 · CNY")
+                    };
+                    field(label, name.label(label)).into_element()
+                } else {
+                    picker_row(
+                        move || {
+                            if form.kind.get() == Kind::Transfer {
+                                s().from_account
+                            } else {
+                                s().own_account
+                            }
+                        },
+                        move || {
+                            form.own
+                                .account()
+                                .map(|a| selected_account_label(&a))
+                                .unwrap_or_else(|| s().choose_account.into())
+                        },
+                        move || {
+                            dismiss_keyboard();
+                            panel.set(Panel::Own);
+                        },
+                    )
+                    .into_element()
+                })
                 .child(picker_row(
                     move || {
                         if form.kind.get() == Kind::Transfer {
@@ -231,9 +255,4 @@ pub(super) fn main_panel(
                 panel.set(Panel::Details);
             },
         ))
-        .child((!editable).then(|| {
-            text(|| s().error_transaction)
-                .typo(Type::Subhead)
-                .text_color(color::danger())
-        }))
 }

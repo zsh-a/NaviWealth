@@ -70,6 +70,9 @@ pub(in crate::extension_host) fn command(
                         nav::push(Route::Assistant);
                     }
                 }
+                RecordUtility::QuickExpense { day } => crate::shell::presentation::present(
+                    crate::shell::presentation::Task::QuickExpense(day.parse()?),
+                ),
                 RecordUtility::StatementImport => nav::push(Route::StatementImport),
                 RecordUtility::ReviewReceipts => nav::push(Route::ReceiptReview),
                 RecordUtility::Tracking => {

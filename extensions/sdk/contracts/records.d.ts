@@ -85,6 +85,7 @@ export type PendingDraftsResult = {
 };
 export type RecordUtilityTarget =
   | { type: "new-entry-on"; day: string }
+  | { type: "quick-expense"; day: string }
   | { type: "new-entry" | "statement-import" | "review-receipts" | "tracking" | "all-days" }
   | {
       type: "choose-day" | "choose-timeline-day";
