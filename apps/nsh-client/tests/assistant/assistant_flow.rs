@@ -314,6 +314,7 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
             json!({"text":"Walk for short trips."}),
         ),
         Reply::Wait,
+        Reply::Text("Continued without another proposal."),
     ]);
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
@@ -356,6 +357,20 @@ fn cancelling_after_a_proposal_preserves_one_unapproved_action_across_restart() 
         provider.requests().len(),
         2,
         "confirmation itself makes no model call"
+    );
+    app.press_ready("label:Send message")?;
+    app.wait_for("text:Continued without another proposal.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(provider.requests().len(), 3);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*), count(DISTINCT task_id) FROM assistant_turns",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        )
+        .unwrap(),
+        (2, 1)
     );
     Ok(())
 }
@@ -473,6 +488,36 @@ fn structured_records_survive_restart_then_edit_save_and_undo_without_recognitio
         3,
         "review, edit, save and Undo make no model request"
     );
+    Ok(())
+}
+
+#[test]
+fn browse_all_records_without_a_keyword_and_continue_older_windows() -> Result<(), String> {
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "wide",
+            "read_records",
+            json!({"kind":"all","from":"2000-01-01","to":"2025-10-01"}),
+        ),
+        Reply::Text("Window inspected."),
+    ]);
+    let (mut app, _) = start(provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Browse everything since 2000.")?;
+    app.wait_for("Window inspected.")?;
+    let requests = provider.requests();
+    let result = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .unwrap();
+    let page: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
+    assert_eq!(page["kind"], "all");
+    assert_eq!(page["next_window"]["from"], "2000-01-01");
+    assert_eq!(page["next_window"]["kind"], "timeline");
+    let next: navi_health::meal::Day = page["next_window"]["to"].as_str().unwrap().parse().unwrap();
+    assert_eq!(next.plus_days(1).to_string(), page["from"]);
     Ok(())
 }
 

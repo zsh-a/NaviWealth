@@ -181,7 +181,10 @@ pub(super) fn composer(
                 "\n\n若允许带入其他服务的历史，此服务今后也可在各主题内使用该主题此前的消息。",
             )
         } else {
-            ""
+            copy(
+                "\n\nAll-topic search also includes messages, tasks and saved skills from other topics and services.",
+                "\n\n若允许跨主题检索，此服务还可按需查找其他主题和服务的消息、任务及已保存技能。",
+            )
         };
         let mut dialog = alert_dialog()
             .title(copy(
@@ -203,6 +206,15 @@ pub(super) fn composer(
                 ),
             );
         }
+        if !offer_history {
+            dialog = dialog.action(
+                "topics",
+                copy(
+                    "Send and allow search across all topics and services",
+                    "发送并允许跨主题、跨服务检索",
+                ),
+            );
+        }
         let answer = dialog
             .action("send", copy("Agree and send", "同意并发送"))
             .show();
@@ -212,6 +224,7 @@ pub(super) fn composer(
             let grant = match answer.as_deref() {
                 Some("send") => Access::Chat,
                 Some("shared") => Access::Shared,
+                Some("topics") => Access::AllTopics,
                 _ => return,
             };
             if crate::features::settings::preferences::ready_account().as_ref() != Some(&account)

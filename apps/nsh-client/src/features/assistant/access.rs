@@ -11,11 +11,12 @@ pub enum Access {
     Reviews,
     Chat,
     Shared,
+    AllTopics,
 }
 
 impl Access {
     pub fn chat(self) -> bool {
-        matches!(self, Self::Chat | Self::Shared)
+        matches!(self, Self::Chat | Self::Shared | Self::AllTopics)
     }
 }
 
@@ -59,10 +60,10 @@ fn update(service: &str, access: Access) -> Result<(), String> {
 /// sharing therefore starts a fresh native segment, even for the same model.
 pub fn target(account: &ModelAccount) -> String {
     let id = account.fingerprint();
-    if get(account) == Access::Shared {
-        format!("shared:{id}")
-    } else {
-        id
+    match get(account) {
+        Access::AllTopics => format!("topics:{id}"),
+        Access::Shared => format!("shared:{id}"),
+        _ => id,
     }
 }
 
@@ -72,12 +73,16 @@ fn service(id: &str) -> Option<(String, String)> {
         .map(|(protocol, url, _)| (protocol, url))
 }
 
+pub(super) fn all_topics(target: &str) -> bool {
+    target.starts_with("topics:")
+}
+
 pub(super) fn can_read(target: &str, source: &str) -> bool {
-    if target == source {
+    if target == source || all_topics(target) {
         return true;
     }
     if target.starts_with("shared:") {
-        return true;
+        return !all_topics(source);
     }
     service(target).is_some_and(|key| Some(key) == service(source))
 }

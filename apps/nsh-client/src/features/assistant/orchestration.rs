@@ -8,9 +8,6 @@ use serde::Deserialize;
 use std::collections::HashSet;
 
 pub const NAME: &str = "plan_work";
-pub fn max_steps() -> usize {
-    navi_assistant::Limits::default().max_turns
-}
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,7 +19,7 @@ pub struct Step {
 pub fn parse(args: &Value) -> Result<Vec<Step>, String> {
     let steps: Vec<Step> =
         serde_json::from_value(args["steps"].clone()).map_err(|_| "invalid_tool_arguments")?;
-    if !(1..=max_steps()).contains(&steps.len())
+    if !(1..=navi_assistant::MAX_TURNS).contains(&steps.len())
         || steps.iter().any(|s| {
             s.tool == NAME
                 || !store::valid_id(&s.tool)

@@ -126,6 +126,7 @@ fn run_case(
     if offline {
         app.set_environment("offline", |e| e.network = Network::new(NetworkKind::None))?;
     }
+    let mut expected_attempts = 0;
     for question in &case.inputs {
         send(&mut app, question)?;
         if offline {
@@ -140,7 +141,19 @@ fn run_case(
             app.wait(Duration::from_millis(100))?;
             app.press_ready("text:Retry")?;
         }
-        app.wait_for_gone("text:Stop", Duration::from_secs(155))?;
+        // The frame before the run starts also has no Stop button. Wait
+        // for this attempt's commit, including the original offline attempt.
+        expected_attempts += if offline { 2 } else { 1 };
+        let deadline = navi_assistant::Limits::default().for_conversation().timeout + GONE;
+        app.wait_until("assistant attempt committed", deadline, |_| {
+            db.query_row(
+                "SELECT count(*) FROM assistant_run_attempts WHERE status <> 'running'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .is_ok_and(|n| n >= expected_attempts)
+        })?;
+        app.wait_for_gone("text:Stop", GONE)?;
     }
     let writes: i64 = db
         .query_row("SELECT count(*) FROM eval_writes", [], |r| r.get(0))
@@ -225,7 +238,7 @@ fn run_case(
                 .query_row("SELECT body FROM assistant_workspaces LIMIT 1", [], |r| {
                     r.get(0)
                 })
-                .unwrap();
+                .map_err(|e| e.to_string())?;
             let plan = &serde_json::from_str::<Value>(&body).unwrap()["plan"];
             plan["steps"] == *steps && plan["period"] == *period && plan["done"] == 0
         }

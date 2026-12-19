@@ -133,8 +133,8 @@ pub(super) fn options(
                 )
                 .child(
                     text(copy(
-                        "Tap Send to queue next time, or hold for options. Follow-ups include local context without extra memory search.",
-                        "下次轻点发送即可排队，长按可更改方式。另发消息沿用本地上下文，不额外检索记忆。",
+                        "Tap Send to queue next time, or hold for options. Follow-ups can search saved memories with the same exclusions.",
+                        "下次轻点发送即可排队，长按可更改方式。另发消息可检索记忆，沿用本次排除项。",
                     ))
                     .typo(Type::Caption)
                     .text_color(color::muted()),

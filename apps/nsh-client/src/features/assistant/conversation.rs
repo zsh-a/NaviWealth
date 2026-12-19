@@ -224,6 +224,29 @@ pub(super) fn reference(text: String, scope: studio::Lens) -> Result<(), String>
     })
 }
 
+/// Continue starts a new turn of the same task. The editable draft has no
+/// authority to send, and no prior tool request is reissued.
+pub fn continue_task(attempt_id: &str) -> Result<(), String> {
+    let (segment, turn) = with_current(|s| {
+        let session = s?;
+        let (owner, attempt, _) = session.retry_attempt()?;
+        (attempt.id == attempt_id).then(|| (session.id.clone(), owner.id.clone()))
+    })
+    .ok_or("request_not_retryable")?;
+    let task = local(|c| store::task_for_turn(c, &segment, &turn))?;
+    edit_composer(true, |change| {
+        if !change.draft.text.is_empty() || change.id != segment {
+            return Err("request_not_retryable".into());
+        }
+        change.draft.text = copy(
+            "Continue from the last completed step. Check existing results first and do not repeat completed actions.",
+            "请先核对已有结果，从上次中断处继续，不要重复已完成的操作。",
+        );
+        change.draft.context.resume_task = task;
+        Ok(true)
+    })
+}
+
 pub fn set_composer(text: String) -> Result<(), String> {
     validate_composer(&text)?;
     edit_composer(true, |change| {
@@ -232,6 +255,7 @@ pub fn set_composer(text: String) -> Result<(), String> {
         }
         change.draft.text = text;
         if change.draft.text.trim().is_empty() {
+            change.draft.context.resume_task = None;
             change.draft.editing_extension = None;
             change.draft.context.skill = None;
         }

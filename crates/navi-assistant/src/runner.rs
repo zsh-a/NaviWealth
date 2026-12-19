@@ -259,7 +259,7 @@ async fn execute_input(
     }
     if tools.len() > crate::MAX_TOOLS
         || limits.max_turns == 0
-        || limits.max_turns > 32
+        || limits.max_turns > crate::MAX_TURNS
         || limits.timeout.is_zero()
         || limits.timeout.as_secs() > 600
         || !crate::CONTEXT_WINDOWS.contains(&limits.context_window)

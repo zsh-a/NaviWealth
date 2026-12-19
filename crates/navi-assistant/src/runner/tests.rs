@@ -34,6 +34,39 @@ fn handler() -> ToolHandler {
 }
 
 #[tokio::test]
+async fn conversation_budget_allows_more_than_eight_calls_and_scales_with_the_window() {
+    let limits = Limits::default().for_conversation();
+    let small = Limits::default()
+        .with_context_window(16_384)
+        .for_conversation();
+    assert!(small.max_turns < limits.max_turns && small.timeout < limits.timeout);
+    let mut script = FauxScript::new();
+    for i in 0..9 {
+        script = script.with_tool_call("lookup", json!({"query":i.to_string()}));
+    }
+    script.append_responses(vec![FauxStep::factory(|_| {
+        faux_assistant_message("Finished", StopReason::Stop)
+    })]);
+    let provider = FauxProvider::new(script);
+    let result = execute(
+        provider.default_model().clone(),
+        provider,
+        "help".into(),
+        limits,
+        vec![],
+        "Read more pages".into(),
+        vec![tool()],
+        handler(),
+        events().0,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(result.requests, 10);
+    assert_eq!(result.text, "Finished");
+}
+
+#[tokio::test]
 async fn multi_step_tool_results_are_checkpointed_and_continue_after_restart() {
     let script = FauxScript::new()
         .with_tool_call("lookup", json!({"query":"first"}))

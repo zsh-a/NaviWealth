@@ -1241,24 +1241,24 @@ fn recovery(id: Memo<String>, error: Signal<Option<String>>) -> impl IntoElement
                         })),
                 )
                 .flex_wrap()
-                .child(when(move || can_continue(&id.get()), move || {
-                    let attempt = continue_key.clone();
-                    Btn::tonal()
-                        .size(Size::Small)
-                        .label(|| copy("Continue", "继续").into())
-                        .on_press(move || {
-                            if can_continue(&attempt) {
-                                let result = assistant::set_composer(copy(
-                                    "Continue from the last completed step. Check existing results first and do not repeat completed actions.",
-                                    "请先核对已有结果，从上次中断处继续，不要重复已完成的操作。"
-                                ).into());
-                                if result.is_ok() {
-                                    thread.latest();
+                .child(when(
+                    move || can_continue(&id.get()),
+                    move || {
+                        let attempt = continue_key.clone();
+                        Btn::tonal()
+                            .size(Size::Small)
+                            .label(|| copy("Continue", "继续").into())
+                            .on_press(move || {
+                                if can_continue(&attempt) {
+                                    let result = assistant::conversation::continue_task(&attempt);
+                                    if result.is_ok() {
+                                        thread.latest();
+                                    }
+                                    report(error, result);
                                 }
-                                report(error, result);
-                            }
-                        })
-                }))
+                            })
+                    },
+                ))
                 .child(
                     Btn::ghost()
                         .size(Size::Small)

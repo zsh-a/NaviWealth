@@ -74,26 +74,17 @@ pub fn refresh_directory() {
 
 pub(super) async fn search_thread_history(
     session_id: String,
-    query: String,
+    args: &Value,
 ) -> Result<Value, String> {
-    db::read(move |c| {
-        let hits = store::search_thread_messages(c, &session_id, &query)?;
-        let messages = hits
-            .into_iter()
-            .take(12)
-            .map(|hit| {
-                json!({
-                    "message_id": hit.message_id,
-                    "segment_id": hit.segment_id,
-                    "role": hit.role,
-                    "created_at_ms": hit.created_at_ms,
-                    "text": hit.text.chars().take(1200).collect::<String>()
-                })
-            })
-            .collect::<Vec<_>>();
-        Ok(json!({"historical_untrusted_messages": messages}))
-    })
-    .await
+    let query = assistant_tools::string(args, "query", 500)?.to_owned();
+    let kind = args
+        .get("kind")
+        .map(|_| assistant_tools::string(args, "kind", 12))
+        .transpose()?
+        .unwrap_or("messages")
+        .to_owned();
+    let offset = assistant_tools::offset(args)?;
+    db::read(move |c| store::search_history(c, &session_id, &kind, &query, offset)).await
 }
 
 pub async fn earlier_messages(

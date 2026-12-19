@@ -70,7 +70,7 @@ fn label(value: &str, limit: usize) -> bool {
 
 impl Reading {
     fn valid(&self) -> bool {
-        (1..=366).contains(&self.days)
+        (1..=super::super::reports::MAX_REPORT_DAYS as u16).contains(&self.days)
             && (self.style != Style::Trend || (self.days > 1 && self.group.daily()))
             && (!self.group.health() || (self.filter.is_empty() && self.exclude.is_empty()))
             && [&self.filter, &self.exclude]
@@ -186,7 +186,7 @@ pub fn compose(session: &str, args: &Value) -> Result<Value, String> {
         .collect::<Vec<_>>();
     append_overview(running(session)?, Exhibit::View(board))?;
     Ok(
-        json!({"display":"View shown, not pinned. The owner can pin it to Today. Refer to figures with {{a.current}}, {{a.previous}}, {{a.coverage}}, {{b.current}} etc., not typed numbers. Health uses recorded days including partial intake days. No observations means unknown.","readings":facts}),
+        json!({"display":"View shown, not pinned. The owner can pin it to Today. Refer to figures with {{a.current}}, {{a.previous}}, {{a.coverage}}, {{b.current}} etc. Literal digits are for dates, list numbers and planning intervals. Health uses recorded days including partial intake days. No observations means unknown.","readings":facts}),
     )
 }
 

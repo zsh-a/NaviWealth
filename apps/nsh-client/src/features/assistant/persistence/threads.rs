@@ -19,16 +19,6 @@ pub struct ThreadSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SearchHit {
-    pub thread_id: String,
-    pub segment_id: String,
-    pub message_id: String,
-    pub role: Role,
-    pub text: String,
-    pub created_at_ms: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingItem {
     pub thread_id: String,
     pub segment_id: String,
@@ -372,26 +362,18 @@ pub fn threads(connection: &Connection) -> Result<Vec<ThreadSummary>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Literal substring search over owner-visible transcript text. SQLite scans
-/// the bounded message inventory; provider/tool history is never searched.
-pub fn search_messages(connection: &Connection, query: &str) -> Result<Vec<SearchHit>, String> {
-    search(connection, None, query)
-}
-
-/// The owner can browse the full timeline. A service sees only the continuous
-/// span authorized for the receiving segment.
-struct Span<'a> {
-    thread: &'a str,
+/// Automatic summary and native context must remain contiguous.
+struct Span {
     first: i64,
     current: i64,
 }
 
-fn destination_span<'a>(
+fn destination_span(
     db: &Connection,
-    thread: &'a str,
+    thread: &str,
     segment: &str,
     target: &str,
-) -> Result<Span<'a>, String> {
+) -> Result<Span, String> {
     let current: i64 = db
         .query_row(
             "SELECT ordinal FROM assistant_thread_segments WHERE thread_id=?1 AND session_id=?2",
@@ -422,87 +404,7 @@ fn destination_span<'a>(
             first = ordinal;
         }
     }
-    Ok(Span {
-        thread,
-        first,
-        current,
-    })
-}
-
-pub fn search_thread_messages(
-    connection: &Connection,
-    segment: &str,
-    query: &str,
-) -> Result<Vec<SearchHit>, String> {
-    let (thread, target): (String, Option<String>) = connection.query_row(
-        "SELECT m.thread_id,json_extract(r.body,'$.model_target') FROM assistant_thread_segments m
-        JOIN assistant_runs r ON m.session_id=r.session_id WHERE m.session_id=?1",
-        [segment], |r| Ok((r.get(0)?, r.get(1)?))
-    ).map_err(|e| e.to_string())?;
-    let Some(target) = target else {
-        return Ok(Vec::new());
-    };
-    search(
-        connection,
-        Some(destination_span(connection, &thread, segment, &target)?),
-        query,
-    )
-}
-
-fn search(
-    connection: &Connection,
-    span: Option<Span<'_>>,
-    query: &str,
-) -> Result<Vec<SearchHit>, String> {
-    let query = query.trim();
-    if query.is_empty() {
-        return Ok(Vec::new());
-    }
-    if query.chars().take(501).count() > 500 {
-        return Err("Assistant search query is too long".into());
-    }
-    let (thread_id, first, current) = span.map_or((None, 0, i64::MAX), |s| {
-        (Some(s.thread), s.first, s.current)
-    });
-    let sql = "WITH candidates AS (
-            SELECT m.thread_id,m.session_id,m.ordinal,r.position,
-                json_extract(r.body,'$.id') AS message_id,
-                json_extract(r.body,'$.text') AS text,
-                COALESCE(json_extract(r.body,'$.role'),'user') AS role,
-                COALESCE(json_extract(r.body,'$.created_at_ms'),0) AS created,
-                instr(lower(json_extract(r.body,'$.text')),lower(?1)) AS match_at
-            FROM assistant_messages r JOIN assistant_thread_segments m ON m.session_id=r.session_id
-            WHERE (?2 IS NULL OR m.thread_id=?2) AND m.ordinal BETWEEN ?3 AND ?4
-        ), hits AS (
-            SELECT *,MAX(1,match_at-48) AS snippet_start
-            FROM candidates WHERE match_at>0
-            ORDER BY created DESC,thread_id,ordinal DESC,position DESC LIMIT 100
-        ) SELECT thread_id,session_id,message_id,
-            (CASE WHEN snippet_start>1 THEN '…' ELSE '' END)
-            || substr(text,snippet_start,length(?1)+96)
-            || (CASE WHEN snippet_start+length(?1)+96<=length(text) THEN '…' ELSE '' END),
-            created,role FROM hits
-            ORDER BY created DESC,thread_id,ordinal DESC,position DESC";
-    let mut statement = connection.prepare(sql).map_err(|e| e.to_string())?;
-    statement
-        .query_map(params![query, thread_id, first, current], |row| {
-            Ok(SearchHit {
-                thread_id: row.get(0)?,
-                segment_id: row.get(1)?,
-                message_id: row.get(2)?,
-                text: row.get(3)?,
-                created_at_ms: row.get(4)?,
-                role: match row.get::<_, String>(5)?.as_str() {
-                    "user" => Role::User,
-                    "assistant" => Role::Assistant,
-                    "tool" => Role::Tool,
-                    _ => return Err(rusqlite::Error::InvalidQuery),
-                },
-            })
-        })
-        .map_err(|e| e.to_string())?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|e| e.to_string())
+    Ok(Span { first, current })
 }
 
 /// Resume the first uncovered archive after the most recent checked
@@ -850,12 +752,96 @@ mod tests {
             .collect();
         create_topic(&connection, &other).unwrap();
         assert_eq!(search_messages(&connection, "needle").unwrap().len(), 100);
-        let hits = search_thread_messages(&connection, &next.id, "Needle").unwrap();
+        let hits = search_history(&connection, &next.id, "messages", "Needle", 0).unwrap();
+        let hits = hits["historical_untrusted_messages"].as_array().unwrap();
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].segment_id, first.id);
-        assert_eq!(hits[0].message_id, first.messages[0].id);
+        assert_eq!(hits[0]["segment_id"], first.id);
+        assert_eq!(hits[0]["message_id"], first.messages[0].id);
         assert!(search_messages(&connection, "%").unwrap().is_empty());
         validate_conversation_drafts(&connection).unwrap();
+    }
+
+    #[test]
+    fn explicit_search_skips_gaps_and_revocation_isolates_cross_topic_results() {
+        let db = connection();
+        let a = r#"["openai","https://a.test","first"]"#;
+        let b = r#"["openai","https://b.test","other"]"#;
+        let mut first = segment("first", 1, "needle on A");
+        first.model_target = Some(a.into());
+        create_session(&db, &first).unwrap();
+        let mut topic = segment("topic", 2, "needle in another topic");
+        topic.model_target = Some(b.into());
+        let topic_id = create_topic(&db, &topic).unwrap();
+        let mut workspace = Workspace::default();
+        for i in 0..13 {
+            workspace.skills.push(serde_json::from_value(serde_json::json!({
+                "id":format!("skill-{i}"),"scope":{"title":format!("Review {i}")},"prompt":"Needle instruction"
+            })).unwrap());
+        }
+        save_workspace(&db, &topic_id, &workspace).unwrap();
+        let append = |id, time, text, target: String| {
+            let mut s = segment(id, time, text);
+            s.model_target = Some(target);
+            append_segment(&db, MAIN_THREAD_ID, &s).unwrap();
+        };
+        append("b", 3, "needle on B", b.into());
+        append("a2", 4, "Current", a.into());
+        let hits = |id, kind, offset| search_history(&db, id, kind, "needle", offset).unwrap();
+        let local = hits("a2", "messages", 0);
+        assert_eq!(
+            local["historical_untrusted_messages"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            local["historical_untrusted_messages"][0]["segment_id"],
+            "first"
+        );
+        assert_eq!(
+            hits("a2", "skills", 0)["historical_untrusted_skills"],
+            serde_json::json!([])
+        );
+        append(
+            "global",
+            5,
+            "needle derived from other topics",
+            format!("topics:{a}"),
+        );
+        assert_eq!(
+            hits("global", "messages", 0)["historical_untrusted_messages"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
+        let skills = hits("global", "skills", 0);
+        assert_eq!(skills["next_offset"], 8);
+        assert_eq!(
+            skills["historical_untrusted_skills"][0]["thread_id"],
+            topic_id
+        );
+        assert_eq!(
+            hits("global", "skills", 8)["historical_untrusted_skills"]
+                .as_array()
+                .unwrap()
+                .len(),
+            5
+        );
+        append("shared", 6, "Current", format!("shared:{a}"));
+        assert_eq!(
+            hits("shared", "messages", 0)["historical_untrusted_messages"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            recent_transcript(&db, MAIN_THREAD_ID, "shared", &format!("shared:{a}"), 12)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

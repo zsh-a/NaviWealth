@@ -384,10 +384,9 @@ pub(super) fn periods(args: &Value) -> Result<Spans, String> {
 }
 impl Request {
     pub(super) fn valid(&self) -> bool {
-        [self.current, self.previous]
-            .iter()
-            .all(|s| s.from <= s.to && s.to.days_since(s.from) < 366)
-            && self.previous.to < self.current.from
+        [self.current, self.previous].iter().all(|s| {
+            s.from <= s.to && s.to.days_since(s.from) < super::super::reports::MAX_REPORT_DAYS
+        }) && self.previous.to < self.current.from
             && self
                 .reduce_percent
                 .is_none_or(|pct| !self.group.health() && (1..=100).contains(&pct))

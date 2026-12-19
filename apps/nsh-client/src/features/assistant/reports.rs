@@ -36,12 +36,15 @@ pub(crate) enum Summary {
     Finances,
     Health,
 }
+// Native comparisons materialize daily series for both periods.
+pub(crate) const MAX_REPORT_DAYS: i32 = 3660;
+
 impl Summary {
     pub(super) fn parameters(self) -> Value {
         let mut properties = json!({
             "period":{"type":"string","enum":["week","month"],"description":"Defaults to month; cannot combine with from/to."},
             "back":{"type":"integer","minimum":0,"maximum":120,"description":"Completed calendar periods ago; only with period or the default month."},
-            "from":{"type":"string","description":"Inclusive YYYY-MM-DD; requires to, at most 366 days."},
+            "from":{"type":"string","description":format!("Inclusive YYYY-MM-DD; requires to, at most {MAX_REPORT_DAYS} days.")},
             "to":{"type":"string","description":"Inclusive YYYY-MM-DD; requires from."}
         });
         if self == Self::Health {
@@ -184,7 +187,7 @@ impl Spans {
                 from: date("from")?,
                 to: date("to")?,
             };
-            if current.from > current.to || current.days() > 366 || current.to > today {
+            if current.from > current.to || current.days() > MAX_REPORT_DAYS || current.to > today {
                 return Err("date_range_limit".into());
             }
             let previous = Span {
@@ -512,9 +515,15 @@ mod tests {
     fn explicit_spans_are_bounded_and_never_silently_ignore_conflicting_arguments() {
         let valid = spans(json!({"from":"2024-01-01","to":"2024-12-31"}), "2026-11-27");
         assert_eq!(valid.current.days(), 366);
+        assert_eq!(
+            spans(json!({"from":"2023-01-01","to":"2025-01-01"}), "2026-11-27")
+                .current
+                .days(),
+            732
+        );
         assert_eq!(valid.previous.to, day("2023-12-31"));
         for args in [
-            json!({"from":"2024-01-01","to":"2025-01-01"}),
+            json!({"from":"2010-01-01","to":"2025-01-01"}),
             json!({"from":"2026-11-28","to":"2026-11-28"}),
             json!({"from":"2026-11-01"}),
             json!({"from":"2026-11-01","to":"2026-11-02","period":"month"}),

@@ -51,6 +51,10 @@ pub(super) fn segment(
         next.context.references = std::mem::take(&mut session.context.references);
         next.context.lens = session.context.lens.take();
         next.context.skill = session.context.skill.take();
+        let resume = session.context.resume_task.take();
+        if !changing_model {
+            next.context.resume_task = resume;
+        }
         session.composer.clear();
         session.attachments.clear();
         session.updated_at_ms = clock::now_ms().max(session.updated_at_ms);
@@ -89,6 +93,11 @@ pub(super) fn submit(
     queued: bool,
     answering: Option<&str>,
 ) -> Result<Attempt, String> {
+    let resume = if queued {
+        None
+    } else {
+        session.context.resume_task.take()
+    };
     let parent_task = if !retry {
         answering
             .or(session.editing_capture.as_deref())
@@ -96,6 +105,7 @@ pub(super) fn submit(
             .map(|source| local(|c| store::task_for_artifact(c, &session.id, source)))
             .transpose()?
             .flatten()
+            .or(resume)
     } else {
         None
     };

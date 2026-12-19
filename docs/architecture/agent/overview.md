@@ -6,7 +6,7 @@ The phone owns the thread, its pending work and the journal. The selected model 
 
 A profile binds protocol, normalized endpoint and model. Adding a profile does not switch the default. The host resolves the selected profile for new requests, keeps credentials outside backups and checks destination consent before sending any [context](context.md). Opening a thread or editing a draft sends nothing.
 
-[Service access](../../../apps/nsh-client/src/features/assistant/access.rs) is device-local and keyed by protocol and normalized endpoint, including the case-sensitive path. The first approved reading allows selected event and period reviews. Chat also covers reviews, with cross-service history as a separate opt-in for the receiving service. Revoking a grant or removing the last profile for the service restores first-use confirmation. Recent records, favorites and holdings are available on demand through read tools.
+[Service access](../../../apps/nsh-client/src/features/assistant/access.rs) is device-local and keyed by protocol and normalized endpoint, including the case-sensitive path. The first approved reading allows selected event and period reviews. Chat also covers reviews. The receiving service needs explicit permission to use other services’ history in a thread or to search across all topics. Revoking a grant or removing the last profile for the service restores first-use confirmation. Recent records, favorites and holdings are available on demand through read tools.
 
 The [Rust runtime](../../../crates/navi-assistant/README.md) uses pinned pi-rust with the app's no-redirect transport, no inherited credentials or ambient proxy, and a destination check. It supports Anthropic Messages, OpenAI Chat Completions and stateless Responses (`store: false`). Keyless Chat omits authorization; Responses sends an empty header to prevent key fallback. Gateways rejecting that header need an explicit key.
 
@@ -19,7 +19,7 @@ The [Rust runtime](../../../crates/navi-assistant/README.md) uses pinned pi-rust
 
 ## Execution and cancellation
 
-A run shares a budget of eight model requests and 150 seconds, including compaction. Ordinary calls allow up to 8,192 output tokens. One driver handles terminal events, usage, timeout, cancellation and response limits.
+Chat scales the shared budget with the configured context window: 8–32 requests and up to ten minutes, including compaction. At the default 256K, the limit is 32 requests or ten minutes, whichever comes first. Ordinary calls allow up to 8,192 output tokens. One driver handles terminal events, usage, timeout, cancellation and response limits.
 
 | Delivery while streaming | Effect |
 |---|---|
@@ -29,7 +29,7 @@ A run shares a budget of eight model requests and 150 seconds, including compact
 
 Each segment can keep five waiting drafts. An unresolved edit to a saved record pauses delivery just like a new record draft. Recheck destination and consent at delivery. A failed or stopped run, unresolved proposal, restart or restore pauses delivery. Only the live process holds delivery permission.
 
-Manual retry creates an attempt under the same task. Use the matching `history_start`, delivered corrections and original `request_images`. A queued draft is not a correction. Keep the replaced attempt for inspection without replaying it as continuation. Deleting a thread leaves confirmed records and approved memories intact.
+**Continue** prepares an editable follow-up under the interrupted task. Only sending it starts a new turn with a fresh budget. Manual retry creates an attempt under the same task. Use the matching `history_start`, delivered corrections and original `request_images`. A queued draft is not a correction. Keep the replaced attempt for inspection without replaying it as continuation. Deleting a thread leaves confirmed records and approved memories intact.
 
 ## Single text calls
 

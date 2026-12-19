@@ -52,6 +52,11 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
             "propose_review_plan",
             json!({"title":"Coffee check","steps":["category","merchant"],"period":"week","currency":"CNY","links":[{"step":"merchant","from":"category"}],"exclude":"skip"}),
         ),
+        Reply::Tool(
+            "second-plan",
+            "propose_review_plan",
+            json!({"title":"Separate routine","steps":["day"],"period":"month","currency":"CNY"}),
+        ),
         Reply::Text("Plan ready."),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);
@@ -99,6 +104,14 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
         "Include gear again. Plan a category review then zoom in on the top category.",
     )?;
     app.wait_for("text:Plan ready.")?;
+    assert!(
+        model
+            .requests()
+            .last()
+            .unwrap()
+            .to_string()
+            .contains("Active plan unchanged")
+    );
     app.wait_for_gone("text:Stop", GONE)?;
     app.press_ready("id:assistant-scope")?;
     // Force a write failure after the user requests a step. Neither a report
@@ -157,7 +170,7 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
         [2500, 1800, 2500, 2500, 1800, 1800],
         "going back once reruns only the dependent step"
     );
-    assert_eq!(model.requests().len(), 6);
+    assert_eq!(model.requests().len(), 7);
     Ok(())
 }
 
@@ -1230,7 +1243,9 @@ fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -
             json!({"group":"day","filter":"Elsewhere"}),
         ),
         Reply::Tool("view", "compose_view", layout),
-        Reply::Text("Spending: {{a.current}}\nWeight: {{b.current}}\nInvented 888."),
+        Reply::Text(
+            "Spending: {{a.current}}\nWeight: {{b.current}}\n1. Recheck in 3 days.\n第 2 步，未来 3 天再看。\nInvented 888.\nGuess ¥123.45.\nUnknown {{missing}}",
+        ),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("id:create-today-view")?;
@@ -1246,7 +1261,9 @@ fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -
     app.wait_for("id:agent-view")?;
     app.wait_for_gone("text:Stop", GONE)?;
     app.wait_for("text:/Spending: .*12.45/")?;
-    assert!(!app.shows("text:/Invented/"));
+    app.wait_for("text:/Recheck in 3 days/")?;
+    app.wait_for("text:/第 2 步/")?;
+    assert!(!app.shows("text:/Invented|Guess|Unknown \\{\\{/"));
     app.press_ready("id:pin-view")?;
     app.wait_for("text:Unpin from Today")?;
     let spec:String=db.query_row("SELECT json_extract(body,'$.today_view') FROM assistant_workspaces WHERE json_type(body,'$.today_view')='object'",[],|r|r.get(0)).unwrap();

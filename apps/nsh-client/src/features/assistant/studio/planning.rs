@@ -366,9 +366,6 @@ pub fn other_routines() -> Result<Vec<(String, Plan)>, String> {
 pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
     let mut s = running(session)?;
     let (thread, mut workspace) = run_workspace(session)?;
-    if workspace.plan.is_some() {
-        return Err("plan_already_exists".into());
-    }
     let currency =
         serde_json::from_value(args["currency"].clone()).map_err(|_| "invalid_currency")?;
     let steps: Vec<Dimension> =
@@ -418,7 +415,19 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
     if !plan.valid() {
         return Err("invalid_plan".into());
     }
-    workspace.plan = Some(plan);
+    let status = if let Some(active) = &workspace.plan {
+        if active.restart() == plan {
+            "This plan is already active. Progress preserved."
+        } else {
+            if !workspace.routines.contains(&plan) {
+                workspace.routines.push(plan);
+            }
+            "Available in Saved routines. Active plan unchanged. No steps run."
+        }
+    } else {
+        workspace.plan = Some(plan);
+        "Plan ready in the local analysis menu. Owner controls each step; nothing has run."
+    };
     local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
         store::save_workspace(&tx, &thread, &workspace)?;
@@ -427,9 +436,7 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
     })?;
     publish_workspace(&thread, workspace);
     publish(s);
-    Ok(
-        json!({"status":"Plan ready in the local analysis menu. Owner controls each step; nothing has run."}),
-    )
+    Ok(json!({"status":status}))
 }
 pub fn advance() -> Result<(), String> {
     progress(false)

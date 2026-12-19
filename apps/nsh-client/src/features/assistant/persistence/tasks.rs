@@ -186,6 +186,21 @@ fn bounded_label(label: &str, fallback: &str) -> String {
     label.chars().take(160).collect()
 }
 
+pub fn task_for_turn(
+    connection: &Connection,
+    segment: &str,
+    turn: &str,
+) -> Result<Option<String>, String> {
+    connection
+        .query_row(
+            "SELECT task_id FROM assistant_turns WHERE segment_id=?1 AND id=?2",
+            params![segment, turn],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+}
+
 fn message_role(
     connection: &Connection,
     segment: &str,
@@ -220,14 +235,7 @@ pub fn start_run(connection: &Connection, start: &RunStart) -> Result<String, St
         {
             return Err("Assistant attempt has no owning turn".into());
         }
-        let existing: Option<String> = connection
-            .query_row(
-                "SELECT task_id FROM assistant_turns WHERE segment_id=?1 AND id=?2",
-                params![start.segment_id, start.turn_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())?;
+        let existing = task_for_turn(connection, &start.segment_id, &start.turn_id)?;
         let task = if let Some(task) = existing {
             if start.parent_task.as_ref().is_some_and(|id| id != &task) {
                 return Err("Assistant turn already belongs to another task".into());
@@ -1014,9 +1022,12 @@ mod tests {
     fn task_identity_retry_and_clarification_are_independent_of_segment() {
         let connection = connection();
         let mut first = session("first");
+        first.model_target = Some("local".into());
         create_session(&connection, &first).unwrap();
         let task = start_run(&connection, &begin("first", "owner", "run1", "owner", 1)).unwrap();
         assert_ne!(task, "owner");
+        let results = search_history(&connection, "first", "tasks", "receipt", 0).unwrap();
+        assert_eq!(results["historical_untrusted_tasks"][0]["task_id"], task);
         finish_run(&connection, "run1", RunStatus::Failed, 2).unwrap();
         first
             .messages

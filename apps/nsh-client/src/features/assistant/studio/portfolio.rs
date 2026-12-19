@@ -23,7 +23,7 @@ pub struct Portfolio {
 impl Portfolio {
     pub(super) fn valid(&self) -> bool {
         self.span.from <= self.span.to
-            && self.span.to.days_since(self.span.from) < 366
+            && self.span.to.days_since(self.span.from) < super::super::reports::MAX_REPORT_DAYS
             && self.allocation.len() <= 6
             && self
                 .allocation

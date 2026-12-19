@@ -27,10 +27,7 @@ impl Dispatch<'_> {
                 recall::search(self.segment, args, self.generation, self.cancel).await
             }
             Handler::ReadRecords => assistant_tools::read(args, self.cancel).await,
-            Handler::History => {
-                let query = assistant_tools::string(args, "query", 500)?;
-                search_thread_history(self.segment.into(), query.into()).await
-            }
+            Handler::History => search_thread_history(self.segment.into(), args).await,
             Handler::Local(run) => run(self.segment, args),
             Handler::Extension => {
                 let execution = self

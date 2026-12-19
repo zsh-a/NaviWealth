@@ -36,12 +36,17 @@ pub fn retry() -> Result<(), String> {
 }
 
 pub(super) fn send_queued(item: &queue::Queued) -> Result<(), String> {
-    send_turn(
-        item.text.clone(),
-        false,
-        Some(context::Selection::without_search()),
-        Some(&item.id),
-    )
+    let selection = with_current(|s| {
+        s?.messages
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::User)?
+            .turn_context
+            .as_ref()?
+            .follow_up()
+            .submitted()
+    });
+    send_turn(item.text.clone(), false, selection, Some(&item.id))
 }
 
 fn send_turn(
@@ -190,6 +195,7 @@ fn send_turn(
     CANCEL.with(|c| *c.borrow_mut() = Some(cancel.clone()));
     let model_identity = (account.model.clone(), fingerprint);
     let mut config = account.assistant_config(system_prompt, Limits::default(), context_summary);
+    config.limits = config.limits.for_conversation();
     config.earlier_context = earlier_context;
     let mut tools = assistant_tools::specs_for(assistant_tools::Offer {
         revise: allow_revise,

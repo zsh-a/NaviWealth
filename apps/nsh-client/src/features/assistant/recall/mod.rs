@@ -298,6 +298,7 @@ pub(super) fn overlap(
     Ok(best.map(|(a, b)| (a.clone(), b.clone())))
 }
 
+#[cfg(test)]
 fn rank<'a>(
     rows: &'a Memories,
     query: &str,
@@ -305,7 +306,7 @@ fn rank<'a>(
     day: Day,
     cancel: &CancellationToken,
 ) -> Result<Vec<&'a Memory>, String> {
-    matches(rows, query, thread, day, cancel, false)
+    matches(rows, query, thread, day, cancel, false, &[])
 }
 
 /// Automatic suggestions need stronger evidence than an explicit tool search.
@@ -318,7 +319,7 @@ pub(super) fn suggest(
     cancel: &CancellationToken,
 ) -> Result<Vec<Memory>, String> {
     let mut seen = std::collections::HashSet::new();
-    Ok(matches(rows, query, thread, day, cancel, true)?
+    Ok(matches(rows, query, thread, day, cancel, true, &[])?
         .into_iter()
         .filter(|m| seen.insert(m.text.to_lowercase()))
         .take(3)
@@ -332,6 +333,7 @@ fn matches<'a>(
     day: Day,
     cancel: &CancellationToken,
     automatic: bool,
+    excluded: &[String],
 ) -> Result<Vec<&'a Memory>, String> {
     let query = query.to_lowercase();
     let mut signals = vec![Score::default(); rows.0.len()];
@@ -344,7 +346,11 @@ fn matches<'a>(
     }
     let mut hits = Vec::new();
     for (m, score) in rows.0.iter().zip(signals) {
-        if (automatic && m.rule.is_some()) || !memory::active(m, thread, day) {
+        // An excluded literal match must not suppress an eligible semantic hit.
+        if (automatic && m.rule.is_some())
+            || !memory::active(m, thread, day)
+            || excluded.iter().any(|id| id == m.receipt_id())
+        {
             continue;
         }
         let text = m.text.to_lowercase();
@@ -410,6 +416,7 @@ pub async fn search(
     }
     let thread = local(|c| store::thread_for_session(c, session))?.ok_or("thread_missing")?;
     // The owner can open a different thread while the original turn is running.
+    let offset = assistant_tools::offset(args)?;
     let (owner, excluded) = state()
         .with_untracked(|s| {
             let running = s.sessions.iter().find(|item| item.id == session)?;
@@ -428,12 +435,12 @@ pub async fn search(
     let version = snapshot.1.clone();
     let stop = cancel.clone();
     let (value, ids) = blocking(move || -> Result<_, String> {
-        let mut hits = rank(&snapshot, &query, &thread, day, &stop)?;
-        hits.retain(|m| !excluded.iter().any(|id| id == m.receipt_id()));
+        let hits = matches(&snapshot, &query, &thread, day, &stop, false, &excluded)?;
         let total = hits.len();
         let mut used = 0;
         let items: Vec<_> = hits
             .into_iter()
+            .skip(offset)
             .take(20)
             .take_while(|m| {
                 used += m.text.len();
@@ -445,7 +452,8 @@ pub async fn search(
             .map(|m| m.receipt_id().to_owned())
             .collect::<Vec<_>>();
         Ok((
-            json!({"memories":items,"matching_count":total,"truncated":total>items.len()}),
+            json!({"memories":items,"matching_count":total,"truncated":total>offset+items.len(),
+                "next_offset":(offset+items.len()<total).then(||offset+items.len())}),
             ids,
         ))
     })
@@ -548,6 +556,21 @@ mod tests {
                 "{query}"
             );
         }
+        let pair = Memories(
+            vec![item("住房费用"), item("每月房租八千元")].into(),
+            Default::default(),
+        );
+        let hits = matches(
+            &pair,
+            "住房费用",
+            "here",
+            day,
+            &stop,
+            false,
+            &["住房费用".into()],
+        )
+        .unwrap();
+        assert_eq!(hits, vec![&pair.0[1]]);
         let repeated = Memories(vec![item("每月房租八千元"); 8].into(), Default::default());
         assert_eq!(
             rank(&repeated, "住房费用", "here", day, &stop)

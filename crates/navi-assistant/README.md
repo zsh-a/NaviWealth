@@ -35,8 +35,11 @@ The host must still make proposed mutations idempotent and confirm them before
 writing business data; persisted conversation is not an exactly-once transaction.
 
 The default model window is 262,144 tokens (256K). Set `Limits::with_context_window`
-to the endpoint's input + output capacity. A run has eight requests, 150 seconds
-and up to 8,192 output tokens per answer. Pi's `transform_context` runs before
+to the endpoint's input + output capacity. For a conversation, then apply
+`Limits::for_conversation`. This scales the request count to the window divided
+by per-call output capacity, clamped to 8–32 calls. The shared deadline allows
+20 seconds per budgeted call, up to ten minutes. The default 256K conversation
+allows 32 calls and up to 8,192 output tokens per answer. Pi's `transform_context` runs before
 each request, including tool continuations. It projects a copy, retaining the
 full event transcript. Under pressure it shortens older read results first,
 then asks the configured model to update the summary of complete earlier turns.

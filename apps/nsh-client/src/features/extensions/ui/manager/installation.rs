@@ -5,7 +5,25 @@ fn permission_choices(
     added: Vec<Permission>,
     selected: Signal<Vec<Permission>>,
 ) -> AnyElement {
-    let choices = capabilities(&added).into_iter().map(|group| {
+    let groups = capabilities(&added);
+    let select_all = (groups.len() > 1).then(|| {
+        let declared = added.clone();
+        view()
+            .test_id("extension-permissions-all")
+            .child(bound_switch(
+                move || selected.with(|values| declared.iter().all(|p| values.contains(p))),
+                move |on| selected.set(if on { added.clone() } else { Vec::new() }),
+                move || {
+                    if installing {
+                        copy("Allow all listed permissions", "允许以下全部权限")
+                    } else {
+                        copy("Allow all new permissions", "允许全部新增权限")
+                    }
+                    .into()
+                },
+            ))
+    });
+    let choices = groups.into_iter().map(|group| {
         let description = group.installation(manifest);
         (description, group.permissions)
     });
@@ -15,9 +33,8 @@ fn permission_choices(
         } else {
             copy("New permissions", "新增权限")
         },
-        view()
-            .gap_2()
-            .children(choices.map(move |(description, permissions)| {
+        view().gap_2().child(select_all).children(choices.map(
+            move |(description, permissions)| {
                 let assistant = permissions.contains(&Permission::AssistantTools);
                 let checked = permissions.clone();
                 view()
@@ -35,7 +52,8 @@ fn permission_choices(
                         move || description.clone().into(),
                     ))
                     .children(assistant.then(assistant_tool_disclosure))
-            })),
+            },
+        )),
     )
     .into_element()
 }

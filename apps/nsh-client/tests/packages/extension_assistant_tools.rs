@@ -114,6 +114,34 @@ fn seed_other_day(db: &rusqlite::Connection) {
 }
 
 #[test]
+fn selecting_all_install_permissions_still_waits_for_installation() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), vec![], None);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let count = || {
+        db.query_row(
+            "SELECT count(*) FROM ext_grants WHERE ext='garmin-health' AND granted=1",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    manager(&mut app)?;
+    pick_bundled_extension(
+        &mut app,
+        "garmin.nshpkg",
+        navi_extensions::examples::GARMIN_HEALTH,
+    );
+    app.press_ready("Import from file")?;
+    app.press_ready("text:Allow all listed permissions")?;
+    assert_eq!(count(), 0);
+    app.press_ready("Install and enable")?;
+    app.wait_for("id:extension-garmin-health")?;
+    assert_eq!(count(), 4);
+    Ok(())
+}
+
+#[test]
 fn shared_tool_is_opt_in_and_returns_exact_owner_parameters_on_today_only() -> Result<(), String> {
     let model = Provider::new(vec![
         Reply::Text("No registered shared tool."),

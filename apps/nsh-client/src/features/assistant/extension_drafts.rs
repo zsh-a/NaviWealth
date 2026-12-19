@@ -41,14 +41,18 @@ pub(crate) fn inspect(session_id: &str, args: &Value) -> Result<Value, String> {
         return Ok(json!({"guide":NATIVE_PACKAGE_GUIDE}));
     }
     if args.as_object().is_none_or(|object| {
-        object.len() > 1 || object.keys().any(|key| key != "id" && key != "proposal_id")
+        (object.contains_key("id") && object.contains_key("proposal_id"))
+            || object
+                .keys()
+                .any(|key| !matches!(key.as_str(), "id" | "proposal_id" | "offset"))
     }) {
         return Err("invalid_tool_arguments".into());
     }
+    let offset = super::tools::offset(args)?;
     if args.get("proposal_id").is_some() {
         let id = crate::features::assistant::tools::string(args, "proposal_id", 200)?;
         let draft = crate::features::assistant::pending_extension(session_id, id)?;
-        return inspect_package(&draft.package);
+        return inspect_package(&draft.package, offset);
     }
     if let Some(id) = args.get("id") {
         let id = id
@@ -56,20 +60,39 @@ pub(crate) fn inspect(session_id: &str, args: &Value) -> Result<Value, String> {
             .filter(|id| navi_extensions::valid_extension_id(id))
             .ok_or("extension_invalid_id")?;
         let package = extensions::package_for_review(id).ok_or("extension_not_installed")?;
-        return inspect_package(&package);
+        return inspect_package(&package, offset);
     }
-    let installed = extensions::installed();
-    Ok(
-        json!({"extensions":installed.iter().take(40).map(|ext| json!({
-        "id":ext.manifest().id,"name":ext.manifest().name,"version":ext.manifest().version,
-        "enabled":ext.enabled,"slots":ext.manifest().slots,"page_tab":ext.manifest().page_tab,"routes":ext.manifest().routes,"permissions":ext.manifest().permissions,"draft_kinds":ext.manifest().draft_kinds,"review":ext.manifest().inputs.review,"private_data":ext.manifest().private_data,"subscriptions":ext.manifest().subscriptions,"services":ext.manifest().services,"model_tasks":ext.manifest().model_tasks,"agent_contexts":ext.manifest().agent_contexts,"file_tasks":ext.manifest().file_tasks,"source_tasks":ext.manifest().source_tasks,"dependencies":ext.manifest().dependencies,"tools":ext.manifest().tools
-    })).collect::<Vec<_>>(),"truncated":installed.len()>40}),
-    )
+    let mut installed = extensions::installed();
+    installed.sort_by(|a, b| a.manifest().id.cmp(&b.manifest().id));
+    let entries = installed
+        .iter()
+        .skip(offset)
+        .take(20)
+        .map(|ext| {
+            let m = ext.manifest();
+            json!({"id":m.id,"name":m.name,"version":m.version,"enabled":ext.enabled,
+            "slots":m.slots,"page_tab":m.page_tab,"permissions":m.permissions})
+        })
+        .collect::<Vec<_>>();
+    let next = offset + entries.len();
+    Ok(json!({"extensions":entries,"next_offset":(next<installed.len()).then_some(next)}))
 }
 
-fn inspect_package(package: &Package) -> Result<Value, String> {
+fn inspect_package(package: &Package, offset: usize) -> Result<Value, String> {
     // Return only package metadata and source, never owner storage or records.
-    Ok(json!({"manifest":package.manifest,"script":package.script}))
+    let source = json!({"manifest":package.manifest,"script":package.script});
+    let encoded = source.to_string();
+    if offset == 0 && encoded.len() <= navi_assistant::MAX_TOOL_RESULT_BYTES {
+        return Ok(source);
+    }
+    // A signed package can exceed a single tool response. JSON strings are
+    // already escaped; reserve space for a second escape and the envelope.
+    let chunk = encoded.get(offset..).ok_or("invalid_pagination")?;
+    let end = chunk.floor_char_boundary(24_000);
+    let next = offset + end;
+    Ok(
+        json!({"source_json_chunk":&chunk[..end],"next_offset":(next<encoded.len()).then_some(next)}),
+    )
 }
 
 pub(crate) fn revision_target(
@@ -119,4 +142,30 @@ pub(crate) async fn prepare(args: &Value) -> Result<ExtensionDraft, String> {
         .await
         .map_err(|_| "extension_metadata_or_revision_failed")?;
     Ok(draft)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_package_source_round_trips_in_bounded_pages() {
+        let mut package = Package::parse(navi_extensions::examples::GARMIN_HEALTH).unwrap();
+        package.script = "扩展📈".repeat(12_000);
+        let mut offset = 0;
+        let mut source = String::new();
+        loop {
+            let page = inspect_package(&package, offset).unwrap();
+            assert!(page.to_string().len() <= navi_assistant::MAX_TOOL_RESULT_BYTES);
+            source.push_str(page["source_json_chunk"].as_str().unwrap());
+            let Some(next) = page["next_offset"].as_u64() else {
+                break;
+            };
+            assert!(next > offset as u64);
+            offset = next as usize;
+        }
+        let decoded: Value = serde_json::from_str(&source).unwrap();
+        assert_eq!(decoded["script"], package.script);
+        assert_eq!(decoded["manifest"]["id"], "garmin-health");
+    }
 }

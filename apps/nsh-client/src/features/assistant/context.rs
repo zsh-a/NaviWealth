@@ -18,16 +18,18 @@ pub struct Selection {
 }
 
 impl Selection {
-    pub(super) fn without_search() -> Self {
+    // Follow-ups can search with the same exclusions, without attaching
+    // the previous turn's selected memories or observations a second time.
+    pub(super) fn follow_up(&self) -> Self {
         Self {
-            skip_search: true,
+            skip_search: self.skip_search,
+            excluded: self.excluded.clone(),
             ..Self::default()
         }
     }
     pub fn valid(&self) -> bool {
         self.memories.len() <= PROMPT_MEMORIES + LOCAL_EXCLUSIONS
             && self.memories.iter().all(|id| store::valid_id(id))
-            && self.excluded.len() <= 40
             && self.excluded.iter().all(|id| store::valid_id(id))
             && self.notes.len() <= 3
             && self.notes.iter().all(|v| !v.is_empty() && v.len() <= 1024)
@@ -53,6 +55,7 @@ impl Candidate {
 #[derive(Clone, Default, PartialEq)]
 pub struct Preview {
     pub items: Vec<Candidate>,
+    hidden_conflicts: Vec<String>,
     excluded: Vec<String>,
     included: Vec<String>,
     confirmed: Vec<String>,
@@ -93,10 +96,18 @@ impl Preview {
     pub fn selection(&self) -> Selection {
         let mut selection = Selection {
             excluded: self.excluded.clone(),
-            skip_search: self.has_conflict() || self.excluded.len() > 40,
             ..Default::default()
         };
-        selection.excluded.truncate(40);
+        selection.excluded.extend_from_slice(&self.hidden_conflicts);
+        for item in &self.items {
+            if item.conflict
+                && !self.checked(item)
+                && let Some(id) = &item.memory
+                && !selection.excluded.contains(id)
+            {
+                selection.excluded.push(id.clone());
+            }
+        }
         for item in self.selected() {
             if let Some(id) = &item.memory {
                 selection.memories.push(id.clone())
@@ -293,9 +304,18 @@ pub fn watch(input: nsh_core::element::LinkedSignal<String>) -> Signal<Preview> 
     effect(move || {
         let mut items = fixed.get();
         let remaining = PROMPT_MEMORIES - items.iter().filter(|item| !item.calculation).count();
-        items.extend(matched.get().into_iter().take(remaining));
+        let mut matches = matched.get().into_iter();
+        items.extend(matches.by_ref().take(remaining));
         items.extend(related.get());
-        preview.update(|v| v.items = items);
+        // A selected style can leave room for only one side of a conflict.
+        let hidden = matches
+            .filter(|i| i.conflict)
+            .filter_map(|i| i.memory)
+            .collect();
+        preview.update(|v| {
+            v.items = items;
+            v.hidden_conflicts = hidden;
+        });
     });
     preview
 }
@@ -356,7 +376,7 @@ impl Selection {
 }
 
 pub(super) fn remember(receipts: &mut Vec<String>, id: &str) {
-    if receipts.len() < 40 && !receipts.iter().any(|v| v == id) {
+    if !receipts.iter().any(|v| v == id) {
         receipts.push(id.to_owned());
     }
 }
@@ -397,6 +417,11 @@ pub(super) fn assemble(
         context["quoted_local_references"] = json!(owner.references);
     }
 
+    context["history_search_scope"] = json!(if access::all_topics(target) {
+        "all topics and services"
+    } else {
+        "authorized segments in this topic"
+    });
     let mut prompt = assistant_tools::system_prompt();
     let workspace = studio::workspace();
     let mut allow_search = !workspace.pause_memory;
@@ -450,4 +475,38 @@ pub(super) fn assemble(
     );
     prompt.push_str(&json!(session.action_outcomes).to_string());
     Ok((prompt, allow_search, tail))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exclude_only_unchecked_conflicts_and_keep_exclusions_on_follow_up() {
+        let candidate = |id: &str, conflict| Candidate {
+            memory: Some(id.into()),
+            conflict,
+            calculation: false,
+            label: id.into(),
+            text: id.into(),
+        };
+        let left = candidate("left", true);
+        let right = candidate("right", true);
+        let omitted = candidate("omitted", false);
+        let mut preview = Preview {
+            items: vec![left.clone(), right, omitted.clone()],
+            ..Default::default()
+        };
+        let undecided = preview.selection();
+        assert_eq!(undecided.excluded, ["left", "right"]);
+        assert!(!undecided.skip_search);
+        preview.toggle(&left);
+        preview.toggle(&omitted);
+        let turn = preview.selection();
+        assert_eq!(turn.memories, ["left"]);
+        assert_eq!(turn.excluded, ["omitted", "right"]);
+        let queued = turn.follow_up();
+        assert_eq!(queued.excluded, turn.excluded);
+        assert!(!queued.skip_search && queued.memories.is_empty());
+    }
 }

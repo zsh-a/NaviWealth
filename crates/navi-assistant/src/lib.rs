@@ -99,10 +99,21 @@ pub struct Limits {
     pub output_tokens: u64,
 }
 
+pub const MAX_TURNS: usize = 32;
 pub const DEFAULT_CONTEXT_WINDOW: u64 = 256 * 1024;
 pub const CONTEXT_WINDOWS: std::ops::RangeInclusive<u64> = 16_384..=1_048_576;
 
 impl Limits {
+    /// Allow roughly one context window of output across a tool loop.
+    /// Smaller models retain at least eight calls; a long loop shares a
+    /// single deadline with compaction and remains owner-cancellable.
+    pub fn for_conversation(mut self) -> Self {
+        let turns = (self.context_window / self.output_tokens.max(1)).clamp(8, MAX_TURNS as u64);
+        self.max_turns = turns as usize;
+        self.timeout = Duration::from_secs((turns * 20).min(600));
+        self
+    }
+
     /// Serialized text ceiling after reserving room for output and this
     /// turn's images. Provider usage may trigger compaction earlier.
     pub fn input_text_bytes(&self, image_tokens: u64) -> usize {

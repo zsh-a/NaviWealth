@@ -112,7 +112,6 @@ fn valid_message_shape(message: &Message) -> bool {
             .skill
             .as_ref()
             .is_some_and(|s| message.role != Role::User || !s.valid())
-        || message.recalled.len() > 40
         || message.recalled.iter().any(|id| !valid_id(id))
         || message
             .lens
@@ -312,9 +311,11 @@ fn encode<T: Serialize>(value: &T, limit: usize) -> Result<String, String> {
 mod memories;
 pub(crate) use memories::*;
 mod normalized;
+mod retrieval;
 mod tasks;
 mod threads;
 pub use normalized::*;
+pub use retrieval::*;
 pub use tasks::*;
 pub use threads::*;
 

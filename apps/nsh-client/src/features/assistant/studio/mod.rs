@@ -207,6 +207,8 @@ fn page_lens(tab: Tab) -> Option<Lens> {
 #[serde(default, deny_unknown_fields)]
 pub struct DraftContext {
     pub named: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resume_task: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outbox: Vec<queue::Queued>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -231,7 +233,11 @@ pub struct Workspace {
 
 impl DraftContext {
     pub fn check(&self) -> Result<(), String> {
-        if self.references.len() > 4
+        if self
+            .resume_task
+            .as_ref()
+            .is_some_and(|v| !store::valid_id(v))
+            || self.references.len() > 4
             || self.references.iter().any(|l| !l.valid())
             || self.outbox.len() > 5
             || self.outbox.iter().enumerate().any(|(i, q)| {
@@ -251,18 +257,17 @@ impl DraftContext {
 
 impl Workspace {
     pub fn check(&self) -> Result<(), String> {
-        if self.routines.len() > 12
-            || self.skills.len() > 12
-            || self.today_view.as_ref().is_some_and(|v| !v.valid())
+        let mut ids = std::collections::HashSet::new();
+        let mut skills = std::collections::HashSet::new();
+        if self.today_view.as_ref().is_some_and(|v| !v.valid())
             || self
                 .today_skill
                 .as_ref()
                 .is_some_and(|id| !self.skills.iter().any(|s| &s.id == id))
-            || self.skills.iter().enumerate().any(|(i, s)| {
+            || self.skills.iter().any(|s| {
                 !s.valid()
-                    || self.skills[..i]
-                        .iter()
-                        .any(|v| v.id == s.id || v.current == s.current)
+                    || !ids.insert(&s.id)
+                    || !skills.insert((&s.current.name.title, &s.current.prompt))
             })
             || self.routines.iter().chain(&self.plan).any(|p| !p.valid())
         {
@@ -587,7 +592,7 @@ fn show_report(session: Session, request: Request, blocks: Vec<Block>) -> Result
     report.blocks = blocks;
     let explanation = Explanation::from_rows(&report, &rows)?;
     let facts = |total: &Total| json!({"count":total.count,"value":total.figure(&request)});
-    let result = json!({"display":"Native report and sources displayed. Explain freely in the owner's language. In your answer use {{current}}, {{previous}}, {{change}}, {{leader}}, {{coverage}}, {{drivers}}, {{trend}} or {{scenario}} for figures from the latest report. Do not type digits yourself; lines with unverified numbers are omitted. Scenarios are hypothetical. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
+    let result = json!({"display":"Native report and sources displayed. Explain freely in the owner's language. In your answer use {{current}}, {{previous}}, {{change}}, {{leader}}, {{coverage}}, {{drivers}}, {{trend}} or {{scenario}} for figures from the latest report. Use literal digits for dates, list numbers and planning intervals only. Scenarios are hypothetical. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
         "analysis":explanation.facts(&request),
         "request":request,"current":facts(&report.now),"previous":facts(&report.before),"groups_total":report.group_count,
         "groups":report.groups.iter().map(|g|json!({"key":g.key,"label":request.group.group_label(&g.key),"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
@@ -606,6 +611,40 @@ pub fn local_report(request: Request) -> Result<(), String> {
 }
 pub(crate) mod insights;
 
+/// Numeric structure in prose is not a calculated observation. Keep dates,
+/// ordered steps and calendar intervals; report figures still need fact keys.
+fn prose_numbers(mut line: &str) -> bool {
+    let mut start = true;
+    while let Some(i) = line.find(char::is_numeric) {
+        let (before, number) = line.split_at(i);
+        if let Some(date) = number.get(..10)
+            && date.parse::<Day>().is_ok()
+            && date.as_bytes()[4] == b'-'
+        {
+            line = &number[10..];
+        } else {
+            let rest = number.trim_start_matches(|c: char| c.is_ascii_digit());
+            let unit = rest.trim_start();
+            let ordinal = start
+                && before.trim().is_empty()
+                && (rest.starts_with(". ") || rest.starts_with(") ") || rest.starts_with('、'));
+            let step = before.trim_end().ends_with('第') && unit.starts_with('步');
+            let interval = unit.starts_with(['天', '周', '月', '年'])
+                || unit.starts_with("个月")
+                || matches!(
+                    unit.split(|c: char| !c.is_ascii_alphabetic()).next(),
+                    Some("day" | "days" | "week" | "weeks" | "month" | "months" | "year" | "years")
+                );
+            if rest.len() == number.len() || !(ordinal || step || interval) {
+                return false;
+            }
+            line = rest;
+        }
+        start = false;
+    }
+    true
+}
+
 /// Only resolve against the result selected by the latest successful query.
 pub fn narrative(session: &Session, source: Option<&str>, text: String) -> String {
     let Some(source) = source else { return text };
@@ -619,7 +658,7 @@ pub fn narrative(session: &Session, source: Option<&str>, text: String) -> Strin
     let mut facts = BTreeMap::new();
     let mut answer = String::new();
     for line in text.lines() {
-        if line.chars().any(char::is_numeric) {
+        if !prose_numbers(line) {
             continue;
         }
         let mut parts = line.split("{{");

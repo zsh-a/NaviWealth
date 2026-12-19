@@ -887,12 +887,22 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
 
 fn service_access(account: ModelAccount) -> impl IntoElement {
     use crate::features::assistant::access::{self, Access};
-    const OPTIONS: [Access; 4] = [Access::Ask, Access::Reviews, Access::Chat, Access::Shared];
+    const OPTIONS: [Access; 5] = [
+        Access::Ask,
+        Access::Reviews,
+        Access::Chat,
+        Access::Shared,
+        Access::AllTopics,
+    ];
     let title = |access| match access {
         Access::Ask => copy("Ask on first use", "首次使用时询问"),
         Access::Reviews => copy("Reviews only", "仅复盘"),
         Access::Chat => copy("Chat and reviews", "对话与复盘"),
         Access::Shared => copy("Include other services’ history", "允许带入其他服务的历史"),
+        Access::AllTopics => copy(
+            "Search all topics and services",
+            "可检索所有主题和服务的历史",
+        ),
     };
     let endpoint = format!(
         "{} · {}",
@@ -936,8 +946,8 @@ fn service_access(account: ModelAccount) -> impl IntoElement {
         });
     let help = || {
         copy(
-            "Models at this address share access. Reviews send selected figures and events. Chat adds messages, photos, memories and records. History sharing stays within each thread. Choose Ask to revoke.",
-            "同一协议和地址下的模型共用授权。复盘发送所选汇总或事件；对话还可发送消息、照片、相关记忆和记录。跨服务历史仅限同一主题。选择「首次使用时询问」可撤销授权。",
+            "Models at this address share access. Reviews send selected figures and events. Chat adds messages, photos, memories and records. History stays within a thread unless you allow all topics. That lets this service search messages, tasks and saved skills across services. Choose Ask to revoke.",
+            "同一协议和地址下的模型共用授权。复盘发送所选汇总或事件；对话还可发送消息、照片、相关记忆和记录。默认仅使用当前主题。选择所有主题后，此服务可跨服务检索各主题的消息、任务和已保存技能。选择「首次使用时询问」可撤销授权。",
         )
     };
     settings_kit::form_section(
