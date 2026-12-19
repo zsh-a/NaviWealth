@@ -81,6 +81,7 @@ fn edit_composer(
         })
     })
     .ok_or("session_missing")?;
+    let was_unsent = change.draft.has_unsent();
     if !edit(&mut change)? {
         return Ok(());
     }
@@ -96,15 +97,21 @@ fn edit_composer(
             &change.draft,
         )
     })?;
-    mutate_session(&change.id, |session| {
-        session.title = change.title;
-        session.updated_at_ms = change.updated_at_ms;
-        session.composer = change.draft.text;
-        session.composer_day = change.draft.day;
-        session.context = change.draft.context;
-        session.attachments = change.draft.attachments;
-        session.editing_capture = change.draft.editing_capture;
-        session.editing_extension = change.draft.editing_extension;
+    batch(|| {
+        // Recount across segments only when a draft appears or disappears.
+        if was_unsent != change.draft.has_unsent() {
+            refresh_summaries();
+        }
+        mutate_session(&change.id, |session| {
+            session.title = change.title;
+            session.updated_at_ms = change.updated_at_ms;
+            session.composer = change.draft.text;
+            session.composer_day = change.draft.day;
+            session.context = change.draft.context;
+            session.attachments = change.draft.attachments;
+            session.editing_capture = change.draft.editing_capture;
+            session.editing_extension = change.draft.editing_extension;
+        });
     });
     Ok(())
 }

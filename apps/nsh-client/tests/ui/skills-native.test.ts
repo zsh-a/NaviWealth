@@ -31,4 +31,15 @@ test("Create and open a pinned skill without sending it", async () => {
   await app.waitFor("id:active-skill");
   expect(app.shows("text:Lunch review")).toBe(true);
   await app.screenshot(".nsh/skills-compose.png");
+
+  // Opening the directory counts the unsent skill as one draft. Clearing it
+  // must remove the shortcut without reopening the directory to refresh it.
+  await tap("label:Threads");
+  await app.waitFor("text:Drafts & approvals");
+  await tap("label:Close");
+  await app.clear("label:Message");
+  await app.waitFor("What can I help with?");
+  expect(app.shows("text:Drafts & approvals")).toBe(false);
+  await tap("label:Back");
+  await app.waitFor("id:today-skill");
 });

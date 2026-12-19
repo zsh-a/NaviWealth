@@ -56,6 +56,13 @@ pub(crate) struct Composer {
 }
 
 impl Composer {
+    /// Match the unsent row in threads::PENDING_REFS (SQLite trim removes spaces).
+    pub(crate) fn has_unsent(&self) -> bool {
+        !self.text.trim_matches(' ').is_empty()
+            || !self.attachments.is_empty()
+            || !self.context.outbox.is_empty()
+    }
+
     pub fn from_session(session: &Session) -> Self {
         Self {
             text: session.composer.clone(),

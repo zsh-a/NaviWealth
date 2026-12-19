@@ -237,9 +237,9 @@ pub(super) fn pull() -> Result<Option<String>, String> {
         ..Default::default()
     });
     local(|c| store::save_session(c, &session))?;
-    state().update(|s| {
-        keep_session(s, session);
-        s.permits.retain(|id| !consumed.contains(id));
+    batch(|| {
+        publish(session);
+        state().update(|s| s.permits.retain(|id| !consumed.contains(id)));
     });
     Ok(Some(text))
 }
