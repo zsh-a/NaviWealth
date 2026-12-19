@@ -1,0 +1,99 @@
+//! Synthetic inputs shared by desktop preview and isolated debug renderer tests.
+use crate::{features::finance::ledger as finance, infrastructure::clock};
+use nsh_core::prelude::*;
+
+pub(super) fn install(
+    c: &rusqlite::Connection,
+    bytes: &[u8],
+    grants: &[navi_extensions::Permission],
+) -> rusqlite::Result<bool> {
+    let package = navi_extensions::Package::parse(bytes).expect("preview package");
+    let id = &package.manifest.id;
+    assert!(package.manifest.private_data.is_none());
+
+    let tx = c.unchecked_transaction()?;
+    let body = package.encode().expect("preview package encoding");
+    let inserted = tx.execute(
+        "INSERT OR IGNORE INTO ext_packages VALUES(?1,?2)",
+        rusqlite::params![id, body],
+    )? > 0;
+    if inserted {
+        for permission in &package.manifest.permissions {
+            tx.execute(
+                "INSERT INTO ext_grants VALUES(?1,?2,?3)",
+                rusqlite::params![id, permission.key(), grants.contains(permission)],
+            )?;
+        }
+        tx.execute("INSERT INTO ext_state VALUES(?1,1)", [id])?;
+    }
+    tx.commit()?;
+    Ok(inserted)
+}
+
+pub(super) fn seed_subscription_scopes() {
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+    };
+    if untracked(finance::transactions).is_empty() {
+        let today = clock::today().0;
+        let due = today.checked_add(jiff::Span::new().days(2)).unwrap();
+        for (payee, account, minor, offset) in [
+            ("Renewal service", "Renewal card", 3200, 0),
+            ("Other subscription", "Other card", 1200, 6),
+        ] {
+            let own = Account::parse(&format!("资产:{account}")).unwrap();
+            let expected = due.checked_add(jiff::Span::new().days(offset)).unwrap();
+            for months in [1, 2] {
+                let day = expected
+                    .checked_sub(jiff::Span::new().months(months))
+                    .unwrap();
+                let entry = Entry {
+                    id: format!("preview-scoped-{account}-{months}"),
+                    at: day.at(9, 0, 0, 0),
+                    payee: payee.into(),
+                    note: String::new(),
+                    source: Source::Manual,
+                };
+                let _ = finance::save(
+                    journal::spend(entry, &own, &defaults::other_expense(), minor).unwrap(),
+                );
+            }
+        }
+        let own = Account::parse("资产:Renewal card").unwrap();
+        let entry = Entry {
+            id: "preview-scoped-recent".into(),
+            at: today.at(10, 0, 0, 0),
+            payee: "Recorded lunch".into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let _ =
+            finance::save(journal::spend(entry, &own, &defaults::other_expense(), 3150).unwrap());
+    }
+}
+
+#[cfg(debug_assertions)]
+pub(super) fn seed_rules() {
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+    };
+    if !untracked(finance::transactions).is_empty() {
+        return;
+    }
+    let own = Account::parse("资产:Wallet").unwrap();
+    for name in ["Coffee", "Tea"] {
+        for i in 1..=2 {
+            let entry = Entry {
+                id: format!("{name}-{i}"),
+                at: clock::today().plus_days(-i).0.at(8, 0, 0, 0),
+                payee: name.into(),
+                note: String::new(),
+                source: Source::Manual,
+            };
+            finance::save(journal::spend(entry, &own, &defaults::expense("餐饮"), 1800).unwrap())
+                .unwrap();
+        }
+    }
+}

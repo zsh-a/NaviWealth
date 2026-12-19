@@ -21,6 +21,14 @@ pub fn refund_links(id: &str) -> Result<Vec<(String, String)>, String> {
         .map_err(|e| e.to_string())
 }
 
+pub fn payment_proof(
+    id: &str,
+) -> Result<Option<navi_finance::import::receipts::proof::Proof>, String> {
+    db::with(|c| navi_finance::import::receipts::proof::get(c, id))
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())
+}
+
 pub fn linked_receipts(id: &str) -> Result<Vec<navi_finance::statement::Report>, String> {
     db::with(|c| navi_finance::import::receipts::linked(c, id))
         .ok_or("database unavailable")?
@@ -658,10 +666,28 @@ pub(crate) fn mapping_rules() -> Result<navi_finance::import::Rules, repository:
     db::with(repository::rules).ok_or(repository::Error::Invalid("database unavailable"))?
 }
 
-pub(crate) enum MappingChange {
-    Saved,
-    Reviewing,
-    Stale,
+pub(crate) use navi_finance::import::audit::MappingChange;
+
+pub(crate) fn apply_recommendations(
+    selected: &[navi_finance::import::audit::Recommendation],
+) -> Result<MappingChange, repository::Error> {
+    let today = crate::infrastructure::clock::today();
+    db::with(|c| {
+        navi_finance::import::audit::apply_recommendations(
+            c,
+            selected,
+            today.plus_days(-29).0..=today.0,
+        )
+    })
+    .ok_or(repository::Error::Invalid("database unavailable"))?
+}
+
+pub(crate) fn method_entries(
+    provider: &str,
+    name: &str,
+) -> Result<std::collections::HashSet<String>, repository::Error> {
+    db::with(|c| navi_finance::import::receipts::proof::method_entries(c, provider, name))
+        .ok_or(repository::Error::Invalid("database unavailable"))?
 }
 
 /// Change only the reviewed binding. Never overwrite a rule edited since this page opened.
@@ -1057,6 +1083,7 @@ mod tests {
                 )
                 .unwrap();
                 let unavailable = repository::RemovedTransaction {
+                    proof: None,
                     entry: ordinary.clone(),
                     balance_check: None,
                     linked_receipts: Vec::new(),

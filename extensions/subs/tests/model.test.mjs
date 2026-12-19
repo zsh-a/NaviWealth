@@ -197,6 +197,11 @@ test("cash flow rolls February, separates repayment and expense and never pools 
   assert.equal(week.income,10000n);
   assert.equal(week.net,-5000n);
   assert.equal(week.calendar.length,2);
+  assert.deepEqual([...week.shortages.keys()],["资产:A","资产:B"]);
+  assert.equal(week.shortages.get("资产:A").day,today);
+  assert.equal(week.shortages.get("资产:B").gap,3000n);
+  assert.equal(week.shortages.get("资产:B").bills[0].kind,"repayment");
+  assert.equal(cashFlow(result.active,today,7,[]).shortages.size,0);
   assert.equal(week.projections[0].gap,3000n);
   assert.equal(week.projections[0].closing,7000n);
   assert.equal(week.projections[1].closing,-3000n);

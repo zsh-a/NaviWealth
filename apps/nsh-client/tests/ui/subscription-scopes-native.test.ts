@@ -9,16 +9,15 @@ async function reveal(app: App, selector: string, distance: number) {
   }
 }
 
-// NW_PREVIEW=subscription-scopes,cash-flow nsh test --target linux tests/ui/subscription-scopes-native.test.ts
+// nsh test --target android tests/ui/subscription-scopes-native.test.ts
 // Subscription contributions against actual synthetic ledger values.
 test("Subscription contributions and owner dismissal", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
-      width: colorScheme === "light" ? 390 : 360,
-      height: colorScheme === "light" ? 844 : 640,
       colorScheme,
       reducedMotion: true,
+      storage: { "fixture.finance": "plans" },
       network: {},
       host: { params: { testMode: true } },
     });
@@ -41,10 +40,14 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.press("id:extension-action-save-plan");
     await app.waitFor("text:¥44.00");
     await app.back();
-    await app.waitFor("text:Renewal service due in 2 days");
+    // The two prior charges and today's lunch leave -¥95.50 on this card.
+    const shortage = "text:Renewal service · ¥127.50 short";
+    await app.waitFor(shortage);
+    expect(app.shows("text:Renewal service due in 2 days")).toBe(false);
+    await reveal(app, shortage, -620);
     await snap("suggestion");
     await app.press("text:Dismiss");
-    await app.waitFor("text:Renewal service due in 2 days", { state: "gone" });
+    await app.waitFor(shortage, { state: "gone" });
     await app.press("id:extension-action-subscription-page");
     await app.waitFor("text:Plans");
     await snap("page");
@@ -85,4 +88,4 @@ test("Subscription contributions and owner dismissal", async () => {
     await reveal(app, "text:Fixed expense settings", colorScheme === "light" ? 630 : 930);
     await snap("settings");
   }
-}, 180000);
+}, 360000);

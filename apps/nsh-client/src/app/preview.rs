@@ -170,7 +170,7 @@ pub fn apply() {
         }
     }
     if has("subscription-scopes") {
-        seed_subscription_scopes();
+        super::fixtures::seed_subscription_scopes();
         if has("cash-flow") {
             finance::set_monthly_budget(Some(600_000)).expect("preview budget");
         }
@@ -825,30 +825,9 @@ fn seed_garmin_health() {
 
 fn seed_optional_extension(bytes: &[u8], grants: &[navi_extensions::Permission]) {
     use crate::{extension_host as extensions, infrastructure::database as db};
-    let package = navi_extensions::Package::parse(bytes).expect("preview package");
-    let id = &package.manifest.id;
-    assert!(package.manifest.private_data.is_none());
-    let changed = db::with(|c| -> rusqlite::Result<bool> {
-        let tx = c.unchecked_transaction()?;
-        let body = package.encode().expect("preview package encoding");
-        let inserted = tx.execute(
-            "INSERT OR IGNORE INTO ext_packages VALUES(?1,?2)",
-            rusqlite::params![id, body],
-        )? > 0;
-        if inserted {
-            for permission in &package.manifest.permissions {
-                tx.execute(
-                    "INSERT INTO ext_grants VALUES(?1,?2,?3)",
-                    rusqlite::params![id, permission.key(), grants.contains(permission)],
-                )?;
-            }
-            tx.execute("INSERT INTO ext_state VALUES(?1,1)", [id])?;
-        }
-        tx.commit()?;
-        Ok(inserted)
-    })
-    .expect("preview database")
-    .expect("preview package install");
+    let changed = db::with(|c| super::fixtures::install(c, bytes, grants))
+        .expect("preview database")
+        .expect("preview package install");
     if changed {
         extensions::reload();
     }
@@ -915,49 +894,6 @@ fn seed_subscription_statement() {
                 .expect("preview statement");
         }
     });
-}
-
-fn seed_subscription_scopes() {
-    use navi_finance::{
-        account::{Account, defaults},
-        journal::{self, Entry, Source},
-    };
-    if untracked(finance::transactions).is_empty() {
-        let today = clock::today().0;
-        let due = today.checked_add(jiff::Span::new().days(2)).unwrap();
-        for (payee, account, minor, offset) in [
-            ("Renewal service", "Renewal card", 3200, 0),
-            ("Other subscription", "Other card", 1200, 6),
-        ] {
-            let own = Account::parse(&format!("资产:{account}")).unwrap();
-            let expected = due.checked_add(jiff::Span::new().days(offset)).unwrap();
-            for months in [1, 2] {
-                let day = expected
-                    .checked_sub(jiff::Span::new().months(months))
-                    .unwrap();
-                let entry = Entry {
-                    id: format!("preview-scoped-{account}-{months}"),
-                    at: day.at(9, 0, 0, 0),
-                    payee: payee.into(),
-                    note: String::new(),
-                    source: Source::Manual,
-                };
-                let _ = finance::save(
-                    journal::spend(entry, &own, &defaults::other_expense(), minor).unwrap(),
-                );
-            }
-        }
-        let own = Account::parse("资产:Renewal card").unwrap();
-        let entry = Entry {
-            id: "preview-scoped-recent".into(),
-            at: today.at(10, 0, 0, 0),
-            payee: "Recorded lunch".into(),
-            note: String::new(),
-            source: Source::Manual,
-        };
-        let _ =
-            finance::save(journal::spend(entry, &own, &defaults::other_expense(), 3150).unwrap());
-    }
 }
 
 pub fn balance_value() -> Option<i64> {

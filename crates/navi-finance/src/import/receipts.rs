@@ -1,5 +1,6 @@
 //! Durable payment evidence. Enqueue never writes the ledger.
 pub(crate) mod group;
+pub mod proof;
 use crate::{
     account::Account,
     currency::Currency,
@@ -23,6 +24,7 @@ fn valid_trace(trace: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Evidence {
     pub report: Report,
+    pub origin: String,
     pub trace_id: Option<String>,
 }
 
@@ -133,7 +135,20 @@ pub fn enqueue_traced(
     report: &Report,
     trace_id: Option<&str>,
 ) -> Result<EnqueueOutcome, Error> {
-    enqueue_inner(connection, report, trace_id, true)
+    enqueue_from(connection, report, trace_id, "receipt")
+}
+
+pub fn enqueue_from(
+    connection: &Connection,
+    report: &Report,
+    trace_id: Option<&str>,
+    origin: &str,
+) -> Result<EnqueueOutcome, Error> {
+    let outcome = enqueue_inner(connection, report, trace_id, origin, true)?;
+    if !outcome.inserted() {
+        proof::count_duplicate(connection)?;
+    }
+    Ok(outcome)
 }
 
 /// Undo restores the actual consumed evidence, not a new observation.
@@ -142,6 +157,7 @@ pub(super) fn restore(connection: &Connection, evidence: &Evidence) -> Result<()
         connection,
         &evidence.report,
         evidence.trace_id.as_deref(),
+        &evidence.origin,
         false,
     )?;
     Ok(())
@@ -151,6 +167,7 @@ fn enqueue_inner(
     connection: &Connection,
     report: &Report,
     trace_id: Option<&str>,
+    origin: &str,
     check_recent: bool,
 ) -> Result<EnqueueOutcome, Error> {
     if trace_id.is_some_and(|id| !valid_trace(id)) {
@@ -271,8 +288,8 @@ fn enqueue_inner(
         return Err(Error::Invalid("receipt queue full"));
     }
     connection.execute(
-        "INSERT INTO finance_receipt_queue(provider, reference, body, trace_id) VALUES(?1,?2,?3,?4)",
-        params![provider, reference, body, trace_id],
+        "INSERT INTO finance_receipt_queue(provider, reference, body, trace_id,origin) VALUES(?1,?2,?3,?4,?5)",
+        params![provider, reference, body, trace_id,origin],
     )?;
     Ok(EnqueueOutcome::Inserted)
 }
@@ -401,15 +418,16 @@ pub(super) fn remove(
     provider: &str,
     reference: &str,
 ) -> Result<Option<Evidence>, Error> {
-    let body: Option<(String, Option<String>)> = connection
+    let body: Option<(String, Option<String>,String)> = connection
         .query_row(
-            "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body, trace_id",
+            "DELETE FROM finance_receipt_queue WHERE provider=?1 AND reference=?2 RETURNING body, trace_id,origin",
             params![provider, reference],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?,r.get(2)?)),
         )
         .optional()?;
-    body.map(|(body, trace_id)| {
+    body.map(|(body, trace_id, origin)| {
         Ok(Evidence {
+            origin,
             report: serde_json::from_str(&body)?,
             trace_id,
         })
@@ -445,6 +463,17 @@ pub(super) fn consume_matching(
 
 pub fn validate(connection: &Connection) -> Result<(), Error> {
     group::validate(connection)?;
+    if connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM finance_payment_proofs p
+         LEFT JOIN finance_transactions t ON t.id=p.transaction_id
+         WHERE t.source_provider IS NULL OR (p.channel='file' AND p.mode!='file')
+            OR (p.mode='auto' AND p.channel NOT IN ('screen','notice','sms'))
+            OR length(p.method)>16384)",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Err(Error::Invalid("invalid payment provenance"));
+    }
     if count(connection)? > MAX_PENDING {
         return Err(Error::Invalid("receipt queue full"));
     }
@@ -832,6 +861,10 @@ mod tests {
         let saved = ready.commit(&db).unwrap().unwrap();
         assert_eq!(saved.entries().len(), 1);
         assert_eq!(saved.entries()[0].id, "wechat:eligible");
+        let proof = proof::get(&db, "wechat:eligible").unwrap().unwrap();
+        assert_eq!(proof.mode, "auto");
+        assert_eq!(proof.channel, "screen");
+        assert_eq!(proof::activity(&db).unwrap().auto, 1);
         assert_eq!(
             recorded(&db, saved.trace_ids().next().unwrap())
                 .unwrap()
@@ -1306,7 +1339,7 @@ mod tests {
         let second_trace = "22222222222222222222222222222222";
         assert!(enqueue_traced(&db, &first, Some("private reference")).is_err());
         assert!(
-            enqueue_traced(&db, &first, Some(first_trace))
+            enqueue_from(&db, &first, Some(first_trace), "ocr")
                 .unwrap()
                 .inserted()
         );
@@ -1341,6 +1374,25 @@ mod tests {
         store::save(&db, &draft).unwrap();
         let saved = store::confirm(&db, &draft).unwrap().unwrap();
         assert_eq!(saved.trace_ids().collect::<Vec<_>>(), [first_trace]);
+        let entry = &saved.entries()[0];
+        let stats = proof::activity(&db).unwrap();
+        assert_eq!((stats.auto, stats.reviewed, stats.duplicates), (0, 1, 1));
+        let original = proof::get(&db, &entry.id).unwrap().unwrap();
+        assert_eq!(original.channel, "ocr");
+        assert!(
+            proof::method_entries(&db, "wechat", "Wallet")
+                .unwrap()
+                .contains(&entry.id)
+        );
+        assert!(
+            proof::method_entries(&db, "alipay", "Wallet")
+                .unwrap()
+                .is_empty()
+        );
+        let removed = repository::remove_confirmed(&db, entry).unwrap();
+        assert_eq!(proof::activity(&db).unwrap().reviewed, 0);
+        repository::restore_removed(&db, &removed).unwrap();
+        assert_eq!(proof::get(&db, &entry.id).unwrap(), Some(original));
         assert_eq!(
             trace_ids(&db, &first.provider, &draft.report().rows).unwrap(),
             [second_trace]

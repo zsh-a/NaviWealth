@@ -54,8 +54,33 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
   const lead =
     leadOptions.find((option) => option.value === leadChoice(data.storage.leadDays ?? null))
       ?.days ?? 3;
-  return snapshot(data)
-    .active.map((item) => ({ ...item, days: dayNumber(item.due) - dayNumber(data.today) }))
+  const active = snapshot(data).active;
+  const accounts = (data.funding ?? []).map((a) => ({
+    ...a,
+    kind: "asset" as const,
+    archived: false,
+  }));
+  // Include the seventh day ahead, in addition to today.
+  const flow = cashFlow(active, data.today, 8, accounts);
+  const covered = new Set<string>();
+  const alerts: NaviExtension.Suggestion[] = [];
+  for (const [account, { day, gap, bills }] of flow.shortages) {
+    if (dayNumber(day) - dayNumber(data.today) > lead) {
+      continue;
+    }
+    for (const bill of bills) {
+      covered.add(bill.key);
+    }
+    const name = bills.length === 1 ? bills[0].name : tr("%{n} 笔扣款", { n: bills.length });
+    alerts.push({
+      key: `gap-${day}-${hash([account, bills.map((b) => b.key), gap.toString()])}`,
+      title: tr("%{name} · 预计缺 %{gap}", { name, gap: yuan(gap) }),
+      subtitle: `${accountName(account)} · ${day}`,
+    });
+  }
+  const due = active
+    .filter((item) => !covered.has(item.key))
+    .map((item) => ({ ...item, days: dayNumber(item.due) - dayNumber(data.today) }))
     .filter((item) => item.days >= 0 && item.days <= lead)
     .sort((a, b) => a.days - b.days)
     .slice(0, 12)
@@ -71,6 +96,7 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
               : tr("%{name} 预计 %{days} 天后扣款", { name: item.name, days: item.days }),
       subtitle: `${yuan(item.minor)} · ${item.due}`,
     }));
+  return [...alerts, ...due].slice(0, 12);
 }
 
 function LeadControl(props: NativePageProps) {
@@ -522,13 +548,7 @@ function Summary(props: Props) {
         <OpenPlans
           extension={props.extension}
           label={next() ? tr("月均固定支出") : tr("固定支出")}
-          subtitle={
-            pending()
-              ? tr("%{n} 项待确认", { n: pending() })
-              : next()
-                ? tr("下次扣款 %{date}", { date: next() ?? "" })
-                : tr("现金流日历")
-          }
+          subtitle={pending() ? tr("%{n} 项待确认", { n: pending() }) : tr("现金流日历")}
           value={next() ? yuan(report().monthly) : undefined}
         />
       </If>

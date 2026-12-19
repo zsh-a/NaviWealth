@@ -855,34 +855,38 @@ export function Page(props: NativePageProps) {
           return (
             <View ref={settle} style={{ gap: 16 }}>
               {props.scope.type !== "tab" && date(current())}
-              {() => {
-                const s = pending();
-                const draftLabel = tr("AI 草稿 · %{pending_count} 条", {
-                  pending_count: s.pending_count,
-                });
-                const singleDraft = s.pending_count === 1;
-                const draftAction = singleDraft ? tr("核对草稿") : draftLabel;
-                return (
-                  <PendingWork
-                    drafts={s.pending_count}
-                    receipts={s.receipt_count}
-                    receiptAction={s.receipt_action}
-                    statement={s.statement_pending}
-                    resume={() => action("statement-file")}
-                    review={() => action("statement-import")}
-                  >
-                    {s.pending_count > 0 && (
-                      <ActionRow
-                        label={draftAction}
-                        accessibilityLabel={[draftAction, ...s.pending_names].join(" · ")}
-                        subtitle={s.pending_names.join(tr("、")) || tr("确认后才写入")}
-                        id={singleDraft ? "review-draft" : "records"}
-                        run={() => action(singleDraft ? "review-draft" : "records")}
-                      />
-                    )}
-                  </PendingWork>
-                );
-              }}
+              <View style={{ gap: 4 }}>
+                {() => {
+                  const s = pending();
+                  const draftLabel = tr("AI 草稿 · %{pending_count} 条", {
+                    pending_count: s.pending_count,
+                  });
+                  const singleDraft = s.pending_count === 1;
+                  const draftAction = singleDraft ? tr("核对草稿") : draftLabel;
+                  return (
+                    <PendingWork
+                      drafts={s.pending_count}
+                      receipts={s.receipt_count}
+                      receiptAction={s.receipt_action}
+                      statement={s.statement_pending}
+                      resume={() => action("statement-file")}
+                      review={() => action("statement-import")}
+                    >
+                      {s.pending_count > 0 && (
+                        <ActionRow
+                          label={draftAction}
+                          accessibilityLabel={[draftAction, ...s.pending_names].join(" · ")}
+                          subtitle={s.pending_names.join(tr("、")) || tr("确认后才写入")}
+                          id={singleDraft ? "review-draft" : "records"}
+                          run={() => action(singleDraft ? "review-draft" : "records")}
+                        />
+                      )}
+                    </PendingWork>
+                  );
+                }}
+                <TodaySuggestions extension={ID} scope={props.scope} />
+                {props.scope.type === "tab" && <DesignNotices today />}
+              </View>
               {firstUse() &&
                 !current().has_favorites &&
                 current().pending_count === 0 &&
@@ -968,8 +972,6 @@ export function Page(props: NativePageProps) {
       />
       {/* Keep contributions mounted while Today refreshes after a log or preference change. */}
       <View style={{ gap: 4 }}>
-        {props.scope.type === "tab" && !!data.display() && <DesignNotices today />}
-        <TodaySuggestions extension={ID} scope={props.scope} />
         <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
       </View>
       {data.display() && !data.display()?.first_use && (

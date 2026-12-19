@@ -26,6 +26,18 @@ use crate::{
 };
 use navi_health::meal::Day;
 
+fn channel(key: &str) -> &'static str {
+    match key {
+        "screen" => copy("Payment screen", "支付页面"),
+        "notice" => copy("Payment notification", "支付通知"),
+        "sms" => copy("Bank SMS", "银行短信"),
+        "ocr" => copy("Screenshot OCR", "截图识别"),
+        "shared" => copy("Shared text", "分享文本"),
+        "file" => copy("Statement", "账单文件"),
+        _ => copy("Payment receipt", "支付凭证"),
+    }
+}
+
 pub(super) fn body(
     entry: Transaction,
     open: Signal<Option<String>>,
@@ -42,11 +54,25 @@ pub(super) fn body(
         s().short_date(Day(entry.at.date())),
         clock::clock_time(entry.at.hour() as u8, entry.at.minute() as u8)
     );
+    let proof = if matches!(entry.source, Source::Statement { .. }) {
+        crate::features::finance::ledger::payment_proof(&entry.id)
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
     let source = match &entry.source {
         Source::Manual => copy("Manual record", "手动记录").to_owned(),
         Source::Statement { provider, .. } => {
             let name = crate::i18n::statement_import::provider_name(provider);
-            if provider == "generic" {
+            if let Some(proof) = &proof {
+                let mode = match proof.mode.as_str() {
+                    "auto" => copy("Auto-posted", "自动入账"),
+                    "review" => copy("Reviewed", "人工确认"),
+                    _ => copy("Statement import", "账单导入"),
+                };
+                format!("{mode} · {name}")
+            } else if provider == "generic" {
                 name
             } else {
                 format!("{} · {name}", copy("Statement", "账单"))
@@ -97,13 +123,24 @@ pub(super) fn body(
             );
         }
     }
-    if matches!(entry.source, Source::Statement { .. }) {
+    if let Some(proof) = proof {
+        let mut value = channel(&proof.channel).to_string();
+        if !proof.method.is_empty() {
+            value = format!("{value} · {}", proof.method)
+        }
+        facts.push(fact(copy("Payment evidence", "支付依据"), value).into_element());
+    }
+    {
         match crate::features::finance::ledger::linked_receipts(&entry.id) {
             Ok(receipts) => {
                 for receipt in receipts {
                     let row = &receipt.rows[0];
                     let mut label =
                         crate::i18n::statement_import::provider_name(receipt.provider.key());
+                    let kind = navi_finance::import::receipts::proof::channel(&receipt);
+                    if kind == "sms" {
+                        label = channel(kind).into();
+                    }
                     if row.is_payment_notice() {
                         label.push_str(copy(" · notification time", " · 通知时间"));
                     }

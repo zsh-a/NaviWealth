@@ -435,8 +435,11 @@ export type FundingAccount = NaviExtension.PortfolioSummary["accounts"]["items"]
 export function cashFlow(
   active: readonly Bill[],
   today: string,
-  days: 7 | 30,
-  accounts: readonly FundingAccount[],
+  days: 7 | 8 | 30,
+  accounts: readonly Pick<
+    FundingAccount,
+    "id" | "balance_minor" | "currency" | "kind" | "archived"
+  >[],
 ) {
   const start = dayNumber(today);
   const known = new Map<string, bigint>();
@@ -487,6 +490,7 @@ export function cashFlow(
     group.items.push(item);
     calendar.set(day, group);
   }
+  const shortages = new Map<string, { day: string; gap: bigint; bills: Bill[] }>();
   // One account's salary cannot cover another account's debit without a transfer.
   for (const { day, items } of calendar.values()) {
     const changes = new Map<string | null, bigint>();
@@ -502,6 +506,12 @@ export function cashFlow(
       };
       if (p.closing !== null) {
         p.closing += amount;
+        if (account && amount < 0n && p.closing < 0n && !shortages.has(account)) {
+          const bills = items
+            .filter((item) => item.bill.account === account && item.amount < 0n)
+            .map((item) => item.bill);
+          shortages.set(account, { day, gap: -p.closing, bills });
+        }
         if (-p.closing > p.gap) {
           p.gap = -p.closing;
           p.lowDay = day;
@@ -516,5 +526,6 @@ export function cashFlow(
     net: income - outgoing,
     calendar: [...calendar.values()],
     projections: [...projections.values()],
+    shortages,
   };
 }

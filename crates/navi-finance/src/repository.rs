@@ -42,12 +42,17 @@ pub const TABLES: &[(&str, &str)] = &[
         "finance_receipt_links",
         "transaction_id,provider,reference,body",
     ),
+    (
+        "finance_payment_proofs",
+        "transaction_id,channel,mode,method,posted",
+    ),
+    ("finance_receipt_duplicates", "day,hits"),
     ("finance_refunds", "refund_id,purchase_id"),
     ("finance_mapping_rules", "kind, provider, pattern, account"),
     ("finance_import_drafts", "singleton, body, needs_review"),
     (
         "finance_receipt_queue",
-        "ordinal,provider,reference,body,trace_id",
+        "ordinal,provider,reference,body,trace_id,origin",
     ),
     (
         "finance_balance_checks",
@@ -132,6 +137,7 @@ pub struct BalanceCheck {
 pub struct RemovedTransaction {
     pub entry: Transaction,
     pub balance_check: Option<BalanceCheck>,
+    pub proof: Option<crate::import::receipts::proof::Proof>,
     pub linked_receipts: Vec<crate::statement::Report>,
     pub refunds: Vec<(String, String)>,
 }
@@ -609,6 +615,11 @@ fn remove_matching(
         "DELETE FROM finance_refunds WHERE refund_id=?1 OR purchase_id=?1",
         [id],
     )?;
+    let proof = crate::import::receipts::proof::get(&tx, id)?;
+    tx.execute(
+        "DELETE FROM finance_payment_proofs WHERE transaction_id=?1",
+        [id],
+    )?;
     let linked_receipts = crate::import::receipts::linked(&tx, id)?;
     if !linked_receipts.is_empty() {
         tx.execute(
@@ -624,6 +635,7 @@ fn remove_matching(
     Ok(RemovedTransaction {
         entry,
         balance_check,
+        proof,
         linked_receipts,
         refunds,
     })
@@ -669,6 +681,9 @@ pub fn restore_removed(connection: &Connection, removed: &RemovedTransaction) ->
     }
     // Undo restores the exact original accounts even if they are now archived.
     write_entry(&tx, entry)?;
+    if let Some(proof) = &removed.proof {
+        proof.insert(&tx, &entry.id)?;
+    }
     if !removed.refunds.is_empty() {
         for (refund, purchase) in &removed.refunds {
             if refund != &entry.id && purchase != &entry.id {
@@ -1081,6 +1096,7 @@ mod tests {
         store::remove_trade(&db, &trade.id).unwrap();
         let after = ledger_snapshot(&db);
         let removed = RemovedTransaction {
+            proof: None,
             entry: original,
             balance_check: None,
             linked_receipts: Vec::new(),

@@ -205,3 +205,221 @@ pub fn explain(
     }
     result
 }
+
+/// One exact merchant spelling. Alias matches are never offered as batch rules.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recommendation {
+    pub payee: String,
+    pub previous: Option<Account>,
+    pub category: Account,
+    pub payment: Option<Account>,
+    pub purchases: usize,
+    pub amount: i128,
+}
+
+pub fn recommendations(
+    journal: &[Transaction],
+    rules: &Rules,
+    archived: &[Account],
+    period: std::ops::RangeInclusive<Date>,
+) -> Vec<Recommendation> {
+    use super::{AccountKind, defaults, merchant_key};
+    use std::collections::BTreeMap;
+    let mut groups = BTreeMap::<&str, Vec<&Transaction>>::new();
+    let mut variants = BTreeMap::<String, BTreeSet<&str>>::new();
+    for entry in journal {
+        if period.contains(&entry.at.date())
+            && !entry.payee.trim().is_empty()
+            && entry
+                .postings
+                .iter()
+                .any(|p| p.account.kind() == AccountKind::Expenses && p.amount > 0)
+        {
+            groups.entry(&entry.payee).or_default().push(entry);
+        }
+    }
+    for name in groups
+        .keys()
+        .copied()
+        .chain(rules.payees.keys().map(String::as_str))
+    {
+        variants
+            .entry(merchant_key(name).collect())
+            .or_default()
+            .insert(name);
+    }
+    let mut out = Vec::new();
+    for (name, purchases) in groups {
+        if purchases.len() < 2 || variants[&merchant_key(name).collect::<String>()].len() != 1 {
+            continue;
+        }
+        let previous = rules.payees.get(name);
+        let Some((category, payment, amount)) = consistent_purchases(&purchases) else {
+            continue;
+        };
+        if previous == Some(category)
+            || previous.is_some_and(|a| a.kind() != AccountKind::Expenses)
+            || archived.contains(category)
+            || category == &defaults::other_expense().in_currency(category.currency())
+        {
+            continue;
+        }
+        out.push(Recommendation {
+            payee: name.into(),
+            previous: previous.cloned(),
+            category: category.clone(),
+            payment: payment.cloned(),
+            purchases: purchases.len(),
+            amount,
+        });
+    }
+    out.sort_by_key(|r| std::cmp::Reverse((r.previous.is_some(), r.purchases)));
+    out
+}
+
+fn consistent_purchases<'a>(
+    entries: &[&'a Transaction],
+) -> Option<(&'a Account, Option<&'a Account>, i128)> {
+    let mut category = None;
+    let mut payment = None;
+    let mut amount = 0i128;
+    for (i, t) in entries.iter().enumerate() {
+        let [a, b] = t.postings.as_slice() else {
+            return None;
+        };
+        let (expense, own) = if a.account.is_cash() { (b, a) } else { (a, b) };
+        if !own.account.is_cash() || category.is_some_and(|c| c != &expense.account) {
+            return None;
+        }
+        category = Some(&expense.account);
+        if i == 0 {
+            payment = Some(&own.account)
+        } else if payment != Some(&own.account) {
+            payment = None
+        }
+        amount += i128::from(expense.amount);
+    }
+    Some((category?, payment, amount))
+}
+
+/// Preview uses posted values, never a guessed instrument or converted amount.
+#[derive(Default)]
+pub struct Preview {
+    pub matches: usize,
+    pub different: usize,
+    pub totals: std::collections::BTreeMap<super::Currency, i128>,
+}
+
+pub fn preview<'a>(entries: impl Iterator<Item = &'a Transaction>, target: &Account) -> Preview {
+    let mut out = Preview::default();
+    for t in entries {
+        let mut postings = t.postings.iter().filter(|p| {
+            p.account.kind() == target.kind() || (target.is_cash() && p.account.is_cash())
+        });
+        let Some(p) = postings.next() else { continue };
+        if postings.next().is_some() {
+            continue;
+        }
+        out.matches += 1;
+        out.different += usize::from(p.account != target.in_currency(p.account.currency()));
+        *out.totals.entry(p.account.currency()).or_default() += i128::from(p.amount).abs();
+    }
+    out
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum MappingChange {
+    Saved,
+    Reviewing,
+    Stale,
+}
+
+pub fn apply_recommendations(
+    c: &navi_storage::sqlite::Connection,
+    selected: &[Recommendation],
+    period: std::ops::RangeInclusive<Date>,
+) -> Result<MappingChange, crate::repository::Error> {
+    use crate::repository;
+    let tx = c.unchecked_transaction()?;
+    if tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Ok(MappingChange::Reviewing);
+    }
+    let mut rules = repository::rules(&tx)?;
+    let current = recommendations(
+        &repository::transactions(&tx)?,
+        &rules,
+        &repository::archived_accounts(&tx)?,
+        period,
+    );
+    if selected.is_empty() || selected.iter().any(|r| !current.contains(r)) {
+        return Ok(MappingChange::Stale);
+    }
+    for r in selected {
+        rules.remember_payee(&r.payee, r.category.clone())
+    }
+    repository::save_rules_in_transaction(&tx, &rules)?;
+    tx.commit()?;
+    Ok(MappingChange::Saved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        account::defaults,
+        journal::{self, Entry},
+        repository,
+    };
+
+    #[test]
+    fn review_only_exact_consistent_recent_spending_and_recheck_on_save() {
+        let db = navi_storage::memory(&[crate::SCHEMA]).unwrap();
+        let day = "2026-11-04".parse::<Date>().unwrap();
+        let window = day..=day;
+        let food = defaults::expense("餐饮");
+        let shop = defaults::expense("购物");
+        let own = Account::parse("资产:Wallet").unwrap();
+        let buy = |id: &str, name: &str, category: &Account| {
+            let entry = Entry {
+                id: id.into(),
+                at: day.at(8, 0, 0, 0),
+                payee: name.into(),
+                note: String::new(),
+                source: Source::Manual,
+            };
+            repository::save(&db, &journal::spend(entry, &own, category, 1800).unwrap()).unwrap();
+        };
+        for name in ["Coffee", "Tea", "Market"] {
+            buy(&format!("a-{name}"), name, &food);
+            buy(&format!("b-{name}"), name, &food);
+        }
+        buy("c", "Market", &shop);
+        let mut rules = Rules::default();
+        rules.remember_payee("Tea", shop.clone());
+        repository::save_rules(&db, &rules).unwrap();
+        let journal = repository::transactions(&db).unwrap();
+        let preview = preview(journal.iter().filter(|t| t.payee == "Market"), &food);
+        assert_eq!((preview.matches, preview.different), (3, 1));
+        let items = recommendations(&journal, &rules, &[], window.clone());
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].previous, Some(shop.clone()));
+        assert_eq!(items[1].amount, 3600);
+        assert_eq!(items[1].payment, Some(own.clone()));
+        buy("d", "Coffee", &shop);
+        assert_eq!(
+            apply_recommendations(&db, &items, window.clone()).unwrap(),
+            MappingChange::Stale
+        );
+        assert_eq!(repository::rules(&db).unwrap().payees, rules.payees);
+        assert_eq!(
+            apply_recommendations(&db, &items[..1], window).unwrap(),
+            MappingChange::Saved
+        );
+        assert_eq!(repository::rules(&db).unwrap().payees["Tea"], food);
+        assert_eq!(repository::transactions(&db).unwrap().len(), 8);
+    }
+}

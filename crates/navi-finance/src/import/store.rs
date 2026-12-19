@@ -715,6 +715,10 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
     }
     for entry in &receipt.entries {
         tx.execute(
+            "DELETE FROM finance_payment_proofs WHERE transaction_id=?1",
+            [&entry.id],
+        )?;
+        tx.execute(
             "DELETE FROM finance_postings WHERE transaction_id=?1",
             [&entry.id],
         )?;
@@ -795,19 +799,29 @@ pub fn confirm(connection: &Connection, draft: &Draft) -> Result<Option<Receipt>
     }
     let mut consumed_receipts = Vec::new();
     for (_, c) in &selected {
-        repository::save_in_transaction(
-            &tx,
-            c.transaction
-                .as_ref()
-                .ok_or(Error::Invalid("missing import transaction"))?,
-        )?;
-        if let Some(entry) = &c.transaction
-            && let Source::Statement { provider, id } = &entry.source
-            && let Some(evidence) =
-                super::receipts::consume_matching(&tx, provider, id, c.row.amount, &c.row.currency)?
-        {
-            super::receipts::route(&tx, &evidence, &entry.id)?;
-            consumed_receipts.push(evidence);
+        let entry = c
+            .transaction
+            .as_ref()
+            .ok_or(Error::Invalid("missing import transaction"))?;
+        repository::save_in_transaction(&tx, entry)?;
+        if let Source::Statement { provider, id } = &entry.source {
+            let evidence = super::receipts::consume_matching(
+                &tx,
+                provider,
+                id,
+                c.row.amount,
+                &c.row.currency,
+            )?;
+            let mode = if draft.receipt_batch {
+                "review"
+            } else {
+                "file"
+            };
+            super::receipts::proof::record(&tx, &entry.id, mode, &c.method, evidence.as_ref())?;
+            if let Some(evidence) = evidence {
+                super::receipts::route(&tx, &evidence, &entry.id)?;
+                consumed_receipts.push(evidence);
+            }
         }
     }
     for (i, c) in &selected {

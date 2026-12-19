@@ -4,10 +4,75 @@ use crate::extension_host::{
     Activity, Extension, append_audit, audit_changed, bridge::native_pages, clock, get, installed,
     revision, tasks, with_db,
 };
+use crate::features::finance::ledger;
 use navi_extensions::{Fact, Inputs, Permission, Scope, SharedInput, Slot, Suggestion};
+use navi_finance::{
+    account::{Account, AccountKind},
+    journal,
+    repository::BalanceCheck,
+};
 use navi_health::meal::Day;
 use nsh_core::prelude::*;
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
+
+// Keep the cache key cheap. Only a granted suggestion handler receives balances,
+// never the underlying postings, and only on a new snapshot.
+#[derive(Clone)]
+struct Funding {
+    journal: Arc<Vec<journal::Transaction>>,
+    archived: Arc<Vec<Account>>,
+    checks: Arc<Vec<BalanceCheck>>,
+    day: jiff::civil::Date,
+}
+
+impl PartialEq for Funding {
+    fn eq(&self, other: &Self) -> bool {
+        self.day == other.day
+            && Arc::ptr_eq(&self.journal, &other.journal)
+            && Arc::ptr_eq(&self.archived, &other.archived)
+            && Arc::ptr_eq(&self.checks, &other.checks)
+    }
+}
+
+impl Funding {
+    fn for_slot(owner: &Extension, slot: Slot) -> Option<Self> {
+        (slot == Slot::TodaySuggestions && owner.granted.contains(&Permission::ReadPortfolio)).then(
+            || Self {
+                journal: ledger::transactions_snapshot(),
+                archived: ledger::archived_accounts(),
+                checks: ledger::checks_snapshot(),
+                day: clock::today().0,
+            },
+        )
+    }
+
+    fn accounts(&self) -> Vec<serde_json::Value> {
+        let Ok(mut balances) =
+            journal::own_balances_checked(self.journal.iter().filter(|t| t.at.date() <= self.day))
+        else {
+            return vec![];
+        };
+        for check in self.checks.iter().filter(|c| c.day <= self.day) {
+            balances.entry(check.account.clone()).or_insert(0);
+        }
+        balances
+            .into_iter()
+            .filter(|(account, _)| {
+                account.kind() == AccountKind::Assets
+                    && account.is_cash()
+                    && !self.archived.contains(account)
+            })
+            .take(128)
+            .map(|(account, balance)| {
+                serde_json::json!({
+                    "id": account.as_str(),
+                    "currency": account.currency().code(),
+                    "balance_minor": balance.to_string()
+                })
+            })
+            .collect()
+    }
+}
 
 #[derive(Clone, PartialEq)]
 struct Publication {
@@ -17,6 +82,7 @@ struct Publication {
     scope: Scope,
     revision: (u64, u64),
     inputs: Inputs,
+    funding: Option<Funding>,
     pending: bool,
     failed: bool,
     facts: Vec<Fact>,
@@ -40,6 +106,7 @@ fn key_matches(
         && &entry.scope == scope
         && entry.revision == revision(&entry.owner)
         && &entry.inputs == inputs
+        && entry.funding == Funding::for_slot(owner, slot)
 }
 fn permitted(owner: &Extension, slot: Slot) -> bool {
     owner.enabled
@@ -104,19 +171,33 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
             continue;
         }
         let id = owner.manifest().id.clone();
-        let entry = Publication {
+        let mut entry = Publication {
             owner: id.clone(),
             owner_snapshot: owner.clone(),
             slot,
             scope: scope.clone(),
             revision: revision(&id),
             inputs: inputs.clone(),
+            funding: Funding::for_slot(&owner, slot),
             pending: true,
             failed: false,
             facts: vec![],
             suggestions: vec![],
         };
         cache().update(|c| {
+            if slot == Slot::TodaySuggestions
+                && let Some(previous) = c.0.iter().find(|p| {
+                    p.owner == id
+                        && p.slot == slot
+                        && p.owner_snapshot == owner
+                        && p.revision == entry.revision
+                        && p.inputs.today == inputs.today
+                        && p.inputs.storage == inputs.storage
+                        && !p.failed
+                })
+            {
+                entry.suggestions = previous.suggestions.clone();
+            }
             c.0.retain(|p| p.owner != id || p.slot != slot);
             c.0.push(entry.clone());
         });
@@ -126,16 +207,23 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
             } else {
                 "readFacts"
             };
-            let output = native_pages::call_handler(
-                &owner,
-                handler,
-                native_pages::data_value(&owner, &inputs),
-            )
-            .await;
+            let mut data = native_pages::data_value(&owner, &inputs);
+            if let Some(snapshot) = entry.funding.clone() {
+                let balances = blocking(move || snapshot.accounts()).await;
+                // A permission or scope change during calculation invalidates this job.
+                if !cache().with(|c| c.0.contains(&entry)) || get(&id).as_ref() != Some(&owner) {
+                    return;
+                }
+                if let Ok(accounts) = balances {
+                    data["funding"] = serde_json::Value::Array(accounts);
+                }
+            }
+            let output = native_pages::call_handler(&owner, handler, data).await;
             let current = get(&id)
                 .filter(|current| {
                     permitted(current, slot)
                         && current == &entry.owner_snapshot
+                        && Funding::for_slot(current, slot) == entry.funding
                         && revision(&id) == entry.revision
                 })
                 .and_then(|current| native_pages::observations(&current, entry.scope.clone()).ok());
@@ -214,7 +302,7 @@ fn available(p: &Publication) -> Option<Extension> {
     if let Some(rows) = current.transactions.as_mut() {
         rows.retain(|row| row.minor.unsigned_abs() <= 9_007_199_254_740_991);
     }
-    (current == p.inputs).then_some(owner)
+    (current == p.inputs && Funding::for_slot(&owner, p.slot) == p.funding).then_some(owner)
 }
 pub(in crate::extension_host) fn published_facts_checked(
     id: &str,
@@ -358,7 +446,7 @@ pub fn suggestions() -> Vec<(String, String, Suggestion)> {
     };
     cache().with(|c| {
         c.0.iter()
-            .filter(|p| p.slot == Slot::TodaySuggestions && !p.pending && !p.failed)
+            .filter(|p| p.slot == Slot::TodaySuggestions && !p.failed)
             .filter_map(|p| available(p).map(|owner| (p, owner)))
             .flat_map(|(p, owner)| {
                 p.suggestions

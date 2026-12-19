@@ -173,8 +173,16 @@ pub(crate) fn foreground_cards() -> AnyElement {
 }
 
 fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
-    each(
-        extensions::suggestions,
+    let expanded = signal(false);
+    let all = computed(extensions::suggestions);
+    let rows = each(
+        move || {
+            let mut items = all.get();
+            if !expanded.get() {
+                items.truncate(2)
+            }
+            items
+        },
         |(owner, _, item)| (owner.clone(), item.key.clone()),
         move |entry, _| {
             dynamic(move || {
@@ -258,7 +266,27 @@ fn suggestion_cards(interactive: Memo<bool>) -> AnyElement {
                     )
             })
         },
-    )
+    );
+    let more = when(
+        move || all.with(|v| v.len() > 2),
+        move || {
+            crate::ui::Btn::ghost()
+                .label(move || {
+                    if expanded.get() {
+                        crate::i18n::catalog::copy("Show less", "收起提醒").into()
+                    } else {
+                        format!(
+                            "{} · {}",
+                            crate::i18n::catalog::copy("More reminders", "更多提醒"),
+                            all.with(|v| v.len().saturating_sub(2))
+                        )
+                        .into()
+                    }
+                })
+                .on_press(move || expanded.update(|v| *v = !*v))
+        },
+    );
+    view().gap_2().child(rows).child(more).into_element()
 }
 
 /// Native system UI within a provider's contribution surface.

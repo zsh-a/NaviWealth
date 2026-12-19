@@ -15,6 +15,8 @@ use crate::{
         toast::show_toast,
     },
 };
+use crate::{i18n::money_format::format_wide, infrastructure::clock};
+use navi_finance::import::audit::{self, Recommendation};
 use navi_finance::{account::Account, import::Rules};
 use nsh_core::{element::NavPage, prelude::*};
 
@@ -154,11 +156,21 @@ fn bindings(merchants: bool) -> Option<Vec<Binding>> {
                 .insert(target);
         }
         let journal = ledger::transactions_snapshot();
-        let used: std::collections::HashSet<_> = journal.iter().map(|t| t.payee.as_str()).collect();
+        let mut recent = std::collections::HashMap::new();
+        for t in journal.iter() {
+            let last = recent.entry(t.payee.as_str()).or_insert(t.at.date());
+            *last = (*last).max(t.at.date());
+        }
+        let cutoff = clock::today().plus_days(-89).0;
+        let mut seen = std::collections::HashSet::new();
         for (name, target) in &data.payees {
             let issue = if variants[&merchant_key(name).collect::<String>()].len() > 1 {
                 Some(copy("Conflicting aliases", "相近名称分类冲突"))
-            } else if !used.contains(name.as_str()) {
+            } else if !seen.insert(merchant_key(name).collect::<String>()) {
+                Some(copy("Similar rule", "相近名称同分类"))
+            } else if recent.get(name.as_str()).is_some_and(|date| *date < cutoff) {
+                Some(copy("No matches in 90 days", "90 天未匹配"))
+            } else if !recent.contains_key(name.as_str()) {
                 Some(copy("No history", "账本无记录"))
             } else {
                 None
@@ -185,13 +197,178 @@ fn bindings(merchants: bool) -> Option<Vec<Binding>> {
     Some(entries)
 }
 
+fn suggestions() -> Vec<Recommendation> {
+    let Ok(rules) = ledger::mapping_rules() else {
+        return Vec::new();
+    };
+    let today = clock::today();
+    let mut items = audit::recommendations(
+        &ledger::transactions_snapshot(),
+        &rules,
+        &ledger::archived_accounts(),
+        today.plus_days(-29).0..=today.0,
+    );
+    items.truncate(12);
+    items
+}
+
+fn feedback(
+    result: Result<ledger::MappingChange, navi_finance::repository::Error>,
+    saved: impl FnOnce(),
+) {
+    match result {
+        Ok(ledger::MappingChange::Saved) => saved(),
+        Ok(ledger::MappingChange::Reviewing) => show_toast(
+            copy(
+                "Finish the open import review first.",
+                "请先完成正在核对的账单。",
+            ),
+            None,
+        ),
+        Ok(ledger::MappingChange::Stale) => show_toast(
+            copy(
+                "Data changed. Review the rules again.",
+                "数据已变化，请重新核对规则。",
+            ),
+            None,
+        ),
+        Err(_) => show_toast(copy("Could not save rules.", "未能保存规则。"), None),
+    }
+}
+
+type Selection = Signal<std::collections::BTreeSet<usize>>;
+
+fn proposal_row(r: Recommendation, i: usize, selected: Selection) -> impl IntoElement {
+    let old = r
+        .previous
+        .as_ref()
+        .map(|a| format!("{} → ", value(a)))
+        .unwrap_or_default();
+    let payment = r
+        .payment
+        .as_ref()
+        .map(|a| format!(" · {}", value(a)))
+        .unwrap_or_default();
+    let label = format!(
+        "{} · {old}{}\n{} {} · {}{payment}",
+        r.payee,
+        value(&r.category),
+        r.purchases,
+        copy("purchases", "笔"),
+        format_wide(r.amount, r.category.currency())
+    );
+    dynamic(move || {
+        compact::option(
+            label.clone(),
+            selected.with(|v| v.contains(&i)),
+            move || {
+                selected.update(|v| {
+                    if !v.remove(&i) {
+                        v.insert(i);
+                    }
+                })
+            },
+        )
+    })
+}
+
+fn recommendations(items: Signal<Vec<Recommendation>>, revision: Signal<u64>) -> impl IntoElement {
+    let expanded = signal(false);
+    let selected: Selection = signal(Default::default());
+    effect(move || {
+        items.with(|_| ());
+        selected.set(Default::default());
+    });
+    let save = move || {
+        let chosen = items.with(|v| {
+            selected.with(|indices| {
+                indices
+                    .iter()
+                    .filter_map(|i| v.get(*i).cloned())
+                    .collect::<Vec<_>>()
+            })
+        });
+        feedback(ledger::apply_recommendations(&chosen), || {
+            expanded.set(false);
+            revision.update(|v| *v += 1);
+            show_toast(copy("Rules saved", "规则已保存"), None);
+        });
+    };
+    let toggle = move || {
+        if expanded.get() {
+            copy("Close suggestions", "收起建议").into()
+        } else {
+            format!(
+                "{} · {}",
+                copy("Suggested rules", "建议规则"),
+                items.with(Vec::len)
+            )
+            .into()
+        }
+    };
+    let choices = move || {
+        let hint = copy(
+            "Consistent purchases in the last 30 days. Only future entries change.",
+            "近 30 天同名消费分类一致。选中保存后，仅用于今后入账。",
+        );
+        let rows = dynamic(move || {
+            surface::group().children(
+                items
+                    .get()
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(i, r)| proposal_row(r, i, selected)),
+            )
+        });
+        let confirm = when(
+            move || selected.with(|v| !v.is_empty()),
+            move || {
+                Btn::tonal()
+                    .label(move || {
+                        format!(
+                            "{} · {}",
+                            copy("Save selected rules", "确认保存规则"),
+                            selected.with(|v| v.len())
+                        )
+                        .into()
+                    })
+                    .on_press(save)
+            },
+        );
+        view()
+            .gap_2()
+            .child(text(hint).typo(Type::Subhead).text_color(color::muted()))
+            .child(rows)
+            .child(confirm)
+    };
+    when(
+        move || items.with(|v| !v.is_empty()),
+        move || {
+            view()
+                .gap_2()
+                .child(
+                    Btn::tonal()
+                        .label(toggle)
+                        .on_press(move || expanded.update(|v| *v = !*v)),
+                )
+                .child(when(move || expanded.get(), choices))
+        },
+    )
+}
+
 pub(crate) fn page(merchants: bool) -> NavPage {
     let query = signal(String::new());
     let search = || copy("Search rules", "搜索规则");
     let entries = signal(None);
+    let revision = signal(0u64);
+    let items = signal(Vec::new());
     effect(move || {
         if matches!(nav::open().last(),Some(Route::PaymentRules{merchants:m}) if *m==merchants) {
+            revision.get();
             entries.set(bindings(merchants));
+            if merchants {
+                items.set(suggestions());
+            }
         }
     });
     let flagged = signal(false);
@@ -236,6 +413,12 @@ pub(crate) fn page(merchants: bool) -> NavPage {
         move || title(merchants),
         view()
             .gap_3()
+            .child(merchants.then(|| {
+                when(
+                    move || query.with(String::is_empty) && !flagged.get(),
+                    move || recommendations(items, revision),
+                )
+            }))
             .child(search_field(
                 query,
                 "rule-search",
@@ -290,28 +473,52 @@ pub(crate) fn editor(provider: Option<String>, name: String) -> NavPage {
     } else {
         daily_accounts()
     };
+    let today = clock::today();
+    let period = today.plus_days(-29).0..=today.0;
+    let ids = provider
+        .as_ref()
+        .map(|p| ledger::method_entries(p, &name))
+        .transpose();
+    let preview = ids.map(|ids| {
+        audit::preview(
+            ledger::transactions_snapshot().iter().filter(|t| {
+                period.contains(&t.at.date())
+                    && ids
+                        .as_ref()
+                        .map_or_else(|| t.payee == name, |ids| ids.contains(&t.id))
+            }),
+            &old,
+        )
+    });
+    let summary = match preview {
+        Err(_) => copy("Preview unavailable", "暂时无法预览").to_owned(),
+        Ok(p) if p.matches == 0 => {
+            copy("No recorded matches in 30 days", "近 30 天暂无可匹配记录").to_owned()
+        }
+        Ok(p) => {
+            let totals = p
+                .totals
+                .into_iter()
+                .map(|(cur, n)| format_wide(n, cur))
+                .collect::<Vec<_>>()
+                .join(" / ");
+            format!(
+                "{} {} · {totals} · {} {}",
+                copy("Matches in 30 days", "近 30 天匹配"),
+                p.matches,
+                copy("Different from current rule", "与当前规则不同"),
+                p.different
+            )
+        }
+    };
     let caption = label(provider.as_deref(), &name);
     let detail = caption.clone();
     let expected = old.clone();
     let save = std::rc::Rc::new(move |new: Option<Account>| {
-        match ledger::change_mapping(provider.as_deref(), &name, &expected, new) {
-            Ok(ledger::MappingChange::Saved) => nav::pop(),
-            Ok(ledger::MappingChange::Reviewing) => show_toast(
-                copy(
-                    "Finish the open import review first.",
-                    "请先完成正在核对的账单。",
-                ),
-                None,
-            ),
-            Ok(ledger::MappingChange::Stale) => show_toast(
-                copy(
-                    "This rule has changed. Reopen it to edit.",
-                    "规则已更改，请重新打开。",
-                ),
-                None,
-            ),
-            Err(_) => show_toast(copy("Could not save this rule.", "未能保存规则。"), None),
-        }
+        feedback(
+            ledger::change_mapping(provider.as_deref(), &name, &expected, new),
+            nav::pop,
+        );
     });
     let remove = save.clone();
     let choices = options.into_iter().map(move |option| {
@@ -346,6 +553,7 @@ pub(crate) fn editor(provider: Option<String>, name: String) -> NavPage {
         heading,
         kit::groups()
             .child(text(caption).typo(Type::Title).text_color(color::ink()))
+            .child(text(summary).typo(Type::Body).text_color(color::body()))
             .child(text(hint).typo(Type::Subhead).text_color(color::muted()))
             .child(surface::group().children(choices))
             .child(delete),

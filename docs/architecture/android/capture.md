@@ -51,6 +51,12 @@ Android writes normalized evidence atomically to a bounded private spool. Only t
 
 Undo returns the latest unchanged batch to review in the same process. Enabling the switch, restarting, redelivery and Undo never post the backlog. Restoring a backup clears Undo authority and turns off automatic posting.
 
+## Posting provenance and rule review
+
+The receipt queue retains the delivery channel across review and Undo. A posting and its [payment proof](../../../crates/navi-finance/src/import/receipts/proof.rs) commit together. Proofs store the channel, exact method, posting mode and time, not raw notification text. A statement that consumes matching evidence retains both its file mode and the original channel. Unlike device trace routes, this ledger metadata survives backup and restore.
+
+The [rule review](../../../crates/navi-finance/src/import/audit.rs) groups recent purchases by exact merchant spelling. Aliases disqualify a batch suggestion. Applying a selection checks the journal, rules and open review again within one transaction. Only merchant rules change.
+
 ## Reviewing the same payment across channels
 
 Today and Records open the same queue. A single receipt links to the unresolved field; several receipts use a batch review. The owner can reuse an unambiguous card mapping during review even when it is too weak for automatic posting.

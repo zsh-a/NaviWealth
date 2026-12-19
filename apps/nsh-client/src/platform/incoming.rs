@@ -221,7 +221,7 @@ async fn open(shared: Shared) -> Opened {
         let operation = Operation::start("ocr", "ocr.recognize");
         match blocking(move || navi_ocr::recognize(&input, &scratch)).await {
             Ok(Some(ocr)) if receipt_text(&ocr) => {
-                match statement_import::enqueue_receipt_traced(&ocr, operation.trace_id()).await {
+                match statement_import::enqueue_ocr(&ocr, operation.trace_id()).await {
                     Ok(added) => {
                         if added {
                             operation.finish_as("success", "ocr.receipt_queued");

@@ -36,7 +36,7 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
         candidates: 1,
     };
     let trace = "1234567890abcdef1234567890abcdef";
-    receipts::enqueue_traced(&source, &report, Some(trace)).unwrap();
+    receipts::enqueue_from(&source, &report, Some(trace), "capture").unwrap();
     let mut prepared = store::prepare_receipts(&source, None).unwrap().unwrap();
     store::keep_prepared(&source, &mut prepared).unwrap();
     let target = navi_storage::memory(MIGRATIONS).unwrap();
@@ -82,6 +82,15 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
         None
     );
     restore_file(&linked_target, &linked_path).unwrap();
+    let proof = receipts::proof::get(&linked_target, &entry.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(proof.channel, "screen");
+    assert_eq!(proof.mode, "review");
+    assert_eq!(
+        receipts::proof::activity(&linked_target).unwrap().reviewed,
+        1
+    );
     assert_eq!(
         receipts::linked(&linked_target, &entry.id).unwrap(),
         [notice.clone()]

@@ -48,8 +48,6 @@ export const en: Readonly<Record<string, string>> = {
   "1fsacji": "No active plans. Add rent, insurance or a membership.",
   // 全年 %{v} · %{n} 项生效
   "7rwnjo": "%{v} per year · %{n} active",
-  // 下次扣款 %{date}
-  m3sevb: "Next charge %{date}",
   // 新增
   "159s6ub": "Add",
   // 计划状态
@@ -216,4 +214,8 @@ export const en: Readonly<Record<string, string>> = {
   "173ubpc": "Net outflow",
   // 全部日期
   "4d94n9": "All dates",
+  // %{n} 笔扣款
+  "1iw3y5l": "%{n} payments",
+  // %{name} · 预计缺 %{gap}
+  "1dk45ga": "%{name} · %{gap} short",
 };

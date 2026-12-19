@@ -308,10 +308,10 @@ fn automatic_recording() -> impl IntoElement {
         })))
 }
 
+use navi_finance::import::receipts::proof::Activity;
+
 #[derive(Default, Clone, PartialEq)]
 struct Quality {
-    received: usize,
-    automatic: usize,
     manual: usize,
     corrected: usize,
     last: Option<i64>,
@@ -336,7 +336,6 @@ fn quality(events: &[diagnostics::Event]) -> Quality {
         if e.event != "queue.inserted" || !seen.insert(trace) {
             continue;
         }
-        result.received += 1;
         let mut earlier = events[..i]
             .iter()
             .rev()
@@ -353,35 +352,38 @@ fn quality(events: &[diagnostics::Event]) -> Quality {
                 _ => {}
             }
         }
-        match committed {
-            Some("auto_record") => result.automatic += 1,
-            Some("manual_record") => {
-                result.manual += 1;
-                result.corrected += usize::from(edited);
-            }
-            _ => {}
+        if committed == Some("manual_record") {
+            result.manual += 1;
+            result.corrected += usize::from(edited);
         }
     }
     result
 }
 
-fn quality_summary(q: Quality, missing: Option<(usize, usize)>) -> impl IntoElement {
+fn quality_summary(q: Quality, stats: Option<((usize, usize), Activity)>) -> impl IntoElement {
     let mut lines = Vec::new();
-    if q.received > 0 {
+    if let Some((_, activity)) = &stats {
         lines.push(format!(
-            "{} {} · {} {} ({}%)",
-            copy("Recent receipts", "近期样本 · 收到"),
-            q.received,
+            "{} · {} {} · {} {}",
+            copy("Last 30 days", "近 30 天"),
             copy("Auto-posted", "自动入账"),
-            q.automatic,
-            q.automatic * 100 / q.received
+            activity.auto,
+            copy("Reviewed & posted", "人工入账"),
+            activity.reviewed
         ));
         lines.push(format!(
-            "{} {} · {} {}",
-            copy("Reviewed & posted", "人工入账"),
-            q.manual,
-            copy("Edited before posting", "其中修改分类或商户"),
-            q.corrected
+            "{} {} · {}",
+            copy("Duplicate receipts", "重复凭证"),
+            activity.duplicates,
+            copy("Since tracking began", "自开始统计起")
+        ));
+    }
+    if q.manual > 0 {
+        lines.push(format!(
+            "{} {}/{}",
+            copy("Edited in recent review sample", "近期人工入账样本中有修改"),
+            q.corrected,
+            q.manual
         ));
     }
     if let Some(ts) = q.last {
@@ -394,7 +396,7 @@ fn quality_summary(q: Quality, missing: Option<(usize, usize)>) -> impl IntoElem
             t.minute()
         ));
     }
-    if let Some((m, p)) = missing
+    if let Some(((m, p), _)) = stats
         && m + p > 0
     {
         lines.push(format!(
@@ -437,7 +439,12 @@ fn recent_receipts() -> impl IntoElement {
                 let reports = navi_finance::import::receipts::pending_reports(c)
                     .map_err(|e| e.to_string())?;
                 let rules = navi_finance::repository::rules(c).map_err(|e| e.to_string())?;
-                Ok(navi_finance::import::audit::missing_rules(&reports, &rules))
+                let activity = navi_finance::import::receipts::proof::activity(c)
+                    .map_err(|e| e.to_string())?;
+                Ok((
+                    navi_finance::import::audit::missing_rules(&reports, &rules),
+                    activity,
+                ))
             })
             .await
             .ok();
@@ -846,15 +853,7 @@ mod tests {
             event("c", "queue.inserted", "failed", None, None),
         ];
         let result = quality(&sample);
-        assert_eq!(
-            (
-                result.received,
-                result.automatic,
-                result.manual,
-                result.corrected
-            ),
-            (3, 1, 1, 1)
-        );
+        assert_eq!((result.manual, result.corrected), (1, 1));
         let rows = recent_events(vec![
             event("a", "ledger.undone", "success", None, None),
             event(

@@ -54,8 +54,6 @@ class Checks:
         elif path == "tests/ui/extension-import-native.test.ts":
             self.app("env", "NW_PREVIEW=ccb-statement", "NW_PREVIEW_ROUTE=statement-import",
                      "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/subscription-scopes-native.test.ts":
-            self.app("env", "NW_PREVIEW=subscription-scopes", "nsh", "test", "--target", "linux", path)
         elif path == "tests/ui/subscription-hook-native.test.ts":
             self.app("env", "NW_PREVIEW=subscription-hook", "NW_PREVIEW_ROUTE=statement-import",
                      "nsh", "test", "--target", "linux", path)

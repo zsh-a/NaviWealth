@@ -391,20 +391,23 @@ pub async fn open_reader(reader: Reader, name: String, bytes: Vec<u8>) -> Result
 /// staged while an ordinary import is open. No records are written here.
 pub async fn enqueue_receipt(text: &str) -> Result<bool, OpenFailure> {
     let trace = diagnostics::new_trace();
-    enqueue_receipt_traced(text, Some(&trace)).await
+    enqueue(text, Some(&trace), Delivery::Shared).await
 }
 
-pub(crate) async fn enqueue_receipt_traced(
-    text: &str,
-    trace: Option<&str>,
-) -> Result<bool, OpenFailure> {
-    enqueue(text, trace, None).await
+pub(crate) async fn enqueue_ocr(text: &str, trace: Option<&str>) -> Result<bool, OpenFailure> {
+    enqueue(text, trace, Delivery::Ocr).await
+}
+
+enum Delivery<'a> {
+    Capture(&'a mut store::automatic::Captures),
+    Shared,
+    Ocr,
 }
 
 async fn enqueue(
     text: &str,
     trace: Option<&str>,
-    mut captures: Option<&mut store::automatic::Captures>,
+    delivery: Delivery<'_>,
 ) -> Result<bool, OpenFailure> {
     let trace = trace.filter(|id| diagnostics::valid_trace(id));
     let parsed = parse_reader(
@@ -441,10 +444,12 @@ async fn enqueue(
         "bank-sms" => Some("bank-sms"),
         _ => None,
     };
+    let capture = matches!(delivery, Delivery::Capture(_));
     let inserted = db::with(|c| -> Result<_, repository::Error> {
-        let added = match captures.as_mut() {
-            Some(batch) => batch.enqueue(c, report, trace)?,
-            None => receipts::enqueue_traced(c, &report, trace)?,
+        let added = match delivery {
+            Delivery::Capture(batch) => batch.enqueue(c, report, trace)?,
+            Delivery::Shared => receipts::enqueue_from(c, &report, trace, "shared")?,
+            Delivery::Ocr => receipts::enqueue_from(c, &report, trace, "ocr")?,
         };
         Ok((added, receipts::count(c)?))
     })
@@ -481,7 +486,7 @@ async fn enqueue(
         }
     }
     let (added, count) = inserted?;
-    if captures.is_none() {
+    if !capture {
         publish_receipt_count(count);
     }
     Ok(added.inserted())

@@ -1,3 +1,5 @@
+#[cfg(any(debug_assertions, not(any(target_os = "android", target_os = "ios"))))]
+mod fixtures;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod preview;
 use crate::{
@@ -29,7 +31,38 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     let bundles =
         blocking(|| crate::extension_host::registry::registry_snapshot::bundled().map(|_| ()));
     let now = clock::now_ms();
+    #[cfg(debug_assertions)]
+    let fixture = if _test_mode {
+        use nsh_core::storage::Storage;
+        let value = Storage::get_item("fixture.finance");
+        if value.is_some() {
+            Storage::remove_item("fixture.finance");
+        }
+        value
+    } else {
+        None
+    };
+    #[cfg(debug_assertions)]
+    let plans = fixture.as_deref() == Some("plans");
     let snapshot = db::initialize(move |c| {
+        #[cfg(debug_assertions)]
+        if plans
+            && !c
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM finance_transactions)",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(|e| e.to_string())?
+        {
+            use navi_extensions::Permission::*;
+            fixtures::install(
+                c,
+                include_bytes!("../../../../crates/navi-extensions/examples/subs.nshpkg"),
+                &[ReadFinance, PublishFacts, ReadPortfolio, ReadAccountDetails],
+            )
+            .map_err(|e| e.to_string())?;
+        }
         let ledger = finance::read_ledger(c)?;
         let seed = seed.and_then(|path| std::fs::read_to_string(path).ok());
         let catalog = crate::features::finance::catalog::read_catalog(c, seed)?;
@@ -84,6 +117,12 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     updates::load();
     backup::load();
     crate::extension_host::load_startup(extensions);
+    #[cfg(debug_assertions)]
+    match fixture.as_deref() {
+        Some("plans") => fixtures::seed_subscription_scopes(),
+        Some("rules") => fixtures::seed_rules(),
+        _ => {}
+    }
     #[cfg(all(debug_assertions, target_os = "linux"))]
     if _test_mode {
         crate::app::preview::install_dev_package().await?;

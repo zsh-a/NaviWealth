@@ -23,10 +23,15 @@ test("The year view opens a recorded day without loading a year of rows", async 
     locale: "en-US",
     clock: { time: fixtureTime },
     reducedMotion: true,
-    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: [
-      meals[0],
-      { ...meals[1], day: "2026-02-15", logged_at_ms: Date.parse("2026-02-15T12:00:00Z") },
-    ] }) },
+    storage: {
+      "fixture.meals": JSON.stringify({
+        version: 1,
+        meals: [
+          meals[0],
+          { ...meals[1], day: "2026-02-15", logged_at_ms: Date.parse("2026-02-15T12:00:00Z") },
+        ],
+      }),
+    },
     network: {},
     host: { params: { testMode: true } },
   });

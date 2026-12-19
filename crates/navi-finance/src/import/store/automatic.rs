@@ -25,7 +25,7 @@ impl Captures {
         trace: Option<&str>,
     ) -> Result<EnqueueOutcome, Error> {
         receipts::identity(&report)?;
-        let outcome = receipts::enqueue_traced(c, &report, trace);
+        let outcome = receipts::enqueue_from(c, &report, trace, "capture");
         if matches!(outcome, Ok(EnqueueOutcome::Inserted)) {
             self.fresh.push((report, trace.map(str::to_owned)));
         } else {
@@ -224,6 +224,13 @@ impl Ready {
                 .filter(|e| e.report == *report)
                 .ok_or(Error::Invalid("capture changed"))?;
             repository::save_in_transaction(&tx, entry)?;
+            receipts::proof::record(
+                &tx,
+                &entry.id,
+                "auto",
+                &crate::import::method_of(&report.provider, &report.rows[0]),
+                Some(&evidence),
+            )?;
             receipts::route(&tx, &evidence, &entry.id)?;
             receipt.entries.push(entry.clone());
             receipt.consumed_receipts.push(evidence);

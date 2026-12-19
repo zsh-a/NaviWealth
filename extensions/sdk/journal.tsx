@@ -36,7 +36,7 @@ export function PendingWork(props: {
   };
   const onlyReceipts = () => props.receipts > 0 && props.receipts === total();
   const receipts = () => tr("待核对 · %{n} 张凭证", { n: props.receipts });
-  const instruction = () => (props.statement ? tr("请先完成账单核对") : (next() ?? undefined));
+  const instruction = () => next() ?? undefined;
   return (
     <If when={total() > 0}>
       <View
@@ -57,13 +57,13 @@ export function PendingWork(props: {
         )}
         {props.statement && (
           <ActionRow
-            label={tr("核对账单")}
-            subtitle={tr("继续未完成的导入")}
+            label={props.receipts > 0 ? tr("请先完成账单核对") : tr("核对账单")}
+            subtitle={props.receipts > 0 ? receipts() : tr("继续未完成的导入")}
             id="resume-statement"
             run={props.resume}
           />
         )}
-        {props.receipts > 0 && (
+        {!props.statement && props.receipts > 0 && (
           <ActionRow
             leading={onlyReceipts() && <DesignIcon icon="import" size={20} tone="caution" />}
             label={receipts()}

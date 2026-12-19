@@ -1383,3 +1383,46 @@ fn settings_search_changes_only_the_selected_payment_rule() -> Result<(), String
     assert!(repository::transactions(&db).unwrap().is_empty());
     Ok(())
 }
+
+#[test]
+fn suggested_rules_require_selection_and_do_not_rewrite_history() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let own = Account::parse("资产:Wallet").unwrap();
+    let category = defaults::expense("餐饮");
+    for name in ["Coffee", "Tea"] {
+        for i in 1..=2 {
+            let entry = Entry {
+                id: format!("{name}-{i}"),
+                at: today().0.at(i, 0, 0, 0),
+                payee: name.into(),
+                note: String::new(),
+                source: Source::Manual,
+            };
+            repository::save(&db, &journal::spend(entry, &own, &category, 1800).unwrap()).unwrap();
+        }
+    }
+    let before = repository::transactions(&db).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "merchant")?;
+    app.press_ready("text:Merchant categories")?;
+    app.press_ready("text:Suggested rules · 2")?;
+    app.press_ready("label:/^Coffee ·/")?;
+    app.wait_for("text:Save selected rules · 1")?;
+    assert!(repository::rules(&db).unwrap().payees.is_empty());
+    app.press_ready("text:Save selected rules · 1")?;
+    app.wait_for("text:Suggested rules · 1")?;
+    let rules = repository::rules(&db).unwrap();
+    assert_eq!(rules.payees.len(), 1);
+    assert_eq!(rules.payees["Coffee"], category);
+    app.press_ready("text:Coffee")?;
+    app.wait_for("text:/^Matches in 30 days 2 .*36.*Different from current rule 0/")?;
+    assert_eq!(repository::transactions(&db).unwrap(), before);
+    Ok(())
+}

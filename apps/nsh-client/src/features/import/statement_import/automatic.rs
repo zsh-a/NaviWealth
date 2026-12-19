@@ -91,7 +91,13 @@ impl Batch {
     }
 
     pub async fn stage(&mut self, text: &str, trace: &str) -> Result<(), super::OpenFailure> {
-        if super::enqueue(text, Some(trace), Some(&mut self.captures)).await? {
+        if super::enqueue(
+            text,
+            Some(trace),
+            super::Delivery::Capture(&mut self.captures),
+        )
+        .await?
+        {
             self.added += 1;
         }
         Ok(())
