@@ -27,7 +27,9 @@ fn tool() -> ToolSpec {
 }
 
 fn handler() -> ToolHandler {
-    Arc::new(|_, params| async move { Ok(json!({"answer":params["query"]})) }.boxed())
+    Arc::new(|_, params| {
+        async move { crate::ToolOutput::encode(json!({"answer":params["query"]})) }.boxed()
+    })
 }
 
 #[tokio::test]
@@ -318,7 +320,7 @@ async fn invalid_tool_arguments_never_reach_the_host() {
         let copy = calls.clone();
         let handler: ToolHandler = Arc::new(move |_, _| {
             copy.fetch_add(1, Ordering::Relaxed);
-            async { Ok(json!({})) }.boxed()
+            async { crate::ToolOutput::encode(json!({})) }.boxed()
         });
         let result = execute(
             provider.default_model().clone(),
@@ -393,7 +395,7 @@ async fn cancellation_in_second_tool_preserves_first_completed_call() {
             triggered.cancel();
             futures::future::pending().boxed()
         } else {
-            async { Ok(json!({"found":true})) }.boxed()
+            async { crate::ToolOutput::encode(json!({"found":true})) }.boxed()
         }
     });
     let (emit, observed) = events();
@@ -587,7 +589,7 @@ async fn summary_generation_rejects_tools_and_truncation_then_falls_back_without
         let calls_clone = calls.clone();
         let handler: ToolHandler = Arc::new(move |_, _| {
             calls_clone.fetch_add(1, Ordering::Relaxed);
-            async { Ok(json!({})) }.boxed()
+            async { crate::ToolOutput::encode(json!({})) }.boxed()
         });
         let result = execute(
             provider.default_model().clone(),
@@ -885,7 +887,7 @@ async fn successful_owner_proposals_suspend_and_resume_without_repeating_tools()
         let copy = calls.clone();
         let host: ToolHandler = Arc::new(move |_, _| {
             copy.fetch_add(1, Ordering::Relaxed);
-            async { Ok(json!({"status":"awaiting_owner"})) }.boxed()
+            async { crate::ToolOutput::encode(json!({"status":"awaiting_owner"})) }.boxed()
         });
         let (emit, observed) = events();
         let result = execute_input(
@@ -1249,8 +1251,9 @@ async fn tool_pressure_summarizes_only_prior_turns_and_preserves_live_results() 
         }),
     ]);
     let provider = FauxProvider::new(script);
-    let host: ToolHandler =
-        Arc::new(|_, _| async { Ok(json!({"current-result":"x".repeat(6500)})) }.boxed());
+    let host: ToolHandler = Arc::new(|_, _| {
+        async { crate::ToolOutput::encode(json!({"current-result":"x".repeat(6500)})) }.boxed()
+    });
     let (emit, observed) = events();
     let result = execute(
         provider.default_model().clone(),
@@ -1296,7 +1299,7 @@ async fn prior_record_pages_shrink_locally_without_losing_receipts_or_the_curren
     let host: ToolHandler = Arc::new(|_, args| {
         async move {
         let page = args["query"].as_str().unwrap();
-        Ok(json!({"records":[format!("{page}-row {}", "x".repeat(6000))],"total":2,"next_offset":1}))
+        crate::ToolOutput::encode(json!({"records":[format!("{page}-row {}", "x".repeat(6000))],"total":2,"next_offset":1}))
     }.boxed()
     });
     let result = execute(
@@ -1358,7 +1361,7 @@ async fn overflow_after_a_tool_retries_only_the_rejected_request() {
         vec![tool()],
         Arc::new(move |_, _| {
             counter.fetch_add(1, Ordering::Relaxed);
-            async { Ok(json!({"result":"already executed"})) }.boxed()
+            async { crate::ToolOutput::encode(json!({"result":"already executed"})) }.boxed()
         }),
         events().0,
         CancellationToken::new(),

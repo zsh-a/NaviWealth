@@ -38,13 +38,13 @@ History is local to the owner. A message receipt refers to the exact revision re
 
 A worker indexes current heads with FTS5 and 256-dimensional [Model2Vec embeddings](../../../third_party/potion-zh-en/VENDORED.md). Only the disposable in-memory connection loads sqlite-vec. Indexing needs no network or separate backup. Selected suggestions and permitted tool results can still reach the chosen model.
 
-1. Filter by scope and expiry. Rank literal and keyword matches ahead of short typo matches and semantic fallback. Use Unicode segmentation, neighboring Han characters and bilingual aliases. Topic similarity does not imply agreement.
-2. Prefer combined keyword and semantic evidence. Composer suggestions require stronger evidence than explicit search. Conflicting numbers or polarity leave suggestions unchecked and disable extra lookup.
+1. Filter by scope and expiry. Rank literal and keyword matches ahead of short typo matches and semantic fallback. Memory search supplements Unicode segmentation and neighboring Han characters with aliases from bilingual retrieval cases. Record search does not expand those aliases.
+2. Prefer combined keyword and semantic evidence. Composer suggestions require stronger evidence than explicit search. Similar but nonidentical wording can mean a correction. Leave those suggestions unchecked and disable extra lookup until the owner decides what to include.
 3. Reject stale results after cancellation, date changes, a new run or snapshot replacement. Edits, deletion and restore discard the derived index.
 
 ## Defaults and overlaps
 
-Only selected, unexpired rules apply. Topic-specific reply style outranks the global default. A spending exclusion applies to new reports and proposed plans. A selected report keeps its displayed filters. Explicit `exclude` or `reset` overrides defaults. Search alone cannot change a calculation. Manually editing the text removes its rule.
+Only selected, unexpired rules apply. Topic-specific reply style outranks the global default. The composer offers spending exclusions regardless of the wording of the question. The host applies them when calculating a new spending report or proposing a plan with spending steps. It does not automatically send their memory text with every question. A selected report keeps its displayed filters. Explicit `exclude` or `reset` overrides defaults. Search alone cannot change a calculation. Manually editing the text removes its rule.
 
 Normalize case and whitespace to suppress identical proposals. Similar wording can prompt a choice to update or save separately. Overlap review compares active entries with matching scope, expiry and preference label. Recheck both versions before deleting one. Clearing expired entries needs separate confirmation.
 

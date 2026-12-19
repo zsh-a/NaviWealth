@@ -17,6 +17,7 @@ pub enum Reply {
     ThinkingThenTool(&'static str, &'static str, &'static str, Value),
     Revise(Value),
     ReviseAndRead(Value),
+    ReviseSkill(&'static str, Value),
     InspectPendingExtension,
     ReviseExtension(&'static str, Value),
     Batch(Vec<(&'static str, &'static str, Value)>),
@@ -145,6 +146,20 @@ impl Provider {
                         } else {
                             Reply::Tool("call-revise", "revise_record", args)
                         }
+                    }
+                    Reply::ReviseSkill(call, mut args) => {
+                        let workspace = request["messages"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .filter(|m| m["role"] == "tool")
+                            .filter_map(|m| {
+                                serde_json::from_str::<Value>(m["content"].as_str()?).ok()
+                            })
+                            .find(|v| v["skills"].is_array())
+                            .unwrap();
+                        args["replace"]["id"] = workspace["skills"][0]["id"].clone();
+                        Reply::Tool(call, "propose_skill", args)
                     }
                     Reply::InspectPendingExtension => Reply::Tool(
                         "call-inspect-pending-extension",
@@ -325,6 +340,7 @@ fn sse(reply: Reply) -> String {
         | Reply::Responses(_)
         | Reply::Revise(_)
         | Reply::ReviseAndRead(_)
+        | Reply::ReviseSkill(..)
         | Reply::InspectPendingExtension
         | Reply::ReviseExtension(..)
         | Reply::ThinkingThenTool(..) => {

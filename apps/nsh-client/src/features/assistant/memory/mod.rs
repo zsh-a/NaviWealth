@@ -60,23 +60,12 @@ fn similarity(a: &std::collections::HashSet<(char, char)>, text: &str) -> usize 
     200 * shared / (a.len() + b.len())
 }
 
-/// Similar wording with different amounts or opposite polarity requires
-/// an owner choice, rather than attaching both versions as facts.
+/// Offer a choice for near-duplicates. A small edit can reverse a preference
+/// in any language; a match is not evidence that either version is true.
 pub(super) fn ambiguous(a: &str, b: &str) -> bool {
     let a = normalized(a);
     let b = normalized(b);
-    let digits = |s: &str| {
-        s.split(|c: char| !c.is_ascii_digit())
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-    };
-    let negative = |s: &str| {
-        s.contains(['不', '没', '无'])
-            || s.split_whitespace()
-                .any(|w| matches!(w, "no" | "not" | "never" | "avoid" | "don't" | "without"))
-    };
-    (digits(&a) != digits(&b) || negative(&a) != negative(&b)) && similarity(&pairs(&a), &b) >= 60
+    a != b && similarity(&pairs(&a), &b) >= 60
 }
 
 pub(super) fn active(m: &Memory, topic: &str, today: Day) -> bool {
@@ -378,9 +367,7 @@ mod tests {
             let new = normalized(new);
             assert_ne!(old, new);
             assert!(similarity(&pairs(&old), &new) >= 60);
-            if !old.starts_with("i prefer") {
-                assert!(ambiguous(&old, &new));
-            }
+            assert!(ambiguous(&old, &new));
         }
         assert_eq!(normalized("  LIGHT   Roast "), normalized("light roast"));
         assert!(similarity(&pairs("我喜欢喝咖啡"), "我喜欢看电影") < 60);

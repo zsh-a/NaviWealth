@@ -2,7 +2,7 @@
 use super::*;
 use work::skills::{self, Skill, SkillName};
 
-pub(super) fn active(skill: SkillName) -> impl IntoElement {
+pub(super) fn active(skill: skills::Run) -> impl IntoElement {
     view()
         .test_id("active-skill")
         .flex_row()
@@ -26,163 +26,155 @@ fn details(skill: &Skill) -> impl IntoElement + use<> {
         .text_color(color::body())
 }
 
-pub(super) fn preview(skill: Skill, history: bool) -> impl IntoElement {
-    let copy_for_save = skill.clone();
-    view()
-        .gap_2()
-        .child(
-            text(skill.name.title.clone())
-                .typo(Type::Headline)
-                .text_color(color::ink()),
-        )
-        .child(details(&skill))
-        .child((!history).then(|| {
-            dynamic(move || {
-                let item = copy_for_save.clone();
-                if work::workspace().skills.iter().any(|v| v.current == item) {
-                    view()
-                        .gap_1()
-                        .child(note(copy("Saved in Plans", "已保存到复盘").into()))
-                        .child(action(
-                            copy("Open in composer", "填入对话").into(),
-                            move || show(work::start_skill(&item)),
-                        ))
-                        .into_element()
-                } else {
-                    action(copy("Save skill", "保存技能").into(), move || {
-                        show(skills::save(&item))
-                    })
-                    .into_element()
-                }
-            })
-        }))
-}
-
 #[derive(Clone, PartialEq)]
 struct Editing {
     draft: Skill,
-    original: Option<(Skill, u32, String)>,
+    original: Option<(skills::Revision, String)>,
 }
 
-#[derive(Clone, PartialEq)]
-enum UpdateState {
-    Pending,
-    Saved(Skill),
-    Stale,
-}
-
-pub(super) fn revision(change: skills::Change, history: bool) -> impl IntoElement {
-    let title = signal(change.next.name.title.clone());
-    let prompt = signal(change.next.prompt.clone());
-    let reason = change.reason.clone();
-    let before = change.before.clone();
-    let version = change.version;
-    let status = computed(move || {
-        let saved = work::workspace().skills;
-        if saved
-            .iter()
-            .any(|s| s.current == before && s.version == version)
-        {
-            return UpdateState::Pending;
-        }
-        if let Some(item) = saved.into_iter().find(|s| {
-            s.version == version.saturating_add(1)
-                && s.history
-                    .first()
-                    .is_some_and(|v| v.skill == before && v.reason == reason)
-        }) {
-            return UpdateState::Saved(item.current);
-        }
-        UpdateState::Stale
-    });
-    let mut body = crate::ui::surface::card()
-        .p_3()
-        .gap_2()
-        .child(
-            text(change.reason.clone())
-                .typo(Type::Body)
-                .text_color(color::ink()),
-        )
-        .child(note(format!(
-            "{} · {} {}",
-            change.before.name.title,
-            copy("Version", "版本"),
-            change.version
-        )))
-        .child(details(&change.before))
-        .child(hairline(0.));
+pub(super) fn preview(
+    id: String,
+    draft: Skill,
+    change: Option<skills::Change>,
+    history: bool,
+) -> impl IntoElement {
+    let mut body = crate::ui::surface::card().p_3().gap_2();
+    if let Some(c) = &change {
+        body = body
+            .child(
+                text(c.reason.clone())
+                    .typo(Type::Body)
+                    .text_color(color::ink()),
+            )
+            .child(note(format!(
+                "{} · {} {}",
+                c.before.name.title,
+                copy("Version", "版本"),
+                c.source.version
+            )))
+            .child(details(&c.before))
+            .child(hairline(0.));
+    }
     if history {
         return body
-            .child(text(change.next.name.title.clone()).typo(Type::Headline))
-            .child(details(&change.next));
+            .child(text(draft.name.title.clone()).typo(Type::Headline))
+            .child(details(&draft));
     }
-    body = body.child(dynamic(move || {
-        let previous = change.before.clone();
-        let reason = change.reason.clone();
-        match status.get() {
-            UpdateState::Pending => view()
-                .gap_2()
-                .child(fields(title, prompt))
-                .child(
-                    Btn::primary()
-                        .label(|| copy("Update skill", "更新技能").into())
-                        .disabled(move || {
-                            assistant::busy()
-                                || title.get().trim().is_empty()
-                                || prompt.get().trim().is_empty()
-                        })
-                        .on_press(move || {
-                            let next = from_fields(title, prompt);
-                            if next == previous {
-                                show_toast(copy("No changes", "内容没有变化"), None);
-                                return;
-                            }
-                            dismiss_keyboard();
-                            show(skills::save_as(
-                                &next,
-                                Some((&previous, version, reason.clone())),
-                            ));
-                        })
-                        .test_id("accept-skill-update"),
-                )
-                .into_element(),
-            UpdateState::Saved(skill) => view()
-                .gap_1()
-                .child(
-                    text(skill.name.title.clone())
-                        .typo(Type::Headline)
-                        .text_color(color::ink()),
-                )
-                .child(details(&skill))
-                .child(note(
-                    copy(
-                        "Skill updated · View history in Plans",
-                        "技能已更新，可在复盘中查看历史版本",
+    let title = signal(draft.name.title.clone());
+    let prompt = signal(draft.prompt.clone());
+    body.child(dynamic(move || {
+        let items = work::workspace().skills;
+        let saved = if let Some(c) = &change {
+            let item = items.into_iter().find(|s| s.id == c.source.id);
+            match item {
+                Some(s) if s.version == c.source.version && s.current == c.before => None,
+                Some(s)
+                    if c.source.version.checked_add(1) == Some(s.version)
+                        && s.history
+                            .first()
+                            .is_some_and(|v| v.skill == c.before && v.reason == c.reason) =>
+                {
+                    Some(s.current)
+                }
+                _ => {
+                    return note(
+                        copy(
+                            "The skill changed or was removed. Request a fresh suggestion.",
+                            "技能已变更或移除，请重新提出修改。",
+                        )
+                        .into(),
                     )
-                    .into(),
-                ))
-                .into_element(),
-            UpdateState::Stale => note(
+                    .into_element();
+                }
+            }
+        } else {
+            items
+                .into_iter()
+                .find(|s| s.origin.as_ref() == Some(&id) || s.current == draft)
+                .map(|s| s.current)
+        };
+        if let Some(item) = saved {
+            let status = if change.is_some() {
                 copy(
-                    "The skill changed or was removed. Request a fresh suggestion.",
-                    "技能已变更或移除，请重新提出修改。",
+                    "Skill updated · View history in Plans",
+                    "技能已更新，可在复盘中查看历史版本",
                 )
-                .into(),
-            )
-            .into_element(),
+            } else {
+                copy("Saved in Plans", "已保存到复盘")
+            };
+            return view()
+                .gap_1()
+                .child(text(item.name.title.clone()).typo(Type::Headline))
+                .child(details(&item))
+                .child(note(status.into()))
+                .child(action(
+                    copy("Open in composer", "填入对话").into(),
+                    move || show(work::start_skill(&item)),
+                ))
+                .into_element();
         }
-    }));
-    body
+        let source = change.clone();
+        let origin = id.clone();
+        let update = source.is_some();
+        view()
+            .gap_2()
+            .child(fields(title, prompt))
+            .child(
+                Btn::primary()
+                    .label(move || {
+                        if update {
+                            copy("Update skill", "更新技能")
+                        } else {
+                            copy("Save skill", "保存技能")
+                        }
+                        .into()
+                    })
+                    .disabled(move || {
+                        assistant::busy()
+                            || title.with(|s| s.trim().is_empty())
+                            || prompt.with(|s| s.trim().is_empty())
+                    })
+                    .on_press(move || {
+                        let next = from_fields(title, prompt);
+                        if source.as_ref().is_some_and(|c| c.before == next) {
+                            show_toast(copy("No changes", "内容没有变化"), None);
+                            return;
+                        }
+                        dismiss_keyboard();
+                        show(skills::save(
+                            &next,
+                            source.as_ref().map(|c| (&c.source, c.reason.clone())),
+                            Some(&origin),
+                        ));
+                    })
+                    .test_id(if update {
+                        "accept-skill-update"
+                    } else {
+                        "save-skill-preview"
+                    }),
+            )
+            .into_element()
+    }))
 }
 
-pub(in crate::features::assistant::ui) fn improve_prompt(name: &str) -> String {
+pub(in crate::features::assistant::ui) fn improve_prompt(saved: &skills::Saved) -> String {
+    let name = &saved.current.name.title;
+    let duplicate = work::workspace()
+        .skills
+        .iter()
+        .any(|s| s.id != saved.id && s.current.name.title == *name);
+    let target = if duplicate {
+        format!("{name} · {}", saved.id)
+    } else {
+        name.clone()
+    };
     if s().lang == navi_health::recognition::Lang::Zh {
         format!(
-            "根据这段对话中我的反馈和纠正，改进技能「{name}」。查看当前版本，保留可复用的偏好，去掉只适用这一次的细节，说明原因并给我预览。"
+            "根据对话中的反馈和纠正，改进技能「{target}」。查看当前版本，保留可复用的偏好，去掉一次性细节，说明原因并给我预览。"
         )
     } else {
         format!(
-            "Improve the saved skill “{name}” using my feedback and corrections in this conversation. Inspect the current version, keep reusable preferences, omit one-off details and preview the update with a reason."
+            "Improve the saved skill “{target}” using my feedback and corrections. Inspect the current version, keep reusable preferences, omit one-off details and preview the update with a reason."
         )
     }
 }
@@ -190,11 +182,12 @@ pub(in crate::features::assistant::ui) fn improve_prompt(name: &str) -> String {
 fn versions(saved: skills::Saved, editing: Signal<Option<Editing>>) -> impl IntoElement {
     let open = signal(false);
     let version = saved.version;
-    let name = saved.current.name.title.clone();
-    let edited = skills::last_edit(&saved.current);
+    let improve_request = improve_prompt(&saved);
+    let revision = saved.revision();
+    let edited = skills::last_edit(&saved);
     let original = saved.current.clone();
     let improve = action(copy("Improve with AI", "让 AI 改进").into(), move || {
-        finish(work::start_question(improve_prompt(&name)));
+        finish(work::start_question(improve_request.clone()));
     });
     let last = edited.map(|prompt| {
         action(
@@ -205,8 +198,7 @@ fn versions(saved: skills::Saved, editing: Signal<Option<Editing>>) -> impl Into
                 editing.set(Some(Editing {
                     draft,
                     original: Some((
-                        original.clone(),
-                        version,
+                        revision.clone(),
                         copy("From last run", "沿用上次改写").into(),
                     )),
                 }));
@@ -229,7 +221,7 @@ fn versions(saved: skills::Saved, editing: Signal<Option<Editing>>) -> impl Into
                         .children(saved.history.iter().enumerate().map(|(i, v)| {
                             let n = version - i as u32 - 1;
                             let previous = v.skill.clone();
-                            let current = saved.current.clone();
+                            let current = saved.revision();
                             let restore = action(
                                 copy("Restore this version", "恢复此版本").into(),
                                 move || {
@@ -237,7 +229,7 @@ fn versions(saved: skills::Saved, editing: Signal<Option<Editing>>) -> impl Into
                                         format!("{} {n}", copy("Restored version", "恢复版本"));
                                     editing.set(Some(Editing {
                                         draft: previous.clone(),
-                                        original: Some((current.clone(), version, reason)),
+                                        original: Some((current.clone(), reason)),
                                     }));
                                 },
                             );
@@ -271,11 +263,11 @@ fn entry(
     editing: Signal<Option<Editing>>,
 ) -> impl IntoElement {
     let custom = saved_entry.is_some();
-    let version = saved_entry.as_ref().map(|s| s.version);
+    let revision = saved_entry.as_ref().map(skills::Saved::revision);
     let current = skill.clone();
     let expanded = computed(move || opened.with(|item| item.as_ref() == Some(&current)));
     let item = skill.clone();
-    let saved = skill.clone();
+    let saved_title = skill.name.title.clone();
     view()
         .gap_1()
         .child(
@@ -309,14 +301,15 @@ fn entry(
                         )
                     })),
                 )
-                .child(custom.then(|| {
+                .child(revision.clone().map(|saved| {
                     IconBtn::new(Icon::Trash, || copy("Remove skill", "移除技能").into())
                         .disabled(assistant::busy)
                         .on_press(move || {
                             let value = saved.clone();
+                            let title = saved_title.clone();
                             super::super::delete_confirmation(
                                 copy("Remove this skill?", "移除技能？"),
-                                value.name.title.clone(),
+                                title,
                                 move || skills::remove(&value),
                                 error,
                             )
@@ -328,6 +321,7 @@ fn entry(
             move || {
                 let selected = skill.clone();
                 let source = skill.clone();
+                let revision = revision.clone();
                 let pin = skill.clone();
                 let pinned = custom
                     && work::workspace().today_skill.is_some_and(|i| {
@@ -361,13 +355,9 @@ fn entry(
                                 move || {
                                     editing.set(Some(Editing {
                                         draft: source.clone(),
-                                        original: version.map(|v| {
-                                            (
-                                                source.clone(),
-                                                v,
-                                                copy("Manual edit", "手动编辑").into(),
-                                            )
-                                        }),
+                                        original: revision
+                                            .clone()
+                                            .map(|v| (v, copy("Manual edit", "手动编辑").into())),
                                     }))
                                 },
                             ))
@@ -414,9 +404,10 @@ fn editor(
     let prompt = signal(source.draft.prompt);
     let save = move || {
         let next = from_fields(title, prompt);
-        match skills::save_as(
+        match skills::save(
             &next,
-            source.original.as_ref().map(|(s, v, r)| (s, *v, r.clone())),
+            source.original.as_ref().map(|(v, r)| (v, r.clone())),
+            None,
         ) {
             Err(reason) => show_toast(reason, None),
             Ok(()) => {

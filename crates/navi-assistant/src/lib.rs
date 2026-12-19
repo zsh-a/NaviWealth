@@ -161,9 +161,23 @@ pub struct ImageInput {
     pub data: Vec<u8>,
 }
 
+/// Encode once, before the host credits plan progress or caches a result.
+#[derive(Clone, Debug)]
+pub struct ToolOutput(String);
+
+impl ToolOutput {
+    pub fn encode(value: Value) -> Result<Self, String> {
+        let text = value.to_string();
+        if text.len() > MAX_TOOL_RESULT_BYTES {
+            return Err("assistant_tool_result_limit".into());
+        }
+        Ok(Self(text))
+    }
+}
+
 /// Tool failures should be safe, user-facing codes, never raw network errors.
 pub type ToolHandler =
-    Arc<dyn Fn(String, Value) -> BoxFuture<'static, Result<Value, String>> + Send + Sync>;
+    Arc<dyn Fn(String, Value) -> BoxFuture<'static, Result<ToolOutput, String>> + Send + Sync>;
 pub type EventHandler = Arc<dyn Fn(Event) + Send + Sync>;
 
 #[derive(Debug, Clone)]

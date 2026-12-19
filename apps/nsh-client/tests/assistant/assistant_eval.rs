@@ -726,7 +726,7 @@ fn spending_default_is_confirmed_previewed_and_overridable() -> Result<(), Strin
     drop(app);
     for (index, (query, expected)) in [
         ("What was my spending?", "¥935.00"),
-        ("本月支出多少？", "¥35.00"),
+        ("这个月钱都去哪了？", "¥35.00"),
         ("All spending including Rent", "¥935.00"),
     ]
     .into_iter()
@@ -751,6 +751,12 @@ fn spending_default_is_confirmed_previewed_and_overridable() -> Result<(), Strin
         app.press_ready("label:Send message")?;
         app.wait_for_gone("text:Stop", GONE)?;
         let requests = provider.requests();
+        let first = &requests[requests.len() - 2];
+        assert!(
+            !first["messages"]
+                .to_string()
+                .contains("Exclude rent from spending by default.")
+        );
         let result = requests.last().unwrap()["messages"]
             .as_array()
             .unwrap()
@@ -845,7 +851,8 @@ fn a_saved_skill_uses_the_same_tools_as_chat_after_restart() -> Result<(), Strin
     send(&mut app, "Make a reusable skill for last month's sleep.")?;
     app.wait_for("text:Review the suggested skill.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.wait_for("text:Compare sleep last month.")?;
+    app.wait_for("id:save-skill-preview")?;
+    app.type_ready("id:skill-prompt", " Include naps.")?;
     assert!(!app.shows("text:Saved in Plans"));
     app.press_ready("text:Save skill")?;
     app.wait_for("text:Saved in Plans")?;
@@ -853,7 +860,7 @@ fn a_saved_skill_uses_the_same_tools_as_chat_after_restart() -> Result<(), Strin
     app.wait_for("id:active-skill")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
-        Some("Compare sleep last month.")
+        Some("Compare sleep last month. Include naps.")
     );
     assert_eq!(provider.requests().len(), 2);
     drop(app);
@@ -1202,6 +1209,12 @@ fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -
         {"kind":"ask","label":"Check the receipt","prompt":"Check the original Corner payment."}
     ]});
     let provider = Provider::new(vec![
+        Reply::Tool("first", "compose_view", layout.clone()),
+        Reply::Tool(
+            "other",
+            "analyze_records",
+            json!({"group":"day","filter":"Elsewhere"}),
+        ),
         Reply::Tool("view", "compose_view", layout),
         Reply::Text("Spending: {{a.current}}\nWeight: {{b.current}}\nInvented 888."),
     ]);
@@ -1246,7 +1259,7 @@ fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -
     app.wait_for("text:Pin view to Today")?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("id:today-view", GONE)?;
-    assert_eq!(provider.requests().len(), 2);
+    assert_eq!(provider.requests().len(), 4);
     Ok(())
 }
 
@@ -1255,12 +1268,12 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
 {
     let dir = tempfile::tempdir().unwrap();
     let replacement = json!({"title":"Lunch habits","prompt":"Compare my lunch with last week.",
-        "replace":{"slot":1,"title":"Lunch","version":1,"reason":"Show comparison before details."}});
+        "replace":{"version":1,"reason":"Show comparison before details."}});
     let provider = Provider::new(vec![
         Reply::Tool("library", "inspect_workspace", json!({})),
-        Reply::Tool("change", "propose_skill", replacement.clone()),
+        Reply::ReviseSkill("change", replacement.clone()),
         Reply::Text("Check the proposed wording."),
-        Reply::Tool("stale", "propose_skill", replacement),
+        Reply::ReviseSkill("stale", replacement),
         Reply::Text("That version changed."),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
@@ -1373,6 +1386,10 @@ fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Resu
     app.press_ready("text:Analysis")?;
     app.press_ready("text:Plans")?;
     app.press_ready("text:Lunch")?;
+    app.press_ready("text:Edit skill")?;
+    app.clear_ready("id:skill-name")?;
+    app.type_ready("id:skill-name", "Midday")?;
+    app.press_ready("id:skill-save")?;
     app.press_ready("text:Review my last wording")?;
     app.wait_for("id:skill-prompt")?;
     assert_eq!(

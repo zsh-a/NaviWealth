@@ -1297,8 +1297,10 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         let (id, lens, recalled, shared, exhibit, history) = meta.get();
         if let Some(item) = exhibit {
             return Some(match *item {
-                Exhibit::Skill(skill) => skills::preview(skill, history).into_element(),
-                Exhibit::SkillChange(change) => skills::revision(*change, history).into_element(),
+                Exhibit::Skill(skill) => skills::preview(id, skill, None, history).into_element(),
+                Exhibit::SkillChange(change) => {
+                    skills::preview(id, change.next.clone(), Some(*change), history).into_element()
+                }
                 Exhibit::View(board) => views::card(board, history).into_element(),
                 Exhibit::Portfolio(p) => reports::portfolio(*p).into_element(),
                 Exhibit::Report(r) | Exhibit::HealthOverview(r) => {

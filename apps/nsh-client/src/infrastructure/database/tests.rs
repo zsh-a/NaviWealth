@@ -2563,6 +2563,67 @@ fn scale_backup_excludes_reviews_restores_provenance_and_rejects_tampering() {
 }
 
 #[test]
+fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
+    use crate::features::assistant::persistence as assistant;
+    use serde_json::{Value, json};
+
+    let mut db = navi_storage::memory(&MIGRATIONS[..9]).unwrap();
+    assistant::create_session(&db, &assistant_session("old")).unwrap();
+    let original: String = db
+        .query_row("SELECT body FROM assistant_composers", [], |r| r.get(0))
+        .unwrap();
+    let before = json!({"scope":{"title":"午餐"},"prompt":"查本周","version":1});
+    let next = json!({"scope":{"title":"午餐"},"prompt":"对比上周"});
+    let mut composer: Value = serde_json::from_str(&original).unwrap();
+    composer["workspace"]["skills"] = json!([next, before]);
+    composer["workspace"]["today_skill"] = json!(1);
+    let body = composer.to_string();
+    db.execute("UPDATE assistant_composers SET body=?1", [&body])
+        .unwrap();
+    let mut delta = body.len() as i64 - original.len() as i64;
+    let mut refund = crate::features::dining::tests::payment("2026-12-05".parse().unwrap());
+    for p in &mut refund.postings {
+        p.amount = -p.amount;
+    }
+    let mut skill = before;
+    skill.as_object_mut().unwrap().remove("version");
+    for (i, exhibit) in [
+        json!({"Edit":{"rows":[refund],"category":"支出:购物","committed":["p"]}}),
+        json!({"Edit":{"rows":[refund],"category":"支出:购物","committed":null}}),
+        json!({"SkillChange":{"before":skill,"version":1,"next":{"scope":{"title":"午餐"},"prompt":"列出明细"},"reason":"看明细"}}),
+    ].into_iter().enumerate() {
+        let mut message = serde_json::to_value(assistant::Message {
+            id: format!("tool-{i}"), role: assistant::Role::Tool, text: "核对".into(), ..Default::default()
+        }).unwrap();
+        message["exhibit"] = exhibit;
+        let body = message.to_string();
+        delta += body.len() as i64;
+        db.execute("INSERT INTO assistant_messages VALUES ('old',?1,?2)", rusqlite::params![i as i64 + 1, body]).unwrap();
+    }
+    db.execute(
+        "UPDATE assistant_sessions SET stored_bytes=stored_bytes+?1",
+        [delta],
+    )
+    .unwrap();
+    migrate(&mut db).unwrap();
+    // Hydration verifies both the byte ledger and each typed before/after pair.
+    let session = assistant::session(&db, "old").unwrap().unwrap();
+    let edits = serde_json::to_value(&session.messages).unwrap();
+    let applied = &edits[1]["exhibit"]["Edit"];
+    assert_eq!(applied["committed"], json!(["transaction:p"]));
+    assert_eq!(applied["rows"][0]["before"]["Transaction"], json!(refund));
+    assert_eq!(applied["rows"][0]["patch"]["category"], "支出:购物");
+    assert_eq!(edits[2]["exhibit"]["Edit"]["committed"], Value::Null);
+    let w = session.workspace;
+    assert_eq!(w.today_skill, Some(1));
+    assert_ne!(w.skills[0].id, w.skills[1].id);
+    assert_eq!(
+        edits[3]["exhibit"]["SkillChange"]["source"],
+        json!({"id":w.skills[1].id,"version":1})
+    );
+}
+
+#[test]
 fn migrations_run_once_and_record_the_version() {
     let mut connection = Connection::open_in_memory().unwrap();
     migrate(&mut connection).unwrap();

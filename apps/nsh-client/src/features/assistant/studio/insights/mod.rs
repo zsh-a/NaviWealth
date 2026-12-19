@@ -84,18 +84,6 @@ impl Preference {
         self.follow_up
             .is_some_and(|date| (0..7).contains(&day.days_since(date)))
     }
-    fn boost(&self, day: Day) -> i32 {
-        let preference = if self.preferred { 25 } else { 0 };
-        let watch = if self.due(day) { 30 } else { 0 };
-        preference
-            + watch
-            + match self.rating {
-                Some(Rating::Helpful) => 10,
-                Some(Rating::Less) => -25,
-                Some(Rating::Inaccurate) => -40,
-                _ => 0,
-            }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -141,18 +129,24 @@ impl Options {
         }
         let mut visible = items
             .iter()
-            .filter(|item| !home || item.priority > 0)
             .filter(|item| {
-                self.rules.get(&item.kind).is_none_or(|rule| {
-                    !rule.hidden
-                        && rule.paused_until.is_none_or(|end| end < today)
-                        && (!home || rule.follow_up.is_none_or(|d| d <= today))
-                })
+                let rule = self.rules.get(&item.kind);
+                !rule.is_some_and(|r| r.hidden || r.paused_until.is_some_and(|d| d >= today))
+                    && (!home
+                        || (rule.is_none_or(|r| r.follow_up.is_none_or(|d| d <= today))
+                            && (item.notice || rule.is_some_and(|r| r.preferred || r.due(today)))))
             })
             .collect::<Vec<_>>();
+        // Stable order within a tier: only owner feedback can promote a topic.
         visible.sort_by_key(|f| {
-            let bonus = self.rules.get(&f.kind).map_or(0, |r| r.boost(today));
-            (std::cmp::Reverse(i32::from(f.priority) + bonus), f.kind)
+            let rule = self.rules.get(&f.kind);
+            let rating = rule.and_then(|r| r.rating);
+            (
+                !rule.is_some_and(|r| r.due(today)),
+                !rule.is_some_and(|r| r.preferred),
+                rating != Some(Rating::Helpful),
+                matches!(rating, Some(Rating::Less | Rating::Inaccurate)),
+            )
         });
         visible
     }
@@ -168,8 +162,8 @@ pub enum Target {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
     pub kind: Kind,
-    /// Zero keeps a comparison available on demand without raising a Today notice.
-    priority: u16,
+    /// Descriptive comparisons stay in Insights unless explicitly followed.
+    notice: bool,
     pub title: String,
     pub detail: String,
     pub basis: String,
@@ -188,7 +182,6 @@ struct Daily {
     weight: Option<i64>,
     sleep: Option<i64>,
     steps: Option<i64>,
-    delivery: i128,
     spending: i128,
     logged: bool,
 }
@@ -200,6 +193,7 @@ struct Snapshot {
     book: Arc<Book>,
     rates: Arc<Vec<FxRate>>,
     meals: Arc<BTreeMap<Day, DaySummary>>,
+    dining: Option<crate::features::dining::report::Snapshot>,
     wearable: wearable::Days,
     weights: Arc<Vec<Weight>>,
     budget: Option<i64>,
@@ -216,6 +210,12 @@ impl Snapshot {
             book: finance::holdings_snapshot(),
             rates: finance::rates_snapshot(),
             meals: meals::summaries_snapshot(),
+            // If links cannot be read, omit that comparison; never infer from payees.
+            dining: crate::features::dining::report::Snapshot::capture(
+                today.plus_days(-35),
+                today.plus_days(-1),
+            )
+            .ok(),
             wearable: wearable::snapshot(),
             weights: weights::snapshot(),
             budget: goals.0,

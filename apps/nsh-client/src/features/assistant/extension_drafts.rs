@@ -10,8 +10,6 @@ use crate::{
     extension_host as extensions, features::extensions::extension_proposal::ExtensionDraft,
 };
 
-pub(crate) const AUTHORING_GUIDE: &str = "\nExtension authoring: use inspect_extensions to inspect installed IDs and versions or pending proposals in this conversation, then propose_extension to save one native extension source proposal for owner review. The host signs it as an NSH package; the model never provides signing keys. To revise a pending card use its proposal_id with both tools; editing_extension names the owner-selected card and cannot be replaced by another target. Keep its package ID. Use exact SemVer (e.g. 1.0.0). Updates must outrank the installed version; build metadata alone does not count. Never execute code before owner consent, request credentials, or claim installation. The app reviews the manifest and code before a separate explicit installation action. Never embed the owner's records, secrets, or memories in package code.\n";
-
 const NATIVE_PACKAGE_GUIDE: &str = r#"Prepare one metadata-checked extension proposal for explicit owner review. Optional proposal_id revises a pending extension in this conversation with the same package ID. This tool never installs or executes a package.
 
 source_json is UTF-8 JSON containing exactly {manifest,script}. The host validates the source metadata and signs an inert .nshpkg for review. Both fields are required. Manifest fields: id (lowercase ASCII letters, digits and hyphens), name, version (exact SemVer, strictly newer for updates), api:"4", slots, permissions; optional inputs, record_kinds, owner_defined_kinds, dependencies, event_review, import_committed, tools, agent_contexts, model_tasks, page_tab, routes, entry_points, draft_kinds.
@@ -43,18 +41,21 @@ pub(crate) fn specs() -> [ToolSpec; 2] {
     [
         ToolSpec {
             name: "inspect_extensions".into(),
-            description: "List installed extensions, inspect one installed extension by id, or inspect a pending extension in this conversation by proposal_id (mutually exclusive). Returns manifest and code for revision, never private storage, event records or credentials.".into(),
-            parameters: json!({"type":"object","properties":{"id":{"type":"string","maxLength":40},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
+            description: "Inspect installed extensions (omit arguments to list), one package by id or one pending proposal by proposal_id. Request guide=true alone for the native package authoring guide and examples.".into(),
+            parameters: json!({"type":"object","properties":{"id":{"type":"string","maxLength":40},"proposal_id":{"type":"string","maxLength":200},"guide":{"type":"boolean","enum":[true]}},"additionalProperties":false}),
         },
         ToolSpec {
             name: "propose_extension".into(),
-            description: NATIVE_PACKAGE_GUIDE.into(),
-            parameters: json!({"type":"object","required":["summary","source_json"],"properties":{"summary":{"type":"string","maxLength":400},"source_json":{"type":"string","maxLength":150000,"description":"JSON text of one native extension source draft, containing only manifest and script.","examples":[r#"{"manifest":{"id":"example","name":"Example","version":"1.0.0","api":"4","slots":[],"permissions":["write-events"],"record_kinds":[{"id":"done","name":"Done","value":{"type":"occurrence"},"pinned":true}]},"script":""}"#]},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
+            description: "Prepare a native package for owner review, never execute or install it. Read inspect_extensions({guide:true}) for the format before authoring. Use proposal_id to revise the selected draft, preserving its package ID. Never embed personal data, secrets or memories.".into(),
+            parameters: json!({"type":"object","required":["summary","source_json"],"properties":{"summary":{"type":"string","maxLength":400},"source_json":{"type":"string","maxLength":150000,"description":"JSON text of one native extension source draft, containing only manifest and script."},"proposal_id":{"type":"string","maxLength":200}},"additionalProperties":false}),
         },
     ]
 }
 
 pub(crate) fn inspect(session_id: &str, args: &Value) -> Result<Value, String> {
+    if args == &json!({"guide":true}) {
+        return Ok(json!({"guide":NATIVE_PACKAGE_GUIDE}));
+    }
     if args.as_object().is_none_or(|object| {
         object.len() > 1 || object.keys().any(|key| key != "id" && key != "proposal_id")
     }) {
@@ -83,9 +84,6 @@ pub(crate) fn inspect(session_id: &str, args: &Value) -> Result<Value, String> {
 }
 
 fn inspect_package(package: &Package) -> Result<Value, String> {
-    if package.script.len() > 40_000 {
-        return Err("extension_code_too_large".into());
-    }
     // Return only package metadata and source, never owner storage or records.
     Ok(json!({"manifest":package.manifest,"script":package.script}))
 }

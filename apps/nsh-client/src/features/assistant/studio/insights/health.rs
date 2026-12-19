@@ -49,41 +49,20 @@ fn typical_shift(prior: &Series, recent: &Series) -> Option<(usize, i64, i64)> {
     (shifts.len() >= 3).then(|| (shifts.len(), median(shifts), median(spread)))
 }
 
-fn material(kind: Kind, old: i64, delta: i64) -> bool {
-    match kind {
-        Kind::Sleep => delta <= -1800,
-        Kind::Weight => delta.abs() >= 8,
-        Kind::Steps => delta <= -1000 && -delta * 4 >= old,
-        Kind::Protein => delta.abs() >= 100 && delta.abs() * 5 >= old,
-        _ => delta.abs() >= 200 && delta.abs() * 5 >= old,
-    }
-}
-
 impl Snapshot {
     pub(super) fn health(&self, out: &mut Overview, daily: &BTreeMap<Day, Daily>) {
         let end = self.today.plus_days(-1);
         let say = |en, zh| self.words(en, zh);
-        for (kind, dimension, label, priority) in [
-            (Kind::Sleep, Dimension::Sleep, say("Sleep", "睡眠"), 85),
+        for (kind, dimension, label) in [
+            (Kind::Sleep, Dimension::Sleep, say("Sleep", "睡眠")),
             (
                 Kind::Energy,
                 Dimension::Nutrition,
                 say("Energy intake", "摄入热量"),
-                76,
             ),
-            (
-                Kind::Protein,
-                Dimension::Protein,
-                say("Protein", "蛋白质"),
-                69,
-            ),
-            (Kind::Weight, Dimension::Weight, say("Weight", "体重"), 78),
-            (
-                Kind::Steps,
-                Dimension::Steps,
-                say("Daily steps", "步数"),
-                66,
-            ),
+            (Kind::Protein, Dimension::Protein, say("Protein", "蛋白质")),
+            (Kind::Weight, Dimension::Weight, say("Weight", "体重")),
+            (Kind::Steps, Dimension::Steps, say("Daily steps", "步数")),
         ] {
             let series: Series = daily
                 .iter()
@@ -134,7 +113,7 @@ impl Snapshot {
                 let (date, value) = *prior.last().unwrap();
                 out.findings.push(Finding {
                     kind: Kind::Gap,
-                    priority: 52,
+                    notice: true,
                     title: format!(
                         "{label} · {}",
                         say("7 days without a log", "近 7 天没有记录")
@@ -154,14 +133,12 @@ impl Snapshot {
             }
             let now = mean(&recent, kind);
             let old = mean(&prior, kind);
-            if !material(kind, old, now - old) {
+            if now == old {
                 continue;
             }
             let matched = typical_shift(&prior, &recent);
             let persistent = matched.is_some_and(|(_, shift, noise)| {
-                shift.signum() == (now - old).signum()
-                    && material(kind, old, shift)
-                    && shift.abs() >= noise * 2
+                shift.signum() == (now - old).signum() && shift.abs() > noise
             });
             let confidence = match matched {
                 Some((days, shift, noise)) => {
@@ -181,11 +158,6 @@ impl Snapshot {
                 )
                 .into(),
             };
-            let bonus = if goal.is_some_and(|g| (now - g).abs() > (old - g).abs()) {
-                12
-            } else {
-                0
-            };
             let Target::Report(mut request) = self.report(dimension, end, 7, Spending::default())
             else {
                 unreachable!()
@@ -193,7 +165,7 @@ impl Snapshot {
             request.previous.from = end.plus_days(-34);
             out.findings.push(Finding {
                 kind,
-                priority: if persistent { priority + bonus } else { 0 },
+                notice: persistent,
                 title: if kind == Kind::Weight {
                     format!(
                         "{} · {}",
@@ -248,20 +220,25 @@ impl Snapshot {
         }
         let mut delivery = [Series::new(), Series::new()];
         let mut weekend = [Series::new(), Series::new()];
+        let linked = self
+            .dining
+            .as_ref()
+            .map(|snapshot| snapshot.delivery_days(Currency::CNY))
+            .unwrap_or_default();
         for (&d, s) in daily {
-            if let Some(kcal) = s.kcal
-                && s.logged
-            {
-                delivery[usize::from(s.delivery > 0)].push((d, kcal));
+            let Some(kcal) = s.kcal else { continue };
+            if let Some(&(marked, _)) = linked.get(&d) {
+                delivery[usize::from(marked)].push((d, kcal));
+            }
+            if s.logged {
                 weekend[usize::from(d.0.weekday().to_monday_one_offset() > 5)].push((d, kcal));
             }
         }
-        for (kind, [base, group], heading, minimum) in [
+        for (kind, [base, group], heading) in [
             (
                 Kind::Delivery,
                 delivery,
                 say("No delivery tag / delivery tag", "未标外卖 / 标有外卖"),
-                200,
             ),
             (
                 Kind::ActivitySleep,
@@ -270,13 +247,11 @@ impl Snapshot {
                     "Next sleep after lower / higher steps",
                     "低步数日 / 高步数日的次日睡眠",
                 ),
-                1800,
             ),
             (
                 Kind::Weekend,
                 weekend,
                 say("Weekdays / weekends", "工作日 / 周末"),
-                150,
             ),
         ] {
             if base.len() < 4 || group.len() < 4 {
@@ -289,10 +264,8 @@ impl Snapshot {
                 rows.iter().map(|(d, _)| daily[d].spending).sum::<i128>() / rows.len() as i128
             };
             let mut detail = format!("{} / {} · n={}/{}", fmt(a), fmt(b), base.len(), group.len());
-            let mut notable = (a - b).abs() >= minimum;
             if kind == Kind::Weekend {
                 let (x, y) = (spend(&base), spend(&group));
-                notable |= (x - y).abs() >= 3000;
                 detail = format!("{} / {} · {detail}", money(x), money(y));
             }
             let mut evidence = Vec::new();
@@ -302,7 +275,7 @@ impl Snapshot {
                     let extra = match kind {
                         Kind::Delivery => {
                             if is_group {
-                                money(s.delivery)
+                                money(linked[&day].1)
                             } else {
                                 say("Untagged", "未标外卖").into()
                             }
@@ -327,8 +300,8 @@ impl Snapshot {
                     say("steps, paired with next morning", "分组，配对次日睡眠")
                 ),
                 Kind::Delivery => say(
-                    "Delivery keyword in merchant or note; recorded days only",
-                    "商家或备注含“外卖”、takeout 或 food delivery，限同时有收支与饮食记录的日期",
+                    "Owner-marked delivery on linked CNY meals, by meal date; amounts are your share",
+                    "按用餐日对比已关联人民币付款的餐食，外卖以手动标记为准，金额为个人分摊",
                 )
                 .into(),
                 _ => say(
@@ -339,7 +312,7 @@ impl Snapshot {
             };
             out.findings.push(Finding {
                 kind,
-                priority: if notable { 61 } else { 0 },
+                notice: false,
                 title: heading.into(),
                 detail,
                 basis: format!(

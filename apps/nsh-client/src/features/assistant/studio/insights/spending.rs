@@ -60,13 +60,6 @@ impl Snapshot {
             if let Some(sample) = daily.get_mut(&day) {
                 sample.logged = true;
                 sample.spending += net;
-                let text = format!("{} {}", merchant, t.note).to_lowercase();
-                if ["外卖", "takeout", "food delivery"]
-                    .iter()
-                    .any(|tag| text.contains(tag))
-                {
-                    sample.delivery += net;
-                }
             }
             if net <= 0 {
                 continue;
@@ -115,10 +108,10 @@ impl Snapshot {
                 ),
             ));
             let pace = limit * elapsed / days;
-            if monthly > limit || (elapsed >= 4 && monthly > pace + limit / 10) {
+            if monthly > pace {
                 out.findings.push(Finding {
                     kind: Kind::Budget,
-                    priority: if monthly > limit { 110 } else { 91 },
+                    notice: monthly > limit,
                     title: format!(
                         "{} {}",
                         if monthly > limit {
@@ -156,7 +149,7 @@ impl Snapshot {
         {
             out.findings.push(Finding {
                 kind: Kind::Large,
-                priority: 88,
+                notice: true,
                 title: format!("{} {}", say("Large expense", "单笔支出较高"), money(amount)),
                 detail: format!(
                     "{day} · {}",
@@ -181,15 +174,13 @@ impl Snapshot {
         if counts.iter().all(|&c| c >= 2)
             && let Some((account, [now, before])) = categories
                 .into_iter()
-                .filter(|(_, [now, old])| {
-                    *now > 0 && now - old >= 3000 && *old >= 0 && *now * 4 > *old * 5
-                })
+                .filter(|(_, [now, old])| now > old && *now > 0 && *old >= 0)
                 .max_by_key(|(_, [a, b])| a - b)
         {
             let label = account.name();
             out.findings.push(Finding {
                 kind: Kind::Category,
-                priority: 79,
+                notice: false,
                 title: format!("{label} · {}", delta(now - before)),
                 detail: format!(
                     "{} · {} → {}",
@@ -216,12 +207,12 @@ impl Snapshot {
         }
         if let Some((name, v)) = visits
             .iter()
-            .filter(|(_, v)| v.current >= 3 && v.current >= v.prior + 2)
+            .filter(|(_, v)| v.current > 1 && v.current > v.prior)
             .max_by_key(|(_, v)| v.current - v.prior)
         {
             out.findings.push(Finding {
                 kind: Kind::Frequent,
-                priority: 65,
+                notice: false,
                 title: format!("{name} · {} {}", v.current, say("purchases", "笔消费")),
                 detail: format!(
                     "{} · {} → {}",
@@ -256,7 +247,7 @@ impl Snapshot {
         if let Some((name, amt, days)) = recurring {
             out.findings.push(Finding {
                 kind: Kind::Regular,
-                priority: 82,
+                notice: true,
                 title: format!(
                     "{} · {name}",
                     say("Regular payment pattern", "可能是周期扣款")
@@ -311,12 +302,12 @@ impl Snapshot {
                     i128::from(*after.get(acc).unwrap_or(&0)),
                 )
             })
-            .filter(|(_, a, b)| a - b >= 10000 && (a - b) * 4 >= *a)
+            .filter(|(_, a, b)| a > b)
             .max_by_key(|(_, a, b)| a - b)
         {
             out.findings.push(Finding {
                 kind: Kind::Balance,
-                priority: 72,
+                notice: false,
                 title: format!("{} · {}", account.name(), delta(b - a)),
                 detail: format!("{} → {}", money(a), money(b)),
                 basis: format!(
@@ -330,12 +321,11 @@ impl Snapshot {
         if let Ok(Outcome::Complete(a)) =
             attribution::attribute(&self.book, &self.entries, &self.rates, start.0, end.0)
             && a.start > 0
-            && i128::from(a.change()).abs() >= 10000
-            && i128::from(a.change()).abs() * 20 >= i128::from(a.start)
+            && a.change() != 0
         {
             out.findings.push(Finding {
                 kind: Kind::Worth,
-                priority: 68,
+                notice: false,
                 title: format!(
                     "{} · {}",
                     self.words("Net worth", "净资产变化"),

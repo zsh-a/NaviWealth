@@ -26,16 +26,10 @@ fn input(
     )
 }
 
-fn allocation(
-    patch: Signal<Patch>,
-    row: usize,
-    i: usize,
-    category: Account,
-    amount: String,
-) -> impl IntoElement {
+fn category_picker(category: Account, update: impl Fn(Account) + 'static) -> impl IntoElement {
     let currency = category.currency();
     let current = signal(category);
-    let picker = select_input(move || current.with(category_label))
+    select_input(move || current.with(category_label))
         .items(move || {
             ledger::accounts()
                 .into_iter()
@@ -47,16 +41,28 @@ fn allocation(
         .on_change(move |choice: &Option<SharedString>| {
             if let Some(category) = choice.as_deref().and_then(|s| Account::parse(s).ok()) {
                 current.set(category.clone());
-                patch.update(|p| {
-                    if let Patch::Transaction {
-                        parts: Some(parts), ..
-                    } = p
-                    {
-                        parts[i].category = category;
-                    }
-                });
+                update(category);
             }
-        });
+        })
+}
+
+fn allocation(
+    patch: Signal<Patch>,
+    row: usize,
+    i: usize,
+    category: Account,
+    amount: String,
+) -> impl IntoElement {
+    let picker = category_picker(category, move |category| {
+        patch.update(|p| {
+            if let Patch::Transaction {
+                parts: Some(parts), ..
+            } = p
+            {
+                parts[i].category = category;
+            }
+        })
+    });
     let amount = editing_input(signal(amount), move |v| {
         patch.update(|p| {
             if let Patch::Transaction {
@@ -80,7 +86,11 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
     let mut fields = view().gap_2();
     match patch.get_untracked() {
         Patch::Transaction {
-            payee, note, parts, ..
+            payee,
+            note,
+            category,
+            parts,
+            ..
         } => {
             if let Some(value) = payee {
                 fields = fields.child(input(
@@ -108,6 +118,18 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
                             *note = Some(v.to_owned());
                         }
                     },
+                ));
+            }
+            if let Some(category) = category {
+                fields = fields.child(field(
+                    copy("Category", "分类"),
+                    category_picker(category, move |v| {
+                        patch.update(|p| {
+                            if let Patch::Transaction { category, .. } = p {
+                                *category = Some(v);
+                            }
+                        })
+                    }),
                 ));
             }
             if let Some(parts) = parts {
@@ -177,12 +199,7 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
 
 pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoElement {
     let pending = e.committed.is_none() && !historical;
-    let categories = e.category.is_some();
-    let patches: Vec<_> = e
-        .rows
-        .iter()
-        .filter_map(|r| r.patch().cloned().map(signal))
-        .collect();
+    let patches: Vec<_> = e.rows.iter().map(|r| signal(r.patch.clone())).collect();
     let selected = signal(
         e.committed
             .clone()
@@ -215,12 +232,8 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
                             .into_element();
                     }
                     let key = stored(t.key());
-                    let label = if categories {
-                        e.label(t)
-                    } else {
-                        t.original_label()
-                    };
-                    let mut item = view().gap_1().child(choice(
+                    let label = t.original_label();
+                    let item = view().gap_1().child(choice(
                         label,
                         move || selected.with(|s| s.contains(&key.get())),
                         move || {
@@ -234,52 +247,29 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
                             })
                         },
                     ));
-                    if let Some(&patch) = patches.get(index) {
-                        item = item.child(when(
-                            move || selected.with(|ids| ids.contains(&key.get())),
-                            move || editor(patch, index),
-                        ));
-                    }
-                    item.into_element()
+                    let patch = patches[index];
+                    item.child(when(
+                        move || selected.with(|ids| ids.contains(&key.get())),
+                        move || editor(patch, index),
+                    ))
+                    .into_element()
                 }),
         )
         .child(allow_undo.then(|| {
             Btn::ghost()
                 .size(Size::Small)
-                .label(move || {
-                    if categories {
-                        copy("Undo category changes", "撤销分类修改")
-                    } else {
-                        copy("Undo changes", "撤销修改")
-                    }
-                    .into()
-                })
+                .label(|| copy("Undo changes", "撤销修改").into())
                 .disabled(assistant::busy)
                 .on_press(move || {
                     let id = undo_id.clone();
                     let count = selected.get_untracked().len();
                     let answer = alert_dialog()
-                        .title(if categories {
-                            copy("Restore original categories?", "恢复原分类？")
-                        } else {
-                            copy("Restore original records?", "恢复原记录？")
-                        })
+                        .title(copy("Restore original records?", "恢复原记录？"))
                         .description(format!(
                             "{} {count}",
-                            if categories {
-                                copy("Expenses affected:", "涉及支出笔数：")
-                            } else {
-                                copy("Records affected:", "涉及记录数：")
-                            }
+                            copy("Records affected:", "涉及记录数：")
                         ))
-                        .action(
-                            "undo",
-                            if categories {
-                                copy("Restore categories", "恢复分类")
-                            } else {
-                                copy("Restore", "恢复")
-                            },
-                        )
+                        .action("undo", copy("Restore", "恢复"))
                         .cancel("cancel", s().cancel)
                         .show();
                     spawn(async move {

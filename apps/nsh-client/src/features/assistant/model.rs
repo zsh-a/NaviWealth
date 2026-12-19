@@ -355,7 +355,7 @@ pub struct Message {
     pub turn_context: Option<crate::features::assistant::context::Selection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "skill_scope")]
-    pub skill: Option<crate::features::assistant::studio::skills::SkillName>,
+    pub skill: Option<crate::features::assistant::studio::skills::Run>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exhibit: Option<Box<crate::features::assistant::studio::Exhibit>>,
     /// Default for this owner turn, independent of when the message was sent.

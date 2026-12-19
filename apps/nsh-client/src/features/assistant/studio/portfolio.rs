@@ -128,7 +128,10 @@ pub fn local_portfolio(request: Request) -> Result<(), String> {
 }
 
 pub(super) fn portfolio(id: &str, span: Span) -> Result<(), String> {
-    append_overview(id, Exhibit::Portfolio(Box::new(Portfolio::capture(span)?)))
+    append_overview(
+        running(id)?,
+        Exhibit::Portfolio(Box::new(Portfolio::capture(span)?)),
+    )
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -144,13 +147,16 @@ impl Nutrition {
             .map(|d| meals::summary(span.from.plus_days(d)))
             .collect::<Vec<_>>();
         let avg = navi_health::review::intake(&rows).logged_average?;
-        Some(Self {
+        Some(Self::average(span, avg))
+    }
+    pub(super) fn average(span: Span, avg: navi_health::nutrition::Nutrients) -> Self {
+        Self {
             protein: avg.protein.round() as i64,
             carbs: avg.carbs.round() as i64,
             fat: avg.fat.round() as i64,
             goal: settings::goal()
                 .filter(|_| span.to == clock::today())
                 .map(|g| g.round() as i64),
-        })
+        }
     }
 }

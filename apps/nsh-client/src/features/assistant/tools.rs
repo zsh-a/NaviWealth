@@ -26,7 +26,6 @@ Only send private information to public web tools if explicitly requested. Cite 
         now.date(),
         local_time
     );
-    prompt.push_str(assistant::extension_drafts::AUTHORING_GUIDE);
     prompt.push_str("\nExtension data: use exact units, source, version and date. Do not infer medical recommendations from estimates. Today is not a selected Review period. extc_ reads bounded context; extm_ submits your structured result only at the owner's request. Neither invokes a model or authorizes writes.\n");
     prompt
 }
@@ -60,8 +59,8 @@ pub fn specs_for(allow_revise: bool) -> Vec<ToolSpec> {
         spec("propose_skill",
             "Draft reusable instructions. When the owner wants a skill improved, use their feedback and corrections from this conversation. Inspect the workspace and include replace for an existing skill, explaining the change. Omit replace for a new skill. The owner reviews and saves; skills share all chat tools and never run automatically.",
             json!({"title":{"type":"string","maxLength":48},"prompt":{"type":"string","maxLength":1000},
-                "replace":{"type":"object","additionalProperties":false,"required":["slot","title","version","reason"],"properties":{
-                    "slot":{"type":"integer","minimum":1},"version":{"type":"integer","minimum":1},"title":{"type":"string","description":"Current title before this change."},"reason":{"type":"string","maxLength":240}
+                "replace":{"type":"object","additionalProperties":false,"required":["id","version","reason"],"properties":{
+                    "id":{"type":"string","description":"Stable id from inspect_workspace."},"version":{"type":"integer","minimum":1},"reason":{"type":"string","maxLength":240}
                 }}}),&["title","prompt"]),
         spec("compose_view",
             "Build an interactive view in chat from ordered readings and optional follow-up questions. The owner can pin its live queries to Today. Pick useful evidence for their goals, not generic widgets. Include at least one reading. Days end today; comparison uses the preceding equal span. Spending is net by currency. Health averages use logged days, including partial intake. Trend plots the last seven slots of day, nutrition, protein, sleep, steps or weight over two or more days. Ask buttons prefill, never send. Use a descriptive title, not conclusions or figures.",
@@ -147,11 +146,12 @@ pub fn specs_for(allow_revise: bool) -> Vec<ToolSpec> {
         "reset":{"type":"boolean"},"also_exclude":{"type":"string","maxLength":75},"filter":{"type":"string","maxLength":75},"exclude":{"type":"string","maxLength":75},"omit_largest":{"type":"boolean"}
     }),&["group"]));
     tools.push(spec("propose_record_changes",
-        "Propose one editable batch for existing saved records, not pending drafts. Use exact IDs or note day from read_records; specify each record once and only changed fields. transaction: payee, note (empty clears), and/or parts to split or recombine the expense side of one payment. Use full known expense accounts and positive major-unit decimal strings summing exactly to the original payment. Keep linked meal payments in one category. meal: title or slot. note: replace its single line. Nothing is saved before app confirmation.",
+        "Propose one editable batch for existing saved records, not pending drafts. Use exact IDs or note day from read_records; specify each record once and only changed fields. transaction: payee, note (empty clears), category for a single-category expense or refund, or parts to split or recombine a payment. Never combine category with parts. Use full known expense accounts and positive major-unit decimal strings summing exactly to the original payment. Keep linked meal payments in one category. meal: title or slot. note: replace its single line. Nothing is saved before app confirmation.",
         json!({"changes":{"type":"array","minItems":1,"maxItems":10,"items":{"oneOf":[
             {"type":"object","additionalProperties":false,"required":["kind","id"],"properties":{
                 "kind":{"type":"string","enum":["transaction"]},"id":{"type":"string"},
                 "payee":{"type":"string","minLength":1,"maxLength":200},"note":{"type":"string","maxLength":500},
+                "category":{"type":"string","description":"Full existing expense account. Keep the amount unchanged."},
                 "parts":{"type":"array","minItems":1,"maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["category","amount"],"properties":{
                     "category":{"type":"string"},"amount":{"type":"string"}}}}
             }},
@@ -163,7 +163,6 @@ pub fn specs_for(allow_revise: bool) -> Vec<ToolSpec> {
                 "kind":{"type":"string","enum":["note"]},"day":{"type":"string","description":"YYYY-MM-DD"},"text":{"type":"string","minLength":1,"maxLength":280}
             }}
         ]}}}),&["changes"]));
-    tools.push(spec("propose_reclassification","Stage an editable selection of up to ten saved, same-currency regular expenses for one new category, by exact local IDs and full known Expenses account. Owner must review and confirm in the app.",json!({"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10},"category":{"type":"string"}}),&["ids","category"]));
     tools.push(spec("propose_review_plan","Prepare a reusable review the owner can adjust and run step by step locally; no scheduling or writes. An optional link narrows a spending step to the highest positive net category or named merchant of an earlier step; chains retain all upstream filters. Alternatively gate a leaf step with when=increased or decreased against the immediately previous step (spending total or logged health mean vs previous period; both need data). Gated steps cannot supply another link. Use unique steps and at most one link per step. Example: category, merchant from category, day from merchant. Inherit report spending filters unless reset. Exclude comma-separated terms from spending.",json!({"title":{"type":"string","maxLength":60},"period":{"type":"string","enum":["week","month","quarter"]},"currency":{"type":"string","enum":["CNY","USD","HKD"]},"steps":{"type":"array","minItems":1,"maxItems":assistant::studio::Dimension::ALL.len(),"items":dimensions},"reset":{"type":"boolean"},"filter":{"type":"string","maxLength":75},"omit_largest":{"type":"boolean"},"links":{"type":"array","maxItems":assistant::studio::Dimension::ALL.len()-1,"items":{"type":"object","additionalProperties":false,"required":["step","from"],"properties":{"step":dimensions,"from":dimensions,"when":{"type":"string","enum":["top","increased","decreased"]}}}},"exclude":{"type":"string","maxLength":75}}),&["title","period","currency","steps"]));
     tools.extend(crate::features::assistant::reports::specs());
     tools.extend(crate::features::assistant::extension_drafts::specs());
@@ -177,12 +176,8 @@ pub fn string<'a>(args: &'a Value, key: &str, max: usize) -> Result<&'a str, Str
         .ok_or_else(|| "invalid_tool_arguments".into())
 }
 pub fn execute(session: &str, name: &str, args: &Value) -> Result<Value, String> {
-    if let Some(result) = crate::features::assistant::reports::execute(name, args) {
-        let result = result?;
-        if assistant::busy() && args.get("dining_currency").is_none() {
-            assistant::studio::overview(session, name, args)?;
-        }
-        return Ok(result);
+    if let Some(result) = assistant::reports::execute(Some(session), name, args) {
+        return result;
     }
     match name {
         "analyze_records" => {
@@ -191,7 +186,6 @@ pub fn execute(session: &str, name: &str, args: &Value) -> Result<Value, String>
             assistant::studio::analyze(session, args, group)
         }
         "propose_record_changes" => assistant::studio::propose_changes(session, args),
-        "propose_reclassification" => assistant::studio::propose_edit(session, args),
         "inspect_workspace" => assistant::studio::skills::inspect(session),
         "compose_view" => assistant::studio::views::compose(session, args),
         "propose_skill" => assistant::studio::skills::propose(session, args),
@@ -461,7 +455,6 @@ pub fn label(name: &str) -> String {
         "plan_work" => copy("Organizing steps", "整理任务步骤"),
         "analyze_records" => copy("Comparing confirmed records", "正在对比已确认的记录"),
         "propose_record_changes" => copy("Reviewing saved records", "核对已有记录"),
-        "propose_reclassification" => copy("Checking category changes", "正在核对分类变更"),
         "propose_review_plan" => copy("Preparing your review", "正在整理复盘步骤"),
         "read_records" => copy("Reading local records", "读取本地记录"),
         "search_conversation_history" => copy("Search thread history", "检索对话历史"),
@@ -686,6 +679,18 @@ mod tests {
         assert!(error_copy("assistant_image_unsupported").0 == "assistant_image_unsupported");
     }
     #[test]
+    fn extension_authoring_instructions_are_loaded_on_demand() {
+        use crate::features::assistant::extension_drafts::inspect;
+        let guide = inspect("draft", &json!({"guide":true})).unwrap();
+        assert!(guide["guide"].as_str().unwrap().contains("NativePages"));
+        assert!(inspect("draft", &json!({"guide":true,"id":"ignored"})).is_err());
+        assert!(
+            specs_for(true)
+                .iter()
+                .all(|s| !s.description.contains("NativePages"))
+        );
+    }
+    #[test]
     fn tool_allowlist_contains_no_implicit_writes_or_execution() {
         let tools = specs_for(true);
         assert!(
@@ -696,7 +701,6 @@ mod tests {
             "analyze_records",
             "compose_view",
             "inspect_workspace",
-            "propose_reclassification",
             "propose_record_changes",
             "propose_review_plan",
         ] {

@@ -164,7 +164,16 @@ pub fn start_question(text: String) -> Result<(), String> {
 
 pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
     start_prompt(|edit| {
-        edit.draft.workspace.skill = Some(skill.name.clone());
+        edit.draft.workspace.skill = Some(studio::skills::Run {
+            title: skill.name.title.clone(),
+            source: edit
+                .draft
+                .workspace
+                .skills
+                .iter()
+                .find(|saved| saved.current == *skill)
+                .map(studio::skills::Saved::revision),
+        });
         edit.draft.text = skill.prompt.clone();
         if !edit.has_messages && !edit.draft.workspace.named {
             edit.title = skill.name.title.clone();

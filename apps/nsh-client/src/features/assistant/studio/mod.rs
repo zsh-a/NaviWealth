@@ -19,22 +19,22 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 mod portfolio;
 pub use portfolio::{Nutrition, Portfolio, local_portfolio};
-pub(super) fn overview(id: &str, name: &str, args: &Value) -> Result<(), String> {
-    if name == "summarize_finances" {
-        portfolio::portfolio(id, analysis::periods(args)?.current)
-    } else {
-        let request = Request::parse(args, Dimension::Nutrition)?;
-        if request.rows(request.current).is_empty() {
-            return Ok(());
-        }
-        let report = request.summarize(&request.evidence())?;
-        append_overview(id, Exhibit::HealthOverview(report))
+pub(super) fn overview(
+    id: &str,
+    spans: Spans,
+    intake: Option<[navi_health::review::Intake; 2]>,
+) -> Result<(), String> {
+    let Some([now, prior]) = intake else {
+        return portfolio::portfolio(id, spans.current);
+    };
+    if now.logged_days > 0 {
+        let report = Request::intake_report(spans, now, prior)?;
+        append_overview(running(id)?, Exhibit::HealthOverview(report))?;
     }
+    Ok(())
 }
 mod changes;
-pub use changes::{
-    Edit, Patch, apply, can_undo_edit, duplicate, propose_changes, propose_edit, undo_edit,
-};
+pub use changes::{Edit, Patch, apply, can_undo_edit, duplicate, propose_changes, undo_edit};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lens {
@@ -219,7 +219,7 @@ pub struct Workspace {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub today_skill: Option<usize>,
     #[serde(rename = "skill_scope", skip_serializing_if = "Option::is_none")]
-    pub skill: Option<skills::SkillName>,
+    pub skill: Option<skills::Run>,
 }
 impl Workspace {
     pub fn empty(&self) -> bool {
@@ -240,11 +240,12 @@ impl Workspace {
             || self.skills.len() > 12
             || self.today_view.as_ref().is_some_and(|v| !v.valid())
             || self.today_skill.is_some_and(|i| i >= self.skills.len())
-            || self
-                .skills
-                .iter()
-                .enumerate()
-                .any(|(i, s)| !s.valid() || self.skills[..i].iter().any(|v| v.current == s.current))
+            || self.skills.iter().enumerate().any(|(i, s)| {
+                !s.valid()
+                    || self.skills[..i]
+                        .iter()
+                        .any(|v| v.id == s.id || v.current == s.current)
+            })
             || self.skill.as_ref().is_some_and(|s| !s.valid())
             || self.routines.iter().chain(&self.plan).any(|p| !p.valid())
         {
@@ -321,18 +322,37 @@ impl Session {
     }
 }
 
-fn append_overview(id: &str, exhibit: Exhibit) -> Result<(), String> {
-    let mut session = running(id)?;
-    if session.status == Status::Running
-        && session
-            .attempt_messages()
-            .any(|m| m.exhibit.as_deref() == Some(&exhibit))
-    {
-        return Ok(());
-    }
-    append(&mut session, exhibit)?;
+fn append_overview(mut session: Session, exhibit: Exhibit) -> Result<(), String> {
+    let live = session.status == Status::Running;
+    let grounded = live && matches!(exhibit, Exhibit::Report(_) | Exhibit::View(_));
+    let existing = session
+        .attempt_messages()
+        .find(|m| live && m.exhibit.as_deref() == Some(&exhibit))
+        .map(|m| m.id.clone());
+    // Reusing an earlier card still makes it the source of the next answer.
+    let source = if let Some(key) = existing {
+        select_report(&mut session, &exhibit);
+        key
+    } else {
+        append(&mut session, exhibit)?;
+        session.messages.last().unwrap().id.clone()
+    };
     publish(session);
+    if grounded {
+        state().update(|s| s.fact_source = Some(source));
+    }
     Ok(())
+}
+
+fn select_report(s: &mut Session, exhibit: &Exhibit) {
+    if let Exhibit::Report(report) = exhibit
+        && s.composer.trim().is_empty()
+        && s.attachments.is_empty()
+        && s.workspace.references.is_empty()
+        && s.composer_day.is_none()
+    {
+        s.workspace.lens = Some(report.request.lens());
+    }
 }
 
 fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
@@ -348,14 +368,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
     if s.messages.is_empty() && !s.workspace.named {
         s.title = text.clone();
     }
-    if s.composer.trim().is_empty()
-        && s.attachments.is_empty()
-        && s.workspace.references.is_empty()
-        && s.composer_day.is_none()
-        && let Exhibit::Report(report) = &exhibit
-    {
-        s.workspace.lens = Some(report.request.lens());
-    }
+    select_report(s, &exhibit);
     s.messages.push(Message {
         id: id(),
         role: Role::Tool,
@@ -465,19 +478,25 @@ fn refine(args: &Value, lens: Option<&Lens>, group: Dimension) -> Result<Request
 }
 
 pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, String> {
-    let s = running(session)?;
-    let lens = s.workspace.lens.as_ref().or_else(|| {
-        s.messages
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::User)
-            .and_then(|m| m.lens.as_ref())
-    });
+    let mut s = running(session)?;
+    let lens = s
+        .workspace
+        .lens
+        .as_ref()
+        .or_else(|| {
+            s.messages
+                .iter()
+                .rev()
+                .find(|m| m.role == Role::User)
+                .and_then(|m| m.lens.as_ref())
+        })
+        .cloned();
     let mut fields = if !group.health()
         && lens
+            .as_ref()
             .is_none_or(|l| matches!(l.source.as_str(), "today" | "assets" | "records" | "review"))
     {
-        context::spending_defaults(&s, args)?
+        context::spending_defaults(&mut s, args)?
     } else {
         args.clone()
     };
@@ -491,10 +510,10 @@ pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, S
     if !Block::valid(&blocks) {
         return Err("invalid_tool_arguments".into());
     }
-    show_report(session, refine(&fields, lens, group)?, blocks)
+    show_report(s, refine(&fields, lens.as_ref(), group)?, blocks)
 }
 
-fn show_report(session: &str, request: Request, blocks: Vec<Block>) -> Result<Value, String> {
+fn show_report(session: Session, request: Request, blocks: Vec<Block>) -> Result<Value, String> {
     if !request.valid() {
         return Err("invalid_date".into());
     }
@@ -502,20 +521,12 @@ fn show_report(session: &str, request: Request, blocks: Vec<Block>) -> Result<Va
     let mut report = request.summarize(&rows)?;
     report.blocks = blocks;
     let explanation = Explanation::from_rows(&report, &rows)?;
-    let mut s = running(session)?;
     let facts = |total: &Total| json!({"count":total.count,"value":total.figure(&request)});
     let result = json!({"display":"Native report and sources displayed. Explain freely in the owner's language. In your answer use {{current}}, {{previous}}, {{change}}, {{leader}}, {{coverage}}, {{drivers}}, {{trend}} or {{scenario}} for figures from the latest report. Do not type digits yourself; lines with unverified numbers are omitted. Scenarios are hypothetical. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
         "analysis":explanation.facts(&request),
         "request":request,"current":facts(&report.now),"previous":facts(&report.before),"groups_total":report.group_count,
         "groups":report.groups.iter().map(|g|json!({"key":g.name,"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
-    if s.status != Status::Running
-        || !s
-            .attempt_messages()
-            .any(|m| matches!(m.exhibit.as_deref(),Some(Exhibit::Report(r)) if r==&report))
-    {
-        append(&mut s, Exhibit::Report(report))?;
-        publish(s);
-    }
+    append_overview(session, Exhibit::Report(report))?;
     Ok(result)
 }
 pub fn local_report(request: Request) -> Result<(), String> {
@@ -526,33 +537,19 @@ pub fn local_report(request: Request) -> Result<(), String> {
     if busy() {
         return Err(copy("Wait for the current task", "请等待任务结束"));
     }
-    show_report(
-        &selected_segment().ok_or("session_missing")?,
-        request,
-        vec![],
-    )
-    .map(drop)
+    show_report(current().ok_or("session_missing")?, request, vec![]).map(drop)
 }
 pub(crate) mod insights;
 
-pub fn has_report(session: &Session) -> bool {
-    session.attempt_messages().any(|m| {
-        matches!(
-            m.exhibit.as_deref(),
-            Some(Exhibit::Report(_) | Exhibit::View(_))
-        )
-    })
-}
-
-/// Free commentary can reference multiple exact host facts. Never stream
-/// an unfinished claim or publish a line with a model-authored figure.
-pub fn narrative(session: &Session, text: String) -> String {
+/// Only resolve against the result selected by the latest successful query.
+pub fn narrative(session: &Session, source: Option<&str>, text: String) -> String {
+    let Some(source) = source else { return text };
     let Some(item) = session
         .attempt_messages()
-        .filter_map(|m| m.exhibit.as_deref())
-        .find(|item| matches!(item, Exhibit::Report(_) | Exhibit::View(_)))
+        .find(|m| m.id == source)
+        .and_then(|m| m.exhibit.as_deref())
     else {
-        return text;
+        return String::new();
     };
     let mut facts = BTreeMap::new();
     let mut answer = String::new();

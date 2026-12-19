@@ -371,9 +371,12 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
     }
     let currency =
         serde_json::from_value(args["currency"].clone()).map_err(|_| "invalid_currency")?;
+    let steps: Vec<Dimension> =
+        serde_json::from_value(args["steps"].clone()).map_err(|_| "invalid_steps")?;
+    let spending_step = steps.iter().any(|step| !step.health());
     let plan = Plan {
         title: assistant_tools::string(args, "title", 60)?.into(),
-        steps: serde_json::from_value(args["steps"].clone()).map_err(|_| "invalid_steps")?,
+        steps,
         period: assistant_tools::string(args, "period", 12)?.into(),
         currency,
         spending: {
@@ -382,12 +385,13 @@ pub fn propose_plan(session: &str, args: &Value) -> Result<Value, String> {
                 .lens
                 .as_ref()
                 .filter(|l| l.source == "report" && args["reset"] != true);
-            let mut fields = if prior.is_none() {
-                context::spending_defaults(&s, args)?
+            let original = prior.map(Lens::spending);
+            let mut fields = if spending_step && original.is_none() {
+                context::spending_defaults(&mut s, args)?
             } else {
                 args.clone()
             };
-            let original = prior.map(Lens::spending).unwrap_or_default();
+            let original = original.unwrap_or_default();
             let defaults = json!(original);
             for key in ["filter", "exclude", "omit_largest"] {
                 if fields.get(key).is_none() {

@@ -57,40 +57,6 @@ fn terms(text: &str) -> Vec<String> {
             words.push(word.to_owned());
         }
     }
-    for group in [
-        &["外卖", "外送", "takeout", "delivery"][..],
-        &["饮料", "饮品", "喝什么", "下午茶", "beverage", "drinks"],
-        &[
-            "控糖",
-            "控制糖分",
-            "少糖",
-            "低糖",
-            "无糖",
-            "限制糖",
-            "low sugar",
-            "sugar-free",
-        ],
-        &["差旅", "出差", "business trip", "travel expenses"],
-        &["工资", "薪水", "发薪", "salary", "payday", "paycheck"],
-        &[
-            "回复语言",
-            "回答语言",
-            "用中文回答",
-            "用英文回答",
-            "reply in",
-            "replies in",
-            "response language",
-        ],
-        &["早餐", "早饭", "breakfast"],
-        &["午餐", "午饭", "lunch"],
-        &["晚餐", "晚饭", "dinner"],
-        &["入睡", "睡眠", "睡觉", "sleep"],
-        &["消费", "支出", "花费", "spending", "expenses"],
-    ] {
-        if group.iter().any(|v| lower.contains(v)) {
-            words.push(group[0].to_owned());
-        }
-    }
     words
 }
 
@@ -124,10 +90,6 @@ fn embedding(text: &str) -> Result<Option<Vec<u8>>, String> {
         .then(|| vector.into_iter().flat_map(f32::to_ne_bytes).collect()))
 }
 
-pub(super) fn mentions_spending(query: &str) -> bool {
-    terms(query).iter().any(|word| word == "消费")
-}
-
 /// Rank the visible observations themselves, not a list of possible questions.
 /// Both vectors are normalized by the same local model as memory search.
 pub(super) fn observations(query: &str, labels: &[String]) -> Result<Vec<usize>, String> {
@@ -152,6 +114,44 @@ pub(super) fn observations(query: &str, labels: &[String]) -> Result<Vec<usize>,
         .collect())
 }
 
+// Only memory retrieval needs these cross-language bridges: the bundled
+// vectors alone miss these paraphrases in the bilingual recall baseline.
+// They do not classify a request or apply preferences to records.
+fn memory_terms(text: &str) -> Vec<String> {
+    let mut words = terms(text);
+    let lower = text.to_lowercase();
+    for aliases in [
+        &["饮料", "饮品", "喝什么", "下午茶", "beverage", "drinks"][..],
+        &[
+            "控糖",
+            "控制糖分",
+            "少糖",
+            "低糖",
+            "无糖",
+            "限制糖",
+            "low sugar",
+            "sugar-free",
+        ],
+        &["差旅", "出差", "business trip", "travel expenses"],
+        &["工资", "薪水", "发薪", "salary", "payday", "paycheck"],
+        &[
+            "回复语言",
+            "回答语言",
+            "用中文回答",
+            "用英文回答",
+            "reply in",
+            "replies in",
+            "response language",
+        ],
+        &["早餐", "早饭", "breakfast"],
+    ] {
+        if aliases.iter().any(|word| lower.contains(word)) {
+            words.push(aliases[0].to_owned());
+        }
+    }
+    words
+}
+
 fn index(rows: &[Memory], cancel: &CancellationToken) -> Result<Connection, String> {
     let db = sqlite_vec_memory::open().map_err(index_error)?;
     db.execute_batch(
@@ -169,7 +169,7 @@ fn index(rows: &[Memory], cancel: &CancellationToken) -> Result<Connection, Stri
             insert
                 .execute(rusqlite::params![
                     i as i64 + 1,
-                    terms(&m.text).join(" "),
+                    memory_terms(&m.text).join(" "),
                     embedding(&m.text)?
                 ])
                 .map_err(index_error)?;
@@ -193,7 +193,7 @@ struct Score {
 }
 
 fn scores(db: &Connection, query: &str, scores: &mut [Score]) -> Result<(), String> {
-    let mut tokens = terms(query);
+    let mut tokens = memory_terms(query);
     // A drink choice can depend on a sugar preference, but not every query
     // about sugar is asking for drinks. Expand only in this direction.
     if [
@@ -466,9 +466,7 @@ pub async fn search(
     mutate_session(session, |s| {
         if let Some(m) = s.messages.iter_mut().rev().find(|m| m.id == owner) {
             for id in ids {
-                if !m.recalled.contains(&id) && m.recalled.len() < 40 {
-                    m.recalled.push(id);
-                }
+                context::remember(&mut m.recalled, &id);
             }
         }
     });

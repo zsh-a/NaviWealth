@@ -181,7 +181,7 @@ fn candidates(rows: &[Memory]) -> Vec<Candidate> {
 
 // Typed defaults are cheap to resolve, so even a fast Send does not wait
 // on the semantic index. The current topic's style outranks a global one.
-fn defaults(rows: &Memories, thread: &str, day: Day, spending: bool) -> Vec<Candidate> {
+fn defaults(rows: &Memories, thread: &str, day: Day) -> Vec<Candidate> {
     let rules = rows
         .0
         .iter()
@@ -190,8 +190,7 @@ fn defaults(rows: &Memories, thread: &str, day: Day, spending: bool) -> Vec<Cand
         .clone()
         .filter(|m| m.rule.as_ref().is_some_and(MemoryRule::style))
         .min_by_key(|m| m.thread.is_none());
-    let exclusions =
-        rules.filter(|m| spending && matches!(m.rule, Some(MemoryRule::ExcludeSpending { .. })));
+    let exclusions = rules.filter(|m| matches!(m.rule, Some(MemoryRule::ExcludeSpending { .. })));
 
     let selected = style
         .into_iter()
@@ -224,14 +223,7 @@ pub fn watch(input: nsh_core::element::LinkedSignal<String>) -> Signal<Preview> 
             return Vec::new();
         }
         let thread = thread.as_deref().unwrap_or(MAIN_THREAD_ID);
-        memory_state().with(|rows| {
-            defaults(
-                rows,
-                thread,
-                day,
-                input.with(|q| recall::mentions_spending(q)),
-            )
-        })
+        memory_state().with(|rows| defaults(rows, thread, day))
     });
     effect(move || {
         scope.get();
@@ -304,12 +296,17 @@ pub fn watch(input: nsh_core::element::LinkedSignal<String>) -> Signal<Preview> 
 
 /// A default must have been reviewed in the composer, included in this
 /// turn, and still be in scope. A memory_search result alone is insufficient.
-pub(super) fn spending_defaults(session: &Session, args: &Value) -> Result<Value, String> {
+pub(super) fn spending_defaults(session: &mut Session, args: &Value) -> Result<Value, String> {
     let mut fields = args.clone();
     if session.workspace.pause_memory || args.get("exclude").is_some() || args["reset"] == true {
         return Ok(fields);
     }
-    let Some(owner) = session.messages.iter().rev().find(|m| m.role == Role::User) else {
+    let Some(owner) = session
+        .messages
+        .iter_mut()
+        .rev()
+        .find(|m| m.role == Role::User)
+    else {
         return Ok(fields);
     };
     let Some(selected) = owner.turn_context.as_ref() else {
@@ -317,17 +314,13 @@ pub(super) fn spending_defaults(session: &Session, args: &Value) -> Result<Value
     };
     let thread = local(|c| store::thread_for_session(c, &session.id))?.ok_or("thread_missing")?;
     let terms = memory_state().with_untracked(|rows| {
-        rows.0
-            .iter()
-            .filter(|m| {
-                memory::active(m, &thread, clock::today())
-                    && selected
-                        .memories
-                        .iter()
-                        .any(|id| id == m.receipt_id() && owner.recalled.contains(id))
-            })
+        selected
+            .active(&rows.0, &thread, clock::today())
             .filter_map(|m| match &m.rule {
-                Some(MemoryRule::ExcludeSpending { term }) => Some(term.as_str()),
+                Some(MemoryRule::ExcludeSpending { term }) => {
+                    remember(&mut owner.recalled, m.receipt_id());
+                    Some(term.as_str())
+                }
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -339,20 +332,24 @@ pub(super) fn spending_defaults(session: &Session, args: &Value) -> Result<Value
     Ok(fields)
 }
 
-fn resolve(selection: &Selection, rows: &[Memory], thread: &str, day: Day) -> Vec<(String, Value)> {
-    selection
-        .memories
-        .iter()
-        .filter_map(|id| {
-            let m = rows
-                .iter()
-                .find(|m| m.receipt_id() == id && memory::active(m, thread, day))?;
-            Some((
-                id.clone(),
-                json!({"text":m.text,"preference":m.preference,"valid_from":m.valid_from,"through":m.through,"source_session":m.source_session,"rule":m.rule}),
-            ))
+impl Selection {
+    fn active<'a>(
+        &'a self,
+        rows: &'a [Memory],
+        thread: &'a str,
+        day: Day,
+    ) -> impl Iterator<Item = &'a Memory> {
+        self.memories.iter().filter_map(move |id| {
+            rows.iter()
+                .find(|m| m.receipt_id() == id && memory::active(m, thread, day))
         })
-        .collect()
+    }
+}
+
+pub(super) fn remember(receipts: &mut Vec<String>, id: &str) {
+    if receipts.len() < 40 && !receipts.iter().any(|v| v == id) {
+        receipts.push(id.to_owned());
+    }
 }
 
 /// Recent local display messages supplement, never duplicate, native history.
@@ -395,17 +392,18 @@ pub(super) fn assemble(
     let mut allow_search = !session.workspace.pause_memory;
     if let Some(selection) = &owner.turn_context {
         if allow_search {
-            let approved = memory_state()
-                .with_untracked(|rows| resolve(selection, &rows.0, thread, clock::today()));
-            if online {
-                for (id, _) in &approved {
-                    if !owner.recalled.contains(id) && owner.recalled.len() < 40 {
-                        owner.recalled.push(id.clone());
-                    }
-                }
-            }
-            context["relevant_memories"] =
-                json!(approved.into_iter().map(|(_, v)| v).collect::<Vec<_>>());
+            // Spending defaults apply at calculation time. Don't send their
+            // text to the model or charge a use for unrelated questions.
+            context["relevant_memories"] = memory_state().with_untracked(|rows| {
+                Value::Array(selection.active(&rows.0, thread, clock::today())
+                    .filter(|m| !matches!(m.rule, Some(MemoryRule::ExcludeSpending { .. })))
+                    .map(|m| {
+                        if online {
+                            remember(&mut owner.recalled, m.receipt_id());
+                        }
+                        json!({"text":m.text,"preference":m.preference,"valid_from":m.valid_from,"through":m.through,"source_session":m.source_session,"rule":m.rule})
+                    }).collect())
+            });
         }
         allow_search &= !selection.skip_search;
         context["shared_observations"] = json!(selection.notes);

@@ -9,7 +9,6 @@ use records::{Change, Snapshot};
 #[serde(deny_unknown_fields)]
 pub struct Edit {
     pub rows: Vec<Change>,
-    pub category: Option<Account>,
     pub committed: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undone_at_ms: Option<i64>,
@@ -30,8 +29,7 @@ impl Edit {
     pub fn valid(&self) -> bool {
         (1..=10).contains(&self.rows.len())
             && self.rows.iter().enumerate().all(|(i, row)| {
-                row.pair(self.category.as_ref()).is_ok()
-                    && self.rows[..i].iter().all(|a| a.key() != row.key())
+                row.pair().is_ok() && self.rows[..i].iter().all(|a| a.key() != row.key())
             })
             && self.committed.as_ref().is_none_or(|ids| {
                 ids.len() <= self.rows.len()
@@ -46,7 +44,7 @@ impl Edit {
 
     pub fn remap_photos(&mut self, remap: impl Fn(&mut String)) {
         for row in &mut self.rows {
-            if let Change::Update {
+            if let Change {
                 before: Snapshot::Meal(m),
                 ..
             } = row
@@ -68,7 +66,7 @@ impl Edit {
         let mut result = Vec::new();
         for row in &self.rows {
             if chosen.contains(&row.key()) {
-                let (before, after) = row.pair(self.category.as_ref())?;
+                let (before, after) = row.pair()?;
                 result.push(if undo {
                     (after, before)
                 } else {
@@ -95,12 +93,12 @@ pub fn propose_changes(session: &str, args: &Value) -> Result<Value, String> {
         let patch: Patch =
             serde_json::from_value(input.clone()).map_err(|_| "invalid_tool_arguments")?;
         let row = patch.resolve(&entries)?;
-        if let (_, Snapshot::Transaction(next)) = row.pair(None)? {
+        if let (_, Snapshot::Transaction(next)) = row.pair()? {
             check_allocation(&next, &accounts, dining::is_linked(&next.id))?;
         }
         rows.push(row);
     }
-    propose(session, rows, None)
+    propose(session, rows)
 }
 
 fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> Result<(), String> {
@@ -117,45 +115,14 @@ fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> 
     Ok(())
 }
 
-pub fn propose_edit(session: &str, args: &Value) -> Result<Value, String> {
-    let ids = args["ids"]
-        .as_array()
-        .filter(|ids| (1..=10).contains(&ids.len()))
-        .ok_or("invalid_selection")?;
-    let category = Account::parse(assistant_tools::string(args, "category", 200)?)
-        .map_err(|_| "invalid_category")?;
-    if !finance::accounts_snapshot().contains(&category) {
-        return Err("unknown_category".into());
-    }
-    let entries = finance::transactions_snapshot();
-    let rows = ids
-        .iter()
-        .map(|id| {
-            entries
-                .iter()
-                .find(|t| Some(t.id.as_str()) == id.as_str())
-                .cloned()
-                .map(Change::Category)
-                .ok_or("record_missing")
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    propose(session, rows, Some(category))
-}
-
-fn propose(session: &str, rows: Vec<Change>, category: Option<Account>) -> Result<Value, String> {
+fn propose(session: &str, rows: Vec<Change>) -> Result<Value, String> {
     let edit = Edit {
         rows,
-        category,
         committed: None,
         undone_at_ms: None,
     };
     if !edit.valid() {
-        return Err(if edit.category.is_some() {
-            "invalid_expense_category_change"
-        } else {
-            "invalid_record_change"
-        }
-        .into());
+        return Err("invalid_record_change".into());
     }
     let mut s = running(session)?;
     if !s
@@ -232,16 +199,14 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
     let expected = edit.clone();
     let selected = match decision {
         Decision::Confirm(ids, patches) => {
-            if !ids.is_empty() && edit.category.is_none() {
+            if !ids.is_empty() {
                 if patches.len() != edit.rows.len() {
                     return Err("invalid_edit".into());
                 }
                 for (row, patch) in edit.rows.iter_mut().zip(patches) {
-                    if ids.contains(&row.key())
-                        && let Change::Update { patch: target, .. } = row
-                    {
-                        *target = patch;
-                        row.pair(None).map_err(|code| change_error(&code))?;
+                    if ids.contains(&row.key()) {
+                        row.patch = patch;
+                        row.pair().map_err(|code| change_error(&code))?;
                     }
                 }
             }
@@ -255,21 +220,14 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
         Decision::Undo => return Err(copy("Undo is no longer available.", "这次修改已无法撤销。")),
     };
     let updates = edit.replacements(&selected, undo)?;
-    let categories = edit.category.is_some();
     s.updated_at_ms = clock::now_ms().max(s.updated_at_ms);
     row.text = if undo {
         edit.undone_at_ms = Some(s.updated_at_ms);
-        if categories {
-            copy("Category changes undone", "分类修改已撤销")
-        } else {
-            copy("Changes undone", "修改已撤销")
-        }
+        copy("Changes undone", "修改已撤销")
     } else {
         edit.committed = Some(selected.clone());
         if updates.is_empty() {
             copy("Changes discarded", "已放弃修改")
-        } else if categories {
-            copy("Categories updated", "分类已更新")
         } else {
             copy("Records updated", "记录已更新")
         }
@@ -287,7 +245,7 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
                 "核对内容已变化，请重新打开。",
             ));
         }
-        save_updates(&tx, &updates, categories, s.updated_at_ms)?;
+        save_updates(&tx, &updates, s.updated_at_ms)?;
         store::save_session(&tx, &s)?;
         tx.commit().map_err(|_| "assistant_storage".into())
     })?;
@@ -321,21 +279,13 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
 fn save_updates(
     tx: &rusqlite::Transaction<'_>,
     updates: &[(Snapshot, Snapshot)],
-    categories: bool,
     now: i64,
 ) -> Result<(), String> {
     let conflict = || {
-        if categories {
-            copy(
-                "A record changed. No categories were modified.",
-                "有记录已变更，本次没有修改任何分类。",
-            )
-        } else {
-            copy(
-                "A record changed. Nothing was updated.",
-                "有记录已变更，本次没有修改任何记录。",
-            )
-        }
+        copy(
+            "A record changed. Nothing was updated.",
+            "有记录已变更，本次没有修改任何记录。",
+        )
     };
     let storage = |_| copy("Could not update records.", "记录修改失败。");
     let mut ledger = None;

@@ -22,6 +22,8 @@ pub enum Patch {
         id: String,
         payee: Option<String>,
         note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<Account>,
         parts: Option<Vec<Part>>,
     },
     Meal {
@@ -43,21 +45,10 @@ pub enum Snapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum Change {
-    Update {
-        #[serde(deserialize_with = "snapshot")]
-        before: Snapshot,
-        patch: Patch,
-    },
-    // The single-category tool stores one shared target and the original entries.
-    Category(Transaction),
-}
-
-// The untagged row buffers JSON decimals as arbitrary-precision number
-// objects. Recover their numeric representation before decoding nutrients.
-fn snapshot<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Snapshot, D::Error> {
-    serde_json::from_value(Value::deserialize(d)?).map_err(serde::de::Error::custom)
+#[serde(deny_unknown_fields)]
+pub struct Change {
+    pub(super) before: Snapshot,
+    pub patch: Patch,
 }
 
 fn line(text: &str, max: usize, optional: bool) -> bool {
@@ -82,7 +73,7 @@ impl Patch {
                 text: notes::between(*day, *day).pop().ok_or("record_missing")?.1,
             },
         };
-        Ok(Change::Update {
+        Ok(Change {
             before,
             patch: self,
         })
@@ -95,6 +86,7 @@ impl Patch {
                     id,
                     payee,
                     note,
+                    category,
                     parts,
                 },
                 Snapshot::Transaction(t),
@@ -107,6 +99,23 @@ impl Patch {
                 && note.as_ref().is_none_or(|v| line(v, 500, true)) =>
             {
                 let mut changed = t.clone();
+                if let Some(category) = category {
+                    let old = expense(t).ok_or("invalid_category")?;
+                    if parts.is_some()
+                        || category.kind() != AccountKind::Expenses
+                        || category.currency() != old.currency()
+                    {
+                        return Err("invalid_category".into());
+                    }
+                    if old != category {
+                        changed.category_corrected = true;
+                        for posting in &mut changed.postings {
+                            if posting.account == *old {
+                                posting.account = category.clone();
+                            }
+                        }
+                    }
+                }
                 if let Some(parts) = parts {
                     if !(1..=10).contains(&parts.len()) {
                         return Err("invalid_allocation".into());
@@ -176,81 +185,45 @@ impl Patch {
 
 impl Change {
     pub fn original_label(&self) -> String {
-        match self {
-            Self::Update {
-                before: Snapshot::Transaction(t),
-                patch,
-            } => {
+        match &self.before {
+            Snapshot::Transaction(t) => {
                 let mut label = transaction_label(t);
-                if let Patch::Transaction { parts, note, .. } = patch {
+                if let Patch::Transaction {
+                    parts,
+                    note,
+                    category,
+                    ..
+                } = &self.patch
+                {
                     if note.is_some() && !t.note.is_empty() {
                         label.push_str(&format!("\n{}", t.note));
                     }
-                    if parts.is_some() {
+                    if parts.is_some() || category.is_some() {
                         label.push_str(&format!("\n{}", distribution(t)));
                     }
                 }
                 label
             }
-            Self::Update {
-                before: Snapshot::Meal(m),
-                ..
-            } => format!(
+            Snapshot::Meal(m) => format!(
                 "{} · {} · {}",
                 m.day,
                 slot_name(crate::i18n::s(), m.slot),
                 meal_title(m)
             ),
-            Self::Update {
-                before: Snapshot::Note { day, text },
-                ..
-            } => format!("{day} · {text}"),
-            Self::Category(_) => String::new(),
+            Snapshot::Note { day, text } => format!("{day} · {text}"),
         }
     }
 
     pub fn key(&self) -> String {
-        match self {
-            Self::Category(t) => t.id.clone(),
-            Self::Update { before, .. } => match before {
-                Snapshot::Transaction(t) => format!("transaction:{}", t.id),
-                Snapshot::Meal(m) => format!("meal:{}", m.id),
-                Snapshot::Note { day, .. } => format!("note:{day}"),
-            },
+        match &self.before {
+            Snapshot::Transaction(t) => format!("transaction:{}", t.id),
+            Snapshot::Meal(m) => format!("meal:{}", m.id),
+            Snapshot::Note { day, .. } => format!("note:{day}"),
         }
     }
 
-    pub fn patch(&self) -> Option<&Patch> {
-        match self {
-            Self::Update { patch, .. } => Some(patch),
-            Self::Category(_) => None,
-        }
-    }
-
-    pub(super) fn pair(&self, category: Option<&Account>) -> Result<(Snapshot, Snapshot), String> {
-        match (self, category) {
-            (Self::Category(t), Some(category))
-                if t.validate().is_ok()
-                    && category.kind() == AccountKind::Expenses
-                    && expense(t).is_some_and(|old| {
-                        old.currency() == category.currency() && old != category
-                    }) =>
-            {
-                let mut next = t.clone();
-                next.category_corrected = true;
-                for p in &mut next.postings {
-                    if p.account.kind() == AccountKind::Expenses {
-                        p.account = category.clone();
-                    }
-                }
-                Ok((
-                    Snapshot::Transaction(t.clone()),
-                    Snapshot::Transaction(next),
-                ))
-            }
-            (Self::Update { before, patch }, None) => Ok((before.clone(), patch.update(before)?)),
-            _ => Err("invalid_expense_category_change".into()),
-        }
+    pub(super) fn pair(&self) -> Result<(Snapshot, Snapshot), String> {
+        Ok((self.before.clone(), self.patch.update(&self.before)?))
     }
 }
 
@@ -284,7 +257,7 @@ fn distribution(t: &Transaction) -> String {
 
 impl Edit {
     pub fn label(&self, row: &Change) -> String {
-        let Ok((mut before, mut after)) = row.pair(self.category.as_ref()) else {
+        let Ok((mut before, mut after)) = row.pair() else {
             return String::new();
         };
         if self.undone_at_ms.is_some() {
@@ -299,11 +272,7 @@ impl Edit {
                 if a.note != b.note {
                     lines.push(format!("{} → {}", blank(&a.note), blank(&b.note)));
                 }
-                if self.category.is_some() {
-                    if let (Some(from), Some(to)) = (expense(&a), expense(&b)) {
-                        lines.push(format!("{} → {}", category_label(from), category_label(to)));
-                    }
-                } else if a.postings != b.postings {
+                if a.postings != b.postings {
                     lines.push(format!("{} → {}", distribution(&a), distribution(&b)));
                 }
                 lines.join("\n")

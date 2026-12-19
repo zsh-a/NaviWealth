@@ -117,7 +117,7 @@ async fn all_protocols_use_owner_endpoint_and_stream_a_reply() {
             vec![],
             "Hi".into(),
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(|_| {}),
             CancellationToken::new(),
         )
@@ -165,7 +165,7 @@ async fn redirect_and_provider_error_bodies_do_not_escape_the_boundary() {
             vec![],
             "Hi".into(),
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(move |event| copy.lock().unwrap().push(event)),
             CancellationToken::new(),
         )
@@ -193,7 +193,7 @@ async fn keyless_profiles_send_no_bearer_secret() {
             vec![],
             "Hi".into(),
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(|_| {}),
             CancellationToken::new(),
         )
@@ -242,7 +242,7 @@ async fn image_only_turn_uses_native_wire_blocks_but_checkpoints_keep_no_image_b
                 data: bytes,
             }],
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(move |event| copy.lock().unwrap().push(event)),
             CancellationToken::new(),
         )
@@ -291,7 +291,7 @@ async fn image_only_turn_uses_native_wire_blocks_but_checkpoints_keep_no_image_b
             "Continue".into(),
             vec![],
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(|_| {}),
             CancellationToken::new(),
         )
@@ -331,7 +331,7 @@ async fn malformed_or_excessive_images_are_rejected_before_network_io() {
             "Inspect".into(),
             images,
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(|_| {}),
             CancellationToken::new(),
         )
@@ -346,7 +346,7 @@ async fn malformed_or_excessive_images_are_rejected_before_network_io() {
         String::new(),
         vec![small],
         vec![],
-        Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+        Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
         Arc::new(|_| {}),
         cancel,
     )
@@ -398,7 +398,7 @@ async fn http_diagnostics_are_specific_and_never_persist_upstream_bodies() {
                 "Inspect".into(),
                 vec![],
                 vec![],
-                Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+                Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
                 Arc::new(move |event| copy.lock().unwrap().push(event)),
                 CancellationToken::new(),
             )
@@ -431,7 +431,7 @@ async fn empty_truncated_and_interrupted_responses_are_distinct() {
             vec![],
             "Hi".into(),
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(|_| {}),
             CancellationToken::new(),
         )
@@ -469,7 +469,7 @@ async fn cancelling_a_socket_without_response_headers_finishes_promptly() {
             "Hi".into(),
             vec![],
             vec![],
-            Arc::new(|_, _| async { Ok(json!({})) }.boxed()),
+            Arc::new(|_, _| async { navi_assistant::ToolOutput::encode(json!({})) }.boxed()),
             Arc::new(|_| {}),
             worker_cancel,
         ));

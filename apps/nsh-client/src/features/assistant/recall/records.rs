@@ -141,7 +141,7 @@ mod tests {
         let found = rank("外卖", "all", rows.clone(), &stop).unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[0]["match"], "literal");
-        assert_eq!(found[1]["match"], "keyword");
+        assert_eq!(found[1]["match"], "semantic");
         stop.cancel();
         assert!(rank("外卖", "all", rows, &stop).is_err());
     }

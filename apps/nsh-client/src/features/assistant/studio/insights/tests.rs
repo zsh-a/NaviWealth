@@ -13,6 +13,7 @@ fn snapshot() -> Snapshot {
         book: Default::default(),
         rates: Default::default(),
         meals: Default::default(),
+        dining: None,
         wearable: Default::default(),
         weights: Default::default(),
         budget: None,
@@ -60,18 +61,23 @@ fn spending_signals_keep_exact_minor_units_and_respect_feedback() {
     let ranked = prefs.ranked(&report.findings, today, true);
     assert_eq!(
         ranked.iter().map(|f| f.kind).collect::<Vec<_>>(),
-        [Kind::Budget, Kind::Large, Kind::Regular, Kind::Category]
+        [Kind::Budget, Kind::Large, Kind::Regular]
     );
     assert!(ranked[0].title.ends_with(&money(1909)));
     assert!(ranked[1].basis.contains(&money(1001)));
     assert_eq!(ranked[2].evidence.len(), 3);
-    assert!(ranked[3].title.ends_with(&money(3493)));
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.kind == Kind::Category && f.title.ends_with(&money(3493)))
+    );
     prefs.dismissed = Some(today);
     prefs.respond(Kind::Regular, Feedback::Prefer, today);
     assert!(prefs.ranked(&report.findings, today, true).is_empty());
     assert_eq!(
         prefs.ranked(&report.findings, today, false)[0].kind,
-        Kind::Budget
+        Kind::Regular
     );
     prefs.respond(Kind::Budget, Feedback::Pause, today);
     assert_eq!(
@@ -141,7 +147,10 @@ fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
         get(Kind::Energy).title,
         "Energy intake · 1600 kcal → 2200 kcal"
     );
-    assert_eq!(get(Kind::Delivery).evidence.len(), 35);
+    assert!(
+        !result.findings.iter().any(|f| f.kind == Kind::Delivery),
+        "merchant words are not a delivery flag"
+    );
     assert_eq!(get(Kind::Weekend).evidence.len(), 35);
     assert!(
         !Options::default()
@@ -154,10 +163,14 @@ fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
     assert_eq!(activity.evidence.len(), 34);
     assert!(activity.detail.contains("420 min / 480 min"));
     assert!(
+        !get(Kind::Sleep).notice,
+        "alternating nights are within the usual variation"
+    );
+    assert!(
         !result
             .findings
             .iter()
-            .any(|f| matches!(f.kind, Kind::Sleep | Kind::Gap | Kind::Weight))
+            .any(|f| matches!(f.kind, Kind::Gap | Kind::Weight))
     );
     let mut sparse = snapshot();
     let last = sparse.today.plus_days(-1);
@@ -194,7 +207,7 @@ fn a_single_spike_stays_in_the_report_and_follow_up_respects_its_window() {
     );
     assert!(options.ranked(&report.findings, today, true).is_empty());
     let mut findings = report.findings;
-    findings[0].priority = 60;
+    findings[0].notice = true;
     options.respond(Kind::Energy, Feedback::FollowUp, today);
     assert!(
         options

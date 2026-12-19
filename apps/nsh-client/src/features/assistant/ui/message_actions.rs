@@ -85,14 +85,13 @@ pub(super) fn menu(
     }
     let skill = owner
         .as_ref()
-        .and_then(|m| m.skill.as_ref())
-        .filter(|name| {
+        .and_then(|m| m.skill.as_ref()?.source.as_ref())
+        .and_then(|source| {
             work::workspace()
                 .skills
-                .iter()
-                .any(|s| s.current.name == **name)
-        })
-        .cloned();
+                .into_iter()
+                .find(|s| s.id == source.id)
+        });
     let mut sheet = Actions::new(copy("Message", "消息"))
         .action("copy", copy("Copy", "复制全文"))
         .action("select", copy("Select text", "选择文字"));
@@ -149,7 +148,7 @@ pub(super) fn menu(
             "sources" => selection.set(Some(sources.join("\n\n"))),
             "skill" => {
                 let mut prompt=match skill {
-                    Some(skill)=>studio::improve_prompt(&skill.title),
+                    Some(skill)=>studio::improve_prompt(&skill),
                     None=>copy("Turn this request and my feedback into a reusable skill. Keep one-off details out and preview the instructions.",
                         "把这次请求和我的反馈提炼为可复用技能，去掉仅适用于本次的细节，先给我预览指令。").to_owned(),
                 };

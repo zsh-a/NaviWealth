@@ -267,6 +267,19 @@ pub enum Exhibit {
     HealthOverview(Report),
     Edit(Edit),
 }
+impl Evidence {
+    fn daily(day: Day, value: i64, key: String) -> Self {
+        Self {
+            day,
+            value,
+            key,
+            id: None,
+            category: None,
+            named: false,
+            label: day.to_string(),
+        }
+    }
+}
 impl Report {
     pub(super) fn valid(&self) -> bool {
         Block::valid(&self.blocks)
@@ -442,15 +455,7 @@ impl Request {
                             key,
                         )
                     };
-                    Some(Evidence {
-                        day,
-                        id: None,
-                        category: None,
-                        named: false,
-                        label: day.to_string(),
-                        value,
-                        key,
-                    })
+                    Some(Evidence::daily(day, value, key))
                 })
                 .collect();
         }
@@ -531,6 +536,53 @@ impl Request {
         [self.rows(self.current), self.rows(self.previous)]
     }
     pub(super) fn summarize(&self, rows: &[Vec<Evidence>; 2]) -> Result<Report, String> {
+        let nutrition = (self.group == Dimension::Nutrition)
+            .then(|| Nutrition::capture(self.current))
+            .flatten();
+        self.summarize_rows(rows, nutrition)
+    }
+
+    // Reuse the two domain summaries already returned to the model. Bind
+    // evidence to the original meals, just like any other local report.
+    pub(super) fn intake_report(
+        spans: Spans,
+        now: navi_health::review::Intake,
+        prior: navi_health::review::Intake,
+    ) -> Result<Report, String> {
+        let request = Request {
+            group: Dimension::Nutrition,
+            current: spans.current,
+            previous: spans.previous,
+            currency: Currency::CNY,
+            reduce_percent: None,
+            spending: Spending::default(),
+        };
+        let rows = |period: Span, intake: navi_health::review::Intake| {
+            intake
+                .kcal
+                .into_iter()
+                .enumerate()
+                .rev()
+                .filter_map(|(i, kcal)| {
+                    let day = period.from.plus_days(i as i32);
+                    Some(Evidence::daily(day, kcal?.round() as i64, day.to_string()))
+                })
+                .collect()
+        };
+        let nutrition = now
+            .logged_average
+            .map(|n| Nutrition::average(spans.current, n));
+        request.summarize_rows(
+            &[rows(spans.current, now), rows(spans.previous, prior)],
+            nutrition,
+        )
+    }
+
+    fn summarize_rows(
+        &self,
+        rows: &[Vec<Evidence>; 2],
+        nutrition: Option<Nutrition>,
+    ) -> Result<Report, String> {
         let mut groups = BTreeMap::<String, (Total, Total)>::new();
         let mut by_category = BTreeMap::<Account, i128>::new();
         let mut version = SourceRevision::default();
@@ -590,11 +642,7 @@ impl Request {
         groups.truncate(20);
         Ok(Report {
             blocks: Vec::new(),
-            nutrition: if self.group == Dimension::Nutrition {
-                Nutrition::capture(self.current)
-            } else {
-                None
-            },
+            nutrition,
             request: self.clone(),
             now,
             before,

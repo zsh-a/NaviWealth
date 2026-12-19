@@ -79,6 +79,8 @@ struct State {
     request_id: String,
     // Retry markers have their own progress, but share the original request.
     attempt_id: String,
+    // Last structured result in this attempt, even when its card was reused.
+    fact_source: Option<String>,
     answering: Option<String>,
     capture_focus: Option<String>,
     discarded: std::collections::HashMap<String, conversation::DiscardUndo>,

@@ -85,34 +85,27 @@ impl TraceSummary {
 /// Successful native tool results advance the outline. A revision can
 /// replace only its unfinished tail. A completed proposal still needs approval.
 fn progress(steps: &[RunStep]) -> Option<String> {
-    let mut pending = Vec::new();
-    let mut done = 0;
+    let mut plan = assistant::orchestration::Progress::default();
     let mut failed = None;
     for step in steps {
         match step {
             RunStep::Outline(items) => {
-                pending = items.iter().collect();
+                plan.pending.clone_from(items);
                 failed = None;
             }
-            RunStep::Tool { name, phase, .. } => {
-                let Some(index) = pending.iter().position(|s| s.tool == *name) else {
-                    continue;
-                };
-                match phase {
-                    ToolPhase::Completed => {
-                        pending.remove(index);
-                        done += 1;
-                        failed = None;
-                    }
-                    ToolPhase::Failed | ToolPhase::NoResult | ToolPhase::Interrupted => {
-                        failed = Some(pending[index])
-                    }
-                    ToolPhase::Running => {}
+            RunStep::Tool { name, phase, .. } if *phase != ToolPhase::Running => {
+                let done = plan.completed;
+                if let Some(step) = plan.settle(name, *phase == ToolPhase::Completed) {
+                    failed = Some(step.clone());
+                } else if done != plan.completed {
+                    failed = None;
                 }
             }
             _ => {}
         }
     }
+    let done = plan.completed;
+    let pending = plan.pending;
     if done == 0 && pending.is_empty() {
         return None;
     }

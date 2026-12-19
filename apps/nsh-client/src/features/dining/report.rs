@@ -33,16 +33,11 @@ impl Snapshot {
         })
     }
 
-    pub(crate) fn review(
-        &self,
-        current: (Day, Day),
-        previous: (Day, Day),
-        currency: Currency,
-    ) -> Option<ReviewDining> {
-        if self.bills.is_empty() {
-            return None;
-        }
+    fn linked(&self, currency: Currency) -> HashMap<&str, (i64, bool)> {
         let mut linked = HashMap::new();
+        if self.bills.is_empty() {
+            return linked;
+        }
         for entry in self.journal.iter() {
             let Some(bill) = self.bills.get(&entry.id) else {
                 continue;
@@ -61,6 +56,35 @@ impl Snapshot {
                 }
             }
         }
+        linked
+    }
+
+    /// Absent days have no linked meal, not a confirmed absence of delivery.
+    pub(crate) fn delivery_days(&self, currency: Currency) -> BTreeMap<Day, (bool, i128)> {
+        let linked = self.linked(currency);
+        let mut days = BTreeMap::new();
+        if linked.is_empty() {
+            return days;
+        }
+        for meal in self.meals.iter() {
+            if let Some(&(cost, delivery)) = linked.get(meal.id.as_str()) {
+                let day = days.entry(meal.day).or_insert((false, 0));
+                if delivery {
+                    day.0 = true;
+                    day.1 += i128::from(cost);
+                }
+            }
+        }
+        days
+    }
+
+    pub(crate) fn review(
+        &self,
+        current: (Day, Day),
+        previous: (Day, Day),
+        currency: Currency,
+    ) -> Option<ReviewDining> {
+        let linked = self.linked(currency);
         if linked.is_empty() {
             return None;
         }

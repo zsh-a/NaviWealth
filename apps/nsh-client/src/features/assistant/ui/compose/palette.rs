@@ -81,9 +81,8 @@ fn suggestions(mark: char, q: &str, balances: Option<&Balances>) -> Vec<Choice> 
             ),
             (
                 Icon::Chart,
-                copy("Today view","今天视图"),
-                copy("Build a view for Today from my goals and recent records. Include a useful follow-up question.",
-                "根据我的目标和近期记录，生成适合固定到今天的数据视图，附上一个值得追问的问题。"),
+                copy("Today view", "今天视图"),
+                work::skills::today_prompt(s().lang),
             ),
             (
                 Icon::Bookmark,

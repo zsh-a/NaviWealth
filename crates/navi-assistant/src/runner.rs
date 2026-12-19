@@ -64,12 +64,7 @@ impl AgentTool for HostTool {
             result = (self.handler)(self.schema.name.clone(), params) => result,
         };
         let result = result.map_err(|error| AgentError::tool(safe_tool_error(&error)))?;
-        let text =
-            serde_json::to_string(&result).map_err(|_| AgentError::tool("assistant_tool"))?;
-        if text.len() > crate::MAX_TOOL_RESULT_BYTES {
-            return Err(AgentError::tool("assistant_tool_result_limit"));
-        }
-        let mut result = AgentToolResult::text(text);
+        let mut result = AgentToolResult::text(result.0);
         result.terminate = self.terminal;
         Ok(result)
     }

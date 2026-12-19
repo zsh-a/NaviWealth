@@ -1235,8 +1235,8 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
         Reply::Text("Coffee was the top merchant.\nWrong amount 1234."),
         Reply::Tool(
             "categorize",
-            "propose_reclassification",
-            json!({"ids":["coffee-1","coffee-2"],"category":defaults::expense("购物").as_str()}),
+            "propose_record_changes",
+            json!({"changes":(["coffee-1","coffee-2"]).map(|id| json!({"id":id,"kind":"transaction","category":defaults::expense("购物").as_str()}))}),
         ),
         Reply::Text("Check the proposed changes."),
     ]);
@@ -1278,27 +1278,27 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
     );
     app.press_ready("label:Personal Agent")?;
     app.press_ready("text:Confirm changes (2)")?;
-    app.wait_for("text:Categories updated")?;
+    app.wait_for("text:Records updated")?;
     assert_eq!(totals(), 3800);
     // A second writer can change a row while the UI still holds a snapshot.
     let original = repository::transactions(&db).unwrap().remove(0);
     let mut newer = original.clone();
     newer.note = "Changed after confirmation".into();
     repository::save(&db, &newer).unwrap();
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore categories".into()));
-    app.press_ready("text:Undo category changes")?;
-    app.wait_for("text:A record changed. No categories were modified.")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:A record changed. Nothing was updated.")?;
     assert_eq!(totals(), 3800);
     assert!(repository::transactions(&db).unwrap().contains(&newer));
     repository::save(&db, &original).unwrap();
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
-    app.press_ready("text:Undo category changes")?;
+    app.press_ready("text:Undo changes")?;
     assert_eq!(totals(), 3800);
-    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore categories".into()));
-    app.press_ready("text:Undo category changes")?;
-    app.wait_for("text:Category changes undone")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
     assert_eq!(totals(), 0);
-    app.wait_for_gone("text:Undo category changes", GONE)?;
+    app.wait_for_gone("text:Undo changes", GONE)?;
     let chat = &records(dir.path(), "assistant_sessions")[0];
     assert!(
         chat["messages"]

@@ -353,6 +353,7 @@ fn send_turn(
         s.draft_snapshots = draft_snapshots;
         s.request_id = request_id;
         s.attempt_id = activity_message.clone();
+        s.fact_source = None;
         s.answering = None;
         s.generation = generation;
         s.error = None;
@@ -404,7 +405,7 @@ fn send_turn(
         let callback = callback.clone();
         let key = key.clone();
         Box::pin(async move {
-            match name.as_str() {
+            let value = match name.as_str() {
                 "web_search" => {
                     assistant_web::search(assistant_tools::string(&args, "query", 500)?, &key).await
                 }
@@ -418,7 +419,8 @@ fn send_turn(
                         .map_err(|_| "assistant_cancelled")?;
                     result.await.map_err(|_| "assistant_cancelled".to_owned())?
                 }
-            }
+            }?;
+            navi_assistant::ToolOutput::encode(value)
         })
     });
     let model_identity = (account.model.clone(), fingerprint);
@@ -722,7 +724,7 @@ async fn drive(
                     };
                     // A partial sentence can become numeric with the next token.
                     // Publish commentary on a structured report only once complete.
-                    let text = if studio::has_report(session) {
+                    let text = if state.fact_source.is_some() {
                         String::new()
                     } else {
                         Content::text_only(&message.content, "\n")
@@ -860,6 +862,7 @@ async fn drive(
             WorkerEvent::Finished(result, metrics) => {
                 let was_cancelled = cancel.is_cancelled();
                 let failure = result.as_ref().err().cloned();
+                let source = state().with_untracked(|s| s.fact_source.clone());
                 mutate_session(&session_id, |s| {
                     if let Some(attempt) = s.messages.iter_mut().find(|m| m.id == activity_message)
                     {
@@ -878,7 +881,7 @@ async fn drive(
                         Status::Idle
                     };
                     if let Ok(mut result) = result {
-                        result.text = studio::narrative(s, result.text);
+                        result.text = studio::narrative(s, source.as_deref(), result.text);
                         s.history = result.history;
                         if !was_cancelled {
                             s.context_summary = result.context_summary;

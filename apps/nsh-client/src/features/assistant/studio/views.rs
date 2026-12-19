@@ -184,7 +184,7 @@ pub fn compose(session: &str, args: &Value) -> Result<Value, String> {
             })
         })
         .collect::<Vec<_>>();
-    append_overview(session, Exhibit::View(board))?;
+    append_overview(running(session)?, Exhibit::View(board))?;
     Ok(
         json!({"display":"View shown, not pinned. The owner can pin it to Today. Refer to figures with {{a.current}}, {{a.previous}}, {{a.coverage}}, {{b.current}} etc., not typed numbers. Health uses recorded days including partial intake days. No observations means unknown.","readings":facts}),
     )

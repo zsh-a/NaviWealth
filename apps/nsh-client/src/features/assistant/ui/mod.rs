@@ -1434,10 +1434,15 @@ fn message_row(
                 color::accent_ink(),
             ))
             .child(
-                text(move || message.with(|row| row.message.text.clone()))
-                    .typo(Type::Headline)
-                    .text_color(color::ink())
-                    .flex_1(),
+                text(move || {
+                    message.with(|row| match row.message.exhibit.as_deref() {
+                        Some(work::Exhibit::Skill(_)) => copy("Suggested skill", "建议技能").into(),
+                        _ => row.message.text.clone(),
+                    })
+                })
+                .typo(Type::Headline)
+                .text_color(color::ink())
+                .flex_1(),
             )
             .into_element()
     } else {

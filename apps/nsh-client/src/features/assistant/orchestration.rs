@@ -2,7 +2,7 @@
 //! the model must issue every call, and the host still owns every permission.
 //! Only native tool results count towards progress after a restart.
 use super::*;
-use navi_assistant::{ToolHandler, ToolSpec};
+use navi_assistant::{ToolHandler, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -36,12 +36,29 @@ pub fn parse(args: &Value) -> Result<Vec<Step>, String> {
 }
 
 #[derive(Default)]
+pub(super) struct Progress {
+    pub pending: Vec<Step>,
+    pub completed: usize,
+}
+
+impl Progress {
+    // Extra calls are allowed; one successful result settles at most one step.
+    pub fn settle(&mut self, name: &str, success: bool) -> Option<&Step> {
+        let i = self.pending.iter().position(|s| s.tool == name)?;
+        if !success {
+            return Some(&self.pending[i]);
+        }
+        self.pending.remove(i);
+        self.completed += 1;
+        None
+    }
+}
+#[derive(Default)]
 struct Itinerary {
-    pending: Vec<Step>,
-    completed: usize,
+    progress: Progress,
     // Only a successful public fetch is reusable. Local snapshots, extension
     // grants and proposals must be rechecked by their owners on every call.
-    last_web: Option<(String, Value, Value)>,
+    last_web: Option<(String, Value, ToolOutput)>,
 }
 
 impl Itinerary {
@@ -50,17 +67,8 @@ impl Itinerary {
         if steps.iter().any(|step| !allowed.contains(&step.tool)) {
             return Err("plan_unknown_tool".into());
         }
-        self.pending = steps;
-        Ok(json!({"completed":self.completed,"remaining":self.pending.len()}))
-    }
-
-    // An outline is for the owner, not an execution policy. Extra lookups
-    // are allowed; one success settles at most one matching step.
-    fn settle(&mut self, name: &str, success: bool) {
-        if success && let Some(i) = self.pending.iter().position(|s| s.tool == name) {
-            self.pending.remove(i);
-            self.completed += 1;
-        }
+        self.progress.pending = steps;
+        Ok(json!({"completed":self.progress.completed,"remaining":self.progress.pending.len()}))
     }
 }
 
@@ -80,28 +88,22 @@ pub fn bind(tools: &[ToolSpec], invoke: ToolHandler) -> ToolHandler {
                     return Err("unknown_tool".into());
                 }
                 if name == NAME {
-                    return plan.update(&args, &allowed);
+                    return plan.update(&args, &allowed).and_then(ToolOutput::encode);
                 }
                 if let Some((tool, request, response)) = &plan.last_web
                     && *tool == name
                     && *request == args
                 {
                     let value = response.clone();
-                    plan.settle(&name, true);
+                    plan.progress.settle(&name, true);
                     return Ok(value);
                 }
             }
             let web = matches!(name.as_str(), "web_fetch" | "web_search");
             let request = web.then(|| args.clone());
-            let mut result = invoke(name.clone(), args).await;
+            let result = invoke(name.clone(), args).await;
             let mut plan = state.lock().map_err(|_| "assistant_tool")?;
-            if result
-                .as_ref()
-                .is_ok_and(|v| v.to_string().len() > navi_assistant::MAX_TOOL_RESULT_BYTES)
-            {
-                result = Err("assistant_tool_result_limit".into());
-            }
-            plan.settle(&name, result.is_ok());
+            plan.progress.settle(&name, result.is_ok());
             if let (Some(request), Ok(value)) = (request, &result) {
                 plan.last_web = Some((name, request, value.clone()));
             }
@@ -130,12 +132,12 @@ mod tests {
             &allowed,
         )
         .unwrap();
-        plan.settle("analyze_records", true);
-        plan.settle("ask_user", true);
-        plan.settle("read_records", false);
-        plan.settle("read_records", true);
-        assert_eq!(plan.pending.len(), 1);
-        assert_eq!(plan.completed, 2);
+        plan.progress.settle("analyze_records", true);
+        plan.progress.settle("ask_user", true);
+        plan.progress.settle("read_records", false);
+        plan.progress.settle("read_records", true);
+        assert_eq!(plan.progress.pending.len(), 1);
+        assert_eq!(plan.progress.completed, 2);
         let revised = plan.update(&args(&["ask_user"]), &allowed).unwrap();
         assert_eq!(revised["completed"], 2);
         assert_eq!(revised["remaining"], 1);

@@ -57,7 +57,7 @@ pub fn specs() -> Vec<ToolSpec> {
     .collect()
 }
 
-pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
+pub fn execute(session: Option<&str>, name: &str, args: &Value) -> Option<Result<Value, String>> {
     if !matches!(name, "summarize_finances" | "summarize_health") {
         return None;
     }
@@ -77,6 +77,7 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
             None
         };
         let spans = Spans::parse(&range, clock::today(), crate::i18n::s().week_start())?;
+        let mut intake = None;
         let mut result = if name == "summarize_finances" {
             finances(
                 &finance::transactions_snapshot(),
@@ -90,10 +91,13 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
             let bounds = wearable::coverage_bounds();
             let observations = wearable::snapshot();
             let measured = |day| observations.get(&day).cloned();
+            let (current, now) = health(spans.current, &weights, meals::summary, measured);
+            let (previous, prior) = health(spans.previous, &weights, meals::summary, measured);
+            intake = Some([now, prior]);
             json!({
                 "source":"confirmed local meals, weights and imported Garmin observations; navi-health Review calculations",
-                "current":health(spans.current, &weights, meals::summary, measured),
-                "previous":health(spans.previous, &weights, meals::summary, measured),
+                "current":current,
+                "previous":previous,
                 "comparison_basis":spans.basis,
                 "garmin_coverage":{
                     "connected":wearable::connected(),
@@ -128,6 +132,9 @@ pub fn execute(name: &str, args: &Value) -> Option<Result<Value, String>> {
         }
         if result.to_string().len() > OUTPUT_LIMIT {
             return Err("analysis_output_limit".into());
+        }
+        if let Some(id) = session.filter(|_| dining.is_none()) {
+            super::studio::overview(id, spans, intake)?;
         }
         Ok(result)
     })())
@@ -390,7 +397,7 @@ fn health(
     weights: &[Weight],
     summary: impl Fn(Day) -> DaySummary,
     garmin_on: impl Fn(Day) -> Option<WearableDay>,
-) -> Value {
+) -> (Value, review::Intake) {
     let days: Vec<_> = (0..span.days())
         .map(|offset| span.from.plus_days(offset))
         .collect();
@@ -404,7 +411,7 @@ fn health(
             "kcal": n.kcal, "protein_g": n.protein, "carbs_g": n.carbs, "fat_g": n.fat
         })
     };
-    json!({
+    let facts = json!({
         "range":span.json(),
         "nutrition":{
             "logged_days": intake.logged_days,
@@ -429,7 +436,8 @@ fn health(
             "burned_days":recovery.burned_days,
             "basis":"each metric averages only days with that metric"
         }
-    })
+    });
+    (facts, intake)
 }
 
 #[cfg(test)]
@@ -606,7 +614,7 @@ mod tests {
                 logged_at_ms: 0,
             })
             .collect();
-        let result = health(
+        let (result, _) = health(
             span,
             &weights,
             |day| {
@@ -643,7 +651,7 @@ mod tests {
         assert_eq!(result["garmin"]["average_burned_kcal"], 2150.0);
         assert_eq!(result["garmin"]["burned_days"], 1);
         assert_eq!(result["garmin"]["average_resting_hr_bpm"], Value::Null);
-        let empty = health(span, &[], |_| DaySummary::default(), |_| None);
+        let (empty, _) = health(span, &[], |_| DaySummary::default(), |_| None);
         assert_eq!(empty["nutrition"]["average_per_logged_day"], Value::Null);
         assert_eq!(empty["weight"]["trend_change_kg"], Value::Null);
     }
