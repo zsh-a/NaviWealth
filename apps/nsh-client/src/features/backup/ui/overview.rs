@@ -529,8 +529,12 @@ pub fn encryption_page() -> NavPage {
             error.set(None);
             saved.set(true);
             dismiss_keyboard();
+            true
         }
-        Err(failure) => error.set(Some(failure_copy(failure))),
+        Err(failure) => {
+            error.set(Some(failure_copy(failure)));
+            false
+        }
     };
     settings_kit::form_page(
         || s().backup_passphrase, back,
@@ -554,7 +558,7 @@ pub fn encryption_page() -> NavPage {
             .child(Btn::primary().label(|| copy("Save passphrase", "保存口令").into())
                 .disabled(move || passphrase.with(|p| p.chars().count() < MIN_PASSPHRASE)
                     || repeated.with(String::is_empty) || mismatch() || backup::busy())
-                .on_press(save_key))),
+                .on_save(save_key))),
     )
 }
 
@@ -587,7 +591,7 @@ pub fn webdav_page() -> NavPage {
         let folder = untracked(snapshot);
         if !folder.is_complete() || !backup::has_passphrase() {
             message.set(Some(s().backup_not_configured.to_owned()));
-            return;
+            return false;
         }
         match backup::configure(folder) {
             Ok(()) => {
@@ -602,8 +606,12 @@ pub fn webdav_page() -> NavPage {
                     let _ = backup::backup_now(true).await;
                 });
                 nav::pop();
+                true
             }
-            Err(failure) => message.set(Some(failure_copy(failure))),
+            Err(failure) => {
+                message.set(Some(failure_copy(failure)));
+                false
+            }
         }
     };
     settings_kit::form_page(
@@ -650,7 +658,7 @@ pub fn webdav_page() -> NavPage {
             .child(note(move || message.get().map(Into::into), || true))
             .child(Btn::primary().label(|| s().backup_save.into())
                 .disabled(move || !dirty() || !snapshot().is_complete() || !backup::has_passphrase() || backup::busy())
-                .on_press(save_folder))),
+                .on_save(save_folder))),
     )
 }
 

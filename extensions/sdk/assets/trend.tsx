@@ -4,8 +4,9 @@ import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
 import { Action, DesignIcon, DesignText, palette } from "../ui";
+import { dragHaptic } from "../ui/haptics";
 import { pressed } from "../ui/motion";
-import { selectionHaptic, seriesSelection } from "../ui/selection";
+import { seriesSelection } from "../ui/selection";
 import { displayMoneyLabel } from "./money";
 
 /** Numeric values are chart coordinates only; the caller owns each exact label. */
@@ -306,7 +307,7 @@ export function InteractiveTrend(props: InspectionProps) {
   const status = () => props.status ?? (empty() ? tr("暂无可用数据") : null);
   const selectedX = () => position(fractionX(selected()?.x ?? model().xDomain[1], model()));
   const selectedY = () => position(fractionY(selected()?.value ?? model().yDomain[0], model()));
-  let lastTick = 0;
+  const tick = dragHaptic();
   function select(index: number) {
     const row = model().rows[index];
     if (
@@ -314,10 +315,8 @@ export function InteractiveTrend(props: InspectionProps) {
       row &&
       (row.day !== selection()?.day || props.selectionKey !== selection()?.key)
     ) {
-      const now = Date.now();
-      if (row.day !== selected()?.day && now - lastTick >= 80) {
-        selectionHaptic();
-        lastTick = now;
+      if (row.day !== selected()?.day) {
+        tick();
       }
       selection.set({ day: row.day, key: props.selectionKey });
     }

@@ -8,7 +8,10 @@ use navi_health::meal::Day;
 
 pub(super) fn log(kind: &MountedKind, value: EventValue) {
     match extensions::save_event(kind, value, clock::now_ms(), None) {
-        Ok(record) => logged(record),
+        Ok(record) => {
+            crate::ui::haptics::outcome(true);
+            logged(record);
+        }
         Err(e) => crate::ui::feedback::storage_error(e),
     }
 }

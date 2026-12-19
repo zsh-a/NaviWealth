@@ -133,7 +133,7 @@ fn pin_button(selected: Memo<Option<MountedKind>>) -> AnyElement {
                 !kind.kind.pinned,
                 false,
             ) {
-                Ok(()) => haptic(nsh_core::Haptic::Selection),
+                Ok(()) => crate::ui::haptics::selection(),
                 Err(e) => crate::ui::feedback::storage_error(e),
             }
         })
@@ -164,7 +164,7 @@ fn log_button(kind: MountedKind) -> AnyElement {
         .label(label)
         .on_long_press(move || {
             if available(&edit.extension_id) && extensions::writable_kinds().contains(&edit) {
-                haptic(nsh_core::Haptic::Selection);
+                crate::ui::haptics::selection();
                 active().set(Active(Some(Panel::Entry(edit.clone(), None))));
             }
         })
@@ -173,7 +173,6 @@ fn log_button(kind: MountedKind) -> AnyElement {
                 && !event_sheet_open()
                 && extensions::writable_kinds().contains(&kind)
             {
-                haptic(nsh_core::Haptic::Selection);
                 choose(kind.clone());
             }
         })

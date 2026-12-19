@@ -46,7 +46,7 @@ pub(super) fn menu(
     if value.is_empty() {
         return;
     }
-    haptic(nsh_core::Haptic::Selection);
+    crate::ui::haptics::selection();
     let user = item.message.role == Role::User;
     let owner = messages.rows.with_untracked(|rows| {
         let index = rows

@@ -110,7 +110,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
         };
       }
       const label = replacement() ? labels.replaceSave : labels.save;
-      return { label, run: () => void save(), disabled: processing() };
+      return { label, run: () => void save(), disabled: processing(), saving: true };
     }
     if (needsProfile()) {
       return { label: labels.editProfile, run: () => void openProfile() };
@@ -141,12 +141,14 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
     run: () => void;
     primary?: boolean;
     tonal?: boolean;
+    saving?: boolean;
     disabled?: boolean;
   }) {
     return (
       <SharedAction
         label={action.label}
         run={action.run}
+        feedback={action.saving ? "none" : undefined}
         disabled={action.disabled}
         variant={action.primary ? "primary" : action.tonal ? "tonal" : "ghost"}
       />
@@ -496,6 +498,7 @@ export function ScalePanel(props: NativePageProps & { close: () => void; busy: S
           >
             <Action
               primary={!action().secondary}
+              saving={action().saving}
               tonal={action().secondary}
               label={action().label}
               disabled={locked() || action().disabled}

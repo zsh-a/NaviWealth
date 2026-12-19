@@ -4,11 +4,11 @@ import {
   Action,
   DesignIcon,
   DesignText,
+  dragHaptic,
   duration,
   IconAction,
   palette,
   pressed,
-  selectionHaptic,
 } from "naviwealth-sdk/ui";
 import { computed, createAnimatedValue, effect, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
@@ -114,14 +114,12 @@ export function DailyPlot(props: {
   });
   const active = computed(() => dayIndex(points(), props.day, props.marks));
   const selected = () => points()[active()];
-  let lastTick = 0;
+  const tick = dragHaptic();
   const choose = (index: number) => {
     const point = points()[index];
     if (point) {
-      const now = Date.now();
-      if (active() !== index && now - lastTick >= 80) {
-        selectionHaptic();
-        lastTick = now;
+      if (active() !== index) {
+        tick();
       }
       props.onInspect(point.day);
     }

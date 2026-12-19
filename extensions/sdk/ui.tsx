@@ -9,6 +9,7 @@ export {
   type RowListItem,
   SelectRow,
 } from "./ui/actions";
+export { dragHaptic, outcomeHaptic, selectionHaptic } from "./ui/haptics";
 export {
   ContextHeader,
   Figure,
@@ -44,4 +45,4 @@ export {
   useLoadingHint,
   useSwitchHint,
 } from "./ui/resources";
-export { PillSwitch, selectionHaptic, seriesSelection, Tabs } from "./ui/selection";
+export { PillSwitch, seriesSelection, Tabs } from "./ui/selection";

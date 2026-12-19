@@ -19,6 +19,7 @@ import {
   Section,
   Stack,
   Surface,
+  selectionHaptic,
   Tabs,
   type Tone,
   textStyle,
@@ -461,7 +462,12 @@ export function SelectableTile(props: {
       }
       selected={props.selected}
       disabled={props.disabled}
-      onPress={() => action(props.run)}
+      onPress={() => {
+        if (!props.selected) {
+          selectionHaptic();
+        }
+        action(props.run);
+      }}
       activeStyle={pressed("card")}
       style={{
         flex: 1,

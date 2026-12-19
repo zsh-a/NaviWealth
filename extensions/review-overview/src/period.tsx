@@ -89,11 +89,17 @@ export function Period(props: {
   const jump = (back: number) => {
     choosing.set(false);
     if (back >= 0 && back <= MAX_BACK && back !== s().back) {
-      selectionHaptic();
       props.onChange({ ...s(), back });
+      return true;
+    }
+    return false;
+  };
+  const step = (delta: number) => {
+    // The jump chips and native date picker already signal their own selection.
+    if (jump(s().back + delta)) {
+      selectionHaptic();
     }
   };
-  const step = (delta: number) => jump(s().back + delta);
   let origin = 0;
   let swiping = false;
   return (

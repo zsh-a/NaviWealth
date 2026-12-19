@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use nsh_base::{tab, tabs};
 use nsh_core::{
-    Haptic, PanActivation,
+    PanActivation,
     element::{ElementRef, LayoutTransition, Spring},
     geometry::Axis,
     prelude::*,
@@ -205,6 +205,7 @@ fn track(
 
     // Only the optical layer moves per frame. Labels and haptics change
     // on a boundary crossing, and the caller sees only the final result.
+    let tick = super::haptics::drag_tick();
     let scrub = move |start: usize, event: &ResponderEvent| {
         let target =
             slots.with(|slots| hit(slots, slots[start].bounds.origin.x.0 + event.location.x.0));
@@ -212,7 +213,7 @@ fn track(
         let previous = preview.get_untracked();
         if next != previous {
             if next.is_some() && next != previous.or_else(selected) {
-                haptic(Haptic::Selection);
+                tick();
             }
             preview.set(next);
         }
@@ -261,7 +262,7 @@ fn track(
             .accessibility_label(option.hint)
             .on_press(move |_: &()| {
                 if !disabled && selected() != Some(i) {
-                    haptic(Haptic::Selection);
+                    super::haptics::selection();
                     select(i);
                 }
             })

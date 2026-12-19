@@ -668,7 +668,6 @@ pub(super) fn composer(
                                 })
                                 .on_press(move || {
                                     dismiss_keyboard();
-                                    haptic(nsh_core::Haptic::Selection);
                                     options.update(|value| *value = !*value);
                                 })
                                 .expanded(move || Some(options.get()))

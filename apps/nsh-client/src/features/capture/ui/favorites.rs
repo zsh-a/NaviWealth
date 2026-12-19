@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use nsh_base::button;
-use nsh_core::{Haptic, HapticImpact, HapticNotification, prelude::*};
+use nsh_core::prelude::*;
 
 use crate::{
     features::health::{favorites, meals},
@@ -257,7 +257,7 @@ fn log(id: &str, day: Option<Day>) -> bool {
             return false;
         }
     };
-    haptic(Haptic::Notification(HapticNotification::Success));
+    crate::ui::haptics::outcome(true);
     let name = favorites::get(id)
         .map(|favorite| favorite.name())
         .unwrap_or_default();
@@ -297,7 +297,7 @@ fn remove(id: &str) {
             return;
         }
     };
-    haptic(Haptic::Impact(HapticImpact::Light));
+    crate::ui::haptics::impact();
     show_toast(
         s().favorite_removed,
         Some((

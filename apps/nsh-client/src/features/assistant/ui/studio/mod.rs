@@ -31,6 +31,7 @@ fn show(result: Result<(), String>) {
     }
 }
 fn finish(result: Result<(), String>) {
+    crate::ui::haptics::outcome(result.is_ok());
     match result {
         Ok(()) => {
             dismiss_keyboard();
@@ -829,7 +830,7 @@ pub fn page() -> NavPage {
                             format!("{} · {}", copy("Continue", "继续"), step.title()).into()
                         })
                         .disabled(assistant::busy)
-                        .on_press(|| finish(work::advance()))
+                        .on_press_silent(|| finish(work::advance()))
                         .test_id("advance-review"),
                 );
             }
@@ -979,7 +980,7 @@ pub fn page() -> NavPage {
                                 || title.get().trim().is_empty()
                                 || use_lens.get()
                         })
-                        .on_press(save),
+                        .on_press_silent(save),
                 )
                 .child(action(s().cancel.into(), move || editing.set(false)))
         },

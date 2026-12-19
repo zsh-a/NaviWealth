@@ -3,6 +3,7 @@ import { fontScale, signal, Text, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { tr } from "../copy";
+import { impactHaptic, selectionHaptic } from "./haptics";
 import { Surface } from "./layout";
 import { duration, pressed } from "./motion";
 import {
@@ -17,13 +18,32 @@ import {
   type Variant,
 } from "./primitives";
 
-type ActionProps = {
+type Press = {
+  run: () => void;
+  disabled?: boolean;
+  /** Explicit selection for toggles and steppers; none if the handler reports the result. */
+  feedback?: "selection" | "none";
+};
+
+function press(props: Press, primary: boolean, selected?: boolean) {
+  if (props.disabled) {
+    return;
+  }
+  if (props.feedback !== "none") {
+    if (props.feedback === "selection" || selected === false) {
+      selectionHaptic();
+    } else if (primary && selected === undefined) {
+      impactHaptic();
+    }
+  }
+  props.run();
+}
+
+type ActionProps = Press & {
   label: string;
   accessibilityLabel?: string;
   id?: string;
-  run: () => void;
   selected?: boolean;
-  disabled?: boolean;
   primary?: boolean;
   variant?: Variant;
   size?: ActionSize;
@@ -110,7 +130,7 @@ export function Action(props: ActionProps) {
       testID={props.id ? `extension-action-${props.id}` : undefined}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       disabled={props.disabled}
-      onPress={props.run}
+      onPress={() => press(props, variant() === "primary", props.selected)}
       style={{
         minHeight: p().touch,
         justifyContent: "center",
@@ -131,14 +151,14 @@ export function Action(props: ActionProps) {
   );
 }
 
-export function IconAction(props: {
-  icon: IconName;
-  label: string;
-  id?: string;
-  run: () => void;
-  disabled?: boolean;
-  variant?: Variant | "contrast";
-}) {
+export function IconAction(
+  props: Press & {
+    icon: IconName;
+    label: string;
+    id?: string;
+    variant?: Variant | "contrast";
+  },
+) {
   const p = palette();
   const glyph = () => (
     <View
@@ -171,7 +191,7 @@ export function IconAction(props: {
       accessibilityLabel={props.label}
       testID={props.id ? `extension-action-${props.id}` : undefined}
       disabled={props.disabled}
-      onPress={props.run}
+      onPress={() => press(props, props.variant === "primary")}
       activeStyle={pressed("icon")}
       style={{
         transitionProperty: "transform",
@@ -382,7 +402,12 @@ export function SelectRow(props: {
       testID={props.id ? `extension-action-${props.id}` : undefined}
       accessibilityLabel={`${props.selected ? tr("已选 · ") : ""}${props.title}${props.subtitle ? ` · ${props.subtitle}` : ""}`}
       accessibilityState={{ selected: props.selected }}
-      onPress={props.onPress}
+      onPress={() => {
+        if (!props.selected) {
+          selectionHaptic();
+        }
+        props.onPress();
+      }}
       activeStyle={pressed("row")}
       style={{
         minHeight: p().touch,

@@ -87,9 +87,9 @@ impl Draft {
         self.dirty.get()
     }
 
-    pub fn save(self) {
+    pub fn save(self) -> bool {
         if !untracked(|| self.can_save()) {
-            return;
+            return false;
         }
         let result = meals::save(Meal {
             id: self.meal_id.get(),
@@ -104,10 +104,11 @@ impl Draft {
             extension_origin: self.extension_origin.get(),
         });
         if let Err(error) = result {
-            crate::ui::feedback::storage_error(error);
-            return;
+            crate::ui::feedback::show_storage_error(error);
+            return false;
         }
         self.dirty.set(false);
         nav::pop();
+        true
     }
 }

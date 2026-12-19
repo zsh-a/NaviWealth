@@ -617,7 +617,7 @@ fn theme_row(choice: settings::Theme) -> impl IntoElement {
     let selected = move || settings::theme() == choice;
     compact::row(move || {
         if !selected() {
-            haptic(nsh_core::Haptic::Selection);
+            crate::ui::haptics::selection();
             settings::edit_or_notify(|s| s.theme = choice);
         }
     })

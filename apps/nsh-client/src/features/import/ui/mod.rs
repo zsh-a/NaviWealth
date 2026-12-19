@@ -42,8 +42,14 @@ use navi_finance::{
 };
 use navi_health::meal::Day;
 use nsh_base::{checkbox, collapsible, nav_page};
-use nsh_core::{Haptic, element::NavPage, prelude::*};
+use nsh_core::{element::NavPage, prelude::*};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc, sync::Arc};
+
+fn confirm_import(draft: &Draft) -> Result<Option<Receipt>, String> {
+    let result = data::confirm(draft);
+    crate::ui::haptics::outcome(matches!(result, Ok(Some(_))));
+    result
+}
 
 pub(crate) fn undo_capture(receipt: &Rc<Receipt>) {
     let message = if data::automatic::undo(receipt).is_ok() {
@@ -442,12 +448,12 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                                 .child(Btn::ghost().label(|| tr::copy("Discard", "放弃").into()).on_press(discard))
                                 .child(view().flex_1().child(Btn::primary().label(move || primary_label.clone().into())
                                     .disabled(move || !can_confirm || busy.get())
-                                    .on_press(move || {
+                                    .on_press_silent(move || {
                                         if let Some((panel, _)) = &required { open_panel(panel.clone()); return; }
                                         let Some(draft) = data::current() else { return };
                                         error.set(None);
                                         if draft.receipt_batch {
-                                            match data::confirm(&draft) {
+                                            match confirm_import(&draft) {
                                                 Ok(Some(saved)) => {
                                                     let remaining = untracked(data::receipt_count);
                                                     if remaining > 0 {
@@ -524,8 +530,8 @@ pub fn statement_import_page(receipts_first: bool, focus: Option<usize>) -> NavP
                         .child(detail_kit::facts(tr::copy("Affected accounts", "写入账户"), vec![(tr::copy("Accounts", "账户").into(), accounts)]))
                         .child((outside_filter > 0).then(|| text(tr::outside_filter(outside_filter)).typo(Type::Body).text_color(color::caution())))
                     .child(text(tr::copy("Only selected records will be saved. You can undo the entire batch.", "仅写入已选记录，导入后可整批撤销。")).typo(Type::Subhead).text_color(color::muted())),
-                    Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press(move || {
-                            match data::confirm(&review.draft) {
+                    Btn::primary().label(|| tr::copy("Confirm import", "确认导入").into()).on_press_silent(move || {
+                            match confirm_import(&review.draft) {
                                 Ok(Some(saved)) => {
                                     receipt.set(Some(Rc::new(SavedBatch { saved, payments: false })));
                                     error.set(None);

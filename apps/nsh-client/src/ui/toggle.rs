@@ -3,7 +3,7 @@
 //! the target, the label included. Ink when on.
 
 use nsh_base::{checkbox, switch};
-use nsh_core::{Haptic, prelude::*};
+use nsh_core::prelude::*;
 
 use super::{
     Typo,
@@ -19,7 +19,7 @@ pub fn checkbox_row(
     checkbox()
         .checked(checked)
         .on_change(move |next: &bool| {
-            haptic(Haptic::Selection);
+            super::haptics::selection();
             checked.set(*next);
         })
         .flex_row()
@@ -97,7 +97,7 @@ fn switch_control(
     switch()
         .checked(checked)
         .on_change(move |next: &bool| {
-            haptic(Haptic::Selection);
+            super::haptics::selection();
             change(*next);
         })
         .flex_row_reverse()

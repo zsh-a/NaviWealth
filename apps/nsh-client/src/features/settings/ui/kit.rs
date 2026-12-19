@@ -256,7 +256,6 @@ pub(crate) fn setting_details_row(
             .child(view().py_4().child(content)),
         compact::row(move || {
             dismiss_keyboard();
-            haptic(Haptic::Selection);
             open.update(|v| *v = !*v);
         })
         .accessibility_label(move || Some(format!("{}, {}", label(), summary.get()).into()))

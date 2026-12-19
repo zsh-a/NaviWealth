@@ -378,18 +378,20 @@ pub(super) fn account_editor_after_close(
                                     || (own.get().name() == name.trim()
                                         && purpose.get() == original_purpose)
                             })
-                            .on_press(move || {
+                            .on_save(move || {
                                 let Ok(account) =
                                     Account::new_in(kind, &name.get_untracked(), currency)
                                 else {
                                     error.set(Some(s().error_account.into()));
-                                    return;
+                                    return false;
                                 };
-                                match finance::edit_account(
+                                let result = finance::edit_account(
                                     &own.get_untracked(),
                                     &account,
                                     purpose.get_untracked(),
-                                ) {
+                                );
+                                let saved = result.is_ok();
+                                match result {
                                     Err(cause) => {
                                         log::error!("assets: account write failed: {cause}");
                                         error.set(Some(message(&cause).into()));
@@ -401,6 +403,7 @@ pub(super) fn account_editor_after_close(
                                         show_toast(s().account_updated, None);
                                     }
                                 }
+                                saved
                             }),
                     );
                 task_sheet(
@@ -602,7 +605,7 @@ pub(super) fn balance_editor_after_close(
                                     s().balance_preview.into()
                                 }
                             })
-                            .on_press(move || {
+                            .on_press_silent(move || {
                                 error.set(None);
                                 let a = own.get_untracked();
                                 if let Some(p) = preview.get_untracked() {
@@ -612,6 +615,7 @@ pub(super) fn balance_editor_after_close(
                                     } else {
                                         finance::confirm_balance(check, p.book)
                                     };
+                                    crate::ui::haptics::outcome(result.is_ok());
                                     match result {
                                         Ok(()) => {
                                             dismiss_keyboard();
@@ -628,33 +632,33 @@ pub(super) fn balance_editor_after_close(
                                     }
                                     return;
                                 }
+                                let invalid = |message: &str| {
+                                    crate::ui::haptics::outcome(false);
+                                    error.set(Some(message.to_owned()));
+                                };
                                 let Some(actual) = book_amount(&a, &value.get_untracked()) else {
-                                    error.set(Some(amount_error().into()));
-                                    return;
+                                    return invalid(amount_error());
                                 };
                                 let Ok(selected) = day.get_untracked().parse::<Day>() else {
-                                    error.set(Some(s().error_transaction_date.into()));
-                                    return;
+                                    return invalid(s().error_transaction_date);
                                 };
                                 if selected > latest {
-                                    error.set(Some(s().error_transaction_date.into()));
-                                    return;
+                                    return invalid(s().error_transaction_date);
                                 }
                                 let Ok(book) = journal::balance_on_checked(
                                     &*finance::transactions_snapshot(),
                                     &a,
                                     selected.0,
                                 ) else {
-                                    error.set(Some(amount_error().into()));
-                                    return;
+                                    return invalid(amount_error());
                                 };
                                 if (a.kind() == AccountKind::Liabilities && book == i64::MIN)
                                     || actual.checked_sub(book).is_none_or(|d| d == i64::MIN)
                                 {
-                                    error.set(Some(amount_error().into()));
-                                    return;
+                                    return invalid(amount_error());
                                 }
                                 dismiss_keyboard();
+                                crate::ui::haptics::impact();
                                 preview.set(Some(Preview {
                                     day: selected,
                                     book,
@@ -807,7 +811,7 @@ pub(crate) fn create_account_host() -> AnyElement {
                     .child(
                         Btn::primary()
                             .label(|| copy("Create account", "创建账户").into())
-                            .on_press(move || {
+                            .on_save(move || {
                                 dismiss_keyboard();
                                 let chosen_purpose = purpose.get_untracked();
                                 let chosen_currency = currency.get_untracked();
@@ -824,7 +828,7 @@ pub(crate) fn create_account_host() -> AnyElement {
                                         )
                                         .to_owned(),
                                     ));
-                                    return;
+                                    return false;
                                 };
                                 let raw_opening = opening.get_untracked();
                                 let check = if raw_opening.trim().is_empty() {
@@ -833,21 +837,24 @@ pub(crate) fn create_account_host() -> AnyElement {
                                     let Some(actual) = book_amount(&account, raw_opening.trim())
                                     else {
                                         error.set(Some(amount_error().to_owned()));
-                                        return;
+                                        return false;
                                     };
                                     Some(balance_check(account.clone(), clock::today(), actual))
                                 };
-                                match finance::create_account_with_purpose(
+                                let result = finance::create_account_with_purpose(
                                     account,
                                     chosen_purpose,
                                     check,
-                                ) {
+                                );
+                                let saved = result.is_ok();
+                                match result {
                                     Ok(()) => {
                                         close_now();
                                         show_toast(copy("Account created", "账户已创建"), None);
                                     }
                                     Err(problem) => error.set(Some(message(&problem).to_owned())),
                                 }
+                                saved
                             }),
                     );
 
@@ -1028,10 +1035,10 @@ pub(crate) fn repay_account_host() -> AnyElement {
                         Btn::primary()
                             .label(|| copy("Confirm repayment", "确认还款").into())
                             .disabled(move || selected_source.get().is_none())
-                            .on_press(move || {
+                            .on_save(move || {
                                 dismiss_keyboard();
                                 let Some(from) = selected_source.get_untracked() else {
-                                    return;
+                                    return false;
                                 };
                                 let raw = amount.get_untracked();
                                 let Some(minor) = money::parse(raw.trim(), false).filter(|v| *v > 0)
@@ -1043,19 +1050,21 @@ pub(crate) fn repay_account_host() -> AnyElement {
                                         )
                                         .to_owned(),
                                     ));
-                                    return;
+                                    return false;
                                 };
                                 let payee = format!(
                                     "{}{}",
                                     copy("Repay ", "还"),
                                     liability_for_save.name()
                                 );
-                                match finance::record_transfer(
+                                let result = finance::record_transfer(
                                     from,
                                     liability_for_save.clone(),
                                     minor,
                                     payee,
-                                ) {
+                                );
+                                let saved = result.is_ok();
+                                match result {
                                     Ok(_) => {
                                         close_now();
                                         show_toast(
@@ -1065,6 +1074,7 @@ pub(crate) fn repay_account_host() -> AnyElement {
                                     }
                                     Err(problem) => error.set(Some(message(&problem).to_owned())),
                                 }
+                                saved
                             }),
                     )
                     .child(

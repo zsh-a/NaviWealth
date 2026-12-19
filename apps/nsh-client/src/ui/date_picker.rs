@@ -46,6 +46,9 @@ impl Picker {
     }
 
     fn select(self, day: Day) {
+        if self.selected.get_untracked() != Some(day) {
+            super::haptics::selection();
+        }
         self.reset(Some(day), day);
     }
 }
@@ -187,6 +190,57 @@ impl DraftPicker {
     }
 }
 
+#[derive(Clone)]
+struct FieldRequest {
+    title: SharedString,
+    value: Option<Day>,
+    limits: Limits,
+    change: Rc<dyn Fn(Day)>,
+}
+
+impl PartialEq for FieldRequest {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.change, &other.change)
+    }
+}
+
+#[derive(Clone, Default)]
+struct FieldHost {
+    open: Option<Signal<bool>>,
+    request: Option<FieldRequest>,
+}
+
+/// A sheet inside a TSX slot can exist in the logical tree without a native
+/// Android popup. Mount it alongside the Records calendar, outside the slot.
+pub(crate) fn field_host() -> impl IntoElement {
+    let open = signal(false);
+    let host = global::<FieldHost>();
+    host.set(FieldHost {
+        open: Some(open),
+        request: None,
+    });
+    super::sheet::retained_after_close(
+        move || open.get().then(|| host.get().request).flatten(),
+        move |request| {
+            let state = Picker::new(request.value, clock::today());
+            sheet(
+                open,
+                move || request.title.clone(),
+                state,
+                request.limits,
+                None,
+                move |day| {
+                    if open.get_untracked() {
+                        (request.change)(day);
+                    }
+                },
+            )
+            .into_element()
+        },
+        move || host.update(|host| host.request = None),
+    )
+}
+
 /// A named date and one calendar. The caller owns the draft value; closing
 /// the sheet without choosing a day leaves that value intact.
 pub(crate) fn field(
@@ -195,12 +249,38 @@ pub(crate) fn field(
     limits: impl Fn() -> Limits + 'static,
     change: impl Fn(Day) + Copy + 'static,
 ) -> impl IntoElement {
-    let open = signal(false);
-    let state = Picker::new(untracked(value), clock::today());
+    let host = global::<FieldHost>();
+    let change: Rc<dyn Fn(Day)> = Rc::new(change);
+    let owner = change.clone();
+    cleanup(move || {
+        if let Some(FieldHost {
+            open: Some(open),
+            request: Some(request),
+        }) = host.try_get()
+            && Rc::ptr_eq(&request.change, &owner)
+        {
+            open.try_set(false);
+        }
+    });
     let choose = move || {
+        let FieldHost {
+            open: Some(open),
+            request: None,
+        } = host.get_untracked()
+        else {
+            return;
+        };
         dismiss_keyboard();
-        state.reset(untracked(value), clock::today());
-        open.set(true);
+        let request = FieldRequest {
+            title: untracked(label),
+            value: untracked(value),
+            limits: untracked(&limits),
+            change: change.clone(),
+        };
+        batch(|| {
+            host.update(|host| host.request = Some(request));
+            open.set(true);
+        });
     };
     let shown = move || {
         value()
@@ -213,35 +293,29 @@ pub(crate) fn field(
             })
             .unwrap_or_default()
     };
-    view()
+    nsh_base::button()
+        .accessibility_label(move || Some(label()))
+        .on_press(choose)
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .min_h(px(48.0))
+        .px_4()
+        .rounded(px(super::radius::FIELD))
+        .border(px(1.0))
+        .border_color(color::line_strong())
+        .active(|s| s.opacity(0.72))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
         .child(
-            nsh_base::button()
-                .accessibility_label(move || Some(label()))
-                .on_press(choose)
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .min_h(px(48.0))
-                .px_4()
-                .rounded(px(super::radius::FIELD))
-                .border(px(1.0))
-                .border_color(color::line_strong())
-                .active(|s| s.opacity(0.72))
-                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
-                .child(
-                    text(shown)
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .number_of_lines(1)
-                        .typo(Type::Body)
-                        .tabular_nums()
-                        .text_color(color::ink()),
-                )
-                .child(icon(Icon::Calendar, 18.0, color::muted())),
+            text(shown)
+                .flex_1()
+                .min_w(px(0.0))
+                .number_of_lines(1)
+                .typo(Type::Body)
+                .tabular_nums()
+                .text_color(color::ink()),
         )
-        .child(dynamic(move || {
-            sheet(open, label, state, limits(), None, change).into_element()
-        }))
+        .child(icon(Icon::Calendar, 18.0, color::muted()))
 }
 
 /// Date-only sheet: no estimated keyboard reserve. The day grid can scroll

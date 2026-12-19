@@ -186,6 +186,7 @@ fn questions(
                         .pressed(checked)
                         .on_change(move |_: &bool| {
                             let was = checked();
+                            crate::ui::haptics::selection();
                             answers.update(|answers| {
                                 answers.retain(|answer| answer.question_id != question_id);
                                 if !was {

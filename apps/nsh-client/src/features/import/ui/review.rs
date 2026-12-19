@@ -741,7 +741,7 @@ pub(super) fn review_row(
                             if status == Status::PossibleDuplicate && *next && !selected {
                                 open_panel(Panel::Row(i));
                             } else {
-                                haptic(Haptic::Selection);
+                                crate::ui::haptics::selection();
                                 fail(
                                     error,
                                     data::update(|d| {

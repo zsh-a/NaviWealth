@@ -476,7 +476,7 @@ pub(crate) fn refresh(tab: PageTab) {
         pull.sequence += 1;
         pull.pending = 1;
     });
-    haptic(Haptic::Selection);
+    crate::ui::haptics::selection();
     let dispatch = PendingPull(pulls, tab);
     // Let the reactive bridge dispatch the reads. Each consumer then holds
     // the indicator until it resolves, fails or is cancelled.

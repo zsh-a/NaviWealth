@@ -22,7 +22,7 @@ pub(super) fn send_button(
     let more = move || {
         dismiss_keyboard();
         choosing.set(true);
-        haptic(nsh_core::Haptic::Selection);
+        crate::ui::haptics::selection();
     };
     let blocked = move || {
         asking.get()
@@ -114,7 +114,7 @@ pub(super) fn options(
                 let result = queue::enqueue(original.clone(), mode);
                 if result.is_ok() {
                     explained.set(destination_key());
-                    haptic(nsh_core::Haptic::Selection);
+                    crate::ui::haptics::selection();
                 }
                 report(error, result);
             };

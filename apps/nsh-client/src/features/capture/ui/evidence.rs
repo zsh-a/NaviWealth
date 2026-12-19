@@ -275,7 +275,7 @@ pub(super) fn choose_day(
 fn save_approval(next: Draft, live: Signal<Draft>, error: Signal<Option<String>>) {
     match capture::put(next.clone()) {
         Ok(()) => {
-            haptic(nsh_core::Haptic::Selection);
+            crate::ui::haptics::selection();
             error.set(None);
             live.set(next);
         }

@@ -404,7 +404,7 @@ fn submit_number(value: Signal<String>, save: impl Fn() -> bool + 'static) -> In
         .on_submit(move |text: &str| {
             // An IME can commit the last digit with its Done event.
             value.set(text.to_owned());
-            super::button::save_feedback(save());
+            super::haptics::outcome(save());
         })
 }
 

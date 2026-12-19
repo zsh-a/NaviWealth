@@ -54,6 +54,11 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("id:review-choose-period");
   await app.waitFor("label:Jump to date");
   await app.press("label:Jump to date");
+  await app.waitFor("task-sheet >> id:date-2026-11-21");
+  await app.press("task-sheet >> label:Close");
+  await app.waitFor("task-sheet", { state: "gone" });
+  expect(shownPeriod(app)).toEqual({ unit: "week", back: 2 });
+  await app.press("label:Jump to date");
   await app.waitFor("task-sheet >> text:Yesterday");
   await app.press("task-sheet >> text:Yesterday");
   await app.waitFor("task-sheet", { state: "gone" });

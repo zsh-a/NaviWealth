@@ -313,6 +313,7 @@ fn save(page: Page) {
             Some(ref old) if page.correction.get_untracked() => memory::correct_memory(old, text),
             _ => assistant::save_memory(text, previous),
         };
+        crate::ui::haptics::outcome(result.is_ok());
         match result {
             Ok(()) => {
                 page.close_search();
@@ -393,7 +394,7 @@ fn editor(page: Page) -> impl IntoElement {
                                 || input.with(|s| s.trim().is_empty())
                                 || assistant::busy()
                         })
-                        .on_press(move || save(page)),
+                        .on_press_silent(move || save(page)),
                 )
                 .child(when(
                     move || changed.get(),

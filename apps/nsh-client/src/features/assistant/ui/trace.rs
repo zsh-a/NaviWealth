@@ -188,10 +188,7 @@ pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 },
             ),
             button()
-                .on_press(move || {
-                    haptic(nsh_core::Haptic::Selection);
-                    open.update(|open| *open = !*open)
-                })
+                .on_press(move || open.update(|open| *open = !*open))
                 .flex_row()
                 .items_center()
                 .gap_2()

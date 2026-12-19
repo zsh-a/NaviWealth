@@ -194,7 +194,7 @@ fn profile_row(
                         .on_press(move || {
                             error.set(settings::select_model(&use_id).err());
                             if error.get_untracked().is_none() {
-                                haptic(nsh_core::Haptic::Selection);
+                                crate::ui::haptics::selection();
                             }
                         })
                         .accessibility_label(move || {
@@ -400,7 +400,7 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
             }
             test.set(match result {
                 Ok(vision::ModelCheck::Verified(seconds)) => {
-                    haptic(Haptic::Notification(HapticNotification::Success));
+                    crate::ui::haptics::outcome(true);
                     Test::Passed(s().model_verified(seconds))
                 }
                 Ok(vision::ModelCheck::Different(actual)) => {
@@ -416,7 +416,7 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
                     "工具调用正常，但未获取到模型 ID，无法核实实际使用的模型。",
                 ).into()),
                 Err(failure) => {
-                    haptic(Haptic::Notification(HapticNotification::Error));
+                    crate::ui::haptics::outcome(false);
                     let (title, body) = failure_copy(s(), &failure);
                     let stop = if s().lang == Lang::Zh { "。" } else { ". " };
                     Test::Failed(format!("{title}{stop}{body}"))

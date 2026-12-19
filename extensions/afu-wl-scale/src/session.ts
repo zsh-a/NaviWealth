@@ -5,6 +5,7 @@ import {
   type MeasurementPreview as Preview,
 } from "naviwealth-sdk/measurements";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
+import { outcomeHaptic, selectionHaptic } from "naviwealth-sdk/ui";
 import type { Signal } from "nsh";
 import { cleanup, effect, lifecycle, signal, untracked } from "nsh";
 import type { ScaleCopy } from "./copy";
@@ -345,8 +346,12 @@ export function createScaleSession(
           activeAlgorithm.set(null);
         }
       }
+      if (isCurrent(attempt)) {
+        selectionHaptic();
+      }
     } catch {
       if (isCurrent(attempt)) {
+        outcomeHaptic(false);
         message.set(labels.algorithmFailed);
       }
       // A response validation failure may follow a successful atomic rotation.
@@ -527,6 +532,7 @@ export function createScaleSession(
     }
     if (reviewed.existing_kg !== null && !replacement()) {
       replacement.set(true);
+      selectionHaptic();
       return;
     }
     busy.set(true);
@@ -540,6 +546,7 @@ export function createScaleSession(
       }
       halt();
       preview.set(null);
+      outcomeHaptic(true);
       message.set(labels.saved);
       state.set("saved");
     } catch (error) {
@@ -551,7 +558,10 @@ export function createScaleSession(
         replacement.set(false);
         message.set("");
         state.set("review");
-      } else if (code === "storage_unavailable" || code.endsWith(": storage_unavailable")) {
+        return;
+      }
+      outcomeHaptic(false);
+      if (code === "storage_unavailable" || code.endsWith(": storage_unavailable")) {
         // Rust rolled back the transaction and retained this exact draft.
         halt();
         message.set(labels.saveFailed);

@@ -63,6 +63,7 @@ struct Gallery {
 }
 impl Gallery {
     fn toggle(self, id: &str) {
+        crate::ui::haptics::selection();
         self.selection.update(|value| {
             let selected = value.get_or_insert_with(HashSet::new);
             if !selected.remove(id) {
@@ -131,6 +132,9 @@ impl Gallery {
                                     Some("archive") => Filter::Archived,
                                     _ => return,
                                 };
+                                if self.filter.get_untracked() != filter {
+                                    crate::ui::haptics::selection();
+                                }
                                 self.selection.set(None);
                                 self.filter.set(filter);
                             }
@@ -154,12 +158,16 @@ impl Gallery {
                                 .show()
                                 .await;
                             if let Ok(reply) = result {
-                                self.sort.set(match reply.action.as_deref() {
+                                let sort = match reply.action.as_deref() {
                                     Some("largest") => Sort::Largest,
                                     Some("latest") => Sort::Latest,
                                     Some("oldest") => Sort::Oldest,
                                     _ => return,
-                                });
+                                };
+                                if self.sort.get_untracked() != sort {
+                                    crate::ui::haptics::selection();
+                                    self.sort.set(sort);
+                                }
                             }
                         });
                     }),
@@ -576,9 +584,15 @@ pub(crate) fn page(archived: bool) -> NavPage {
                                             .size(Size::Small)
                                             .label(|| copy("Select all", "全选").into())
                                             .on_press(move || {
-                                                gallery.selection.set(Some(rows.with(|v| {
+                                                let all = rows.with_untracked(|v| {
                                                     v.iter().map(|i| i.id().to_owned()).collect()
-                                                })));
+                                                });
+                                                if gallery.selection.with_untracked(|set| {
+                                                    set.as_ref() != Some(&all)
+                                                }) {
+                                                    crate::ui::haptics::selection();
+                                                    gallery.selection.set(Some(all));
+                                                }
                                             }),
                                     ),
                             )
@@ -603,6 +617,7 @@ pub(crate) fn page(archived: bool) -> NavPage {
                 })
                 .disabled(move || rows.with(Vec::is_empty) || jobs::busy())
                 .on_press(move || {
+                    crate::ui::haptics::selection();
                     gallery.selection.update(|set| {
                         *set = if set.is_some() {
                             None

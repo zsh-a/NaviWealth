@@ -22,6 +22,10 @@ Use a `FocusBand` inside the page gutter for a related set of figures, a chart w
 
 `Tabs` and `PillSwitch` use the same moving selection; choose `PillSwitch` for compact headers. Both use the native segmented control. Supply the committed `selected` value and handle `onChange` once on release, tap or keyboard selection. A horizontal drag previews choices locally, so it does not reload the page or rerun queries while crossing options.
 
+Let the control own touch feedback. `Tabs`, `PillSwitch` and `DateField` already signal changes in the host. `Action` with `selected` and `SelectRow` signal a new choice. For a toggle that can turn off, or a previous/next button, use `feedback="selection"` and disable unavailable steps. Primary actions give a light impact. For a save, use `feedback="none"` and call `outcomeHaptic(success)` from `naviwealth-sdk/ui` once the result is known. Cancellation stays silent.
+
+For a custom chart, create one `const tick = dragHaptic()` per chart and call `tick()` only when the pointer crosses into another data point. It limits ticks to one per 80 ms without slowing the chart. Keep `selectionHaptic()` for discrete user choices outside shared controls. Never trigger feedback from data refreshes.
+
 Pass exact strings to `Metric`, including sign and currency. Use `scale="report"` for a summary, `tile` for comparisons.
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.

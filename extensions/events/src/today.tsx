@@ -7,6 +7,7 @@ import {
   Action,
   DesignIcon,
   DesignText,
+  dragHaptic,
   duration,
   Note,
   palette,
@@ -92,6 +93,7 @@ function SortList(props: {
     }
     await step();
   }
+  const tick = dragHaptic();
   function preview(y: number) {
     pointer = y;
     const state = drag();
@@ -105,7 +107,7 @@ function SortList(props: {
     );
     const to = from + Math.round(offset / ROW);
     if (state.to !== to) {
-      selectionHaptic();
+      tick();
     }
     drag.set({ from, to, offset });
   }
@@ -146,15 +148,16 @@ function SortList(props: {
                     ? [{ name: "down", label: tr("下移") }]
                     : []),
                 ]}
-                onAccessibilityAction={(e) =>
-                  props.move(index(), index() + (e.actionName === "up" ? -1 : 1))
-                }
+                onAccessibilityAction={(e) => {
+                  selectionHaptic();
+                  props.move(index(), index() + (e.actionName === "up" ? -1 : 1));
+                }}
                 onStartShouldSetResponder={() => true}
                 onResponderGrant={(e) => {
                   origin = pointer = e.pageY;
                   void scroll(++session);
                   drag.set({ from: index(), to: index(), offset: 0 });
-                  selectionHaptic();
+                  tick();
                   return true;
                 }}
                 onResponderMove={(e) => preview(e.pageY)}

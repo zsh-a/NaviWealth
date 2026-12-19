@@ -88,7 +88,10 @@ fn choose(kind: MountedKind) {
             close();
             log(&kind, EventValue::Duration(*step_minutes));
         }
-        ValueSpec::Scale => active().set(Active(Some(Panel::Scale(kind)))),
+        ValueSpec::Scale => {
+            crate::ui::haptics::selection();
+            active().set(Active(Some(Panel::Scale(kind))));
+        }
     }
 }
 fn quick_label(kind: &MountedKind) -> String {
@@ -286,7 +289,7 @@ fn kind_form(
                 )
                 .into(),
             ));
-            return;
+            return false;
         }
         let result = if let Some(kind) = &original {
             extensions::update_owner_kind(
@@ -318,7 +321,7 @@ fn kind_form(
                     )
                     .into(),
                 ));
-                return;
+                return false;
             };
             if let ValueSpec::Quantity { unit, .. } = &value
                 && (unit.is_empty()
@@ -332,10 +335,11 @@ fn kind_form(
                     )
                     .into(),
                 ));
-                return;
+                return false;
             }
             extensions::add_owner_kind(&save_to, label, value, pinned.get_untracked())
         };
+        let saved = result.is_ok();
         match result {
             Ok(()) if from_page => {
                 close();
@@ -361,6 +365,7 @@ fn kind_form(
                 .into(),
             })),
         }
+        saved
     };
     let title = if existing.is_some() {
         copy("Edit tracker", "编辑追踪")
@@ -475,7 +480,7 @@ fn kind_form(
         .child(
             Btn::primary()
                 .label(|| copy("Save tracker", "保存追踪").into())
-                .on_press(submit)
+                .on_save(submit)
                 .w_full(),
         )
         .child(

@@ -488,7 +488,6 @@ pub(super) fn edit_row(
         let active = c.row.kind == kind;
         let original_category = c.category.clone();
         types = types.child(choice_chip(label.into(), active, move || {
-            haptic(Haptic::Selection);
             let result = data::update(|d| {
                 if kind != Kind::Refund {
                     d.refunds.remove(&i);
@@ -584,7 +583,6 @@ pub(super) fn edit_row(
             let kind = c.row.kind;
             let payee = c.row.payee.clone();
             chips = chips.child(choice_chip(label, active, move || {
-                haptic(Haptic::Selection);
                 fail(
                     error,
                     data::update(|d| {
@@ -805,6 +803,10 @@ fn refund_choices(draft: &Draft, i: usize, error: Signal<Option<String>>) -> Opt
             let mut list = view().gap_2();
             for (id, category, label, selected) in options.iter().take(visible).cloned() {
                 list = list.child(choice_chip(label, selected, move || {
+                    // Unlike single-choice chips, a refund link can be deselected.
+                    if selected {
+                        crate::ui::haptics::selection();
+                    }
                     fail(
                         error,
                         data::update(|d| {
@@ -957,29 +959,34 @@ pub(super) fn choice_chip(
     active: bool,
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    row_button(press)
-        .selected(move || active)
-        .min_h(px(crate::ui::theme::size::TOUCH))
-        .px_3()
-        .py_2()
-        .rounded_full()
-        .border(px(0.5))
-        .border_color(if active {
-            color::accent()
-        } else {
-            color::line_strong()
-        })
-        .bg(if active {
-            color::accent_soft()
-        } else {
-            AdaptiveColor::TRANSPARENT
-        })
-        .child(active.then(|| icon(Icon::Check, 14.0, color::accent_ink())))
-        .child(text(label).typo(Type::Subhead).text_color(if active {
-            color::accent_ink()
-        } else {
-            color::ink()
-        }))
+    row_button(move || {
+        if !active {
+            crate::ui::haptics::selection();
+        }
+        press();
+    })
+    .selected(move || active)
+    .min_h(px(crate::ui::theme::size::TOUCH))
+    .px_3()
+    .py_2()
+    .rounded_full()
+    .border(px(0.5))
+    .border_color(if active {
+        color::accent()
+    } else {
+        color::line_strong()
+    })
+    .bg(if active {
+        color::accent_soft()
+    } else {
+        AdaptiveColor::TRANSPARENT
+    })
+    .child(active.then(|| icon(Icon::Check, 14.0, color::accent_ink())))
+    .child(text(label).typo(Type::Subhead).text_color(if active {
+        color::accent_ink()
+    } else {
+        color::ink()
+    }))
 }
 
 fn new_account(

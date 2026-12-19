@@ -32,7 +32,8 @@ pub(crate) fn input(day: Day) -> impl IntoElement {
         }
     });
     let save = move |line: &str| {
-        if notes::set(day, line) {
+        let saved = notes::set(day, line);
+        if saved {
             if failed.get_untracked() {
                 drafts.update(|v| {
                     v.0.remove(&day);
@@ -43,6 +44,7 @@ pub(crate) fn input(day: Day) -> impl IntoElement {
                 v.0.insert(day, line.to_owned());
             });
         }
+        saved
     };
     let count = computed(move || value.with(|v| v.chars().count()));
     view()
@@ -77,7 +79,7 @@ pub(crate) fn input(day: Day) -> impl IntoElement {
             move || {
                 Btn::ghost()
                     .label(|| s().try_again.into())
-                    .on_press(move || save(&value.get_untracked()))
+                    .on_save(move || save(&value.get_untracked()))
             },
         ))
 }

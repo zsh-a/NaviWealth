@@ -1404,7 +1404,12 @@ fn photo_search_loads_the_library_and_keeps_selection_across_estimate_batches() 
     app.type_ready("id:settings-search", "photos")?;
     app.press_ready("text:Photo library")?;
     app.wait_for("text:/^40 photos/")?;
-    app.press_ready("text:Select")?;
+    let first = "id:storage-thumbnail >> nth=0";
+    app.wait_for(first)?;
+    app.long_press(first)?;
+    app.wait_for("text:Selected 1")?;
+    app.press_ready(first)?;
+    app.wait_for("text:Selected 0")?;
     app.press_ready("text:Select all")?;
     app.wait_for("text:Selected 40")?;
     app.wait_for_gone("text:/^Analyzing photos/", Duration::from_secs(30))?;

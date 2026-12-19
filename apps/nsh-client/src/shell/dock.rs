@@ -3,7 +3,7 @@
 
 use nsh_base::{tab, tabs};
 use nsh_core::{
-    Haptic, HapticImpact, TouchEvent, TouchPhase, TransformKind,
+    TouchEvent, TouchPhase, TransformKind,
     element::{AnimatedValue, ElementRef, LayoutTransition, Spring},
     input::VelocityTracker,
     prelude::*,
@@ -107,6 +107,7 @@ pub(crate) fn dock() -> impl IntoElement {
     let stretch = animated_value(0.0);
     let speed = stored(VelocityTracker::default());
     let steer = stored(Steer::default());
+    let tick = crate::ui::haptics::drag_tick();
     view()
         .absolute()
         .left_0()
@@ -170,7 +171,7 @@ pub(crate) fn dock() -> impl IntoElement {
                             }
                             if now != was {
                                 if was.is_some() && now.is_some() {
-                                    haptic(Haptic::Selection);
+                                    tick();
                                     // One optical impulse per boundary, at finger speed. The lens
                                     // relaxes even when the drag pauses without lifting.
                                     if !untracked(reduce_motion) {
@@ -238,7 +239,7 @@ fn capture_button() -> impl IntoElement {
     let scale = animated_value(1.0);
     let open = |opening| {
         if nav::open().is_empty() {
-            haptic(Haptic::Impact(HapticImpact::Light));
+            crate::ui::haptics::impact();
             open_to(opening);
         }
     };
@@ -331,6 +332,7 @@ fn tab_item(
     tab()
         .selected(chosen)
         .on_press(move |_: &()| {
+            crate::ui::haptics::selection();
             if chosen() {
                 nav::retap(tab_of);
             } else {

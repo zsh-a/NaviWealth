@@ -319,8 +319,13 @@ pub fn confirm_discard(asking: Signal<bool>, leave: impl FnOnce() + 'static) {
 
 /// A failed local write leaves the editor and its inputs intact.
 pub fn storage_error(error: impl std::fmt::Display) {
+    super::haptics::outcome(false);
+    show_storage_error(error);
+}
+
+/// For a save control which already signals its own outcome.
+pub(crate) fn show_storage_error(error: impl std::fmt::Display) {
     log::error!("local write failed: {error}");
-    haptic(Haptic::Notification(HapticNotification::Error));
     let answer = nsh_base::alert_dialog()
         .title(crate::i18n::s().storage_unavailable)
         .description(crate::i18n::s().error_transaction_storage)

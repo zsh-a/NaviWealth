@@ -1,7 +1,7 @@
 import { chartMillionths, formatMillionths } from "naviwealth-sdk/assets/money";
 import { Caption } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, palette, selectionHaptic } from "naviwealth-sdk/ui";
+import { DesignText, dragHaptic, palette } from "naviwealth-sdk/ui";
 import { computed, fontScale, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
@@ -116,16 +116,13 @@ export function PricePlot(props: {
   const model = computed(() =>
     geometry(props.data.points, props.data.mode !== "line", props.data.count < props.data.total),
   );
-  let lastTick = 0;
+  const tick = dragHaptic();
   function pick(i: number) {
     const next = props.data.points[i];
     if (!next || (props.inspect && next.day === props.selected.day)) {
       return;
     }
-    if (Date.now() - lastTick > 80) {
-      selectionHaptic();
-      lastTick = Date.now();
-    }
+    tick();
     props.pick(next);
   }
   let width = 0,

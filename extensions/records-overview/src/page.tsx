@@ -21,6 +21,7 @@ import {
   reflowOnChange,
   Screen,
   Surface,
+  selectionHaptic,
   TabPlaceholder,
   Tabs,
   textStyle,
@@ -161,6 +162,9 @@ function Timeline(props: {
     top = node;
   }
   function returnToday() {
+    if (end()) {
+      selectionHaptic();
+    }
     end.set(undefined);
     top?.reveal({ vertical: "start", animated: !reduceMotion() });
   }
@@ -237,6 +241,9 @@ function Timeline(props: {
     return results;
   });
   function resetFilters() {
+    if (activeFilters().length) {
+      selectionHaptic();
+    }
     changeSearch("");
     search.set("");
     period.set(HISTORY_DAYS);
@@ -434,6 +441,7 @@ function Timeline(props: {
               label={tr("上一记录日")}
               disabled={!index()?.previous}
               id="focus-prev"
+              feedback="selection"
               run={() => move(index()?.previous)}
             />
             <Button
@@ -488,6 +496,7 @@ function Timeline(props: {
               label={tr("下一记录日")}
               disabled={!index()?.next}
               id="focus-next"
+              feedback="selection"
               run={() => move(index()?.next)}
             />
           </View>
@@ -535,6 +544,7 @@ function Timeline(props: {
                 variant="tonal"
                 size="compact"
                 id={activeFilters().length === 1 ? "clear-record-filters" : `remove-${item().key}`}
+                feedback="selection"
                 run={() => item().remove()}
               />
             )}
@@ -614,6 +624,7 @@ function Timeline(props: {
                   id={`body-${k}`}
                   size="compact"
                   selected={kind() === k}
+                  feedback={k === "body" && weightsOnly() ? "selection" : undefined}
                   run={() => select(k)}
                 />
               ))}
@@ -622,6 +633,7 @@ function Timeline(props: {
                   label={tr("只看有称重的日子")}
                   size="compact"
                   selected={weightsOnly()}
+                  feedback="selection"
                   run={() => {
                     weightsOnly.set(!weightsOnly());
                   }}

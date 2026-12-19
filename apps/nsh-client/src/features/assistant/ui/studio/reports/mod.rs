@@ -153,7 +153,9 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
                                 |s| s.bg(color::accent().opacity(0.10)),
                             )
                             .on_press(move || {
-                                haptic(nsh_core::Haptic::Selection);
+                                if key.get_untracked().as_ref() != Some(&name) {
+                                    crate::ui::haptics::selection();
+                                }
                                 selected.set(Some(label.clone()));
                                 key.set(Some(name.clone()));
                                 prior.set(false);

@@ -420,7 +420,7 @@ pub(super) fn price_editor_after_close(
                     .child(
                         Btn::primary()
                             .label(|| s().update_price.into())
-                            .on_press(move || {
+                            .on_save(move || {
                                 let proposal = || -> Result<Quote, holdings::Error> {
                                     Ok(Quote {
                                         security: sec.id.clone(),
@@ -433,7 +433,9 @@ pub(super) fn price_editor_after_close(
                                             .ok_or(holdings::Error::Invalid)?,
                                     })
                                 };
-                                match proposal().and_then(|q| finance::set_quote(&q)) {
+                                let result = proposal().and_then(|q| finance::set_quote(&q));
+                                let saved = result.is_ok();
+                                match result {
                                     Ok(()) => {
                                         dismiss_keyboard();
                                         open.set(false);
@@ -444,6 +446,7 @@ pub(super) fn price_editor_after_close(
                                         error.set(Some(failure(&cause).into()));
                                     }
                                 }
+                                saved
                             })
                             .style_when(move || calendar.get(), |s| s.hidden()),
                     );
@@ -635,11 +638,13 @@ pub(super) fn holding_editor_after_close(
                                     || original_name.with(|saved| saved == trimmed)
                                     || rename_conflict.with(Option::is_some)
                             })
-                            .on_press(move || {
+                            .on_save(move || {
                                 let trimmed = name.get_untracked();
                                 // Release the Stored borrow before the ledger publishes its new snapshot.
                                 let id = sec_id.get();
-                                match finance::rename_security(&id, &trimmed) {
+                                let result = finance::rename_security(&id, &trimmed);
+                                let saved = result.is_ok();
+                                match result {
                                     Ok(()) => {
                                         dismiss_keyboard();
                                         open.set(false);
@@ -650,6 +655,7 @@ pub(super) fn holding_editor_after_close(
                                         error.set(Some(failure(&cause).into()));
                                     }
                                 }
+                                saved
                             }),
                     );
                 task_sheet(
@@ -978,7 +984,7 @@ pub(super) fn trade_edit_editor_after_close(
                                                 || price.get().trim().is_empty()
                                         })
                             })
-                            .on_press(move || {
+                            .on_press_silent(move || {
                                 if panel.get_untracked() != EditPanel::Main {
                                     panel.set(EditPanel::Main);
                                     return;
@@ -1011,7 +1017,10 @@ pub(super) fn trade_edit_editor_after_close(
                                         ..old
                                     })
                                 };
-                                match build().and_then(|updated| finance::update_trade(&updated)) {
+                                let result =
+                                    build().and_then(|updated| finance::update_trade(&updated));
+                                crate::ui::haptics::outcome(result.is_ok());
+                                match result {
                                     Ok(()) => {
                                         dismiss_keyboard();
                                         open.set(None);
@@ -1213,7 +1222,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
                         Btn::primary()
                             .label(|| copy("Save trade", "保存交易").into())
                             .disabled(move || cash.get().is_none())
-                            .on_press(move || {
+                            .on_save(move || {
                                 dismiss_keyboard();
                                 let chosen_kind = kind.get_untracked();
                                 let amounts = match TradeAmounts::parse(
@@ -1226,12 +1235,12 @@ pub(crate) fn add_trade_host() -> AnyElement {
                                     Ok(parsed) => parsed,
                                     Err(msg) => {
                                         error.set(Some(msg.to_owned()));
-                                        return;
+                                        return false;
                                     }
                                 };
                                 let Some(settlement) = cash.get_untracked() else {
                                     error.set(Some(s().holding_cash_error.to_owned()));
-                                    return;
+                                    return false;
                                 };
                                 let now = clock::now_ms();
                                 let trade = Trade {
@@ -1245,7 +1254,9 @@ pub(crate) fn add_trade_host() -> AnyElement {
                                     fee: amounts.fee,
                                     cash: Some(settlement),
                                 };
-                                match finance::add_trade(None, &trade) {
+                                let result = finance::add_trade(None, &trade);
+                                let saved = result.is_ok();
+                                match result {
                                     Ok(()) => {
                                         close_now();
                                         show_toast(copy("Trade saved", "交易已保存"), None);
@@ -1254,6 +1265,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
                                         error.set(Some(failure(&cause).to_owned()));
                                     }
                                 }
+                                saved
                             }),
                     )
                     .child(

@@ -466,15 +466,12 @@ fn editor(
                                                     || !capture::ready(d)
                                             })
                                     })
-                                    .on_press(move || {
+                                    .on_save(move || {
                                         let result =
                                             assistant::confirm_capture(&draft.get_untracked());
-                                        if result.is_ok() {
-                                            haptic(nsh_core::Haptic::Notification(
-                                                nsh_core::HapticNotification::Success,
-                                            ));
-                                        }
+                                        let saved = result.is_ok();
                                         error.try_set(result.err());
+                                        saved
                                     })
                                     .flex_grow(1.0)
                                     .min_h(px(48.0)),

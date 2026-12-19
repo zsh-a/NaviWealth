@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use nsh_base::{ButtonElement, ToggleElement, button, toggle};
-use nsh_core::{Haptic, HapticImpact, prelude::*};
+use nsh_core::prelude::*;
 
 use super::{
     Typo,
@@ -16,14 +16,6 @@ use super::{
     material::control_face,
     theme::{Type, color, material, motion, size},
 };
-
-pub(super) fn save_feedback(saved: bool) {
-    haptic(Haptic::Notification(if saved {
-        HapticNotification::Success
-    } else {
-        HapticNotification::Error
-    }));
-}
 
 /// What a button means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -202,9 +194,9 @@ impl Btn {
     /// The button, calling `press` when pressed.
     pub fn on_press(self, press: impl Fn() + 'static) -> ButtonElement {
         let primary = self.variant == Variant::Primary;
-        self.build(move || {
+        self.on_press_silent(move || {
             if primary {
-                haptic(Haptic::Impact(HapticImpact::Light));
+                super::haptics::impact();
             }
             press();
         })
@@ -212,10 +204,11 @@ impl Btn {
 
     /// Synchronous saves signal the outcome rather than the tap.
     pub fn on_save(self, save: impl Fn() -> bool + 'static) -> ButtonElement {
-        self.build(move || save_feedback(save()))
+        self.on_press_silent(move || super::haptics::outcome(save()))
     }
 
-    fn build(self, press: impl Fn() + 'static) -> ButtonElement {
+    /// The handler owns feedback when a confirmation or another step comes first.
+    pub(crate) fn on_press_silent(self, press: impl Fn() + 'static) -> ButtonElement {
         let Btn {
             variant,
             size,
@@ -392,7 +385,7 @@ impl IconBtn {
             })
             .on_press(move || {
                 if matches!(variant, Variant::Primary) {
-                    haptic(Haptic::Impact(HapticImpact::Light));
+                    super::haptics::impact();
                 }
                 press();
             })
@@ -441,7 +434,12 @@ pub fn chip(
         .on_press_up(move || {
             press_motion(scale, false, motion::PRESS_SCALE);
         })
-        .on_change(move |_: &bool| press())
+        .on_change(move |_: &bool| {
+            if !selected() {
+                super::haptics::selection();
+            }
+            press();
+        })
         .bind_scale(&scale)
         .min_w(px(52.0))
         .min_h(px(size::SMALL))

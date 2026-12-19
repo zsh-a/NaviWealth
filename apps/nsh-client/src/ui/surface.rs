@@ -143,7 +143,6 @@ pub fn disclosure(open: Signal<bool>, label: impl Fn() -> SharedString + 'static
     button()
         .expanded(move || Some(open.get()))
         .on_press(move || {
-            haptic(Haptic::Selection);
             open.update(|open| *open = !*open);
         })
         .flex_row()

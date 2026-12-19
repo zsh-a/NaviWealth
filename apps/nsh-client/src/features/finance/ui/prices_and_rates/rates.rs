@@ -97,17 +97,17 @@ fn manual_rate_form(
             error.set(Some(
                 copy("Enter a positive exchange rate", "请输入大于 0 的汇率").into(),
             ));
-            return;
+            return false;
         };
         let Ok(chosen) = day.get_untracked().parse::<jiff::civil::Date>() else {
             error.set(Some(copy("Choose a valid date", "请选择有效日期").into()));
-            return;
+            return false;
         };
         if chosen > clock::today().0 {
             error.set(Some(
                 copy("Date cannot be in the future", "日期不能晚于今天").into(),
             ));
-            return;
+            return false;
         }
         if range.is_some_and(|(from, to)| !(from.0..=to.0).contains(&chosen)) {
             error.set(Some(
@@ -117,7 +117,7 @@ fn manual_rate_form(
                 )
                 .into(),
             ));
-            return;
+            return false;
         }
         let c = selected.get_untracked();
         let row = FxRate {
@@ -131,8 +131,12 @@ fn manual_rate_form(
                 dismiss_keyboard();
                 open.set(false);
                 toast::show_toast(copy("Exchange rate saved", "汇率已保存"), None);
+                true
             }
-            Err(e) => error.set(Some(e)),
+            Err(e) => {
+                error.set(Some(e));
+                false
+            }
         }
     };
     sheet::task_sheet(
@@ -213,7 +217,7 @@ fn manual_rate_form(
                 move || {
                     Btn::primary()
                         .label(|| copy("Save rate", "保存汇率").into())
-                        .on_press(save)
+                        .on_save(save)
                 },
             )),
     )

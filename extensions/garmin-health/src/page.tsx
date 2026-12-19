@@ -275,6 +275,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
         <IconAction
           id="garmin-day-prev"
+          feedback="selection"
           icon="back"
           label={tr("前一天")}
           disabled={!previous()}
@@ -288,6 +289,7 @@ function DayPage(props: NativePageProps & { initialDay: string }) {
         </View>
         <IconAction
           id="garmin-day-next"
+          feedback="selection"
           icon="chevron"
           label={tr("后一天")}
           disabled={!next()}
@@ -436,6 +438,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
           <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "stretch" }}>
             <IconAction
               id="garmin-window-prev"
+              feedback="selection"
               icon="back"
               label={tr("前段")}
               disabled={!prior()}
@@ -453,6 +456,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
             </View>
             <IconAction
               id="garmin-window-next"
+              feedback="selection"
               icon="chevron"
               label={tr("后段")}
               disabled={!later()}

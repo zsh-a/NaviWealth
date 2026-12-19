@@ -10,6 +10,7 @@ pub mod design;
 pub mod feedback;
 pub mod field;
 pub mod figures;
+pub(crate) mod haptics;
 pub mod icons;
 pub mod material;
 pub mod segmented;

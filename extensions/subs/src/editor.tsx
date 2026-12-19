@@ -6,6 +6,7 @@ import {
   DesignText,
   FocusBand,
   Note,
+  outcomeHaptic,
   palette,
   Tabs,
   textStyle,
@@ -60,6 +61,10 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
     placeholderColor: p().muted,
     caretColor: p().accentInk,
   });
+  function failed(message: string) {
+    outcomeHaptic(false);
+    problem.set(message);
+  }
   function store(key: string, plan: Plan | null) {
     if (busy() || props.active === false) {
       return;
@@ -71,26 +76,36 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
       delete plans[key];
     }
     busy.set(true);
-    void setPreference(props.extension, props.scope, "plans", plans, data.storage.plans ?? null)
-      .then(props.close)
-      .catch(() => {
+    void setPreference(
+      props.extension,
+      props.scope,
+      "plans",
+      plans,
+      data.storage.plans ?? null,
+    ).then(
+      () => {
+        outcomeHaptic(true);
+        props.close();
+      },
+      () => {
         busy.set(false);
-        problem.set(tr("未能保存，请返回列表重新打开。"));
-      });
+        failed(tr("未能保存，请返回列表重新打开。"));
+      },
+    );
   }
   function save() {
     const label = name().trim();
     const minor = parseMinor(amount());
     if (!label || label.length > 80 || /\p{Cc}/u.test(label)) {
-      problem.set(tr("请填写名称，最多 80 个字符。"));
+      failed(tr("请填写名称，最多 80 个字符。"));
       return;
     }
     if (minor === null) {
-      problem.set(tr("请输入大于零的人民币金额，最多两位小数。"));
+      failed(tr("请输入大于零的人民币金额，最多两位小数。"));
       return;
     }
     if (due() < data.today) {
-      problem.set(tr("请选择今天或之后的扣款日。"));
+      failed(tr("请选择今天或之后的扣款日。"));
       return;
     }
     const existing = readPlans(data);
@@ -100,7 +115,7 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
         ([id, plan]) => id !== bill?.key && validPlan(plan) && !plan.payee && plan.name === label,
       )
     ) {
-      problem.set(tr("已有同名计划，请修改名称。"));
+      failed(tr("已有同名计划，请修改名称。"));
       return;
     }
     let key = bill?.key;
@@ -199,6 +214,7 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
             label={tr("顺延至下期")}
             id="advance"
             variant="quiet"
+            feedback="selection"
             run={() => {
               let day = due();
               do {
@@ -213,6 +229,7 @@ export function Editor(props: NativePageProps & { draft: Draft; close: () => voi
       {!!problem() && <Note error>{problem()}</Note>}
       <Action
         primary
+        feedback="none"
         id="save-plan"
         label={candidate ? tr("确认加入") : inactive ? tr("恢复计划") : tr("保存计划")}
         disabled={busy()}

@@ -1,6 +1,5 @@
 import { DesignSegments } from "naviwealth/native";
 import { computed, linkedSignal } from "nsh";
-import { Haptics } from "nsh/mobile";
 
 type TabOption<T extends string> = {
   value: T;
@@ -61,14 +60,6 @@ export function Tabs<T extends string>(props: {
       }}
     />
   );
-}
-
-export function selectionHaptic() {
-  try {
-    Haptics.selection();
-  } catch {
-    // Desktop previews and headless tests have no haptic engine.
-  }
 }
 
 /** Keep a local cursor across refreshes of the same displayed series. A deep

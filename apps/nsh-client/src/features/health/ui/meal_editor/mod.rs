@@ -137,7 +137,7 @@ fn page(draft: Draft) -> NavPage {
                                 .icon(Icon::Check)
                                 .label(move || save_label(draft))
                                 .disabled(move || !draft.can_save())
-                                .on_press(move || draft.save()),
+                                .on_save(move || draft.save()),
                         ),
                 )
                 .child(day_sheet(draft))

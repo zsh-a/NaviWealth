@@ -665,7 +665,7 @@ fn manage(thread: ReadSignal<assistant::ThreadSummary>, error: Signal<Option<Str
     if selected.main || assistant::busy() {
         return;
     }
-    haptic(nsh_core::Haptic::Selection);
+    crate::ui::haptics::selection();
     let prefs = untracked(|| preferences::with(|s| s.topics.clone()));
     let id = selected.id;
     let title = thread_name(false, &selected.title);

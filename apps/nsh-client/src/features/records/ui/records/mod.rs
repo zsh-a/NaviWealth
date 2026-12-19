@@ -108,6 +108,7 @@ fn focus_bar(
             IconBtn::new(Icon::ChevronLeft, || s().previous_day.into())
                 .on_press(move || {
                     if let Some(day) = untracked(|| step(true)) {
+                        crate::ui::haptics::selection();
                         focus.set(Some(day));
                     }
                 })
@@ -125,6 +126,7 @@ fn focus_bar(
             IconBtn::new(Icon::ChevronRight, || s().next_day.into())
                 .on_press(move || {
                     if let Some(day) = untracked(|| step(false)) {
+                        crate::ui::haptics::selection();
                         focus.set(Some(day));
                     }
                 })
