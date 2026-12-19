@@ -662,7 +662,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
 }
 
 #[test]
-fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
+fn historical_reading_rejects_today_only_subscription_costs() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (app, _) = start_in(Some(dir.path()), Vec::new(), None);
     drop(app);
@@ -678,9 +678,13 @@ fn a_published_fact_can_be_cited_by_the_review_reading() -> Result<(), String> {
     app.press_ready("label:Review")?;
     extension_action(&mut app, "open-reading")?;
     extension_action(&mut app, "generate-reading")?;
-    app.wait_for("text:Subscriptions come to ¥246.00 a month.")?;
-    app.wait_for("id:extension-action-reading-fact-1 >> text:Monthly average · 固定支出管理")?;
-    app.wait_for("id:extension-action-reading-fact-1 >> text:¥246.00")?;
+    // A current plan is not evidence of a charge in the selected week.
+    app.wait_for("text:Code READING-FACT")?;
+    let nsh_core::platform::HttpBody::Bytes(body) = &model.requests()[0].body else {
+        panic!("expected a JSON reading request");
+    };
+    assert!(!String::from_utf8_lossy(body).contains("ext:subs."));
+    assert!(!app.shows("id:extension-action-reading-fact-1"));
     Ok(())
 }
 

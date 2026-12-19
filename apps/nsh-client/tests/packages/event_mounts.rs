@@ -237,6 +237,9 @@ fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     let more = "id:extension-action-expand-trackers";
     let sort = "id:extension-action-sort-trackers";
+    // The trackers mount independently. Wait for the summary above them
+    // before measuring where a real tap will land relative to the dock.
+    app.wait_for("id:today-intake")?;
     app.wait_for(more)?;
     app.wait_for("id:tracker-open-haircut")?;
     app.wait_for("label:Water")?;
@@ -287,6 +290,7 @@ fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
     drop(app);
 
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("id:today-intake")?;
     app.wait_for("label:Water")?;
     let y = |id: &str| app.screen().layout(id).unwrap().unwrap().bounds.origin.y.0;
     assert!(y("id:tracker-open-headache") < y("id:tracker-open-coffee"));

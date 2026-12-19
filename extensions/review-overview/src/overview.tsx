@@ -33,7 +33,7 @@ import { readingForPeriod } from "./projection";
 import { ReadingOverview, useOverviewReading } from "./reading";
 import { comparisonLabel } from "./selection";
 import { SpendingStory } from "./story";
-import { MoreLink, PageStack, Panel, Rows } from "./ui";
+import { Footnote, MoreLink, PageStack, Panel, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
 type MetricSummary = Pick<Summary, "current" | "selection" | "health" | "finance" | "dining">;
@@ -138,18 +138,13 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
         note:
           avg === undefined
             ? null
-            : [
-                coverage(current, daily.length),
-                !current.complete_days
-                  ? tr("仅有部分记录")
-                  : goal !== null
-                    ? comparison(avg - goal, " kcal", tr("较目标"))
-                    : previous.average
-                      ? comparison(avg - previous.average.kcal, " kcal", versus)
-                      : null,
-              ]
-                .filter(Boolean)
-                .join(" · "),
+            : !current.complete_days
+              ? tr("仅有部分记录")
+              : goal !== null
+                ? comparison(avg - goal, " kcal", tr("较目标"))
+                : previous.average
+                  ? comparison(avg - previous.average.kcal, " kcal", versus)
+                  : null,
         points: daily.map(({ day, kcal: v }) => ({
           day,
           value: v,
@@ -220,7 +215,12 @@ function Metrics(props: {
         value={c().value ?? tr("未记录")}
         valueTone={c().value ? c().tone : "muted"}
         subtitle={c().value ? c().coverage : undefined}
-        accessibilityLabel={[c().label, c().value ?? tr("本期无记录"), c().value && c().note]
+        accessibilityLabel={[
+          c().label,
+          c().value ?? tr("本期无记录"),
+          c().id === "intake" && c().coverage,
+          c().value && c().note,
+        ]
           .filter(Boolean)
           .join(" · ")}
         run={() => props.open(c().route)}
@@ -274,7 +274,9 @@ function Metrics(props: {
                 value={inspected() ? (inspected()?.amount ?? "—") : (lead()?.value ?? "")}
                 scale="report"
                 caption={
-                  inspected() ? `${lead()?.label} · ${lead()?.value}` : lead()?.note || undefined
+                  inspected()
+                    ? `${lead()?.label} · ${lead()?.value}`
+                    : lead()?.note || lead()?.coverage
                 }
               />
             </View>
@@ -289,6 +291,9 @@ function Metrics(props: {
             dots={lead()?.id === "weight"}
             goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
           />
+          <If when={lead()?.id === "intake" && (inspected() || lead()?.note) && lead()?.coverage}>
+            {(summary) => <Footnote>{summary()}</Footnote>}
+          </If>
         </FocusBand>
         <View style={{ height: 8 }} />
       </If>
