@@ -94,7 +94,7 @@ fn terms(text: &str) -> Vec<String> {
 
 /// Static Model2Vec inference: no model download, LLM request or disk cache.
 /// An unknown-only input has no direction and cannot be a semantic match.
-fn embedding(text: &str) -> Result<Option<Vec<u8>>, String> {
+fn vector(text: &str) -> Result<Vec<f32>, String> {
     use model2vec_rs::model::StaticModel;
     static MODEL: OnceLock<Result<StaticModel, String>> = OnceLock::new();
     let model = MODEL
@@ -111,11 +111,43 @@ fn embedding(text: &str) -> Result<Option<Vec<u8>>, String> {
         })
         .as_ref()
         .map_err(Clone::clone)?;
-    let vector = model.encode_single(&text.to_lowercase());
+    Ok(model.encode_single(&text.to_lowercase()))
+}
+
+fn embedding(text: &str) -> Result<Option<Vec<u8>>, String> {
+    let vector = vector(text)?;
     Ok(vector
         .iter()
         .any(|v| *v != 0.)
         .then(|| vector.into_iter().flat_map(f32::to_ne_bytes).collect()))
+}
+
+pub(super) fn mentions_spending(query: &str) -> bool {
+    terms(query).iter().any(|word| word == "消费")
+}
+
+/// Rank the visible observations themselves, not a list of possible questions.
+/// Both vectors are normalized by the same local model as memory search.
+pub(super) fn observations(query: &str, labels: &[String]) -> Result<Vec<usize>, String> {
+    if labels.is_empty() {
+        return Ok(Vec::new());
+    }
+    let keywords = terms(query);
+    let query = vector(query)?;
+    let mut hits = Vec::new();
+    for (i, label) in labels.iter().enumerate() {
+        let exact = terms(label).iter().any(|t| keywords.contains(t));
+        let similarity: f32 = query.iter().zip(vector(label)?).map(|(a, b)| a * b).sum();
+        if exact || f64::from(similarity) >= MIN_SIMILARITY {
+            hits.push((i, exact, similarity));
+        }
+    }
+    hits.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.total_cmp(&a.2)));
+    Ok(hits
+        .into_iter()
+        .take(MAX_RELATED)
+        .map(|(i, _, _)| i)
+        .collect())
 }
 
 fn index(rows: &[Memory], cancel: &CancellationToken) -> Result<Connection, String> {

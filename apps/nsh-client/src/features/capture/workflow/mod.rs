@@ -252,9 +252,13 @@ fn record_ready(draft: &Draft, i: usize, r: &Record) -> bool {
         Record::Meal {
             estimate,
             source_image,
+            payment,
             ..
         } => {
-            draft.meal_photo(*source_image).is_ok()
+            payment
+                .as_ref()
+                .is_none_or(|p| p.valid() && draft.extension_origin.is_none())
+                && draft.meal_photo(*source_image).is_ok()
                 && !estimate.foods.is_empty()
                 && estimate.foods.iter().all(|f| f.validate().is_ok())
         }

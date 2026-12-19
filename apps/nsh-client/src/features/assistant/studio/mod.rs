@@ -27,8 +27,6 @@ pub(super) fn overview(id: &str, name: &str, args: &Value) -> Result<(), String>
         if request.rows(request.current).is_empty() {
             return Ok(());
         }
-        // A summary tool allows a free-text response. Only analyze_records
-        // asks for a structured highlight and replaces the streamed reply.
         let report = request.summarize(&request.evidence())?;
         append_overview(id, Exhibit::HealthOverview(report))
     }
@@ -214,7 +212,10 @@ pub struct Workspace {
     pub plan: Option<Plan>,
     pub routines: Vec<Plan>,
     pub skills: Vec<skills::Skill>,
-    pub skill_scope: Option<skills::Scope>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub today_skill: Option<usize>,
+    #[serde(rename = "skill_scope", skip_serializing_if = "Option::is_none")]
+    pub skill: Option<skills::SkillName>,
 }
 impl Workspace {
     pub fn empty(&self) -> bool {
@@ -233,8 +234,9 @@ impl Workspace {
             || self.lens.as_ref().is_some_and(|l| !l.valid())
             || self.routines.len() > 12
             || self.skills.len() > 12
+            || self.today_skill.is_some_and(|i| i >= self.skills.len())
             || self.skills.iter().any(|s| !s.valid())
-            || self.skill_scope.as_ref().is_some_and(|s| !s.valid())
+            || self.skill.as_ref().is_some_and(|s| !s.valid())
             || self.routines.iter().chain(&self.plan).any(|p| !p.valid())
         {
             return Err("invalid_workspace".into());
@@ -289,7 +291,7 @@ pub use explain::Explanation;
 mod planning;
 pub(crate) use planning::routine_sources;
 pub(crate) mod skills;
-pub use analysis::{Dimension, Exhibit, Report, Request, Spending, Total};
+pub use analysis::{Block, Dimension, Exhibit, Report, Request, Spending, Total};
 use analysis::{Focus, periods};
 pub use planning::{Link, Plan, When, advance, other_routines, propose_plan, skip};
 
@@ -300,7 +302,7 @@ fn running(session_id: &str) -> Result<Session, String> {
 }
 impl Session {
     // Local reports between a failed turn and its retry belong to neither
-    // the new tool results nor the new reply's structured highlight.
+    // the new tool results nor the new reply's fact references.
     fn attempt_messages(&self) -> impl Iterator<Item = &Message> {
         self.messages
             .iter()
@@ -328,7 +330,7 @@ fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
     let text = match &exhibit {
         Exhibit::Portfolio(_) => copy("Net worth", "净资产概览"),
         Exhibit::Report(r) | Exhibit::HealthOverview(r) => r.request.group.title(),
-        Exhibit::Skill(skill) => skill.scope.title.clone(),
+        Exhibit::Skill(skill) => skill.name.title.clone(),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
     };
     if s.messages.is_empty() && !s.workspace.named {
@@ -459,7 +461,7 @@ pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, S
             .find(|m| m.role == Role::User)
             .and_then(|m| m.lens.as_ref())
     });
-    let fields = if !group.health()
+    let mut fields = if !group.health()
         && lens
             .is_none_or(|l| matches!(l.source.as_str(), "today" | "assets" | "records" | "review"))
     {
@@ -467,19 +469,30 @@ pub fn analyze(session: &str, args: &Value, group: Dimension) -> Result<Value, S
     } else {
         args.clone()
     };
-    show_report(session, refine(&fields, lens, group)?)
+    let blocks: Vec<Block> = fields
+        .as_object_mut()
+        .and_then(|o| o.remove("blocks"))
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| "invalid_tool_arguments")?
+        .unwrap_or_default();
+    if !Block::valid(&blocks) {
+        return Err("invalid_tool_arguments".into());
+    }
+    show_report(session, refine(&fields, lens, group)?, blocks)
 }
 
-pub fn show_report(session: &str, request: Request) -> Result<Value, String> {
+fn show_report(session: &str, request: Request, blocks: Vec<Block>) -> Result<Value, String> {
     if !request.valid() {
         return Err("invalid_date".into());
     }
     let rows = request.evidence();
-    let report = request.summarize(&rows)?;
+    let mut report = request.summarize(&rows)?;
+    report.blocks = blocks;
     let explanation = Explanation::from_rows(&report, &rows)?;
     let mut s = running(session)?;
     let facts = |total: &Total| json!({"count":total.count,"value":total.figure(&request)});
-    let result = json!({"display":"Native report with exact values, comparison and source rows already displayed. If answering this report, return only JSON with highlight set to change, leader, coverage, drivers, trend or scenario. Only select highlights present in the analysis. Scenarios are hypothetical, not confirmed changes. The app writes the sentence using verified values. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
+    let result = json!({"display":"Native report and sources displayed. Explain freely in the owner's language. In your answer use {{current}}, {{previous}}, {{change}}, {{leader}}, {{coverage}}, {{drivers}}, {{trend}} or {{scenario}} for figures from the latest report. Do not type digits yourself; lines with unverified numbers are omitted. Scenarios are hypothetical. Counts are recorded days for health, otherwise transactions. Repeat shows merchants with multiple entries, totals cover all matched entries. Paired compares observed days only, not causality.",
         "analysis":explanation.facts(&request),
         "request":request,"current":facts(&report.now),"previous":facts(&report.before),"groups_total":report.group_count,
         "groups":report.groups.iter().map(|g|json!({"key":g.name,"current":facts(&g.now),"previous":facts(&g.before)})).collect::<Vec<_>>()});
@@ -501,7 +514,12 @@ pub fn local_report(request: Request) -> Result<(), String> {
     if busy() {
         return Err(copy("Wait for the current task", "请等待任务结束"));
     }
-    show_report(&selected_segment().ok_or("session_missing")?, request).map(drop)
+    show_report(
+        &selected_segment().ok_or("session_missing")?,
+        request,
+        vec![],
+    )
+    .map(drop)
 }
 pub(crate) mod insights;
 
@@ -511,7 +529,8 @@ pub fn has_report(session: &Session) -> bool {
         .any(|m| matches!(m.exhibit.as_deref(), Some(Exhibit::Report(_))))
 }
 
-/// A report answer selects a fact, never arbitrary model-authored amounts.
+/// Free commentary can reference multiple exact host facts. Never stream
+/// an unfinished claim or publish a line with a model-authored figure.
 pub fn narrative(session: &Session, text: String) -> String {
     let Some(report) = session
         .attempt_messages()
@@ -522,15 +541,31 @@ pub fn narrative(session: &Session, text: String) -> String {
     else {
         return text;
     };
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Answer {
-        highlight: String,
+    let mut facts = BTreeMap::new();
+    let mut answer = String::new();
+    for line in text.lines() {
+        if line.chars().any(char::is_numeric) {
+            continue;
+        }
+        let mut parts = line.split("{{");
+        let mut rendered = parts.next().unwrap_or_default().to_owned();
+        let valid = parts.all(|token| {
+            let Some((key, rest)) = token.split_once("}}") else {
+                return false;
+            };
+            let Some(fact) = facts.entry(key).or_insert_with(|| report.fact(key)) else {
+                return false;
+            };
+            rendered.push_str(fact);
+            rendered.push_str(rest);
+            true
+        });
+        if valid && answer.len() + rendered.len() < 64 * 1024 {
+            answer.push_str(&rendered);
+            answer.push('\n');
+        }
     }
-    let Ok(answer) = serde_json::from_str::<Answer>(text.trim()) else {
-        return String::new();
-    };
-    report.fact(&answer.highlight).unwrap_or_default()
+    answer.trim().to_owned()
 }
 
 impl Report {
@@ -540,6 +575,8 @@ impl Report {
         let current = self.now.figure(r);
         let previous = self.before.figure(r);
         match key {
+            "current" => Some(current),
+            "previous" => Some(previous),
             "drivers" | "trend" | "scenario" => self.explanation()?.highlight(r, key),
             "coverage" => Some(format!(
                 "{} {} · {} {} {}",

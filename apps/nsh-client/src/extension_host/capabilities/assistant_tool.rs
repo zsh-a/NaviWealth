@@ -121,6 +121,10 @@ pub struct RegisteredTools {
 }
 
 impl RegisteredTools {
+    /// Individual bindings and the shared published-facts tool.
+    #[cfg(test)]
+    pub(crate) const MAX_SPECS: usize = MAX_TOOLS + 1;
+
     pub fn capture() -> Self {
         let mut bindings = Vec::new();
         let mut fact_providers = Vec::new();
@@ -204,12 +208,6 @@ impl RegisteredTools {
             bindings,
             fact_providers,
         }
-    }
-
-    /// Skills may request published facts or a granted, read-only context.
-    /// Never route a skill to a model provider or a general extension action.
-    pub(crate) fn context_name(name: &str) -> bool {
-        name == FACTS_TOOL || name.starts_with(CONTEXT_PREFIX)
     }
 
     pub fn specs(&self) -> Vec<ToolSpec> {

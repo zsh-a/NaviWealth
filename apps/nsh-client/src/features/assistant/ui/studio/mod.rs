@@ -85,7 +85,7 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
     let ws = computed(work::workspace);
     view()
         .gap_1()
-        .child(dynamic(move || ws.get().skill_scope.map(skills::scope)))
+        .child(dynamic(move || ws.get().skill.map(skills::active)))
         .child(when(
             move || ws.with(|w| !w.references.is_empty()),
             move || {
@@ -1456,4 +1456,8 @@ fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoElement {
 }
 
 mod insights;
-pub(crate) use insights::today_notice;
+pub(crate) fn today_notice() -> impl IntoElement {
+    view()
+        .child(skills::today())
+        .child(insights::today_notice())
+}

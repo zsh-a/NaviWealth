@@ -139,8 +139,9 @@ impl Default for Limits {
     }
 }
 
-/// Maximum schema count for a single bounded request, including extensions.
-pub const MAX_TOOLS: usize = 32;
+/// Transport ceiling, large enough for the full extension registry plus
+/// built-ins. The host must not silently truncate a tool list to fit.
+pub const MAX_TOOLS: usize = 128;
 /// Bound the result before counting a host call as successful.
 pub const MAX_TOOL_RESULT_BYTES: usize = 64_000;
 

@@ -40,13 +40,13 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
             "analyze_records",
             json!({"group":"category","period":"week","filter":"Coffee","exclude":"skip","omit_largest":true}),
         ),
-        Reply::Text(r#"{"highlight":"coverage"}"#),
+        Reply::Text("{{coverage}}"),
         Reply::Tool(
             "b",
             "analyze_records",
-            json!({"group":"merchant","also_exclude":"gear"}),
+            json!({"group":"merchant","also_exclude":"gear","blocks":["groups","comparison"]}),
         ),
-        Reply::Text(r#"{"highlight":"leader"}"#),
+        Reply::Text("Start here: {{leader}}. Total: {{current}}."),
         Reply::Tool(
             "review",
             "propose_review_plan",
@@ -72,9 +72,16 @@ fn follow_up_and_dependent_review_keep_scope_and_recheck_sources() -> Result<(),
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(totals(), [2500]);
     send(&mut app, "By merchant, also leave out gear.")?;
-    app.wait_for("text:/Highest spending · Coffee B/")?;
+    app.wait_for("text:/Start here: Highest spending · Coffee B.*Total: ¥18/")?;
     app.wait_for_gone("text:Stop", GONE)?;
     assert_eq!(totals(), [2500, 1800]);
+    assert!(
+        records(dir.path(), "assistant_sessions")[0]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["exhibit"]["Report"]["blocks"] == json!(["groups", "comparison"]))
+    );
     send(
         &mut app,
         "Include gear again. Plan a category review then zoom in on the top category.",
@@ -595,7 +602,7 @@ fn spending_drivers_reconcile_and_scenarios_never_change_the_ledger() -> Result<
                 "group":"merchant","from":end.plus_days(-8),"to":end,"reduce_percent":25
             }),
         ),
-        Reply::Text(r#"{"highlight":"scenario"}"#),
+        Reply::Text("{{scenario}}"),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
@@ -690,19 +697,19 @@ fn spending_default_is_confirmed_previewed_and_overridable() -> Result<(), Strin
             "analyze_records",
             json!({"group":"merchant","period":"month"}),
         ),
-        Reply::Text(r#"{"highlight":"coverage"}"#),
+        Reply::Text("{{coverage}}"),
         Reply::Tool(
             "normal",
             "analyze_records",
             json!({"group":"merchant","period":"month"}),
         ),
-        Reply::Text(r#"{"highlight":"coverage"}"#),
+        Reply::Text("{{coverage}}"),
         Reply::Tool(
             "override",
             "analyze_records",
             json!({"group":"merchant","period":"month","exclude":""}),
         ),
-        Reply::Text(r#"{"highlight":"coverage"}"#),
+        Reply::Text("{{coverage}}"),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
@@ -766,8 +773,8 @@ fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -
             "plan",
             "plan_work",
             json!({"steps":[
-                {"tool":"read_records","purpose":"Check accounts"},
-                {"tool":"summarize_finances","purpose":"Compare spending"}
+                {"tool":"summarize_finances","purpose":"Compare spending"},
+                {"tool":"read_records","purpose":"Check accounts"}
             ]}),
         ),
         Reply::Tool("accounts", "read_records", json!({"kind":"accounts"})),
@@ -816,13 +823,13 @@ fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -
 }
 
 #[test]
-fn a_skill_needs_an_owner_save_and_an_explicit_send_with_just_its_tools() -> Result<(), String> {
+fn a_saved_skill_uses_the_same_tools_as_chat_after_restart() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let provider = Provider::new(vec![
         Reply::Tool(
             "create",
             "propose_skill",
-            json!({"title":"My monthly sleep","prompt":"Compare sleep last month.","tools":["summarize_health"]}),
+            json!({"title":"My monthly sleep","prompt":"Compare sleep last month."}),
         ),
         Reply::Text("Review the suggested skill."),
         Reply::Tool(
@@ -838,12 +845,12 @@ fn a_skill_needs_an_owner_save_and_an_explicit_send_with_just_its_tools() -> Res
     send(&mut app, "Make a reusable skill for last month's sleep.")?;
     app.wait_for("text:Review the suggested skill.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.wait_for("text:Read-only tools · Health")?;
+    app.wait_for("text:Compare sleep last month.")?;
     assert!(!app.shows("text:Saved in Plans"));
     app.press_ready("text:Save skill")?;
     app.wait_for("text:Saved in Plans")?;
     app.press_ready("text:Open in composer")?;
-    app.wait_for("id:skill-scope")?;
+    app.wait_for("id:active-skill")?;
     assert_eq!(
         app.screen().input_text("label:Message")?,
         Some("Compare sleep last month.")
@@ -856,22 +863,16 @@ fn a_skill_needs_an_owner_save_and_an_explicit_send_with_just_its_tools() -> Res
         None,
     );
     app.press_ready("label:Personal Agent")?;
-    app.wait_for("id:skill-scope")?;
+    app.wait_for("id:active-skill")?;
     app.press_ready("label:Send message")?;
     app.wait_for("text:Sleep review finished.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let requests = provider.requests();
     for request in &requests[2..] {
-        let names = request["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v["function"]["name"].as_str().unwrap())
-            .collect::<Vec<_>>();
-        assert_eq!(names, ["plan_work", "summarize_health"]);
-        assert!(!request["tools"].to_string().contains("dining_currency"));
+        assert_eq!(request["tools"], requests[0]["tools"]);
+        assert!(request["tools"].to_string().contains("dining_currency"));
     }
-    assert!(!app.shows("id:skill-scope"));
+    assert!(!app.shows("id:active-skill"));
     send(&mut app, "Thanks")?;
     app.wait_for("text:Normal turn.")?;
     assert!(
@@ -879,5 +880,111 @@ fn a_skill_needs_an_owner_save_and_an_explicit_send_with_just_its_tools() -> Res
             .to_string()
             .contains("propose_record")
     );
+    Ok(())
+}
+
+#[test]
+fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let entry = Entry {
+        id: "lunch-payment".into(),
+        at: today().0.at(12, 0, 0, 0),
+        payee: "City Cafe".into(),
+        note: String::new(),
+        source: Source::Manual,
+    };
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    let payment = journal::spend(entry, &cash, &defaults::expense("餐饮"), 3600).unwrap();
+    repository::save(&db, &payment).unwrap();
+    let links = || {
+        db.query_row("SELECT count(*) FROM meal_payments", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    let proposal = json!({"text":"Lunch at City Cafe","records":[{
+        "kind":"meal","day":today(),"slot":"lunch",
+        "existing_payment":{"id":"lunch-payment","diners":2,"delivery":true},
+        "meal":{"title":"Rice","source_image":null,"foods":[
+            {"name":"White rice","grams":150,"per_100g":{"kcal":130,"protein":2.7,"carbs":28,"fat":0.3}}]}
+    }]});
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "skill",
+            "propose_skill",
+            json!({
+            "title":"Lunch review","prompt":"Record my rice lunch. Link the City Cafe delivery for two."}),
+        ),
+        Reply::Text("Check this skill."),
+        Reply::Tool("timeline", "read_records", json!({"kind":"timeline"})),
+        Reply::Tool("meal", "propose_record", proposal.clone()),
+        Reply::Tool("after", "read_records", json!({"kind":"timeline"})),
+        Reply::Tool("repeated", "propose_record", proposal),
+        Reply::Text("Already linked."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Prepare a reusable lunch review.")?;
+    app.wait_for("text:Check this skill.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Save skill")?;
+    app.press_ready("text:Open in composer")?;
+    app.wait_for("id:active-skill")?;
+    assert_eq!(provider.requests().len(), 2);
+    app.press_ready("label:Send message")?;
+    app.wait_for("text:Remove payment link")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(links(), 0);
+    assert!(stored_meals(dir.path()).is_empty());
+    let req = provider.requests();
+    let tools = req[2]["tools"].to_string();
+    assert!(tools.contains("existing_payment") && tools.contains("memory_search"));
+    assert!(tools.contains("web_search") && tools.contains("dining_currency"));
+    let last = |request: &Value| -> Value {
+        let msg = request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|v| v["role"] == "tool")
+            .unwrap();
+        serde_json::from_str(msg["content"].as_str().unwrap()).unwrap()
+    };
+    assert_eq!(last(&req[3])["records"][0]["can_link"], true);
+    let mut changed = payment.clone();
+    changed.payee = "Another cafe".into();
+    repository::save(&db, &changed).unwrap();
+    app.press_ready("text:Confirm and save")?;
+    app.wait_for("text:/Payment changed/")?;
+    assert_eq!(links(), 0);
+    assert!(stored_meals(dir.path()).is_empty());
+    assert_eq!(records(dir.path(), "capture_drafts").len(), 1);
+    repository::save(&db, &payment).unwrap();
+    app.press_ready("text:Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+    assert_eq!(links(), 1);
+    assert_eq!(repository::transactions(&db).unwrap(), [payment]);
+    send(&mut app, "Check the link again.")?;
+    app.wait_for("text:Already linked.")?;
+    let req = provider.requests();
+    let rows = last(&req[5]);
+    assert_eq!(rows["records"][0]["can_link"], false);
+    assert_eq!(rows["records"][1]["linked_payment_id"], "lunch-payment");
+    assert_eq!(rows["records"][1]["diners"], 2);
+    assert_eq!(rows["records"][1]["delivery"], true);
+    assert!(
+        req[6]["messages"]
+            .to_string()
+            .contains("payment_unavailable")
+    );
+    assert!(records(dir.path(), "capture_drafts").is_empty());
     Ok(())
 }

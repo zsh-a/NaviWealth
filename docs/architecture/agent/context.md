@@ -13,8 +13,8 @@ A segment holds at most 4 MiB; local history holds up to 256 MiB and 4,096 segme
 An empty composer can inherit a page, selected report or record. The owner can remove it, choose one period or report and attach up to four references. Message excerpts exclude images and folded content. Save selection at Send. Late results cannot add evidence to a submitted request.
 
 - **Date:** starting from Records carries the selected day into the message and any retry. Keep unrelated drafts separate. If the model proposes a different day, resolve it per row before confirmation.
-- **Memory:** match locally after typing pauses. Preselect at most three strong matches. Removing a memory excludes its revision from subsequent lookup on this turn and retries. Conflicting suggestions still disable extra lookup. Recheck the [exact revision](memory.md) on retry; never silently substitute a revision.
-- **Local findings:** offer up to three relevant dated snapshots, initially unchecked. Selecting one does not create a memory.
+- **Memory:** match locally after typing pauses. Preselect at most three strong matches. Removing a memory excludes its revision from subsequent lookup on this turn and retries. Conflicting suggestions still disable extra lookup. Share the approved text, validity interval and source session. Recheck the [exact revision](memory.md) on retry; never silently substitute a revision.
+- **Local findings:** rank visible findings and personal baselines by text overlap and local semantic similarity to the question. Offer up to three dated snapshots, initially unchecked. Selecting one does not create a memory.
 - **History:** budget supplemental excerpts by prompt size and image presence. Select newest first, then restore chronological order. Do not duplicate the active transcript when native history exists.
 
 ## Compaction

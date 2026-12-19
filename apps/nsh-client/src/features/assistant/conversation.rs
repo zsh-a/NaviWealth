@@ -155,14 +155,11 @@ fn start_prompt(fill: impl FnOnce(&mut ComposerEdit)) -> Result<(), String> {
 }
 
 pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
-    skill
-        .scope
-        .check_available(&crate::extension_host::RegisteredTools::capture())?;
     start_prompt(|edit| {
-        edit.draft.workspace.skill_scope = Some(skill.scope.clone());
+        edit.draft.workspace.skill = Some(skill.name.clone());
         edit.draft.text = skill.prompt.clone();
         if !edit.has_messages && !edit.draft.workspace.named {
-            edit.title = skill.scope.title.clone();
+            edit.title = skill.name.title.clone();
         }
     })
 }
@@ -212,7 +209,7 @@ pub fn set_composer(text: String) -> Result<(), String> {
         change.draft.text = text;
         if change.draft.text.trim().is_empty() {
             change.draft.editing_extension = None;
-            change.draft.workspace.skill_scope = None;
+            change.draft.workspace.skill = None;
         }
         if !change.draft.workspace.named
             && !change.has_messages
@@ -548,7 +545,6 @@ pub fn saved_target(action: &store::RecordAction) -> Result<SavedTarget, String>
 }
 
 pub(super) const IMAGE_REUSE_WINDOW_MS: i64 = 15 * 60_000;
-pub(super) const IMPLICIT_REVISION_MAX_AGE_MINUTES: i64 = 60;
 
 fn recent_reusable_images(
     session: &Session,
@@ -587,18 +583,6 @@ fn recent_reusable_images(
         return Vec::new();
     }
     message.images.clone()
-}
-
-pub(super) fn has_recent_pending_draft(session: &Session, max_age_minutes: i64) -> bool {
-    let now_ms = clock::now_ms();
-    session
-        .messages
-        .iter()
-        .filter_map(|m| m.capture_id.as_deref())
-        .filter_map(capture::get)
-        .any(|draft| {
-            (now_ms.saturating_sub(draft.created_at_ms) / 60_000).max(0) <= max_age_minutes
-        })
 }
 
 pub(super) fn request_images(session: &Session) -> Result<Vec<String>, String> {
@@ -654,15 +638,25 @@ pub(super) fn image_inputs(names: &[String]) -> Result<Vec<navi_assistant::Image
         .collect()
 }
 
-pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
-    let drafts: Vec<_> = session
-        .messages
+pub(super) fn offered_drafts(session: &Session) -> impl Iterator<Item = Draft> + '_ {
+    let mut seen = HashSet::new();
+    session
+        .editing_capture
         .iter()
-        .filter_map(|m| m.capture_id.as_ref())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
+        .chain(
+            session
+                .messages
+                .iter()
+                .rev()
+                .filter_map(|m| m.capture_id.as_ref()),
+        )
+        .filter(move |id| seen.insert(*id))
         .filter_map(|id| capture::get(id))
         .take(8)
+}
+
+pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
+    let drafts: Vec<_> = offered_drafts(session)
         .map(|draft| {
             let mut value = json!({"capture_id":draft.id,"created_at_ms":draft.created_at_ms,
                 "age_minutes":(clock::now_ms().saturating_sub(draft.created_at_ms) / 60_000).max(0)});
@@ -708,23 +702,59 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
         "local_context":crate::features::capture::capture_context::for_request()})
 }
 
-/// True when both batches hold meals but none shares a (day, slot): a new meal, not a correction.
-fn meal_slots_differ(
-    old: &[crate::features::capture::model::Record],
-    new: &[crate::features::capture::model::Record],
-) -> bool {
-    use crate::features::capture::model::Record;
-    let keys = |records: &[Record]| -> Vec<String> {
-        records
-            .iter()
-            .filter_map(|r| match r {
-                Record::Meal { day, slot, .. } => Some(format!("{day:?}/{slot:?}")),
-                _ => None,
-            })
-            .collect()
-    };
-    let (old, new) = (keys(old), keys(new));
-    !old.is_empty() && !new.is_empty() && !new.iter().any(|k| old.contains(k))
+/// Only conversation tools can attach a journal entry. Never parse a
+/// transaction provided by a model or extend the extension import schema.
+fn apply_records(
+    value: &Value,
+    draft: &mut Draft,
+    images: &[String],
+    owner: &Message,
+) -> Result<(), String> {
+    use crate::features::{capture::model::Record, dining::PaymentProposal};
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Link {
+        id: String,
+        diners: u16,
+        delivery: bool,
+    }
+    let mut proposal = value.clone();
+    let mut links = Vec::new();
+    let mut used = HashSet::new();
+    for (i, row) in proposal["records"]
+        .as_array_mut()
+        .ok_or("invalid_tool_arguments")?
+        .iter_mut()
+        .enumerate()
+    {
+        let Some(link) = row
+            .as_object_mut()
+            .and_then(|o| o.remove("existing_payment"))
+            .filter(|v| !v.is_null())
+        else {
+            continue;
+        };
+        if row["kind"] != "meal" {
+            return Err("invalid_tool_arguments".into());
+        }
+        let link: Link = serde_json::from_value(link).map_err(|_| "invalid_tool_arguments")?;
+        if !used.insert(link.id.clone()) {
+            return Err("duplicate_payment_link".into());
+        }
+        links.push((i, link));
+    }
+    record_proposal::apply_with_images(&proposal, draft, images, &owner.text)?;
+    for (i, link) in links {
+        let Some(Record::Meal { payment, .. }) = draft.records.get_mut(i) else {
+            return Err("invalid_tool_arguments".into());
+        };
+        *payment = Some(PaymentProposal::prepare(
+            &link.id,
+            link.diners,
+            link.delivery,
+        )?);
+    }
+    Ok(())
 }
 
 pub(crate) fn propose_records(
@@ -748,7 +778,11 @@ pub(crate) fn propose_records(
         .rev()
         .find(|m| m.role == Role::User)
         .ok_or("owner_message_missing")?;
-    let owner_text = owner.text.clone();
+    if let Some(selected) = session.editing_capture.as_deref()
+        && target.is_some_and(|id| id != selected)
+    {
+        return Err("draft_not_in_request".into());
+    }
     let explicit_target = target.or(session.editing_capture.as_deref());
     let explicit_target = explicit_target.map(str::to_owned);
     if let Some(target) = explicit_target.as_deref()
@@ -774,12 +808,6 @@ pub(crate) fn propose_records(
         if expected != &current {
             return Err("draft_changed_review_again".into());
         }
-        if session.editing_capture.is_none()
-            && (clock::now_ms().saturating_sub(current.created_at_ms) / 60_000).max(0)
-                > IMPLICIT_REVISION_MAX_AGE_MINUTES
-        {
-            return Err("revision_draft_expired_use_propose_record".into());
-        }
         if !current
             .sent_images()
             .iter()
@@ -794,11 +822,8 @@ pub(crate) fn propose_records(
         draft
     };
     let replaced = explicit_target.is_some().then(|| draft.records.clone());
-    record_proposal::apply_with_images(value, &mut draft, &images, &owner_text)?;
+    apply_records(value, &mut draft, &images, owner)?;
     if let Some(old) = replaced {
-        if meal_slots_differ(&old, &draft.records) {
-            return Err("revision_changes_meal_slot_use_propose_record".into());
-        }
         capture::remember_previous(&draft.id, &old);
     }
     if explicit_target.is_none() {
@@ -1275,11 +1300,11 @@ mod tests {
 
     #[test]
     fn revise_record_tool_only_exposed_when_allowed() {
-        let without = super::super::assistant_tools::specs_for(false, true);
+        let without = super::super::assistant_tools::specs_for(false);
         assert!(!without.iter().any(|t| t.name == "revise_record"));
         assert!(without.iter().any(|t| t.name == "propose_record"));
 
-        let with = super::super::assistant_tools::specs_for(true, true);
+        let with = super::super::assistant_tools::specs_for(true);
         assert!(with.iter().any(|t| t.name == "revise_record"));
         assert!(with.iter().any(|t| t.name == "propose_record"));
     }

@@ -158,7 +158,9 @@ impl Report {
     pub fn verified_rows(&self) -> Option<[Vec<Evidence>; 2]> {
         self.revision?;
         let rows = self.request.evidence();
-        (self.request.summarize(&rows).as_ref() == Ok(self)).then_some(rows)
+        let mut fresh = self.request.summarize(&rows).ok()?;
+        fresh.blocks.clone_from(&self.blocks);
+        (fresh == *self).then_some(rows)
     }
     pub fn explanation(&self) -> Option<Explanation> {
         Explanation::from_rows(self, &self.verified_rows()?).ok()
@@ -305,7 +307,7 @@ impl Explanation {
             money(simulation.net)
         ))
     }
-    pub(super) fn highlight(&self, req: &Request, key: &str) -> Option<String> {
+    pub fn highlight(&self, req: &Request, key: &str) -> Option<String> {
         match key {
             "drivers" => self.changes(req).map(|lines| lines.join("\n")),
             "trend" => self.trend.clone(),

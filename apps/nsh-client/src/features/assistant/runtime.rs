@@ -201,7 +201,7 @@ fn send_turn(
             role: Role::User,
             turn_context: selection,
             references: std::mem::take(&mut session.workspace.references),
-            skill_scope: session.workspace.skill_scope.take(),
+            skill: session.workspace.skill.take(),
             text: text.clone(),
             record_day: session.composer_day.take(),
             lens: if session
@@ -250,36 +250,17 @@ fn send_turn(
             owner.record_day,
         )
     };
-    let allow_revise = queued_id.is_none()
-        && record_day.is_none()
-        && (session.editing_capture.is_some()
-            || conversation::has_recent_pending_draft(
-                &session,
-                conversation::IMPLICIT_REVISION_MAX_AGE_MINUTES,
-            ));
     let model_prompt = format_user_turn_prompt(
         &text,
         owner_created_at_ms,
         previous_message_at_ms,
         record_day,
     );
-    let draft_snapshots = session
-        .messages
-        .iter()
-        .filter_map(|m| m.capture_id.as_deref())
-        .filter_map(crate::features::capture::workflow::get)
+    let draft_snapshots = conversation::offered_drafts(&session)
         .map(|d| (d.id.clone(), d))
-        .collect();
+        .collect::<std::collections::HashMap<_, _>>();
+    let allow_revise = queued_id.is_none() && record_day.is_none() && !draft_snapshots.is_empty();
     let extension_tools = crate::extension_host::RegisteredTools::capture();
-    let scope = session
-        .messages
-        .iter()
-        .rev()
-        .find(|m| m.role == Role::User)
-        .and_then(|m| m.skill_scope.clone());
-    if let Some(scope) = &scope {
-        scope.check_available(&extension_tools)?;
-    }
     let (system_prompt, allow_search, excerpts) =
         context::assemble(&mut session, &thread, &image_names, online, &fingerprint)?;
     let earlier_context = if online && session.context_summary.is_none() {
@@ -419,18 +400,11 @@ fn send_turn(
     });
     let callback = tx.clone();
     let key = search_key();
-    // Health-only skills must not gain access to payment amounts.
-    let allow_dining = scope
-        .as_ref()
-        .is_none_or(|s| s.allows("summarize_health") && s.allows("summarize_finances"));
     let handler: navi_assistant::ToolHandler = Arc::new(move |name, args| {
         let callback = callback.clone();
         let key = key.clone();
         Box::pin(async move {
             match name.as_str() {
-                "summarize_health" if !allow_dining && args.get("dining_currency").is_some() => {
-                    Err("invalid_tool_arguments".into())
-                }
                 "web_search" => {
                     assistant_web::search(assistant_tools::string(&args, "query", 500)?, &key).await
                 }
@@ -450,18 +424,13 @@ fn send_turn(
     let model_identity = (account.model.clone(), fingerprint);
     let mut config = account.assistant_config(system_prompt, Limits::default(), context_summary);
     config.earlier_context = earlier_context;
-    let mut tools = assistant_tools::specs_for(allow_revise, allow_dining);
+    let mut tools = assistant_tools::specs_for(allow_revise);
     tools.retain(|t| match t.name.as_str() {
         "memory_search" => allow_search,
         "propose_memory" => recall,
         _ => true,
     });
-    let tools = tools
-        .into_iter()
-        .chain(extension_tools.specs())
-        .filter(|t| scope.as_ref().is_none_or(|s| s.allows(&t.name)))
-        .take(navi_assistant::MAX_TOOLS)
-        .collect::<Vec<_>>();
+    tools.extend(extension_tools.specs());
     let handler = orchestration::bind(&tools, handler);
     let worker_cancel = cancel.clone();
     let control = tx.clone();

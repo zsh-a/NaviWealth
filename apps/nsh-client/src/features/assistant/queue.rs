@@ -258,27 +258,20 @@ pub(super) fn advance(segment: &str, cancelled: bool) {
     let Some(item) = next else {
         return;
     };
-    // Never answer a question, revise a proposal, or change a skill's scope
-    // just because the previous operation happened to finish.
+    // A queued follow-up must not consume a separate draft or pending action.
     if !session.pending.is_empty()
         || session.editing_capture.is_some()
         || session.editing_extension.is_some()
         || session.composer_day.is_some()
         || !session.attachments.is_empty()
         || !session.workspace.references.is_empty()
-        || session.workspace.skill_scope.is_some()
+        || session.workspace.skill.is_some()
         || session
             .messages
             .iter()
             .rev()
             .take_while(|m| m.role != Role::User)
             .any(|m| m.capture_id.is_some())
-        || session
-            .messages
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::User)
-            .is_some_and(|m| m.skill_scope.is_some())
         || !network().online()
         || session.messages.len() >= 1000
         || session.history.len() >= 1000

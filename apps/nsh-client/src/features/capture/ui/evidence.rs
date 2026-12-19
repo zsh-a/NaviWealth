@@ -272,7 +272,7 @@ pub(super) fn choose_day(
         )
 }
 
-fn save_approval(next: Draft, live: Signal<Draft>, error: Signal<Option<String>>) {
+pub(super) fn save_approval(next: Draft, live: Signal<Draft>, error: Signal<Option<String>>) {
     match capture::put(next.clone()) {
         Ok(()) => {
             crate::ui::haptics::selection();

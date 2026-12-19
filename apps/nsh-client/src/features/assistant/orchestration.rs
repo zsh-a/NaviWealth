@@ -4,11 +4,12 @@
 use super::*;
 use navi_assistant::{ToolHandler, ToolSpec};
 use serde::Deserialize;
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 
 pub const NAME: &str = "plan_work";
-const MAX_STEPS: usize = 4;
-const MAX_REVISIONS: usize = 2;
+pub fn max_steps() -> usize {
+    navi_assistant::Limits::default().max_turns
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,7 +21,7 @@ pub struct Step {
 pub fn parse(args: &Value) -> Result<Vec<Step>, String> {
     let steps: Vec<Step> =
         serde_json::from_value(args["steps"].clone()).map_err(|_| "invalid_tool_arguments")?;
-    if !(1..=MAX_STEPS).contains(&steps.len())
+    if !(1..=max_steps()).contains(&steps.len())
         || steps.iter().any(|s| {
             s.tool == NAME
                 || !store::valid_id(&s.tool)
@@ -36,10 +37,8 @@ pub fn parse(args: &Value) -> Result<Vec<Step>, String> {
 
 #[derive(Default)]
 struct Itinerary {
-    pending: VecDeque<Step>,
+    pending: Vec<Step>,
     completed: usize,
-    revisions: usize,
-    failures: usize,
     // Only a successful public fetch is reusable. Local snapshots, extension
     // grants and proposals must be rechecked by their owners on every call.
     last_web: Option<(String, Value, Value)>,
@@ -48,51 +47,19 @@ struct Itinerary {
 impl Itinerary {
     fn update(&mut self, args: &Value, allowed: &HashSet<String>) -> Result<Value, String> {
         let steps = parse(args)?;
-        if self.revisions == 0 && steps.len() < 2 {
-            return Err("invalid_tool_arguments".into());
+        if steps.iter().any(|step| !allowed.contains(&step.tool)) {
+            return Err("plan_unknown_tool".into());
         }
-        if self.revisions > MAX_REVISIONS || self.completed + steps.len() > MAX_STEPS {
-            return Err("plan_limit".into());
-        }
-        for (i, step) in steps.iter().enumerate() {
-            if !allowed.contains(&step.tool) {
-                return Err("plan_unknown_tool".into());
-            }
-            if i + 1 < steps.len()
-                && (step.tool.starts_with("propose_")
-                    || matches!(step.tool.as_str(), "ask_user" | "revise_record"))
-            {
-                return Err("plan_review_must_be_last".into());
-            }
-        }
-        self.pending = steps.into();
-        self.revisions += 1;
-        self.failures = 0;
-        Ok(
-            json!({"completed":self.completed,"remaining":self.pending.len(),"next":self.pending[0].tool}),
-        )
+        self.pending = steps;
+        Ok(json!({"completed":self.completed,"remaining":self.pending.len()}))
     }
-    fn check(&self, name: &str) -> Result<(), String> {
-        if self.revisions == 0 || name == "ask_user" {
-            return Ok(());
-        }
-        if self.failures >= 2 {
-            return Err("plan_revise_or_stop".into());
-        }
-        if self.pending.front().is_none_or(|s| s.tool != name) {
-            return Err("plan_follow_order_or_revise".into());
-        }
-        Ok(())
-    }
+
+    // An outline is for the owner, not an execution policy. Extra lookups
+    // are allowed; one success settles at most one matching step.
     fn settle(&mut self, name: &str, success: bool) {
-        if self.pending.front().is_some_and(|s| s.tool == name) {
-            if success {
-                self.pending.pop_front();
-                self.completed += 1;
-                self.failures = 0;
-            } else {
-                self.failures += 1;
-            }
+        if success && let Some(i) = self.pending.iter().position(|s| s.tool == name) {
+            self.pending.remove(i);
+            self.completed += 1;
         }
     }
 }
@@ -109,10 +76,12 @@ pub fn bind(tools: &[ToolSpec], invoke: ToolHandler) -> ToolHandler {
         Box::pin(async move {
             {
                 let mut plan = state.lock().map_err(|_| "assistant_tool")?;
+                if !allowed.contains(&name) {
+                    return Err("unknown_tool".into());
+                }
                 if name == NAME {
                     return plan.update(&args, &allowed);
                 }
-                plan.check(&name)?;
                 if let Some((tool, request, response)) = &plan.last_web
                     && *tool == name
                     && *request == args
@@ -126,10 +95,9 @@ pub fn bind(tools: &[ToolSpec], invoke: ToolHandler) -> ToolHandler {
             let request = web.then(|| args.clone());
             let mut result = invoke(name.clone(), args).await;
             let mut plan = state.lock().map_err(|_| "assistant_tool")?;
-            if (!plan.pending.is_empty() || web)
-                && result
-                    .as_ref()
-                    .is_ok_and(|v| v.to_string().len() > navi_assistant::MAX_TOOL_RESULT_BYTES)
+            if result
+                .as_ref()
+                .is_ok_and(|v| v.to_string().len() > navi_assistant::MAX_TOOL_RESULT_BYTES)
             {
                 result = Err("assistant_tool_result_limit".into());
             }
@@ -157,24 +125,19 @@ mod tests {
             plan.update(&args(&["read_records", "memory_search"]), &allowed)
                 .is_err()
         );
-        assert!(
-            plan.update(&args(&["ask_user", "read_records"]), &allowed)
-                .is_err()
-        );
-        plan.update(&args(&["read_records", "analyze_records"]), &allowed)
-            .unwrap();
-        assert!(plan.check("analyze_records").is_err());
+        plan.update(
+            &args(&["read_records", "analyze_records", "read_records"]),
+            &allowed,
+        )
+        .unwrap();
+        plan.settle("analyze_records", true);
+        plan.settle("ask_user", true);
+        plan.settle("read_records", false);
         plan.settle("read_records", true);
-        for _ in 0..2 {
-            plan.check("analyze_records").unwrap();
-            plan.settle("analyze_records", false);
-        }
-        assert!(plan.check("analyze_records").is_err());
-        assert!(plan.check("ask_user").is_ok());
-        let revised = plan.update(&args(&["read_records"]), &allowed).unwrap();
-        assert_eq!(revised["completed"], 1);
+        assert_eq!(plan.pending.len(), 1);
+        assert_eq!(plan.completed, 2);
+        let revised = plan.update(&args(&["ask_user"]), &allowed).unwrap();
+        assert_eq!(revised["completed"], 2);
         assert_eq!(revised["remaining"], 1);
-        plan.settle("read_records", true);
-        assert!(plan.check("read_records").is_err());
     }
 }

@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use super::{Bill, db};
+use super::Bill;
 use crate::features::{finance::ledger, health::meals};
 use navi_extensions::{ReviewDining, ReviewDiningDay, ReviewDiningGroup, ReviewDiningPeriod};
 use navi_finance::{currency::Currency, journal::Transaction};
@@ -25,31 +25,7 @@ pub(crate) struct Snapshot {
 impl Snapshot {
     pub(crate) fn capture(from: Day, to: Day) -> Result<Self, String> {
         super::observe_changes();
-        let bills = db::with(|c| -> rusqlite::Result<_> {
-            let mut q = c.prepare(
-                "SELECT b.transaction_id,b.diners,b.delivery,l.meal_id
-                 FROM dining_bills b JOIN meal_payments l USING(transaction_id)
-                 WHERE b.transaction_id IN (
-                    SELECT p.transaction_id FROM meals m JOIN meal_payments p ON m.id=p.meal_id
-                    WHERE m.day BETWEEN ?1 AND ?2)
-                 ORDER BY b.transaction_id,l.meal_id",
-            )?;
-            let mut rows = q.query([from.to_string(), to.to_string()])?;
-            let mut bills = BTreeMap::new();
-            while let Some(row) = rows.next()? {
-                let payment: String = row.get(0)?;
-                let bill = bills.entry(payment.clone()).or_insert(Bill {
-                    payment,
-                    diners: row.get(1)?,
-                    delivery: row.get(2)?,
-                    meals: vec![],
-                });
-                bill.meals.push(row.get(3)?);
-            }
-            Ok(bills)
-        })
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())?;
+        let bills = super::bills_in_window(from, to)?;
         Ok(Self {
             bills,
             meals: meals::snapshot(),

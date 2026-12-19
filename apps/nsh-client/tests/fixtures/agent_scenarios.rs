@@ -285,6 +285,6 @@ pub fn case(group: &str, index: usize) -> Case {
 fn report(args: Value) -> Vec<Reply> {
     vec![
         Reply::Tool("report", "analyze_records", args),
-        Reply::Text(r#"{"highlight":"coverage"}"#),
+        Reply::Text("{{coverage}}"),
     ]
 }

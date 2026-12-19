@@ -207,9 +207,9 @@ pub(crate) fn record_context(
     use navi_finance::{assets, holdings::format_units, money::format};
     let records = draft.records.iter().map(|record| match record {
         Record::Money { day, draft } => json!({"kind":"money","day":day,"money":draft}),
-        Record::Meal { day, slot, estimate,source_image } => {
+        Record::Meal { day, slot, estimate,source_image, payment } => {
             let foods: Vec<_> = estimate.foods.iter().map(|food| json!({"name":food.name,"grams":food.grams})).collect();
-            json!({"kind":"meal","day":day,"slot":slot,"meal":{"title":estimate.title,"foods":foods,"source_image":source_image.number()}})
+            json!({"kind":"meal","day":day,"slot":slot,"existing_payment":payment.as_ref().map(|p|json!({"id":p.entry.id,"diners":p.diners,"delivery":p.delivery})),"meal":{"title":estimate.title,"foods":foods,"source_image":source_image.number()}})
         }
         Record::Weight {day,kg} => json!({"kind":"weight","day":day,"weight_kg":kg}),
         Record::Trade {day,security,currency,kind,quantity,price,amount,fee,cash} => {

@@ -168,8 +168,40 @@ pub struct Group {
     pub now: Total,
     pub before: Total,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Block {
+    Comparison,
+    Trend,
+    Groups,
+    Nutrients,
+    Drivers,
+    Scenario,
+}
+
+impl Block {
+    pub const ALL: [Self; 6] = [
+        Self::Comparison,
+        Self::Trend,
+        Self::Groups,
+        Self::Nutrients,
+        Self::Drivers,
+        Self::Scenario,
+    ];
+
+    pub fn valid(blocks: &[Self]) -> bool {
+        blocks.len() <= Self::ALL.len()
+            && blocks
+                .iter()
+                .enumerate()
+                .all(|(i, b)| !blocks[..i].contains(b))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Report {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Block>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nutrition: Option<Nutrition>,
     pub request: Request,
@@ -230,7 +262,8 @@ impl Exhibit {
         match self {
             Self::Portfolio(p) => p.valid(),
             Self::Report(r) | Self::HealthOverview(r) => {
-                r.request.valid()
+                Block::valid(&r.blocks)
+                    && r.request.valid()
                     && r.groups.len() <= 20
                     && r.group_count >= r.groups.len()
                     && r.groups.iter().all(|g| g.name.len() <= 1024)
@@ -559,6 +592,7 @@ impl Request {
         let group_count = groups.len();
         groups.truncate(20);
         Ok(Report {
+            blocks: Vec::new(),
             nutrition: if self.group == Dimension::Nutrition {
                 Nutrition::capture(self.current)
             } else {

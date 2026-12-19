@@ -85,39 +85,45 @@ impl TraceSummary {
 /// Successful native tool results advance the outline. A revision can
 /// replace only its unfinished tail. A completed proposal still needs approval.
 fn progress(steps: &[RunStep]) -> Option<String> {
-    let mut order: Vec<&assistant::orchestration::Step> = Vec::new();
+    let mut pending = Vec::new();
     let mut done = 0;
-    let mut failed = false;
+    let mut failed = None;
     for step in steps {
         match step {
             RunStep::Outline(items) => {
-                order.truncate(done);
-                order.extend(items);
-                failed = false;
+                pending = items.iter().collect();
+                failed = None;
             }
-            RunStep::Tool { name, phase, .. }
-                if order.get(done).is_some_and(|s| s.tool == *name) =>
-            {
-                failed = matches!(
-                    phase,
-                    ToolPhase::Failed | ToolPhase::NoResult | ToolPhase::Interrupted
-                );
-                if *phase == ToolPhase::Completed {
-                    done += 1;
+            RunStep::Tool { name, phase, .. } => {
+                let Some(index) = pending.iter().position(|s| s.tool == *name) else {
+                    continue;
+                };
+                match phase {
+                    ToolPhase::Completed => {
+                        pending.remove(index);
+                        done += 1;
+                        failed = None;
+                    }
+                    ToolPhase::Failed | ToolPhase::NoResult | ToolPhase::Interrupted => {
+                        failed = Some(pending[index])
+                    }
+                    ToolPhase::Running => {}
                 }
             }
             _ => {}
         }
     }
-    if order.is_empty() {
+    if done == 0 && pending.is_empty() {
         return None;
     }
-    let label = match order.get(done) {
-        Some(step) if failed => format!("{} · {}", copy("Needs attention", "需处理"), step.purpose),
-        Some(step) => step.purpose.clone(),
-        None => copy("Finished planned steps", "已完成计划步骤").to_owned(),
+    let label = if let Some(step) = failed {
+        format!("{} · {}", copy("Needs attention", "需处理"), step.purpose)
+    } else if let Some(step) = pending.first() {
+        step.purpose.clone()
+    } else {
+        copy("Finished planned steps", "已完成计划步骤").to_owned()
     };
-    Some(format!("{done}/{} · {label}", order.len()))
+    Some(format!("{done}/{} · {label}", done + pending.len()))
 }
 
 pub(super) fn run_details(message: ReadSignal<DisplayRow>) -> impl IntoElement {

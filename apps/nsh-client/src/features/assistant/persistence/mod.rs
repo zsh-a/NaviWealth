@@ -41,6 +41,7 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
             Record::Meal {
                 estimate,
                 source_image,
+                payment,
                 ..
             } => {
                 (!confirmed || !estimate.foods.is_empty())
@@ -50,6 +51,7 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
                         .title
                         .as_ref()
                         .is_none_or(|title| title.len() <= MAX_TEXT_BYTES)
+                    && payment.as_ref().is_none_or(|p| p.valid())
                     && source_image.valid(MAX_ATTACHMENTS)
             }
             Record::Weight { kg, .. } => navi_health::weight::records::valid_kg(*kg),
@@ -107,7 +109,7 @@ fn valid_message_shape(message: &Message) -> bool {
             .as_ref()
             .is_some_and(|v| message.role != Role::User || !v.valid())
         || message
-            .skill_scope
+            .skill
             .as_ref()
             .is_some_and(|s| message.role != Role::User || !s.valid())
         || message.recalled.len() > 40

@@ -479,6 +479,7 @@ mod tests {
     fn conditional_reviews_compare_means_only_for_health_and_require_two_periods() {
         let day: Day = "2026-12-12".parse().unwrap();
         let mut report = Report {
+            blocks: Vec::new(),
             nutrition: None,
             request: Request {
                 reduce_percent: None,

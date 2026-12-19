@@ -83,6 +83,92 @@ impl Bill {
     }
 }
 
+/// Include both sides of a bill even when the charge and meal dates differ.
+pub(crate) fn bills_in_window(
+    from: navi_health::meal::Day,
+    to: navi_health::meal::Day,
+) -> Result<std::collections::BTreeMap<String, Bill>, String> {
+    use std::collections::BTreeMap;
+    db::with(|c| -> rusqlite::Result<_> {
+            let mut q = c.prepare(
+                "SELECT b.transaction_id,b.diners,b.delivery,l.meal_id
+                 FROM dining_bills b JOIN meal_payments l USING(transaction_id)
+                 WHERE b.transaction_id IN (
+                    SELECT p.transaction_id FROM meals m JOIN meal_payments p ON m.id=p.meal_id
+                    WHERE m.day BETWEEN ?1 AND ?2
+                    UNION SELECT id FROM finance_transactions WHERE substr(at,1,10) BETWEEN ?1 AND ?2)
+                 ORDER BY b.transaction_id,l.meal_id",
+            )?;
+            let mut rows = q.query([from.to_string(), to.to_string()])?;
+            let mut bills = BTreeMap::new();
+            while let Some(row) = rows.next()? {
+                let payment: String = row.get(0)?;
+                let bill = bills.entry(payment.clone()).or_insert(Bill {
+                    payment,
+                    diners: row.get(1)?,
+                    delivery: row.get(2)?,
+                    meals: vec![],
+                });
+                bill.meals.push(row.get(3)?);
+            }
+            Ok(bills)
+        })
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())
+}
+
+/// Only the host supplies the transaction snapshot; a tool supplies an ID.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaymentProposal {
+    pub entry: Transaction,
+    pub diners: u16,
+    pub delivery: bool,
+}
+
+impl PaymentProposal {
+    pub(crate) fn valid(&self) -> bool {
+        (1..=99).contains(&self.diners)
+            && !self.entry.id.is_empty()
+            && self.entry.purchase().is_some()
+    }
+
+    pub(crate) fn prepare(id: &str, diners: u16, delivery: bool) -> Result<Box<Self>, String> {
+        let entry = super::finance::ledger::transactions_snapshot()
+            .iter()
+            .find(|t| t.id == id)
+            .cloned()
+            .ok_or("payment_unavailable")?;
+        let proposal = Self {
+            entry,
+            diners,
+            delivery,
+        };
+        if !proposal.valid() || !matches!(db::with(|c| for_payment(c, id)), Some(Ok(None))) {
+            return Err("payment_unavailable".into());
+        }
+        Ok(Box::new(proposal))
+    }
+
+    pub(crate) fn link(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        meal: &str,
+    ) -> rusqlite::Result<Bill> {
+        if !self.valid() || for_payment(tx, &self.entry.id)?.is_some() {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        let bill = Bill {
+            payment: self.entry.id.clone(),
+            diners: self.diners,
+            delivery: self.delivery,
+            meals: vec![meal.to_owned()],
+        };
+        bill.replace(tx, None)?;
+        Ok(bill)
+    }
+}
+
 pub(crate) fn is_linked(id: &str) -> bool {
     matches!(db::with(|c| for_payment(c, id)), Some(Ok(Some(_))))
 }

@@ -159,6 +159,13 @@ pub fn records(
                                 }
                             }),
                     )
+                    .child(match record {
+                        Record::Meal {
+                            payment: Some(link),
+                            ..
+                        } => Some(payment_review(link, index, editable, live, input, error)),
+                        _ => None,
+                    })
                     .child(record_view(
                         draft,
                         record,
@@ -186,6 +193,62 @@ pub fn records(
             )
         }))
         .into_element()
+}
+
+fn payment_review(
+    link: &crate::features::dining::PaymentProposal,
+    index: usize,
+    editable: bool,
+    live: Signal<Draft>,
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+) -> impl IntoElement + use<> {
+    use crate::{
+        features::finance::ui::{currency, transactions::transaction_title},
+        i18n::catalog::copy,
+    };
+    let expected = link.clone();
+    let amount = link
+        .entry
+        .purchase()
+        .map(|(unit, paid)| currency::format(paid, unit))
+        .unwrap_or_default();
+    let summary = format!(
+        "{} · {} · {}\n{} · {} {}{}",
+        copy("Link existing payment", "关联已有付款"),
+        transaction_title(&link.entry),
+        amount,
+        link.entry.at.date(),
+        link.diners,
+        copy("diners", "人分摊"),
+        if link.delivery {
+            copy(" · Delivery", " · 外卖")
+        } else {
+            ""
+        }
+    );
+    view()
+        .gap_1()
+        .child(text(summary).typo(Type::Body).text_color(color::ink()))
+        .child(editable.then(|| {
+            crate::ui::Btn::ghost()
+                .label(|| copy("Remove payment link", "移除付款关联").into())
+                .on_press(move || {
+                    let mut next = live.get_untracked();
+                    if next.status != Status::Ready || next.pending_ask_user().is_some() {
+                        return;
+                    }
+                    let Some(Record::Meal { payment, .. }) = next.records.get_mut(index) else {
+                        return;
+                    };
+                    if payment.as_deref() != Some(&expected) {
+                        return;
+                    }
+                    *payment = None;
+                    next.correction = input.get_untracked();
+                    super::evidence::save_approval(next, live, error);
+                })
+        }))
 }
 
 fn remove_row(
@@ -655,6 +718,7 @@ fn record_view(
             slot,
             estimate,
             source_image,
+            ..
         } => {
             let total = navi_health::nutrition::total(&estimate.foods);
             view()

@@ -32,7 +32,7 @@ use crate::{
 const DETAIL_LIMIT: usize = 20;
 const OUTPUT_LIMIT: usize = 48_000;
 
-pub fn specs(allow_dining: bool) -> Vec<ToolSpec> {
+pub fn specs() -> Vec<ToolSpec> {
     [
         ("summarize_finances", "Domain-calculated income, spending and category changes by native currency, plus CNY net-worth attribution. Uses ALL confirmed records, not a page. Dates and missing rates are explicit; categories are bounded. For a calendar month/week use period and back (0=current, 1=previous). Otherwise supply both from/to, compared to the preceding equal-length interval. No future dates."),
         ("summarize_health", "Daily intake on owner-confirmed complete days, partial log coverage, seven-day weight trend and Garmin averages. Missing days are unknown, never zero. Compares calendar month/week (period and back) or an explicit from/to range with its predecessor. Uses all confirmed records; no future dates."),
@@ -45,7 +45,7 @@ pub fn specs(allow_dining: bool) -> Vec<ToolSpec> {
             "from":{"type":"string","description":"Inclusive YYYY-MM-DD; requires to, at most 366 days."},
             "to":{"type":"string","description":"Inclusive YYYY-MM-DD; requires from."}
         });
-        if name == "summarize_health" && allow_dining {
+        if name == "summarize_health" {
             properties["dining_currency"] = json!({"type":"string","enum":["CNY","USD","HKD"],"description":"For meal costs, habits and deliveries. Only owner-linked shares by meal date. One native currency; no FX conversion."});
         }
         ToolSpec {

@@ -48,6 +48,8 @@ pub enum Record {
         slot: MealSlot,
         estimate: Recognition,
         source_image: MealImage,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payment: Option<Box<crate::features::dining::PaymentProposal>>,
     },
     Weight {
         day: Day,
@@ -659,6 +661,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     slot,
                     estimate,
                     source_image,
+                    payment: None,
                 }
             }
             Some("weight")

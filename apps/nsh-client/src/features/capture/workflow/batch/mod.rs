@@ -405,7 +405,7 @@ pub fn book_balance(draft: &Draft, index: usize) -> Option<i64> {
 #[derive(Clone)]
 enum Written {
     Money(journal::Transaction),
-    Meal(Meal),
+    Meal(Meal, Option<crate::features::dining::Bill>),
     Weight {
         day: Day,
         previous: Option<weights::Removed>,
@@ -459,8 +459,8 @@ impl CaptureUndo {
                     }
                     Written::Trade(_) => finance.trades = true,
                     Written::Price(..) => finance.quotes = true,
-                    Written::Meal(meal) if adding => meals::reflect(meal.clone()),
-                    Written::Meal(meal) => meals::forget(&meal.id),
+                    Written::Meal(meal, _) if adding => meals::reflect(meal.clone()),
+                    Written::Meal(meal, _) => meals::forget(&meal.id),
                     Written::Weight { day, .. } => weights::reflect_day(*day),
                     Written::Note { day, text, .. } => {
                         notes::reflect(*day, adding.then(|| text.clone()));
@@ -497,7 +497,8 @@ impl CaptureUndo {
             Written::Balance(check,entry) => checks.contains(check) && entry.as_ref().is_none_or(|entry| entries.contains(entry)),
             Written::Trade(trade) => book.trades.contains(trade),
             Written::Price(quote,revision) => quote_revision(c,&quote.security,Day(quote.day)).is_ok_and(|current| current == *revision),
-            Written::Meal(meal) => super::meals::get(&meal.id).as_ref() == Some(meal),
+            Written::Meal(meal,bill) => super::meals::get(&meal.id).as_ref() == Some(meal)
+                && crate::features::dining::for_meal(c,&meal.id).is_ok_and(|b| b==*bill),
             Written::Weight {day,revision,..} => weights::on(*day).is_some() && weights::weight_revision(c,*day).is_ok_and(|current| current == *revision),
             Written::Note {day,text,updated} => {
                 // Track the note mirror as well as its precise committed revision.
@@ -553,6 +554,31 @@ fn commit_in(
     if persisted != *draft {
         return Err("draft changed; reopen it".into());
     }
+    let payments: Vec<_> = draft
+        .records
+        .iter()
+        .filter_map(|r| match r {
+            Record::Meal {
+                payment: Some(p), ..
+            } => Some(p.as_ref()),
+            _ => None,
+        })
+        .collect();
+    if !payments.is_empty() {
+        let journal = repository::transactions(&tx)?;
+        for p in payments {
+            if draft.extension_origin.is_some()
+                || !journal.contains(&p.entry)
+                || crate::features::dining::for_payment(&tx, &p.entry.id)?.is_some()
+            {
+                return Err(crate::i18n::catalog::copy(
+                    "Payment changed. Remove the link or review the payment again.",
+                    "这笔付款已变更，请移除关联或重新核对付款。",
+                )
+                .into());
+            }
+        }
+    }
     tx.execute("DELETE FROM capture_drafts WHERE id=?1", [&draft.id])?;
     // Baseline balances are compared against what was shown. Within the batch,
     // apply all cash-producing entries before dated balance reconciliations.
@@ -578,6 +604,7 @@ fn commit_in(
                 slot,
                 estimate,
                 source_image,
+                payment,
             } => {
                 let meal = Meal {
                     id,
@@ -603,7 +630,11 @@ fn commit_in(
                     }),
                 };
                 navi_health::store::insert_meal(&tx, &meal)?;
-                undo.written.push(Written::Meal(meal));
+                let bill = payment
+                    .as_ref()
+                    .map(|p| p.link(&tx, &meal.id))
+                    .transpose()?;
+                undo.written.push(Written::Meal(meal, bill));
             }
             Record::Weight { day, kg } => {
                 if !navi_health::weight::records::valid_kg(*kg) {
@@ -880,7 +911,10 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
                     return Err("review note changed".into());
                 }
             }
-            Written::Meal(meal) => {
+            Written::Meal(meal, bill) => {
+                if crate::features::dining::for_meal(&tx, &meal.id)? != *bill {
+                    return Err("meal payment changed".into());
+                }
                 if tx.execute(
                     "DELETE FROM meals WHERE id=?1 AND day=?2 AND logged_at_ms=?3 AND body=?4",
                     params![

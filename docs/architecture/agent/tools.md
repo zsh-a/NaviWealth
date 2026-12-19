@@ -15,19 +15,27 @@ The host builds a tool list for each [run](overview.md). A result supplies evide
 
 Confirmation consumes a draft and writes a durable reviewed receipt with the domain changes. Any failure rolls back the batch. Discard changes no business record. A matching signed amount and account within one day can prompt a duplicate check; the owner decides.
 
-## Read-only scopes and dependent calls
+## Skills use the same tools as chat
 
-A saved skill fills an empty composer. Only Send runs the visible prompt. Its limited read scope filters actual tool schemas and follows the turn on retry. It cannot enable writes, memory lookup, public search, nested skill creation or extension actions. Clearing the draft removes the scope.
+A skill is a reusable message. Create one in Plans, customize a built-in, or review a `propose_skill` preview. Pin a saved skill in the current conversation to Today. Opening it fills an empty composer. Edit the text before Send. Pinning, opening, restoring and saving never run the skill.
 
-`plan_work` orders up to four advertised tools. Only the last step may propose or ask. After two failures the model must revise, ask or stop; at most two revisions can replace unfinished steps. Progress comes from successful native results. Recheck private records and grants even when a public lookup can be reused within the run.
+All conversations, including skills and retries, use the same live tool registry. The host resolves installed extensions, active grants, memory settings and pending drafts when preparing a request. The title and instructions never restrict the tool set. Older saved skill tool lists are ignored. Missing extensions do not block chat.
+
+`plan_work` is optional. An outline can contain up to the run's model turn limit in steps. A successful call completes one matching outstanding step, in any order. The model can add a lookup, ask, propose or replace unfinished steps without redoing completed work. The host still enforces the advertised tool set, request budget, cancellation and result limits.
+
+## Linking a meal without another expense
+
+Use `read_records` with `{"kind":"timeline"}` for dated journal entries, meals, weights, body metrics, Garmin days and notes, newest day first. A meal's `linked_payment_id` identifies an explicit link, including payments outside the requested window. Never infer one from the timestamp.
+
+In a record proposal, a meal row may include `"existing_payment":{"id":"lunch-payment","diners":2,"delivery":true}`. Choose a purchase marked `can_link` and verify the match and split with the owner. The host resolves the ID to the current entry and previews it inline. Remove the link to save the meal alone. On confirmation, recheck the purchase and absence of other links, then write meal, link and receipt together. Undo checks the link before deleting the meal and leaves the original payment intact.
 
 ## Reports and calculations
 
 Use `read_records` for pages. For whole periods use `summarize_finances` and `summarize_health`, never a sum of visible rows. Keep currencies separate. For intake, use `average_per_complete_day`; `average_per_logged_day` also includes partial days. Missing observations never count as zero.
 
-For meal-cost questions, pass `dining_currency` to `summarize_health`, for example `{"period":"week","dining_currency":"CNY"}`. Without it, a health request returns no payment data. A scoped skill needs both `summarize_health` and `summarize_finances` to request meal costs. With it, use current and previous linked meal counts, means and slot groups from the same projection as Review. Current daily evidence is limited to the latest 31 linked days, with an omission count; period totals use the entire requested span. Delivery requires an explicit flag. A missing link is not a free meal. Do not infer causation from an association.
+For meal-cost questions, pass `dining_currency` to `summarize_health`, for example `{"period":"week","dining_currency":"CNY"}`. Without it, a health request returns no payment data. With it, use current and previous linked meal counts, means and slot groups from the same projection as Review. Current daily evidence is limited to the latest 31 linked days, with an omission count; period totals use the entire requested span. Delivery requires an explicit flag. A missing link is not a free meal. Do not infer causation from an association.
 
-Local reports and `analyze_records` share host calculations. Save the request, totals, groups and evidence revision for both periods. Recheck sources before drill-down even if totals still match. Offer recalculation on stale evidence. The model may select a supported highlight; the host renders it.
+Local reports and `analyze_records` share host calculations. Save the request, totals, groups and evidence revision for both periods. Recheck sources before drill-down even if totals still match. Offer recalculation on stale evidence. Optional `blocks` select and order native comparisons, groups, trends, nutrients, spending drivers and scenarios. For example, `{"group":"merchant","period":"month","blocks":["groups","drivers","comparison"]}`. Scope, coverage and source access remain visible. The model can write an explanation with references such as `{{current}}` and `{{leader}}`. The host resolves them against the last report of this attempt and drops lines containing raw numeric digits or unresolved references.
 
 - **Spending:** [scope](../../../crates/navi-finance/src/review/scope.rs) matches expense postings by date, account and currency. Apply filters and largest-payment exclusions independently to each period, before drilling into a group. Net postings by transaction. Value the change in payment count at the prior mean, assign residual gross change to average size, then add signed refund changes. The effects reconcile to the cent.
 - **Scenarios:** reduce only positive matched payments; refunds stay fixed. A current-month CNY scenario can show budget impact. It changes neither journal nor goal.

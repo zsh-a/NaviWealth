@@ -1245,6 +1245,7 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
     send(&mut app, "Show spending by merchant.")?;
     app.wait_for("id:assistant-report")?;
     app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:Coffee was the top merchant.")?;
     assert!(!app.shows("text:/Wrong amount/"));
     let chat = &records(dir.path(), "assistant_sessions")[0];
     // Opening the Agent from the dock does not attach the current page.

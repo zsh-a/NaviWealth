@@ -3,6 +3,22 @@ use super::*;
 mod explain;
 
 pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
+    use work::Block;
+    let blocks = if r.blocks.is_empty() {
+        vec![
+            Block::Comparison,
+            Block::Nutrients,
+            Block::Trend,
+            Block::Groups,
+        ]
+    } else {
+        r.blocks.clone()
+    };
+    let explanation = blocks
+        .iter()
+        .any(|b| matches!(b, Block::Drivers | Block::Scenario))
+        .then(|| r.explanation())
+        .flatten();
     let request = r.request.clone();
     let figure = r.now.figure(&request);
     let current = request.current;
@@ -86,7 +102,8 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             | Dimension::Protein
             | Dimension::Steps
     );
-    let trend = (daily
+    let mut trend = (blocks.contains(&Block::Trend)
+        && daily
         && current.to > current.from
         && r.groups
             .iter()
@@ -321,6 +338,65 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             "退款抵减支出，未记录不代表零支出。",
         ),
     };
+    let mut group_view = Some(
+        view()
+            .gap_2()
+            .child(bar_rows)
+            .child((charted || r.group_count > 4).then(|| {
+                Btn::ghost()
+                    .size(Size::Small)
+                    .label(move || {
+                        if large.get() {
+                            copy("Show less", "收起")
+                        } else if charted {
+                            copy("Daily figures", "每日数据")
+                        } else {
+                            copy("Show more", "展开更多")
+                        }
+                        .into()
+                    })
+                    .on_press(move || large.update(|v| *v = !*v))
+                    .min_h(px(48.))
+            }))
+            .child((r.group_count > 20).then(|| {
+                note(format!(
+                    "{} 20 / {}",
+                    copy("Shown", "已展示"),
+                    r.group_count
+                ))
+            })),
+    );
+    let ordered = blocks
+        .into_iter()
+        .filter_map(|block| match block {
+            Block::Comparison => {
+                Some(note(format!("{}  {comparison}", copy("Previous", "上期"))).into_element())
+            }
+            Block::Nutrients => r
+                .nutrition
+                .clone()
+                .map(|n| nutrition(n, &r.now).into_element()),
+            Block::Trend => trend.take().map(IntoElement::into_element),
+            Block::Groups => group_view.take().map(IntoElement::into_element),
+            Block::Drivers | Block::Scenario => {
+                let key = if block == Block::Drivers {
+                    "drivers"
+                } else {
+                    "scenario"
+                };
+                explanation
+                    .as_ref()?
+                    .highlight(&r.request, key)
+                    .map(|line| {
+                        text(line)
+                            .typo(Type::Body)
+                            .tabular_nums()
+                            .text_color(color::ink())
+                            .into_element()
+                    })
+            }
+        })
+        .collect::<Vec<_>>();
     view()
         .gap_2()
         .test_id("assistant-report")
@@ -343,7 +419,6 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             )
             .child(crate::ui::surface::disclosure_chevron(open)),
         )
-        .child(note(format!("{}  {comparison}", copy("Previous", "上期"))))
         .child(note(
             if missing {
                 copy(
@@ -355,33 +430,8 @@ pub(super) fn analysis(r: Report, historical: bool) -> impl IntoElement {
             }
             .into(),
         ))
-        .child(r.nutrition.map(|n| nutrition(n, &r.now)))
-        .child(trend)
+        .children(ordered)
         .child(detail)
-        .child(bar_rows)
-        .child((charted || r.group_count > 4).then(|| {
-            Btn::ghost()
-                .size(Size::Small)
-                .label(move || {
-                    if large.get() {
-                        copy("Show less", "收起")
-                    } else if charted {
-                        copy("Daily figures", "每日数据")
-                    } else {
-                        copy("Show more", "展开更多")
-                    }
-                    .into()
-                })
-                .on_press(move || large.update(|v| *v = !*v))
-                .min_h(px(48.))
-        }))
-        .child((r.group_count > 20).then(|| {
-            note(format!(
-                "{} 20 / {}",
-                copy("Shown", "已展示"),
-                r.group_count
-            ))
-        }))
         .child(
             view()
                 .flex_row()

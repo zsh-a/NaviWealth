@@ -932,6 +932,7 @@ fn seed_drafts() {
             day: today,
             slot: meal.slot,
             source_image: MealImage::Number(1),
+            payment: None,
             estimate: Recognition {
                 title: meal.title,
                 foods: if index == 0 { meal.foods } else { Vec::new() },
