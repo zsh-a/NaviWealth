@@ -379,12 +379,26 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
         -12000
     );
 
-    // 3. Delete a trade and restore it via guarded Undo.
+    // 3. Undo restores both the journal entry and its ordered attachments.
+    db.execute_batch("
+        INSERT INTO attachments(storage_key,media_type) VALUES('trade-a.jpg','image'),('trade-b.jpg','image');
+        INSERT INTO record_attachments SELECT 'transaction','trade:sell-1',
+            CASE storage_key WHEN 'trade-b.jpg' THEN 0 ELSE 1 END,id FROM attachments
+            WHERE storage_key IN ('trade-a.jpg','trade-b.jpg');
+    ").unwrap();
+    let images = || {
+        db.prepare("SELECT storage_key FROM record_attachments r JOIN attachments a ON a.id=r.attachment_id
+            WHERE kind='transaction' AND record_id='trade:sell-1' ORDER BY position")
+            .unwrap().query_map([], |row| row.get::<_,String>(0)).unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>().unwrap()
+    };
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Delete trade")?;
+    app.wait_for("task-sheet >> label:Photo 2/2")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete trade".into()));
     app.press_sheet_action("text:Delete trade")?;
     app.wait_for("Trade deleted")?;
+    assert!(images().is_empty());
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(
         store::load(&db)
@@ -396,6 +410,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     );
     app.press_ready("Undo")?;
     app.wait_for("id:extension-action-holding-trade-0 >> text:Sell")?;
+    assert_eq!(images(), ["trade-b.jpg", "trade-a.jpg"]);
     app.wait_for("id:extension-action-holding-trade-0 >> text:+¥200.00")?;
     app.wait_for("id:extension-action-holding-trade-1 >> text:−¥320.00")?;
     assert_eq!(

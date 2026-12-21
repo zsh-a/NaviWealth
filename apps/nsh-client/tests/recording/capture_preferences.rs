@@ -10,7 +10,6 @@ fn typing_does_not_send_and_initial_context_skips_stored_examples() -> Result<()
     let favorite = navi_health::favorite::Favorite::from_meal(
         &meal,
         "saved-noodles".into(),
-        None,
         meal.logged_at_ms,
     );
     navi_health::store::save_favorite(&db, &favorite).unwrap();

@@ -1,8 +1,8 @@
 //! Favorites ([`navi_health::favorite`]), kept in the database's
 //! `saved_meals` table and mirrored in a private signal like the meals.
-//! A favorite shares its photo file with the meals it came from or made.
+//! A favorite shares its photo files with the meals it came from or made.
 
-use std::collections::HashSet;
+use crate::features::records::attachments;
 
 use navi_health::store;
 use nsh_core::prelude::*;
@@ -45,12 +45,17 @@ fn reflect(favorite: Favorite) {
     );
 }
 
-fn put(favorite: Favorite) -> Result<(), String> {
-    db::with(|c| store::save_favorite(c, &favorite))
-        .ok_or("the database is not open")?
-        .map_err(|e| e.to_string())?;
-    reflect(favorite);
-    Ok(())
+fn write<T>(
+    operation: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T, store::Error>,
+) -> Result<T, String> {
+    db::with(|c| -> Result<T, store::Error> {
+        let tx = c.unchecked_transaction()?;
+        let result = operation(&tx)?;
+        tx.commit()?;
+        Ok(result)
+    })
+    .ok_or("the database is not open")?
+    .map_err(|e| e.to_string())
 }
 
 /// Every favorite, most recently used first (tracked).
@@ -78,27 +83,38 @@ pub fn get(id: &str) -> Option<Favorite> {
     favorites().with_untracked(|list| list.0.iter().find(|f| f.id == id).cloned())
 }
 
-/// Keeps `meal` as a favorite. Kept photos are never rewritten, so the
-/// favorite shares the meal's file; the sweep keeps it while either refers
-/// to it.
+/// Share the files, not the order: later changes to either record are independent.
 pub fn save_from(meal: &Meal) -> Result<Favorite, String> {
-    let id = format!("f{}", meals::new_meal_id());
-    let favorite = Favorite::from_meal(meal, id, meal.photo.clone(), clock::now_ms());
-    put(favorite.clone())?;
+    let favorite = Favorite::from_meal(meal, format!("f{}", meals::new_meal_id()), clock::now_ms());
+    write(|tx| {
+        store::save_favorite(tx, &favorite)?;
+        attachments::copy_links(tx, ("meal", &meal.id), ("favorite", &favorite.id))?;
+        Ok(())
+    })?;
+    reflect(favorite.clone());
     Ok(favorite)
 }
 
-/// Removes a favorite only after the database commits.
-pub fn remove(id: &str) -> Result<Option<Favorite>, String> {
-    let removed = db::with(|c| store::remove_favorite(c, id))
-        .ok_or("the database is not open")?
-        .map_err(|e| e.to_string())?;
+#[derive(Clone)]
+pub struct Removed(Favorite, Vec<String>);
+
+pub fn remove(id: &str) -> Result<Option<Removed>, String> {
+    let removed = write(|tx| {
+        let files = attachments::read(tx, "favorite", id)?;
+        Ok(store::remove_favorite_in(tx, id)?.map(|f| Removed(f, files)))
+    })?;
     favorites().update(|list| list.0.retain(|f| f.id != id));
     Ok(removed)
 }
 
-pub fn restore(favorite: Favorite) -> Result<(), String> {
-    put(favorite)
+pub fn restore(Removed(favorite, files): Removed) -> Result<(), String> {
+    write(|tx| {
+        store::save_favorite(tx, &favorite)?;
+        attachments::replace(tx, "favorite", &favorite.id, &files)?;
+        Ok(())
+    })?;
+    reflect(favorite);
+    Ok(())
 }
 
 /// The meal and favorite's last-use time commit together before UI publication.
@@ -113,21 +129,17 @@ pub fn log(id: &str, day: Day) -> Result<Option<Meal>, String> {
         day,
         MealSlot::at(hour, minute),
         now,
-        favorite.photo.clone(),
         meals::new_food_id,
     );
     favorite.used_at_ms = now;
-    db::with(|c| store::log_favorite(c, &favorite, &meal))
-        .ok_or("the database is not open")?
-        .map_err(|e| e.to_string())?;
+    write(|tx| {
+        store::log_favorite_in(tx, &favorite, &meal)?;
+        attachments::copy_links(tx, ("favorite", id), ("meal", &meal.id))?;
+        Ok(())
+    })?;
     batch(|| {
         meals::reflect(meal.clone());
         reflect(favorite);
     });
     Ok(Some(meal))
-}
-
-/// The photos the favorites refer to.
-pub fn photo_names() -> HashSet<String> {
-    favorites().with_untracked(|list| list.0.iter().filter_map(|f| f.photo.clone()).collect())
 }

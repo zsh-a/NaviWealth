@@ -204,7 +204,6 @@ fn photo_links(
     input: Signal<String>,
     error: Signal<Option<String>>,
 ) -> Option<AnyElement> {
-    use crate::i18n::catalog::copy;
     let record = &draft.records[index];
     if !matches!(
         record,
@@ -216,24 +215,23 @@ fn photo_links(
     if sent.is_empty() {
         return None;
     }
-    let files = draft.photos_for(record).ok()?;
-    let mut row = view().flex_row().flex_wrap().items_center();
-    for (i, name) in sent.into_iter().enumerate() {
-        let n = (i + 1) as u8;
-        let linked = record.image_numbers().contains(&n);
-        if !editable && !linked {
-            continue;
-        }
-        let label = format!("{} {n}", copy("Photo", "照片"));
-        let button = crate::ui::Btn::ghost()
-            .icon(if linked { Icon::Check } else { Icon::Plus })
-            .label(move || label.clone().into())
-            .disabled(move || !editable)
-            .on_press(move || {
+    use crate::features::records::ui::gallery;
+    if !editable {
+        let files = draft.photos_for(record).ok()?;
+        return (!files.is_empty()).then(|| gallery::preview(files, 84.).into_element());
+    }
+    let selected = stored(record.image_numbers().to_vec());
+    let keys = stored(sent.clone());
+    Some(
+        gallery::choices(
+            sent,
+            move |i| selected.with(|v| v.contains(&((i + 1) as u8))),
+            move |i| {
+                let n = (i + 1) as u8;
                 let mut next = live.get_untracked();
                 if next.status != Status::Ready
                     || next.pending_ask_user().is_some()
-                    || next.sent_images().get(i) != Some(&name)
+                    || next.sent_images() != keys.get()
                 {
                     return;
                 }
@@ -245,24 +243,16 @@ fn photo_links(
                 else {
                     return;
                 };
-                if linked {
+                if images.contains(&n) {
                     images.retain(|v| *v != n);
-                } else if !images.contains(&n) {
+                } else {
                     images.push(n);
                 }
                 next.correction = input.get_untracked();
                 super::evidence::save_approval(next, live, error);
-            });
-        row = row.child(button);
-    }
-    Some(
-        view()
-            .child(row)
-            .child(
-                (!files.is_empty())
-                    .then(|| crate::features::records::ui::gallery::preview(files, 84.)),
-            )
-            .into_element(),
+            },
+        )
+        .into_element(),
     )
 }
 

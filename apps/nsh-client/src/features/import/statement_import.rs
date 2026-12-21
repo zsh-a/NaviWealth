@@ -1196,9 +1196,25 @@ fn reflect_commit(
 /// Remove only the unchanged rows from this receipt. No preferences or
 /// account definitions are reverted, even when later records use them.
 pub fn undo(receipt: &Receipt) -> Result<(), String> {
-    let undone = db::with(|c| store::undo(c, receipt))
-        .ok_or_else(|| "database unavailable".to_string())
-        .and_then(|result| result.map_err(|error| error.to_string()));
+    let undone = db::with(|c| -> Result<(), repository::Error> {
+        let tx = c.unchecked_transaction()?;
+        {
+            let mut linked = tx.prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM record_attachments
+                 WHERE kind='transaction' AND record_id=?1)",
+            )?;
+            for entry in receipt.entries() {
+                if linked.query_row([&entry.id], |r| r.get::<_, bool>(0))? {
+                    return Err(repository::Error::RecordChanged);
+                }
+            }
+        }
+        store::undo_in_transaction(&tx, receipt)?;
+        tx.commit()?;
+        Ok(())
+    })
+    .ok_or_else(|| "database unavailable".to_string())
+    .and_then(|result| result.map_err(|error| error.to_string()));
     receipt_event(
         "ledger.undone",
         if undone.is_ok() { "success" } else { "failed" },

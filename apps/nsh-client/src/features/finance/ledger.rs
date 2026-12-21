@@ -409,9 +409,15 @@ pub fn add_trade(
     }
     Ok(())
 }
-pub fn remove_trade(id: &str) -> Result<(), navi_finance::holdings::Error> {
-    let saved = db::with(|c| navi_finance::holdings::store::remove_trade(c, id))
-        .ok_or(navi_finance::holdings::Error::Invalid)??;
+pub fn remove_trade(id: &str) -> Result<Vec<String>, navi_finance::holdings::Error> {
+    let (saved, files) = db::with(|c| -> Result<_, navi_finance::holdings::Error> {
+        let tx = c.unchecked_transaction()?;
+        let files = attachments::read(&tx, "transaction", &format!("trade:{id}"))?;
+        let saved = navi_finance::holdings::store::remove_trade_in_transaction(&tx, id)?;
+        tx.commit()?;
+        Ok((saved, files))
+    })
+    .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
     {
         let id = id.to_owned();
@@ -425,7 +431,7 @@ pub fn remove_trade(id: &str) -> Result<(), navi_finance::holdings::Error> {
             },
         );
     }
-    Ok(())
+    Ok(files)
 }
 pub fn update_trade(
     trade: &navi_finance::holdings::Trade,
@@ -450,13 +456,18 @@ pub fn update_trade(
 }
 pub fn restore_trade(
     trade: &navi_finance::holdings::Trade,
+    files: &[String],
 ) -> Result<(), navi_finance::holdings::Error> {
-    let saved = db::with(|c| {
-        navi_finance::holdings::store::restore_trade(
-            c,
+    let saved = db::with(|c| -> Result<_, navi_finance::holdings::Error> {
+        let tx = c.unchecked_transaction()?;
+        let saved = navi_finance::holdings::store::restore_trade_in_transaction(
+            &tx,
             trade,
             crate::infrastructure::clock::today().0,
-        )
+        )?;
+        attachments::replace(&tx, "transaction", &format!("trade:{}", trade.id), files)?;
+        tx.commit()?;
+        Ok(saved)
     })
     .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);

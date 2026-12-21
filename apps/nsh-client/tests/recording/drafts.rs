@@ -35,8 +35,7 @@ fn leaving_while_reading_keeps_a_draft_to_confirm_later() -> Result<(), String> 
     assert_eq!(meals.len(), 1);
     assert_eq!(meals[0]["title"], "Beef noodle soup");
     assert!(
-        meals[0]["photo"]
-            .as_str()
+        stored_cover(dir.path(), "meal", meals[0]["id"].as_str().unwrap())
             .unwrap()
             .starts_with("conversation-")
     );

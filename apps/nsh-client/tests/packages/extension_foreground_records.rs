@@ -165,6 +165,22 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
         app.wait_for("1 record saved")
     };
     open_and_commit(&mut app)?;
+    db.execute_batch(
+        "
+        INSERT INTO attachments(storage_key,media_type) VALUES('receipt.jpg','image');
+        INSERT INTO record_attachments SELECT 'transaction',t.id,0,a.id
+        FROM finance_transactions t CROSS JOIN attachments a WHERE a.storage_key='receipt.jpg';
+    ",
+    )
+    .unwrap();
+    app.press_ready("Undo import")?;
+    app.wait_for("The records changed or could not be removed. No records were removed.")?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+    db.execute(
+        "DELETE FROM record_attachments WHERE kind='transaction'",
+        [],
+    )
+    .unwrap();
     app.press_ready("Undo import")?;
     app.wait_for("label:Records")?;
     assert!(repository::transactions(&db).unwrap().is_empty());

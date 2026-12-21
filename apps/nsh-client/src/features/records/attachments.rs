@@ -1,8 +1,5 @@
 //! Ordered record links. File lifetime is shared with conversations and backups.
-use crate::{
-    features::health::meals,
-    infrastructure::{backup::bundle::is_photo_name, database as db},
-};
+use crate::infrastructure::{backup::bundle::is_photo_name, database as db};
 use nsh_core::prelude::*;
 use rusqlite::{Connection, params};
 use std::collections::HashSet;
@@ -34,6 +31,34 @@ pub fn validate(c: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+/// Only explicitly referenced photos, never unlinked files or pending inputs.
+pub fn library() -> Result<Vec<String>, String> {
+    db::with(|c| {
+        let mut files = c
+            .prepare(
+                "SELECT a.storage_key FROM attachments a
+             JOIN record_attachments r ON a.id=r.attachment_id
+             JOIN attachment_targets t USING(kind,record_id)
+             GROUP BY a.id ORDER BY max(t.day) DESC, a.id DESC",
+            )
+            .and_then(|mut q| {
+                q.query_map([], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .map_err(|e| e.to_string())?;
+        let mut seen = files.iter().cloned().collect::<HashSet<_>>();
+        let mut chat = crate::features::assistant::persistence::photo_links(c)?;
+        chat.sort_unstable_by_key(|link| std::cmp::Reverse(link.at_ms));
+        for link in chat {
+            if !link.unsent && seen.insert(link.name.clone()) {
+                files.push(link.name);
+            }
+        }
+        Ok(files)
+    })
+    .ok_or("database unavailable")?
+}
+
 pub fn read(c: &Connection, kind: &str, id: &str) -> rusqlite::Result<Vec<String>> {
     c.prepare_cached(
         "SELECT a.storage_key FROM record_attachments r JOIN attachments a ON r.attachment_id=a.id
@@ -43,11 +68,29 @@ pub fn read(c: &Connection, kind: &str, id: &str) -> rusqlite::Result<Vec<String
     .collect()
 }
 
+pub fn cover(kind: &str, id: &str) -> Option<String> {
+    global::<Revision>().with(|_| ());
+    db::with(|c| c.query_row("SELECT storage_key FROM record_attachments r JOIN attachments a ON a.id=r.attachment_id WHERE kind=?1 AND record_id=?2 AND position=0",[kind,id],|row|row.get(0))).and_then(Result::ok)
+}
+
 pub fn current(kind: &str, id: &str) -> Vec<String> {
     global::<Revision>().with(|_| ());
     db::with(|c| read(c, kind, id))
         .and_then(Result::ok)
         .unwrap_or_default()
+}
+
+pub fn copy_links(
+    tx: &rusqlite::Transaction<'_>,
+    from: (&str, &str),
+    to: (&str, &str),
+) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO record_attachments(kind,record_id,position,attachment_id)
+        SELECT ?3,?4,position,attachment_id FROM record_attachments WHERE kind=?1 AND record_id=?2",
+        [from.0, from.1, to.0, to.1],
+    )?;
+    Ok(())
 }
 
 /// Called inside the same transaction as the record write or restore.
@@ -80,7 +123,7 @@ pub fn replace(
 }
 
 pub fn save(kind: &str, id: &str, before: &[String], after: &[String]) -> Result<(), String> {
-    let meal = db::with(|c| -> rusqlite::Result<_> {
+    db::with(|c| -> rusqlite::Result<_> {
         let tx = c.unchecked_transaction()?;
         if !tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM attachment_targets WHERE kind=?1 AND record_id=?2)",
@@ -91,26 +134,11 @@ pub fn save(kind: &str, id: &str, before: &[String], after: &[String]) -> Result
             return Err(rusqlite::Error::QueryReturnedNoRows);
         }
         replace(&tx, kind, id, after)?;
-        let meal = if kind == "meal" {
-            tx.execute(
-                "UPDATE meals SET body=json_set(body,'$.photo',?1) WHERE id=?2",
-                params![after.first(), id],
-            )?;
-            navi_health::store::meal(&tx, id).map_err(|_| rusqlite::Error::InvalidQuery)?
-        } else {
-            None
-        };
-        tx.commit()?;
-        Ok(meal)
+        tx.commit()
     })
     .ok_or("database unavailable")?
     .map_err(|e| e.to_string())?;
-    batch(|| {
-        if let Some(meal) = meal {
-            meals::reflect(meal);
-        }
-        global::<Revision>().update(|r| r.0 += 1);
-    });
+    global::<Revision>().update(|r| r.0 += 1);
     Ok(())
 }
 

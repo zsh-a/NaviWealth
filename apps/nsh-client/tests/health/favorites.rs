@@ -69,7 +69,11 @@ fn backfill_favorite_uses_the_displayed_date_and_undo_removes_only_that_meal() -
 #[test]
 fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    let mut fixture = pasta_today();
+    let mut value: Value = serde_json::from_str(&fixture[0].1).unwrap();
+    value["photos"] = json!({"m1":[[45,55,65],[135,145,155]]});
+    fixture[0].1 = value.to_string();
+    let (mut app, _) = start_in(Some(dir.path()), fixture, None);
     save_pasta(&mut app)?;
     let kept = stored_favorites(dir.path());
     assert_eq!(kept.len(), 1);
@@ -89,6 +93,20 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     app.wait_for("text:Meals: 1")?;
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let mut q=db.prepare("SELECT storage_key FROM record_attachments r JOIN attachments a ON a.id=r.attachment_id WHERE record_id=?1 ORDER BY position").unwrap();
+    for id in [
+        kept[0]["id"].as_str().unwrap(),
+        meals[0]["id"].as_str().unwrap(),
+    ] {
+        assert_eq!(
+            q.query_map([id], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap(),
+            ["fixture-m1-0.png", "fixture-m1-1.png"]
+        );
+    }
     assert_ne!(meals[0]["id"], "m1", "a new meal");
     assert_eq!(meals[0]["day"], today().to_string());
     assert_eq!(meals[0]["foods"][0]["grams"], 300.0);
@@ -202,8 +220,7 @@ fn removing_a_favorite_preserves_the_scrolled_strip_and_neighboring_tiles() -> R
     let db = prepared_db(dir.path());
     for n in 0..11 {
         let meal = food_meal(&format!("Rice{n}"), 250., Nutrients::new(130., 0., 0., 0.));
-        let favorite =
-            navi_health::favorite::Favorite::from_meal(&meal, format!("f{n}"), None, 1000 + n);
+        let favorite = navi_health::favorite::Favorite::from_meal(&meal, format!("f{n}"), 1000 + n);
         navi_health::store::save_favorite(&db, &favorite).unwrap();
     }
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);

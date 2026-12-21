@@ -364,10 +364,20 @@ pub fn update_trade_in_transaction(
 /// duplicate IDs, missing securities/cash accounts, or history conflicts.
 pub fn restore_trade(c: &Connection, trade: &Trade, today: Date) -> Result<Saved, Error> {
     let tx = c.unchecked_transaction()?;
+    let saved = restore_trade_in_transaction(&tx, trade, today)?;
+    tx.commit()?;
+    Ok(saved)
+}
+
+pub fn restore_trade_in_transaction(
+    tx: &SqlTransaction<'_>,
+    trade: &Trade,
+    today: Date,
+) -> Result<Saved, Error> {
     if trade.at.date() > today {
         return Err(Error::Invalid);
     }
-    let before = load(&tx)?;
+    let before = load(tx)?;
     if !before.securities.iter().any(|s| s.id == trade.security) {
         return Err(Error::Missing);
     }
@@ -375,7 +385,7 @@ pub fn restore_trade(c: &Connection, trade: &Trade, today: Date) -> Result<Saved
         return Err(Error::Duplicate);
     }
     if let Some(cash) = &trade.cash
-        && !repository::accounts(&tx)?.contains(cash)
+        && !repository::accounts(tx)?.contains(cash)
     {
         return Err(Error::Cash);
     }
@@ -393,16 +403,14 @@ pub fn restore_trade(c: &Connection, trade: &Trade, today: Date) -> Result<Saved
             trade.cash.as_ref().map(Account::as_str),
         ],
     )?;
-    let book = load(&tx)?;
+    let book = load(tx)?;
     let s = book
         .securities
         .iter()
         .find(|s| s.id == trade.security)
         .ok_or(Error::Missing)?;
-    rebuild(&tx, s, &book)?;
-    let result = saved(&tx)?;
-    tx.commit()?;
-    Ok(result)
+    rebuild(tx, s, &book)?;
+    saved(tx)
 }
 
 /// Renames an existing security while preserving its internal id, account,

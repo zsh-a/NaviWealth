@@ -42,28 +42,5 @@ pub(super) fn remap_photos(
     }
     tx.execute("UPDATE attachments SET storage_key=substr(storage_key,2) WHERE substr(storage_key,1,1)='/'",[]).map_err(|e|e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
-    for table in ["meals", "saved_meals"] {
-        let mut statement = connection
-            .prepare(&format!("SELECT id, json_extract(body, '$.photo') FROM {table} WHERE json_extract(body, '$.photo') IS NOT NULL"))
-            .map_err(|e| e.to_string())?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })
-            .map_err(|e| e.to_string())?;
-        for row in rows {
-            let (id, photo) = row.map_err(|e| e.to_string())?;
-            if let Some(name) = mapping.get(&photo) {
-                connection
-                    .execute(
-                        &format!(
-                            "UPDATE {table} SET body=json_set(body, '$.photo', ?1) WHERE id=?2"
-                        ),
-                        rusqlite::params![name, id],
-                    )
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-    }
     Ok(missing)
 }

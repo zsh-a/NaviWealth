@@ -106,7 +106,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     app.wait_for("text:Meals: 1")?;
     app.wait_for("text:Beef noodle soup")?;
     let saved = stored_meals(dir.path());
-    assert!(saved[0]["photo"].as_str().is_some());
+    assert!(stored_cover(dir.path(), "meal", saved[0]["id"].as_str().unwrap()).is_some());
     assert_eq!(
         saved[0]["prompt_version"],
         naviwealth_app::features::capture::model::PROMPT_VERSION
@@ -235,7 +235,6 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
             confidence: None,
             estimated_grams: None,
         }],
-        photo: None,
         model: None,
         prompt_version: None,
         extension_origin: None,
@@ -436,7 +435,6 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
             confidence: None,
             estimated_grams: None,
         }],
-        photo: None,
         model: None,
         prompt_version: None,
         extension_origin: None,

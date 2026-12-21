@@ -632,7 +632,6 @@ fn commit_in(
                     slot: *slot,
                     title: estimate.title.clone(),
                     foods: estimate.foods.clone(),
-                    photo: files.first().cloned(),
                     model: draft
                         .extension_origin
                         .is_none()
@@ -738,6 +737,8 @@ fn commit_in(
                         .filter(|t| t.security == s.id)
                         .collect(),
                 );
+                undo.files
+                    .push(("transaction", format!("trade:{}", t.id), Vec::new()));
                 undo.written.push(Written::Trade(t));
             }
             Record::Balance {
@@ -758,6 +759,10 @@ fn commit_in(
                     &check,
                     *expected.get(&i).ok_or("unknown book balance")?,
                 )?;
+                if let Some(entry) = &adjustment {
+                    undo.files
+                        .push(("transaction", entry.id.clone(), Vec::new()));
+                }
                 undo.written.push(Written::Balance(check, adjustment));
             }
             Record::Price {
@@ -805,6 +810,10 @@ fn commit_in(
                         checked_at: today.0.to_datetime(clock::zoned(clock::now_ms()).time()),
                     };
                     let adjustment = repository::confirm_balance_in_transaction(&tx, &check, 0)?;
+                    if let Some(entry) = &adjustment {
+                        undo.files
+                            .push(("transaction", entry.id.clone(), Vec::new()));
+                    }
                     undo.written.push(Written::Balance(check, adjustment));
                 }
             }

@@ -816,7 +816,7 @@ fn a_backup_made_by_hand_carries_the_photos_back_to_a_fresh_install() -> Result<
     let dir = tempfile::tempdir().unwrap();
     let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
     let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
-    meals["meals"][0]["photo"] = json!("m1.jpg");
+    meals["files"]["m1"] = json!(["m1.jpg"]);
     entries.push(("fixture.meals".into(), meals.to_string()));
     // The app's data directory is where it put its database.
     let (app, storage) = start_in(Some(dir.path()), entries, None);
@@ -972,19 +972,17 @@ fn backup_with_photo(dav: &Dav, photos: Vec<(String, Vec<u8>)>) {
     let (app, _) = start_in(Some(source.path()), pasta_today(), None);
     drop(app);
     let db = rusqlite::Connection::open(database_in(source.path())).unwrap();
+    let meal: Meal = serde_json::from_value(stored_meals(source.path())[0].clone()).unwrap();
+    let favorite = navi_health::favorite::Favorite::from_meal(&meal, "favorite".into(), 42);
+    navi_health::store::save_favorite(&db, &favorite).unwrap();
     db.execute(
-        "UPDATE meals SET body=json_set(body,'$.photo','m1.jpg')",
+        "INSERT INTO attachments(storage_key,media_type) VALUES('m1.jpg','image')",
         [],
     )
     .unwrap();
-    let meal: Meal = serde_json::from_value(stored_meals(source.path())[0].clone()).unwrap();
-    let favorite = navi_health::favorite::Favorite::from_meal(
-        &meal,
-        "favorite".into(),
-        Some("m1.jpg".into()),
-        42,
-    );
-    navi_health::store::save_favorite(&db, &favorite).unwrap();
+    for (kind, id) in [("meal", &meal.id), ("favorite", &favorite.id)] {
+        db.execute("INSERT INTO record_attachments SELECT ?1,?2,0,id FROM attachments WHERE storage_key='m1.jpg'",[kind,id]).unwrap();
+    }
     let schema: u32 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
@@ -1045,7 +1043,7 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
     let dir = tempfile::tempdir().unwrap();
     let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
     let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
-    meals["meals"][0]["photo"] = json!("m1.jpg");
+    meals["files"]["m1"] = json!(["m1.jpg"]);
     entries.push(("fixture.meals".into(), meals.to_string()));
     // The colliding photo belongs to an existing record before startup.
     // An unreferenced file added after startup races the orphan sweep.
@@ -1056,7 +1054,8 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
     restore_latest(&mut app, &dav)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     let restored = stored_meals(dir.path());
-    let name = restored[0]["photo"].as_str().unwrap();
+    let name = stored_cover(dir.path(), "meal", restored[0]["id"].as_str().unwrap()).unwrap();
+    let name = name.as_str();
     assert_ne!(name, "m1.jpg");
     assert_eq!(
         std::fs::read(photo_dir(dir.path()).join(name)).unwrap(),
@@ -1068,7 +1067,10 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
     );
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let favorite = navi_health::store::favorites(&db).unwrap();
-    assert_eq!(favorite[0].photo.as_deref(), Some(name));
+    assert_eq!(
+        stored_cover(dir.path(), "favorite", &favorite[0].id).as_deref(),
+        Some(name)
+    );
     drop(db);
     drop(app);
     // Simulate startup reclamation of a photo no longer referenced by the restored DB.
@@ -1085,7 +1087,15 @@ fn restore_uses_new_references_for_conflicting_photos_and_preserves_local_files(
     app.press_ready("text:Restore previous state")?;
     confirm_staged(&mut app)?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
-    assert_eq!(stored_meals(dir.path())[0]["photo"], "m1.jpg");
+    assert_eq!(
+        stored_cover(
+            dir.path(),
+            "meal",
+            stored_meals(dir.path())[0]["id"].as_str().unwrap()
+        )
+        .as_deref(),
+        Some("m1.jpg")
+    );
     assert_eq!(
         std::fs::read(photos.join("m1.jpg")).unwrap(),
         b"local photo"
@@ -1122,12 +1132,16 @@ fn missing_meal_originals_never_resolve_to_local_files() -> Result<(), String> {
     app.press_ready("text:Replace and restore")?;
     wait_for_restore(&mut app, "text:/^Backup restored/")?;
     let meals = stored_meals(dir.path());
-    let name = meals[0]["photo"].as_str().unwrap();
+    let name = stored_cover(dir.path(), "meal", meals[0]["id"].as_str().unwrap()).unwrap();
+    let name = name.as_str();
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
-        navi_health::store::favorites(&db).unwrap()[0]
-            .photo
-            .as_deref(),
+        stored_cover(
+            dir.path(),
+            "favorite",
+            &navi_health::store::favorites(&db).unwrap()[0].id
+        )
+        .as_deref(),
         Some(name)
     );
     assert!(!photos.join(name).exists());
@@ -1143,7 +1157,7 @@ fn unreadable_photo_aborts_manual_backup_before_upload() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
     let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
-    meals["meals"][0]["photo"] = json!("blocked.jpg");
+    meals["files"]["m1"] = json!(["blocked.jpg"]);
     entries.push(("fixture.meals".into(), meals.to_string()));
     let (mut app, _) = start_in(Some(dir.path()), entries, None);
     open_backup(&mut app)?;
@@ -1186,7 +1200,7 @@ fn archive_requires_confirmation_and_a_verified_original_before_releasing_space(
     let dir = tempfile::tempdir().unwrap();
     let mut entries = backups(&dav, "correct horse battery", Some(today().to_string()));
     let mut meals: Value = serde_json::from_str(&pasta_today()[0].1).unwrap();
-    meals["meals"][0]["photo"] = json!("meal.png");
+    meals["files"]["m1"] = json!(["meal.png"]);
     entries.push(("fixture.meals".into(), meals.to_string()));
     let (app, storage) = start_in(Some(dir.path()), entries, None);
     drop(app);
@@ -1318,7 +1332,7 @@ fn archive_respects_latest_reference_and_retries_only_corrupt_downloads() -> Res
             let mut m = base.clone();
             m["id"] = json!(format!("m{i}"));
             m["day"] = json!(today().plus_days(if i == 3 { -3 } else { -100 }));
-            m["photo"] = json!(format!("{}.png", i.min(2)));
+            fixture["files"][format!("m{i}")] = json!([format!("{}.png", i.min(2))]);
             m
         })
         .collect::<Vec<_>>();
@@ -1382,6 +1396,37 @@ fn archive_respects_latest_reference_and_retries_only_corrupt_downloads() -> Res
 }
 
 #[test]
+fn photo_library_opens_the_linked_weight_and_its_photos() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    db.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,66,1)",
+        [today().to_string()],
+    )
+    .unwrap();
+    db.execute_batch(
+        "
+        INSERT INTO attachments(storage_key,media_type) VALUES('scale.jpg','image');
+        INSERT INTO record_attachments SELECT 'weight',w.day,0,a.id FROM weights w
+            CROSS JOIN attachments a WHERE a.storage_key='scale.jpg';
+    ",
+    )
+    .unwrap();
+    let folder = photo_dir(dir.path());
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("scale.jpg"), photo()).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Settings")?;
+    app.type_ready("id:settings-search", "photos")?;
+    app.press_ready("text:Photo library")?;
+    app.press_ready("id:storage-thumbnail")?;
+    app.press_ready(&format!("text:Weight · {}", today()))?;
+    app.wait_for("task-sheet >> label:Photo 1/1")?;
+    app.wait_for("task-sheet >> text:Edit photos")?;
+    Ok(())
+}
+
+#[test]
 fn photo_search_loads_the_library_and_keeps_selection_across_estimate_batches() -> Result<(), String>
 {
     let dir = tempfile::tempdir().unwrap();
@@ -1391,7 +1436,7 @@ fn photo_search_loads_the_library_and_keeps_selection_across_estimate_batches() 
         .map(|i| {
             let mut m = base.clone();
             m["id"] = json!(format!("m{i}"));
-            m["photo"] = json!(format!("p{i}.png"));
+            fixture["files"][format!("m{i}")] = json!([format!("p{i}.png")]);
             m
         })
         .collect::<Vec<_>>();

@@ -84,10 +84,6 @@ fn exercise() -> Result<(), String> {
     assert!(capture::confirm_review(&draft).is_err());
     assert_eq!(crate::features::health::meals::all().len(), 1);
     assert_eq!(
-        crate::features::health::meals::all()[0].photo.as_deref(),
-        Some("lunch.png")
-    );
-    assert_eq!(
         attachments::current("meal", &crate::features::health::meals::all()[0].id),
         ["lunch.png", "scale.png"]
     );

@@ -235,9 +235,6 @@ impl Patch {
                 Snapshot::Meal(m),
             ) if id == &m.id
                 && m.is_valid()
-                && m.photo
-                    .as_deref()
-                    .is_none_or(crate::infrastructure::backup::bundle::is_photo_name)
                 && title.as_ref().is_none_or(|v| line(v, 200, false)) =>
             {
                 let mut changed = m.clone();

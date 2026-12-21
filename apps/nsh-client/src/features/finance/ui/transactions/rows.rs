@@ -82,11 +82,7 @@ pub(crate) fn account_option_with_purpose(
 
 /// A ledger row for Today and Records. Transfers explicitly say Transfer and
 /// never acquire a spending sign merely because money leaves one own account.
-pub fn transaction_row(
-    t: Transaction,
-    _leading: f32,
-    on_press: impl Fn() + 'static,
-) -> impl IntoElement {
+pub fn transaction_row(t: Transaction, on_press: impl Fn() + 'static) -> impl IntoElement {
     let investment = matches!(t.source, Source::Investment { .. });
     let system_record = crate::features::finance::ui::assets::balance_title(&t).is_some();
     let investment_cash = match &t.source {

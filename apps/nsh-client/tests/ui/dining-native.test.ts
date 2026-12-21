@@ -146,11 +146,30 @@ test("记录多图按顺序浏览，编辑后刷新预览", async () => {
   await app.waitFor("task-sheet >> label:照片 5/5");
   await tap("task-sheet >> text:编辑照片");
   await app.screenshot(".nsh/record-edit.png");
-  await tap("task-sheet >> label:后移 >> nth=0");
-  await tap("task-sheet >> label:移除照片 >> nth=1");
+  const first = "task-sheet >> label:照片 1/5";
+  let removeAt = 1;
+  try {
+    await app.drag(first, "task-sheet >> label:照片 2/5", { hold: 650 });
+    await app.screenshot(".nsh/record-dragged.png");
+  } catch (error) {
+    // Linux lacks press-and-drag. Remove the same original cover without moving it.
+    if (!String(error).includes("test agent does not support a custom hold")) throw error;
+    removeAt = 0;
+  }
+  await tap(`task-sheet >> label:移除照片 >> nth=${removeAt}`);
   await tap("task-sheet >> text:保存");
   await app.waitFor("task-sheet >> label:照片 4/4");
   await tap("task-sheet >> label:关闭");
   await app.waitFor("text:+1");
   await app.screenshot(".nsh/record-reordered.png");
+  await tap("text:昨天的早餐");
+  await tap("task-sheet >> label:图片库");
+  await tap("label:照片 1");
+  await tap("label:照片 2");
+  await app.screenshot(".nsh/record-library.png");
+  await tap("text:添加 (2)");
+  await app.waitFor("task-sheet >> label:照片 2/2");
+  await tap("task-sheet >> text:保存");
+  await tap("task-sheet >> label:关闭");
+  await app.waitFor("label:照片 2/2");
 });

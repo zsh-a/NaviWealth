@@ -31,18 +31,6 @@ pub(super) fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>,
     names.extend(crate::features::records::attachments::names(copy)?);
     names
         .extend(navi_finance::import::receipts::ocr::photo_names(copy).map_err(|e| e.to_string())?);
-    names.extend(
-        navi_health::store::meals(copy)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .filter_map(|meal| meal.photo),
-    );
-    names.extend(
-        navi_health::store::favorites(copy)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .filter_map(|favorite| favorite.photo),
-    );
     Ok(names)
 }
 

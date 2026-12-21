@@ -129,9 +129,6 @@ pub struct Meal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub foods: Vec<Food>,
-    /// The device-local photo name; the host controls explicit upload or export.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub photo: Option<String>,
     /// The model that estimated it, as provenance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -274,7 +271,6 @@ mod tests {
                 confidence: None,
                 estimated_grams: None,
             }],
-            photo: None,
             model: None,
             prompt_version: None,
             extension_origin: None,

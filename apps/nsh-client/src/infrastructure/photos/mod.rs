@@ -409,9 +409,7 @@ pub fn sweep_orphans() {
     let Some(dir) = folder() else {
         return;
     };
-    let mut referenced = crate::features::health::meals::photo_names();
-    referenced.extend(crate::features::health::favorites::photo_names());
-    referenced.extend(crate::features::capture::workflow::photo_names());
+    let mut referenced = crate::features::capture::workflow::photo_names();
     match crate::infrastructure::database::with(|c| {
         let mut names = crate::features::assistant::persistence::photo_names(c)?;
         names.extend(crate::features::records::attachments::names(c)?);

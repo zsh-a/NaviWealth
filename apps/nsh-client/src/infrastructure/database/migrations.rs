@@ -22,4 +22,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
         "ALTER TABLE weights ADD COLUMN occurrence TEXT;"
     ),
     include_str!("schema/attachments.sql"),
+    include_str!("schema/favorite_attachments.sql"),
 ];

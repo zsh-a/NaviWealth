@@ -759,8 +759,17 @@ impl Receipt {
 /// accounts and all unrelated transactions retain their current state.
 pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
-    let journal = repository::transactions(&tx)?;
-    let checks = repository::balance_checks(&tx)?;
+    undo_in_transaction(&tx, receipt)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn undo_in_transaction(
+    tx: &navi_storage::sqlite::Transaction<'_>,
+    receipt: &Receipt,
+) -> Result<(), Error> {
+    let journal = repository::transactions(tx)?;
+    let checks = repository::balance_checks(tx)?;
     let batch = receipt
         .entries
         .iter()
@@ -777,9 +786,9 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
     {
         return Err(Error::RecordChanged);
     }
-    evidence::check_undo(&tx, receipt)?;
+    evidence::check_undo(tx, receipt)?;
     for entry in &receipt.entries {
-        if super::refunds::links(&tx, &entry.id)?
+        if super::refunds::links(tx, &entry.id)?
             .iter()
             .any(|(refund, _)| !batch.contains_key(refund.as_str()))
         {
@@ -802,14 +811,14 @@ pub fn undo(connection: &Connection, receipt: &Receipt) -> Result<(), Error> {
         tx.execute("DELETE FROM finance_transactions WHERE id=?1", [&entry.id])?;
     }
     for evidence in &receipt.consumed_receipts {
-        super::receipts::restore(&tx, evidence)?;
+        super::receipts::restore(tx, evidence)?;
     }
     // The next receipt batch may already be on screen when Undo is tapped.
-    if let Some((mut draft, _)) = stored(&tx)?.filter(|(d, _)| d.receipt_batch) {
-        draft.refresh(&tx)?;
-        save(&tx, &draft)?;
+    if let Some((mut draft, _)) = stored(tx)?.filter(|(d, _)| d.receipt_batch) {
+        draft.refresh(tx)?;
+        save(tx, &draft)?;
     }
-    tx.commit()?;
+
     Ok(())
 }
 

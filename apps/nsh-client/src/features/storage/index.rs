@@ -20,7 +20,7 @@ pub(super) enum Link {
     Meal(String, String),
     Conversation(String, String),
     Favorite,
-    Record,
+    Record(navi_extensions::RecordRef),
     Draft,
 }
 
@@ -272,19 +272,33 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
             .iter()
             .map(|m| (m.id.as_str(), meal_title(m)))
             .collect();
+        let uses: HashMap<_, _> = favorites
+            .iter()
+            .map(|v| (v.id.as_str(), date(v.used_at_ms)))
+            .collect();
         for (file, day, kind, id) in linked {
+            if kind == "favorite" {
+                refs.entry(file)
+                    .or_default()
+                    .push((uses.get(id.as_str()).copied(), Link::Favorite));
+                continue;
+            }
             let link = match (kind.as_str(), meal_titles.get(id.as_str())) {
                 ("meal", Some(title)) => Link::Meal(id, title.clone()),
-                _ => Link::Record,
+                _ => {
+                    let Ok(kind) = serde_json::from_value::<navi_extensions::RecordType>(
+                        serde_json::Value::String(kind),
+                    ) else {
+                        continue;
+                    };
+                    Link::Record(navi_extensions::RecordRef {
+                        kind,
+                        id,
+                        day: day.clone(),
+                    })
+                }
             };
             refs.entry(file).or_default().push((day.parse().ok(), link));
-        }
-        for favorite in favorites {
-            if let Some(name) = favorite.photo {
-                refs.entry(name)
-                    .or_default()
-                    .push((Some(date(favorite.used_at_ms)), Link::Favorite));
-            }
         }
         for link in chat {
             let entries = refs.entry(link.name).or_default();

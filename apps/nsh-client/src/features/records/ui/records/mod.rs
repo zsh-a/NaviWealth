@@ -14,7 +14,7 @@ use crate::{
     },
     i18n::{format, s},
     infrastructure::clock,
-    shell::components::rows::{divider, leading_width, meal_row, text_inset, weight_row},
+    shell::components::rows::{TIME_COLUMN, divider, meal_row, text_inset, weight_row},
     ui::{Btn, Icon, IconBtn, Size, Type, Typo, color, feedback::empty_state, space},
 };
 use navi_health::{meal::Day, weight::records::Weight};

@@ -430,6 +430,16 @@ pub fn saved_preferences(dir: &Path) -> Value {
         .unwrap_or_default()
 }
 
+pub fn stored_cover(dir: &Path, kind: &str, id: &str) -> Option<String> {
+    use rusqlite::OptionalExtension;
+    rusqlite::Connection::open(database_in(dir)).unwrap()
+        .query_row(
+            "SELECT storage_key FROM attachments a JOIN record_attachments r ON r.attachment_id=a.id
+             WHERE r.kind=?1 AND r.record_id=?2 AND position=0",
+            [kind,id], |r| r.get(0),
+        ).optional().unwrap()
+}
+
 /// The stored meal bodies under `dir`, oldest first.
 pub fn stored_meals(dir: &Path) -> Vec<Value> {
     let connection = rusqlite::Connection::open(database_in(dir)).expect("the database opens");
@@ -511,7 +521,6 @@ pub fn pasta_today() -> Vec<(String, String)> {
             confidence: None,
             estimated_grams: None,
         }],
-        photo: None,
         model: None,
         prompt_version: None,
         extension_origin: None,
@@ -537,7 +546,6 @@ pub fn food_meal(name: &str, grams: f64, per_100g: Nutrients) -> Meal {
             confidence: None,
             estimated_grams: None,
         }],
-        photo: None,
         model: None,
         prompt_version: None,
         extension_origin: None,

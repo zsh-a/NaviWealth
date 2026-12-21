@@ -81,6 +81,10 @@ pub(crate) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
         crate::ui::sheet::sheet_header(move || kind.into(), None, || s().close.into(), close);
     let body = view()
         .gap_4()
+        .child(crate::features::records::ui::gallery::editor(
+            "transaction",
+            t.id.clone(),
+        ))
         .child(
             text(s().long_date(Day(t.at.date())))
                 .typo(Type::Body)

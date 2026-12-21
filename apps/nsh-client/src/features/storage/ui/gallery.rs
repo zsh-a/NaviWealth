@@ -176,6 +176,27 @@ impl Gallery {
     fn open_link(self) {
         match self.pending.get_untracked() {
             Some(Link::Meal(id, _)) => nav::push(Route::EditMeal(id)),
+            Some(Link::Record(mut record)) => {
+                use navi_extensions::{RecordAction, RecordType};
+                let action = if record.kind == RecordType::Garmin {
+                    let source = crate::features::health::wearable::selected_source();
+                    if !source.is_some_and(|s| record.id == format!("{s}:{}", record.day)) {
+                        self.pending.set(None);
+                        crate::ui::toast::show_toast(
+                            copy("Wearable source unavailable", "该设备的数据源不可用"),
+                            None,
+                        );
+                        return;
+                    }
+                    record.id = record.day.clone();
+                    RecordAction::Photos
+                } else {
+                    RecordAction::Open
+                };
+                if crate::shell::record_actions::perform(&record, action).is_err() {
+                    crate::ui::toast::show_toast(copy("Record unavailable", "记录不可用"), None);
+                }
+            }
             Some(Link::Conversation(id, _)) => {
                 if assistant::select_segment(&id).is_ok() {
                     nav::push(Route::Assistant)
@@ -356,7 +377,12 @@ impl Gallery {
 
     fn preview(self, item: Arc<Item>) -> AnyElement {
         let name = item.id().to_owned();
-        let image_src = photos::resource(move || Some(name.clone()), photos::MediaSize::Detail);
+        let viewer = crate::features::records::ui::viewer::Viewer::new();
+        let image_src = crate::features::records::ui::gallery::picture(
+            name.clone(),
+            photos::MediaSize::Detail,
+            ResizeMode::Contain,
+        );
         let close = move || self.detail.set(None);
         let caption = description(&item);
         let links = item.links.clone();
@@ -373,26 +399,32 @@ impl Gallery {
             view()
                 .gap_3()
                 .child(
-                    image(move || image_src.get().unwrap_or_else(|| "".into()))
+                    nsh_base::button()
                         .w_full()
                         .h(px(256.))
-                        .object_fit(ResizeMode::Contain),
+                        .items_center()
+                        .justify_center()
+                        .accessibility_label(|| Some(copy("View photo", "查看照片").into()))
+                        .on_press(move || viewer.open(vec![name.clone()], 0))
+                        .child(image_src),
                 )
+                .child(viewer.host())
                 .child(text(caption).typo(Type::Callout).text_color(color::body()))
                 .children(links.into_iter().map(move |link| {
                     let label = match &link {
                         Link::Meal(_, title) | Link::Conversation(_, title) => title.clone(),
-                        Link::Record => copy("Record attachment", "记录附件").into(),
+                        Link::Record(record) => record_label(record),
                         Link::Favorite => copy("Favorite", "收藏").into(),
                         Link::Draft => copy("Draft", "草稿").into(),
                     };
-                    if matches!(link, Link::Favorite | Link::Draft | Link::Record) {
+                    if matches!(link, Link::Favorite | Link::Draft) {
                         return text(label)
                             .typo(Type::Subhead)
                             .text_color(color::muted())
                             .into_element();
                     }
                     let chat = matches!(link, Link::Conversation(..));
+                    let meal = matches!(link, Link::Meal(..));
                     surface::row_button(move || {
                         self.pending.set(Some(link.clone()));
                         close()
@@ -401,8 +433,10 @@ impl Gallery {
                     .child(icon(
                         if chat {
                             Icon::Conversation
-                        } else {
+                        } else if meal {
                             Icon::Utensils
+                        } else {
+                            Icon::Photo
                         },
                         18.,
                         color::accent(),
@@ -429,6 +463,32 @@ impl Gallery {
         )
         .into_element()
     }
+}
+
+fn record_label(record: &navi_extensions::RecordRef) -> String {
+    use navi_extensions::RecordType;
+    let title = match record.kind {
+        RecordType::Transaction => crate::features::finance::ledger::transactions_snapshot()
+            .iter()
+            .find(|t| t.id == record.id)
+            .map(crate::features::records::record_labels::transaction_title)
+            .unwrap_or_else(|| s().transactions.into()),
+        RecordType::Weight => s().weight.into(),
+        RecordType::Garmin => s().garmin.into(),
+        RecordType::Event => record
+            .day
+            .parse()
+            .ok()
+            .and_then(|day| {
+                crate::extension_host::events_on(day)
+                    .into_iter()
+                    .find(|e| e.id == record.id)
+            })
+            .map(|e| e.name)
+            .unwrap_or_else(|| copy("Event", "日常事件").into()),
+        _ => copy("Record", "记录").into(),
+    };
+    format!("{title} · {}", record.day)
 }
 
 fn description(item: &Item) -> String {

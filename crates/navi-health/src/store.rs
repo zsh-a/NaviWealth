@@ -152,6 +152,15 @@ pub fn save_favorite(connection: &Connection, favorite: &Favorite) -> Result<(),
 
 pub fn remove_favorite(connection: &Connection, id: &str) -> Result<Option<Favorite>, Error> {
     let tx = connection.unchecked_transaction()?;
+    let removed = remove_favorite_in(&tx, id)?;
+    tx.commit()?;
+    Ok(removed)
+}
+
+pub fn remove_favorite_in(
+    tx: &sqlite::Transaction<'_>,
+    id: &str,
+) -> Result<Option<Favorite>, Error> {
     let raw = tx
         .query_row(
             "SELECT id, saved_at_ms, used_at_ms, body FROM saved_meals WHERE id=?1",
@@ -164,7 +173,6 @@ pub fn remove_favorite(connection: &Connection, id: &str) -> Result<Option<Favor
     };
     let removed = favorite_row(id, saved, used, body)?;
     tx.execute("DELETE FROM saved_meals WHERE id=?1", [&removed.id])?;
-    tx.commit()?;
     Ok(Some(removed))
 }
 
@@ -175,6 +183,16 @@ pub fn log_favorite(
     meal: &Meal,
 ) -> Result<(), Error> {
     let tx = connection.unchecked_transaction()?;
+    log_favorite_in(&tx, favorite, meal)?;
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn log_favorite_in(
+    tx: &sqlite::Transaction<'_>,
+    favorite: &Favorite,
+    meal: &Meal,
+) -> Result<(), Error> {
     let exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM saved_meals WHERE id=?1)",
         [&favorite.id],
@@ -183,9 +201,8 @@ pub fn log_favorite(
     if !exists {
         return Err(Error::Invalid("favorite no longer exists"));
     }
-    insert_meal(&tx, meal)?;
-    save_favorite(&tx, favorite)?;
-    tx.commit()?;
+    insert_meal(tx, meal)?;
+    save_favorite(tx, favorite)?;
     Ok(())
 }
 
@@ -227,14 +244,13 @@ mod tests {
                 confidence: None,
                 estimated_grams: None,
             }],
-            photo: None,
             model: None,
             prompt_version: None,
             extension_origin: None,
         }
     }
     fn favorite() -> Favorite {
-        Favorite::from_meal(&meal("source"), "favorite".into(), None, 1)
+        Favorite::from_meal(&meal("source"), "favorite".into(), 1)
     }
 
     #[test]

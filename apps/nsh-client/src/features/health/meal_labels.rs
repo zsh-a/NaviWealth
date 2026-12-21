@@ -51,7 +51,6 @@ mod tests {
                     estimated_grams: None,
                 })
                 .collect(),
-            photo: None,
             model: None,
             prompt_version: None,
             extension_origin: None,

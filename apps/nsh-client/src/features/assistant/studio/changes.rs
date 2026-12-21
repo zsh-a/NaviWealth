@@ -70,19 +70,6 @@ impl Edit {
             }
     }
 
-    pub fn remap_photos(&mut self, remap: impl Fn(&mut String)) {
-        for row in &mut self.rows {
-            if let Change {
-                before: Snapshot::Meal(m),
-                ..
-            } = row
-                && let Some(name) = &mut m.photo
-            {
-                remap(name);
-            }
-        }
-    }
-
     fn replacements(
         &self,
         chosen: &[String],

@@ -911,15 +911,16 @@ fn seed_drafts() {
     use navi_health::recognition::Recognition;
     let meals = untracked(meals::all);
     let today = untracked(clock::today);
-    for (index, meal) in meals
+    for (index, (meal, image)) in meals
         .into_iter()
-        .filter(|m| m.photo.is_some())
+        .filter_map(|m| {
+            crate::features::records::attachments::cover("meal", &m.id).map(|name| (m, name))
+        })
         .take(2)
         .enumerate()
     {
         let mut draft = crate::features::capture::workflow::new();
         draft.input = meal.title.clone().unwrap_or_else(|| "Meal photo".into());
-        let image = meal.photo.unwrap();
         draft.transcript.push(Turn::Owner {
             text: draft.input.clone(),
             images: vec![image],
@@ -1126,18 +1127,19 @@ fn seed_meals() {
         let id = meals::new_meal_id();
         let photo = photo_index.and_then(|index| photo(index, &id));
         meals::save(Meal {
-            id,
+            id: id.clone(),
             day,
             occurrence: Default::default(),
             logged_at_ms: at(day, hour, minute),
             slot,
             title: Some(title.to_owned()),
             foods,
-            photo,
             model: Some("claude-opus-5-5".into()),
             prompt_version: None,
             extension_origin: None,
         })
         .expect("preview meal");
+        crate::features::records::attachments::save("meal", &id, &[], photo.as_slice())
+            .expect("preview photos");
     }
 }

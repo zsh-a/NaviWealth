@@ -1,5 +1,36 @@
 use super::*;
 
+#[test]
+fn migration_preserves_order_and_recovers_favorite_only_covers() {
+    use crate::features::records::attachments;
+    let mut c = Connection::open_in_memory().unwrap();
+    navi_storage::migrate(&mut c, &MIGRATIONS[..13]).unwrap();
+    c.execute_batch(
+        r#"
+        INSERT INTO saved_meals VALUES('f',1,1,'{"photo":"cover.jpg"}');
+        INSERT INTO meals VALUES('new','2026-12-12',1,'{"photo":"cover.jpg"}');
+        INSERT INTO meals VALUES('old','2026-12-12',1,'{"photo":"stale.jpg"}');
+        INSERT INTO attachments VALUES(1,'b.jpg','image'),(2,'a.jpg','image');
+        INSERT INTO record_attachments VALUES('meal','old',0,2),('meal','old',1,1);
+    "#,
+    )
+    .unwrap();
+    migrate(&mut c).unwrap();
+    attachments::validate(&c).unwrap();
+    assert_eq!(
+        attachments::read(&c, "meal", "old").unwrap(),
+        ["a.jpg", "b.jpg"]
+    );
+    assert_eq!(attachments::read(&c, "meal", "new").unwrap(), ["cover.jpg"]);
+    assert_eq!(
+        attachments::read(&c, "favorite", "f").unwrap(),
+        ["cover.jpg"]
+    );
+    c.execute("DELETE FROM saved_meals", []).unwrap();
+    assert!(attachments::read(&c, "favorite", "f").unwrap().is_empty());
+    assert_eq!(attachments::read(&c, "meal", "new").unwrap(), ["cover.jpg"]);
+}
+
 fn payment_report() -> navi_finance::statement::Report {
     use navi_finance::statement::{self, CanonicalSource, Provider};
     statement::Report {

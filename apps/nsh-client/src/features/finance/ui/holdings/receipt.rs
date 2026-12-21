@@ -10,7 +10,7 @@ use crate::{
 use navi_health::meal::Day;
 use std::rc::Rc;
 
-fn offer_trade_undo(removed: holdings::Trade, retry: bool) {
+fn offer_trade_undo(removed: holdings::Trade, files: Vec<String>, retry: bool) {
     let message = if retry {
         s().error_transaction_restore
     } else {
@@ -20,10 +20,10 @@ fn offer_trade_undo(removed: holdings::Trade, retry: bool) {
         message,
         Some((
             if retry { s().try_again } else { s().undo }.into(),
-            Rc::new(move || match finance::restore_trade(&removed) {
+            Rc::new(move || match finance::restore_trade(&removed, &files) {
                 Ok(()) => {}
                 Err(holdings::Error::Sql(_) | holdings::Error::Ledger(_)) => {
-                    offer_trade_undo(removed.clone(), true);
+                    offer_trade_undo(removed.clone(), files.clone(), true);
                 }
                 Err(_) => {
                     show_toast(
@@ -87,6 +87,10 @@ pub(crate) fn trade_receipt(
     let asking = signal(false);
     let body = view()
         .gap_3()
+        .child(crate::features::records::ui::gallery::editor(
+            "transaction",
+            format!("trade:{}", t.id),
+        ))
         .child(crate::shell::components::detail_kit::identity(
             Icon::Chart,
             sec.name.clone(),
@@ -115,9 +119,9 @@ pub(crate) fn trade_receipt(
                     .await
                     {
                         match finance::remove_trade(&removed.id) {
-                            Ok(()) => {
+                            Ok(files) => {
                                 close();
-                                offer_trade_undo(removed, false);
+                                offer_trade_undo(removed, files, false);
                             }
                             Err(e) => {
                                 log::error!("holdings: delete failed: {e}");

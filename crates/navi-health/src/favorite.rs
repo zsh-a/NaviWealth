@@ -16,9 +16,6 @@ pub struct Favorite {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub foods: Vec<Food>,
-    /// The meal's photo (a device-local name, shared with the meal).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub photo: Option<String>,
     /// The meal it was saved from, while that is the one the owner sees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_meal: Option<String>,
@@ -34,14 +31,12 @@ pub struct Favorite {
 }
 
 impl Favorite {
-    /// A favorite `id` with `meal`'s title, foods and provenance, and
-    /// `photo`.
-    pub fn from_meal(meal: &Meal, id: String, photo: Option<String>, now_ms: i64) -> Self {
+    /// A favorite `id` with `meal`'s title, foods and provenance.
+    pub fn from_meal(meal: &Meal, id: String, now_ms: i64) -> Self {
         Self {
             id,
             title: meal.title.clone(),
             foods: meal.foods.clone(),
-            photo,
             source_meal: Some(meal.id.clone()),
             model: meal.model.clone(),
             prompt_version: meal.prompt_version.clone(),
@@ -52,14 +47,13 @@ impl Favorite {
     }
 
     /// A new meal `id` on `day` with this favorite's foods (fresh ids from
-    /// `food_id`), title and provenance; its photo is `photo`.
+    /// `food_id`), title and provenance.
     pub fn to_meal(
         &self,
         id: String,
         day: Day,
         slot: MealSlot,
         now_ms: i64,
-        photo: Option<String>,
         mut food_id: impl FnMut() -> u64,
     ) -> Meal {
         Meal {
@@ -77,7 +71,6 @@ impl Favorite {
                     ..food.clone()
                 })
                 .collect(),
-            photo,
             model: self.model.clone(),
             prompt_version: self.prompt_version.clone(),
             extension_origin: self.extension_origin.clone(),
@@ -151,7 +144,6 @@ mod tests {
                 confidence: None,
                 estimated_grams: None,
             }],
-            photo: Some("m1.jpg".into()),
             model: Some("vision-1".into()),
             prompt_version: Some("p3".into()),
             extension_origin: None,
@@ -173,9 +165,9 @@ mod tests {
             version: "2.1".into(),
         });
         assert!(source.is_valid());
-        let favorite = Favorite::from_meal(&source, "f1".into(), None, 20);
+        let favorite = Favorite::from_meal(&source, "f1".into(), 20);
         assert!(favorite.is_valid());
-        let logged = favorite.to_meal("m2".into(), source.day, MealSlot::Lunch, 30, None, || 99);
+        let logged = favorite.to_meal("m2".into(), source.day, MealSlot::Lunch, 30, || 99);
         assert_eq!(logged.extension_origin, source.extension_origin);
         assert_eq!(logged.foods[0].source, FoodSource::ExtensionEstimate);
         assert!(logged.is_valid() && logged.model.is_none() && logged.prompt_version.is_none());
@@ -183,14 +175,13 @@ mod tests {
 
     #[test]
     fn a_favorite_copies_the_meal_and_logs_a_new_one() {
-        let favorite = Favorite::from_meal(&meal(), "f1".into(), Some("f1.jpg".into()), 20);
+        let favorite = Favorite::from_meal(&meal(), "f1".into(), 20);
         assert!(favorite.is_valid());
         assert_eq!(favorite.source_meal.as_deref(), Some("m1"));
-        assert_eq!(favorite.photo.as_deref(), Some("f1.jpg"));
         assert_eq!(favorite.total().kcal, 190.0);
 
         let day: Day = "2026-11-13".parse().unwrap();
-        let logged = favorite.to_meal("m2".into(), day, MealSlot::Lunch, 30, None, || 99);
+        let logged = favorite.to_meal("m2".into(), day, MealSlot::Lunch, 30, || 99);
         assert_eq!(logged.id, "m2");
         assert_eq!(logged.day, day);
         assert_eq!(logged.slot, MealSlot::Lunch);
@@ -202,7 +193,7 @@ mod tests {
 
     #[test]
     fn the_name_falls_back_to_the_foods() {
-        let mut favorite = Favorite::from_meal(&meal(), "f1".into(), None, 0);
+        let mut favorite = Favorite::from_meal(&meal(), "f1".into(), 0);
         assert_eq!(favorite.name(), "Oatmeal");
         favorite.title = Some("  ".into());
         assert_eq!(favorite.name(), "Oats");
@@ -210,7 +201,7 @@ mod tests {
 
     #[test]
     fn the_most_recently_used_come_first() {
-        let base = Favorite::from_meal(&meal(), "a".into(), None, 1);
+        let base = Favorite::from_meal(&meal(), "a".into(), 1);
         let newer = Favorite {
             id: "b".into(),
             used_at_ms: 5,

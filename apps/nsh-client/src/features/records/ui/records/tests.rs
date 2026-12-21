@@ -29,7 +29,6 @@ fn meal(id: &str, on: &str, at: i64, kcal: f64) -> Meal {
             confidence: None,
             estimated_grams: None,
         }],
-        photo: None,
         model: None,
         prompt_version: None,
         extension_origin: None,

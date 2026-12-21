@@ -8,7 +8,6 @@ pub(super) enum Row {
     Entry {
         entry: Entry,
         first: bool,
-        leading: f32,
     },
     Weight(Weight),
     Garmin {
@@ -35,16 +34,12 @@ impl Row {
     fn render(&self) -> AnyElement {
         match self {
             Self::Header(day) => day_header(day).into_element(),
-            Self::Entry {
-                entry,
-                first,
-                leading,
-            } => {
+            Self::Entry { entry, first } => {
                 let row = match entry {
-                    Entry::Meal(meal) => meal_row(meal.as_ref().clone(), *leading).into_element(),
+                    Entry::Meal(meal) => meal_row(meal.as_ref().clone()).into_element(),
                     Entry::Transaction(t) => {
                         let id = t.id.clone();
-                        transaction_row(t.as_ref().clone(), *leading, move || {
+                        transaction_row(t.as_ref().clone(), move || {
                             crate::features::finance::ui::transactions::open_record(id.clone())
                         })
                         .into_element()
@@ -58,7 +53,7 @@ impl Row {
                 view()
                     .px(px(space::GUTTER))
                     .pt(if *first { px(12.0) } else { px(0.0) })
-                    .child((!*first).then(|| divider(text_inset(*leading))))
+                    .child((!*first).then(|| divider(text_inset(TIME_COLUMN))))
                     .child(row)
                     .into_element()
             }
@@ -118,13 +113,6 @@ fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter) {
             after_weight: filter.includes_weight() && day.weight.is_some(),
         });
     }
-    let leading = leading_width(
-        matches!(filter, Filter::All | Filter::Meal)
-            && day
-                .entries
-                .iter()
-                .any(|e| matches!(e, Entry::Meal(m) if m.photo.is_some())),
-    );
     let mut first = true;
     for entry in &day.entries {
         if !filter.accepts(entry) {
@@ -132,7 +120,7 @@ fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter) {
         }
         rows.push(Row::Entry {
             entry: entry.clone(),
-            leading,
+
             first,
         });
         first = false;

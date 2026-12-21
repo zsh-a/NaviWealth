@@ -193,21 +193,9 @@ pub fn get(id: &str) -> Option<Meal> {
 
 /// Adds `meal`, or replaces the one with its id.
 pub fn save(meal: Meal) -> Result<(), String> {
-    db::with(|connection| -> Result<(), store::Error> {
-        let tx = connection.unchecked_transaction()?;
-        let files = attachments::read(&tx, "meal", &meal.id)?;
-        if files.first() != meal.photo.as_ref() {
-            if store::meal(&tx, &meal.id)?.is_some() {
-                return Err(store::Error::Invalid("meal cover changed"));
-            }
-            attachments::replace(&tx, "meal", &meal.id, meal.photo.as_slice())?;
-        }
-        store::save_meal(&tx, &meal)?;
-        tx.commit()?;
-        Ok(())
-    })
-    .ok_or("the database is not open")?
-    .map_err(|error| error.to_string())?;
+    db::with(|connection| store::save_meal(connection, &meal))
+        .ok_or("the database is not open")?
+        .map_err(|e| e.to_string())?;
     publish_saved(meal);
     Ok(())
 }
@@ -334,11 +322,6 @@ fn latest_foods(
         .collect()
 }
 
-/// The photos the kept meals refer to.
-pub fn photo_names() -> HashSet<String> {
-    meals().with_untracked(|meals| meals.rows.iter().filter_map(|m| m.photo.clone()).collect())
-}
-
 /// Share the committed meal rows with background queries without cloning foods.
 pub(crate) fn snapshot() -> Arc<Vec<Meal>> {
     meals().with(|meals| meals.rows.clone())
@@ -395,7 +378,6 @@ mod tests {
                     estimated_grams: None,
                 })
                 .collect(),
-            photo: None,
             model: None,
             prompt_version: None,
             extension_origin: None,
@@ -455,13 +437,13 @@ mod tests {
         assert_eq!(state.row("a"), None);
         assert_eq!(state.row("b"), Some(&b));
         state.reflect(a.clone());
-        b.photo = Some("lunch.nwimg".into());
+        b.title = Some("Lunch".into());
         state.reflect(b.clone());
         assert_eq!(state.row("b"), Some(&b));
         assert_eq!(state.row("a"), Some(&a));
         assert_eq!(&*state.rows, &[b, a]);
         assert_eq!(captured[0].id, "a");
-        assert!(captured[1].photo.is_none());
+        assert_ne!(captured[1].title.as_deref(), Some("Lunch"));
     }
 
     #[test]

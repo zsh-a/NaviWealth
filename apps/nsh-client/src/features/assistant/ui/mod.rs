@@ -43,7 +43,7 @@ use crate::{
 use navi_health::{meal::Day, recognition::Lang};
 
 #[derive(Clone, Copy)]
-struct PreviewPhoto(Signal<Option<String>>);
+struct PreviewPhoto(crate::features::records::ui::viewer::Viewer);
 
 fn copy(en: &'static str, zh: &'static str) -> &'static str {
     if s().lang == Lang::Zh { zh } else { en }
@@ -283,7 +283,7 @@ pub(crate) fn page() -> NavPage {
         favorites: signal(false),
         menu: signal(false),
     };
-    let preview_photo = signal(None::<String>);
+    let preview_photo = crate::features::records::ui::viewer::Viewer::new();
     provide_context(PreviewPhoto(preview_photo));
     let selection = signal(None::<String>);
     provide_context(message_actions::TextSelection(selection));
@@ -375,8 +375,8 @@ pub(crate) fn page() -> NavPage {
     });
     provide_context(RetryTarget(retry_target));
     let back = move || {
-        if preview_photo.get_untracked().is_some() {
-            preview_photo.set(None);
+        if untracked(move || preview_photo.visible()) {
+            preview_photo.close();
         } else if panel.get_untracked() == Panel::Tasks
             && selected_task.with_untracked(Option::is_some)
         {
@@ -464,7 +464,7 @@ pub(crate) fn page() -> NavPage {
         .title(|| SharedString::from(title()))
         .header_visible(false)
         .status_bar(status_bar)
-        .pop_on_back(move || preview_photo.with(Option::is_none) && panel.get() == Panel::Chat)
+        .pop_on_back(move || !preview_photo.visible() && panel.get() == Panel::Chat)
         .on_back_press(back)
         .child(
             crate::ui::surface::viewport()
@@ -697,61 +697,8 @@ pub(crate) fn page() -> NavPage {
                             }
                         })),
                 )
-                .child(drawer).child(action_host).child(message_actions::selection_sheet(selection)).child(photo_lightbox(preview_photo)),
+                .child(drawer).child(action_host).child(message_actions::selection_sheet(selection)).child(preview_photo.host()),
         )
-}
-
-fn photo_lightbox(preview_photo: Signal<Option<String>>) -> impl IntoElement {
-    when(
-        move || preview_photo.with(Option::is_some),
-        move || {
-            let dismiss = move || preview_photo.set(None);
-            let source = photos::resource(move || preview_photo.get(), photos::MediaSize::Original);
-            view()
-                .test_id("conversation-photo-preview")
-                .absolute()
-                .inset_0()
-                .z_index(10)
-                .bg(color::media_scrim().opacity(0.92))
-                .child(
-                    button()
-                        .accessibility_label(|| {
-                            Some(copy("Close photo preview", "关闭照片预览").into())
-                        })
-                        .on_press(dismiss)
-                        .flex_1()
-                        .items_center()
-                        .justify_center()
-                        .p_4()
-                        .child(
-                            image(move || source.get().unwrap_or_else(|| "".into()))
-                                .size_full()
-                                .object_fit(ResizeMode::Contain)
-                                .accessibility_elements_hidden(true),
-                        ),
-                )
-                .child(
-                    view()
-                        .absolute()
-                        .bottom(move || px(safe_area().bottom.0 + 16.0))
-                        .left(px(space::GUTTER))
-                        .child(crate::features::storage::ui::original_control(move || {
-                            preview_photo.get()
-                        })),
-                )
-                .child(
-                    view()
-                        .absolute()
-                        .top(move || px(safe_area().top.0 + 12.0))
-                        .right(px(space::GUTTER))
-                        .child(
-                            IconBtn::new(Icon::Close, || s().close.into())
-                                .variant(Variant::Glass)
-                                .on_press(dismiss),
-                        ),
-                )
-        },
-    )
 }
 
 fn empty(
@@ -1110,7 +1057,12 @@ fn message_images(message: ReadSignal<DisplayRow>, align_end: bool) -> impl Into
                         .on_press(move || {
                             dismiss_keyboard();
                             if let Some(preview) = preview {
-                                preview.0.set(Some(name.get_untracked()));
+                                let files = images.get_untracked();
+                                if let Some(i) =
+                                    files.iter().position(|f| f == &name.get_untracked())
+                                {
+                                    preview.0.open(files, i);
+                                }
                             }
                         })
                         .w(px(164.0))

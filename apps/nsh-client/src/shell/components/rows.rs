@@ -32,15 +32,6 @@ pub fn text_inset(leading: f32) -> f32 {
 
 pub const ICON_COLUMN: f32 = 28.0;
 
-/// What precedes a row's title: the time column, then the photo when there is one.
-pub fn leading_width(has_photo: bool) -> f32 {
-    if has_photo {
-        TIME_COLUMN + 14.0 + THUMB
-    } else {
-        TIME_COLUMN
-    }
-}
-
 /// The leading footprint of a row without a photo: its semantic icon, small
 /// and quiet, so the column aligns without reading as a column of icons.
 pub fn glyph(icon: Icon, width: f32, height: f32) -> View {
@@ -101,7 +92,7 @@ pub fn divider(leading: f32) -> View {
 }
 
 /// A saved meal; pressing it opens it.
-pub fn meal_row(meal: Meal, _leading: f32) -> impl IntoElement {
+pub fn meal_row(meal: Meal) -> impl IntoElement {
     let id = meal.id.clone();
     let total = meal.total();
     let label = format!(
@@ -110,7 +101,7 @@ pub fn meal_row(meal: Meal, _leading: f32) -> impl IntoElement {
         format::kcal(total.kcal),
         s().kcal
     );
-    let photo = meal.photo.clone();
+    let photo = crate::features::records::attachments::cover("meal", &meal.id);
     row_button(move || crate::features::health::ui::meal_detail::open(id.clone()))
         .mx(px(-PRESS_BLEED))
         .px(px(INSET + PRESS_BLEED))

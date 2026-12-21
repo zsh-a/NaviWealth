@@ -188,21 +188,28 @@ fn tile(
         .bind_scale(&scale)
         .w(px(TILE))
         .gap(px(8.0))
-        .child(view().child(photo(favorite.photo.clone())).child(when(
-            move || editing.get(),
-            || {
-                view()
-                    .absolute()
-                    .top(px(6.0))
-                    .right(px(6.0))
-                    .size(px(26.0))
-                    .rounded_full()
-                    .items_center()
-                    .justify_center()
-                    .bg(color::action())
-                    .child(icon(Icon::Minus, 14.0, color::on_action()))
-            },
-        )))
+        .child(
+            view()
+                .child(photo(crate::features::records::attachments::cover(
+                    "favorite",
+                    &favorite.id,
+                )))
+                .child(when(
+                    move || editing.get(),
+                    || {
+                        view()
+                            .absolute()
+                            .top(px(6.0))
+                            .right(px(6.0))
+                            .size(px(26.0))
+                            .rounded_full()
+                            .items_center()
+                            .justify_center()
+                            .bg(color::action())
+                            .child(icon(Icon::Minus, 14.0, color::on_action()))
+                    },
+                )),
+        )
         .child(
             view()
                 .px(px(2.0))
