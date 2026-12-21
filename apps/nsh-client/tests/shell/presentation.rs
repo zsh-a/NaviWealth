@@ -57,6 +57,11 @@ fn linked_account_and_meal_back_resume_the_exact_receipt() -> Result<(), String>
     app.wait_for("id:native-assets-account")?;
     app.press_ready("label:Back")?;
     app.wait_for("task-sheet >> text:Linked lunch")?;
+    app.press_ready("id:record-more")?;
+    app.press_sheet_action("text:Choose a meal")?;
+    app.press_sheet_action("text:Link meal")?;
+    app.press_sheet_action("text:Confirm link")?;
+    app.wait_for("task-sheet >> text:Linked meals")?;
     app.press_sheet_action("text:Tomato pasta")?;
     app.wait_for("task-sheet >> text:Nutrition")?;
     app.back()?;
