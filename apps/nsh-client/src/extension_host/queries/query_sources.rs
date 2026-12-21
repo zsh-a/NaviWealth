@@ -44,7 +44,7 @@ const WEARABLE_OWN_DATA: u32 = 1 << 22;
 const WEARABLE_COVERAGE: u32 = 1 << 23;
 const WEIGHT_GOAL: u32 = 1 << 24;
 const FAVORITES: u32 = 1 << 25;
-const FIRST_USE: u32 = 1 << 26;
+const TODAY_STATE: u32 = 1 << 26;
 const EVENT_KINDS: u32 = 1 << 27;
 const EVENT_FACTS: u32 = 1 << 28;
 const HEIGHT: u32 = 1 << 29;
@@ -78,7 +78,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
                 | WEARABLE_STATUS
                 | DRAFTS
                 | FAVORITES
-                | FIRST_USE
+                | TODAY_STATE
                 | READING
                 | MODEL
                 | BUDGET
@@ -318,8 +318,14 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
         });
         let wearable_coverage = (set & WEARABLE_COVERAGE != 0)
             .then(|| computed(|| (wearable::connected(), wearable::review_coverage())));
-        let first_use = (set & FIRST_USE != 0)
-            .then(|| computed(crate::features::review::today_projection::first_use));
+        let first_use = (set & TODAY_STATE != 0).then(|| {
+            computed(|| {
+                (
+                    crate::features::review::today_projection::first_use(),
+                    crate::features::alerts::fired_today(),
+                )
+            })
+        });
         computed(move || {
             day.get();
             lang.get();

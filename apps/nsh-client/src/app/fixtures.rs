@@ -106,3 +106,37 @@ pub(super) fn seed_rules() {
         }
     }
 }
+
+pub(super) fn seed_investments() {
+    use navi_finance::holdings::{Kind, Quote, Security, Trade};
+    if !finance::holdings().securities.is_empty() {
+        return;
+    }
+    let security = Security::new("demo-index", "沪深300ETF").unwrap();
+    let prices = [
+        4125, 4090, 4140, 4110, 4152, 4200, 4120, 4170, 4230, 4240, 4310, 4300, 4380,
+    ];
+    for (i, price) in prices.into_iter().enumerate() {
+        let day = clock::today().plus_days(i as i32 - 12).0;
+        if i == 0 {
+            let trade = Trade {
+                id: "demo-entry".into(),
+                security: security.id.clone(),
+                at: day.at(12, 0, 0, 0),
+                kind: Kind::Opening,
+                quantity: 1_000_000_000,
+                price: price * 1000,
+                amount: 0,
+                fee: 0,
+                cash: None,
+            };
+            finance::add_trade(Some(&security), &trade).unwrap();
+        }
+        finance::set_quote(&Quote {
+            security: security.id.clone(),
+            day,
+            price: price * 1000,
+        })
+        .unwrap();
+    }
+}

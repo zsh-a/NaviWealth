@@ -246,6 +246,10 @@ pub(in crate::extension_host) fn command(
                     Open::NewAccount.present();
                     return Ok(CommandOutcome::Native);
                 }
+                AssetTool::Watchlist => {
+                    crate::features::finance::ui::investments::watchlist();
+                    return Ok(CommandOutcome::Native);
+                }
                 AssetTool::StatementImport => Route::StatementImport,
                 AssetTool::ArchivedAccounts => Route::ArchivedAccounts,
                 AssetTool::ClosedHoldings => Route::ClosedHoldings,

@@ -350,3 +350,41 @@ export function Contribution(props){
     assert!(!app.shows("id:extension-action-holding-update-price"));
     Ok(())
 }
+
+#[test]
+fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = seed(dir.path());
+    let trades = store::load(&db).unwrap().trades;
+    let (mut app, _) = start_in(Some(dir.path()), vec![], None);
+    app.press_ready("label:Assets")?;
+    action(&mut app, "holding-0")?;
+    app.wait_for("id:native-assets-holding")?;
+    action(&mut app, "investment-journal")?;
+    app.press_ready("text:Add to watchlist")?;
+    app.wait_for("text:Remove from watchlist")?;
+    app.type_ready("label:Investment note", "Review at next earnings")?;
+    app.press_ready("text:Save note")?;
+    app.wait_for("text:Review at next earnings")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM investment_notes WHERE security='fund-open'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("label:Back")?;
+    action(&mut app, "watchlist")?;
+    app.press_ready("task-sheet >> text:/Index fund/")?;
+    app.wait_for("id:native-assets-holding")?;
+    action(&mut app, "price-alert")?;
+    app.type_ready("label:Threshold", "15")?;
+    app.press_ready("text:Save alert")?;
+    app.wait_for("text:/Triggered/")?;
+    assert_eq!(store::load(&db).unwrap().trades, trades);
+    Ok(())
+}

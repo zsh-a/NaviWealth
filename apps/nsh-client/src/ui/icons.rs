@@ -7,6 +7,7 @@ use nsh_core::{element::ImageSrc, prelude::*};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Target,
+    Bell,
     Watch,
     CloudLock,
     CreditCard,
@@ -71,6 +72,9 @@ impl Icon {
             Icon::Info => r#"<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.1"/>"#,
             Icon::Target => {
                 r#"<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>"#
+            }
+            Icon::Bell => {
+                r#"<path d="M18 10a6 6 0 0 0-12 0c0 4-2 5-2 7h16c0-2-2-3-2-7M10 20a2.4 2.4 0 0 0 4 0M12 2v2"/>"#
             }
             Icon::Watch => {
                 r#"<rect x="6" y="6" width="12" height="12" rx="4"/><path d="M9 6l1-4h4l1 4M9 18l1 4h4l1-4M12 9v3l2 1M18 10h2"/>"#

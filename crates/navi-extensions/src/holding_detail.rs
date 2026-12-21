@@ -15,10 +15,13 @@ use crate::{
     record_query::{exact_time, own_account},
 };
 
-/// Conservative maximal compact HoldingDetail JSON is 93,424 bytes:
+pub type HoldingOverlay = (Option<String>, Option<(String, String)>);
+
+/// Prices and pages use up to 93,424 bytes, plus a monthly overlay (at most
+/// 30 observed days with a trade identity and the closing unit cost):
 /// up to 106 price observations (trend90 + page16, 711 bytes each),
 /// 16 trades (955 each), binding, valuation and provenance.
-pub const MAX_HOLDING_DETAIL_RESULT_BYTES: usize = 96 * 1024;
+pub const MAX_HOLDING_DETAIL_RESULT_BYTES: usize = 112 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -50,6 +53,8 @@ pub struct HoldingDetailResult {
     pub to: String,
     pub prices: Page<HoldingPricePoint>,
     pub trend: Vec<HoldingPricePoint>,
+    /// Monthly trend only. Aligned closing cost and last trade on each observed day.
+    pub overlay: Vec<HoldingOverlay>,
     pub trades: Page<HoldingTrade>,
 }
 
@@ -100,6 +105,8 @@ pub struct HoldingTrade {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HoldingAction {
     Record {},
+    Alert {},
+    Journal {},
     EditHolding {},
     UpdatePrice {},
     BindListing {},
@@ -398,6 +405,25 @@ impl HoldingDetailResult {
         if self.trend.len() != self.prices.total.min(90) as usize {
             return Err("holding trend must contain bounded actual observations".into());
         }
+        if !self.overlay.is_empty()
+            && (self.period != HoldingPeriod::Month
+                || self.overlay.len() != self.trend.len()
+                || self.overlay.len() > 30)
+        {
+            return Err("invalid holding overlay length".into());
+        }
+        for (cost, trade) in &self.overlay {
+            if cost
+                .as_ref()
+                .is_some_and(|v| !amount(v).is_ok_and(|n| n >= 0))
+                || trade.as_ref().is_some_and(|(id, kind)| {
+                    !trade_id(id)
+                        || !matches!(kind.as_str(), "opening" | "buy" | "sell" | "dividend")
+                })
+            {
+                return Err("invalid holding overlay".into());
+            }
+        }
         let mut trend_days = BTreeMap::new();
         let mut prior = None;
         for point in &self.trend {
@@ -543,7 +569,7 @@ pub(crate) mod tests {
             "quote_observation":{"observed_at":"2026-12-05T13:30:00Z","previous_close":false,"earlier":true},
             "period":"month","from":"2026-11-07","to":"2026-12-06",
             "prices":{"offset":0,"limit":16,"total":3,"items":points.iter().rev().collect::<Vec<_>>()},
-            "trend":points,
+            "trend":points,"overlay":[],
             "trades":{"offset":0,"limit":16,"total":2,"items":[
                 {"id":"div-1","day":"2026-12-04","time":"08:30:00","kind":"dividend","quantity_scaled":"0","price_scaled":"0","amount_minor":"200","fee_minor":"0","settlement_minor":"200","cash_account":"资产/USD:Bank"},
                 {"id":"buy-1","day":"2026-11-08","time":"09:30:00","kind":"buy","quantity_scaled":"2000000","price_scaled":"12000000","amount_minor":"0","fee_minor":"100","settlement_minor":"-2500","cash_account":"资产/USD:Bank"}

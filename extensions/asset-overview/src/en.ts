@@ -458,4 +458,34 @@ export const en: Readonly<Record<string, string>> = {
   // 合计含未核对账户的账面变动。核对余额后估算更准确。
   "1qvrjs9":
     "Total includes ledger movements from unchecked accounts. Check balances for a better estimate.",
+  // 自选证券
+  "1afs9hp": "Watchlist",
+  // 自选与投资笔记
+  "1189twb": "Watchlist and investment notes",
+  // 重置区间
+  "1hk5q8k": "Reset range",
+  // 从这天开始测量
+  zh9q7s: "Measure from here",
+  // 证券组合表现
+  "1xxrajc": "Portfolio performance",
+  // 区间盈亏（含汇率）
+  "1qfaj5o": "Profit including FX",
+  // 净投入
+  hr4old: "Net invested",
+  // 时间加权收益率
+  ysqc3z: "Time-weighted return",
+  // 资金加权年化收益率
+  "1n6is7q": "Annualized XIRR",
+  // 最大回撤
+  "1i5c00i": "Maximum drawdown",
+  // 同期单价涨跌 · 折合人民币，未复权
+  "1nxjp3": "Price change · CNY, unadjusted",
+  // 价格提醒
+  woz6lk: "Price alert",
+  // 组合
+  "1bvr8ch": "Portfolio",
+  // 组合与同期单价涨跌
+  "17j2beo": "Portfolio vs. price change",
+  // 当日单位成本
+  "12ol8uz": "Unit cost at close",
 };

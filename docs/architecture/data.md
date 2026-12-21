@@ -35,6 +35,12 @@ Migration 12 separates local occurrence time from capture time. Meals and weight
 
 [Dining reports](../../apps/nsh-client/src/features/dining/report.rs) split the gross purchase before filtering on meal dates. Finance rounds the personal share once to the nearest minor unit and assigns remaining units in stable meal ID order. Review only shares aggregates with a provider declaring both finance and health detail access. Meal photos, names, merchant identities and transaction IDs stay out of this projection.
 
+### Securities and alerts
+
+[Migration 16](../../apps/nsh-client/src/infrastructure/database/schema/investments.sql) stores watch membership separately from trades, dated investment notes with shared attachment links, and local alert thresholds and crossing state. An untraded listing reuses the same security and binding when a trade is later added. Only positions with a nonzero quantity enter current allocation.
+
+[Portfolio performance](../../crates/navi-finance/src/performance.rs) uses integer minor units and fixed-point daily returns. Day-start deposits and day-end withdrawals exclude settlement cash from the securities portfolio. Rates and prices use observations no later than the valuation date. XIRR uses actual days and a 365-day year for conventional cash flows. Only the chart is sampled. [Alerts](../../apps/nsh-client/src/features/alerts.rs) evaluate local observations and persist a crossing before requesting a generic Android notification. No alert starts a network poll.
+
 ## Query runtime
 
 [Query sources](../../apps/nsh-client/src/extension_host/queries/query_sources.rs) bind a typed request to its exact source revisions and permitted scope. A pull to refresh advances the active tab's read sequence without changing grants, remounting the page or refreshing network data.

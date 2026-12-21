@@ -97,6 +97,20 @@ fn version() -> String {
             .unwrap_or_default()
     })
 }
+pub(crate) fn watchlist_changed() {
+    state().update(|s| s.revision = s.revision.wrapping_add(1));
+}
+
+pub(crate) fn watched() -> std::collections::HashSet<String> {
+    let _ = state().get();
+    db::with(|c| {
+        c.prepare("SELECT security FROM watchlist")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()
+    })
+    .and_then(Result::ok)
+    .unwrap_or_default()
+}
 pub fn bindings() -> Vec<SecurityBinding> {
     let _ = state().get();
     db::with(catalog::bindings)

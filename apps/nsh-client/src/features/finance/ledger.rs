@@ -803,6 +803,10 @@ pub fn edit_account(
     db::with(|c| -> Result<(), repository::Error> {
         let tx = c.unchecked_transaction()?;
         repository::rename_account(&tx, old, new)?;
+        tx.execute(
+            "UPDATE condition_alerts SET metric='account:'||?2 WHERE metric='account:'||?1",
+            [old.as_str(), new.as_str()],
+        )?;
         repository::set_account_purpose(&tx, new, purpose)?;
         for d in &drafts {
             tx.execute(
@@ -1075,11 +1079,19 @@ mod tests {
                 db::with(|c| c.execute_batch("DROP TRIGGER fail_opening")).unwrap().unwrap();
                 confirm_opening(check).unwrap();
                 assert_eq!(account_purpose(&own), Some(AccountPurpose::Wallet));
+                db::with(|c| c.execute(
+                    "INSERT INTO condition_alerts(metric,threshold,above,recurring,notify) VALUES('account:资产:钱包',100,0,0,0)",
+                    [],
+                )).unwrap().unwrap();
                 let new = Account::parse("资产:储蓄卡").unwrap();
                 assert!(edit_account(&own, &new, Some(AccountPurpose::Loan)).is_err());
                 assert!(accounts().contains(&own));
                 assert_mirrors_match_disk();
                 edit_account(&own, &new, Some(AccountPurpose::Bank)).unwrap();
+                let metric = db::with(|c| c.query_row(
+                    "SELECT metric FROM condition_alerts", [], |r| r.get::<_, String>(0)
+                )).unwrap().unwrap();
+                assert_eq!(metric, "account:资产:储蓄卡");
                 let card = Account::parse("负债:信用卡").unwrap();
                 let expense = journal::spend(Entry { id:"expense".into(), at:day.at(18,0,0,0), payee:String::new(), note:String::new(), source:Source::Manual }, &card, &defaults::other_expense(), 200).unwrap();
                 db::with(|c| c.execute_batch("CREATE TRIGGER fail_write BEFORE INSERT ON finance_postings BEGIN SELECT RAISE(ABORT,'full'); END;")).unwrap().unwrap();

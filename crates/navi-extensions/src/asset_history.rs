@@ -188,7 +188,21 @@ pub struct AssetHistoryDetail {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct InvestmentPerformance {
+    pub net_flow_minor: String,
+    pub profit_minor: String,
+    pub twr_tenths: String,
+    pub drawdown_tenths: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub xirr_tenths: Option<String>,
+    pub series: Vec<(String, Vec<String>)>,
+    pub comparisons: Vec<(String, String)>,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AssetHistoryBreakdownResult {
+    #[serde(deserialize_with = "required_nullable")]
+    pub performance: Option<InvestmentPerformance>,
     pub from: String,
     pub to: String,
     pub status: String,
@@ -479,6 +493,42 @@ impl AssetHistoryBreakdownResult {
             .ok_or("invalid breakdown span")?;
         if from > to || to > today || !missing(&self.missing_currencies) {
             return Err("invalid breakdown interval or currencies".into());
+        }
+        if let Some(p) = &self.performance {
+            if from == to
+                || p.comparisons.len() > 12
+                || !(-1000..=0).contains(&amount(&p.drawdown_tenths)?)
+                || amount(&p.twr_tenths)? < -1000
+            {
+                return Err("invalid performance".into());
+            }
+            if !(2..=60).contains(&p.series.len())
+                || p.series[0].0 != self.from
+                || p.series[0].1.iter().any(|v| v != "0")
+                || p.series.last().is_none_or(|(day, values)| {
+                    day != &self.to
+                        || values.first() != Some(&p.twr_tenths)
+                        || values.iter().skip(1).ne(p.comparisons.iter().map(|v| &v.1))
+                })
+                || p.series.windows(2).any(|w| w[0].0 >= w[1].0)
+                || p.series.iter().any(|(day, row)| {
+                    civil(day).is_none()
+                        || row.len() != p.comparisons.len() + 1
+                        || row.iter().any(|v| !amount(v).is_ok_and(|v| v >= -1000))
+                })
+            {
+                return Err("invalid performance series".into());
+            }
+            amount(&p.net_flow_minor)?;
+            amount(&p.profit_minor)?;
+            if let Some(x) = &p.xirr_tenths {
+                amount(x)?;
+            }
+            for (name, change) in &p.comparisons {
+                if name.is_empty() || name.len() > 256 || amount(change)? < -1000 {
+                    return Err("invalid comparison".into());
+                }
+            }
         }
         self.details.check()?;
         for value in [&self.start_minor, &self.end_minor, &self.change_minor]
@@ -1087,7 +1137,7 @@ mod tests {
             "from":"2026-12-01","to":"2026-12-04","status":"complete","missing_currencies":[],
             "start_minor":"9007199254740993","end_minor":"9007199254741003","change_minor":"10",
             "contributions":{"income_minor":"20","spending_minor":"-10","investment_minor":"2","openings_minor":"0","adjustments_minor":"-2","exchange_minor":"0"},
-            "details":{"offset":0,"limit":16,"total":2,"items":[
+            "performance":null, "details":{"offset":0,"limit":16,"total":2,"items":[
                 {"kind":"holding","id":"holding-a","name":"Fund","day":null,"minor":"2"},
                 {"kind":"adjustment","id":"record-a","name":"Correction","day":"2026-12-04","minor":"-2"}
             ]}

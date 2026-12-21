@@ -121,6 +121,7 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     match fixture.as_deref() {
         Some("plans") => fixtures::seed_subscription_scopes(),
         Some("rules") => fixtures::seed_rules(),
+        Some("investments") => fixtures::seed_investments(),
         _ => {}
     }
     #[cfg(all(debug_assertions, target_os = "linux"))]

@@ -180,6 +180,34 @@ fn rebuild(tx: &SqlTransaction<'_>, security: &Security, book: &Book) -> Result<
 }
 use navi_storage::sqlite::OptionalExtension;
 
+/// Register a quoted instrument without inventing an opening trade.
+pub fn insert_security(tx: &SqlTransaction<'_>, s: &Security) -> Result<(), Error> {
+    if Security::new_in(&s.id, &s.name, s.currency())? != *s {
+        return Err(Error::Invalid);
+    }
+    let book = load(tx)?;
+    let key = Security::name_key(&s.name);
+    if book
+        .securities
+        .iter()
+        .any(|old| old.id == s.id || Security::name_key(&old.name) == key)
+    {
+        return Err(Error::Duplicate);
+    }
+    if repository::accounts(tx)?.contains(&s.account) {
+        return Err(Error::Duplicate);
+    }
+    tx.execute(
+        "INSERT INTO finance_accounts(name) VALUES (?1)",
+        [s.account.as_str()],
+    )?;
+    tx.execute(
+        "INSERT INTO finance_securities(id,name,name_key,account) VALUES(?1,?2,?3,?4)",
+        params![s.id, s.name, s.name.to_lowercase(), s.account.as_str()],
+    )?;
+    Ok(())
+}
+
 pub fn add_trade(
     c: &Connection,
     new: Option<&Security>,
@@ -214,29 +242,10 @@ pub fn add_trade_in_transaction(
         return Err(Error::Invalid);
     }
     if let Some(s) = new {
-        if Security::new_in(&s.id, &s.name, s.currency())? != *s || s.id != trade.security {
+        if s.id != trade.security {
             return Err(Error::Invalid);
         }
-        let book = load(tx)?;
-        let key = Security::name_key(&s.name);
-        if book
-            .securities
-            .iter()
-            .any(|old| old.id == s.id || Security::name_key(&old.name) == key)
-        {
-            return Err(Error::Duplicate);
-        }
-        if repository::accounts(tx)?.contains(&s.account) {
-            return Err(Error::Duplicate);
-        }
-        tx.execute(
-            "INSERT INTO finance_accounts(name) VALUES (?1)",
-            [s.account.as_str()],
-        )?;
-        tx.execute(
-            "INSERT INTO finance_securities(id,name,name_key,account) VALUES(?1,?2,?3,?4)",
-            params![s.id, s.name, s.name.to_lowercase(), s.account.as_str()],
-        )?;
+        insert_security(tx, s)?;
     }
     if let Some(cash) = &trade.cash
         && (!repository::accounts(tx)?.contains(cash)

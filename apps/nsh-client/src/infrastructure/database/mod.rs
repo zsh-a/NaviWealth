@@ -209,6 +209,12 @@ fn restore_tables() -> &'static [(&'static str, &'static str)] {
             navi_finance::repository::TABLES,
             crate::features::assistant::persistence::TABLES,
             &[
+                ("watchlist", "security, rank"),
+                ("investment_notes", "id, security, day, price, body"),
+                (
+                    "condition_alerts",
+                    "id, metric, threshold, above, recurring, notify, matched, fired",
+                ),
                 ("meal_confirmation_history", "day"),
                 ("dining_bills", "transaction_id, diners, delivery"),
                 ("meal_payments", "meal_id, transaction_id"),

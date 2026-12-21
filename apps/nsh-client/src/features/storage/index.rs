@@ -19,6 +19,7 @@ use std::{
 pub(super) enum Link {
     Meal(String, String),
     Conversation(String, String),
+    Investment(String),
     Favorite,
     Record(navi_extensions::RecordRef),
     Draft,
@@ -235,7 +236,9 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
     let (chat, receipts, linked) = db::read(|c| {
         let linked = c
             .prepare(
-                "SELECT a.storage_key,t.day,r.kind,r.record_id
+                "SELECT a.storage_key,t.day,r.kind,
+            CASE WHEN r.kind='investment' THEN (SELECT security FROM investment_notes WHERE id=r.record_id)
+                 ELSE r.record_id END
             FROM record_attachments r JOIN attachments a ON a.id=r.attachment_id
             JOIN attachment_targets t USING(kind,record_id)",
             )
@@ -284,6 +287,7 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
                 continue;
             }
             let link = match (kind.as_str(), meal_titles.get(id.as_str())) {
+                ("investment", _) => Link::Investment(id),
                 ("meal", Some(title)) => Link::Meal(id, title.clone()),
                 _ => {
                     let Ok(kind) = serde_json::from_value::<navi_extensions::RecordType>(

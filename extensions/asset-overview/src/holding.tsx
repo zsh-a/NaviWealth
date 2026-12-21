@@ -12,6 +12,7 @@ import {
 } from "naviwealth-sdk/assets/money";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
+  ActionButton,
   ActionPair,
   ActionRow,
   Caption,
@@ -66,6 +67,7 @@ function Valuation(props: { data: Detail }): JSX.Element {
   const holding = () => data().holding;
   const currency = () => holding().currency;
   const open = computed(() => BigInt(holding().quantity_scaled) > 0n);
+
   const caption = () => {
     const { binding, currency } = holding();
     const status = open()
@@ -234,8 +236,10 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
 function PriceTrend(props: { inspection: Signal<Inspection | null>; data: Detail }): JSX.Element {
   const points = computed(
     () =>
-      props.data.trend.map((point) => ({
+      props.data.trend.map((point, index) => ({
         day: point.day,
+        marker: props.data.overlay[index]?.[1]?.[1],
+        comparison: chartMillionths(props.data.overlay[index]?.[0] ?? "0") || undefined,
         value: chartMillionths(point.price_scaled),
         amount: nativePrice(point.price_scaled, props.data.holding.currency),
       })),
@@ -248,7 +252,7 @@ function PriceTrend(props: { inspection: Signal<Inspection | null>; data: Detail
       <InteractiveTrend
         headline={props.inspection}
         label={tr("单位价格走势")}
-        height={104}
+        height={136}
         points={chart()}
         status={safe() ? null : tr("价格超出图形精确范围，可在价格走势中查看原值。")}
         selectionKey={props.data.period}
@@ -288,7 +292,11 @@ function TradeRow(props: {
     );
   };
 }
-function PriceReadout(props: { data: Detail; inspection: Inspection | null }) {
+function PriceReadout(props: {
+  start: string | null;
+  data: Detail;
+  inspection: Inspection | null;
+}) {
   return () => {
     const { holding, trend, period } = props.data;
     const selected =
@@ -299,7 +307,8 @@ function PriceReadout(props: { data: Detail; inspection: Inspection | null }) {
       return null;
     }
     const historical = point && point.day !== holding.quote_day;
-    const delta = point ? BigInt(point.price_scaled) - BigInt(trend[0].price_scaled) : null;
+    const base = trend.find((p) => p.day === props.start) ?? trend[0];
+    const delta = point ? BigInt(point.price_scaled) - BigInt(base.price_scaled) : null;
     return (
       <View
         style={{
@@ -322,11 +331,15 @@ function PriceReadout(props: { data: Detail; inspection: Inspection | null }) {
             numeric
             tone={delta > 0n ? "gain" : delta < 0n ? "loss" : "muted"}
           >
-            {point === trend[0]
+            {point === base
               ? tr("区间起点")
               : tr("较 %{day}：%{v}", {
-                  day: civilDate(trend[0].day),
-                  v: (delta > 0n ? "+" : "") + scaledUnits(delta.toString(), true),
+                  day: civilDate(base.day),
+                  v:
+                    (delta > 0n ? "+" : "") +
+                    scaledUnits(delta.toString(), true) +
+                    " · " +
+                    percentTenths(((delta * 1000n) / BigInt(base.price_scaled)).toString()),
                 })}
           </DesignText>
         )}
@@ -337,14 +350,73 @@ function PriceReadout(props: { data: Detail; inspection: Inspection | null }) {
 
 export function HoldingPage(props: { data: Detail; trades: AssetPages<Trade> }): JSX.Element {
   const data = () => props.data;
+  const start = seriesSelection<string | null>(() => data().period, null);
   const inspection = seriesSelection<Inspection | null>(() => data().period, null);
+  const selectedTrades = computed(() => {
+    const day = inspection()?.day;
+    if (!day) {
+      return [];
+    }
+    const trades = props.trades
+      .items()
+      .filter((t) => t.day === day)
+      .map((t) => ({ day, id: t.id, kind: t.kind, time: t.time }));
+    const marker = data().overlay[data().trend.findIndex((p) => p.day === day)]?.[1];
+    if (marker && !trades.some((t) => t.id === marker[0])) {
+      trades.push({ day, id: marker[0], kind: marker[1], time: dated(day) });
+    }
+    return trades;
+  });
   return (
     <Stack testID="native-assets-holding" gap={20}>
       <FocusBand gap={10}>
-        <Valuation data={data()} />
+        <If
+          when={data().trades.total > 0}
+          else={
+            <Caption
+              text={[data().holding.binding?.symbol, data().holding.currency]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+          }
+        >
+          <Valuation data={data()} />
+        </If>
         <Hairline />
-        <PriceReadout data={data()} inspection={inspection()} />
+        <PriceReadout start={start()} data={data()} inspection={inspection()} />
         <PriceTrend inspection={inspection} data={data()} />
+        {() => {
+          const i = inspection()?.day
+            ? data().trend.findIndex((p) => p.day === inspection()?.day)
+            : data().trend.length - 1;
+          const price = data().overlay[i]?.[0];
+          return price && data().trend.length > 1 ? (
+            <DesignText variant="caption" tone="caution">
+              {tr("当日单位成本")} · {nativePrice(price, data().holding.currency)}
+            </DesignText>
+          ) : null;
+        }}
+        <If when={!!inspection()?.day && data().trend.length > 1}>
+          <ActionButton
+            id="measure-price"
+            variant="quiet"
+            size="compact"
+            label={start() ? tr("重置区间") : tr("从这天开始测量")}
+            run={() => start.set(start() ? null : (inspection()?.day ?? null))}
+          />
+          {selectedTrades().map((trade, index) => (
+            <ActionRow
+              label={KINDS[trade.kind]}
+              subtitle={trade.time}
+              id={`marker-${index}`}
+              run={{
+                type: "holding-action",
+                id: data().holding.id,
+                target: { type: "open-trade", id: trade.id, day: trade.day },
+              }}
+            />
+          ))}
+        </If>
         <ActionRow
           label={tr("价格走势")}
           subtitle={
@@ -372,7 +444,17 @@ export function HoldingPage(props: { data: Detail; trades: AssetPages<Trade> }):
           run={{ type: "holding-action", id: data().holding.id, target: { type: "bind-listing" } }}
         />
       )}
-      <HoldingFacts data={data()} />
+      <ActionRow
+        id="investment-journal"
+        label={tr("自选与投资笔记")}
+        run={{ type: "holding-action", id: data().holding.id, target: { type: "journal" } }}
+      />
+      <ActionRow
+        id="price-alert"
+        label={tr("价格提醒")}
+        run={{ type: "holding-action", id: data().holding.id, target: { type: "alert" } }}
+      />
+      {data().trades.total > 0 && <HoldingFacts data={data()} />}
       <Contributions />
       <Hairline />
       <Section>

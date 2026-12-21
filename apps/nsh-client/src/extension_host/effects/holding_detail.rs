@@ -18,8 +18,8 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    HoldingAction, HoldingDetailResult, HoldingPeriod, HoldingPricePoint, HoldingQuoteObservation,
-    HoldingTrade, Page, PageRequest,
+    HoldingAction, HoldingDetailResult, HoldingOverlay, HoldingPeriod, HoldingPricePoint,
+    HoldingQuoteObservation, HoldingTrade, Page, PageRequest,
 };
 use navi_finance::{
     currency::FxRate,
@@ -98,6 +98,7 @@ struct PreparedHolding {
     security: Security,
     position: Position,
     from: Date,
+    overlay: Vec<HoldingOverlay>,
     trend: Vec<Quote>,
     prices: Page<Quote>,
     trades: Page<HoldingTrade>,
@@ -130,12 +131,31 @@ fn prepare(
     // chart is known. Keep SQLite work bounded on the native owner thread.
     let prices = super::portfolio::page(price_page, points.iter().rev().collect(), Clone::clone)?;
     let values: Vec<_> = points.iter().map(|q| (q.day, q.price)).collect();
-    let trend = super::prices::indices(&values, 0)
+    let trend: Vec<_> = super::prices::indices(&values, 0)
         .into_iter()
         .map(|index| points[index].clone())
         .collect();
-    let trades =
-        super::portfolio::page(trade_page, detail_data::trades(&book, id, day), trade_row)?;
+    let ordered = detail_data::trades(&book, id, day);
+    let mut overlay = Vec::new();
+    if period == HoldingPeriod::Month {
+        for point in &trend {
+            let marker = ordered
+                .iter()
+                .find(|t| t.at.date() == point.day)
+                .map(|t| trade_row(t).map(|row| (row.id, row.kind)))
+                .transpose()?;
+            let cost = if point.day == day {
+                position.average()
+            } else {
+                navi_finance::holdings::replay(security, &book.trades, point.day)
+                    .map_err(|e| e.to_string())?
+                    .0
+                    .average()
+            };
+            overlay.push((cost.map(|v| v.to_string()), marker));
+        }
+    }
+    let trades = super::portfolio::page(trade_page, ordered, trade_row)?;
     let trades = Page {
         offset: trades.offset,
         limit: trades.limit,
@@ -149,6 +169,7 @@ fn prepare(
         position,
         from,
         trend,
+        overlay,
         prices,
         trades,
     })
@@ -193,6 +214,7 @@ fn project(
         position,
         from,
         trend,
+        overlay,
         prices,
         trades,
     } = prepared;
@@ -249,6 +271,7 @@ fn project(
         from: from.to_string(),
         to: day.to_string(),
         prices,
+        overlay,
         trend,
         trades,
     })
@@ -268,6 +291,8 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
         HoldingAction::Record {} => {
             crate::shell::actions::Open::Trade(security.id.clone()).present()
         }
+        HoldingAction::Alert {} => crate::features::alerts::price(id),
+        HoldingAction::Journal {} => crate::features::finance::ui::investments::journal(id),
         HoldingAction::EditHolding {} => task(HoldingTask::EditHolding),
         HoldingAction::UpdatePrice {} => {
             if book

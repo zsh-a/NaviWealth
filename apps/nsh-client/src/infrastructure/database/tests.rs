@@ -3124,3 +3124,45 @@ fn dining_migration_archives_confirmations_and_restore_rejects_dangling_links() 
     navi_health::store::insert_meal(&target, &meal("b", day)).unwrap();
     assert_eq!(archived(&target), 1);
 }
+
+#[test]
+fn watchlist_notes_and_alerts_restore_atomically() {
+    let source = navi_storage::memory(MIGRATIONS).unwrap();
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    let security = navi_finance::holdings::Security::new("index", "Index").unwrap();
+    let tx = source.unchecked_transaction().unwrap();
+    navi_finance::holdings::store::insert_security(&tx, &security).unwrap();
+    tx.execute_batch(
+        "INSERT INTO watchlist VALUES('index',1);
+        INSERT INTO investment_notes VALUES('note','index','2026-12-01',NULL,'Review');
+        INSERT INTO condition_alerts VALUES(1,'price:index',4100000,1,1,0,1,'2026-12-01');",
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("investment.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    restore_file(&target, &path).unwrap();
+    assert_eq!(
+        target
+            .query_row(
+                "SELECT body FROM investment_notes JOIN watchlist USING(security)",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+        "Review"
+    );
+    Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE condition_alerts SET metric='price:missing'", [])
+        .unwrap();
+    assert!(restore_file(&target, &path).is_err());
+    assert_eq!(
+        target
+            .query_row("SELECT metric FROM condition_alerts", [], |r| r
+                .get::<_, String>(0))
+            .unwrap(),
+        "price:index"
+    );
+}

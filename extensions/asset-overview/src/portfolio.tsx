@@ -631,6 +631,11 @@ export function PortfolioPage(
           </If>
         </View>
       </If>
+      <ActionRow
+        id="watchlist"
+        label={tr("自选证券")}
+        run={{ type: "open-asset-tool", tool: "watchlist" }}
+      />
       <View style={{ gap: 28, paddingTop: 12 }}>
         <If when={data().accounts.total > 0}>
           <Stack gap={6}>

@@ -12,6 +12,7 @@ export type TodayAction =
   | "spending"
   | "statement-import"
   | "statement-file"
+  | "alerts"
   | "model-settings"
   | "calorie-goal"
   | "body"
@@ -30,6 +31,7 @@ export type TodaySummary = {
   receipt_action: ReceiptAction | null;
   statement_pending: boolean;
   has_favorites: boolean;
+  alert_triggered: boolean;
   review_ready: boolean;
   account_ready: boolean;
   ledger_present: boolean;

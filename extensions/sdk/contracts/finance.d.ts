@@ -115,13 +115,21 @@ export type HoldingDetailResult = {
   from: string;
   to: string;
   prices: Page<HoldingPrice>;
+  overlay: [string | null, [string, HoldingTradeKind] | null][];
   trend: HoldingPrice[];
   trades: Page<HoldingTrade>;
 };
 export type HoldingActionTarget =
   | { type: "explore-prices"; period: HoldingPeriod; cursor: string | null }
   | {
-      type: "record" | "edit-holding" | "update-price" | "bind-listing" | "price-history";
+      type:
+        | "record"
+        | "alert"
+        | "journal"
+        | "edit-holding"
+        | "update-price"
+        | "bind-listing"
+        | "price-history";
     }
   | { type: "open-trade"; id: string; day: string }
   | { type: "refresh-prices"; period: HoldingPeriod };
@@ -415,6 +423,15 @@ export type AssetHistoryDetail = {
   minor: string;
 };
 export type AssetHistoryBreakdownResult = {
+  performance: {
+    net_flow_minor: string;
+    profit_minor: string;
+    twr_tenths: string;
+    drawdown_tenths: string;
+    xirr_tenths: string | null;
+    series: [string, string[]][];
+    comparisons: [string, string][];
+  } | null;
   from: string;
   to: string;
   status: "complete" | "missing-fx" | "unavailable" | "opening";

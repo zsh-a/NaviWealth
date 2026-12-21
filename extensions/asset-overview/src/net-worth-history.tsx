@@ -1,3 +1,4 @@
+import { percentTenths } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
@@ -8,6 +9,7 @@ import {
   Choice,
   HistoryDisclosure,
   InfoRow,
+  InteractiveTrend,
   MoneyMetric,
   Section,
   Stack,
@@ -261,6 +263,51 @@ function EstimatedHistoryView(props: {
   );
 }
 
+function ComparisonPlot(props: {
+  data: NonNullable<NaviExtension.AssetHistoryBreakdownResult["performance"]>;
+}) {
+  const selected = signal(0);
+  const benchmark = () => props.data.comparisons[selected()];
+  return (
+    <Stack gap={6}>
+      <DesignText variant="subhead" tone="accent">
+        {tr("组合")} · {percentTenths(props.data.twr_tenths)}
+      </DesignText>
+      {benchmark() && (
+        <DesignText variant="subhead" tone="caution">
+          {benchmark()[0]} · {percentTenths(benchmark()[1])}
+        </DesignText>
+      )}
+      <InteractiveTrend
+        label={tr("组合与同期单价涨跌")}
+        sparse
+        compact
+        height={132}
+        connect_observed
+        selectionKey={String(selected())}
+        points={props.data.series.map(([day, row]) => ({
+          day,
+          value: Number(row[0]),
+          comparison: benchmark() ? Number(row[selected() + 1]) : undefined,
+          amount:
+            percentTenths(row[0]) + (benchmark() ? ` / ${percentTenths(row[selected() + 1])}` : ""),
+        }))}
+      />
+      {props.data.comparisons.length > 0 && (
+        <Caption text={tr("同期单价涨跌 · 折合人民币，未复权")} />
+      )}
+      {props.data.comparisons.map(([name, change], i) => (
+        <ActionRow
+          label={name}
+          value={percentTenths(change)}
+          id={`compare-${i}`}
+          run={() => selected.set(i)}
+        />
+      ))}
+    </Stack>
+  );
+}
+
 function BreakdownView(props: {
   data: NaviExtension.AssetHistoryBreakdownResult;
   details: AssetPages<NaviExtension.AssetHistoryDetail>;
@@ -358,6 +405,31 @@ function BreakdownView(props: {
           <StatusBanner tone="muted" title={tr("区间估值不完整")} />
         </If>
       </FocusBand>
+      {() => {
+        const result = props.data.performance;
+        if (!result) {
+          return null;
+        }
+        return (
+          <Section title={tr("证券组合表现")}>
+            <InfoRow
+              label={tr("区间盈亏（含汇率）")}
+              value={displayAmount(result.profit_minor, "CNY", true)}
+            />
+            <InfoRow
+              label={tr("净投入")}
+              value={displayAmount(result.net_flow_minor, "CNY", true)}
+            />
+            <InfoRow label={tr("时间加权收益率")} value={percentTenths(result.twr_tenths)} />
+            <InfoRow
+              label={tr("资金加权年化收益率")}
+              value={result.xirr_tenths === null ? "—" : percentTenths(result.xirr_tenths)}
+            />
+            <InfoRow label={tr("最大回撤")} value={percentTenths(result.drawdown_tenths)} />
+            <ComparisonPlot data={result} />
+          </Section>
+        );
+      }}
       <Stack gap={0}>
         {sources}
         <If when={props.details.hasMore() && !props.details.error()}>

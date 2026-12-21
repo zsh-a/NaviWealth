@@ -308,6 +308,7 @@ export type AssetTool =
   | "create-account"
   | "statement-import"
   | "archived-accounts"
+  | "watchlist"
   | "closed-holdings"
   | "prices-and-rates"
   | "asset-history"

@@ -16,6 +16,21 @@ pub(super) fn validate_restored(connection: &Connection) -> Result<(), String> {
             .prepare(&format!("SELECT {columns} FROM {table} LIMIT 0"))
             .map_err(|e| e.to_string())?;
     }
+    let invalid: bool = connection.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM condition_alerts WHERE
+            (metric NOT IN ('wealth','spending','budget','weight','USD','HKD')
+             AND NOT EXISTS(SELECT 1 FROM finance_securities s WHERE metric IN ('price:'||s.id,'share:'||s.id))
+             AND NOT EXISTS(SELECT 1 FROM finance_accounts a WHERE metric='account:'||a.name))
+            OR (fired IS NOT NULL AND date(fired) IS NOT fired) OR matched NOT IN (0,1)
+            UNION ALL SELECT 1 FROM investment_notes WHERE date(day) IS NOT day OR price<=0
+        )",
+        [],
+        |r| r.get(0),
+    ).map_err(|e| e.to_string())?;
+    if invalid {
+        return Err("Invalid investment note or alert".into());
+    }
     validate_extensions(connection)?;
     crate::features::records::attachments::validate(connection)?;
     let read = || -> rusqlite::Result<()> {

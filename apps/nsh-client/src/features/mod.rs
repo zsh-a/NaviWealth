@@ -1,3 +1,4 @@
+pub(crate) mod alerts;
 pub(crate) mod assistant;
 pub(crate) mod backup;
 pub mod capture;

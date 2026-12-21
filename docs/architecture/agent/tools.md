@@ -102,6 +102,12 @@ The host resolves references such as `{{current}}` or `{{a.current}}` against th
 - **Follow-ups:** inherit missing dates, currency and filters from the selected report. Changing dates recomputes the default comparison window. `exclude` replaces, `also_exclude` extends and `reset` clears the scope. Health reports never inherit spending filters.
 - **Net worth:** show debt separately from positive-asset allocation. Flag missing FX and cost fallback. A current budget uses month-to-date spending even on a weekly report.
 
+### Investment review and alerts
+
+For an investment review, `summarize_finances` includes the same securities-only performance as net worth history. Read dated decision notes explicitly with `read_records` kind `investment_notes`. The note price is in millionths of the instrument currency. This read does not include images.
+
+`review_alert` opens an editable local draft or the manager. For example, after resolving a holding ID, pass `{"metric":"price","security":"fund-open","threshold":"15","above":false,"recurring":true}`. Only the owner saves or removes a rule. Do not treat opening the draft as saving it.
+
 ## Review plans
 
 If a plan is active, `propose_review_plan` puts a different proposal in Saved routines without changing the active cursor. A local routine needs no model. Each explicit advance calculates one report and saves the cursor. The first step anchors the period. Changing a completed step or scope resets progress; changing a future step preserves it. Copying a routine across threads brings only steps and filters.

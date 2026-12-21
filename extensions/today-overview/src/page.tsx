@@ -1037,6 +1037,13 @@ export function Page(props: NativePageProps) {
           </If>
         </View>
       )}
+      {data.data()?.alert_triggered && (
+        <ActionRow
+          label={tr("今日已触发提醒")}
+          id="triggered-alerts"
+          run={() => action("alerts")}
+        />
+      )}
       {data.data()?.review_ready && !data.data()?.first_use && (
         <ActionRow
           label={tr("可生成上周解读")}
@@ -1063,6 +1070,7 @@ export function Page(props: NativePageProps) {
             id="capture-photo"
             run={() => action("new-photo")}
           />
+          <IconAction icon="bell" label={tr("条件提醒")} id="alerts" run={() => action("alerts")} />
           <IconAction
             icon="settings"
             label={tr("设置")}

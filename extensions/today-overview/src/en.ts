@@ -125,4 +125,8 @@ export const en: Readonly<Record<string, string>> = {
   "1ianl0b": "Fixed payments today %{v}",
   // 日均可用 %{pace} · 今日已用 %{spent}
   ir4kmj: "Daily allowance %{pace} · used today %{spent}",
+  // 条件提醒
+  "6ax2l4": "Alerts",
+  // 今日已触发提醒
+  "1362tqh": "Alerts triggered today",
 };

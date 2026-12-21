@@ -175,6 +175,7 @@ impl Gallery {
     }
     fn open_link(self) {
         match self.pending.get_untracked() {
+            Some(Link::Investment(id)) => crate::features::finance::ui::investments::journal(&id),
             Some(Link::Meal(id, _)) => nav::push(Route::EditMeal(id)),
             Some(Link::Record(mut record)) => {
                 use navi_extensions::{RecordAction, RecordType};
@@ -413,6 +414,7 @@ impl Gallery {
                 .children(links.into_iter().map(move |link| {
                     let label = match &link {
                         Link::Meal(_, title) | Link::Conversation(_, title) => title.clone(),
+                        Link::Investment(_) => copy("Investment notes", "投资笔记").into(),
                         Link::Record(record) => record_label(record),
                         Link::Favorite => copy("Favorite", "收藏").into(),
                         Link::Draft => copy("Draft", "草稿").into(),

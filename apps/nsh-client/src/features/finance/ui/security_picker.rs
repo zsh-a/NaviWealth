@@ -33,13 +33,13 @@ fn currency_badge(currency: String) -> impl IntoElement {
 }
 
 #[derive(Clone, Copy)]
-struct Search {
+pub(super) struct Search {
     query: Signal<String>,
     settled: Signal<String>,
     limit: Signal<usize>,
 }
 impl Search {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let query = signal(String::new());
         let settled = signal(String::new());
         let limit = signal(16);
@@ -71,7 +71,7 @@ impl Search {
             limit,
         }
     }
-    fn input(self) -> impl IntoElement {
+    pub(super) fn input(self) -> impl IntoElement {
         effect(|| {
             if lifecycle() != nsh_core::platform::Lifecycle::Active || !network().online() {
                 return;
@@ -89,7 +89,7 @@ impl Search {
             .placeholder(copy::search)
             .element_ref(&focus)
     }
-    fn results(self, choose: impl Fn(Entry) + Copy + 'static) -> impl IntoElement {
+    pub(super) fn results(self, choose: impl Fn(Entry) + Copy + 'static) -> impl IntoElement {
         let entries = signal(Vec::<Entry>::new());
         effect(move || {
             let query = self.settled.get();

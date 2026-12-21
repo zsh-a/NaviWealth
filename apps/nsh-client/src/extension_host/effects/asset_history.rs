@@ -517,6 +517,21 @@ fn project_breakdown(
         exchange_minor: a.exchange.to_string(),
     });
     Ok(AssetHistoryBreakdownResult {
+        performance: navi_finance::performance::calculate(
+            &model.book,
+            &model.rates,
+            detail.from,
+            detail.to,
+        )
+        .map(|p| navi_extensions::InvestmentPerformance {
+            net_flow_minor: p.net_flow_minor,
+            profit_minor: p.profit_minor,
+            twr_tenths: p.twr_tenths,
+            drawdown_tenths: p.drawdown_tenths,
+            xirr_tenths: p.xirr_tenths,
+            series: p.series,
+            comparisons: p.comparisons,
+        }),
         from: detail.from.to_string(),
         to: detail.to.to_string(),
         status: detail.status.into(),

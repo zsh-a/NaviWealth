@@ -749,6 +749,7 @@ pub enum AssetTool {
     CreateAccount,
     StatementImport,
     ArchivedAccounts,
+    Watchlist,
     ClosedHoldings,
     PricesAndRates,
     AssetHistory,

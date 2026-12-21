@@ -328,13 +328,16 @@ fn start_with(view: fn() -> MarketView, fetch_rates: super::FetchRates) {
     let active_quotes = computed(|| {
         let day = clock::today().0;
         let book = finance::holdings_snapshot();
+        let watched = catalog::watched();
         catalog::bindings()
             .into_iter()
             .filter(|binding| {
-                book.securities
-                    .iter()
-                    .find(|s| s.id == binding.security)
-                    .is_some_and(|s| book.position(s, day).is_ok_and(|p| p.quantity > 0))
+                watched.contains(&binding.security)
+                    || book
+                        .securities
+                        .iter()
+                        .find(|s| s.id == binding.security)
+                        .is_some_and(|s| book.position(s, day).is_ok_and(|p| p.quantity > 0))
             })
             .collect::<Vec<_>>()
     });

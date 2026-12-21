@@ -324,6 +324,7 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
             "meal" => Icon::Utensils,
             "scale" => Icon::Scale,
             "chart" => Icon::Chart,
+            "bell" => Icon::Bell,
             "clock" => Icon::Watch,
             "sparkle" => Icon::Bolt,
             "send" => Icon::Send,

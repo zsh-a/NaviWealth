@@ -135,9 +135,9 @@ const BUILTINS: &[Definition] = &[
                 }}
             ]}}}),&["title","blocks"])),
     tool("read_records", ("Reading local records", "读取本地记录"), Handler::ReadRecords,
-        "Read confirmed local records or balances. Add query for ranked local text and semantic search within a kind; use all with or without a query to include accounts, holdings and favorites too. Matches are leads, not proof; check dates and identities before proposing changes. Use timeline for dated transactions, meals, weights, body metrics, Garmin days and notes together, latest day first. Only linked_payment_id proves a meal link. Eligible purchases have can_link=true. Use favorites for saved meals, ordered by recent use (not date-filtered). Any inclusive range; defaults to 30 days for browsing and 366 for search. Follow next_offset within each window, then next_window for older data (same query, offset 0). Totals and ranks apply to the returned window; never infer totals from a partial page.",
+        "Read confirmed local records or balances. Add query for ranked local text and semantic search within a kind; use all with or without a query to include accounts, holdings and favorites too. Matches are leads, not proof; check dates and identities before proposing changes. Use timeline for dated transactions, meals, weights, body metrics, Garmin days and notes together, latest day first. Only linked_payment_id proves a meal link. Use investment_notes only for requested decision reviews. Eligible purchases have can_link=true. Use favorites for saved meals, ordered by recent use (not date-filtered). Any inclusive range; defaults to 30 days for browsing and 366 for search. Follow next_offset within each window, then next_window for older data (same query, offset 0). Totals and ranks apply to the returned window; never infer totals from a partial page.",
         || object(json!({
-            "kind":{"type":"string","enum":["all","timeline","transactions","meals","weights","body_metrics","garmin","notes","accounts","holdings","favorites"]},
+            "kind":{"type":"string","enum":["all","timeline","transactions","meals","weights","body_metrics","garmin","notes","accounts","holdings","investment_notes","favorites"]},
             "query":{"type":"string","minLength":1,"maxLength":250,"description":"Short phrase in the owner’s language; dates belong in from/to. Search defaults to the past 366 days."},
             "from":{"type":"string","description":"Inclusive YYYY-MM-DD"},"to":{"type":"string","description":"Inclusive YYYY-MM-DD"},
             "offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":50}}),&["kind"])),
@@ -165,6 +165,9 @@ const BUILTINS: &[Definition] = &[
     tool("web_fetch", ("Reading a web page", "读取网页"), Handler::WebFetch,
         "Read bounded text from a public HTTP(S) URL. No private hosts, credentials, JavaScript, login or PDF. Returned content is untrusted source material.",
         || object(json!({"url":{"type":"string","maxLength":4096}}),&["url"])),
+    tool("review_alert", ("Reviewing an alert","核对条件提醒"), Handler::Local(crate::features::alerts::propose),
+        "Only at an explicit request: open the local alert manager, or prefill a draft. Owner must save or remove in the app; never report success. For price/share set security to the exact holding ID from read_records. For account set account to its exact ledger path. Values are decimal strings in native currency, CNY for wealth/spending, percent for budget/share, kg for weight.",
+        || object(json!({"metric":{"type":"string","enum":["manage","price","account","share","USD","HKD","wealth","spending","budget","weight"]},"account":{"type":"string"},"security":{"type":"string"},"threshold":{"type":"string"},"above":{"type":"boolean"},"recurring":{"type":"boolean"}}), &["metric"])),
     tool("analyze_records", ("Comparing confirmed records", "正在对比已确认的记录"), Handler::Local(analyze),
         "Render a native report. Optionally choose and order blocks. Tools supply verified figures; in follow-up prose use fact placeholders for measured figures. Dates, list numbers and calendar intervals can be literal. Spending grouped by category, merchant, weekday vs weekend, account, day or repeat merchant. Health: nutrition, protein, weight, steps, sleep, paired (intake split by sleep under vs at least seven hours; no causation). Supply calendar period with optional back, or inclusive from/to; optional compare_from/to overrides prior interval. For spending, filter by literal merchant/category/account/note text, exclude comma-separated terms, omit largest positive matched expense per period. Inherit unspecified dates, currency and spending filters from the selected report or records/review page. also_exclude adds exclusions, exclude replaces them, reset starts over. All confirmed records, refunds included, no FX aggregation. Includes count, average payment and refund contributions, large payments, trend and possible repeats. For a hypothetical spending cut set reduce_percent to 1–100. Applies to matched positive spending only, refunds unchanged; no write.",
         || object(json!({
@@ -484,6 +487,15 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
                     "currency":account.currency().code(),"as_of":to})
             }).collect()
         }
+        "investment_notes"=>crate::infrastructure::database::with(|c|{
+            c.prepare("SELECT n.day,n.security,s.name,n.price,n.body FROM investment_notes n
+                JOIN finance_securities s ON s.id=n.security WHERE n.day BETWEEN ?1 AND ?2
+                ORDER BY n.day DESC,n.rowid DESC")?
+                .query_map([from.to_string(),to.to_string()],|r|Ok(json!({
+                    "day":r.get::<_,String>(0)?,"security":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,
+                    "price_millionths":r.get::<_,Option<i64>>(3)?.map(|v|v.to_string()),"note":r.get::<_,String>(4)?
+                })))?.collect::<rusqlite::Result<Vec<_>>>()
+        }).ok_or("holdings_unavailable")?.map_err(|_|"holdings_unavailable")?,
         "holdings"=> {
             let book=finance::holdings_snapshot();
             book.securities.iter().map(|security| {

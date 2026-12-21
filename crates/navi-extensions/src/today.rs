@@ -22,6 +22,7 @@ pub struct TodaySummary {
     pub statement_pending: bool,
     #[serde(default)]
     pub has_favorites: bool,
+    pub alert_triggered: bool,
     pub review_ready: bool,
     pub account_ready: bool,
     pub ledger_present: bool,
@@ -149,6 +150,7 @@ pub enum TodayAction {
     StatementImport,
     /// Open the host's statement file chooser screen without selecting a file.
     StatementFile,
+    Alerts,
     ModelSettings,
     CalorieGoal,
     Body,
@@ -272,7 +274,7 @@ mod tests {
     fn summary() -> TodaySummary {
         serde_json::from_value(json!({
             "day":"2026-12-06","first_use":false,"pending_count":3,"pending_names":["Lunch","Walk"],
-            "review_ready":true,"account_ready":true,"ledger_present":true,"spending_count":2,
+            "alert_triggered":false,"review_ready":true,"account_ready":true,"ledger_present":true,"spending_count":2,
             "spending":[{"currency":"CNY","minor":"170141183460469231731687303715884105727"},{"currency":"HKD","minor":"-200"}],
             "nutrition":{"meals":2,"kcal":750,"protein_g":45,"carbs_g":90,"fat_g":25},"goal_kcal":1800,
             "body":{"day":"2026-11-30","kg":65.2,"weekly_change_kg":-0.2,"bmi":22.1,"body_fat_percent":null},

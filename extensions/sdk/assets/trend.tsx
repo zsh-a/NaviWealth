@@ -14,6 +14,8 @@ export type ChartPoint = {
   day: string;
   value: number | null;
   amount: string | null;
+  comparison?: number;
+  marker?: "buy" | "sell" | "dividend" | "opening";
 };
 type TrendProps = {
   label: string;
@@ -86,12 +88,34 @@ function plotModel(
     (best, row) => (!best || row.value > best.value ? row : best),
     undefined,
   );
-  const min = Math.min(low?.value ?? 0, reference ?? low?.value ?? 0);
-  const max = Math.max(high?.value ?? 0, reference ?? high?.value ?? 0);
+  const overlay: Observed[] = [];
+  const lines: Observed[][] = [];
+  for (const [i, row] of rows.entries()) {
+    if (row.comparison === undefined) {
+      continue;
+    }
+    const point = { ...row, value: row.comparison };
+    const previous = rows[i - 1];
+    if (previous?.comparison === undefined) {
+      lines.push([]);
+    }
+    lines[lines.length - 1].push(point);
+    overlay.push(point);
+  }
+  const min = Math.min(
+    low?.value ?? 0,
+    reference ?? low?.value ?? 0,
+    ...overlay.map((r) => r.value),
+  );
+  const max = Math.max(
+    high?.value ?? 0,
+    reference ?? high?.value ?? 0,
+    ...overlay.map((r) => r.value),
+  );
   const yPad =
     max === min ? Math.max(Math.abs(min) * 0.01, 0.001) : (max - min) * (isolated ? 0.48 : 0.1);
   const yDomain: [number, number] = [min - yPad, max + yPad];
-  return { rows, observed, segments, xDomain, yDomain, low, high };
+  return { rows, lines, observed, segments, xDomain, yDomain, low, high };
 }
 /** Pagination can return a fresh array of the same exact series. Do not
  * invalidate native geometry or rebuild the mark children in that case. */
@@ -103,7 +127,11 @@ function usePlotModel(props: TrendProps) {
         previous.every((point, index) => {
           const other = next[index];
           return (
-            point.day === other.day && point.value === other.value && point.amount === other.amount
+            point.day === other.day &&
+            point.value === other.value &&
+            point.amount === other.amount &&
+            point.marker === other.marker &&
+            point.comparison === other.comparison
           );
         })),
   });
@@ -209,6 +237,41 @@ function TrendMarks(props: {
           style={{ stroke: props.color, strokeWidth: 2 }}
         />
       ))}
+      {props.model.observed
+        .filter((row) => row.marker)
+        .map((row) => (
+          <Line<Observed>
+            data={[row]}
+            x="x"
+            y="value"
+            dot
+            dotStyle={{
+              width: 10,
+              height: 10,
+              borderRadius: row.marker === "sell" ? 1 : 5,
+              borderWidth: 2,
+              borderColor: p().canvas,
+              backgroundColor:
+                row.marker === "sell"
+                  ? p().caution
+                  : row.marker === "dividend"
+                    ? p().bodyMark
+                    : p().accent,
+            }}
+            style={{ stroke: props.color }}
+          />
+        ))}
+      {props.model.lines
+        .filter((line) => line.length > 1)
+        .map((line) => (
+          <Line<Observed>
+            data={line}
+            x="x"
+            y="value"
+            curve="linear"
+            style={{ stroke: p().caution, strokeWidth: 1.5 }}
+          />
+        ))}
       {props.reference && (
         <Grid y={[props.reference.value]} style={{ stroke: p().muted, strokeWidth: 1 }} />
       )}

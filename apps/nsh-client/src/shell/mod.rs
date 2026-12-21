@@ -147,6 +147,8 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
         .child(health)
         .child(crate::features::finance::ui::assets::create_account_host())
         .child(crate::features::finance::ui::assets::repay_account_host())
+        .child(crate::features::alerts::ui::host())
+        .child(crate::features::finance::ui::investments::host())
         .child(crate::features::finance::ui::holdings::add_trade_host())
         .child(crate::shell::presentation::host())
         .child(crate::shell::records_jump::host());

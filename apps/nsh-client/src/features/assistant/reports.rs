@@ -335,6 +335,12 @@ fn net_worth(
             "omitted_holdings":a.holdings.len().saturating_sub(DETAIL_LIMIT)
         }),
     };
+    result["securities_performance_cny"] = json!(navi_finance::performance::calculate(
+        book, rates, start.0, span.to.0
+    ));
+    result["performance_basis"] = json!(
+        "Securities only, dated CNY FX, buys at day start, distributions/sales at close. Rates in tenths of a percent. XIRR annualized when unambiguous. Comparisons are unadjusted price changes including FX. Null means no exposure or insufficient data."
+    );
     result["start_close"] = json!(start);
     result["end_close"] = json!(span.to);
     result["valuation_basis"] = json!(

@@ -79,6 +79,7 @@ export type IconName =
   | "meal"
   | "scale"
   | "chart"
+  | "bell"
   | "clock"
   | "sparkle"
   | "send"

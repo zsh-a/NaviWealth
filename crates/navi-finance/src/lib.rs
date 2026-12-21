@@ -25,6 +25,7 @@ pub mod import;
 pub mod journal;
 pub mod market;
 pub mod money;
+pub mod performance;
 pub mod recognition;
 pub mod repository;
 pub mod review;
