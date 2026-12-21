@@ -52,7 +52,7 @@ export function Page(props){{
       const actions=[
         ["weight","open","Open saved weight",day],["weight","edit","Edit saved weight",day],["weight","delete","Delete saved weight",day],
         ["meal","open","Open saved meal",{meal_id}],["meal","edit","Edit saved meal",{meal_id}],["meal","delete","Delete saved meal",{meal_id}],
-        ["garmin","open","Open saved Garmin",day]
+        ["garmin","open","Open saved Garmin",day],["garmin","photos","Garmin photos",day]
       ];
       return actions.map(([kind,action,title,id])=>button(title,()=>NativePages.command(props.extension,props.scope,{{type:"record-action",record:{{kind,id,day}},action}})));
     }});
@@ -116,6 +116,10 @@ export function Page(props){{
     app.wait_for("Open saved Garmin")?;
     assert_eq!(navi_health::store::meals(&db).unwrap(), vec![meal]);
 
+    press_ready(&mut app, "Garmin photos")?;
+    app.wait_for("task-sheet >> text:Add photos")?;
+    app.press_ready("label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     press_ready(&mut app, "Open saved Garmin")?;
     app.wait_for("text:/^(4,321|4321)$/")?;
     app.press_ready("label:Close")?;

@@ -174,6 +174,7 @@ pub fn records(
                         editable,
                         &mut sources,
                     ))
+                    .child(photo_links(draft, index, editable, live, input, error))
                     .child(
                         draft
                             .conflicting_day(index, requested)
@@ -193,6 +194,76 @@ pub fn records(
             )
         }))
         .into_element()
+}
+
+fn photo_links(
+    draft: &Draft,
+    index: usize,
+    editable: bool,
+    live: Signal<Draft>,
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+) -> Option<AnyElement> {
+    use crate::i18n::catalog::copy;
+    let record = &draft.records[index];
+    if !matches!(
+        record,
+        Record::Meal { .. } | Record::Money { .. } | Record::Weight { .. }
+    ) {
+        return None;
+    }
+    let sent = draft.sent_images();
+    if sent.is_empty() {
+        return None;
+    }
+    let files = draft.photos_for(record).ok()?;
+    let mut row = view().flex_row().flex_wrap().items_center();
+    for (i, name) in sent.into_iter().enumerate() {
+        let n = (i + 1) as u8;
+        let linked = record.image_numbers().contains(&n);
+        if !editable && !linked {
+            continue;
+        }
+        let label = format!("{} {n}", copy("Photo", "照片"));
+        let button = crate::ui::Btn::ghost()
+            .icon(if linked { Icon::Check } else { Icon::Plus })
+            .label(move || label.clone().into())
+            .disabled(move || !editable)
+            .on_press(move || {
+                let mut next = live.get_untracked();
+                if next.status != Status::Ready
+                    || next.pending_ask_user().is_some()
+                    || next.sent_images().get(i) != Some(&name)
+                {
+                    return;
+                }
+                let Some(
+                    Record::Meal { images, .. }
+                    | Record::Money { images, .. }
+                    | Record::Weight { images, .. },
+                ) = next.records.get_mut(index)
+                else {
+                    return;
+                };
+                if linked {
+                    images.retain(|v| *v != n);
+                } else if !images.contains(&n) {
+                    images.push(n);
+                }
+                next.correction = input.get_untracked();
+                super::evidence::save_approval(next, live, error);
+            });
+        row = row.child(button);
+    }
+    Some(
+        view()
+            .child(row)
+            .child(
+                (!files.is_empty())
+                    .then(|| crate::features::records::ui::gallery::preview(files, 84.)),
+            )
+            .into_element(),
+    )
 }
 
 fn payment_review(
@@ -619,7 +690,7 @@ fn record_view(
     sources: &mut Sources<'_>,
 ) -> AnyElement {
     match record {
-        Record::Money { day, draft } => {
+        Record::Money { day, draft, .. } => {
             let title = match draft.kind {
                 Kind::Expense => s().spending,
                 Kind::Income => s().income,
@@ -718,7 +789,6 @@ fn record_view(
             day,
             slot,
             estimate,
-            source_image,
             ..
         } => {
             let total = navi_health::nutrition::total(&estimate.foods);
@@ -738,33 +808,6 @@ fn record_view(
                     .typo(Type::Subhead)
                     .text_color(color::muted()),
                 )
-                .child(source_image.number().and_then(|number| {
-                    let photo = batch.meal_photo(*source_image).ok()??;
-                    let image_source = crate::infrastructure::photos::resource(
-                        move || Some(photo.clone()),
-                        crate::infrastructure::photos::MediaSize::Thumbnail,
-                    );
-                    Some(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .items_center()
-                            .child(
-                                image(move || image_source.get().unwrap_or_else(|| "".into()))
-                                    .size(px(40.0))
-                                    .object_fit(ResizeMode::Cover)
-                                    .rounded(px(crate::ui::radius::BADGE)),
-                            )
-                            .child(
-                                text(format!(
-                                    "{} {number}",
-                                    crate::i18n::catalog::copy("Photo", "照片")
-                                ))
-                                .typo(Type::Caption)
-                                .text_color(color::muted()),
-                            ),
-                    )
-                }))
                 .child(edit_figure(
                     view().child(
                         text(format!("{} {}", format::kcal(total.kcal), s().kcal))

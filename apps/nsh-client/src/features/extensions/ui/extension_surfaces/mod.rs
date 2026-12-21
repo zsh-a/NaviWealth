@@ -10,7 +10,7 @@ use crate::{
     ui::{
         Typo,
         surface::{group, hairline},
-        theme::{Type, color, radius},
+        theme::{Type, color},
     },
 };
 
@@ -36,10 +36,9 @@ pub struct RecordPhotoProps {
 
 #[component]
 pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
-    use crate::infrastructure::photos::{MediaSize, resource};
     // Keep the lease across unrelated record changes. A hidden tab or a
-    // revoked grant clears the name, releasing the pixels but not the frame.
-    let name = computed(move || {
+    // revoked grant releases both the viewer and its image resources.
+    let files = computed(move || {
         let id = props.extension.get();
         let scope = serde_json::from_str::<Scope>(&props.scope.get()).ok()?;
         if !extensions::bridge::native_pages::active(&id, &scope) {
@@ -54,35 +53,15 @@ pub fn RecordPhoto(props: RecordPhotoProps) -> impl IntoElement {
             return None;
         }
         let record = serde_json::from_str(&props.record.get()).ok()?;
-        extensions::record_photo(owner.manifest(), &scope, &record)
+        extensions::record_photos(owner.manifest(), &scope, &record)
     });
-    let source = resource(move || name.get(), MediaSize::Card);
-    view()
-        .test_id("record-photo-frame")
-        .w_full()
-        .h(move || px(props.height.get().clamp(48.0, 160.0)))
-        .rounded(px(radius::THUMB))
-        .overflow_hidden()
-        .bg(color::photo_well())
-        .items_center()
-        .justify_center()
-        .child(when(
-            move || name.with(Option::is_some),
-            move || {
-                when(
-                    move || source.with(Option::is_some),
-                    move || {
-                        image(move || source.get().unwrap_or_else(|| "".into()))
-                            .test_id("extension-record-photo")
-                            .w_full()
-                            .h_full()
-                            .object_fit(ResizeMode::Cover)
-                            .label(|| crate::i18n::s().photo_label)
-                    },
-                )
-                .otherwise(|| crate::ui::icon(crate::ui::Icon::Photo, 20.0, color::muted()))
-            },
-        ))
+    dynamic(move || {
+        let Some(files) = files.get().filter(|files| !files.is_empty()) else {
+            return view().h(px(0.)).into_element();
+        };
+        crate::features::records::ui::gallery::preview(files, props.height.get().clamp(48., 160.))
+            .into_element()
+    })
 }
 
 #[derive(Clone, PartialEq)]

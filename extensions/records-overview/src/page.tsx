@@ -382,8 +382,6 @@ function Timeline(props: {
   const settleTools = reflowOnChange(() =>
     [toolsOpen(), filterOpen(), filterOpen() && rangeOpen()].join(":"),
   );
-  const hasPhoto = ({ summary }: NaviExtension.RecordRow) =>
-    summary.type === "meal" && summary.has_photo;
   const record = (item: Accessor<TimelineItem>) => (
     <JournalRow
       row={item().row}
@@ -392,7 +390,7 @@ function Timeline(props: {
       inset={p().gutter}
       actions={actions}
     >
-      <If when={hasPhoto(item().row)}>
+      <If when={item().row.record.kind !== "draft"}>
         <RecordPhoto
           extension={ID}
           scope={JSON.stringify(props.scope)}

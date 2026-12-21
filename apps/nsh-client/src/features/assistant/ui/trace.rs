@@ -427,9 +427,7 @@ fn tool_outcome(phase: ToolPhase, error: Option<&str>) -> &'static str {
             "Meal nutrition values failed validation",
             "餐食营养素数值未通过校验",
         ),
-        Some("capture_invalid_meal_image") => {
-            copy("Invalid meal image reference", "餐食图片编号无效")
-        }
+        Some("capture_invalid_image") => copy("Invalid image reference", "图片编号无效"),
         Some("capture_invalid_meal_empty") => {
             copy("Meal has no food items", "餐食中未包含任何食物")
         }

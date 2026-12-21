@@ -50,12 +50,12 @@ fn exercise() -> Result<(), String> {
         &mut draft,
         json!([
             {"kind":"balance","day":day,"balance":{"account":"资产:Cash","actual":"100.00"}},
-            {"kind":"weight","day":day,"time":"07:30","weight_kg":62.3},
+            {"kind":"weight","images":[1],"day":day,"time":"07:30","weight_kg":62.3},
             {"kind":"price","day":day,"price":{"security":"My index fund","currency":"CNY","unit_price":"2.345678"}},
-            {"kind":"money","day":day,"money":{"kind":"expense","currency":"CNY","amount":"1.03","account":"资产:Cash","other_account":null,"category":"支出:餐饮","time":null,"payee":"Bus","note":""}},
+            {"kind":"money","images":[2],"day":day,"money":{"kind":"expense","currency":"CNY","amount":"1.03","account":"资产:Cash","other_account":null,"category":"支出:餐饮","time":null,"payee":"Bus","note":""}},
             {"kind":"note","day":day,"note":"Walked to work"},
             {"kind":"trade","day":day,"trade":{"security":"My index fund","currency":"CNY","kind":"buy","quantity":"0.123456","unit_price":"8.000001","fee":"0.02","amount":null,"cash":"资产:Cash"}},
-            {"kind":"meal","day":day,"time":"12:05","slot":"lunch","meal":{"source_image":2,"title":"Rice","foods":[{"name":"rice","grams":100,"catalog_id":null,"confidence":"high","per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0,"fiber":null,"sugars":null,"sat_fat":null,"sodium_mg":null}}]}}
+            {"kind":"meal","images":[2,1],"day":day,"time":"12:05","slot":"lunch","meal":{"title":"Rice","foods":[{"name":"rice","grams":100,"catalog_id":null,"confidence":"high","per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0,"fiber":null,"sugars":null,"sat_fat":null,"sodium_mg":null}}]}}
         ]),
     );
     // Price, holding and check all keep their exact native integer precision.
@@ -86,6 +86,25 @@ fn exercise() -> Result<(), String> {
     assert_eq!(
         crate::features::health::meals::all()[0].photo.as_deref(),
         Some("lunch.png")
+    );
+    assert_eq!(
+        attachments::current("meal", &crate::features::health::meals::all()[0].id),
+        ["lunch.png", "scale.png"]
+    );
+    assert_eq!(
+        attachments::current("weight", &day.to_string()),
+        ["scale.png"]
+    );
+    assert_eq!(
+        attachments::current(
+            "transaction",
+            &finance::transactions()
+                .into_iter()
+                .find(|t| t.payee == "Bus")
+                .unwrap()
+                .id
+        ),
+        ["lunch.png"]
     );
     assert_eq!(weights::on(today).unwrap().kg, 62.3);
     use navi_health::meal::Occurrence;
@@ -329,6 +348,7 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
         answers: Vec::new(),
         records: vec![
             Record::Weight {
+                images: vec![],
                 day,
                 time: None,
                 kg: 64.2,

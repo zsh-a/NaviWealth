@@ -1,6 +1,7 @@
 //! Owner-confirmed records of declarative extension kinds; the SQL store is
 //! namespaced by extension. The runtime is never given a write handle.
 
+use crate::features::records::attachments;
 use crate::{
     extension_host::{EPOCH, Extension, append_audit, audit_changed, installed, with_db},
     infrastructure::clock,
@@ -757,7 +758,7 @@ fn matches_stored(tx: &rusqlite::Transaction<'_>, record: &EventRecord) -> rusql
 /// An Undo or detail delete is bound to the exact row and the current restore
 /// generation. It cannot remove a newer row with a reused identity.
 #[derive(Clone)]
-pub struct DeletedEvent(EventRecord);
+pub struct DeletedEvent(EventRecord, Vec<String>);
 
 fn check_receipt(record: &EventRecord) -> Result<(), String> {
     if record.epoch != EPOCH.with(std::cell::Cell::get)
@@ -773,23 +774,22 @@ pub fn remove_event(record: &EventRecord) -> Result<DeletedEvent, String> {
     let removed = with_db(|c| {
         let tx = c.unchecked_transaction()?;
         if !matches_stored(&tx, record)? {
-            return Ok(false);
+            return Ok(None);
         }
+        let files = attachments::read(&tx, "event", &record.id)?;
         tx.execute(
             "DELETE FROM ext_events WHERE id=?1 AND ext=?2",
             params![record.id, record.extension_id],
         )?;
         append_audit(&tx, &record.extension_id, "event-removed")?;
         tx.commit()?;
-        Ok(true)
-    })?;
-    if !removed {
-        return Err("event has changed".into());
-    }
+        Ok(Some(files))
+    })?
+    .ok_or("event has changed")?;
     rows().update(|r| Arc::make_mut(&mut r.0).retain(|e| e.id != record.id));
     crate::extension_host::queries::query_sources::changed(&record.extension_id);
     audit_changed();
-    Ok(DeletedEvent(record.clone()))
+    Ok(DeletedEvent(record.clone(), removed))
 }
 
 /// Undo of an explicit deletion never overwrites or recreates an identity
@@ -815,6 +815,7 @@ pub fn restore_event(receipt: &DeletedEvent) -> Result<(), String> {
             "INSERT INTO ext_events VALUES(?1,?2,?3)",
             params![record.id, record.extension_id, body],
         )?;
+        attachments::replace(&tx, "event", &record.id, &receipt.1)?;
         append_audit(&tx, &record.extension_id, "event-restored")?;
         tx.commit()
     })?;

@@ -2,6 +2,7 @@
 //! in a signal in day order. Pages change them only with [`set`] and
 //! [`remove`]; each change is written before the signal moves.
 
+use crate::features::records::attachments;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
@@ -239,6 +240,7 @@ pub fn set(day: Day, kg: f64) -> bool {
 #[derive(Clone, PartialEq)]
 pub(crate) struct Removed {
     weight: Weight,
+    files: Vec<String>,
     metric: Option<(String, i64)>,
     provenance: Option<(String, String)>,
     revision: i64,
@@ -348,6 +350,7 @@ pub(crate) fn snapshot_on(connection: &Connection, day: Day) -> rusqlite::Result
         .optional()?;
     Ok(Some(Removed {
         weight,
+        files: attachments::read(connection, "weight", &day.to_string())?,
         metric,
         provenance,
         revision: weight_revision(connection, day)?,
@@ -453,7 +456,10 @@ pub(crate) fn correct_time(
     .map_err(storage)
 }
 
-pub(crate) fn insert_snapshot(c: &Connection, removed: &Removed) -> rusqlite::Result<()> {
+pub(crate) fn insert_snapshot(
+    c: &rusqlite::Transaction<'_>,
+    removed: &Removed,
+) -> rusqlite::Result<()> {
     let day = removed.weight.day.to_string();
     c.execute(
         "INSERT INTO weights(day,kg,logged_at_ms,occurrence) VALUES(?1,?2,?3,?4)",
@@ -465,6 +471,7 @@ pub(crate) fn insert_snapshot(c: &Connection, removed: &Removed) -> rusqlite::Re
                 .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?
         ],
     )?;
+    attachments::replace(c, "weight", &day, &removed.files)?;
     if let Some((body, at)) = &removed.metric {
         c.execute(
             "INSERT INTO body_metrics(day,body,fetched_at_ms) VALUES(?1,?2,?3)",
@@ -546,6 +553,36 @@ mod tests {
         c.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap()
     }
+    #[test]
+    fn date_change_and_undo_keep_weight_photos_in_order() {
+        let (mut c, day) = seed();
+        let tx = c.transaction().unwrap();
+        tx.execute_batch("DELETE FROM body_metrics; DELETE FROM scale_measurements;")
+            .unwrap();
+        let files = ["detail.jpg".into(), "scale.jpg".into()];
+        attachments::replace(&tx, "weight", &day.to_string(), &files).unwrap();
+        let original = snapshot_on(&tx, day).unwrap().unwrap().weight;
+        let next = Weight {
+            day: "2026-11-17".parse().unwrap(),
+            ..original
+        };
+        correct_time(&tx, &original, &next).unwrap();
+        assert!(
+            attachments::read(&tx, "weight", &day.to_string())
+                .unwrap()
+                .is_empty()
+        );
+        tx.commit().unwrap();
+        let removed = remove_in(&c, next.day).unwrap().unwrap();
+        assert_eq!(removed.files, files);
+        let tx = c.transaction().unwrap();
+        insert_snapshot(&tx, &removed).unwrap();
+        assert_eq!(
+            attachments::read(&tx, "weight", "2026-11-17").unwrap(),
+            files
+        );
+    }
+
     #[test]
     fn expected_removal_refuses_an_intervening_measurement_change() {
         let (c, day) = seed();

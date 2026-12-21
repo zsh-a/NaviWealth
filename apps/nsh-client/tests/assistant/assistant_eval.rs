@@ -947,7 +947,7 @@ fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String
     let proposal = json!({"text":"Lunch at City Cafe","records":[{
         "kind":"meal","day":today(),"slot":"lunch",
         "existing_payment":{"id":"lunch-payment","diners":2,"delivery":true},
-        "meal":{"title":"Rice","source_image":null,"foods":[
+        "meal":{"title":"Rice","foods":[
             {"name":"White rice","grams":150,"per_100g":{"kcal":130,"protein":2.7,"carbs":28,"fat":0.3}}]}
     }]});
     let provider = Provider::new(vec![

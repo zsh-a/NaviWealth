@@ -20,6 +20,7 @@ pub(super) enum Link {
     Meal(String, String),
     Conversation(String, String),
     Favorite,
+    Record,
     Draft,
 }
 
@@ -231,10 +232,29 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
     let favorites = favorites::all();
     let drafts = capture::workflow::photo_names();
     let zone = clock::zone();
-    let (chat, receipts) = db::read(|c| {
+    let (chat, receipts, linked) = db::read(|c| {
+        let linked = c
+            .prepare(
+                "SELECT a.storage_key,t.day,r.kind,r.record_id
+            FROM record_attachments r JOIN attachments a ON a.id=r.attachment_id
+            JOIN attachment_targets t USING(kind,record_id)",
+            )
+            .and_then(|mut s| {
+                s.query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .map_err(|e| e.to_string())?;
         Ok((
             persistence::photo_links(c)?,
             navi_finance::import::receipts::ocr::photo_names(c).map_err(|e| e.to_string())?,
+            linked,
         ))
     })
     .await
@@ -248,13 +268,16 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
                 .date())
         };
         let mut refs = HashMap::<String, Vec<(Option<Day>, Link)>>::new();
-        for meal in meals.iter() {
-            if let Some(name) = &meal.photo {
-                refs.entry(name.clone()).or_default().push((
-                    Some(meal.day),
-                    Link::Meal(meal.id.clone(), meal_title(meal)),
-                ));
-            }
+        let meal_titles: HashMap<_, _> = meals
+            .iter()
+            .map(|m| (m.id.as_str(), meal_title(m)))
+            .collect();
+        for (file, day, kind, id) in linked {
+            let link = match (kind.as_str(), meal_titles.get(id.as_str())) {
+                ("meal", Some(title)) => Link::Meal(id, title.clone()),
+                _ => Link::Record,
+            };
+            refs.entry(file).or_default().push((day.parse().ok(), link));
         }
         for favorite in favorites {
             if let Some(name) = favorite.photo {

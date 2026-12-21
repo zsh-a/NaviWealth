@@ -171,7 +171,7 @@ fn error_code(content: &[Content]) -> &'static str {
         Some("capture_invalid_meal_slot") => "capture_invalid_meal_slot",
         Some("capture_invalid_meal_catalog") => "capture_invalid_meal_catalog",
         Some("capture_invalid_meal_nutrients") => "capture_invalid_meal_nutrients",
-        Some("capture_invalid_meal_image") => "capture_invalid_meal_image",
+        Some("capture_invalid_image") => "capture_invalid_image",
         Some("capture_invalid_meal_empty") => "capture_invalid_meal_empty",
         Some("capture_invalid_meal_too_many_foods") => "capture_invalid_meal_too_many_foods",
         Some("capture_duplicate_records") => "capture_duplicate_records",

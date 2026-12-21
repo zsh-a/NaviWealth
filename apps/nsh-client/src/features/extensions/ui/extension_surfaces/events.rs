@@ -725,6 +725,10 @@ pub fn event_host() -> impl IntoElement {
                                 (copy("Source", "来源").into(), event.extension_name.clone()),
                             ],
                         ))
+                        .child(crate::features::records::ui::gallery::editor(
+                            "event",
+                            event.id.clone(),
+                        ))
                         .child(
                             untracked(extensions::writable_kinds)
                                 .into_iter()

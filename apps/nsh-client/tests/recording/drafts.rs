@@ -4,7 +4,7 @@ use common::{provider::*, *};
 
 fn photo_reply() -> Reply {
     let mut meal = meal_record();
-    meal["meal"]["source_image"] = json!(1);
+    meal["images"] = json!([1]);
     propose(vec![meal])
 }
 

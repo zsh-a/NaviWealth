@@ -3,6 +3,7 @@
 //! through these functions and change meals only with [`save`], [`remove`]
 //! and [`restore`]; each change is written to its row before returning.
 
+use crate::features::records::attachments;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::{
@@ -190,19 +191,23 @@ pub fn get(id: &str) -> Option<Meal> {
     meals().with(|meals| meals.row(id).cloned())
 }
 
-/// Resolve thumbnail metadata without cloning the meal's foods.
-pub(crate) fn photo(id: &str) -> Option<(Day, String)> {
-    meals().with(|meals| {
-        let row = meals.row(id)?;
-        Some((row.day, row.photo.clone()?))
-    })
-}
-
 /// Adds `meal`, or replaces the one with its id.
 pub fn save(meal: Meal) -> Result<(), String> {
-    db::with(|connection| store::save_meal(connection, &meal))
-        .ok_or("the database is not open")?
-        .map_err(|error| error.to_string())?;
+    db::with(|connection| -> Result<(), store::Error> {
+        let tx = connection.unchecked_transaction()?;
+        let files = attachments::read(&tx, "meal", &meal.id)?;
+        if files.first() != meal.photo.as_ref() {
+            if store::meal(&tx, &meal.id)?.is_some() {
+                return Err(store::Error::Invalid("meal cover changed"));
+            }
+            attachments::replace(&tx, "meal", &meal.id, meal.photo.as_slice())?;
+        }
+        store::save_meal(&tx, &meal)?;
+        tx.commit()?;
+        Ok(())
+    })
+    .ok_or("the database is not open")?
+    .map_err(|error| error.to_string())?;
     publish_saved(meal);
     Ok(())
 }
@@ -239,6 +244,7 @@ pub(crate) fn set_complete(day: Day, complete: bool) -> Result<(), String> {
 #[derive(Clone)]
 pub(crate) struct RemovedMeal {
     pub meal: Meal,
+    files: Vec<String>,
     bill: Option<dining::Bill>,
     complete: bool,
 }
@@ -254,9 +260,11 @@ pub fn remove_expected(expected: &Meal) -> Result<Option<RemovedMeal>, String> {
     let complete = summary(expected.day).complete;
     let removed = db::with(|c| -> Result<_, store::Error> {
         let bill = dining::for_meal(c, &expected.id)?;
+        let files = attachments::read(c, "meal", &expected.id)?;
         Ok(
             store::remove_meal_expected(c, expected)?.map(|meal| RemovedMeal {
                 meal,
+                files,
                 bill,
                 complete,
             }),
@@ -275,6 +283,7 @@ pub fn restore(removed: &RemovedMeal) -> Result<(), String> {
     db::with(|c| -> Result<_, store::Error> {
         let tx = c.unchecked_transaction()?;
         store::insert_meal(&tx, meal)?;
+        attachments::replace(&tx, "meal", &meal.id, &removed.files)?;
         if let Some(bill) = &removed.bill {
             bill.restore(&tx, Some(&meal.id))?;
         }

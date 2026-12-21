@@ -205,13 +205,13 @@ pub(crate) fn record_context(
 ) {
     use crate::features::capture::model::Record;
     use navi_finance::{assets, holdings::format_units, money::format};
-    let records = draft.records.iter().map(|record| match record {
-        Record::Money { day, draft } => json!({"kind":"money","day":day,"money":draft}),
-        Record::Meal { day,time, slot, estimate,source_image, payment } => {
+    let mut records = draft.records.iter().map(|record| match record {
+        Record::Money { day, draft,.. } => json!({"kind":"money","day":day,"money":draft}),
+        Record::Meal { day,time, slot, estimate, payment,.. } => {
             let foods: Vec<_> = estimate.foods.iter().map(|food| json!({"name":food.name,"grams":food.grams})).collect();
-            json!({"kind":"meal","day":day,"time":time,"slot":slot,"existing_payment":payment.as_ref().map(|p|json!({"id":p.entry.id,"diners":p.diners,"delivery":p.delivery})),"meal":{"title":estimate.title,"foods":foods,"source_image":source_image.number()}})
+            json!({"kind":"meal","day":day,"time":time,"slot":slot,"existing_payment":payment.as_ref().map(|p|json!({"id":p.entry.id,"diners":p.diners,"delivery":p.delivery})),"meal":{"title":estimate.title,"foods":foods}})
         }
-        Record::Weight {day,kg,time} => json!({"kind":"weight","day":day,"time":time,"weight_kg":kg}),
+        Record::Weight {day,kg,time,..} => json!({"kind":"weight","day":day,"time":time,"weight_kg":kg}),
         Record::Trade {day,security,currency,kind,quantity,price,amount,fee,cash} => {
             let dividend = *kind == navi_finance::holdings::Kind::Dividend;
             json!({"kind":"trade","day":day,"trade":{"security":security,"currency":currency,"kind":kind,
@@ -228,6 +228,12 @@ pub(crate) fn record_context(
                 "opening":opening.map(|v| format(assets::displayed(account,v)))}}),
         Record::Budget {day,monthly} => json!({"kind":"budget","day":day,"budget":{"monthly":monthly.map(format)}}),
     }).collect::<Vec<_>>();
+    for (value, record) in records.iter_mut().zip(&draft.records) {
+        let numbers = record.image_numbers();
+        if !numbers.is_empty() {
+            value["images"] = json!(numbers);
+        }
+    }
     payload["current_records"] = json!(records);
 }
 

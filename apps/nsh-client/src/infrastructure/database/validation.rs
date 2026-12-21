@@ -17,6 +17,7 @@ pub(super) fn validate_restored(connection: &Connection) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
     }
     validate_extensions(connection)?;
+    crate::features::records::attachments::validate(connection)?;
     let read = || -> rusqlite::Result<()> {
         let mut statement =
             connection.prepare("SELECT day, kg, logged_at_ms, occurrence FROM weights")?;

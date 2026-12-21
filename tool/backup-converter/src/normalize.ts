@@ -90,8 +90,11 @@ export function normalizeCapture(draft: Row) {
   for (const record of list(draft.records)) {
     const value = object(record);
     if ("Meal" in value) {
-      const source = object(value.Meal).source_image;
+      const meal = object(value.Meal);
+      const source = meal.source_image;
       check(source != null && source !== "Legacy", "draft");
+      if (source !== "None") meal.images = [object(source).Number];
+      delete meal.source_image;
     }
   }
 }

@@ -190,7 +190,7 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
         "options":[{"id":"same", "label":"Same meal", "description":"The label belongs to the photographed meal"}]
     }]});
     let mut meal = meal_record();
-    meal["meal"]["source_image"] = json!(1);
+    meal["images"] = json!([1]);
     let model = Provider::responses(vec![
         Reply::Responses(vec![
             json!({"id":"rs_1", "type":"reasoning", "summary":[], "encrypted_content":"opaque-reasoning"}),

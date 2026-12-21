@@ -60,7 +60,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
 fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(), String> {
     use nsh_testing::DialogAnswer;
     let mut meal = meal_record();
-    meal["meal"]["source_image"] = json!(1);
+    meal["images"] = json!([1]);
     let model = Provider::new(vec![propose(vec![meal])]);
     let dir = tempfile::tempdir().unwrap();
     let mut settings = model.account();
@@ -134,7 +134,15 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
         frame
     );
     app.press_ready("id:extension-action-record-0")?;
-    app.wait_for("task-sheet >> label:Meal photo")?;
+    app.wait_for("task-sheet >> label:Photo 1/1")?;
+    picks_a_photo(&mut app);
+    app.press_ready("task-sheet >> text:Add photos")?;
+    app.wait_for("task-sheet >> label:Photo 2/2")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for("task-sheet >> text:Edit photos")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for("label:Photo 2/2")?;
+    assert_eq!(model.requests().len(), 1, "local additions stay local");
     Ok(())
 }
 

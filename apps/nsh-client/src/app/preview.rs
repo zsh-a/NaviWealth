@@ -372,6 +372,7 @@ pub fn apply() {
         draft.model = "preview-model".into();
         draft.status = Status::Ready;
         draft.records = vec![Record::Money {
+            images: vec![],
             day: clock::today(),
             draft: MoneyDraft {
                 kind: Kind::Expense,
@@ -906,7 +907,7 @@ pub fn balance_value() -> Option<i64> {
 
 /// A ready unified draft and an interrupted one, on the seeded meals' photos.
 fn seed_drafts() {
-    use crate::features::capture::model::{MealImage, Record, Status, Turn};
+    use crate::features::capture::model::{Record, Status, Turn};
     use navi_health::recognition::Recognition;
     let meals = untracked(meals::all);
     let today = untracked(clock::today);
@@ -929,10 +930,10 @@ fn seed_drafts() {
             Status::Failed
         };
         draft.records = vec![Record::Meal {
+            images: vec![1],
             time: None,
             day: today,
             slot: meal.slot,
-            source_image: MealImage::Number(1),
             payment: None,
             estimate: Recognition {
                 title: meal.title,

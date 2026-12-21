@@ -103,7 +103,7 @@ fn native_partial_message_displays_thinking_before_completion() -> Result<(), St
 fn photo_run_details_show_reasoning_and_each_tool_outcome_after_restart() -> Result<(), String> {
     let mut meal = meal_record();
     meal.as_object_mut().unwrap().remove("evidence");
-    meal["meal"]["source_image"] = json!(1);
+    meal["images"] = json!([1]);
     let provider = Provider::new(vec![
         Reply::ThinkingThenTool(
             "Checking the photo.",
@@ -166,9 +166,9 @@ fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_f
             "kind": "meal",
             "day": today().to_string(),
             "slot": "lunch",
+            "images": [1],
             "meal": {
                 "title": "Lunch set",
-                "source_image": 1,
                 "foods": [{
                     "name": "White rice",
                     "grams": 150,
@@ -184,9 +184,9 @@ fn minimal_multi_food_meal_photo_succeeds_without_errors_and_surfaces_specific_f
             "kind": "meal",
             "day": today().to_string(),
             "slot": "lunch",
+            "images": [1],
             "meal": {
                 "title": "Noodle lunch set",
-                "source_image": 1,
                 "foods": [
                     {"name": "Beef noodles", "grams": 380, "per_100g": {"kcal": 125, "protein": 7.5, "carbs": 16, "fat": 3.2}},
                     {"name": "Bok choy", "grams": 120, "per_100g": {"kcal": 55, "protein": 2.1, "carbs": 4.2, "fat": 3.1}},
@@ -889,7 +889,7 @@ fn a_tool_call_in_a_summary_is_discarded_and_never_reaches_host_confirmation() -
 fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Result<(), String> {
     let mut meal = meal_record();
     meal.as_object_mut().unwrap().remove("evidence");
-    meal["meal"]["source_image"] = json!(1);
+    meal["images"] = json!([1]);
     let mut revised = meal.clone();
     revised["meal"]["foods"][0]["name"] = json!("Half portion noodles");
     let provider = Provider::new(vec![
@@ -986,7 +986,7 @@ fn image_questions_restart_revision_and_receipt_share_one_conversation() -> Resu
 fn image_only_interruption_retries_one_user_turn_and_creates_one_card() -> Result<(), String> {
     let mut meal = meal_record();
     meal.as_object_mut().unwrap().remove("evidence");
-    meal["meal"]["source_image"] = json!(1);
+    meal["images"] = json!([1]);
     let provider = Provider::new(vec![
         Reply::Wait,
         Reply::Tool(

@@ -82,7 +82,7 @@ impl Target {
             Self::Transaction(entry) if finance_page::can_edit(entry) => vec![Open, Edit, Delete],
             Self::Transaction(_) | Self::Event(_) => vec![Open, Delete],
             Self::Meal(_) | Self::Weight(_) => vec![Open, Edit, Delete],
-            Self::Garmin(_) => vec![Open],
+            Self::Garmin(_) => vec![Open, Photos],
             Self::Draft(id) if assistant::can_discard_capture(id) => vec![Review, Discard],
             Self::Draft(_) => vec![Review],
         }
@@ -151,6 +151,8 @@ pub(crate) fn perform(record: &RecordRef, action: RecordAction) -> Result<(), St
         (Target::Weight(weight), Edit) => home::health_sheets().weight.set(Some(weight.day)),
         (Target::Weight(weight), Delete) => today::request_weight_delete(weight)?,
         (Target::Garmin(day), Open) => nav::open_wearable_day(day),
+        // The provider owns the dashboard, never the owner's attachments.
+        (Target::Garmin(day), Photos) => home::health_sheets().garmin.set(Some(day)),
         (Target::Event(event), Open) => extension_surfaces::event_detail(event),
         (Target::Event(event), Delete) => extension_surfaces::request_event_delete(event),
         (Target::Draft(id), Review) => crate::features::assistant::ui::open_capture_session(&id)?,

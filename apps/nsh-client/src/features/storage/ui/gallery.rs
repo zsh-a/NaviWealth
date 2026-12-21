@@ -382,10 +382,11 @@ impl Gallery {
                 .children(links.into_iter().map(move |link| {
                     let label = match &link {
                         Link::Meal(_, title) | Link::Conversation(_, title) => title.clone(),
+                        Link::Record => copy("Record attachment", "记录附件").into(),
                         Link::Favorite => copy("Favorite", "收藏").into(),
                         Link::Draft => copy("Draft", "草稿").into(),
                     };
-                    if matches!(link, Link::Favorite | Link::Draft) {
+                    if matches!(link, Link::Favorite | Link::Draft | Link::Record) {
                         return text(label)
                             .typo(Type::Subhead)
                             .text_color(color::muted())

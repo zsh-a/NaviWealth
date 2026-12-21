@@ -358,7 +358,6 @@ impl NativeRecord<'_> {
                 .into(),
                 kcal: row.total().kcal,
                 food_count: row.foods.len() as u32,
-                has_photo: row.photo.is_some(),
                 source: meal_origin(row),
             },
             Self::Weight(row) => RecordSummary::Weight { kg: row.kg },
@@ -409,27 +408,42 @@ fn authorized_window(manifest: &Manifest, scope: &Scope, today: Day) -> Option<(
     Some((first, last))
 }
 
-/// Resolve only the photo of a meal that this record-reading provider may see.
-/// The URI stays in native UI; it never crosses the TypeScript capability API.
-pub(crate) fn record_photo(
+/// Keep file keys native. Resolve the live target and authorization on every mount.
+pub(crate) fn record_photos(
     manifest: &Manifest,
     scope: &Scope,
     record: &RecordRef,
-) -> Option<String> {
-    if record.kind != RecordType::Meal
-        || record.check().is_err()
-        || !manifest
-            .inputs
-            .records
-            .as_ref()?
-            .kinds
-            .contains(&RecordType::Meal)
+) -> Option<Vec<String>> {
+    use crate::features::{health::wearable, records::attachments};
+    record.check().ok()?;
+    if !manifest
+        .inputs
+        .records
+        .as_ref()?
+        .kinds
+        .contains(&record.kind)
     {
         return None;
     }
     let (first, last) = authorized_window(manifest, scope, clock::today())?;
-    let (day, photo) = meals::photo(&record.id)?;
-    (day.to_string() == record.day && (first..=last).contains(&day)).then_some(photo)
+    let day = record.day.parse::<Day>().ok()?;
+    if !(first..=last).contains(&day) || record_actions::available(record).is_empty() {
+        return None;
+    }
+    let kind = match record.kind {
+        RecordType::Meal => "meal",
+        RecordType::Transaction => "transaction",
+        RecordType::Weight => "weight",
+        RecordType::Event => "event",
+        RecordType::Garmin => {
+            return Some(attachments::current(
+                "garmin",
+                &format!("{}:{day}", wearable::selected_source()?),
+            ));
+        }
+        RecordType::Draft => return None,
+    };
+    Some(attachments::current(kind, &record.id))
 }
 
 /// One declared date window; the kernel independently checks every requested

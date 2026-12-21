@@ -1,6 +1,7 @@
 //! Thin reactive adapter over finance's confirmed ledger repository.
 //! SQLite commits before a signal changes. Failure never looks like a save.
 
+use crate::features::records::attachments;
 use navi_finance::{
     account::{Account, AccountPurpose},
     journal::Transaction,
@@ -960,6 +961,7 @@ fn removal_result<T>(
 
 #[derive(Clone)]
 pub struct RemovedTransaction {
+    files: Vec<String>,
     pub record: repository::RemovedTransaction,
     bill: Option<dining::Bill>,
 }
@@ -968,8 +970,13 @@ pub fn remove(expected: &Transaction) -> Result<RemovedTransaction, RemovalError
     let removed = removal_result(
         db::with(|c| {
             let bill = dining::for_payment(c, &expected.id)?;
+            let files = attachments::read(c, "transaction", &expected.id)?;
             let record = repository::remove_confirmed(c, expected)?;
-            Ok(RemovedTransaction { record, bill })
+            Ok(RemovedTransaction {
+                record,
+                bill,
+                files,
+            })
         }),
         "deletion",
     )?;
@@ -985,6 +992,7 @@ pub fn restore_removed(removed: &RemovedTransaction) -> Result<(), RemovalError>
         db::with(|c| {
             let tx = c.unchecked_transaction()?;
             repository::restore_in_transaction(&tx, &removed.record)?;
+            attachments::replace(&tx, "transaction", &removed.record.entry.id, &removed.files)?;
             if let Some(bill) = &removed.bill {
                 bill.restore(&tx, None)
                     .map_err(|_| repository::Error::RecordChanged)?;
@@ -1127,7 +1135,7 @@ mod tests {
                     3151,
                 )
                 .unwrap();
-                let unavailable = RemovedTransaction{bill:None,record:repository::RemovedTransaction {
+                let unavailable = RemovedTransaction{files:vec![],bill:None,record:repository::RemovedTransaction {
                     proof: None,
                     entry: ordinary.clone(),
                     balance_check: None,

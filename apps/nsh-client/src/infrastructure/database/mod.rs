@@ -218,6 +218,13 @@ fn restore_tables() -> &'static [(&'static str, &'static str)] {
                 ("device_receipt_routes", "trace_id, transaction_id"),
             ],
             EXTENSION_TABLES,
+            &[
+                ("attachments", "id, storage_key, media_type"),
+                (
+                    "record_attachments",
+                    "kind, record_id, position, attachment_id",
+                ),
+            ],
         ]
         .concat()
     })

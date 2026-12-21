@@ -660,9 +660,8 @@ pub fn garmin_cn_with_delay(delay: Duration) -> Arc<StubNetwork> {
 }
 
 pub fn meal_record() -> Value {
-    let mut meal: Value =
+    let meal: Value =
         serde_json::from_str(estimate()["content"][0]["text"].as_str().unwrap()).unwrap();
-    meal["source_image"] = Value::Null;
     json!({"kind":"meal","day":today().to_string(),"slot":"lunch","meal":meal,"money":null,"trade":null,"balance":null,"price":null,"note":null,"evidence":[],"weight_kg":null})
 }
 

@@ -2800,6 +2800,7 @@ fn seed_conversation_capture(connection: &Connection) {
         attachments: vec!["unsent.jpg".into()],
         answers: Vec::new(),
         records: vec![crate::features::capture::model::Record::Weight {
+            images: vec![],
             time: None,
             day: "2026-11-28".parse().unwrap(),
             kg: 65.0,
@@ -2830,6 +2831,21 @@ fn unified_backup_keeps_linked_reviews_and_remaps_every_image_reference() {
     use crate::features::assistant::persistence as store;
     let source = navi_storage::memory(MIGRATIONS).unwrap();
     seed_conversation_capture(&source);
+    use crate::features::records::attachments;
+    let tx = source.unchecked_transaction().unwrap();
+    tx.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',65,1)",
+        [],
+    )
+    .unwrap();
+    attachments::replace(
+        &tx,
+        "weight",
+        "2026-11-27",
+        &["scale.jpg".into(), "meal.jpg".into()],
+    )
+    .unwrap();
+    tx.commit().unwrap();
     // Old unlinked transient data stays private even when malformed.
     source
         .execute(
@@ -2871,12 +2887,17 @@ fn unified_backup_keeps_linked_reviews_and_remaps_every_image_reference() {
         &[
             ("meal.jpg".into(), "restored-meal.jpg".into()),
             ("carried.jpg".into(), "restored-carried.jpg".into()),
+            ("scale.jpg".into(), "restored-scale.jpg".into()),
             ("unsent.jpg".into(), "unsent.jpg".into()),
         ]
         .into_iter()
         .collect(),
     )
     .unwrap();
+    assert_eq!(
+        attachments::read(&current, "weight", "2026-11-27").unwrap(),
+        ["restored-scale.jpg", "restored-meal.jpg"]
+    );
     let chat = store::session(&current, "unified").unwrap().unwrap();
     assert_eq!(chat.status, store::Status::Interrupted);
     assert_eq!(chat.composer, "Continue this meal");
@@ -2903,8 +2924,11 @@ fn unified_backup_keeps_linked_reviews_and_remaps_every_image_reference() {
     store::validate_conversation_drafts(&current).unwrap();
     assert_eq!(
         current
-            .query_row("SELECT count(*) FROM weights", [], |row| row
-                .get::<_, i64>(0))
+            .query_row(
+                "SELECT count(*) FROM weights WHERE day='2026-11-28'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
             .unwrap(),
         0,
         "restored drafts never write business records"

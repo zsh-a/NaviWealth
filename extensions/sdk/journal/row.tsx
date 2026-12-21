@@ -9,7 +9,7 @@ import { type SwipeAction, SwipeActions } from "../ui/swipe-actions";
 import { en } from "./en";
 
 const tr = messages("journal", en);
-type JournalAction = "open" | "edit" | "delete";
+type JournalAction = "open" | "photos" | "edit" | "delete";
 
 /** One tray per page. Do not keep actions from a hidden or replaced result. */
 export function useJournalActions(
@@ -96,6 +96,14 @@ export function JournalRow(props: {
   const run = (action: JournalAction) => props.actions.run(props.row, action);
   const actions = computed(() => {
     const items: SwipeAction[] = [];
+    if (props.row.actions.includes("photos")) {
+      items.push({
+        id: "extension-action-record-photos",
+        label: tr("照片"),
+        icon: "photo",
+        run: () => run("photos"),
+      });
+    }
     if (props.row.actions.includes("edit")) {
       items.push({
         id: "extension-action-record-edit",
@@ -193,7 +201,7 @@ export function JournalRow(props: {
               <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: mark() }} />
               {!props.last && <View style={{ width: 1, flex: 1, backgroundColor: p().line }} />}
             </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 8, paddingVertical: 10 }}>
+            <View style={{ flex: 1, minWidth: 0, paddingVertical: 10 }}>
               {/* The amount slides as one column. Counter-translate the title inside
                   its moving clip to keep the first character and time rail fixed. */}
               <View style={{ overflow: "hidden" }}>

@@ -106,3 +106,51 @@ test("补记餐食按发生时间展示，详情与时间线一致", async () =>
   await app.waitFor("task-sheet >> text:/.*12:35.*/");
   await app.screenshot(".nsh/meal-occurrence.png");
 });
+
+test("记录多图按顺序浏览，编辑后刷新预览", async () => {
+  const photos = {
+    "dining-0": [
+      [181, 104, 69],
+      [79, 148, 120],
+      [85, 117, 164],
+      [182, 153, 81],
+      [131, 91, 135],
+    ],
+  };
+  const app = await open("../..", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: true,
+    clock: { time },
+    storage: { "fixture.meals": JSON.stringify({ meals, photos }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const tap = async (selector: string) => {
+    await app.waitFor(selector);
+    await app.press(selector);
+  };
+  await tap("label:记录");
+  await app.waitFor("text:+2");
+  await app.waitFor("id:extension-record-photo");
+  await app.screenshot(".nsh/record-multi.png");
+  await tap("label:照片 3/5");
+  await app.waitFor("text:3 / 5");
+  await tap("label:下一张");
+  await app.waitFor("text:4 / 5");
+  await app.screenshot(".nsh/record-viewer.png");
+  await app.drag("id:record-viewer", { x: -135, y: 0 });
+  await app.waitFor("text:5 / 5");
+  await tap("id:record-viewer >> label:关闭");
+  await tap("text:午间牛肉面");
+  await app.waitFor("task-sheet >> label:照片 5/5");
+  await tap("task-sheet >> text:编辑照片");
+  await app.screenshot(".nsh/record-edit.png");
+  await tap("task-sheet >> label:后移 >> nth=0");
+  await tap("task-sheet >> label:移除照片 >> nth=1");
+  await tap("task-sheet >> text:保存");
+  await app.waitFor("task-sheet >> label:照片 4/4");
+  await tap("task-sheet >> label:关闭");
+  await app.waitFor("text:+1");
+  await app.screenshot(".nsh/record-reordered.png");
+});

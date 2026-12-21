@@ -414,6 +414,7 @@ pub fn sweep_orphans() {
     referenced.extend(crate::features::capture::workflow::photo_names());
     match crate::infrastructure::database::with(|c| {
         let mut names = crate::features::assistant::persistence::photo_names(c)?;
+        names.extend(crate::features::records::attachments::names(c)?);
         names.extend(
             navi_finance::import::receipts::ocr::photo_names(c).map_err(|e| e.to_string())?,
         );

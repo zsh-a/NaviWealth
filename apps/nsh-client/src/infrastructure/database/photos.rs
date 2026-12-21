@@ -29,6 +29,19 @@ pub(super) fn remap_photos(
     crate::features::assistant::persistence::remap_photos(connection, &mapping)?;
     navi_finance::import::receipts::ocr::remap_photos(connection, &mapping)
         .map_err(|e| e.to_string())?;
+    // Move through temporary keys so even a swap cannot violate uniqueness.
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|e| e.to_string())?;
+    for (old, new) in &mapping {
+        tx.execute(
+            "UPDATE attachments SET storage_key='/'||?1 WHERE storage_key=?2",
+            rusqlite::params![new, old],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.execute("UPDATE attachments SET storage_key=substr(storage_key,2) WHERE substr(storage_key,1,1)='/'",[]).map_err(|e|e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     for table in ["meals", "saved_meals"] {
         let mut statement = connection
             .prepare(&format!("SELECT id, json_extract(body, '$.photo') FROM {table} WHERE json_extract(body, '$.photo') IS NOT NULL"))

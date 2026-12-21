@@ -239,7 +239,6 @@ export type MealProposal = {
     confidence?: "high" | "medium" | "low";
   }[];
   /** Extension proposals never include recognition images. */
-  source_image?: null;
 };
 export type TradeProposal = {
   security: string;

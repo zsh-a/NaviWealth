@@ -39,6 +39,6 @@ If the service explicitly rejects the context length before streaming content, t
 
 Accept up to four images per request, each at most 4 MP, 4,096 pixels on an edge and 2 MiB after preparation. Strip metadata. Keep thumbnail attachments (`images`) separate from what was sent (`request_images`). A retry uses the latter. Both sets participate in retention and backup remapping.
 
-Replace inline image bytes with omission markers in history. A proposed meal cites a numbered sent image via `source_image` or explicitly gives no image. This keeps an unrelated screenshot out of the saved meal.
+Replace inline image bytes with omission markers in history. For money, meal and weight proposals, `images` lists the distinct one-based numbers of sent images to attach, in display order. Group multiple views of one meal into one proposal. Different records may cite the same image. Never infer a link from an unreferenced or unsent image.
 
 [Conversation lifecycle](overview.md) · [User controls](../../guides/personal-agent.md)

@@ -179,6 +179,10 @@ pub fn body_overview(
         view()
             .gap_3()
             .child(body)
+            .child(crate::features::records::ui::gallery::editor(
+                "weight",
+                day.to_string(),
+            ))
             .child(record_extensions(day, body_open, weight_open))
             .child(delete),
         actions,

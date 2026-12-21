@@ -1,4 +1,4 @@
-//! Read-only fallback receipt for a saved wearable observation. The optional native
+//! Native photos and read-only metrics for a saved wearable observation. The optional native
 //! extension owns the dashboard, trends, date stepping and sync controls.
 
 use navi_health::wearable::WearableDay;
@@ -46,6 +46,16 @@ fn wearable_panel(active: Signal<Option<Day>>) -> impl IntoElement {
                     .text_color(color::muted())
             }),
         )
+        .child(dynamic(move || {
+            wearable::selected_source()
+                .filter(|_| summary.with(Option::is_some))
+                .map(|source| {
+                    crate::features::records::ui::gallery::editor(
+                        "garmin",
+                        format!("{source}:{}", day.get()),
+                    )
+                })
+        }))
         .child(record_extensions(active));
     task_sheet(
         move || active.with(Option::is_some),

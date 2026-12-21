@@ -2,6 +2,8 @@
 export const en: Readonly<Record<string, string>> = {
   // 长按或左滑显示操作
   "158m7sd": "Hold or swipe left for actions",
+  // 照片
+  "1pr9g7n": "Photos",
   // 编辑
   qreyeg: "Edit",
   // 删除

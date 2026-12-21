@@ -112,6 +112,7 @@ impl RecordRef {
 #[serde(rename_all = "kebab-case")]
 pub enum RecordAction {
     Open,
+    Photos,
     Edit,
     Delete,
     Review,
@@ -122,10 +123,10 @@ impl RecordType {
     /// A kind's possible native actions; the app rechecks their current
     /// availability for the exact record before dispatching an owner tap.
     pub fn allows_action(self, action: RecordAction) -> bool {
-        use RecordAction::{Delete, Discard, Edit, Open, Review};
+        use RecordAction::{Delete, Discard, Edit, Open, Photos, Review};
         match self {
             Self::Transaction | Self::Meal | Self::Weight => matches!(action, Open | Edit | Delete),
-            Self::Garmin => matches!(action, Open),
+            Self::Garmin => matches!(action, Open | Photos),
             Self::Event => matches!(action, Open | Delete),
             Self::Draft => matches!(action, Review | Discard),
         }
@@ -164,7 +165,6 @@ pub enum RecordSummary {
         kcal: f64,
         food_count: u32,
         /// The host can render the kept photo locally; the path and bytes are never projected.
-        has_photo: bool,
         source: RecordOrigin,
     },
     Weight {
@@ -769,7 +769,7 @@ pub(crate) mod tests {
             "2026-12-06",
             json!("12:00:00"),
             json!({
-                "type":"meal","slot":"lunch","kcal":321.5,"food_count":2,"has_photo":false,
+                "type":"meal","slot":"lunch","kcal":321.5,"food_count":2,
                 "source":{"kind":"recognition","detail":"model","version":null}
             }),
             &["open", "delete"],

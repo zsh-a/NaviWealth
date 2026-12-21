@@ -21,4 +21,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
         include_str!("../../../../../crates/navi-finance/src/occurrence.sql"),
         "ALTER TABLE weights ADD COLUMN occurrence TEXT;"
     ),
+    include_str!("schema/attachments.sql"),
 ];

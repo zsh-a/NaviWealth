@@ -395,7 +395,7 @@ pub fn duplicate(records: &[Record]) -> Vec<Transaction> {
     let entries = finance::transactions_snapshot();
     let mut matches = Vec::new();
     for record in records {
-        let Record::Money { draft, day } = record else {
+        let Record::Money { draft, day, .. } = record else {
             continue;
         };
         let (Some(account), Some(amount)) = (

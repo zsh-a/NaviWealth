@@ -713,13 +713,16 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
             value["images_available"] = json!(original.iter().all(|name| images.contains(name)));
             if let Some(records) = value["current_records"].as_array_mut() {
                 for record in records {
-                    if let Some(number) = record["meal"]["source_image"].as_u64() {
-                        let mapped = number
-                            .checked_sub(1)
-                            .and_then(|n| original.get(n as usize))
-                            .and_then(|name| images.iter().position(|candidate| candidate == name))
-                            .map(|index| index + 1);
-                        record["meal"]["source_image"] = json!(mapped);
+                    if let Some(numbers) = record["images"].as_array_mut() {
+                        numbers.retain_mut(|number| {
+                            let Some(index) = number.as_u64()
+                                .and_then(|n| n.checked_sub(1))
+                                .and_then(|n| original.get(n as usize))
+                                .and_then(|name| images.iter().position(|candidate| candidate == name))
+                            else { return false; };
+                            *number = json!(index + 1);
+                            true
+                        });
                     }
                 }
             }

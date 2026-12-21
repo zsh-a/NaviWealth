@@ -231,6 +231,8 @@ fn seed_test_meals() -> Result<(), String> {
     #[derive(serde::Deserialize)]
     struct Fixture {
         meals: Vec<navi_health::meal::Meal>,
+        #[serde(default)]
+        photos: std::collections::HashMap<String, Vec<[u8; 3]>>,
     }
     let Some(raw) = Storage::get_item("fixture.meals") else {
         return Ok(());
@@ -238,8 +240,27 @@ fn seed_test_meals() -> Result<(), String> {
     let fixture: Fixture = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
     db::with(|c| -> Result<(), String> {
         let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
-        for meal in fixture.meals {
+        for mut meal in fixture.meals {
+            let mut files = Vec::from(meal.photo.as_slice());
+            for (index, color) in fixture
+                .photos
+                .get(&meal.id)
+                .into_iter()
+                .flatten()
+                .enumerate()
+            {
+                let name = format!("fixture-{}-{index}.png", meal.id);
+                let mut bytes = std::io::Cursor::new(Vec::new());
+                image::RgbImage::from_pixel(120, 90, image::Rgb(*color))
+                    .write_to(&mut bytes, image::ImageFormat::Png)
+                    .map_err(|e| e.to_string())?;
+                crate::infrastructure::photos::keep(&name, bytes.get_ref())?;
+                files.push(name);
+            }
+            meal.photo = files.first().cloned();
             navi_health::store::insert_meal(&tx, &meal).map_err(|e| e.to_string())?;
+            crate::features::records::attachments::replace(&tx, "meal", &meal.id, &files)
+                .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())
     })

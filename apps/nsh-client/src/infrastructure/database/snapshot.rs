@@ -28,6 +28,7 @@ pub(crate) async fn export_snapshot(
 
 pub(super) fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>, String> {
     let mut names = crate::features::assistant::persistence::photo_names(copy)?;
+    names.extend(crate::features::records::attachments::names(copy)?);
     names
         .extend(navi_finance::import::receipts::ocr::photo_names(copy).map_err(|e| e.to_string())?);
     names.extend(

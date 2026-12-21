@@ -268,6 +268,10 @@ pub(super) fn body(
         }))
         .child(hairline(0.0))
         .child(divided(facts))
+        .child(crate::features::records::ui::gallery::editor(
+            "transaction",
+            entry.id.clone(),
+        ))
         .child(linked_fact(
             copy("Ask about this entry", "问问这笔记录").into(),
             String::new(),

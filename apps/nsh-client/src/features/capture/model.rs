@@ -9,7 +9,7 @@ use navi_health::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub const PROMPT_VERSION: &str = "record-capture-v8";
+pub const PROMPT_VERSION: &str = "record-capture-v9";
 pub const MAX_INPUT: usize = 2000;
 pub const MAX_ATTACHMENTS: usize = 4;
 
@@ -18,43 +18,29 @@ const MAX_QUESTIONS: usize = 3;
 /// The most tap-first answers one question may offer.
 const MAX_OPTIONS: usize = 4;
 
-/// One-based number in the stable list of images actually sent in this thread.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MealImage {
-    None,
-    Number(u8),
-}
-impl MealImage {
-    pub fn number(self) -> Option<u8> {
-        match self {
-            Self::Number(n) => Some(n),
-            _ => None,
-        }
-    }
-    pub fn valid(self, count: usize) -> bool {
-        self.number()
-            .is_none_or(|n| n > 0 && usize::from(n) <= count && usize::from(n) <= MAX_ATTACHMENTS)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Record {
     Money {
         day: Day,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<u8>,
         draft: MoneyDraft,
     },
     Meal {
         day: Day,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<u8>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time: Option<jiff::civil::Time>,
         slot: MealSlot,
         estimate: Recognition,
-        source_image: MealImage,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         payment: Option<Box<crate::features::dining::PaymentProposal>>,
     },
     Weight {
         day: Day,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<u8>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time: Option<jiff::civil::Time>,
         kg: f64,
@@ -115,6 +101,16 @@ pub fn parse_time(raw: &str) -> Option<jiff::civil::Time> {
 }
 
 impl Record {
+    /// One-based positions in the draft's first-sent image list.
+    pub fn image_numbers(&self) -> &[u8] {
+        match self {
+            Self::Money { images, .. }
+            | Self::Meal { images, .. }
+            | Self::Weight { images, .. } => images,
+            _ => &[],
+        }
+    }
+
     pub fn time(&self) -> Option<jiff::civil::Time> {
         match self {
             Self::Money { draft, .. } => draft.time,
@@ -505,16 +501,18 @@ impl Draft {
         }
         names
     }
-    pub fn meal_photo(&self, image: MealImage) -> Result<Option<String>, InvalidCapture> {
-        match image {
-            MealImage::None => Ok(None),
-            MealImage::Number(n) => self
-                .sent_images()
-                .get(usize::from(n).checked_sub(1).ok_or(InvalidCapture)?)
-                .cloned()
-                .map(Some)
-                .ok_or(InvalidCapture),
-        }
+    pub fn photos_for(&self, record: &Record) -> Result<Vec<String>, InvalidCapture> {
+        let sent = self.sent_images();
+        record
+            .image_numbers()
+            .iter()
+            .copied()
+            .map(|n| {
+                sent.get(usize::from(n).wrapping_sub(1))
+                    .cloned()
+                    .ok_or(InvalidCapture)
+            })
+            .collect()
     }
 
     /// The questions of the latest assistant turn: the ones the owner can
@@ -600,10 +598,13 @@ fn minor(value: &Value, signed: bool) -> Result<i64, InvalidCapture> {
         .ok_or(InvalidCapture)
 }
 
-pub fn valid_meal_image_numbers(records: &[Record], count: usize) -> bool {
-    records
-        .iter()
-        .all(|r| !matches!(r,Record::Meal{source_image,..} if !source_image.valid(count)))
+pub fn valid_image_numbers(records: &[Record], count: usize) -> bool {
+    records.iter().all(|r| {
+        let images = r.image_numbers();
+        images.iter().enumerate().all(|(i, n)| {
+            *n > 0 && usize::from(*n) <= count.min(MAX_ATTACHMENTS) && !images[..i].contains(n)
+        })
+    })
 }
 /// Parse the record array atomically. Clarifications use the separate
 /// ask_user contract; only the proposal envelope carries tool metadata.
@@ -650,6 +651,15 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
         }) {
             return Err("capture_invalid_fields");
         }
+        let images = match &item["images"] {
+            Value::Null => Vec::new(),
+            Value::Array(v)
+                if matches!(kind, "money" | "meal" | "weight") && v.len() <= MAX_ATTACHMENTS =>
+            {
+                serde_json::from_value::<Vec<u8>>(item["images"].clone()).map_err(|_| GENERIC)?
+            }
+            _ => return Err(GENERIC),
+        };
         let record = match Some(kind) {
             Some("money")
                 if item["meal"].is_null()
@@ -661,7 +671,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                 if !draft.valid() {
                     return Err(GENERIC);
                 }
-                Record::Money { day, draft }
+                Record::Money { day, draft, images }
             }
             Some("meal") if item["money"].is_null() && item["weight_kg"].is_null() => {
                 let slot: MealSlot = serde_json::from_value(item["slot"].clone())
@@ -681,22 +691,12 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                 if estimate.foods.is_empty() {
                     return Err("capture_invalid_meal_empty");
                 }
-                let source_image = match item["meal"].get("source_image") {
-                    Some(Value::Null) => MealImage::None,
-                    None => return Err("capture_invalid_meal_image"),
-                    Some(value) => MealImage::Number(
-                        value
-                            .as_u64()
-                            .filter(|n| (1..=MAX_ATTACHMENTS as u64).contains(n))
-                            .ok_or("capture_invalid_meal_image")? as u8,
-                    ),
-                };
                 Record::Meal {
                     day,
+                    images,
                     time,
                     slot,
                     estimate,
-                    source_image,
                     payment: None,
                 }
             }
@@ -707,7 +707,12 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     .as_f64()
                     .filter(|kg| valid_kg(*kg))
                     .ok_or(GENERIC)?;
-                Record::Weight { day, kg, time }
+                Record::Weight {
+                    day,
+                    kg,
+                    time,
+                    images,
+                }
             }
             Some("trade") => {
                 let body = &item["trade"];
@@ -852,6 +857,9 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
         if records.iter().any(|kept| record.conflicts_with(kept)) {
             return Err("capture_duplicate_records");
         }
+        if !valid_image_numbers(std::slice::from_ref(&record), MAX_ATTACHMENTS) {
+            return Err("capture_invalid_image");
+        }
         records.push(record);
     }
     Ok(records)
@@ -862,7 +870,7 @@ mod tests {
     use super::*;
 
     fn test_meal() -> Value {
-        json!({"kind":"meal","day":"2026-11-15","slot":"lunch","meal":{"source_image":null,"title":"rice","foods":[{"name":"rice","grams":100,"catalog_id":null,"confidence":"high","per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0}}]}})
+        json!({"kind":"meal","day":"2026-11-15","slot":"lunch","meal":{"title":"rice","foods":[{"name":"rice","grams":100,"catalog_id":null,"confidence":"high","per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0}}]}})
     }
 
     #[test]
@@ -881,27 +889,25 @@ mod tests {
         let parse_meal = |item: Value| parse_records(&json!([item]));
         let mut item = test_meal();
         let unlinked = parse_meal(item.clone()).unwrap();
-        assert!(valid_meal_image_numbers(&unlinked, 2));
-        assert_eq!(draft.meal_photo(MealImage::None).unwrap(), None);
-        item["meal"]["source_image"] = json!(2);
+        assert!(valid_image_numbers(&unlinked, 2));
+        assert!(draft.photos_for(&unlinked[0]).unwrap().is_empty());
+        item["images"] = json!([2]);
         let linked = parse_meal(item.clone()).unwrap();
-        assert!(valid_meal_image_numbers(&linked, 2));
-        assert_eq!(
-            draft.meal_photo(MealImage::Number(2)).unwrap().as_deref(),
-            Some("rice.png")
+        assert!(valid_image_numbers(&linked, 2));
+        assert_eq!(draft.photos_for(&linked[0]).unwrap(), ["rice.png"]);
+        assert!(!valid_image_numbers(&linked, 1));
+        item["images"] = json!([3]);
+        assert!(!valid_image_numbers(&parse_meal(item.clone()).unwrap(), 2));
+        assert!(
+            draft
+                .photos_for(&parse_meal(item.clone()).unwrap()[0])
+                .is_err()
         );
-        assert!(!valid_meal_image_numbers(&linked, 1));
-        item["meal"]["source_image"] = json!(3);
-        assert!(!valid_meal_image_numbers(
-            &parse_meal(item.clone()).unwrap(),
-            2
-        ));
-        assert!(draft.meal_photo(MealImage::Number(3)).is_err());
         for invalid in [json!(0), json!(-1), json!(5), json!(1.5), json!("1")] {
-            item["meal"]["source_image"] = invalid;
+            item["images"] = json!([invalid]);
             assert!(parse_meal(item.clone()).is_err());
         }
-        item["meal"].as_object_mut().unwrap().remove("source_image");
+        item["images"] = json!([1, 1]);
         assert!(parse_meal(item).is_err());
     }
 
@@ -1098,7 +1104,7 @@ mod tests {
             "money":{"kind":"expense","amount":"31.50","currency":"USD","account":null,"other_account":null,
             "category":"支出/USD:餐饮","time":null,"payee":"Lunch","note":""}}],"questions":[]});
         let mut records = parse_records(&payload["records"]).unwrap();
-        let Record::Money { day, draft } = &mut records[0] else {
+        let Record::Money { day, draft, .. } = &mut records[0] else {
             panic!("money")
         };
         draft.account = Some(Account::parse("资产:人民币账户").unwrap());

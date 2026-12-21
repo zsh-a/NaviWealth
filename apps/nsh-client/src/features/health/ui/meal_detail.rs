@@ -14,7 +14,7 @@ use crate::{
         },
     },
     i18n::{catalog::copy, format, s},
-    infrastructure::{clock, photos},
+    infrastructure::clock,
     shell::{
         components::detail_kit,
         nav::Route,
@@ -77,7 +77,6 @@ pub(crate) fn host() -> impl IntoElement {
 }
 
 fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -> impl IntoElement {
-    let photo = meal.photo.clone();
     let total = meal.total();
     let source = if let Some(origin) = &meal.extension_origin {
         format!(
@@ -93,22 +92,10 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
     };
     view()
         .gap_3()
-        .child(photo.clone().map(|name| {
-            let source = photos::resource(move || Some(name.clone()), photos::MediaSize::Detail);
-            when(move || source.with(Option::is_some), {
-                move || {
-                    image(move || source.get().unwrap_or_else(|| "".into()))
-                        .h(px(156.0))
-                        .w_full()
-                        .rounded(px(18.0))
-                        .object_fit(ResizeMode::Cover)
-                        .label(|| s().photo_label)
-                }
-            })
-        }))
-        .child(crate::features::storage::ui::original_control(move || {
-            photo.clone()
-        }))
+        .child(crate::features::records::ui::gallery::editor(
+            "meal",
+            meal.id.clone(),
+        ))
         .child(detail_kit::identity(
             Icon::Utensils,
             meal_title(&meal),

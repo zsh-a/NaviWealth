@@ -235,6 +235,7 @@ pub fn ready(draft: &Draft) -> bool {
             &finance::active_accounts(),
         )
         && !draft.records.is_empty()
+        && super::model::valid_image_numbers(&draft.records, draft.sent_images().len())
         && draft
             .records
             .iter()
@@ -244,21 +245,19 @@ pub fn ready(draft: &Draft) -> bool {
 
 fn record_ready(draft: &Draft, i: usize, r: &Record) -> bool {
     match r {
-        Record::Money { day, draft: money } => {
+        Record::Money {
+            day, draft: money, ..
+        } => {
             money.valid()
                 && record_issue(draft, i).is_none()
                 && money.transaction(entry(draft, i, *day), day.0).is_ok()
         }
         Record::Meal {
-            estimate,
-            source_image,
-            payment,
-            ..
+            estimate, payment, ..
         } => {
             payment
                 .as_ref()
                 .is_none_or(|p| p.valid() && draft.extension_origin.is_none())
-                && draft.meal_photo(*source_image).is_ok()
                 && !estimate.foods.is_empty()
                 && estimate.foods.iter().all(|f| f.validate().is_ok())
         }

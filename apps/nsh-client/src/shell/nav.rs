@@ -486,7 +486,7 @@ pub(crate) fn open_valuation(security: Option<String>, selection: Option<(&str, 
 
 /// A recorded Garmin day is always readable, even without the optional
 /// feature or outside its granted history window. Only a ready provider owns
-/// the richer day page; the native receipt is a read-only recovery surface.
+/// the richer day page; the native receipt keeps metrics read-only and owns photos.
 pub(crate) fn open_wearable_day(day: Day) {
     {
         use crate::{extension_host as extensions, infrastructure::clock};

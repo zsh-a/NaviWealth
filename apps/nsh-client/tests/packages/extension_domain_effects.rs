@@ -312,6 +312,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
         attachments: vec![],
         answers: vec![],
         records: vec![Record::Weight {
+            images: vec![],
             time: None,
             day: day.plus_days(-1),
             kg: 69.2,
@@ -564,6 +565,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
             attachments: vec![],
             answers: vec![],
             records: vec![Record::Weight {
+                images: vec![],
                 time: None,
                 day: date(4),
                 kg: 69.0,

@@ -36,13 +36,11 @@ fn valid_images(images: &[String]) -> bool {
 
 fn valid_records(records: &[Record], confirmed: bool) -> bool {
     records.len() <= 10
+        && crate::features::capture::model::valid_image_numbers(records, MAX_ATTACHMENTS)
         && records.iter().all(|record| match record {
             Record::Money { draft, .. } => draft.valid(),
             Record::Meal {
-                estimate,
-                source_image,
-                payment,
-                ..
+                estimate, payment, ..
             } => {
                 (!confirmed || !estimate.foods.is_empty())
                     && estimate.foods.len() <= 100
@@ -52,7 +50,6 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
                         .as_ref()
                         .is_none_or(|title| title.len() <= MAX_TEXT_BYTES)
                     && payment.as_ref().is_none_or(|p| p.valid())
-                    && source_image.valid(MAX_ATTACHMENTS)
             }
             Record::Weight { kg, .. } => navi_health::weight::records::valid_kg(*kg),
             Record::Trade {
@@ -442,6 +439,10 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
                 .is_some_and(|origin| !origin.check() || !draft.model.is_empty())
             || !valid_images(&draft.attachments)
             || !valid_images(&draft.image_names())
+            || !crate::features::capture::model::valid_image_numbers(
+                &draft.records,
+                draft.sent_images().len(),
+            )
             || !valid_records(&draft.records, false)
             || draft.transcript.len() > MAX_MESSAGES
             || draft.answers.len() > 3
@@ -470,12 +471,6 @@ fn linked_drafts(connection: &Connection) -> Result<Vec<Draft>, String> {
             if !valid {
                 return Err("Invalid conversation draft transcript".into());
             }
-        }
-        if draft.records.iter().any(|record| {
-            matches!(record,
-            Record::Meal { source_image, .. } if !source_image.valid(draft.sent_images().len()))
-        }) {
-            return Err("Invalid conversation draft image reference".into());
         }
         drafts.push(draft);
     }

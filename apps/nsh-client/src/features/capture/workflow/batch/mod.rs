@@ -1,6 +1,7 @@
 //! Validate a mixed draft, then commit every proposed record and consume the draft together.
 use super::{clock, db, entry, finance, weights};
 use crate::features::capture::model::{Draft, PROMPT_VERSION, Record};
+use crate::features::records::attachments;
 use navi_finance::{
     account::Account,
     catalog::{Catalog, SecurityBinding},
@@ -365,9 +366,9 @@ pub fn book_balance(draft: &Draft, index: usize) -> Option<i64> {
     let mut changed = HashMap::new();
     for (i, r) in draft.records.iter().enumerate() {
         match r {
-            Record::Money { day, draft: money } => {
-                entries.push(money.transaction(entry(draft, i, *day), day.0).ok()?)
-            }
+            Record::Money {
+                day, draft: money, ..
+            } => entries.push(money.transaction(entry(draft, i, *day), day.0).ok()?),
             Record::Trade { .. } => {
                 let (s, t) = resolved_trade(draft, i, &book)?;
                 changed.insert(s.id.clone(), s);
@@ -426,6 +427,7 @@ enum Written {
 pub struct CaptureUndo {
     capture_id: String,
     written: Vec<Written>,
+    files: Vec<(&'static str, String, Vec<String>)>,
     created_accounts: Vec<Account>,
     created_securities: Vec<(Security, SecurityBinding)>,
     trade_history: HashMap<String, Vec<Trade>>,
@@ -492,7 +494,7 @@ impl CaptureUndo {
         {
             return false;
         }
-        db::with(|c| self.written.iter().all(|row| match row {
+        db::with(|c| self.files.iter().all(|(kind,id,files)|attachments::read(c,kind,id).is_ok_and(|v|v==*files)) && self.written.iter().all(|row| match row {
             Written::Money(entry) => entries.contains(entry),
             Written::Balance(check,entry) => checks.contains(check) && entry.as_ref().is_none_or(|entry| entries.contains(entry)),
             Written::Trade(trade) => book.trades.contains(trade),
@@ -541,6 +543,7 @@ fn commit_in(
     let mut undo = CaptureUndo {
         capture_id: draft.id.clone(),
         written: Vec::new(),
+        files: Vec::new(),
         created_accounts: Vec::new(),
         created_securities: Vec::new(),
         trade_history: HashMap::new(),
@@ -600,12 +603,17 @@ fn commit_in(
     });
     for (i, record) in ordered {
         let id = super::record_id(&draft.id, i);
+        let files = draft.photos_for(record)?;
         match record {
-            Record::Money { day, draft: money } => {
+            Record::Money {
+                day, draft: money, ..
+            } => {
                 let mut t = money.transaction(entry(draft, i, *day), day.0)?;
                 t.time_unknown = money.time.is_none() && *day != captured;
                 vacant_id(&tx, &id)?;
                 repository::save_in_transaction(&tx, &t)?;
+                attachments::replace(&tx, "transaction", &id, &files)?;
+                undo.files.push(("transaction", id, files));
                 undo.written.push(Written::Money(t));
             }
             Record::Meal {
@@ -613,8 +621,8 @@ fn commit_in(
                 time,
                 slot,
                 estimate,
-                source_image,
                 payment,
+                ..
             } => {
                 let meal = Meal {
                     id,
@@ -624,7 +632,7 @@ fn commit_in(
                     slot: *slot,
                     title: estimate.title.clone(),
                     foods: estimate.foods.clone(),
-                    photo: draft.meal_photo(*source_image)?,
+                    photo: files.first().cloned(),
                     model: draft
                         .extension_origin
                         .is_none()
@@ -641,13 +649,15 @@ fn commit_in(
                     }),
                 };
                 navi_health::store::insert_meal(&tx, &meal)?;
+                attachments::replace(&tx, "meal", &meal.id, &files)?;
+                undo.files.push(("meal", meal.id.clone(), files));
                 let bill = payment
                     .as_ref()
                     .map(|p| p.link(&tx, &meal.id))
                     .transpose()?;
                 undo.written.push(Written::Meal(meal, bill));
             }
-            Record::Weight { day, kg, time } => {
+            Record::Weight { day, kg, time, .. } => {
                 if !navi_health::weight::records::valid_kg(*kg) {
                     return Err("invalid weight".into());
                 }
@@ -670,6 +680,14 @@ fn commit_in(
                         serde_json::to_string(&occurred)?
                     ],
                 )?;
+                let mut combined = attachments::read(&tx, "weight", &day.to_string())?;
+                for file in files {
+                    if !combined.contains(&file) {
+                        combined.push(file);
+                    }
+                }
+                attachments::replace(&tx, "weight", &day.to_string(), &combined)?;
+                undo.files.push(("weight", day.to_string(), combined));
                 undo.written.push(Written::Weight {
                     day: *day,
                     previous,
@@ -883,6 +901,11 @@ fn dependent_checks(
 }
 fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
     let tx = c.unchecked_transaction()?;
+    for (kind, id, files) in &receipt.files {
+        if attachments::read(&tx, kind, id)? != *files {
+            return Err("attachments changed".into());
+        }
+    }
     if let Some((before, after)) = receipt.budget {
         if repository::monthly_budget(&tx)? != after {
             return Err("budget changed".into());

@@ -21,6 +21,7 @@ fn seed(dir: &Path, later_messages: usize) -> Draft {
         answers: vec![],
         records: vec![
             Record::Weight {
+                images: vec![],
                 time: None,
                 day: today(),
                 kg: 72.3,

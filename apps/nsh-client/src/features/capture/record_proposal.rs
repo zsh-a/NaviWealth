@@ -27,6 +27,9 @@ pub fn schema_with_images(images: bool) -> Value {
         "Include only the payload matching kind (for meal, also set slot); omit or set null for unrelated payload fields."
     );
     let fields = &mut records["items"]["properties"];
+    if images {
+        fields["images"] = json!({"type":"array","uniqueItems":true,"maxItems":capture::MAX_ATTACHMENTS,"items":{"type":"integer","minimum":1,"maximum":capture::MAX_ATTACHMENTS},"description":"Ordered 1-based image references for this transaction (money), meal or weight only. Use only relevant images. A shared image may appear on multiple records."});
+    }
     // Meal schema: keep only essential keys required and document every rule
     // so tool calls do not fail on omitted optional nutrients or invented IDs.
     let meal = &mut fields["meal"]["anyOf"][0];
@@ -36,17 +39,6 @@ pub fn schema_with_images(images: bool) -> Value {
     );
     meal["properties"]["title"]["description"] =
         json!("Short everyday meal name in the user's language.");
-    meal["properties"]["source_image"] = if images {
-        json!({
-            "anyOf": [{"type": "integer", "minimum": 1, "maximum": capture::MAX_ATTACHMENTS}, {"type": "null"}],
-            "description": "1-based index of the attached image showing this meal (e.g. 1), or null if described in text only."
-        })
-    } else {
-        json!({
-            "type": "null",
-            "description": "Must be null when no image is attached."
-        })
-    };
     let foods = &mut meal["properties"]["foods"];
     foods["minItems"] = json!(1);
     foods["maxItems"] = json!(navi_health::nutrition::MAX_FOODS_PER_MEAL);
@@ -134,25 +126,14 @@ fn normalize_records(records: &Value) -> Value {
         .iter()
         .map(|item| {
             let mut item = item.clone();
-            if let Some(object) = item.as_object_mut() {
-                match object.get("kind").and_then(Value::as_str) {
-                    Some("meal") => {
-                        if let Some(meal) = object.get_mut("meal").and_then(Value::as_object_mut) {
-                            meal.entry("source_image").or_insert(Value::Null);
-                        }
-                    }
-                    Some("money") => {
-                        if let Some(money) = object.get_mut("money").and_then(Value::as_object_mut)
-                        {
-                            for key in ["amount", "account", "other_account", "category", "time"] {
-                                money.entry(key).or_insert(Value::Null);
-                            }
-                            for key in ["payee", "note"] {
-                                money.entry(key).or_insert_with(|| json!(""));
-                            }
-                        }
-                    }
-                    _ => {}
+            if item["kind"] == "money"
+                && let Some(money) = item.get_mut("money").and_then(Value::as_object_mut)
+            {
+                for key in ["amount", "account", "other_account", "category", "time"] {
+                    money.entry(key).or_insert(Value::Null);
+                }
+                for key in ["payee", "note"] {
+                    money.entry(key).or_insert_with(|| json!(""));
                 }
             }
             item
@@ -171,7 +152,7 @@ pub fn parse_with_images(value: &Value, image_count: usize) -> Result<Proposal, 
 
 fn parse_normalized(value: &Value, image_count: usize) -> Result<(Proposal, Value), String> {
     if image_count > capture::MAX_ATTACHMENTS {
-        return Err("capture_invalid_meal_image".into());
+        return Err("capture_invalid_image".into());
     }
     if value.to_string().len() > MAX_BYTES {
         return Err("capture_invalid_records".into());
@@ -192,8 +173,8 @@ fn parse_normalized(value: &Value, image_count: usize) -> Result<(Proposal, Valu
         .ok_or("capture_invalid_text")?;
     let normalized = normalize_records(&value["records"]);
     let records = capture::parse_records(&normalized).map_err(str::to_owned)?;
-    if !capture::valid_meal_image_numbers(&records, image_count) {
-        return Err("capture_invalid_meal_image".into());
+    if !capture::valid_image_numbers(&records, image_count) {
+        return Err("capture_invalid_image".into());
     }
     Ok((Proposal { records }, normalized))
 }
@@ -381,13 +362,12 @@ mod tests {
         let mut nested = proposal(money());
         nested["records"][0]["money"]["approved"] = json!(true);
         assert!(parse(&nested).is_err());
-        let meal = json!({"kind":"meal","day":"2026-11-27","slot":"lunch","meal":{
-            "source_image":1,"title":"rice","foods":[{"name":"rice","grams":100,
+        let meal = json!({"kind":"meal","day":"2026-11-27","slot":"lunch","images":[1],"meal":{"title":"rice","foods":[{"name":"rice","grams":100,
                 "catalog_id":null,"confidence":"high",
                 "per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0}}]}});
         assert!(parse(&proposal(meal.clone())).is_err());
         let mut text_meal = meal;
-        text_meal["meal"]["source_image"] = Value::Null;
+        text_meal.as_object_mut().unwrap().remove("images");
         assert!(parse(&proposal(text_meal)).is_ok());
         assert!(parse(&json!({"text":"repeat","records":[money(),money()]})).is_err());
         let bad = json!({"text":"partial","records":[money(),{
@@ -400,8 +380,7 @@ mod tests {
 
     #[test]
     fn photo_proposals_bind_only_current_images_and_keep_owner_input() {
-        let record = json!({"kind":"meal","day":"2026-11-27","slot":"lunch","meal":{
-            "source_image":2,"title":"rice","foods":[{"name":"rice","grams":100,
+        let record = json!({"kind":"meal","day":"2026-11-27","slot":"lunch","images":[2,1],"meal":{"title":"rice","foods":[{"name":"rice","grams":100,
                 "catalog_id":null,"confidence":"high",
                 "per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0}}]}});
         let value = proposal(record);
@@ -417,15 +396,13 @@ mod tests {
         .unwrap();
         assert_eq!(result.input, "I ate this");
         assert_eq!(result.sent_images(), ["first.jpg", "second.jpg"]);
-        assert!(matches!(
-            &result.records[0],
-            Record::Meal {
-                source_image: capture::MealImage::Number(2),
-                ..
-            }
-        ));
+        assert_eq!(result.records[0].image_numbers(), &[2, 1]);
+        assert_eq!(
+            result.photos_for(&result.records[0]).unwrap(),
+            ["second.jpg", "first.jpg"]
+        );
         let mut invalid = value;
-        invalid["records"][0]["meal"]["source_image"] = json!(3);
+        invalid["records"][0]["images"] = json!([1, 3]);
         let before = result.clone();
         assert!(
             apply_with_images(
@@ -552,9 +529,9 @@ mod tests {
                 "kind": "meal",
                 "day": "2026-11-30",
                 "slot": "lunch",
+                "images": [1],
                 "meal": {
                     "title": "牛肉面套餐",
-                    "source_image": 1,
                     "foods": [
                         {"name": "牛肉面", "grams": 380, "per_100g": {"kcal": 125, "protein": 7.5, "carbs": 16, "fat": 3.2}},
                         {"name": "清炒青菜", "grams": 120, "per_100g": {"kcal": 55, "protein": 2.1, "carbs": 4.2, "fat": 3.1}},
@@ -567,16 +544,14 @@ mod tests {
         apply_with_images(&value, &mut target, &["lunch.jpg".into()], "").unwrap();
         let [
             Record::Meal {
-                estimate,
-                source_image,
-                ..
+                estimate, images, ..
             },
         ] = target.records.as_slice()
         else {
             panic!("expected meal record")
         };
         assert_eq!(estimate.foods.len(), 3);
-        assert_eq!(*source_image, capture::MealImage::Number(1));
+        assert_eq!(images, &[1]);
         let Turn::Assistant { reply, .. } = &target.transcript[1] else {
             panic!("expected assistant turn")
         };
@@ -586,21 +561,14 @@ mod tests {
             target.records
         );
 
-        // Text-only meal omitting source_image defaults cleanly to MealImage::None.
         let mut text_only = value;
-        text_only["records"][0]["meal"]
+        text_only["records"][0]
             .as_object_mut()
             .unwrap()
-            .remove("source_image");
+            .remove("images");
         let mut text_draft = draft();
         apply(&text_only, &mut text_draft).unwrap();
-        assert!(matches!(
-            &text_draft.records[0],
-            Record::Meal {
-                source_image: capture::MealImage::None,
-                ..
-            }
-        ));
+        assert!(text_draft.records[0].image_numbers().is_empty());
     }
 
     #[test]
@@ -642,15 +610,16 @@ mod tests {
             "capture_invalid_meal_empty"
         );
 
-        let bad_image = base_meal(json!({
+        let mut bad_image = base_meal(json!({
             "title": "Rice",
-            "source_image": 2,
+
             "foods": [{"name": "Rice", "grams": 150,
                 "per_100g": {"kcal": 130, "protein": 2.7, "carbs": 28, "fat": 0.3}}]
         }));
+        bad_image["records"][0]["images"] = json!([2]);
         assert_eq!(
             parse_with_images(&bad_image, 1).unwrap_err(),
-            "capture_invalid_meal_image"
+            "capture_invalid_image"
         );
     }
 }

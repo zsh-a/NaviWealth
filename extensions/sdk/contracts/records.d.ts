@@ -6,7 +6,7 @@ import type { CurrencyCode, EventValue, RecordKind } from "./scope";
 // User-visible timeline rows. Drafts disclose status/count, not their transcript.
 export type RecordType = "transaction" | "meal" | "weight" | "garmin" | "event" | "draft";
 export type RecordRef = { kind: RecordType; id: string; day: string };
-export type RecordAction = "open" | "edit" | "delete" | "review" | "discard";
+export type RecordAction = "open" | "photos" | "edit" | "delete" | "review" | "discard";
 export type RecordOrigin =
   | { kind: "manual" | "balance-check" | "unknown"; detail: null; version: null }
   | { kind: "statement"; detail: string | null; version: null }
@@ -28,7 +28,6 @@ export type RecordSummary =
       slot: "breakfast" | "lunch" | "dinner" | "snack";
       kcal: number;
       food_count: number;
-      has_photo: boolean;
       source: RecordOrigin;
     }
   | { type: "weight"; kg: number }
