@@ -61,6 +61,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     // step returns. Observe the actual dialog before answering it.
     app.answer_dialogs_myself();
     let dialogs = app.screen().dialogs().len();
+    app.press_ready("id:record-more")?;
     app.press_sheet_action("text:Delete record")?;
     app.wait_until("native record deletion confirmation", GONE, |screen| {
         screen.dialogs().len() > dialogs

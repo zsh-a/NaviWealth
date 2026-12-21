@@ -4,7 +4,7 @@ use crate::{
     ui::{
         Btn, Icon,
         field::note,
-        sheet::{SheetMode, sheet_header, task_sheet},
+        sheet::{SheetMode, task_sheet},
     },
 };
 use navi_health::meal::Day;
@@ -56,12 +56,11 @@ pub(crate) fn trade_receipt(
         close();
     };
     let kind = t.kind;
-    let header = sheet_header(
-        move || kind_label(kind).into(),
-        None,
-        || s().close.into(),
-        close,
+    let tools = crate::features::records::ui::detail::RecordTools::new(
+        "transaction",
+        format!("trade:{}", t.id),
     );
+    let header = tools.header(move || kind_label(kind).into(), view(), close);
     let mut rows = Vec::new();
     if t.kind == Kind::Dividend {
         rows.push((
@@ -87,10 +86,6 @@ pub(crate) fn trade_receipt(
     let asking = signal(false);
     let body = view()
         .gap_3()
-        .child(crate::features::records::ui::gallery::editor(
-            "transaction",
-            format!("trade:{}", t.id),
-        ))
         .child(crate::shell::components::detail_kit::identity(
             Icon::Chart,
             sec.name.clone(),
@@ -99,58 +94,60 @@ pub(crate) fn trade_receipt(
         .child(crate::shell::components::detail_kit::facts(
             copy("Details", "详情"),
             rows,
-        ))
-        .child(crate::shell::components::detail_kit::delete_action(
-            || s().remove_trade.into(),
-            move || asking.get(),
-            move || {
-                if asking.get_untracked() {
-                    return;
-                }
-                asking.set(true);
-                let removed = for_delete.clone();
-                spawn(async move {
-                    if crate::ui::confirm::destructive(
-                        s().holding_delete_title,
-                        s().holding_delete_body,
-                        s().cancel,
-                        s().remove_trade,
-                    )
-                    .await
-                    {
-                        match finance::remove_trade(&removed.id) {
-                            Ok(files) => {
-                                close();
-                                offer_trade_undo(removed, files, false);
-                            }
-                            Err(e) => {
-                                log::error!("holdings: delete failed: {e}");
-                                error.set(Some(failure(&e).into()));
-                            }
+        ));
+    let delete = crate::shell::components::detail_kit::delete_action(
+        || s().remove_trade.into(),
+        move || asking.get(),
+        move || {
+            if asking.get_untracked() {
+                return;
+            }
+            asking.set(true);
+            let removed = for_delete.clone();
+            spawn(async move {
+                if crate::ui::confirm::destructive(
+                    s().holding_delete_title,
+                    s().holding_delete_body,
+                    s().cancel,
+                    s().remove_trade,
+                )
+                .await
+                {
+                    match finance::remove_trade(&removed.id) {
+                        Ok(files) => {
+                            close();
+                            offer_trade_undo(removed, files, false);
+                        }
+                        Err(e) => {
+                            log::error!("holdings: delete failed: {e}");
+                            error.set(Some(failure(&e).into()));
                         }
                     }
-                    asking.try_set(false);
-                });
-            },
-        ));
+                }
+                asking.try_set(false);
+            });
+        },
+    );
     let action = view()
         .gap_2()
         .child(note(move || error.get().map(Into::into), || true))
         .child(
-            Btn::secondary()
-                .label(|| copy("Edit trade", "编辑交易").into())
-                .disabled(move || asking.get())
-                .on_press(move || {
-                    open.set(false);
-                    edit(for_edit.clone());
-                }),
+            tools.actions(
+                Btn::primary()
+                    .label(|| copy("Edit trade", "编辑交易").into())
+                    .disabled(move || asking.get())
+                    .on_press(move || {
+                        open.set(false);
+                        edit(for_edit.clone());
+                    }),
+            ),
         );
     task_sheet(
         move || open.get(),
-        close,
+        move || tools.back(close),
         || SheetMode::Detail,
         header,
-        body,
+        tools.body(body, delete, close),
         action,
     )
     .into_element()

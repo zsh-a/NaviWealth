@@ -421,6 +421,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.press_ready("Save transaction")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("Ledger item 09")?;
+    app.press_ready("id:record-more")?;
     app.wait_for("task-sheet >> text:Delete transaction")?;
     assert_eq!(
         repository::transactions(&db)

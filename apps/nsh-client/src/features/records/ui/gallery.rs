@@ -322,13 +322,40 @@ fn library(
     )
 }
 
+pub(super) fn album(files: Vec<String>, edit: impl Fn() + 'static) -> impl IntoElement {
+    let height = if files.len() == 1 { 184. } else { 100. };
+    view().pb_3().child(grid(files, height, false, None)).child(
+        view().absolute().right_0().top_0().child(
+            IconBtn::new(Icon::Pencil, || copy("Edit photos", "编辑照片").into())
+                .variant(crate::ui::Variant::Glass)
+                .on_press(edit),
+        ),
+    )
+}
+
 pub fn editor(kind: &'static str, id: String) -> impl IntoElement {
+    photo_editor(kind, id, None::<fn()>)
+}
+
+pub(super) fn manage(
+    kind: &'static str,
+    id: String,
+    done: impl Fn() + Copy + 'static,
+) -> impl IntoElement {
+    photo_editor(kind, id, Some(done))
+}
+
+fn photo_editor(
+    kind: &'static str,
+    id: String,
+    done: Option<impl Fn() + Copy + 'static>,
+) -> impl IntoElement {
     let id = stored(id);
     dynamic(move || {
         let before = attachments::current(kind, &id.get());
         let list = signal(before.clone());
         let before = stored(before);
-        let editing = signal(false);
+        let editing = signal(done.is_some());
         let busy = signal(false);
         let browsing = signal(false);
         let error = signal(None::<String>);
@@ -379,6 +406,10 @@ pub fn editor(kind: &'static str, id: String) -> impl IntoElement {
                     .label(|| copy("Cancel", "取消").into())
                     .disabled(move || busy.get())
                     .on_press(move || {
+                        if let Some(done) = done {
+                            done();
+                            return;
+                        }
                         list.set(before.get());
                         editing.set(false);
                         error.set(None);
@@ -397,6 +428,8 @@ pub fn editor(kind: &'static str, id: String) -> impl IntoElement {
                                 )
                                 .into(),
                             ));
+                        } else if let Some(done) = done {
+                            done();
                         }
                     });
                 view().flex_row().child(cancel).child(save)

@@ -1,0 +1,168 @@
+//! Secondary record workflows share the existing sheet and its Back handler.
+use super::gallery;
+use crate::{
+    features::{dining, records::attachments},
+    i18n::{catalog::copy, s},
+    shell::{components::detail_kit, presentation::Detail},
+    ui::{Btn, Icon, sheet, surface::hairline},
+};
+use navi_health::meal::Day;
+use nsh_core::prelude::*;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Panel {
+    Read,
+    More,
+    Photos,
+    Links,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct RecordTools {
+    panel: Signal<Panel>,
+    kind: &'static str,
+    id: Stored<String>,
+    dining: Option<Stored<(Detail, Day)>>,
+}
+
+impl RecordTools {
+    pub fn new(kind: &'static str, id: String) -> Self {
+        Self {
+            panel: signal(Panel::Read),
+            kind,
+            id: stored(id),
+            dining: None,
+        }
+    }
+
+    pub fn with_dining(mut self, source: Detail, day: Day) -> Self {
+        self.dining = Some(stored((source, day)));
+        self
+    }
+
+    pub fn reading(self) -> bool {
+        self.panel.get() == Panel::Read
+    }
+
+    pub fn back(self, close: impl Fn()) {
+        if self.panel.get_untracked() == Panel::Read {
+            close()
+        } else {
+            self.panel.set(Panel::Read)
+        }
+    }
+
+    fn photo_label(self) -> &'static str {
+        if attachments::cover(self.kind, &self.id.get()).is_some() {
+            copy("Edit photos", "编辑照片")
+        } else {
+            copy("Add photos", "添加照片")
+        }
+    }
+
+    pub fn header(
+        self,
+        title: impl Fn() -> SharedString + 'static,
+        shortcut: impl IntoElement,
+        close: impl Fn() + Copy + 'static,
+    ) -> impl IntoElement {
+        view()
+            .child(
+                detail_kit::record_header(
+                    title,
+                    shortcut,
+                    move || self.panel.set(Panel::More),
+                    close,
+                )
+                .style_when(move || !self.reading(), |v| v.hidden()),
+            )
+            .child(when(
+                move || !self.reading(),
+                move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(sheet::sheet_back(
+                            || s().back.into(),
+                            move || self.panel.set(Panel::Read),
+                        ))
+                        .child(sheet::header_title(
+                            move || {
+                                match self.panel.get() {
+                                    Panel::Photos => copy("Photos", "照片"),
+                                    Panel::Links => copy("Meal payments", "餐食与付款"),
+                                    _ => copy("More actions", "更多操作"),
+                                }
+                                .into()
+                            },
+                            None,
+                        ))
+                },
+            ))
+    }
+
+    pub fn actions(self, action: impl IntoElement) -> impl IntoElement {
+        view()
+            .style_when(move || !self.reading(), |v| v.hidden())
+            .child(action)
+    }
+
+    pub fn body(
+        self,
+        content: impl IntoElement,
+        menu: impl IntoElement,
+        close: impl Fn() + Copy + 'static,
+    ) -> impl IntoElement {
+        let done = move || self.panel.set(Panel::Read);
+        let links = move |editing| {
+            self.dining.map(|link| {
+                let (source, day) = link.get();
+                dining::ui::links(source, day, close, editing, done)
+            })
+        };
+        view()
+            .child(
+                view()
+                    .style_when(move || !self.reading(), |v| v.hidden())
+                    .child(dynamic(move || {
+                        let files = attachments::current(self.kind, &self.id.get());
+                        (!files.is_empty())
+                            .then(|| gallery::album(files, move || self.panel.set(Panel::Photos)))
+                    }))
+                    .child(content)
+                    .child(links(false)),
+            )
+            .child(
+                view()
+                    .test_id("record-menu")
+                    .gap_1()
+                    .style_when(move || self.panel.get() != Panel::More, |v| v.hidden())
+                    .child(
+                        Btn::ghost()
+                            .icon(Icon::Photo)
+                            .label(move || self.photo_label().into())
+                            .on_press(move || self.panel.set(Panel::Photos)),
+                    )
+                    .child(self.dining.map(|link| {
+                        Btn::ghost()
+                            .icon(Icon::Link)
+                            .label(move || {
+                                link.with(|(source, _)| dining::ui::manage_label(source))
+                                    .into()
+                            })
+                            .on_press(move || self.panel.set(Panel::Links))
+                    }))
+                    .child(hairline(0.))
+                    .child(menu),
+            )
+            .child(when(
+                move || self.panel.get() == Panel::Photos,
+                move || gallery::manage(self.kind, self.id.get(), done),
+            ))
+            .child(when(
+                move || self.panel.get() == Panel::Links,
+                move || links(true),
+            ))
+    }
+}

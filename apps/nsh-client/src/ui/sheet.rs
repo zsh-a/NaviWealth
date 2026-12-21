@@ -523,7 +523,7 @@ fn sheet_navigation(
         .child(icon(glyph, 17.0, color::ink()))
 }
 
-fn header_title(
+pub(crate) fn header_title(
     title: impl Fn() -> SharedString + 'static,
     subtitle: Option<Box<dyn Fn() -> SharedString>>,
 ) -> View {

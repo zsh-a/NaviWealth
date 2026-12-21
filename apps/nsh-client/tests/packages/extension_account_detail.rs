@@ -188,7 +188,9 @@ export function Contribution(props){
             .matches("id:extension-action-account-checks-prev")?
     );
     action(&mut app, "account-check-correction-0")?;
-    app.wait_for("id:task-body-scroll >> label:Revoke balance entry")?;
+    app.press_ready("id:record-more")?;
+    app.wait_for("id:record-menu >> label:Revoke balance entry")?;
+    app.press_ready("id:task-header >> label:Back")?;
     app.press_ready("Close")?;
     app.wait_for("id:native-assets-account")?;
     action(&mut app, "account-check-balance")?;

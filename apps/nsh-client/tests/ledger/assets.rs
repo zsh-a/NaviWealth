@@ -278,6 +278,7 @@ fn balance_entry_revocation_and_undo_keep_the_check_and_journal_together() -> Re
     let checks = repository::balance_checks(&db).unwrap();
     action(&mut app, "account-checks-toggle")?;
     action(&mut app, "account-check-correction-0")?;
+    app.press_ready("id:record-more")?;
     app.wait_for("id:task-body-scroll >> label:Revoke balance entry")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Revoke this balance entry?"));

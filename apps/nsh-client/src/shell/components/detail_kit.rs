@@ -42,6 +42,32 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
         )
 }
 
+/// The reading header keeps rare actions behind one consistent control.
+pub(crate) fn record_header(
+    title: impl Fn() -> SharedString + 'static,
+    shortcut: impl IntoElement,
+    more: impl Fn() + 'static,
+    close: impl Fn() + 'static,
+) -> View {
+    use crate::ui::{
+        IconBtn,
+        sheet::{header_title, sheet_close},
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .child(header_title(title, None))
+        .child(shortcut)
+        .child(
+            IconBtn::new(Icon::More, || {
+                crate::i18n::catalog::copy("More actions", "更多操作").into()
+            })
+            .on_press(more)
+            .test_id("record-more"),
+        )
+        .child(sheet_close(|| crate::i18n::s().close.into(), close))
+}
+
 /// One primary action and an optional secondary action share the button
 /// language of every editor and confirmation.
 pub fn action(

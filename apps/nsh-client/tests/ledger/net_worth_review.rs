@@ -351,7 +351,9 @@ fn account_history_keeps_matched_checks_and_original_adjustments_after_backfills
     ))?;
     action(&mut app, "account-check-correction-0")?;
     app.wait_for("text:Balance adjustment")?;
-    app.wait_for("label:Revoke balance entry")?;
+    app.press_ready("id:record-more")?;
+    app.wait_for("id:record-menu >> label:Revoke balance entry")?;
+    app.press_ready("id:task-header >> label:Back")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/.*Matched when checked/")?;

@@ -3078,7 +3078,7 @@ fn settings_restore_binds_only_matching_device_credentials_and_prunes_stale_choi
 }
 
 #[test]
-fn dining_migration_keeps_old_meals_partial_and_restore_rejects_dangling_links() {
+fn dining_migration_archives_confirmations_and_restore_rejects_dangling_links() {
     use crate::features::dining::{
         for_meal,
         tests::{meal, payment},
@@ -3088,26 +3088,29 @@ fn dining_migration_keeps_old_meals_partial_and_restore_rejects_dangling_links()
     let day = "2026-12-05".parse().unwrap();
     navi_health::store::insert_meal(&source, &meal("a", day)).unwrap();
     seed_old_payment(&source, &payment(day));
+    navi_storage::migrate(&mut source, &MIGRATIONS[..14]).unwrap();
+    source
+        .execute("INSERT INTO complete_meal_days VALUES('2026-12-05')", [])
+        .unwrap();
     migrate(&mut source).unwrap();
-    let complete = |c: &Connection| {
-        c.query_row("SELECT COUNT(*) FROM complete_meal_days", [], |r| {
+    let archived = |c: &Connection| {
+        c.query_row("SELECT COUNT(*) FROM meal_confirmation_history", [], |r| {
             r.get::<_, i64>(0)
         })
         .unwrap()
     };
-    assert_eq!(complete(&source), 0);
+    assert_eq!(archived(&source), 1);
     assert!(for_meal(&source, "a").unwrap().is_none());
     source
         .execute_batch(
-            "INSERT INTO complete_meal_days VALUES('2026-12-05');
-        INSERT INTO dining_bills VALUES('p',2,1); INSERT INTO meal_payments VALUES('a','p');",
+            "INSERT INTO dining_bills VALUES('p',2,1); INSERT INTO meal_payments VALUES('a','p');",
         )
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dining.sqlite");
     snapshot_file(&source, &path).unwrap();
     restore_file(&target, &path).unwrap();
-    assert_eq!(complete(&target), 1);
+    assert_eq!(archived(&target), 1);
     assert_eq!(for_meal(&target, "a").unwrap().unwrap().diners, 2);
     Connection::open(&path)
         .unwrap()
@@ -3119,5 +3122,5 @@ fn dining_migration_keeps_old_meals_partial_and_restore_rejects_dangling_links()
         for_meal(&source, "a").unwrap()
     );
     navi_health::store::insert_meal(&target, &meal("b", day)).unwrap();
-    assert_eq!(complete(&target), 0);
+    assert_eq!(archived(&target), 1);
 }

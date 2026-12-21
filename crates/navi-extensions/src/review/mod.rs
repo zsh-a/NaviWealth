@@ -694,12 +694,12 @@ pub struct ReviewDiningDay {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewHealthStats {
-    pub complete_days: u32,
+    pub three_meal_days: u32,
     #[serde(deserialize_with = "required_nullable")]
     pub logged_average: Option<ReviewNutrition>,
     pub logged_days: u32,
     #[serde(deserialize_with = "required_nullable")]
-    pub average: Option<ReviewNutrition>,
+    pub three_meal_average: Option<ReviewNutrition>,
     pub weight_days: u32,
     #[serde(deserialize_with = "required_nullable")]
     pub weight_change_kg: Option<f64>,
@@ -741,7 +741,7 @@ pub struct ReviewRecovery {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewDay {
-    pub complete: bool,
+    pub three_meals: bool,
     pub day: String,
     #[serde(deserialize_with = "required_nullable")]
     pub kcal: Option<f64>,

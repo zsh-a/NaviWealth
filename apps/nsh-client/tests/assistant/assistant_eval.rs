@@ -423,20 +423,28 @@ fn skipped_condition_and_reused_routine_never_replay_a_report() -> Result<(), St
     Ok(())
 }
 
+fn insight_meals() -> Vec<navi_health::meal::Meal> {
+    use navi_health::meal::MealSlot;
+    (1..=35)
+        .flat_map(|i| {
+            [MealSlot::Breakfast, MealSlot::Lunch, MealSlot::Dinner].map(|slot| {
+                let mut meal = food_meal(
+                    &format!("{slot:?} {i}"),
+                    if i <= 7 { 100. } else { 60. },
+                    Nutrients::new(320., 10., 45., 11.),
+                );
+                meal.slot = slot;
+                meal.day = today().plus_days(-i);
+                meal
+            })
+        })
+        .collect()
+}
+
 #[test]
 fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
-    let meals = (1..=35)
-        .map(|i| {
-            let mut meal = food_meal(
-                &format!("Lunch {i}"),
-                if i <= 7 { 300. } else { 180. },
-                Nutrients::new(320., 10., 45., 11.),
-            );
-            meal.day = today().plus_days(-i);
-            meal
-        })
-        .collect::<Vec<_>>();
+    let meals = insight_meals();
     let (mut app, storage) = start_in(Some(dir.path()), meal_entries(&meals), None);
     app.wait_for("id:today-insight")?;
     app.press_ready("id:today-insight")?;
@@ -512,17 +520,7 @@ fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
         Reply::Text("First answer."),
         Reply::Text("Second answer."),
     ]);
-    let meals = (1..=35)
-        .map(|i| {
-            let mut meal = food_meal(
-                &format!("Lunch {i}"),
-                if i <= 7 { 300. } else { 180. },
-                Nutrients::new(320., 10., 45., 11.),
-            );
-            meal.day = today().plus_days(-i);
-            meal
-        })
-        .collect::<Vec<_>>();
+    let meals = insight_meals();
     let mut entries = provider.account();
     entries.extend(meal_entries(&meals));
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);

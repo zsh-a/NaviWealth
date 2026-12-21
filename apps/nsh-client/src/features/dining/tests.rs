@@ -70,7 +70,6 @@ fn DiningProbe() -> impl IntoElement {
             meals::save(a.clone()).unwrap();
             ledger::save(entry.clone()).unwrap();
             meals::save(b.clone()).unwrap();
-            meals::set_complete(today, true).unwrap();
             let bill = Bill {
                 payment: "p".into(),
                 diners: 2,
@@ -102,9 +101,9 @@ fn DiningProbe() -> impl IntoElement {
                 result["dining"]["periods"]["previous"]["all"]["minor"],
                 "250"
             );
-            assert_eq!(result["current"]["nutrition"]["complete_days"], 1);
+            assert_eq!(result["current"]["nutrition"]["three_meal_days"], 0);
             assert_eq!(result["previous"]["nutrition"]["partial_days"], 1);
-            assert!(result["previous"]["nutrition"]["average_per_complete_day"].is_null());
+            assert!(result["previous"]["nutrition"]["average_per_three_meal_day"].is_null());
             assert!(read("USD")["dining"]["periods"].is_null());
             assert!(
                 reports::Summary::Health
@@ -114,13 +113,13 @@ fn DiningProbe() -> impl IntoElement {
                     .is_none()
             );
             let removed = meals::remove_expected(&a).unwrap().unwrap();
-            assert!(!meals::summary(today).complete);
+            assert!(!meals::summary(today).coverage.three_meals());
             assert_eq!(
                 read("CNY")["dining"]["periods"]["previous"]["all"]["minor"],
                 "501"
             );
             meals::restore(&removed).unwrap();
-            assert!(meals::summary(today).complete);
+            assert_eq!(meals::summary(today).meals, 1);
             let deleted = ledger::remove(&entry).unwrap();
             assert!(read("CNY")["dining"]["periods"].is_null());
             ledger::restore_removed(&deleted).unwrap();
@@ -128,7 +127,7 @@ fn DiningProbe() -> impl IntoElement {
             let mut moved = b;
             moved.day = today;
             meals::save(moved).unwrap();
-            assert!(!meals::summary(today).complete);
+            assert!(!meals::summary(today).coverage.three_meals());
             assert_eq!(
                 read("CNY")["dining"]["periods"]["current"]["all"]["minor"],
                 "501"

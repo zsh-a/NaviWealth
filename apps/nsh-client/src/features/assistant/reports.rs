@@ -99,7 +99,7 @@ impl Summary {
                     "current_range_covered":wearable::is_range_covered(spans.current.from, spans.current.to),
                     "previous_range_covered":wearable::is_range_covered(spans.previous.from, spans.previous.to)
                 },
-                "missing_data":"Unlogged days are unknown, not zero. Use average_per_complete_day for daily intake. average_per_logged_day includes partial logs, not whole-day intake. Garmin days outside covered_spans are unsynced, not proof of no measurement. Weight trends require at least three measurements in each trailing seven-day window."
+                "missing_data":"Unlogged days are unknown, not zero. three_meal_days have breakfast, lunch and dinner logged, not proof of complete intake. average_per_logged_day includes partial logs. Only compare average_per_three_meal_day when both periods have three meals logged every day. Garmin days outside covered_spans are unsynced, not proof of no measurement. Weight trends require at least three measurements in each trailing seven-day window."
             })
         };
         if let Some(currency) = dining {
@@ -409,9 +409,9 @@ fn health(
             "logged_days": intake.logged_days,
             "unknown_days": span.days() as usize-intake.logged_days,
             "meal_records": summaries.iter().map(|s|s.meals).sum::<usize>(),
-            "complete_days": intake.complete_days,
-            "partial_days": intake.logged_days-intake.complete_days,
-            "average_per_complete_day": intake.average.map(nutrition),
+            "three_meal_days": intake.three_meal_days,
+            "partial_days": intake.logged_days-intake.three_meal_days,
+            "average_per_three_meal_day": intake.three_meal_average.map(nutrition),
             "average_per_logged_day": intake.logged_average.map(nutrition)
         },
         "weight":{"recorded_days":recorded_weights,"start_trend_kg":weight::trend_weight(weights,span.from),"end_trend_kg":weight::trend_weight(weights,span.to),"trend_change_kg":review::weight_change(weights,span.from,span.to),"basis":"trailing seven-day means at each endpoint, including measurements before the requested range"},
@@ -621,7 +621,7 @@ mod tests {
             |day| {
                 if day == span.from {
                     DaySummary {
-                        complete: false,
+                        coverage: Default::default(),
                         meals: 2,
                         total: Nutrients::new(1800.0, 90.0, 200.0, 60.0),
                     }

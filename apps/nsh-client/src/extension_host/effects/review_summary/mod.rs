@@ -1170,7 +1170,7 @@ impl HealthSnapshot {
             .zip(intake.kcal)
             .zip(&summaries)
             .map(|((&day, kcal), summary)| ReviewDay {
-                complete: summary.complete,
+                three_meals: summary.coverage.three_meals(),
                 day: day.to_string(),
                 kcal,
                 weight_kg: weight_by_day(day),
@@ -1191,8 +1191,8 @@ impl HealthSnapshot {
         };
         let stats = ReviewHealthStats {
             logged_days: count(intake.logged_days),
-            complete_days: count(intake.complete_days),
-            average: intake.average.map(nutrition),
+            three_meal_days: count(intake.three_meal_days),
+            three_meal_average: intake.three_meal_average.map(nutrition),
             logged_average: intake.logged_average.map(nutrition),
             weight_days: count(daily.iter().filter(|day| day.weight_kg.is_some()).count()),
             weight_change_kg: {
@@ -1268,15 +1268,23 @@ mod tests {
                     (
                         day("2026-11-02"),
                         DaySummary {
-                            complete: true,
+                            coverage: {
+                                use navi_health::meal::{MealCoverage, MealSlot, Occurrence};
+                                let mut coverage = MealCoverage::default();
+                                for slot in [MealSlot::Breakfast, MealSlot::Lunch, MealSlot::Dinner]
+                                {
+                                    coverage.record(slot, Occurrence::Unknown);
+                                }
+                                coverage
+                            },
                             total: Nutrients::new(350.0, 10.0, 30.0, 5.0),
-                            meals: 1,
+                            meals: 3,
                         },
                     ),
                     (
                         day("2026-11-15"),
                         DaySummary {
-                            complete: false,
+                            coverage: Default::default(),
                             total: Nutrients::new(900.0, 50.0, 100.0, 20.0),
                             meals: 1,
                         },
@@ -1284,7 +1292,7 @@ mod tests {
                     (
                         day("2026-12-02"),
                         DaySummary {
-                            complete: false,
+                            coverage: Default::default(),
                             total: Nutrients::new(500.0, 20.0, 50.0, 10.0),
                             meals: 1,
                         },
@@ -1356,8 +1364,8 @@ mod tests {
         );
         let h = summary.health.unwrap();
         assert_eq!((h.current.logged_days, h.previous.logged_days), (1, 1));
-        assert_eq!(h.previous.average.unwrap().kcal, 350.0);
-        assert!(h.current.average.is_none());
+        assert_eq!(h.previous.three_meal_average.unwrap().kcal, 350.0);
+        assert!(h.current.three_meal_average.is_none());
         assert_eq!(h.current.logged_average.unwrap().kcal, 500.0);
         assert_eq!(h.previous.recovery.steps, None);
         assert_eq!(h.previous.weight_days, 0);

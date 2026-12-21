@@ -5,6 +5,34 @@ use navi_finance::{
 };
 use navi_health::wearable::WearableDay;
 
+fn three_meals() -> DaySummary {
+    use navi_health::meal::{MealSlot, Occurrence};
+    let mut summary = DaySummary {
+        meals: 3,
+        ..Default::default()
+    };
+    for slot in [MealSlot::Breakfast, MealSlot::Lunch, MealSlot::Dinner] {
+        summary.coverage.record(slot, Occurrence::Unknown);
+    }
+    summary
+}
+
+#[test]
+fn partial_logs_cannot_trigger_a_low_intake_or_missing_log_alert() {
+    let mut data = snapshot();
+    for offset in 1..=35 {
+        let mut summary = three_meals();
+        summary.total.kcal = 1800.;
+        if offset <= 7 {
+            summary.coverage = Default::default();
+            summary.meals = 1;
+            summary.total.kcal = 300.;
+        }
+        Arc::make_mut(&mut data.meals).insert(data.today.plus_days(-offset), summary);
+    }
+    assert!(data.analyze().findings.is_empty());
+}
+
 fn snapshot() -> Snapshot {
     Snapshot {
         today: "2026-12-28".parse().unwrap(),
@@ -111,11 +139,7 @@ fn incomplete_days_do_not_create_alerts_and_pairs_require_matching_evidence() {
     let mut entries = Vec::new();
     for i in (0..=35).rev() {
         let day = data.today.plus_days(-i);
-        let mut meal = DaySummary {
-            complete: false,
-            meals: 1,
-            ..Default::default()
-        };
+        let mut meal = three_meals();
         meal.total.kcal = if i == 0 {
             9000.
         } else if i <= 7 {
@@ -191,11 +215,7 @@ fn a_single_spike_stays_in_the_report_and_follow_up_respects_its_window() {
     let today = data.today;
     for i in 1..=35 {
         let day = today.plus_days(-i);
-        let mut meal = DaySummary {
-            complete: false,
-            meals: 1,
-            ..Default::default()
-        };
+        let mut meal = three_meals();
         meal.total.kcal = if i == 1 { 6000. } else { 1600. };
         Arc::make_mut(&mut data.meals).insert(day, meal);
     }

@@ -641,18 +641,18 @@ export const en: Readonly<Record<string, string>> = {
     "By meal date. Each bill is split by diners, then by linked meals, before refunds. Unlinked meals are excluded.",
   // 按日核对
   "13869i0": "Check by day",
-  // 完整日均摄入
-  "2yjm22": "Intake per complete day",
   // 记录日均值
   "10mdzx6": "Logged average",
   // 仅有部分记录
   "1ee1anq": "Partial logs only",
-  // 完整 %{full} 天 · 部分 %{partial} 天 · 未记 %{missing} 天
-  apgl2l: "Complete: %{full} · Partial: %{partial} · Missing: %{missing}",
-  // 已记全
-  gn9o1h: "Complete",
-  // 仅有部分记录。可在餐食详情确认当天已记全。
-  rurakd: "Partial logs only. Mark a day complete from a meal’s details.",
-  // 前期完整 %{days} 天 · %{value}
-  "1x5l8zj": "Prior: %{days} complete days · %{value}",
+  // 三餐覆盖日均摄入
+  uaz3iz: "Average on three-meal days",
+  // 三餐 %{full} 天 · 部分 %{partial} 天 · 未记 %{missing} 天
+  "8dkm0": "Three meals: %{full} · Partial: %{partial} · Missing: %{missing}",
+  // 三餐均有记录
+  noilav: "Three meals logged",
+  // 仅统计已记录的餐食，不代表全天摄入。
+  "2meu3s": "Only logged meals are included, not necessarily a full day of intake.",
+  // 前期三餐覆盖 %{days} 天 · %{value}
+  "17txxw": "Prior: %{days} days with three meals · %{value}",
 };

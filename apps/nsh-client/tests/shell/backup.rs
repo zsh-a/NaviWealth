@@ -1422,7 +1422,7 @@ fn photo_library_opens_the_linked_weight_and_its_photos() -> Result<(), String> 
     app.press_ready("id:storage-thumbnail")?;
     app.press_ready(&format!("text:Weight · {}", today()))?;
     app.wait_for("task-sheet >> label:Photo 1/1")?;
-    app.wait_for("task-sheet >> text:Edit photos")?;
+    app.wait_for("task-sheet >> label:Edit photos")?;
     Ok(())
 }
 

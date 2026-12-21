@@ -195,15 +195,9 @@ test("record deletion refreshes the loaded native prefix without losing older ro
   expect(Math.abs(app.layout(target)!.y - anchor.y)).toBeLessThan(1);
   await app.press(target);
   await app.waitFor("task-sheet >> text:Nutrition");
-  const deleteAction = "id:task-body-scroll >> label:Delete meal";
-  const action = app.layout(deleteAction);
-  const sheet = app.layout("id:task-body-scroll");
-  if (action && sheet && action.clipped) {
-    await app.scroll(
-      "id:task-body-scroll",
-      action.y + action.height / 2 - sheet.y - sheet.height / 2,
-    );
-  }
+  await app.press("id:record-more");
+  const deleteAction = "id:record-menu >> label:Delete meal";
+  await app.waitFor(deleteAction);
   await app.press(deleteAction);
   await app.waitFor("task-sheet", { state: "gone" });
   await app.waitFor("label:Records calendar · Records: 39");

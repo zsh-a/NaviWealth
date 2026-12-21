@@ -25,7 +25,7 @@ import { DailyPlot, dayIndex, type Observation } from "./daily";
 import { DiningStory } from "./dining";
 import { eventAmount } from "./event-format";
 import { short, span, weight } from "./format";
-import { coverage } from "./health-format";
+import { comparableIntake, coverage } from "./health-format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -36,7 +36,10 @@ import { SpendingStory } from "./story";
 import { Footnote, MoreLink, PageStack, Panel, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
-type MetricSummary = Pick<Summary, "current" | "selection" | "health" | "finance" | "dining">;
+type MetricSummary = Pick<
+  Summary,
+  "current" | "previous" | "selection" | "health" | "finance" | "dining"
+>;
 type Open = (route: string, params?: Record<string, NaviExtension.Json>) => void;
 
 const kcal = (value: number) => Math.round(value).toLocaleString("en-US");
@@ -69,7 +72,7 @@ function comparison(value: number | null, unit: string, versus: string) {
       : tr("%{versus}少 %{amount}", { versus, amount });
 }
 
-function cards({ finance, health, selection }: MetricSummary): Card[] {
+function cards({ finance, health, selection, previous: priorSpan }: MetricSummary): Card[] {
   const items: Card[] = [];
   const versus = comparisonLabel(selection);
   if (finance) {
@@ -119,7 +122,7 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
   }
   if (health) {
     const { daily, current, previous, goal_kcal: goal } = health;
-    const avg = (current.average ?? current.logged_average)?.kcal;
+    const avg = (current.three_meal_average ?? current.logged_average)?.kcal;
     const energy = (v: number) => `${kcal(v)} kcal`;
     const kg = (v: number) => `${v.toFixed(1)} kg`;
     const latest = [...daily].reverse().find((d) => d.weight_kg !== null);
@@ -128,8 +131,8 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
         id: "intake",
         action: "open-intake",
         route: "body",
-        label: current.complete_days
-          ? tr("完整日均摄入")
+        label: current.three_meal_days
+          ? tr("三餐覆盖日均摄入")
           : current.logged_days
             ? tr("记录日均值")
             : tr("日均摄入"),
@@ -138,12 +141,12 @@ function cards({ finance, health, selection }: MetricSummary): Card[] {
         note:
           avg === undefined
             ? null
-            : !current.complete_days
+            : !current.three_meal_days
               ? tr("仅有部分记录")
-              : goal !== null
+              : goal !== null && current.three_meal_days === daily.length
                 ? comparison(avg - goal, " kcal", tr("较目标"))
-                : previous.average
-                  ? comparison(avg - previous.average.kcal, " kcal", versus)
+                : previous.three_meal_average && comparableIntake(health, priorSpan)
+                  ? comparison(avg - previous.three_meal_average.kcal, " kcal", versus)
                   : null,
         points: daily.map(({ day, kcal: v }) => ({
           day,
@@ -574,8 +577,8 @@ export function Overview(
         query={summary}
         render={(value) => {
           const metrics = section(() => {
-            const { current, selection, health, finance, dining } = value();
-            return { current, selection, health, finance, dining };
+            const { current, previous, selection, health, finance, dining } = value();
+            return { current, previous, selection, health, finance, dining };
           });
           const selection = section(() => value().selection);
           const canWrite = computed(() => summary.data()?.notes?.items.length === 0);

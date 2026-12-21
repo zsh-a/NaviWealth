@@ -48,7 +48,7 @@ Choose **Personalize Today with AI** or ask the Agent to combine spending and he
 ]}
 ```
 
-`compose_view` accepts one to six ordered blocks with at least one reading. Choose a metric, comparison, breakdown or daily trend. The host computes figures from confirmed records. Windows end today and compare with the preceding equal number of days. The trend shows the latest seven calendar slots without filling gaps. Health averages use observed days, including partially recorded intake days. Use `summarize_health` for complete-day intake.
+`compose_view` accepts one to six ordered blocks with at least one reading. Choose a metric, comparison, breakdown or daily trend. The host computes figures from confirmed records. Windows end today and compare with the preceding equal number of days. The trend shows the latest seven calendar slots without filling gaps. Health averages use observed days, including partially recorded intake days. Use `summarize_health` for three-meal coverage.
 
 The conversation keeps the dated results. Use `{{a.current}}`, `{{b.previous}}` or `{{a.coverage}}` in prose; letters count readings, not questions. **Pin view to Today** saves the layout in this conversation. Today recalculates locally when records or the date change. **Adapt with AI** prepares a request for an alternative layout. Replacing or removing the pin does not change past messages or run any tools.
 
@@ -89,7 +89,7 @@ In a record proposal, a meal row may include `"existing_payment":{"id":"lunch-pa
 
 ## Reports and calculations
 
-Use `read_records` for pages. For whole periods of up to 3,660 days use `summarize_finances` and `summarize_health`, never a sum of visible rows. Keep currencies separate. For intake, use `average_per_complete_day`; `average_per_logged_day` also includes partial days. Missing observations never count as zero.
+Use `read_records` for pages. For whole periods of up to 3,660 days use `summarize_finances` and `summarize_health`, never a sum of visible rows. Keep currencies separate. For recorded intake, `average_per_three_meal_day` uses days with breakfast, lunch and dinner coverage. `average_per_logged_day` also includes partial logs. Report `three_meal_days`, `partial_days` and `unknown_days`; compare intake only if every day of both periods has three-meal coverage. Missing observations never count as zero.
 
 For meal-cost questions, pass `dining_currency` to `summarize_health`, for example `{"period":"week","dining_currency":"CNY"}`. Without it, a health request returns no payment data. With it, use current and previous linked meal counts, means and slot groups from the same projection as Review. Current daily evidence is limited to the latest 31 linked days, with an omission count; period totals use the entire requested span. Delivery requires an explicit flag. A missing link is not a free meal. Do not infer causation from an association.
 

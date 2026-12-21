@@ -687,82 +687,80 @@ pub fn event_host() -> impl IntoElement {
             Panel::Detail(event) => {
                 let value = event.value_label();
                 let detail = event.clone();
-                let title = copy("Event", "事件").into();
-                sheet(
-                    SheetMode::Detail,
-                    title,
-                    view()
-                        .gap_4()
-                        .child(detail_kit::identity(
-                            event_icon(event.value),
-                            event.name.clone(),
-                            format!(
-                                "{} · {}",
-                                s().short_date(event.day),
-                                clock::time_label(event.at_ms)
-                            ),
-                        ))
-                        .child(
-                            text(if value.is_empty() {
-                                copy("Recorded", "已记录").into()
-                            } else {
-                                value
+                let tools = crate::features::records::ui::detail::RecordTools::new(
+                    "event",
+                    event.id.clone(),
+                );
+                let state = active();
+                let edit = untracked(extensions::writable_kinds)
+                    .into_iter()
+                    .find(|k| k.extension_id == event.extension_id && k.kind.id == event.kind_id)
+                    .map(|kind| {
+                        let original = event.clone();
+                        Btn::primary()
+                            .icon(Icon::Pencil)
+                            .label(|| copy("Edit record", "编辑记录").into())
+                            .on_press(move || {
+                                active().set(Active(Some(Panel::Entry(
+                                    kind.clone(),
+                                    Some(Box::new(original.clone())),
+                                ))))
                             })
-                            .typo(Type::Display)
-                            .text_color(color::ink()),
-                        )
-                        .child(detail_kit::facts(
-                            copy("Details", "详情"),
-                            vec![
-                                (
-                                    copy("Time", "时间").into(),
-                                    format!(
-                                        "{} {}",
-                                        s().short_date(event.day),
-                                        clock::time_label(event.at_ms)
-                                    ),
+                            .w_full()
+                    });
+                let body = view()
+                    .gap_4()
+                    .child(detail_kit::identity(
+                        event_icon(event.value),
+                        event.name.clone(),
+                        format!(
+                            "{} · {}",
+                            s().short_date(event.day),
+                            clock::time_label(event.at_ms)
+                        ),
+                    ))
+                    .child(
+                        text(if value.is_empty() {
+                            copy("Recorded", "已记录").into()
+                        } else {
+                            value
+                        })
+                        .typo(Type::Display)
+                        .text_color(color::ink()),
+                    )
+                    .child(detail_kit::facts(
+                        copy("Details", "详情"),
+                        vec![
+                            (
+                                copy("Time", "时间").into(),
+                                format!(
+                                    "{} {}",
+                                    s().short_date(event.day),
+                                    clock::time_label(event.at_ms)
                                 ),
-                                (copy("Source", "来源").into(), event.extension_name.clone()),
-                            ],
-                        ))
-                        .child(crate::features::records::ui::gallery::editor(
-                            "event",
-                            event.id.clone(),
-                        ))
-                        .child(
-                            untracked(extensions::writable_kinds)
-                                .into_iter()
-                                .find(|k| {
-                                    k.extension_id == event.extension_id
-                                        && k.kind.id == event.kind_id
-                                })
-                                .map(|kind| {
-                                    let original = event.clone();
-                                    Btn::secondary()
-                                        .icon(Icon::Pencil)
-                                        .label(|| copy("Edit record", "编辑记录").into())
-                                        .on_press(move || {
-                                            active().set(Active(Some(Panel::Entry(
-                                                kind.clone(),
-                                                Some(Box::new(original.clone())),
-                                            ))))
-                                        })
-                                        .w_full()
-                                }),
-                        )
-                        .child(event_review_action(event.clone()))
-                        .child(record_extensions(&event))
-                        .child(crate::ui::surface::hairline(0.0))
-                        .child(detail_kit::delete_action(
-                            || copy("Delete record", "删除记录").into(),
-                            || false,
-                            move || {
-                                let record = detail.clone();
-                                spawn(delete_record(record, true));
-                            },
-                        )),
-                    view(),
+                            ),
+                            (copy("Source", "来源").into(), event.extension_name.clone()),
+                        ],
+                    ))
+                    .child(event_review_action(event.clone()))
+                    .child(record_extensions(&event));
+                let delete = detail_kit::delete_action(
+                    || copy("Delete record", "删除记录").into(),
+                    || false,
+                    move || {
+                        let record = detail.clone();
+                        spawn(delete_record(record, true));
+                    },
+                );
+                task_sheet(
+                    move || state.with(|a| a.0.is_some()),
+                    move || tools.back(close),
+                    || SheetMode::Detail,
+                    tools.header(|| copy("Event", "事件").into(), view(), close),
+                    tools.body(body, delete, close),
+                    tools.actions(view().child(edit)),
                 )
+                .into_element()
             }
         },
     )

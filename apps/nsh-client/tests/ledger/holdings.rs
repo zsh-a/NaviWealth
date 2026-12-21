@@ -393,8 +393,9 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
             .collect::<rusqlite::Result<Vec<_>>>().unwrap()
     };
     action(&mut app, "holding-trade-0")?;
-    app.wait_for("Delete trade")?;
     app.wait_for("task-sheet >> label:Photo 2/2")?;
+    app.press_ready("id:record-more")?;
+    app.wait_for("Delete trade")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete trade".into()));
     app.press_sheet_action("text:Delete trade")?;
     app.wait_for("Trade deleted")?;

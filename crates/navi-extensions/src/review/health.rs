@@ -9,17 +9,20 @@ impl ReviewHealthStats {
             || self.weight_days > days
             || self.recovery.measured_days > days
             || self.recovery.burned_days > self.recovery.measured_days
-            || self.complete_days > self.logged_days
+            || self.three_meal_days > self.logged_days
             || self.logged_average.is_some() != (self.logged_days > 0)
-            || self.average.is_some() != (self.complete_days > 0)
+            || self.three_meal_average.is_some() != (self.three_meal_days > 0)
             || self.recovery.burned_kcal.is_some() != (self.recovery.burned_days > 0)
             || self.weight_change_kg.is_some_and(|v| !v.is_finite())
         {
             return Err("Review health aggregates disagree with observed day counts".into());
         }
-        for avg in [self.average.as_ref(), self.logged_average.as_ref()]
-            .into_iter()
-            .flatten()
+        for avg in [
+            self.three_meal_average.as_ref(),
+            self.logged_average.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
         {
             if ![avg.kcal, avg.protein_g, avg.carbs_g, avg.fat_g]
                 .into_iter()
@@ -62,9 +65,9 @@ impl ReviewHealth {
         self.current.check(current_days)?;
         self.previous.check(previous_days)?;
         if self.daily.len() != current_days as usize
-            || self.daily.iter().filter(|d| d.complete).count()
-                != self.current.complete_days as usize
-            || self.daily.iter().any(|d| d.complete && d.kcal.is_none())
+            || self.daily.iter().filter(|d| d.three_meals).count()
+                != self.current.three_meal_days as usize
+            || self.daily.iter().any(|d| d.three_meals && d.kcal.is_none())
             || self.daily.iter().filter(|day| day.kcal.is_some()).count()
                 != self.current.logged_days as usize
             || self

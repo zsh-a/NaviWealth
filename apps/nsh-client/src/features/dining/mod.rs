@@ -234,8 +234,7 @@ fn save(entry: &Transaction, expected: Option<&Bill>, next: &Bill) -> Result<(),
 
 pub(crate) fn validate(c: &Connection) -> Result<(), String> {
     let invalid: bool = c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM complete_meal_days d WHERE NOT EXISTS(SELECT 1 FROM meals m WHERE m.day=d.day))
-         OR EXISTS(SELECT 1 FROM dining_bills b WHERE b.diners NOT BETWEEN 1 AND 99 OR b.delivery NOT IN (0,1)
+        "SELECT EXISTS(SELECT 1 FROM dining_bills b WHERE b.diners NOT BETWEEN 1 AND 99 OR b.delivery NOT IN (0,1)
             OR NOT EXISTS(SELECT 1 FROM meal_payments l WHERE l.transaction_id=b.transaction_id))",
         [],
         |r| r.get(0),

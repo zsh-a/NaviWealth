@@ -86,11 +86,11 @@ pub struct Intake {
     pub kcal: Vec<Option<f64>>,
     /// Days with at least one meal.
     pub logged_days: usize,
-    pub complete_days: usize,
-    /// Includes partial logs. Keep separate from the complete-day baseline.
+    pub three_meal_days: usize,
+    /// Includes partial logs. Keep separate from the three-meal average.
     pub logged_average: Option<Nutrients>,
-    /// Only days explicitly marked complete.
-    pub average: Option<Nutrients>,
+    /// Only days with breakfast, lunch and dinner coverage.
+    pub three_meal_average: Option<Nutrients>,
 }
 
 pub fn intake(summaries: &[DaySummary]) -> Intake {
@@ -98,12 +98,12 @@ pub fn intake(summaries: &[DaySummary]) -> Intake {
         .iter()
         .map(|day| (day.meals > 0).then_some(day.total.kcal))
         .collect();
-    let average = |complete_only: bool| {
+    let average = |three_only: bool| {
         let mut count = 0;
         let mut total = Nutrients::ZERO;
         for day in summaries
             .iter()
-            .filter(|day| day.meals > 0 && (!complete_only || day.complete))
+            .filter(|day| day.meals > 0 && (!three_only || day.coverage.three_meals()))
         {
             count += 1;
             total += day.total;
@@ -122,13 +122,13 @@ pub fn intake(summaries: &[DaySummary]) -> Intake {
         )
     };
     let (logged_days, logged_average) = average(false);
-    let (complete_days, average) = average(true);
+    let (three_meal_days, three_meal_average) = average(true);
     Intake {
         kcal,
         logged_days,
-        complete_days,
+        three_meal_days,
         logged_average,
-        average,
+        three_meal_average,
     }
 }
 
@@ -272,10 +272,15 @@ mod tests {
 
     #[test]
     fn unlogged_days_are_left_out_not_zero() {
+        use crate::meal::{MealCoverage, MealSlot, Occurrence};
+        let mut coverage = MealCoverage::default();
+        for slot in [MealSlot::Breakfast, MealSlot::Lunch, MealSlot::Dinner] {
+            coverage.record(slot, Occurrence::Unknown);
+        }
         let logged = |kcal: f64| DaySummary {
             total: Nutrients::new(kcal, 100.0, 200.0, 50.0),
-            meals: 2,
-            complete: true,
+            meals: 3,
+            coverage,
         };
         let week = [
             logged(2000.0),
@@ -290,18 +295,22 @@ mod tests {
         assert_eq!(intake.logged_days, 2);
         assert_eq!(intake.kcal[0], Some(2000.0));
         assert_eq!(intake.kcal[1], None);
-        let average = intake.average.unwrap();
+        let average = intake.three_meal_average.unwrap();
         assert_eq!((average.kcal, average.protein), (1800.0, 100.0));
-        assert_eq!(super::intake(&[DaySummary::default(); 7]).average, None);
+        assert_eq!(
+            super::intake(&[DaySummary::default(); 7]).three_meal_average,
+            None
+        );
         let partial = DaySummary {
-            complete: false,
+            coverage: Default::default(),
+            meals: 1,
             ..logged(600.)
         };
         let mixed = super::intake(&[partial, logged(1920.), DaySummary::default()]);
-        assert_eq!((mixed.logged_days, mixed.complete_days), (2, 1));
-        assert_eq!(mixed.average.unwrap().kcal, 1920.);
+        assert_eq!((mixed.logged_days, mixed.three_meal_days), (2, 1));
+        assert_eq!(mixed.three_meal_average.unwrap().kcal, 1920.);
         assert_eq!(mixed.logged_average.unwrap().kcal, 1260.);
-        assert_eq!(super::intake(&[partial]).average, None);
+        assert_eq!(super::intake(&[partial]).three_meal_average, None);
     }
 
     #[test]

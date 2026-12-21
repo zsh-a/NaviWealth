@@ -106,7 +106,10 @@ impl Snapshot {
                     format!("{label} · {} {}", say("goal", "目标"), fmt(g)),
                 ));
             }
+            // Partial logs are not evidence of a gap in logging.
             if recent.is_empty()
+                && !(matches!(kind, Kind::Energy | Kind::Protein)
+                    && self.meals.range(end.plus_days(-6)..=end).next().is_some())
                 && prior.len() >= 14
                 && !out.findings.iter().any(|f| f.kind == Kind::Gap)
             {

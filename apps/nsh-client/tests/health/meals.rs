@@ -136,10 +136,11 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     app.press_ready("id:extension-action-record-0")?;
     app.wait_for("task-sheet >> label:Photo 1/1")?;
     picks_a_photo(&mut app);
+    app.press_ready("task-sheet >> label:Edit photos")?;
     app.press_ready("task-sheet >> text:Add photos")?;
     app.wait_for("task-sheet >> label:Photo 2/2")?;
     app.press_ready("task-sheet >> text:Save")?;
-    app.wait_for("task-sheet >> text:Edit photos")?;
+    app.wait_for("id:record-more")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for("label:Photo 2/2")?;
     assert_eq!(model.requests().len(), 1, "local additions stay local");
@@ -246,6 +247,7 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     app.wait_for("text:300 kcal")?;
     app.press_ready("Tomato pasta")?;
     app.wait_for("text:Nutrition")?;
+    app.press_ready("id:record-more")?;
     app.press_sheet_action("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
     app.wait_for("text:No meals yet")?;
@@ -693,11 +695,14 @@ fn failed_delete_keeps_the_meal_and_failed_undo_offers_retry() -> Result<(), Str
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.press_ready("Tomato pasta")?;
+    app.press_ready("id:record-more")?;
     app.press_sheet_action("label:Delete meal")?;
     assert_eq!(dialogs.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(stored_meals(dir.path()).len(), 1);
+    app.press_ready("id:task-header >> label:Back")?;
     app.wait_for("text:Nutrition")?;
     db.execute_batch("DROP TRIGGER reject_delete; CREATE TRIGGER reject_undo BEFORE INSERT ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
+    app.press_ready("id:record-more")?;
     app.press_sheet_action("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
     assert!(stored_meals(dir.path()).is_empty());

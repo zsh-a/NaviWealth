@@ -29,12 +29,29 @@ fn weekly_intake_labels_partial_days_and_past_weeks_stay_empty() -> Result<(), S
     action(&mut app, "open-intake")?;
     app.wait_for("text:300 kcal/day")?;
     app.wait_for("text:Logged average")?;
-    app.wait_for("text:/^Complete: 0 · Partial: 1/")?;
-    app.wait_for("text:Partial logs only. Mark a day complete from a meal’s details.")?;
+    app.wait_for("text:/^Three meals: 0 · Partial: 1/")?;
+    app.wait_for("text:Only logged meals are included, not necessarily a full day of intake.")?;
     action(&mut app, "older")?;
     app.wait_for("text:No meal or weight records this period.")?;
     action(&mut app, "newer")?;
     app.wait_for("text:300 kcal/day")?;
+    Ok(())
+}
+
+#[test]
+fn review_uses_distinct_main_meals_and_counts_snacks_without_confirmation() -> Result<(), String> {
+    use navi_health::meal::MealSlot::*;
+    let meals = [Breakfast, Lunch, Dinner, Snack].map(|slot| {
+        let mut meal = food_meal(&format!("{slot:?}"), 100., Nutrients::new(200., 0., 0., 0.));
+        meal.slot = slot;
+        meal
+    });
+    let (mut app, _) = start(meal_entries(&meals), None);
+    current_week(&mut app)?;
+    action(&mut app, "open-intake")?;
+    app.wait_for("text:Average on three-meal days")?;
+    app.wait_for("text:800 kcal/day")?;
+    app.wait_for("text:/^Three meals: 1 · Partial: 0/")?;
     Ok(())
 }
 

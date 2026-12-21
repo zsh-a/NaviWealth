@@ -44,9 +44,14 @@ test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关�
   await sheet("保存账目");
   await app.waitFor("text:已记下支出");
   await tap("text:午间牛肉面");
-  await sheet("确认全天已记全");
-  await app.waitFor("task-sheet >> text:改为部分记录");
-  await sheet("选择付款");
+  expect(app.shows("task-sheet >> text:确认全天已记全")).toBe(false);
+  await app.waitFor("task-sheet >> text:营养构成");
+  expect(app.shows("task-sheet >> text:删除这餐")).toBe(false);
+  await app.screenshot(".nsh/meal-clean.png");
+  await tap("id:record-more");
+  await app.waitFor("task-sheet >> text:删除这餐");
+  await app.screenshot(".nsh/meal-more.png");
+  await sheet("关联付款");
   await tap("task-sheet >> label:前一天");
   await app.waitFor("task-sheet >> text:当天没有可关联的付款。");
   await tap("task-sheet >> label:后一天");
@@ -62,7 +67,7 @@ test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关�
   await app.waitFor("text:1 笔支出");
   await tap("label:回顾");
   await choosePeriod(app, "本周");
-  await app.waitFor("id:review-metric-intake >> text:600 kcal");
+  await app.waitFor("id:review-metric-intake >> text:450 kcal");
   await tap("id:extension-action-dining");
   await app.waitFor("text:已关联 1/2 餐 · 每餐 ¥26.25");
   await app.waitFor("text:其中：标为外卖");
@@ -77,15 +82,16 @@ test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关�
   await app.screenshot(".nsh/dining-review.png");
   await tap(day);
   await tap("text:午间牛肉面");
+  await tap("id:record-more");
   await sheet("分摊或解除关联");
   await sheet("解除关联");
-  await app.waitFor("task-sheet >> text:关联这笔付款");
+  await app.waitFor("task-sheet >> text:营养构成");
   expect(app.shows("task-sheet >> text:已关联付款")).toBe(false);
   await close();
   await app.back();
   await app.waitFor("id:extension-action-dining", { state: "gone" });
   await tap("id:extension-action-open-intake");
-  await app.waitFor("text:完整 1 天 · 部分 1 天 · 未记 4 天");
+  await app.waitFor("text:三餐 0 天 · 部分 2 天 · 未记 4 天");
   await app.screenshot(".nsh/dining-coverage.png");
 }, 120000);
 
@@ -144,7 +150,7 @@ test("记录多图按顺序浏览，编辑后刷新预览", async () => {
   await tap("id:record-viewer >> label:关闭");
   await tap("text:午间牛肉面");
   await app.waitFor("task-sheet >> label:照片 5/5");
-  await tap("task-sheet >> text:编辑照片");
+  await tap("task-sheet >> label:编辑照片");
   await app.screenshot(".nsh/record-edit.png");
   const first = "task-sheet >> label:照片 1/5";
   let removeAt = 1;
@@ -163,6 +169,8 @@ test("记录多图按顺序浏览，编辑后刷新预览", async () => {
   await app.waitFor("text:+1");
   await app.screenshot(".nsh/record-reordered.png");
   await tap("text:昨天的早餐");
+  await tap("id:record-more");
+  await tap("id:record-menu >> text:添加照片");
   await tap("task-sheet >> label:图片库");
   await tap("label:照片 1");
   await tap("label:照片 2");

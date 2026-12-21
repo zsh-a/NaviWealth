@@ -251,7 +251,7 @@ impl Snapshot {
         for offset in 1..=35 {
             let day = self.today.plus_days(-offset);
             let mut sample = Daily::default();
-            if let Some(m) = self.meals.get(&day).filter(|s| s.meals > 0) {
+            if let Some(m) = self.meals.get(&day).filter(|s| s.coverage.three_meals()) {
                 sample.kcal = Some(m.total.kcal.round() as i64);
                 sample.protein = Some((m.total.protein * 10.).round() as i64);
             }

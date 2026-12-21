@@ -308,7 +308,8 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
     record(&mut app, "Lunch payment")?;
-    app.wait_for("task-sheet >> text:Around the same time")?;
+    app.wait_for("task-sheet >> text:Spending")?;
+    assert!(!app.shows("task-sheet >> text:Tomato pasta"));
     assert!(!app.shows("label:Amount"));
     let detail = app
         .screen()
@@ -321,8 +322,12 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
         "read-only details use the screen without reserving a keyboard: {:?}",
         detail.bounds
     );
+    app.press_ready("id:record-more")?;
+    app.press_sheet_action("text:Choose a meal")?;
     app.press_ready("task-sheet >> text:Tomato pasta")?;
     app.wait_for("task-sheet >> text:Nutrition")?;
+    app.press_ready("id:record-more")?;
+    app.press_sheet_action("text:Choose a payment")?;
     app.press_ready("task-sheet >> text:Lunch payment")?;
     app.wait_for("task-sheet >> text:Spending")?;
     assert!(!app.shows("label:Amount"));
@@ -333,6 +338,7 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
         .unwrap()
     };
     assert_eq!(linked(), 0);
+    app.press_ready("id:record-more")?;
     app.press_sheet_action("text:Choose a meal")?;
     app.press_sheet_action("label:Previous day")?;
     app.wait_for("task-sheet >> text:No unlinked meals on this date.")?;
@@ -489,6 +495,7 @@ fn deleting_and_restoring_a_meal_preserves_the_other_timeline_cells() -> Result<
     let before = remaining(&app);
     tab::press(&mut app, "pane-records", last)?;
     app.wait_for("text:Nutrition")?;
+    app.press_ready("id:record-more")?;
     app.press_sheet_action("label:Delete meal")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for_gone(last, GONE)?;

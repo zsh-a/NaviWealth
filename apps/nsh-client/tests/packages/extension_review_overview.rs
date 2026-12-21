@@ -1440,6 +1440,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:Event")?;
     app.wait_for("text:Original B12")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete record".into()));
+    app.press_ready("id:record-more")?;
     app.press_ready("text:Delete record")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Records: 10")?;

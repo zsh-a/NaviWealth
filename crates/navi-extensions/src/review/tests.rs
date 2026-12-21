@@ -8,9 +8,9 @@ pub(crate) fn manifest() -> Manifest {
 
 fn summary() -> ReviewSummary {
     let recovery = json!({"measured_days":0,"sleep_seconds":null,"sleep_score":null,"resting_hr":null,"hrv_ms":null,"body_battery_high":null,"steps":null,"stress_avg":null,"burned_kcal":null,"burned_days":0});
-    let previous = json!({"complete_days":0,"logged_average":null,"logged_days":0,"average":null,"weight_days":0,"weight_change_kg":null,"recovery":recovery});
-    let current = json!({"complete_days":1,"logged_average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"logged_days":1,"average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"weight_days":1,"weight_change_kg":-0.2,"recovery":recovery});
-    let daily: Vec<_> = (1..=5).map(|day| json!({"day":format!("2026-12-{day:02}"),"complete":day==5,"kcal":if day==5 {json!(340)} else {Value::Null},"weight_kg": if day==5 {json!(65.0)} else {Value::Null}})).collect();
+    let previous = json!({"three_meal_days":0,"logged_average":null,"logged_days":0,"three_meal_average":null,"weight_days":0,"weight_change_kg":null,"recovery":recovery});
+    let current = json!({"three_meal_days":1,"logged_average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"logged_days":1,"three_meal_average":{"kcal":340.0,"protein_g":15.0,"carbs_g":30.0,"fat_g":17.0},"weight_days":1,"weight_change_kg":-0.2,"recovery":recovery});
+    let daily: Vec<_> = (1..=5).map(|day| json!({"day":format!("2026-12-{day:02}"),"three_meals":day==5,"kcal":if day==5 {json!(340)} else {Value::Null},"weight_kg": if day==5 {json!(65.0)} else {Value::Null}})).collect();
     let spending = json!({"current_minor":"100","current_records":1,"previous_minor":"0","previous_records":0,"change_label":null,"category_count":1,"categories":[{"current_present":true,"previous_present":false,"name":"Meals","account":"支出:餐饮","current_minor":"100","previous_minor":"0"}]});
     let income = json!({"current_minor":"1000","current_records":1,"previous_minor":"0","previous_records":0,"change_label":null,"category_count":0,"categories":[]});
     serde_json::from_value(json!({
@@ -80,7 +80,7 @@ pub(crate) fn large_summary() -> ReviewSummary {
     });
     let health = summary.health.as_mut().unwrap();
     health.daily.extend((6..=31).map(|day| ReviewDay {
-        complete: false,
+        three_meals: false,
         day: format!("2026-12-{day:02}"),
         kcal: None,
         weight_kg: None,
@@ -1944,10 +1944,10 @@ fn selected_projection_is_strict_and_money_is_exact() {
         ("/finance/spending/categories/0/current_minor", json!(100)),
         ("/finance/spending/category_count", json!(2)),
         ("/health/current/logged_days", json!(2)),
-        ("/health/current/complete_days", json!(0)),
-        ("/health/daily/0/complete", json!(true)),
+        ("/health/current/three_meal_days", json!(0)),
+        ("/health/daily/0/three_meals", json!(true)),
         ("/health/previous/weight_days", json!(6)),
-        ("/health/current/average", json!(null)),
+        ("/health/current/three_meal_average", json!(null)),
         ("/health/current/recovery/sleep_seconds", json!(1234.0)),
         ("/health/daily/0/day", json!("2026-12-02")),
         ("/health/daily/4/weight_kg", json!(405.0)),

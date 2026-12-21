@@ -66,6 +66,7 @@ fn deleting_a_weight_can_be_undone() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
+    app.press_ready("id:record-more")?;
     app.press_ready("Delete weight")?;
     app.wait_for("Weight deleted")?;
     assert!(stored_weights(dir.path()).is_empty());
@@ -268,7 +269,7 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
     app.wait_for("text:18.3%")?;
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.wait_for("Log weight")?;
+    app.wait_for("id:record-more")?;
     let dates: Vec<_> = app
         .screen()
         .layout_nodes()
@@ -285,6 +286,7 @@ fn body_summary_joins_by_day_and_dates_old_measurements() -> Result<(), String> 
         "the kept measurement is explicitly dated"
     );
     // A new weight opens the native weight editor directly without writing until saved.
+    app.press_ready("id:record-more")?;
     app.press_ready("task-sheet >> Log weight")?;
     app.wait_for("Save weight")?;
     app.press_ready("label:Close")?;

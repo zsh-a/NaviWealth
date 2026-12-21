@@ -10,7 +10,7 @@ use super::{
     rows::{category_label, transaction_title},
 };
 use crate::{
-    features::{dining, finance::ui::currency},
+    features::finance::ui::currency,
     i18n::{catalog::copy, s},
     infrastructure::clock,
     shell::{
@@ -268,10 +268,6 @@ pub(super) fn body(
         }))
         .child(hairline(0.0))
         .child(divided(facts))
-        .child(crate::features::records::ui::gallery::editor(
-            "transaction",
-            entry.id.clone(),
-        ))
         .child(linked_fact(
             copy("Ask about this entry", "问问这笔记录").into(),
             String::new(),
@@ -292,13 +288,6 @@ pub(super) fn body(
             },
         ))
         .child(record_extensions(entry.id.clone(), open, panel))
-        .child(entry.purchase().map(|_| {
-            dining::ui::links(
-                Detail::Transaction(entry.id.clone()),
-                Day(entry.at.date()),
-                move || open.set(None),
-            )
-        }))
 }
 
 pub(super) fn delete_section(

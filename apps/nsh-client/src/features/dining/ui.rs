@@ -18,52 +18,11 @@ use crate::{
         components::detail_kit as kit,
         presentation::{self, Detail, Link},
     },
-    ui::{
-        Btn, Icon, IconBtn, Type, Typo, color, feedback::storage_error, surface::hairline,
-        toggle::checkbox_row,
-    },
+    ui::{Btn, Icon, IconBtn, Type, Typo, color, feedback::storage_error, toggle::checkbox_row},
 };
 use navi_finance::journal::Transaction;
 use navi_health::meal::{Day, Meal};
 use nsh_core::prelude::*;
-
-pub(crate) fn completion(day: Day) -> impl IntoElement {
-    dynamic(move || {
-        let summary = meals::summary(day);
-        let title = if summary.complete {
-            copy("Full day logged", "全天已记全")
-        } else {
-            copy("Partial day", "部分记录")
-        };
-        let action = if summary.complete {
-            copy("Reopen day", "改为部分记录")
-        } else {
-            copy("Mark day complete", "确认全天已记全")
-        };
-        view()
-            .gap_1()
-            .child(kit::fact(
-                format!("{} · {title}", s().short_date(day)),
-                format!(
-                    "{} {} · {} {}",
-                    summary.meals,
-                    copy("meals", "餐"),
-                    format::kcal(summary.total.kcal),
-                    s().kcal
-                ),
-            ))
-            .child(
-                Btn::secondary()
-                    .label(move || action.into())
-                    .on_press(move || {
-                        if let Err(error) = meals::set_complete(day, !summary.complete) {
-                            storage_error(error)
-                        }
-                    }),
-            )
-            .into_element()
-    })
-}
 
 fn hint(label: impl Into<SharedString>) -> impl IntoElement {
     text(label.into())
@@ -302,21 +261,32 @@ fn date_selector(day: Signal<Day>, editing: bool) -> impl IntoElement {
         )
 }
 
+pub(crate) fn manage_label(source: &Detail) -> &'static str {
+    super::observe_changes();
+    match source {
+        Detail::Meal(id) if matches!(db::with(|c| super::for_meal(c, id)), Some(Ok(Some(_)))) => {
+            copy("Split or unlink", "分摊或解除关联")
+        }
+        Detail::Meal(_) => copy("Choose a payment", "关联付款"),
+        Detail::Transaction(id)
+            if matches!(db::with(|c| super::for_payment(c, id)), Some(Ok(Some(_)))) =>
+        {
+            copy("Manage linked meals", "管理关联餐食")
+        }
+        Detail::Transaction(_) => copy("Choose a meal", "关联餐食"),
+    }
+}
+
 pub(crate) fn links(
     source: Detail,
     day: Day,
     close: impl Fn() + Copy + 'static,
+    manage: bool,
+    done: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     let date = signal(day);
-    let expanded = signal(false);
     let selected = signal(None::<(String, String)>);
     let limit = signal(8usize);
-    let reset = move || {
-        selected.set(None);
-        expanded.set(false);
-        date.set(day);
-        limit.set(8);
-    };
     dynamic(move || {
         super::observe_changes();
         let entries = ledger::transactions_snapshot();
@@ -345,7 +315,7 @@ pub(crate) fn links(
                     if let Some(t) = entries.iter().find(|t| t.id == bill.payment) {
                         pairs.push(pair(t));
                     }
-                } else {
+                } else if manage {
                     let start = entries.partition_point(|t| t.at.date() < day.0);
                     candidates.extend(
                         entries[start..]
@@ -371,29 +341,34 @@ pub(crate) fn links(
                 if let Some(bill) = &linked {
                     pairs.extend(bill.meals.iter().filter_map(|m| meals::get(m)).map(pair));
                 }
-                candidates.extend(
-                    meals::on(day)
-                        .into_iter()
-                        .filter(|m| {
-                            matches!(db::with(|c| super::for_meal(c, &m.id)), Some(Ok(None)))
-                        })
-                        .map(pair),
-                );
+                if manage {
+                    candidates.extend(
+                        meals::on(day)
+                            .into_iter()
+                            .filter(|m| {
+                                matches!(db::with(|c| super::for_meal(c, &m.id)), Some(Ok(None)))
+                            })
+                            .map(pair),
+                    );
+                }
             }
         }
         candidates.sort_by_key(|p| minutes(&p.meal, &p.payment));
-        let open = expanded.get();
+
         let mut content = view().gap_1();
         let row = |p: Pair, confirmed: bool| {
             let key = (p.meal.id.clone(), p.payment.id.clone());
             let active = editing.as_ref() == Some(&key);
             let mut controls =
                 view().child(p.row(if confirmed { linked.as_ref() } else { None }, close));
-            if active {
+            if !manage {
+                return controls;
+            }
+            if active || (confirmed && from_meal) {
                 let Some(Ok(old)) = db::with(|c| super::for_payment(c, &p.payment.id)) else {
                     return controls.child(hint(copy("Could not load links", "无法读取关联")));
                 };
-                controls = controls.child(p.edit(old, confirmed, reset));
+                controls = controls.child(p.edit(old, confirmed, done));
             } else {
                 controls = controls.child(
                     Btn::ghost()
@@ -424,18 +399,12 @@ pub(crate) fn links(
                 view().children(pairs.into_iter().map(|p| row(p, true))),
             ));
         }
-        if !from_meal || !has_links {
-            if open {
-                content = content.child(date_selector(date, editing.is_some()));
-            } else {
-                candidates.retain(|p| minutes(&p.meal, &p.payment) <= 15);
-            }
+        if manage && (!from_meal || !has_links) {
+            content = content.child(date_selector(date, editing.is_some()));
             let total = candidates.len();
             if total > 0 {
                 content = content.child(kit::group(
-                    if !open {
-                        copy("Around the same time", "同一时间")
-                    } else if from_meal {
+                    if from_meal {
                         copy("Choose a payment", "选择付款")
                     } else {
                         copy("Choose a meal", "选择餐食")
@@ -443,11 +412,11 @@ pub(crate) fn links(
                     view().children(
                         candidates
                             .into_iter()
-                            .take(if open { limit.get() } else { 1 })
+                            .take(limit.get())
                             .map(|p| row(p, false)),
                     ),
                 ));
-            } else if open {
+            } else {
                 content = content.child(hint(if from_meal {
                     copy(
                         "No eligible payments on this date.",
@@ -457,39 +426,13 @@ pub(crate) fn links(
                     copy("No unlinked meals on this date.", "当天没有未关联的餐食。")
                 }));
             }
-            if open && total > limit.get() {
+            if total > limit.get() {
                 content = content.child(
                     Btn::ghost()
                         .label(|| copy("Show more", "查看更多").into())
                         .on_press(move || limit.update(|n| *n += 8)),
                 );
             }
-            if editing.is_some() {
-                return content.into_element();
-            }
-            content = content.child(hairline(0.0)).child(
-                Btn::ghost()
-                    .label(move || {
-                        if open {
-                            copy("Close list", "收起列表")
-                        } else if from_meal {
-                            copy("Choose a payment", "选择付款")
-                        } else if has_links {
-                            copy("Link another meal", "再关联一餐")
-                        } else {
-                            copy("Choose a meal", "选择餐食")
-                        }
-                        .into()
-                    })
-                    .on_press(move || {
-                        if open {
-                            reset()
-                        } else {
-                            selected.set(None);
-                            expanded.set(true)
-                        }
-                    }),
-            );
         }
         content.into_element()
     })

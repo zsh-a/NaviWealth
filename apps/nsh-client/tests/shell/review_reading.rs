@@ -80,11 +80,15 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
         meal.day = today().plus_days(offset);
         meal.foods[0].grams = grams;
         navi_health::store::save_meal(&db, &meal).unwrap();
-        db.execute(
-            "INSERT INTO complete_meal_days(day) VALUES(?1)",
-            [meal.day.to_string()],
-        )
-        .unwrap();
+        for (suffix, slot) in [
+            ("morning", navi_health::meal::MealSlot::Breakfast),
+            ("evening", navi_health::meal::MealSlot::Dinner),
+        ] {
+            meal.id = format!("review-meal{offset}-{suffix}");
+            meal.slot = slot;
+            meal.foods[0].grams = 100.;
+            navi_health::store::save_meal(&db, &meal).unwrap();
+        }
     }
     db.execute_batch(
         "INSERT INTO dining_bills VALUES('dinner',2,0);
@@ -137,10 +141,10 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
     };
     let sent = String::from_utf8_lossy(body);
     assert!(sent.contains("top_category"));
-    assert!(sent.contains("Intake per complete day (1/7)") && sent.contains("301 kcal"));
-    assert!(sent.contains("Previous intake per complete day (1/7)") && sent.contains("175 kcal"));
+    assert!(sent.contains("Intake per three-meal day (1/7)") && sent.contains("501 kcal"));
+    assert!(sent.contains("Previous intake per three-meal day (1/7)") && sent.contains("375 kcal"));
     assert!(sent.contains("Linked meal cost") && sent.contains("¥60.00"));
-    assert!(sent.contains("Complete / partial / unlogged days"));
+    assert!(sent.contains("Three meals / partial / unlogged days"));
     assert!(!sent.contains("Tomato pasta") && !sent.contains("review-meal-7"));
     assert!(sent.contains("ext:reading-fact-fixture.period-value") && sent.contains("77"));
     assert!(!sent.contains("Dinner") && !sent.contains("Private note fixture"));

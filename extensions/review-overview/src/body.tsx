@@ -15,7 +15,7 @@ import {
 import { computed, fontScale, signal, View, windowSize } from "nsh";
 import { DailyPlot, DayLink } from "./daily";
 import { dated, measured, span, weight } from "./format";
-import { chartable, coverage, intake, oneDecimal, sleep } from "./health-format";
+import { chartable, comparableIntake, coverage, intake, oneDecimal, sleep } from "./health-format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -118,13 +118,13 @@ function Intake(props: {
     health().daily.filter((row) => row.kcal !== null || row.weight_kg !== null),
   );
   const points = computed(() =>
-    health().daily.map(({ day, kcal: value, complete }) => ({
+    health().daily.map(({ day, kcal: value, three_meals }) => ({
       day,
       value,
       amount:
         value === null
           ? null
-          : `${Math.round(value).toLocaleString("en-US")} kcal${complete ? ` · ${tr("已记全")}` : ""}`,
+          : `${Math.round(value).toLocaleString("en-US")} kcal${three_meals ? ` · ${tr("三餐均有记录")}` : ""}`,
     })),
   );
   const selected = () => points().find((point) => point.day === props.day);
@@ -133,8 +133,10 @@ function Intake(props: {
       .daily.filter((row) => row.weight_kg !== null)
       .map((row) => row.day),
   );
+  const goal = () =>
+    health().current.three_meal_days === health().daily.length ? health().goal_kcal : null;
   const maximum = computed(() =>
-    Math.max(1, health().goal_kcal ?? 0, ...points().map((point) => point.value ?? 0)),
+    Math.max(1, goal() ?? 0, ...points().map((point) => point.value ?? 0)),
   );
   const safe = () => maximum() <= 1e12;
   return (
@@ -158,7 +160,7 @@ function Intake(props: {
             unit="kcal"
             points={points()}
             max={maximum()}
-            goal={health().goal_kcal ?? undefined}
+            goal={goal() ?? undefined}
             marks={marks()}
             onDay={props.onDay}
           />
@@ -170,7 +172,7 @@ function Intake(props: {
             intake
             onInspect={props.onInspect}
             marks={marks()}
-            goal={health().goal_kcal}
+            goal={goal()}
             onDay={props.onDay}
           />
         </If>
@@ -226,7 +228,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
           const trend = () => summary().trend;
           const current = () => health().current;
           const prior = () => health().previous;
-          const nutrients = () => current().average ?? current().logged_average;
+          const nutrients = () => current().three_meal_average ?? current().logged_average;
           const openDay = (day: string) =>
             props.run({ type: "open-review-day", selection: summary().selection, day });
           // The selected month can have 31 days; the separate rolling window only has 30.
@@ -262,17 +264,17 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
             >
               <Metric
                 scale="lead"
-                label={current().complete_days ? tr("完整日均摄入") : tr("记录日均值")}
+                label={current().three_meal_days ? tr("三餐覆盖日均摄入") : tr("记录日均值")}
                 value={intake(current())}
                 caption={coverage(current(), health().daily.length)}
               />
-              <If when={!current().complete_days && current().logged_days > 0}>
-                <Footnote>{tr("仅有部分记录。可在餐食详情确认当天已记全。")}</Footnote>
+              <If when={!current().three_meal_days && current().logged_days > 0}>
+                <Footnote>{tr("仅统计已记录的餐食，不代表全天摄入。")}</Footnote>
               </If>
-              <If when={current().complete_days > 0 && prior().complete_days > 0}>
+              <If when={comparableIntake(health(), summary().previous)}>
                 <Footnote>
-                  {tr("前期完整 %{days} 天 · %{value}", {
-                    days: prior().complete_days,
+                  {tr("前期三餐覆盖 %{days} 天 · %{value}", {
+                    days: prior().three_meal_days,
                     value: intake(prior()),
                   })}
                 </Footnote>

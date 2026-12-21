@@ -229,6 +229,14 @@ fn editor(
         last_income.get_untracked(),
     ));
     let error = signal(None::<String>);
+    let mut tools =
+        crate::features::records::ui::detail::RecordTools::new("transaction", existing.id.clone());
+    if existing.purchase().is_some() {
+        tools = tools.with_dining(
+            crate::shell::presentation::Detail::Transaction(existing.id.clone()),
+            navi_health::meal::Day(existing.at.date()),
+        );
+    }
     let asking = signal(false);
     let close = move || {
         if asking.get_untracked() {
@@ -368,42 +376,45 @@ fn editor(
         }
         false
     };
-    let header = navigable_header(
-        move || {
-            match panel.get() {
-                Panel::Detail => {
-                    if editable {
-                        kind.label(s())
-                    } else {
-                        s().transactions
-                    }
-                }
-                Panel::Main => s().edit_transaction,
-                Panel::Own => s().own_account,
-                Panel::Other => s().to_account,
-                Panel::Category => s().category,
-                Panel::Date => s().transaction_date,
-                Panel::Details => s().transaction_details,
-            }
-            .into()
-        },
-        move || panel.get() != Panel::Detail && !(edit && panel.get() == Panel::Main),
-        move || {
-            if panel.get() == Panel::Detail {
-                s().close.into()
-            } else {
-                s().cancel.into()
-            }
-        },
-        close,
-    );
+    let title = move || {
+        match panel.get() {
+            Panel::Detail if editable => kind.label(s()),
+            Panel::Detail => s().transactions,
+            Panel::Main => s().edit_transaction,
+            Panel::Own => s().own_account,
+            Panel::Other => s().to_account,
+            Panel::Category => s().category,
+            Panel::Date => s().transaction_date,
+            Panel::Details => s().transaction_details,
+        }
+        .into()
+    };
+    let header = dynamic(move || {
+        if panel.get() == Panel::Detail {
+            tools.header(title, view(), close).into_element()
+        } else {
+            navigable_header(
+                title,
+                move || !(edit && panel.get() == Panel::Main),
+                || s().cancel.into(),
+                close,
+            )
+            .into_element()
+        }
+    });
     let body = dynamic(move || {
         let selected = panel.get();
         untracked(move || match selected {
-            Panel::Detail => view()
-                .gap_3()
-                .child(super::detail::body(kept.with(|t| t.clone()), open, panel))
-                .child(super::detail::delete_section(delete, asking))
+            Panel::Detail => tools
+                .body(
+                    super::detail::body(kept.get(), open, panel),
+                    crate::shell::components::detail_kit::delete_action(
+                        || s().delete_transaction.into(),
+                        move || asking.get(),
+                        delete,
+                    ),
+                    close,
+                )
                 .into_element(),
             Panel::Main => {
                 let focus = element_ref();
@@ -522,7 +533,7 @@ fn editor(
         }))
         .child(note(move || error.get().map(Into::into), || true))
         .child(when(
-            move || panel.get() == Panel::Detail && editable,
+            move || panel.get() == Panel::Detail && editable && tools.reading(),
             move || {
                 Btn::primary()
                     .icon(crate::ui::Icon::Pencil)
@@ -559,7 +570,7 @@ fn editor(
     track_record_scroll();
     task_sheet(
         move || open.get().is_some(),
-        close,
+        move || tools.back(close),
         move || match panel.get() {
             Panel::Detail | Panel::Date => SheetMode::Detail,
             Panel::Main | Panel::Details => SheetMode::Compact,

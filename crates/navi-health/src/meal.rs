@@ -188,8 +188,54 @@ impl Meal {
 pub struct DaySummary {
     pub total: Nutrients,
     pub meals: usize,
-    /// Explicitly confirmed by the owner, never inferred from slots or calories.
-    pub complete: bool,
+    pub coverage: MealCoverage,
+}
+
+/// Coverage describes the log, never the owner's actual intake. Capture time
+/// is not an eating time for backfilled meals.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MealCoverage {
+    slots: [bool; 3],
+    earliest: Option<jiff::civil::Time>,
+    latest: Option<jiff::civil::Time>,
+    untimed: bool,
+}
+
+impl MealCoverage {
+    pub fn record(&mut self, slot: MealSlot, occurrence: Occurrence) {
+        let index = match slot {
+            MealSlot::Breakfast => 0,
+            MealSlot::Lunch => 1,
+            MealSlot::Dinner => 2,
+            MealSlot::Snack => return,
+        };
+        self.slots[index] = true;
+        if let Occurrence::At(time) = occurrence {
+            self.earliest = Some(self.earliest.map_or(time, |t| t.min(time)));
+            self.latest = Some(self.latest.map_or(time, |t| t.max(time)));
+        } else {
+            self.untimed = true;
+        }
+    }
+
+    pub fn three_meals(self) -> bool {
+        // When every main meal has an explicit time, reject a single
+        // sitting split into records with different labels.
+        self.slots.iter().all(|seen| *seen)
+            && (self.untimed
+                || self
+                    .earliest
+                    .zip(self.latest)
+                    .is_some_and(|(first, last)| last.duration_since(first).as_secs() >= 4 * 3600))
+    }
+}
+
+impl DaySummary {
+    pub fn record(&mut self, meal: &Meal) {
+        self.total += meal.total();
+        self.meals += 1;
+        self.coverage.record(meal.slot, meal.occurrence);
+    }
 }
 
 /// The meals of `day`, ordered by local occurrence, then capture.
@@ -210,14 +256,11 @@ pub fn meals_of(
 
 /// What `day`'s meals add up to.
 pub fn summarize<'a>(meals: impl IntoIterator<Item = &'a Meal>, day: Day) -> DaySummary {
-    meals
-        .into_iter()
-        .filter(|meal| meal.day == day)
-        .fold(DaySummary::default(), |summary, meal| DaySummary {
-            total: summary.total + meal.total(),
-            meals: summary.meals + 1,
-            complete: false,
-        })
+    let mut summary = DaySummary::default();
+    for meal in meals.into_iter().filter(|meal| meal.day == day) {
+        summary.record(meal);
+    }
+    summary
 }
 
 /// One meal's stored form: a database row's body.
@@ -249,6 +292,29 @@ fn checked(read: serde_json::Result<Meal>) -> Option<Meal> {
 mod tests {
     use super::*;
     use crate::nutrition::FoodSource;
+
+    #[test]
+    fn coverage_distinguishes_meal_slots_and_explicit_times_from_backfill() {
+        use MealSlot::*;
+        let mut meals = [Breakfast, Lunch, Lunch, Snack].map(|slot| {
+            let mut m = meal("a", "2026-12-01", 0, 100.);
+            m.slot = slot;
+            m
+        });
+        let summary = |rows: &[Meal]| summarize(rows, day("2026-12-01"));
+        assert!(!summary(&meals).coverage.three_meals());
+        meals[2].slot = Dinner;
+        assert!(summary(&meals).coverage.three_meals());
+        assert_eq!(summary(&meals).total.kcal, 400.);
+        for (m, hour) in meals.iter_mut().zip([10, 11, 12, 20]) {
+            m.occurrence = Occurrence::At(jiff::civil::time(hour, 0, 0, 0));
+        }
+        assert!(!summary(&meals).coverage.three_meals());
+        meals[2].occurrence = Occurrence::At(jiff::civil::time(14, 0, 0, 0));
+        assert!(summary(&meals).coverage.three_meals());
+        meals[0].day = meals[0].day.plus_days(-1);
+        assert!(!summary(&meals).coverage.three_meals());
+    }
 
     fn day(text: &str) -> Day {
         text.parse().unwrap()

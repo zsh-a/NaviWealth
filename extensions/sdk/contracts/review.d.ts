@@ -180,18 +180,18 @@ export type ReviewDining = {
   days: { day: string; linked: ReviewDiningGroup }[];
 };
 export type ReviewHealthStats = {
-  complete_days: number;
+  three_meal_days: number;
   logged_average: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null;
   logged_days: number;
-  /** Only explicitly confirmed complete days. */
-  average: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null;
+  /** Recorded intake on days with breakfast, lunch and dinner coverage. */
+  three_meal_average: { kcal: number; protein_g: number; carbs_g: number; fat_g: number } | null;
   weight_days: number;
   weight_change_kg: number | null;
   recovery: ReviewRecovery;
 };
 export type ReviewDay = {
   day: string;
-  complete: boolean;
+  three_meals: boolean;
   kcal: number | null;
   weight_kg: number | null;
 };

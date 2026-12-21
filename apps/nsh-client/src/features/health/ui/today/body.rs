@@ -11,7 +11,7 @@ use crate::{
     shell::components::detail_kit,
     ui::{
         Icon, Type, Typo, color,
-        sheet::{SheetMode, sheet_header, task_sheet},
+        sheet::{SheetMode, task_sheet},
         surface::disclosure,
         toast::show_toast,
     },
@@ -33,7 +33,8 @@ pub fn body_overview(
     let more = signal(false);
     let error = signal(false);
     let close = move || body_open.set(None);
-    let header = sheet_header(|| s().body_metrics.into(), None, || s().close.into(), close);
+    let tools = crate::features::records::ui::detail::RecordTools::new("weight", day.to_string());
+    let header = tools.header(|| s().body_metrics.into(), view(), close);
     let body = dynamic(move || {
         let Some(d) = data.get() else {
             return view().into_element();
@@ -147,16 +148,7 @@ pub fn body_overview(
                 }
             },
         ));
-    let actions = view()
-        .flex_row()
-        .gap_2()
-        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-        .child(detail_kit::action(
-            Icon::Pencil,
-            || s().edit_weight.into(),
-            true,
-            move || weight_open.set(Some(day)),
-        ))
+    let menu = view()
         .child(when(
             move || day < clock::today() && weights::on(clock::today()).is_none(),
             move || {
@@ -170,22 +162,32 @@ pub fn body_overview(
                     },
                 )
             },
+        ))
+        .child(delete);
+    let actions = view()
+        .flex_row()
+        .gap_2()
+        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
+        .child(detail_kit::action(
+            Icon::Pencil,
+            || s().edit_weight.into(),
+            true,
+            move || weight_open.set(Some(day)),
         ));
     task_sheet(
         move || body_open.get().is_some(),
-        close,
+        move || tools.back(close),
         || SheetMode::Detail,
         header,
-        view()
-            .gap_3()
-            .child(body)
-            .child(crate::features::records::ui::gallery::editor(
-                "weight",
-                day.to_string(),
-            ))
-            .child(record_extensions(day, body_open, weight_open))
-            .child(delete),
-        actions,
+        tools.body(
+            view()
+                .gap_3()
+                .child(body)
+                .child(record_extensions(day, body_open, weight_open)),
+            menu,
+            close,
+        ),
+        tools.actions(actions),
     )
 }
 

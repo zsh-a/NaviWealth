@@ -38,8 +38,7 @@ impl Meals {
         for (index, meal) in rows.iter().enumerate() {
             by_id.insert(meal.id.clone(), index);
             let day = summaries.entry(meal.day).or_default();
-            day.total += meal.total();
-            day.meals += 1;
+            day.record(meal);
         }
         Self {
             rows: rows.into(),
@@ -65,7 +64,6 @@ impl Meals {
     fn reflect(&mut self, meal: Meal) {
         let day = meal.day;
         let rows = Arc::make_mut(&mut self.rows);
-        let replacing = self.by_id.contains_key(&meal.id);
         let old_day = if let Some(&index) = self.by_id.get(&meal.id) {
             std::mem::replace(&mut rows[index], meal).day
         } else {
@@ -73,19 +71,9 @@ impl Meals {
             rows.push(meal);
             day
         };
-        let keep = replacing && old_day == day && self.summaries[&day].complete;
         self.refresh_day(day);
-        if keep {
-            self.mark(day, true);
-        }
         if old_day != day {
             self.refresh_day(old_day);
-        }
-    }
-
-    fn mark(&mut self, day: Day, complete: bool) {
-        if let Some(summary) = Arc::make_mut(&mut self.summaries).get_mut(&day) {
-            summary.complete = complete;
         }
     }
 
@@ -119,20 +107,7 @@ pub fn load() -> Result<(), String> {
 
 /// Load confirmed records on the storage reader.
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
-    let mut state = Meals::from_rows(store::meals(c).map_err(|e| e.to_string())?);
-    let mut stmt = c
-        .prepare("SELECT day FROM complete_meal_days")
-        .map_err(|e| e.to_string())?;
-    for row in stmt
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| e.to_string())?
-    {
-        let day = row
-            .map_err(|e| e.to_string())?
-            .parse()
-            .map_err(|_| "invalid meal day")?;
-        state.mark(day, true);
-    }
+    let state = Meals::from_rows(store::meals(c).map_err(|e| e.to_string())?);
     Ok(move || {
         meals().set(state);
     })
@@ -209,32 +184,11 @@ pub(crate) fn publish_saved(meal: Meal) {
     );
 }
 
-pub(crate) fn set_complete(day: Day, complete: bool) -> Result<(), String> {
-    if summary(day).meals == 0 || day > clock::today() {
-        return Err("no meals for this day".into());
-    }
-    db::with(|c| {
-        c.execute(
-            if complete {
-                "INSERT OR IGNORE INTO complete_meal_days(day) VALUES(?1)"
-            } else {
-                "DELETE FROM complete_meal_days WHERE day=?1"
-            },
-            [day.to_string()],
-        )
-    })
-    .ok_or("database unavailable")?
-    .map_err(|e| e.to_string())?;
-    meals().update(|rows| rows.mark(day, complete));
-    Ok(())
-}
-
 #[derive(Clone)]
 pub(crate) struct RemovedMeal {
     pub meal: Meal,
     files: Vec<String>,
     bill: Option<dining::Bill>,
-    complete: bool,
 }
 
 pub fn remove(id: &str) -> Result<Option<RemovedMeal>, String> {
@@ -245,18 +199,10 @@ pub fn remove(id: &str) -> Result<Option<RemovedMeal>, String> {
 }
 
 pub fn remove_expected(expected: &Meal) -> Result<Option<RemovedMeal>, String> {
-    let complete = summary(expected.day).complete;
     let removed = db::with(|c| -> Result<_, store::Error> {
         let bill = dining::for_meal(c, &expected.id)?;
         let files = attachments::read(c, "meal", &expected.id)?;
-        Ok(
-            store::remove_meal_expected(c, expected)?.map(|meal| RemovedMeal {
-                meal,
-                files,
-                bill,
-                complete,
-            }),
-        )
+        Ok(store::remove_meal_expected(c, expected)?.map(|meal| RemovedMeal { meal, files, bill }))
     })
     .ok_or("the database is not open")?
     .map_err(|e| e.to_string())?;
@@ -275,21 +221,12 @@ pub fn restore(removed: &RemovedMeal) -> Result<(), String> {
         if let Some(bill) = &removed.bill {
             bill.restore(&tx, Some(&meal.id))?;
         }
-        if removed.complete {
-            tx.execute(
-                "INSERT INTO complete_meal_days(day) VALUES(?1)",
-                [meal.day.to_string()],
-            )?;
-        }
         tx.commit()?;
         Ok(())
     })
     .ok_or("the database is not open")?
     .map_err(|error| error.to_string())?;
-    meals().update(|rows| {
-        rows.reflect(meal.clone());
-        rows.mark(meal.day, removed.complete);
-    });
+    reflect(meal.clone());
     Ok(())
 }
 

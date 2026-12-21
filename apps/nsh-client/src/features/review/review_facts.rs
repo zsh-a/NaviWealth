@@ -236,12 +236,15 @@ pub(crate) fn facts(context: Context) -> Vec<Fact> {
     for (id, label, (first, last)) in [
         (
             "intake_average",
-            copy("Intake per complete day", "完整记录日均摄入"),
+            copy("Intake per three-meal day", "三餐覆盖日均摄入"),
             context.current,
         ),
         (
             "previous_intake_average",
-            copy("Previous intake per complete day", "对比期完整记录日均摄入"),
+            copy(
+                "Previous intake per three-meal day",
+                "对比期三餐覆盖日均摄入",
+            ),
             context.previous,
         ),
     ] {
@@ -254,8 +257,8 @@ pub(crate) fn facts(context: Context) -> Vec<Fact> {
         if intake.logged_days > 0 {
             let value = format!(
                 "{} / {} / {}",
-                intake.complete_days,
-                intake.logged_days - intake.complete_days,
+                intake.three_meal_days,
+                intake.logged_days - intake.three_meal_days,
                 days - intake.logged_days
             );
             out.push(fact(
@@ -263,22 +266,22 @@ pub(crate) fn facts(context: Context) -> Vec<Fact> {
                 &format!(
                     "{first} – {last} · {}",
                     copy(
-                        "Complete / partial / unlogged days",
-                        "完整 / 部分 / 未记录天数"
+                        "Three meals / partial / unlogged days",
+                        "三餐覆盖 / 部分 / 未记录天数"
                     )
                 ),
                 value,
                 vec![
                     copy(
-                        "Only the owner can mark a day complete.",
-                        "只有本人确认的日期才算完整记录。",
+                        "Coverage reflects logged meals, not proof of all intake. Do not compare intake unless both periods have three meals logged every day.",
+                        "三餐有记录不代表没有漏记。仅两期每天都有三餐记录时比较摄入。",
                     )
                     .into(),
                 ],
             ));
         }
-        if let Some(average) = intake.average {
-            let coverage = format!("{}/{}", intake.complete_days, days);
+        if let Some(average) = intake.three_meal_average {
+            let coverage = format!("{}/{}", intake.three_meal_days, days);
             out.push(fact(
                 id,
                 &format!("{label} ({coverage})"),
@@ -286,7 +289,7 @@ pub(crate) fn facts(context: Context) -> Vec<Fact> {
                 vec![
                     format!(
                         "{first} – {last}: {coverage} {}",
-                        copy("complete days", "天完整记录")
+                        copy("days with three meals", "天有三餐记录")
                     ),
                     copy(
                         "Partial and missing days are excluded, never counted as zero.",
