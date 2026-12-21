@@ -642,6 +642,7 @@ fn record_view(
             } else {
                 s().axis_date(*day, true)
             };
+            let date = dated(date, record.time());
             let show_payee = !draft.payee.is_empty() && draft.payee != title;
             let name = if !show_payee {
                 title.to_owned()
@@ -731,7 +732,7 @@ fn record_view(
                 .child(
                     text(format!(
                         "{} · {}",
-                        s().long_date(*day),
+                        dated(s().long_date(*day), record.time()),
                         crate::features::health::ui::today::slot_name(s(), *slot)
                     ))
                     .typo(Type::Subhead)
@@ -811,7 +812,7 @@ fn record_view(
                 )
                 .into_element()
         }
-        Record::Weight { day, kg } => view()
+        Record::Weight { day, kg, .. } => view()
             .gap_1()
             .child(
                 text(|| s().weight)
@@ -831,7 +832,7 @@ fn record_view(
                 editable,
             ))
             .child(
-                text(s().long_date(*day))
+                text(dated(s().long_date(*day), record.time()))
                     .typo(Type::Subhead)
                     .text_color(color::muted()),
             )
@@ -872,5 +873,12 @@ pub(super) fn money_amount_text(draft: &navi_finance::recognition::MoneyDraft) -
         Kind::Expense => crate::features::finance::ui::currency::format(-value, currency),
         Kind::Income => crate::features::finance::ui::currency::signed(value, currency),
         Kind::Transfer => crate::features::finance::ui::currency::format(value, currency),
+    }
+}
+
+pub(super) fn dated(date: String, time: Option<jiff::civil::Time>) -> String {
+    match time {
+        Some(t) => format!("{date} {:02}:{:02}", t.hour(), t.minute()),
+        None => date,
     }
 }

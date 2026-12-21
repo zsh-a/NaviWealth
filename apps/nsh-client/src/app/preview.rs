@@ -929,6 +929,7 @@ fn seed_drafts() {
             Status::Failed
         };
         draft.records = vec![Record::Meal {
+            time: None,
             day: today,
             slot: meal.slot,
             source_image: MealImage::Number(1),
@@ -1126,6 +1127,7 @@ fn seed_meals() {
         meals::save(Meal {
             id,
             day,
+            occurrence: Default::default(),
             logged_at_ms: at(day, hour, minute),
             slot,
             title: Some(title.to_owned()),

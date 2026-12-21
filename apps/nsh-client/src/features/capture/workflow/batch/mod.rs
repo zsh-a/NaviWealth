@@ -520,13 +520,21 @@ pub(super) fn commit(c: &Connection, draft: &Draft) -> Result<CaptureUndo, Strin
                 .flatten()
         })
         .collect();
-    commit_in(c, draft, &expected, clock::today()).map_err(|e| e.to_string())
+    commit_in(
+        c,
+        draft,
+        &expected,
+        clock::today(),
+        clock::day_of(draft.created_at_ms),
+    )
+    .map_err(|e| e.to_string())
 }
 fn commit_in(
     c: &Connection,
     draft: &Draft,
     expected: &HashMap<usize, i64>,
     today: Day,
+    captured: Day,
 ) -> BatchResult<CaptureUndo> {
     let tx = c.unchecked_transaction()?;
     let prior_accounts = repository::accounts(&tx)?;
@@ -594,13 +602,15 @@ fn commit_in(
         let id = super::record_id(&draft.id, i);
         match record {
             Record::Money { day, draft: money } => {
-                let t = money.transaction(entry(draft, i, *day), day.0)?;
+                let mut t = money.transaction(entry(draft, i, *day), day.0)?;
+                t.time_unknown = money.time.is_none() && *day != captured;
                 vacant_id(&tx, &id)?;
                 repository::save_in_transaction(&tx, &t)?;
                 undo.written.push(Written::Money(t));
             }
             Record::Meal {
                 day,
+                time,
                 slot,
                 estimate,
                 source_image,
@@ -609,6 +619,7 @@ fn commit_in(
                 let meal = Meal {
                     id,
                     day: *day,
+                    occurrence: occurrence(*day, *time, captured),
                     logged_at_ms: draft.created_at_ms,
                     slot: *slot,
                     title: estimate.title.clone(),
@@ -636,7 +647,7 @@ fn commit_in(
                     .transpose()?;
                 undo.written.push(Written::Meal(meal, bill));
             }
-            Record::Weight { day, kg } => {
+            Record::Weight { day, kg, time } => {
                 if !navi_health::weight::records::valid_kg(*kg) {
                     return Err("invalid weight".into());
                 }
@@ -647,7 +658,18 @@ fn commit_in(
                     &day.to_string(),
                     Some(kg),
                 )?;
-                tx.execute("INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,?3) ON CONFLICT(day) DO UPDATE SET kg=excluded.kg,logged_at_ms=excluded.logged_at_ms",params![day.to_string(),kg,draft.created_at_ms])?;
+                let occurred = occurrence(*day, *time, captured);
+                tx.execute(
+                    "INSERT INTO weights(day,kg,logged_at_ms,occurrence) VALUES(?1,?2,?3,?4)
+                     ON CONFLICT(day) DO UPDATE SET kg=excluded.kg,
+                     logged_at_ms=excluded.logged_at_ms,occurrence=excluded.occurrence",
+                    params![
+                        day.to_string(),
+                        kg,
+                        draft.created_at_ms,
+                        serde_json::to_string(&occurred)?
+                    ],
+                )?;
                 undo.written.push(Written::Weight {
                     day: *day,
                     previous,
@@ -997,3 +1019,16 @@ fn remove_entry(tx: &Transaction<'_>, entry: &journal::Transaction) -> BatchResu
 mod proposal_tests;
 #[cfg(test)]
 mod tests;
+
+fn occurrence(
+    day: Day,
+    time: Option<jiff::civil::Time>,
+    captured: Day,
+) -> navi_health::meal::Occurrence {
+    use navi_health::meal::Occurrence;
+    match time {
+        Some(t) => Occurrence::At(t),
+        None if day == captured => Occurrence::Logged,
+        None => Occurrence::Unknown,
+    }
+}

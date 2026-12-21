@@ -1,4 +1,5 @@
 use super::*;
+use crate::features::health::weights;
 use crate::features::{capture::model::Record, dining, review::notes};
 mod records;
 use navi_finance::{journal::Source, money, repository};
@@ -108,6 +109,10 @@ impl Edit {
         if result.len() != chosen.len() {
             return Err("invalid_selection".into());
         }
+        if undo {
+            // Reverse dependent moves, e.g. moving two weights back one day.
+            result.reverse();
+        }
         Ok(result)
     }
 }
@@ -191,6 +196,8 @@ enum Decision {
 
 fn change_error(code: &str) -> String {
     match code {
+        "invalid_day" => copy("Use YYYY-MM-DD for the date.", "请按 YYYY-MM-DD 填写日期。"),
+        "invalid_time" => copy("Use HH:MM for the time.", "请按 HH:MM 填写时间。"),
         "unknown_category" | "invalid_category" => copy(
             "Choose an existing expense category.",
             "请选择已有的支出分类。",
@@ -292,10 +299,18 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
                 }
             });
             let mut entries = Vec::new();
-            for (_, next) in updates {
+            for (original, next) in updates {
                 match next {
                     Snapshot::Transaction(t) => entries.push(t),
                     Snapshot::Meal(meal) => meals::publish_saved(meal),
+                    Snapshot::Weight(w) => {
+                        if let Snapshot::Weight(old) = original
+                            && old.day != w.day
+                        {
+                            weights::reflect_day(old.day);
+                        }
+                        weights::reflect_day(w.day);
+                    }
                     Snapshot::Note { day, text } => notes::publish_saved(day, text),
                 }
             }
@@ -339,6 +354,9 @@ fn save_updates(
                     .is_some();
                 check_allocation(next, accounts, linked).map_err(|code| change_error(&code))?;
                 repository::save_in_transaction(tx, next).map_err(storage)?;
+            }
+            (Snapshot::Weight(original), Snapshot::Weight(next)) => {
+                weights::correct_time(tx, original, next)?;
             }
             (Snapshot::Meal(original), Snapshot::Meal(next)) => {
                 if navi_health::store::meal(tx, &original.id)

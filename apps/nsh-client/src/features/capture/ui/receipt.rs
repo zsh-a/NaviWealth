@@ -147,7 +147,7 @@ pub(crate) fn batch_page(batch: String, records: Rc<[Record]>) -> NavPage {
         } else {
             format!("{kind} · {subject}")
         };
-        let date = date_label(record.day());
+        let date = super::summary::dated(date_label(record.day()), record.time());
         let label = format!("{title}, {figure}, {date}");
         let id = capture::record_id(&batch, index);
         let record = record.clone();

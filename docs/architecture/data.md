@@ -29,6 +29,8 @@ The [statement draft](../../crates/navi-finance/src/import/store.rs) stores the 
 
 ### Meal days and payment links
 
+Migration 12 separates local occurrence time from capture time. Meals and weights keep `logged_at_ms`; an explicit wall time overrides it for the timeline, while an undated clock on a backfill is shown as unknown. A corrected transaction keeps its first known timestamp in `original_at`. The effective date drives daily totals and ordering. Weight moves advance both days’ revisions in one transaction.
+
 [Migration 9](../../apps/nsh-client/src/infrastructure/database/schema/dining.sql) starts with no inferred links or complete days. Insert, delete and date changes invalidate affected day confirmations. A quantity edit or photo remap preserves them. The host joins a meal to one ordinary purchase only after confirmation. The bill owns the diner count and delivery flag; removing the last link removes the bill metadata. Both detail workflows restore dependent links in the same transaction as the deleted record.
 
 [Dining reports](../../apps/nsh-client/src/features/dining/report.rs) split the gross purchase before filtering on meal dates. Finance rounds the personal share once to the nearest minor unit and assigns remaining units in stable meal ID order. Review only shares aggregates with a provider declaring both finance and health detail access. Meal photos, names, merchant identities and transaction IDs stay out of this projection.

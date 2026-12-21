@@ -122,6 +122,8 @@ pub struct Meal {
     pub day: Day,
     /// When it was logged (Unix milliseconds); orders a day's meals.
     pub logged_at_ms: i64,
+    #[serde(default, skip_serializing_if = "Occurrence::is_logged")]
+    pub occurrence: Occurrence,
     pub slot: MealSlot,
     /// A short name the model suggested ("Beef noodle soup").
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,6 +140,28 @@ pub struct Meal {
     pub prompt_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extension_origin: Option<MealExtensionOrigin>,
+}
+
+/// Local wall time is independent of the immutable capture timestamp.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Occurrence {
+    #[default]
+    Logged,
+    Unknown,
+    At(jiff::civil::Time),
+}
+
+impl Occurrence {
+    fn is_logged(&self) -> bool {
+        *self == Self::Logged
+    }
+    pub fn time(self, logged: impl FnOnce() -> jiff::civil::Time) -> Option<jiff::civil::Time> {
+        match self {
+            Self::Logged => Some(logged()),
+            Self::Unknown => None,
+            Self::At(time) => Some(time),
+        }
+    }
 }
 
 impl Meal {
@@ -171,10 +195,19 @@ pub struct DaySummary {
     pub complete: bool,
 }
 
-/// The meals of `day`, in the order they were logged.
-pub fn meals_of(meals: &[Meal], day: Day) -> Vec<Meal> {
+/// The meals of `day`, ordered by local occurrence, then capture.
+pub fn meals_of(
+    meals: &[Meal],
+    day: Day,
+    local_time: impl Fn(i64) -> jiff::civil::Time,
+) -> Vec<Meal> {
     let mut of_day: Vec<Meal> = meals.iter().filter(|m| m.day == day).cloned().collect();
-    of_day.sort_by_key(|meal| meal.logged_at_ms);
+    of_day.sort_by_key(|meal| {
+        (
+            meal.occurrence.time(|| local_time(meal.logged_at_ms)),
+            meal.logged_at_ms,
+        )
+    });
     of_day
 }
 
@@ -228,6 +261,7 @@ mod tests {
         Meal {
             id: id.into(),
             day: day(on),
+            occurrence: Default::default(),
             logged_at_ms: at,
             slot: MealSlot::Lunch,
             title: None,
@@ -277,7 +311,7 @@ mod tests {
         let summary = summarize(&meals, day("2026-11-12"));
         assert_eq!(summary.meals, 2);
         assert_eq!(summary.total.kcal, 500.0);
-        let ids: Vec<_> = meals_of(&meals, day("2026-11-12"))
+        let ids: Vec<_> = meals_of(&meals, day("2026-11-12"), |_| jiff::civil::Time::MIN)
             .into_iter()
             .map(|m| m.id)
             .collect();

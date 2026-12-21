@@ -214,6 +214,7 @@ mod tests {
         Meal {
             id: id.into(),
             day: "2026-11-19".parse().unwrap(),
+            occurrence: Default::default(),
             logged_at_ms: 1,
             slot: MealSlot::Lunch,
             title: None,

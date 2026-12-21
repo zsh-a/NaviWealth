@@ -333,6 +333,7 @@ mod tests {
         Weight {
             day,
             kg,
+            occurrence: Default::default(),
             logged_at_ms: 1,
         }
     }

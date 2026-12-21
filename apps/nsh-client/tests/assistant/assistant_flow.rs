@@ -1281,7 +1281,7 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
         Reply::Tool(
             "categorize",
             "propose_record_changes",
-            json!({"changes":(["coffee-1","coffee-2"]).map(|id| json!({"id":id,"kind":"transaction","category":defaults::expense("购物").as_str()}))}),
+            json!({"changes":(["coffee-1","coffee-2"]).map(|id| json!({"id":id,"kind":"transaction","day":today().plus_days(-1),"time":"08:45","category":defaults::expense("购物").as_str()}))}),
         ),
         Reply::Text("Check the proposed changes."),
     ]);
@@ -1304,7 +1304,10 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
         .unwrap();
     assert_eq!(report["now"]["value"], 3800);
     assert_eq!(report["groups"][0]["now"]["count"], 2);
-    send(&mut app, "Categorize both as shopping.")?;
+    send(
+        &mut app,
+        "Categorize both as shopping and move to yesterday at 08:45.",
+    )?;
     app.wait_for("text:Confirm changes (2)")?;
     app.wait_for_gone("text:Stop", GONE)?;
     let totals = || {
@@ -1325,6 +1328,10 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
     app.press_ready("text:Confirm changes (2)")?;
     app.wait_for("text:Records updated")?;
     assert_eq!(totals(), 3800);
+    for t in repository::transactions(&db).unwrap() {
+        assert_eq!(t.at, today().plus_days(-1).0.at(8, 45, 0, 0));
+        assert_eq!(t.original_at, Some(today().0.at(11, 10, 0, 0)));
+    }
     // A second writer can change a row while the UI still holds a snapshot.
     let original = repository::transactions(&db).unwrap().remove(0);
     let mut newer = original.clone();

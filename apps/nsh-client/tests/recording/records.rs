@@ -403,8 +403,11 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
         .unwrap();
         repository::save(&db, &transaction).unwrap();
     }
-    db.execute("INSERT INTO weights VALUES(?1,70.0,1)", [day.to_string()])
-        .unwrap();
+    db.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,70.0,1)",
+        [day.to_string()],
+    )
+    .unwrap();
     db.execute(
         "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES('garmin-health',?1,?2,1)",
         rusqlite::params![

@@ -17,6 +17,7 @@ pub enum Editing {
 pub struct Draft {
     pub day: Signal<Day>,
     meal_id: Stored<String>,
+    occurrence: navi_health::meal::Occurrence,
     logged_at: Stored<i64>,
     photo_name: Stored<Option<String>>,
     pub foods: Signal<Vec<Food>>,
@@ -37,6 +38,7 @@ impl Draft {
         Self {
             day: signal(meal.day),
             meal_id: stored(meal.id.clone()),
+            occurrence: meal.occurrence,
             logged_at: stored(meal.logged_at_ms),
             photo_name,
             foods: signal(meal.foods.clone()),
@@ -94,6 +96,7 @@ impl Draft {
         let result = meals::save(Meal {
             id: self.meal_id.get(),
             day: self.day.get_untracked(),
+            occurrence: self.occurrence,
             logged_at_ms: self.logged_at.get(),
             slot: self.slot.get_untracked(),
             title: self.title.get(),

@@ -177,7 +177,7 @@ pub const SCHEMA: u32 = MIGRATIONS.len() as u32;
 /// What a backup carries and a restore replaces: each table and its columns.
 const HEALTH_TABLES: &[(&str, &str)] = &[
     ("meals", "id, day, logged_at_ms, body"),
-    ("weights", "day, kg, logged_at_ms"),
+    ("weights", "day, kg, logged_at_ms, occurrence"),
     ("wearable_days", "source, day, body, fetched_at_ms"),
     ("saved_meals", "id, saved_at_ms, used_at_ms, body"),
     ("review_notes", "day, text, updated_at_ms"),

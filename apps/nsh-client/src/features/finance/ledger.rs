@@ -531,6 +531,8 @@ pub fn record_transfer(
     let entry = Transaction {
         expense_type: Default::default(),
         category_corrected: false,
+        original_at: None,
+        time_unknown: false,
         id: format!("transfer:{now}:{}", std::process::id()),
         at: crate::infrastructure::clock::zoned(now).datetime(),
         payee,
@@ -860,14 +862,16 @@ fn replace_purpose(
     }
 }
 
-/// A committed description or category edit never changes dates, own accounts or balances.
+/// Keep the same chronological order as a reload after date corrections.
 pub(crate) fn publish_edits(updates: Vec<Transaction>) {
     update(|ledger| {
-        for entry in Arc::make_mut(&mut ledger.transactions) {
+        let rows = Arc::make_mut(&mut ledger.transactions);
+        for entry in rows.iter_mut() {
             if let Some(next) = updates.iter().find(|next| next.id == entry.id) {
                 entry.clone_from(next);
             }
         }
+        rows.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
     });
     crate::extension_host::runtime::emissions::record(
         navi_extensions::ConfirmedRecordKind::Transaction,

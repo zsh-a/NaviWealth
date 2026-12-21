@@ -116,7 +116,7 @@ fn body(meal: Meal, close: impl Fn() + Copy + 'static, active: Signal<Active>) -
                 "{} · {} {}",
                 slot_name(s(), meal.slot),
                 s().short_date(meal.day),
-                clock::time_label(meal.logged_at_ms)
+                clock::occurrence_label(meal.occurrence, meal.logged_at_ms)
             ),
         ))
         .child(
@@ -287,7 +287,7 @@ pub(crate) fn request_delete(meal: Meal) {
             "{} · {} · {}",
             meal_title(&meal),
             s().long_date(meal.day),
-            clock::time_label(meal.logged_at_ms)
+            clock::occurrence_label(meal.occurrence, meal.logged_at_ms)
         );
         if crate::ui::confirm::destructive(s().delete_meal, summary, s().cancel, s().delete_meal)
             .await

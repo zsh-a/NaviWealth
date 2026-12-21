@@ -52,7 +52,7 @@ pub(super) fn body(
     let date = format!(
         "{} {}",
         s().short_date(Day(entry.at.date())),
-        clock::clock_time(entry.at.hour() as u8, entry.at.minute() as u8)
+        clock::transaction_time(&entry)
     );
     let proof = if matches!(entry.source, Source::Statement { .. }) {
         crate::features::finance::ledger::payment_proof(&entry.id)

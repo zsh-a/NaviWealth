@@ -32,7 +32,7 @@ pub const TABLES: &[(&str, &str)] = &[
     ("finance_archived_accounts", "account"),
     (
         "finance_transactions",
-        "id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected",
+        "id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected, original_at, time_unknown",
     ),
     (
         "finance_postings",
@@ -570,9 +570,9 @@ fn write_entry(tx: &sqlite::Transaction<'_>, entry: &Transaction) -> Result<(), 
     };
     tx.prepare_cached(
         "INSERT INTO finance_transactions (id, at, payee, note, source, source_provider,
-         source_id, expense_type, category_corrected)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT(id) DO UPDATE SET expense_type=excluded.expense_type,
+         source_id, expense_type, category_corrected, original_at, time_unknown)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT(id) DO UPDATE SET original_at=excluded.original_at, time_unknown=excluded.time_unknown, expense_type=excluded.expense_type,
          category_corrected=excluded.category_corrected, at=excluded.at, payee=excluded.payee,
          note=excluded.note, source=excluded.source, source_provider=excluded.source_provider,
          source_id=excluded.source_id",
@@ -586,7 +586,7 @@ fn write_entry(tx: &sqlite::Transaction<'_>, entry: &Transaction) -> Result<(), 
         provider,
         source_id,
         expense_type,
-        entry.category_corrected
+        entry.category_corrected, entry.original_at.map(|v|v.to_string()),entry.time_unknown
     ])?;
     let replaced = tx
         .prepare_cached("DELETE FROM finance_postings WHERE transaction_id=?1")?
@@ -634,7 +634,7 @@ pub fn transactions(connection: &Connection) -> Result<Vec<Transaction>, Error> 
         }
         list.push(Posting { account, amount });
     }
-    let mut query = connection.prepare("SELECT id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected FROM finance_transactions ORDER BY at, id")?;
+    let mut query = connection.prepare("SELECT id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected, original_at, time_unknown FROM finance_transactions ORDER BY at, id")?;
     let rows = query.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -646,13 +646,26 @@ pub fn transactions(connection: &Connection) -> Result<Vec<Transaction>, Error> 
             r.get::<_, Option<String>>(6)?,
             r.get::<_, String>(7)?,
             r.get::<_, bool>(8)?,
+            r.get::<_, Option<String>>(9)?,
+            r.get::<_, bool>(10)?,
         ))
     })?;
     let mut result = Vec::new();
     let mut identities = HashSet::new();
     for row in rows {
-        let (id, at, payee, note, source, provider, source_id, expense_type, category_corrected) =
-            row?;
+        let (
+            id,
+            at,
+            payee,
+            note,
+            source,
+            provider,
+            source_id,
+            expense_type,
+            category_corrected,
+            original_at,
+            time_unknown,
+        ) = row?;
         let source: Source = serde_json::from_str(&source)?;
         match &source {
             Source::Statement { provider: p, id: i } => {
@@ -669,6 +682,11 @@ pub fn transactions(connection: &Connection) -> Result<Vec<Transaction>, Error> 
             _ => {}
         }
         let entry = Transaction {
+            original_at: original_at
+                .map(|s| s.parse())
+                .transpose()
+                .map_err(|_| Error::Invalid("invalid original time"))?,
+            time_unknown,
             expense_type: match expense_type.as_str() {
                 "routine" => crate::journal::ExpenseType::Routine,
                 "fixed" => crate::journal::ExpenseType::Fixed,

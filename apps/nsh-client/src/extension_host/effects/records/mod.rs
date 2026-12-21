@@ -268,9 +268,9 @@ impl NativeRecord<'_> {
     }
     fn time(&self, zone: &TimeZone) -> Option<Time> {
         match self {
-            Self::Transaction(row) => Some(row.at.time()),
-            Self::Meal(row) => Some(local_time(row.logged_at_ms, zone)),
-            Self::Weight(row) => Some(local_time(row.logged_at_ms, zone)),
+            Self::Transaction(row) => (!row.time_unknown).then(|| row.at.time()),
+            Self::Meal(row) => row.occurrence.time(|| local_time(row.logged_at_ms, zone)),
+            Self::Weight(row) => row.occurrence.time(|| local_time(row.logged_at_ms, zone)),
             Self::Garmin(..) => None,
             Self::Event(row) => Some(local_time(row.at_ms, zone)),
             Self::Draft(row) => Some(local_time(row.at_ms, zone)),
@@ -1021,6 +1021,7 @@ mod tests {
         meals::save(Meal {
             id: id.into(),
             day,
+            occurrence: Default::default(),
             logged_at_ms: timestamp(day, 13),
             slot: MealSlot::Lunch,
             title: Some(title.into()),

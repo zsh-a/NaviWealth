@@ -65,6 +65,7 @@ impl Favorite {
         Meal {
             id,
             day,
+            occurrence: Default::default(),
             logged_at_ms: now_ms,
             slot,
             title: self.title.clone(),
@@ -137,6 +138,7 @@ mod tests {
         Meal {
             id: "m1".into(),
             day: "2026-11-10".parse().unwrap(),
+            occurrence: Default::default(),
             logged_at_ms: 10,
             slot: MealSlot::Breakfast,
             title: Some("Oatmeal".into()),

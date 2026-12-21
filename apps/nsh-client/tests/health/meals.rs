@@ -214,6 +214,7 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     let meal = Meal {
         id: "m1".into(),
         day: today(),
+        occurrence: Default::default(),
         logged_at_ms: jiff::Timestamp::now().as_millisecond(),
         slot: MealSlot::Lunch,
         title: Some("Tomato pasta".into()),
@@ -409,6 +410,7 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
     let meal = Meal {
         id: "m1".into(),
         day: today(),
+        occurrence: Default::default(),
         logged_at_ms: jiff::Timestamp::now().as_millisecond(),
         slot: MealSlot::Lunch,
         title: Some("Tomato pasta".into()),

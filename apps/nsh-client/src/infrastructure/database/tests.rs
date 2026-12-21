@@ -1703,7 +1703,10 @@ fn assistant_snapshot_restores_chats_and_memories_without_executing_proposals() 
     assistant::append_memory(&source, None, &original, Operation::Create).unwrap();
     assistant::append_memory(&source, Some(&original), &memory, Operation::Revise).unwrap();
     source
-        .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',70.0,1)",
+            [],
+        )
         .unwrap();
     let path = dir.path().join("snapshot.sqlite");
     snapshot_file(&source, &path).unwrap();
@@ -1748,7 +1751,10 @@ fn invalid_superseded_memory_aborts_restore_before_live_writes() {
     drop(source);
     let destination = navi_storage::memory(MIGRATIONS).unwrap();
     destination
-        .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',70.0,1)",
+            [],
+        )
         .unwrap();
     assert!(restore_file(&destination, &path).is_err());
     assert_eq!(contents_of(&destination).unwrap().weights, 1);
@@ -1764,13 +1770,19 @@ fn malformed_context_summary_backup_changes_neither_records_nor_conversations() 
     summarize_chat(&mut chat);
     assistant::create_session(&source, &chat).unwrap();
     source
-        .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',70.0,1)",
+            [],
+        )
         .unwrap();
     let destination = navi_storage::memory(MIGRATIONS).unwrap();
     let kept = assistant_session("kept-chat");
     assistant::create_session(&destination, &kept).unwrap();
     destination
-        .execute("INSERT INTO weights VALUES('2026-11-27',80.0,1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',80.0,1)",
+            [],
+        )
         .unwrap();
 
     let original = serde_json::to_value(&chat).unwrap();
@@ -1827,7 +1839,10 @@ fn malformed_structured_proposal_restore_is_atomic() {
     let kept = assistant_session("kept-chat");
     assistant::create_session(&destination, &kept).unwrap();
     destination
-        .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',70.0,1)",
+            [],
+        )
         .unwrap();
     assert!(matches!(
         restore_file(&destination, &path),
@@ -1850,7 +1865,10 @@ fn corrupt_assistant_backup_changes_neither_business_data_nor_chat() {
     let source = navi_storage::open(&path, MIGRATIONS).unwrap();
     assistant::create_session(&source, &assistant_session("backup-chat")).unwrap();
     source
-        .execute("INSERT INTO weights VALUES('2026-11-27',70.0,1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',70.0,1)",
+            [],
+        )
         .unwrap();
     let mut corrupt = serde_json::to_value(assistant_session("backup-chat")).unwrap();
     corrupt["pending"][0]["kind"]["text"] = serde_json::json!("");
@@ -1859,7 +1877,10 @@ fn corrupt_assistant_backup_changes_neither_business_data_nor_chat() {
     let chat = assistant_session("kept-chat");
     assistant::create_session(&destination, &chat).unwrap();
     destination
-        .execute("INSERT INTO weights VALUES('2026-11-27',80.0,1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-27',80.0,1)",
+            [],
+        )
         .unwrap();
     assert_eq!(
         restore_file(&destination, &path),
@@ -2036,14 +2057,8 @@ fn explicit_purposes_roundtrip_with_archives_and_history() {
     assert_eq!(repository::transactions(&current).unwrap(), [entry]);
 }
 
-#[test]
-fn refund_links_migrate_and_restore_only_within_the_purchase_amount() {
-    use navi_finance::{import::refunds, repository};
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("refunds.sqlite");
-    let mut backup = navi_storage::open(&source, &MIGRATIONS[..3]).unwrap();
-    let original = spending("purchase", 3150);
-    // Seed the actual v3 schema, before the two spending labels existed.
+// Seed a pre-v12 journal without relying on the current writer.
+fn seed_old_payment(backup: &Connection, original: &navi_finance::journal::Transaction) {
     backup
         .execute(
             "INSERT INTO finance_transactions(id,at,payee,note,source) VALUES(?1,?2,?3,?4,?5)",
@@ -2075,6 +2090,16 @@ fn refund_links_migrate_and_restore_only_within_the_purchase_amount() {
             )
             .unwrap();
     }
+}
+
+#[test]
+fn refund_links_migrate_and_restore_only_within_the_purchase_amount() {
+    use navi_finance::{import::refunds, repository};
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("refunds.sqlite");
+    let mut backup = navi_storage::open(&source, &MIGRATIONS[..3]).unwrap();
+    let original = spending("purchase", 3150);
+    seed_old_payment(&backup, &original);
     migrate(&mut backup).unwrap();
     assert_eq!(
         repository::transactions(&backup).unwrap().as_slice(),
@@ -2133,12 +2158,18 @@ fn financial_restore_replaces_both_domains_and_rejects_unbalanced_backup() {
     };
     navi_finance::repository::confirm_balance(&backup, &check, -4150).unwrap();
     backup
-        .execute("INSERT INTO weights VALUES ('2026-11-14', 70.0, 1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES ('2026-11-14', 70.0, 1)",
+            [],
+        )
         .unwrap();
     let current = navi_storage::memory(MIGRATIONS).unwrap();
     navi_finance::repository::save(&current, &spending("current", 3150)).unwrap();
     current
-        .execute("INSERT INTO weights VALUES ('2026-11-14', 80.0, 1)", [])
+        .execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES ('2026-11-14', 80.0, 1)",
+            [],
+        )
         .unwrap();
     backup
         .execute("UPDATE finance_postings SET amount=1 WHERE position=0", [])
@@ -2494,8 +2525,11 @@ fn scale_backup_excludes_reviews_restores_provenance_and_rejects_tampering() {
         measurement,
         existing_kg: None,
     };
-    c.execute("INSERT INTO weights VALUES('2026-11-18',58.1,1)", [])
-        .unwrap();
+    c.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES('2026-11-18',58.1,1)",
+        [],
+    )
+    .unwrap();
     let body = serde_json::to_string(preview.measurement.metrics.as_ref().unwrap()).unwrap();
     c.execute(
         "INSERT INTO body_metrics VALUES('2026-11-18',?1,1)",
@@ -2766,6 +2800,7 @@ fn seed_conversation_capture(connection: &Connection) {
         attachments: vec!["unsent.jpg".into()],
         answers: Vec::new(),
         records: vec![crate::features::capture::model::Record::Weight {
+            time: None,
             day: "2026-11-28".parse().unwrap(),
             kg: 65.0,
         }],
@@ -2997,7 +3032,7 @@ fn dining_migration_keeps_old_meals_partial_and_restore_rejects_dangling_links()
     let target = navi_storage::memory(MIGRATIONS).unwrap();
     let day = "2026-12-05".parse().unwrap();
     navi_health::store::insert_meal(&source, &meal("a", day)).unwrap();
-    navi_finance::repository::save(&source, &payment(day)).unwrap();
+    seed_old_payment(&source, &payment(day));
     migrate(&mut source).unwrap();
     let complete = |c: &Connection| {
         c.query_row("SELECT COUNT(*) FROM complete_meal_days", [], |r| {

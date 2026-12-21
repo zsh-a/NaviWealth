@@ -45,6 +45,8 @@ pub enum Record {
     },
     Meal {
         day: Day,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time: Option<jiff::civil::Time>,
         slot: MealSlot,
         estimate: Recognition,
         source_image: MealImage,
@@ -53,6 +55,8 @@ pub enum Record {
     },
     Weight {
         day: Day,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time: Option<jiff::civil::Time>,
         kg: f64,
     },
     Trade {
@@ -95,7 +99,30 @@ pub enum Record {
     },
 }
 
+pub fn parse_time(raw: &str) -> Option<jiff::civil::Time> {
+    if !matches!(raw.len(), 5 | 8)
+        || !raw.bytes().enumerate().all(|(i, b)| {
+            if i == 2 || i == 5 {
+                b == b':'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+    {
+        return None;
+    }
+    raw.parse().ok()
+}
+
 impl Record {
+    pub fn time(&self) -> Option<jiff::civil::Time> {
+        match self {
+            Self::Money { draft, .. } => draft.time,
+            Self::Meal { time, .. } | Self::Weight { time, .. } => *time,
+            _ => None,
+        }
+    }
+
     pub fn day(&self) -> Day {
         match self {
             Self::Money { day, .. }
@@ -515,6 +542,7 @@ pub(super) fn records_schema() -> Value {
     "required":["kind","day"],"properties":{
         "kind":{"type":"string","enum":["money","meal","weight","trade","balance","price","note","account","budget"]},
         "day":{"type":"string"},
+        "time":{"type":["string","null"],"description":"Meal or weight only: explicit local HH:MM, otherwise null. For money use money.time."},
         "money":{"anyOf":[navi_finance::recognition::schema(),{"type":"null"}]},
         "meal":{"anyOf":[meal,{"type":"null"}]},
         "slot":{"type":["string","null"],"enum":["breakfast","lunch","dinner","snack",null]},
@@ -596,6 +624,13 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
             .parse()
             .map_err(|_| GENERIC)?;
         let kind = item.get("kind").and_then(Value::as_str).ok_or(GENERIC)?;
+        let time = match &item["time"] {
+            Value::Null => None,
+            Value::String(raw) if matches!(kind, "meal" | "weight") => {
+                Some(parse_time(raw).ok_or(GENERIC)?)
+            }
+            _ => return Err(GENERIC),
+        };
         let payload = if kind == "weight" { "weight_kg" } else { kind };
         if [
             "money",
@@ -658,6 +693,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                 };
                 Record::Meal {
                     day,
+                    time,
                     slot,
                     estimate,
                     source_image,
@@ -671,7 +707,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     .as_f64()
                     .filter(|kg| valid_kg(*kg))
                     .ok_or(GENERIC)?;
-                Record::Weight { day, kg }
+                Record::Weight { day, kg, time }
             }
             Some("trade") => {
                 let body = &item["trade"];

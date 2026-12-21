@@ -71,6 +71,11 @@ pub struct Transaction {
     pub expense_type: ExpenseType,
     #[serde(default)]
     pub category_corrected: bool,
+    /// First timestamp before a correction, including imported evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_at: Option<DateTime>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub time_unknown: bool,
 }
 
 /// Why a transaction cannot be kept.
@@ -206,6 +211,8 @@ impl Entry {
         Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: self.id,
             at: self.at,
             payee: self.payee,

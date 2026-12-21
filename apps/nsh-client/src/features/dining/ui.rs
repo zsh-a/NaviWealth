@@ -72,8 +72,14 @@ fn hint(label: impl Into<SharedString>) -> impl IntoElement {
 }
 
 fn minutes(meal: &Meal, entry: &Transaction) -> i32 {
-    let at = clock::zoned(meal.logged_at_ms);
-    if meal.day.0 != at.date() || meal.day.0 != entry.at.date() {
+    let logged = clock::zoned(meal.logged_at_ms);
+    let Some(at) = meal.occurrence.time(|| logged.time()) else {
+        return i32::MAX;
+    };
+    if entry.time_unknown
+        || (meal.occurrence == navi_health::meal::Occurrence::Logged && meal.day.0 != logged.date())
+        || meal.day.0 != entry.at.date()
+    {
         return i32::MAX;
     }
     ((i32::from(at.hour()) - i32::from(entry.at.hour())) * 60 + i32::from(at.minute())
@@ -100,7 +106,7 @@ impl Pair {
                 transaction_title(&self.payment),
                 format!(
                     "{} · {}",
-                    clock::clock_time(self.payment.at.hour() as u8, self.payment.at.minute() as u8),
+                    clock::transaction_time(&self.payment),
                     currency::format(paid, unit)
                 ),
             )

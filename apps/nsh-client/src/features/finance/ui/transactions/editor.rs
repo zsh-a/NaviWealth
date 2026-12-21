@@ -295,6 +295,13 @@ fn editor(
                     ));
                     return false;
                 }
+                kept.with(|old| {
+                    t.original_at = old.original_at;
+                    if t.at != old.at && !old.time_unknown {
+                        t.original_at.get_or_insert(old.at);
+                    }
+                    t.time_unknown = old.time_unknown && t.at.time() == old.at.time();
+                });
                 if form.kind.get_untracked() == Kind::Expense {
                     t.expense_type = expense_type.get_untracked();
                     t.category_corrected = kept.with(|e| e.category_corrected)

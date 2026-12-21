@@ -66,13 +66,14 @@ pub(crate) fn reflect_day(day: Day) {
         let tx = c.unchecked_transaction()?;
         let weight = tx
             .query_row(
-                "SELECT kg, logged_at_ms FROM weights WHERE day=?1",
+                "SELECT kg, logged_at_ms, occurrence FROM weights WHERE day=?1",
                 [day.to_string()],
                 |row| {
                     Ok(Weight {
                         day,
                         kg: row.get(0)?,
                         logged_at_ms: row.get(1)?,
+                        occurrence: read_occurrence(row, 2)?,
                     })
                 },
             )
@@ -107,24 +108,36 @@ pub(crate) fn reflect_day(day: Day) {
     }
 }
 
+pub(crate) fn read_occurrence(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<navi_health::meal::Occurrence> {
+    row.get::<_, Option<String>>(index)?
+        .map(|v| serde_json::from_str(&v).map_err(|_| rusqlite::Error::InvalidQuery))
+        .transpose()
+        .map(Option::unwrap_or_default)
+}
+
 fn read_all(connection: &Connection) -> rusqlite::Result<Vec<Weight>> {
     let mut statement =
-        connection.prepare("SELECT day, kg, logged_at_ms FROM weights ORDER BY day")?;
+        connection.prepare("SELECT day, kg, logged_at_ms, occurrence FROM weights ORDER BY day")?;
     let rows = statement.query_map([], |row| {
         Ok((
             row.get::<_, String>(0)?,
             row.get::<_, f64>(1)?,
             row.get::<_, i64>(2)?,
+            read_occurrence(row, 3)?,
         ))
     })?;
     let mut list = Vec::new();
     for row in rows {
-        let (day, kg, logged_at_ms) = row?;
+        let (day, kg, logged_at_ms, occurrence) = row?;
         match day.parse() {
             Ok(date) if weight::valid_kg(kg) => list.push(Weight {
                 day: Day(date),
                 kg,
                 logged_at_ms,
+                occurrence,
             }),
             _ => log::warn!("weights: dropped unreadable entry for {day}"),
         }
@@ -198,13 +211,14 @@ pub fn set(day: Day, kg: f64) -> bool {
         day,
         kg,
         logged_at_ms: clock::now_ms(),
+        occurrence: Default::default(),
     };
     let written = db::with(|connection| -> rusqlite::Result<()> {
         let tx = connection.unchecked_transaction()?;
         measurements::reconcile_weight_in_transaction(&tx, &day.to_string(), Some(kg))?;
         tx.execute(
             "INSERT INTO weights (day, kg, logged_at_ms) VALUES (?1, ?2, ?3)
-             ON CONFLICT (day) DO UPDATE SET kg = excluded.kg, logged_at_ms = excluded.logged_at_ms",
+             ON CONFLICT (day) DO UPDATE SET kg = excluded.kg, logged_at_ms = excluded.logged_at_ms, occurrence=NULL",
             params![day.to_string(), entry.kg, entry.logged_at_ms],
         )?;
         tx.commit()
@@ -303,13 +317,14 @@ pub(crate) fn weight_revision(c: &Connection, day: Day) -> rusqlite::Result<i64>
 pub(crate) fn snapshot_on(connection: &Connection, day: Day) -> rusqlite::Result<Option<Removed>> {
     let weight = connection
         .query_row(
-            "SELECT kg, logged_at_ms FROM weights WHERE day=?1",
+            "SELECT kg, logged_at_ms, occurrence FROM weights WHERE day=?1",
             [day.to_string()],
             |r| {
                 Ok(Weight {
                     day,
                     kg: r.get(0)?,
                     logged_at_ms: r.get(1)?,
+                    occurrence: read_occurrence(r, 2)?,
                 })
             },
         )
@@ -379,11 +394,76 @@ fn restore_in(c: &Connection, removed: &Removed) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
+pub(crate) fn correct_time(
+    tx: &rusqlite::Transaction<'_>,
+    original: &Weight,
+    next: &Weight,
+) -> Result<(), String> {
+    use crate::i18n::catalog::copy;
+    let storage =
+        |_: rusqlite::Error| copy("Could not update weight.", "体重修改失败。").to_owned();
+    let Some(saved) = snapshot_on(tx, original.day)
+        .map_err(storage)?
+        .filter(|row| row.weight == *original)
+    else {
+        return Err(copy(
+            "Weight changed. Review it again.",
+            "体重已变化，请重新核对。",
+        )
+        .into());
+    };
+    if saved.metric.is_some() || saved.provenance.is_some() {
+        return Err(copy(
+            "Keep the original scale measurement time.",
+            "关联体成分或体重秤的测量须保留原始时间。",
+        )
+        .into());
+    }
+    if original.day != next.day {
+        let occupied: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM weights WHERE day=?1
+              UNION ALL SELECT 1 FROM body_metrics WHERE day=?1
+              UNION ALL SELECT 1 FROM scale_measurements WHERE day=?1)",
+                [next.day.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        if occupied {
+            return Err(copy(
+                "That day already has a measurement. Nothing was changed.",
+                "目标日期已有测量记录，本次没有修改。",
+            )
+            .into());
+        }
+    }
+    // Delete/insert advances the revision of both days, invalidating older undo receipts.
+    tx.execute(
+        "DELETE FROM weights WHERE day=?1",
+        [original.day.to_string()],
+    )
+    .map_err(storage)?;
+    insert_snapshot(
+        tx,
+        &Removed {
+            weight: *next,
+            ..saved
+        },
+    )
+    .map_err(storage)
+}
+
 pub(crate) fn insert_snapshot(c: &Connection, removed: &Removed) -> rusqlite::Result<()> {
     let day = removed.weight.day.to_string();
     c.execute(
-        "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,?3)",
-        params![day, removed.weight.kg, removed.weight.logged_at_ms],
+        "INSERT INTO weights(day,kg,logged_at_ms,occurrence) VALUES(?1,?2,?3,?4)",
+        params![
+            day,
+            removed.weight.kg,
+            removed.weight.logged_at_ms,
+            serde_json::to_string(&removed.weight.occurrence)
+                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?
+        ],
     )?;
     if let Some((body, at)) = &removed.metric {
         c.execute(
@@ -408,8 +488,11 @@ mod tests {
         let mut c = Connection::open_in_memory().unwrap();
         db::migrate(&mut c).unwrap();
         let day: Day = "2026-11-18".parse().unwrap();
-        c.execute("INSERT INTO weights VALUES(?1,58.1,1)", [day.to_string()])
-            .unwrap();
+        c.execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,58.1,1)",
+            [day.to_string()],
+        )
+        .unwrap();
         let profile = UserProfile {
             height_cm: 170,
             age_years: 23,
@@ -505,8 +588,11 @@ mod tests {
     fn undo_refuses_any_intervening_weight_edit_even_if_then_deleted() {
         let (c, day) = seed();
         let removed = remove_in(&c, day).unwrap().unwrap();
-        c.execute("INSERT INTO weights VALUES(?1,80,5)", [day.to_string()])
-            .unwrap();
+        c.execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,80,5)",
+            [day.to_string()],
+        )
+        .unwrap();
         c.execute("DELETE FROM weights WHERE day=?1", [day.to_string()])
             .unwrap();
         assert!(!restore_in(&c, &removed).unwrap());

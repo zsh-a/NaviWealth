@@ -815,7 +815,7 @@ fn confirm_for(
     };
     let p = preview.as_ref();
     let kg = weight::rounded(p.measurement.weight_kg());
-    tx.execute("INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,?3) ON CONFLICT(day) DO UPDATE SET kg=excluded.kg,logged_at_ms=excluded.logged_at_ms", params![p.day.to_string(),kg,p.measured_at_ms]).map_err(sql_error)?;
+    tx.execute("INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,?3) ON CONFLICT(day) DO UPDATE SET kg=excluded.kg,logged_at_ms=excluded.logged_at_ms,occurrence=NULL", params![p.day.to_string(),kg,p.measured_at_ms]).map_err(sql_error)?;
     tx.execute("DELETE FROM body_metrics WHERE day=?1", [p.day.to_string()])
         .map_err(sql_error)?;
     if let Some(metrics) = &p.measurement.metrics {
@@ -1696,8 +1696,11 @@ mod tests {
             evidence_on_in(&c, day),
             MeasurementEvidence::Unattributed
         ));
-        c.execute("INSERT INTO weights VALUES(?1,58.1,1)", [day.to_string()])
-            .unwrap();
+        c.execute(
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,58.1,1)",
+            [day.to_string()],
+        )
+        .unwrap();
         assert_eq!(measurement_on_in(&c, day), None);
         assert!(matches!(
             evidence_on_in(&c, day),
@@ -1831,7 +1834,7 @@ mod tests {
         let d = draft(&c, true);
         keep(&c, &d);
         c.execute(
-            "INSERT INTO weights VALUES(?1,80.0,1)",
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,80.0,1)",
             [d.preview.day.to_string()],
         )
         .unwrap();
@@ -1868,7 +1871,7 @@ mod tests {
             .is_err()
         );
         c.execute(
-            "INSERT INTO weights VALUES(?1,58.1,1)",
+            "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,58.1,1)",
             [d.preview.day.to_string()],
         )
         .unwrap();

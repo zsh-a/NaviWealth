@@ -236,6 +236,7 @@ mod tests {
             .map(|d| Weight {
                 day: first.plus_days(d),
                 kg: 80.0 - f64::from(d) * 0.1,
+                occurrence: Default::default(),
                 logged_at_ms: 0,
             })
             .collect();
@@ -259,6 +260,7 @@ mod tests {
             .map(|d| Weight {
                 day: first.plus_days(d),
                 kg: 80.0 - f64::from(d) * 0.1,
+                occurrence: Default::default(),
                 logged_at_ms: 0,
             })
             .collect();

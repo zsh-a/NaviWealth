@@ -1294,11 +1294,13 @@ mod tests {
                     Weight {
                         day: day("2026-11-15"),
                         kg: 72.0,
+                        occurrence: Default::default(),
                         logged_at_ms: 1,
                     },
                     Weight {
                         day: day("2026-12-03"),
                         kg: 71.0,
+                        occurrence: Default::default(),
                         logged_at_ms: 2,
                     },
                 ]),
@@ -1386,6 +1388,8 @@ mod tests {
             Transaction {
                 expense_type: Default::default(),
                 category_corrected: false,
+                original_at: None,
+                time_unknown: false,
                 id: base.id,
                 at: base.at,
                 payee: base.payee,
@@ -1732,6 +1736,8 @@ mod tests {
         let row = |id: &str, date: &str, source, postings| Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: id.into(),
             at: day(date).0.at(12, 0, 0, 0),
             payee: String::new(),
@@ -1942,6 +1948,8 @@ mod tests {
         let row = |id: &str, date: &str, source, postings| Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: id.into(),
             at: day(date).0.at(12, 0, 0, 0),
             payee: String::new(),

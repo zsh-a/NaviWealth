@@ -16,6 +16,7 @@ fn meal(id: &str, on: &str, at: i64, kcal: f64) -> Meal {
     Meal {
         id: id.into(),
         day: day(on),
+        occurrence: Default::default(),
         logged_at_ms: at,
         slot: MealSlot::Lunch,
         title: None,
@@ -39,6 +40,7 @@ fn weight(on: &str, kg: f64, at: i64) -> Weight {
     Weight {
         day: day(on),
         kg,
+        occurrence: Default::default(),
         logged_at_ms: at,
     }
 }

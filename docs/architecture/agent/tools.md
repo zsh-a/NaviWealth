@@ -9,7 +9,7 @@ The host builds a tool list for each [run](overview.md). A result supplies evide
 | Ask for missing details | `ask_user` stages one to three questions with stable IDs and no preselection. Persist choices, reject stale options. |
 | Create records | `propose_record` stages one batch of 1–10 records. Group foods in a meal. Link `capture_drafts` to the message atomically. Reject model-supplied approval and treat inferred accounts as unconfirmed. |
 | Revise a draft | `revise_record` targets the exact offered snapshot. Reject concurrent edits. Repeating a relative correction returns its prior outcome. |
-| Correct saved records | `propose_record_changes` stages up to ten distinct transactions, meals and daily notes together. Review the originals, edit fields inline and select which rows to apply. |
+| Correct saved records | `propose_record_changes` stages up to ten distinct transactions, meals, weights and daily notes together. Review the originals, edit fields inline and select which rows to apply. |
 | Remember a preference | `propose_memory` requires separate [approval](memory.md). |
 | Generate an extension | Validate inert manifest and script, sign locally and present for [installation review](../extensions.md). Never run code for the preview. |
 
@@ -62,7 +62,11 @@ For “Find my Magnolia lunch and move the meal to dinner”, start with `read_r
 
 The phone ranks visible descriptions by literal match, keyword overlap and local semantic similarity. The configured chat model receives the requested page, including original IDs and a `match` label. These are candidates, not a complete spending total. Check the date, merchant and meal before choosing an ID. Use `next_offset` for another page in this window. Long date ranges are read newest first in annual batches. Once the window is exhausted, use `next_window` with the same query and reset the offset. Counts and ranking apply to the returned window. For `all`, older windows use `timeline` so undated items and balances appear only once.
 
-For a matching meal, send `{"changes":[{"kind":"meal","id":"lunch-42","slot":"dinner"}]}` to `propose_record_changes`. Omit unchanged fields. A meal accepts `title` or `slot`. A review note takes its `day` and replacement `text`.
+For a matching meal, send `{"changes":[{"kind":"meal","id":"lunch-42","slot":"dinner"}]}` to `propose_record_changes`. Omit unchanged fields. A meal accepts `title`, `slot`, `day` and `time`. A review note takes its `day` and replacement `text`.
+
+Resolve relative dates against the local timestamp of the owner message. For new records and draft revisions use `day` with optional `time` (meal or weight) or `money.time` (transaction). Do not infer a clock time from a meal slot.
+
+To correct a saved transaction, meal or manual weight, use `day` (YYYY-MM-DD) and/or `time` (local HH:MM). Omitted fields stay unchanged. For example, `{"changes":[{"kind":"weight","id":"2026-12-21","day":"2026-12-20","time":"07:30"}]}` identifies the weight by its original day. A scale or composition link or an occupied destination blocks the entire selection. Linked meals and payments keep independent times.
 
 For a transaction, change `payee`, `note` or its expense allocation in the same row. Use `"category":"支出:餐饮"` to recategorize a two-posting expense or refund without changing the signed amounts. Use `parts` **instead of** `category` to split or recombine a purchase. For example, to divide a ¥36 payment between lunch and a mug:
 
@@ -73,7 +77,7 @@ For a transaction, change `payee`, `note` or its expense allocation in the same 
 ]}]}
 ```
 
-Use distinct existing expense accounts in the original currency. The amounts must add up exactly. One part recombines a split. The original payment, account balance, date and source stay intact. A payment linked to a meal must keep one expense posting.
+Use distinct existing expense accounts in the original currency. The amounts must add up exactly. One part recombines a split. Allocation alone preserves the original payment, account balance, date and source. A payment linked to a meal must keep one expense posting.
 
 Confirm writes selected changes and the receipt in one transaction. A changed or missing original cancels the whole selection. Undo checks the saved result against each current record before restoring the originals. After changing models, open the original card in Drafts & approvals to confirm or discard it without sending another message. Reopening a pending review never applies it automatically.
 

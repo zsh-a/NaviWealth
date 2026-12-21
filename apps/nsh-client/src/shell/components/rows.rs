@@ -118,7 +118,10 @@ pub fn meal_row(meal: Meal, _leading: f32) -> impl IntoElement {
         .rounded(px(radius::FIELD))
         .gap(px(14.0))
         .accessibility_label(move || Some(label.clone().into()))
-        .child(time_marker(clock::time_label(meal.logged_at_ms)))
+        .child(time_marker(clock::occurrence_label(
+            meal.occurrence,
+            meal.logged_at_ms,
+        )))
         .children(photo.map(|photo| thumbnail(photo).into_element()))
         .child(
             view()
@@ -182,7 +185,7 @@ pub fn weight_row(entry: Weight, open: impl Fn() + 'static) -> impl IntoElement 
                     text(format!(
                         "{} · {}{}",
                         s().weight,
-                        clock::time_label(entry.logged_at_ms),
+                        clock::occurrence_label(entry.occurrence, entry.logged_at_ms),
                         body_fat.unwrap_or_default(),
                     ))
                     .typo(Type::Subhead)

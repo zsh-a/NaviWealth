@@ -360,6 +360,8 @@ mod tests {
         let entry = |id: &str, day: &str, currency: Currency, amount: i64| Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: id.into(),
             at: format!("{day}T12:00:00").parse().unwrap(),
             payee: String::new(),
@@ -405,6 +407,8 @@ mod tests {
         let row = |id: &str, source: Source, postings: Vec<(Account, i64)>| Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: id.into(),
             at: at("2026-11-10"),
             payee: String::new(),
@@ -497,6 +501,8 @@ mod tests {
         let received = |id: &str, name: &str, amount| Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: id.into(),
             at: day.at(12, 0, 0, 0),
             payee: String::new(),

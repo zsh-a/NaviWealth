@@ -18,8 +18,10 @@ pub(super) fn validate_restored(connection: &Connection) -> Result<(), String> {
     }
     validate_extensions(connection)?;
     let read = || -> rusqlite::Result<()> {
-        let mut statement = connection.prepare("SELECT day, kg, logged_at_ms FROM weights")?;
+        let mut statement =
+            connection.prepare("SELECT day, kg, logged_at_ms, occurrence FROM weights")?;
         let rows = statement.query_map([], |row| {
+            crate::features::health::weights::read_occurrence(row, 3)?;
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, f64>(1)?,

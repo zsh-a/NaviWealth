@@ -154,7 +154,7 @@ pub fn transaction_row(
                 .map(|p| p.account.name().to_owned())
                 .unwrap_or_default()
         });
-    let time = clock::clock_time(t.at.hour() as u8, t.at.minute() as u8);
+    let time = clock::transaction_time(&t);
     let transfer = parsed.as_ref().is_some_and(|p| p.0 == Kind::Transfer);
     // The amount's sign and the leading icon already say "spending"; the
     // account leads so narrow rows truncate the time, not the account.

@@ -18,6 +18,7 @@ fn meal(id: &str, day: Day, grams: f64) -> Meal {
     Meal {
         id: id.into(),
         day,
+        occurrence: Default::default(),
         logged_at_ms: 1000,
         slot: MealSlot::Lunch,
         title: Some("Lunch".into()),
@@ -94,7 +95,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     };
     db::with(|c| {
         for (day, kg) in [(first, 58.1), (today, 60.1), (today.plus_days(-3), 62.0)] {
-            c.execute("INSERT INTO weights VALUES(?1,?2,?3)", params![day.to_string(), kg, 2]).unwrap();
+            c.execute("INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,?2,?3)", params![day.to_string(), kg, 2]).unwrap();
         }
         c.execute(
             "INSERT INTO body_metrics VALUES(?1,?2,1)",

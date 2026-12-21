@@ -84,7 +84,47 @@ fn allocation(
 
 fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
     let mut fields = view().gap_2();
+    if let Patch::Transaction { day, time, .. }
+    | Patch::Meal { day, time, .. }
+    | Patch::Weight { day, time, .. } = patch.get_untracked()
+    {
+        if let Some(value) = day {
+            fields = fields.child(input(
+                patch,
+                index,
+                "day",
+                copy("Date · YYYY-MM-DD", "日期 · YYYY-MM-DD"),
+                value,
+                |p, v| {
+                    if let Patch::Transaction { day, .. }
+                    | Patch::Meal { day, .. }
+                    | Patch::Weight { day, .. } = p
+                    {
+                        *day = Some(v.into());
+                    }
+                },
+            ));
+        }
+        if let Some(value) = time {
+            fields = fields.child(input(
+                patch,
+                index,
+                "time",
+                copy("Time · HH:MM", "时间 · HH:MM"),
+                value,
+                |p, v| {
+                    if let Patch::Transaction { time, .. }
+                    | Patch::Meal { time, .. }
+                    | Patch::Weight { time, .. } = p
+                    {
+                        *time = Some(v.into());
+                    }
+                },
+            ));
+        }
+    }
     match patch.get_untracked() {
+        Patch::Weight { .. } => {}
         Patch::Transaction {
             payee,
             note,

@@ -35,8 +35,16 @@ fn fields(record: &Record) -> &'static [&'static str] {
             "payee",
             "note",
         ],
-        Record::Meal { .. } => &["day", "slot", "title", "foods", "grams", "nutrition"],
-        Record::Weight { .. } => &["day", "weight_kg"],
+        Record::Meal { .. } => &[
+            "day",
+            "time",
+            "slot",
+            "title",
+            "foods",
+            "grams",
+            "nutrition",
+        ],
+        Record::Weight { .. } => &["day", "time", "weight_kg"],
         Record::Trade { .. } => &[
             "day", "security", "kind", "quantity", "price", "amount", "fee", "cash", "currency",
         ],

@@ -19,6 +19,7 @@ pub(crate) fn meal(id: &str, day: Day) -> Meal {
     Meal {
         id: id.to_owned(),
         day,
+        occurrence: Default::default(),
         logged_at_ms: 1700000000000,
         slot: MealSlot::Breakfast,
         title: None,

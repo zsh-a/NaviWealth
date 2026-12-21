@@ -353,7 +353,7 @@ impl SourceRevision {
                 if group == Dimension::Weight {
                     let w =
                         crate::features::health::weights::on(row.day).ok_or("analysis_source")?;
-                    self.add((w.kg, w.logged_at_ms))?;
+                    self.add((w.kg, w.logged_at_ms, w.occurrence))?;
                 }
             }
         } else {

@@ -59,7 +59,7 @@ async fn confirm_entry(entry: &Transaction) -> bool {
         "{}\n{} · {}\n{}\n\n{}",
         transaction_title(entry),
         s().long_date(navi_health::meal::Day(entry.at.date())),
-        clock::clock_time(entry.at.hour() as u8, entry.at.minute() as u8),
+        clock::transaction_time(entry),
         accounts,
         if balance {
             s().revoke_balance_body

@@ -50,12 +50,12 @@ fn exercise() -> Result<(), String> {
         &mut draft,
         json!([
             {"kind":"balance","day":day,"balance":{"account":"资产:Cash","actual":"100.00"}},
-            {"kind":"weight","day":day,"weight_kg":62.3},
+            {"kind":"weight","day":day,"time":"07:30","weight_kg":62.3},
             {"kind":"price","day":day,"price":{"security":"My index fund","currency":"CNY","unit_price":"2.345678"}},
             {"kind":"money","day":day,"money":{"kind":"expense","currency":"CNY","amount":"1.03","account":"资产:Cash","other_account":null,"category":"支出:餐饮","time":null,"payee":"Bus","note":""}},
             {"kind":"note","day":day,"note":"Walked to work"},
             {"kind":"trade","day":day,"trade":{"security":"My index fund","currency":"CNY","kind":"buy","quantity":"0.123456","unit_price":"8.000001","fee":"0.02","amount":null,"cash":"资产:Cash"}},
-            {"kind":"meal","day":day,"slot":"lunch","meal":{"source_image":2,"title":"Rice","foods":[{"name":"rice","grams":100,"catalog_id":null,"confidence":"high","per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0,"fiber":null,"sugars":null,"sat_fat":null,"sodium_mg":null}}]}}
+            {"kind":"meal","day":day,"time":"12:05","slot":"lunch","meal":{"source_image":2,"title":"Rice","foods":[{"name":"rice","grams":100,"catalog_id":null,"confidence":"high","per_100g":{"kcal":100,"protein":2,"carbs":22,"fat":0,"fiber":null,"sugars":null,"sat_fat":null,"sodium_mg":null}}]}}
         ]),
     );
     // Price, holding and check all keep their exact native integer precision.
@@ -88,6 +88,15 @@ fn exercise() -> Result<(), String> {
         Some("lunch.png")
     );
     assert_eq!(weights::on(today).unwrap().kg, 62.3);
+    use navi_health::meal::Occurrence;
+    assert_eq!(
+        weights::on(today).unwrap().occurrence,
+        Occurrence::At("07:30".parse().unwrap())
+    );
+    assert_eq!(
+        crate::features::health::meals::all()[0].occurrence,
+        Occurrence::At("12:05".parse().unwrap())
+    );
     assert_eq!(
         crate::features::review::notes::between(today, today)[0].1,
         "Walked to work"
@@ -319,7 +328,11 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
         attachments: Vec::new(),
         answers: Vec::new(),
         records: vec![
-            Record::Weight { day, kg: 64.2 },
+            Record::Weight {
+                day,
+                time: None,
+                kg: 64.2,
+            },
             Record::Note {
                 day,
                 text: "Walked after lunch".into(),
@@ -364,7 +377,7 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
             .unwrap()
     };
     connection.execute_batch("CREATE TRIGGER fail_receipt BEFORE UPDATE ON assistant_sessions BEGIN SELECT RAISE(ABORT,'full'); END;").unwrap();
-    assert!(commit_in(&connection, &draft, &HashMap::new(), day).is_err());
+    assert!(commit_in(&connection, &draft, &HashMap::new(), day, day.plus_days(1)).is_err());
     assert_eq!(count("capture_drafts"), 1);
     assert_eq!(count("weights"), 0);
     assert_eq!(count("review_notes"), 0);
@@ -377,9 +390,17 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
     connection
         .execute_batch("DROP TRIGGER fail_receipt")
         .unwrap();
-    let receipt = commit_in(&connection, &draft, &HashMap::new(), day).unwrap();
+    let receipt = commit_in(&connection, &draft, &HashMap::new(), day, day.plus_days(1)).unwrap();
     assert_eq!(count("capture_drafts"), 0);
     assert_eq!(count("weights"), 1);
+    assert_eq!(
+        connection
+            .query_row("SELECT occurrence FROM weights", [], |r| {
+                weights::read_occurrence(r, 0)
+            })
+            .unwrap(),
+        navi_health::meal::Occurrence::Unknown
+    );
     assert_eq!(count("review_notes"), 1);
     let saved = conversations::session(&connection, &session.id)
         .unwrap()
@@ -395,6 +416,14 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
     connection.execute_batch("CREATE TRIGGER fail_receipt BEFORE UPDATE ON assistant_sessions BEGIN SELECT RAISE(ABORT,'full'); END;").unwrap();
     assert!(undo_in(&connection, &receipt).is_err());
     assert_eq!(count("weights"), 1);
+    assert_eq!(
+        connection
+            .query_row("SELECT occurrence FROM weights", [], |r| {
+                weights::read_occurrence(r, 0)
+            })
+            .unwrap(),
+        navi_health::meal::Occurrence::Unknown
+    );
     assert_eq!(count("review_notes"), 1);
     assert_eq!(
         conversations::session(&connection, &session.id)

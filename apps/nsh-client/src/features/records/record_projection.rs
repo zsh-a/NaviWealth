@@ -192,9 +192,9 @@ pub(crate) fn group(
 fn sort_entries(entries: &mut [Entry], zone: &jiff::tz::TimeZone) {
     entries.sort_by_key(|e| {
         std::cmp::Reverse(match e {
-            Entry::Meal(m) => local_time(m.logged_at_ms, zone),
-            Entry::Transaction(t) => t.at.time(),
-            Entry::Event(e) => local_time(e.at_ms, zone),
+            Entry::Meal(m) => m.occurrence.time(|| local_time(m.logged_at_ms, zone)),
+            Entry::Transaction(t) => (!t.time_unknown).then(|| t.at.time()),
+            Entry::Event(e) => Some(local_time(e.at_ms, zone)),
         })
     });
 }

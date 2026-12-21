@@ -371,6 +371,8 @@ pub fn replay(
         let entry = Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: format!("trade:{}", t.id),
             at: t.at,
             payee: security.name.clone(),

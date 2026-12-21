@@ -451,6 +451,8 @@ mod tests {
         Transaction {
             expense_type: Default::default(),
             category_corrected: false,
+            original_at: None,
+            time_unknown: false,
             id: format!("e{id}"),
             at: format!("{date}T12:00:00").parse().unwrap(),
             payee: String::new(),
@@ -609,6 +611,7 @@ mod tests {
             .map(|d| Weight {
                 day: first.plus_days(d),
                 kg: 80.0 - f64::from(d) * 0.1,
+                occurrence: Default::default(),
                 logged_at_ms: 0,
             })
             .collect();

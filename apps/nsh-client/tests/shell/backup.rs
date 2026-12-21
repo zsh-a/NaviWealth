@@ -134,7 +134,7 @@ fn backed_up(dav: &Dav) -> Result<Vec<u8>, String> {
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     db.execute(
-        "INSERT INTO weights VALUES (?1, 72.4, 42)",
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES (?1, 72.4, 42)",
         [today().to_string()],
     )
     .unwrap();

@@ -491,6 +491,7 @@ pub fn pasta_today() -> Vec<(String, String)> {
     let meal = Meal {
         id: "m1".to_owned(),
         day: today(),
+        occurrence: Default::default(),
         logged_at_ms: jiff::Timestamp::now().as_millisecond(),
         slot: MealSlot::Lunch,
         title: Some("Tomato pasta".to_owned()),
@@ -523,6 +524,7 @@ pub fn food_meal(name: &str, grams: f64, per_100g: Nutrients) -> Meal {
     Meal {
         id: format!("fixture-{name}"),
         day: today(),
+        occurrence: Default::default(),
         logged_at_ms: jiff::Timestamp::now().as_millisecond(),
         slot: MealSlot::Breakfast,
         title: Some(name.into()),

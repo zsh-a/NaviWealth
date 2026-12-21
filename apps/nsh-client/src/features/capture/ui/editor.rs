@@ -78,6 +78,11 @@ pub(super) fn edit_value(
         _ => String::new(),
     });
     let original_day = record.day();
+    let original_time = record
+        .time()
+        .map(|t| format!("{:02}:{:02}", t.hour(), t.minute()))
+        .unwrap_or_default();
+    let time_input = signal(original_time.clone());
     let extra_day = signal(original_day);
     let meal_slot = signal(match &record {
         Record::Meal { slot, .. } => *slot,
@@ -198,6 +203,9 @@ pub(super) fn edit_value(
         }
     }
     if is_money || is_meal || is_weight {
+        form = form.child(crate::ui::field::inline_text(time_input, || {
+            crate::i18n::catalog::copy("Time · HH:MM", "时间 · HH:MM")
+        }));
         let calendar = signal(false);
         let today = crate::infrastructure::clock::today();
         let picker = date_picker::Picker::new(Some(original_day), today);
@@ -352,6 +360,26 @@ pub(super) fn edit_value(
                     error.set(Some(s().error_name.into()));
                     return;
                 }
+            }
+            let raw = time_input.get_untracked();
+            if raw != original_time {
+                let value = if raw.trim().is_empty() {
+                    None
+                } else if let Some(time) = crate::features::capture::model::parse_time(raw.trim()) {
+                    Some(time)
+                } else {
+                    error.set(Some(
+                        crate::i18n::catalog::copy("Enter time as HH:MM.", "请按 HH:MM 填写时间。")
+                            .into(),
+                    ));
+                    return;
+                };
+                match &mut next.records[index] {
+                    Record::Meal { time, .. } | Record::Weight { time, .. } => *time = value,
+                    Record::Money { draft, .. } => draft.time = value,
+                    _ => return,
+                }
+                edited.push("time");
             }
             let date_changed = selected_day != original_day;
             if date_changed && !next.choose_day(index, selected_day) {

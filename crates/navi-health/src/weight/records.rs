@@ -8,11 +8,12 @@ pub const MIN_KG: f64 = 20.0;
 pub const MAX_KG: f64 = 400.0;
 
 /// The weight logged for one day.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Weight {
     pub day: Day,
     pub kg: f64,
     pub logged_at_ms: i64,
+    pub occurrence: crate::meal::Occurrence,
 }
 
 /// Whether `kg` can be kept.
@@ -70,6 +71,7 @@ mod tests {
         Weight {
             day: day(text),
             kg,
+            occurrence: Default::default(),
             logged_at_ms: 0,
         }
     }
@@ -90,6 +92,7 @@ mod tests {
             .map(|d| Weight {
                 day: first.plus_days(d),
                 kg: 80.0 - f64::from(d) * 0.1,
+                occurrence: Default::default(),
                 logged_at_ms: 0,
             })
             .collect();

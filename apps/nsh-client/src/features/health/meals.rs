@@ -149,7 +149,7 @@ pub(crate) fn forget(id: &str) {
 
 /// `day`'s meals in the order they were logged (tracked).
 pub fn on(day: Day) -> Vec<Meal> {
-    meals().with(|meals| meals_of(&meals.rows, day))
+    meals().with(|meals| meals_of(&meals.rows, day, |ms| clock::zoned(ms).time()))
 }
 
 /// What `day`'s meals add up to (tracked).
@@ -299,12 +299,22 @@ pub fn restore(removed: &RemovedMeal) -> Result<(), String> {
 /// The most recently eaten foods, one per name (case-insensitive), newest
 /// first: what the food editor offers to add again.
 pub fn recent_foods(limit: usize) -> Vec<Food> {
-    meals().with_untracked(|meals| latest_foods(&meals.rows, limit))
+    meals().with_untracked(|meals| latest_foods(&meals.rows, limit, |ms| clock::zoned(ms).time()))
 }
 
-fn latest_foods(meals: &[Meal], limit: usize) -> Vec<Food> {
+fn latest_foods(
+    meals: &[Meal],
+    limit: usize,
+    local_time: impl Fn(i64) -> jiff::civil::Time,
+) -> Vec<Food> {
     let mut ordered: Vec<&Meal> = meals.iter().collect();
-    ordered.sort_by_key(|meal| std::cmp::Reverse(meal.logged_at_ms));
+    ordered.sort_by_key(|meal| {
+        std::cmp::Reverse((
+            meal.day,
+            meal.occurrence.time(|| local_time(meal.logged_at_ms)),
+            meal.logged_at_ms,
+        ))
+    });
     let mut seen = HashSet::new();
     ordered
         .into_iter()
@@ -359,6 +369,7 @@ mod tests {
         Meal {
             id: id.to_owned(),
             day: Day("2026-11-13".parse().unwrap()),
+            occurrence: Default::default(),
             logged_at_ms: at,
             slot: MealSlot::Lunch,
             title: None,
@@ -451,11 +462,11 @@ mod tests {
             meal("new", 3, &["rice ", "Tofu"]),
             meal("mid", 2, &["Apple"]),
         ];
-        let names: Vec<_> = latest_foods(&meals, 10)
+        let names: Vec<_> = latest_foods(&meals, 10, |_| jiff::civil::Time::MIN)
             .into_iter()
             .map(|food| food.name)
             .collect();
         assert_eq!(names, ["rice ", "Tofu", "Apple", "Egg"]);
-        assert_eq!(latest_foods(&meals, 2).len(), 2);
+        assert_eq!(latest_foods(&meals, 2, |_| jiff::civil::Time::MIN).len(), 2);
     }
 }

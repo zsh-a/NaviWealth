@@ -283,3 +283,71 @@ fn repeated_proposals_share_reviews_across_tasks() -> Result<(), String> {
     app.wait_for_gone("id:assistant-pending-2", GONE)?;
     Ok(())
 }
+
+#[test]
+fn correct_meal_and_weight_times_atomically_and_undo() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    drop(app);
+    seed_weight(dir.path(), 68.5);
+    let yesterday = today().plus_days(-1);
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "correct-time",
+            "propose_record_changes",
+            json!({"changes":[
+                {"kind":"meal","id":"m1","day":yesterday,"time":"12:35"},
+                {"kind":"weight","id":today(),"day":yesterday,"time":"07:30"}
+            ]}),
+        ),
+        Reply::Text("Review both times."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(
+        &mut app,
+        "Move pasta to yesterday at 12:35 and weight to yesterday at 07:30.",
+    )?;
+    app.wait_for("text:Confirm changes (2)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let before = stored_meals(dir.path());
+    db.execute(
+        "INSERT INTO weights(day,kg,logged_at_ms) VALUES(?1,70,0)",
+        [yesterday.to_string()],
+    )
+    .unwrap();
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:That day already has a measurement. Nothing was changed.")?;
+    assert_eq!(stored_meals(dir.path()), before);
+    assert_eq!(stored_weights(dir.path()).len(), 2);
+    db.execute("DELETE FROM weights WHERE day=?1", [yesterday.to_string()])
+        .unwrap();
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Records updated")?;
+    let meal = &stored_meals(dir.path())[0];
+    assert_eq!(meal["day"], json!(yesterday));
+    assert_eq!(meal["logged_at_ms"], before[0]["logged_at_ms"]);
+    assert_eq!(meal["occurrence"]["At"], "12:35:00");
+    assert_eq!(
+        stored_weights(dir.path()),
+        vec![(yesterday.to_string(), 68.5)]
+    );
+    let time: String = db
+        .query_row(
+            "SELECT json_extract(occurrence,'$.At') FROM weights",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(time, "07:30:00");
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(stored_meals(dir.path()), before);
+    assert_eq!(
+        stored_weights(dir.path()),
+        vec![(today().to_string(), 68.5)]
+    );
+    Ok(())
+}

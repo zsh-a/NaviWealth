@@ -188,6 +188,7 @@ mod tests {
         meals::save(Meal {
             id: id.into(),
             day,
+            occurrence: Default::default(),
             logged_at_ms: at(day),
             slot: MealSlot::Lunch,
             title: Some("Fixture".into()),

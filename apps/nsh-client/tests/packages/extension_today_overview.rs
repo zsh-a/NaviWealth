@@ -241,6 +241,7 @@ fn seed(dir: &Path) -> rusqlite::Connection {
         attachments: vec![],
         answers: vec![],
         records: vec![Record::Weight {
+            time: None,
             day: day(5),
             kg: 69.0,
         }],

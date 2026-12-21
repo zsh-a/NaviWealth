@@ -88,6 +88,21 @@ pub fn time_label(ms: i64) -> String {
     clock_time(hour, minute)
 }
 
+pub fn occurrence_label(occurrence: navi_health::meal::Occurrence, logged: i64) -> String {
+    occurrence
+        .time(|| zoned(logged).time())
+        .map(|t| clock_time(t.hour() as u8, t.minute() as u8))
+        .unwrap_or_else(|| "—".into())
+}
+
+pub fn transaction_time(entry: &navi_finance::journal::Transaction) -> String {
+    if entry.time_unknown {
+        "—".into()
+    } else {
+        clock_time(entry.at.hour() as u8, entry.at.minute() as u8)
+    }
+}
+
 /// A wall-clock time in the user's 12- or 24-hour preference.
 pub fn clock_time(hour: u8, minute: u8) -> String {
     format_time(

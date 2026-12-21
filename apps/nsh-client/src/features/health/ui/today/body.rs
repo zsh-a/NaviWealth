@@ -42,7 +42,7 @@ pub fn body_overview(
             format!(
                 "{} {}",
                 s().short_date(day),
-                clock::time_label(d.weight.logged_at_ms)
+                clock::occurrence_label(d.weight.occurrence, d.weight.logged_at_ms)
             )
         } else {
             s().short_date(day)

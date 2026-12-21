@@ -35,6 +35,7 @@ mod tests {
         Meal {
             id: "m".into(),
             day: "2026-11-12".parse().unwrap(),
+            occurrence: Default::default(),
             logged_at_ms: 0,
             slot: MealSlot::Lunch,
             title: title.map(str::to_owned),

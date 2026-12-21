@@ -88,3 +88,21 @@ test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关�
   await app.waitFor("text:完整 1 天 · 部分 1 天 · 未记 4 天");
   await app.screenshot(".nsh/dining-coverage.png");
 }, 120000);
+
+test("补记餐食按发生时间展示，详情与时间线一致", async () => {
+  const meal = { ...meals[0], logged_at_ms: time + 86400000, occurrence: { At: "12:35:00" } };
+  const app = await open("../..", {
+    locale: "zh-CN",
+    reducedMotion: true,
+    clock: { time },
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: [meal] }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  await app.waitFor("label:记录");
+  await app.press("label:记录");
+  await app.waitFor("text:12:35");
+  await app.press("text:午间牛肉面");
+  await app.waitFor("task-sheet >> text:/.*12:35.*/");
+  await app.screenshot(".nsh/meal-occurrence.png");
+});
