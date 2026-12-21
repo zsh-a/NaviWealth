@@ -179,7 +179,7 @@ features = ["websocket"]
 default-features = false
 
 [dev-dependencies.syn]
-version = "2"
+version = "3"
 features = [
     "full",
     "visit",
