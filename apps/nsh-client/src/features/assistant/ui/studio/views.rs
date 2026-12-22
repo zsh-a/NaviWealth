@@ -77,6 +77,31 @@ fn pinned() -> Option<views::Layout> {
     work::workspace().today_view.clone()
 }
 
+/// Offered at the end of Today until the owner pins a view.
+pub(crate) fn personalize_today() -> impl IntoElement {
+    when(
+        || assistant::ready() && pinned().is_none(),
+        || {
+            row_button(|| {
+                ask(work::skills::today_prompt(s().lang).into(), true);
+            })
+            .test_id("create-today-view")
+            .px_0()
+            .min_h(px(48.))
+            .gap_2()
+            .child(icon(Icon::Chart, 18., color::accent_ink()))
+            .child(
+                text(copy("Personalize Today with AI", "让 AI 定制今天视图"))
+                    .typo(Type::Body)
+                    .text_color(color::accent_ink())
+                    .flex_1()
+                    .min_w(px(0.)),
+            )
+            .child(icon(Icon::ChevronRight, 16., color::muted()))
+        },
+    )
+}
+
 pub(super) fn today() -> impl IntoElement {
     let layout = computed(pinned);
     let open = signal(false);
@@ -84,27 +109,7 @@ pub(super) fn today() -> impl IntoElement {
     // conversation activity, including streaming, must not rerun the queries.
     let live = computed(move || layout.get().map(|spec| spec.render(clock::today())));
     dynamic(move || {
-        let Some(result) = live.get() else {
-            return assistant::ready().then(|| {
-                row_button(|| {
-                    ask(work::skills::today_prompt(s().lang).into(), true);
-                })
-                .test_id("create-today-view")
-                .px_0()
-                .min_h(px(48.))
-                .gap_2()
-                .child(icon(Icon::Chart, 18., color::accent_ink()))
-                .child(
-                    text(copy("Personalize Today with AI", "让 AI 定制今天视图"))
-                        .typo(Type::Body)
-                        .text_color(color::accent_ink())
-                        .flex_1()
-                        .min_w(px(0.)),
-                )
-                .child(icon(Icon::ChevronRight, 16., color::muted()))
-                .into_element()
-            });
-        };
+        let result = live.get()?;
         Some({
             let board = match result {
                 Ok(board) => board,

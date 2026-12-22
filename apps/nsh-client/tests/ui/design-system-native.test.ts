@@ -15,7 +15,7 @@ test("shared visual system across tabs and asset details", async () => {
       host: { params: { testMode: true } },
     });
     await app.waitFor("id:extension-action-calorie-goal");
-    await app.waitFor("id:extension-action-log-weight");
+    await app.waitFor("id:extension-action-body");
     expect(app.shows("id:extension-action-garmin")).toBe(false);
     expect(app.layout("label:今天")?.clipped).toBe(false);
     await app.screenshot(`.nsh/design-system-today-${colorScheme}.png`);

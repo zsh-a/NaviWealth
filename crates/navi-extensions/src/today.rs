@@ -22,7 +22,6 @@ pub struct TodaySummary {
     pub statement_pending: bool,
     #[serde(default)]
     pub has_favorites: bool,
-    pub alert_triggered: bool,
     pub review_ready: bool,
     pub account_ready: bool,
     pub ledger_present: bool,
@@ -31,6 +30,10 @@ pub struct TodaySummary {
     pub spending: Vec<RecordDaySpending>,
     #[serde(deserialize_with = "required_nullable")]
     pub nutrition: Option<TodayNutrition>,
+    /// The latest main meal whose usual time has passed without a record, for
+    /// an owner who logs that meal regularly.
+    #[serde(default)]
+    pub missing_meal: Option<TodayMeal>,
     #[serde(deserialize_with = "required_nullable")]
     pub goal_kcal: Option<f64>,
     #[serde(deserialize_with = "required_nullable")]
@@ -100,6 +103,14 @@ impl TodayBudget {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TodayMeal {
+    Breakfast,
+    Lunch,
+    Dinner,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -274,7 +285,7 @@ mod tests {
     fn summary() -> TodaySummary {
         serde_json::from_value(json!({
             "day":"2026-12-06","first_use":false,"pending_count":3,"pending_names":["Lunch","Walk"],
-            "alert_triggered":false,"review_ready":true,"account_ready":true,"ledger_present":true,"spending_count":2,
+            "review_ready":true,"account_ready":true,"ledger_present":true,"spending_count":2,
             "spending":[{"currency":"CNY","minor":"170141183460469231731687303715884105727"},{"currency":"HKD","minor":"-200"}],
             "nutrition":{"meals":2,"kcal":750,"protein_g":45,"carbs_g":90,"fat_g":25},"goal_kcal":1800,
             "body":{"day":"2026-11-30","kg":65.2,"weekly_change_kg":-0.2,"bmi":22.1,"body_fat_percent":null},

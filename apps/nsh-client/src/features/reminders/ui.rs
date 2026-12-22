@@ -1,14 +1,15 @@
 //! The card in the conversation, ready-made offers, and a read-only list.
 //! Nothing here is a form: wording goes through the conversation.
 use super::{
-    Data, Reminder, Rule, State, all, changed, history, past, remove, rule, set_state, upcoming,
+    Data, Due, Reminder, Rule, State, all, changed, finish, history, past, remove, rule, set_state,
+    upcoming,
 };
 use crate::{
     features::assistant::{self, studio, studio::ReminderReceipt as Receipt},
     i18n::catalog::copy,
     infrastructure::{clock, database as db, tasks},
     ui::{
-        Btn, Icon, Size, Type, Typo,
+        Btn, Icon, IconBtn, Size, Type, Typo,
         button::suggestion_chip,
         color, icon,
         sheet::{self, SheetMode},
@@ -30,6 +31,50 @@ struct Sheet(bool);
 /// The page object the owner opened the conversation from, for its offers.
 #[derive(Clone, Default, PartialEq)]
 struct Offers(Vec<Rule>);
+
+/// Today's unanswered reminders, in full and answerable in place.
+pub(crate) fn due(rows: Memo<Vec<Due>>, limit: Memo<usize>) -> impl IntoElement {
+    dynamic(move || {
+        view().children(rows.get().into_iter().take(limit.get()).map(|due| {
+            let title = due.title.clone();
+            let text_line = due.text.clone();
+            view()
+                .test_id("today-reminder")
+                .flex_row()
+                .items_center()
+                .child(
+                    surface::row_button(open)
+                        .flex_1()
+                        .min_w(px(0.))
+                        .min_h(px(56.))
+                        .px_0()
+                        .gap_2()
+                        .child(icon(Icon::Bell, 18., color::accent_ink()))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .child(text(title).typo(Type::Callout).text_color(color::ink()))
+                                .child((!text_line.is_empty()).then(|| {
+                                    text(text_line)
+                                        .typo(Type::Subhead)
+                                        .tabular_nums()
+                                        .text_color(color::muted())
+                                })),
+                        ),
+                )
+                .child(
+                    IconBtn::new(Icon::Check, || copy("Mark as done", "标为完成").into()).on_press(
+                        move || {
+                            if let Err(error) = finish(&due) {
+                                show_toast(error, None);
+                            }
+                        },
+                    ),
+                )
+        }))
+    })
+}
 
 pub(crate) fn open() {
     global::<Sheet>().set(Sheet(true));

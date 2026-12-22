@@ -243,18 +243,49 @@ pub(crate) fn validate(c: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn fired_today() -> bool {
-    let _ = global::<Revision>().get();
-    matches!(
-        db::with(|c| {
-            c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM reminder_events WHERE state='shown' AND substr(at,1,10)=?1)",
-            [clock::today().to_string()],
-            |r| r.get::<_, bool>(0)
-        )
-        }),
-        Some(Ok(true))
-    )
+/// A reminder that spoke today and has no answer yet.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Due {
+    pub id: String,
+    pub at: DateTime,
+    pub title: String,
+    pub text: String,
+}
+
+/// Today's unanswered reminders, latest first and one per rule (tracked).
+pub(crate) fn outstanding() -> Vec<Due> {
+    let today = clock::today().0;
+    let mut due: Vec<_> = all()
+        .into_iter()
+        .filter(|r| r.state != State::Paused && r.muted_on != Some(today))
+        .filter_map(|r| {
+            let last = history(&r.id).into_iter().next()?;
+            (last.state == "shown" && last.at.date() == today).then(|| Due {
+                title: r.rule.heading(),
+                id: r.id,
+                at: last.at,
+                text: last.text,
+            })
+        })
+        .collect();
+    due.sort_by_key(|d| std::cmp::Reverse(d.at));
+    due
+}
+
+/// The owner dealt with it, as the notification's own button does.
+pub(crate) fn finish(due: &Due) -> Result<(), String> {
+    let answer = Answer {
+        rule: due.id.clone(),
+        at: due.at,
+        action: "done".into(),
+    };
+    match db::with(|c| answered(c, &[answer])) {
+        Some(Ok(_)) => {
+            changed();
+            Ok(())
+        }
+        _ => Err(crate::i18n::catalog::copy("Could not save", "保存失败").into()),
+    }
 }
 
 /// One pass over every rule. Returns the plan for Android and whether anything

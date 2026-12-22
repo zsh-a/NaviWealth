@@ -8,7 +8,7 @@ use common::{provider::*, *};
 #[test]
 fn an_empty_day_explains_what_to_do() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    app.wait_for("text:No meals yet")?;
+    app.wait_for("text:Start with your first record")?;
     assert!(app.screen().enabled("text:Set up model")?);
     assert!(app.screen().enabled("text:Import statement")?);
     assert!(!app.shows("text:Start recording"));
@@ -34,7 +34,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
         Nutrients::new(130.0, 0.0, 0.0, 0.0),
     )]);
     let (mut app, _) = start_in(Some(dir.path()), seed, None);
-    app.wait_for("text:Meals: 1")?;
+    meals_today(&mut app, 1)?;
     app.wait_for("text:325 kcal")?;
     app.wait_for("Rice")?;
     app.set_viewport(nsh_core::Size::new(
@@ -48,7 +48,8 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     app.wait_for("Edit meal")?;
     app.press_ready("text:Dinner")?;
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:Meals: 1")?;
+    app.wait_for_gone("text:/^Save meal/", GONE)?;
+    app.wait_for("id:extension-action-nutrition-details")?;
     app.wait_for_gone("Edit meal", GONE)?;
     // Saving returns to the original reading receipt, not the tab.
     app.wait_for("task-sheet >> text:/^Dinner · /")?;
@@ -103,7 +104,7 @@ fn a_photo_is_sent_only_after_consent_and_becomes_editable_foods() -> Result<(),
     app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Meals: 1")?;
+    meals_today(&mut app, 1)?;
     app.wait_for("text:Beef noodle soup")?;
     let saved = stored_meals(dir.path());
     assert!(stored_cover(dir.path(), "meal", saved[0]["id"].as_str().unwrap()).is_some());
@@ -250,7 +251,7 @@ fn deleting_a_meal_can_be_undone() -> Result<(), String> {
     app.press_ready("id:record-more")?;
     app.press_sheet_action("label:Delete meal")?;
     app.wait_for("Meal deleted")?;
-    app.wait_for("text:No meals yet")?;
+    app.wait_for("text:Start with your first record")?;
     app.press_ready("Undo")?;
     app.wait_for("Tomato pasta")?;
     app.wait_for_gone("Meal deleted", GONE)?;
@@ -273,7 +274,8 @@ fn a_recent_food_fills_an_added_food_in_a_saved_meal() -> Result<(), String> {
     app.press_ready("text:Pasta")?;
     app.press_ready("Done")?;
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:Meals: 2")?;
+    app.wait_for_gone("text:/^Save meal/", GONE)?;
+    app.wait_for("id:extension-action-nutrition-details")?;
     app.wait_for("text:925 kcal")?;
     let kept = stored_meals(dir.path());
     let rice = kept.iter().find(|m| m["id"] == "fixture-Rice").unwrap();
@@ -362,7 +364,8 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     app.press_ready("Done")?;
     app.wait_for("text:Fiber 10 g · Sugars 1 g · Sodium 6 mg · Sat. fat 1.1 g")?;
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:Meals: 1")?;
+    app.wait_for_gone("text:/^Save meal/", GONE)?;
+    app.wait_for("id:extension-action-nutrition-details")?;
     let kept = stored_meals(dir.path());
     let extra = &kept[0]["foods"][0]["per_100g"]["extra"];
     assert_eq!(extra["fiber"], 10.1);
@@ -682,7 +685,8 @@ fn failed_meal_edit_preserves_the_editor_and_can_be_retried() -> Result<(), Stri
     assert!(app.screen().enabled("text:/^Save meal/")?);
     db.execute_batch("DROP TRIGGER reject_meal").unwrap();
     app.press_ready("text:/^Save meal/")?;
-    app.wait_for("text:Meals: 1")?;
+    app.wait_for_gone("text:/^Save meal/", GONE)?;
+    app.wait_for("id:extension-action-nutrition-details")?;
     assert_eq!(stored_meals(dir.path())[0]["foods"][0]["grams"], 300.0);
     Ok(())
 }

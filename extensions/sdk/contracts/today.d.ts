@@ -31,7 +31,6 @@ export type TodaySummary = {
   receipt_action: ReceiptAction | null;
   statement_pending: boolean;
   has_favorites: boolean;
-  alert_triggered: boolean;
   review_ready: boolean;
   account_ready: boolean;
   ledger_present: boolean;
@@ -45,6 +44,8 @@ export type TodaySummary = {
     carbs_g: number;
     fat_g: number;
   } | null;
+  /** The latest main meal past its usual time, for an owner who logs it regularly. */
+  missing_meal: "breakfast" | "lunch" | "dinner" | null;
   goal_kcal: number | null;
   body: {
     day: string;

@@ -10,8 +10,8 @@ use crate::{
     },
     infrastructure::clock,
 };
-use navi_extensions::{TodayNutrition, TodaySummary, TodayWearable, WearableDayInput};
-use navi_health::meal::Day;
+use navi_extensions::{TodayMeal, TodayNutrition, TodaySummary, TodayWearable, WearableDayInput};
+use navi_health::meal::{Day, MealSlot};
 
 use std::sync::Arc;
 
@@ -64,13 +64,17 @@ impl TodaySnapshot {
             receipt_action: None,
             statement_pending: crate::features::import::statement_import::statement_pending(),
             has_favorites: crate::features::health::favorites::any(),
-            alert_triggered: crate::features::reminders::fired_today(),
             review_ready: false,
             account_ready,
             ledger_present: !entries.is_empty(),
             spending_count: 0,
             spending: Vec::new(),
             nutrition,
+            missing_meal: missing_meal(clock::zoned(clock::now_ms()).time(), |ago, slot| {
+                meals::on(day.plus_days(-ago))
+                    .iter()
+                    .any(|meal| meal.slot == slot)
+            }),
             goal_kcal: settings::goal(),
             body: today::today_body(day),
             garmin: TodayWearable {
@@ -118,6 +122,22 @@ impl TodaySnapshot {
     }
 }
 
+/// Only a habit makes an absence worth mentioning: three of the last seven days.
+fn missing_meal(
+    now: jiff::civil::Time,
+    logged: impl Fn(i32, MealSlot) -> bool,
+) -> Option<TodayMeal> {
+    [
+        (21, 30, MealSlot::Dinner, TodayMeal::Dinner),
+        (14, 30, MealSlot::Lunch, TodayMeal::Lunch),
+        (10, 30, MealSlot::Breakfast, TodayMeal::Breakfast),
+    ]
+    .into_iter()
+    .filter(|(hour, minute, ..)| (now.hour(), now.minute()) >= (*hour, *minute))
+    .find(|(_, _, slot, _)| !logged(0, *slot) && (1..=7).filter(|n| logged(*n, *slot)).count() >= 3)
+    .map(|(.., meal)| meal)
+}
+
 #[cfg(test)]
 fn snapshot() -> TodaySummary {
     let mut captured = TodaySnapshot::current();
@@ -144,7 +164,7 @@ mod tests {
     };
     use navi_health::{
         bodycomp::BodyMetrics,
-        meal::{Day, Meal, MealSlot},
+        meal::Meal,
         nutrition::{Food, FoodSource, Nutrients},
         wearable::WearableDay,
     };
@@ -408,5 +428,20 @@ mod tests {
     fn fixed_today_keeps_native_missing_zero_drafts_and_latest_body_evidence() {
         let mut app = Headless::start(EngineConfig::new(Root::of::<Probe>())).unwrap();
         app.wait_for("Today fixed summary checked").unwrap();
+    }
+
+    #[test]
+    fn only_a_regular_meal_past_its_usual_time_is_missing() {
+        let time = |hour| jiff::civil::time(hour, 0, 0, 0);
+        let lunch = |days: &'static [i32]| {
+            move |ago: i32, slot: MealSlot| slot == MealSlot::Lunch && days.contains(&ago)
+        };
+        assert_eq!(missing_meal(time(20), lunch(&[1, 2])), None);
+        assert_eq!(missing_meal(time(12), lunch(&[1, 2, 5])), None);
+        assert_eq!(
+            missing_meal(time(20), lunch(&[1, 2, 5])),
+            Some(TodayMeal::Lunch)
+        );
+        assert_eq!(missing_meal(time(23), lunch(&[0, 1, 2, 5])), None);
     }
 }

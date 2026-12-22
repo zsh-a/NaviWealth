@@ -761,7 +761,6 @@ test("scale mixed: cancelling a reviewed measurement writes no weight and ignore
   await app.waitFor("id:scale-panel", { state: "gone" });
 
   await packet(app, sessionId, IMPEDANCE);
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
   expect(calls(app, "ble.disconnect").length).toBe(1);
   // The native weight entry remains usable after TSX cancellation.
@@ -790,7 +789,6 @@ test("scale mixed: unavailable hardware host gives a recoverable message without
     "This environment cannot connect to a Bluetooth scale. Use the Android build with scale support.",
   );
   await home(app);
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
@@ -804,7 +802,6 @@ test("scale mixed: a matching device name without verified manufacturer metadata
   expect(calls(app, "ble.connect").length).toBe(0);
   expect(calls(app, "ble.write").length).toBe(0);
   await home(app);
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
@@ -832,7 +829,6 @@ test("scale mixed: closing keeps a local draft and reopening does not reconnect"
   await packet(app, sessionId, IMPEDANCE);
   await app.waitFor("Confirm and save");
   await home(app);
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
   await openScalePage(app);
   await app.waitFor("A previous measurement is kept on this device. Review it before saving.");
@@ -858,7 +854,7 @@ test("scale mixed: declining the host confirmation keeps the measured draft and 
   expect(app.shows("Measurement saved")).toBe(false);
   expect(app.shows("label:Weight 58.05 kg")).toBe(true);
   await home(app);
-  await app.waitFor("text:No weight logged yet.");
+  await app.waitFor("id:extension-action-log-weight");
   await openScalePage(app);
   await app.waitFor("A previous measurement is kept on this device. Review it before saving.");
   await app.press("Confirm and save");
@@ -911,7 +907,6 @@ test("scale mixed: first-use Android permission gate reaches native scan authori
   expect(app.shows("Try again")).toBe(false);
   await home(app);
   expect(calls(app, "ble.disconnect").length).toBe(1);
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
@@ -935,7 +930,6 @@ test("scale mixed: dynamic weight invalidates the old preview until a new stable
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
 
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
@@ -1097,7 +1091,6 @@ test("scale mixed: oversized malformed evidence removes the retained Rust previe
   expect(app.shows("id:scale-preview")).toBe(false);
   expect(app.shows("Confirm and save")).toBe(false);
   await home(app);
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
   await openScalePage(app);
   await app.waitFor("Connected. Step onto the scale and stand still.");
@@ -1138,7 +1131,6 @@ test("scale mixed: notifications during profile initialization are replayed only
   await app.press("Discard measurement");
   await app.waitFor("id:scale-panel", { state: "gone" });
 
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
 }, 30000);
 
@@ -1172,7 +1164,6 @@ test("scale mixed: rejected profile after clock sync discards buffered readings 
   expect(app.shows("Confirm and save")).toBe(false);
   expect(app.shows("id:scale-preview")).toBe(false);
   await home(app);
-  await app.waitFor("text:No weight logged yet.");
   await app.waitFor("id:extension-action-log-weight");
   await openScalePage(app);
   await app.waitFor("Find scale");

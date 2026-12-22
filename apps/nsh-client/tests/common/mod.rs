@@ -834,3 +834,12 @@ pub fn review_finance(app: &mut Headless) -> Result<(), String> {
     review::press(app, "id:extension-action-open-finance")?;
     app.wait_for("text:Finances")
 }
+
+/// Today's meal count sits with the nutrition details.
+pub fn meals_today(app: &mut Headless, count: usize) -> Result<(), String> {
+    app.wait_for("id:extension-action-nutrition-details")?;
+    if !app.shows("id:today-macros") {
+        tab::press(app, "pane-today", "id:extension-action-nutrition-details")?;
+    }
+    app.wait_for(&format!("id:today-macros >> text:Meals: {count}"))
+}

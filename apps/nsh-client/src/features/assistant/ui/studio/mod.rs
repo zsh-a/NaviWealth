@@ -1387,9 +1387,9 @@ mod edits;
 use edits::edits;
 
 mod insights;
-pub(crate) fn today_notice() -> impl IntoElement {
-    view()
-        .child(views::today())
-        .child(skills::today())
-        .child(insights::today_notice())
+pub(crate) use insights::today_insight;
+pub(crate) use views::personalize_today;
+/// What the owner pinned to Today.
+pub(crate) fn today_view() -> impl IntoElement {
+    view().child(views::today()).child(skills::today())
 }

@@ -58,8 +58,6 @@ fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), Str
     assert!(!app.shows("label:/^Permissions, /"));
     back_to_today(&mut app)?;
     app.wait_for("text:Start with your first record")?;
-    app.wait_for("text:No meals yet")?;
-    app.wait_for("text:No weight logged yet.")?;
     assert!(!app.shows("text:未连接"));
     assert!(!app.screen().matches("text:Spent today")?);
     ready(&mut app, "setup-model")?;
@@ -344,8 +342,9 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:500 kcal")?;
     app.wait_for("text:1,300 to go")?;
     app.wait_for("text:¥74.04")?;
-    app.wait_for("text:Expenses: 7")?;
     app.wait_for("text:Monthly budget used up · ¥74.04 over")?;
+    app.press_ready("id:today-budget-details")?;
+    app.wait_for("text:Expenses: 7")?;
     app.wait_for("text:HK$12.34")?;
     app.wait_for("label:Latest weight · 2026-12-04")?;
     app.wait_for("text:70.5 kg")?;
@@ -359,7 +358,6 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(!app.shows("text:Body Battery"));
-    app.wait_for("text:Pending · 1")?;
     app.wait_for("text:Pending lunch")?;
     assert!(
         !app.screen()
@@ -367,7 +365,11 @@ export function Contribution(props){const value=data(props);return view(()=>{con
             .iter()
             .any(|text| text.contains("private tail"))
     );
-    app.wait_for("Last week's reading is ready to generate")?;
+    // One thing at a time: the ready reading waits behind the draft.
+    let reading = "Last week's reading is ready to generate";
+    assert!(!app.shows(reading));
+    app.press_ready("id:today-attention-more")?;
+    app.wait_for(reading)?;
     app.wait_for("text:Foreign Today · 2026-12-05 · denied")?;
     app.wait_for("label:咖啡 +1 杯")?;
     app.wait_for("id:extension-action-all-today-records")?;
@@ -482,5 +484,37 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("label:Latest weight · 2026-12-05")?;
     app.wait_for("text:69.0 kg")?;
     assert!(!app.screen().matches("id:extension-action-review-draft")?);
+    Ok(())
+}
+
+#[test]
+fn a_reminder_that_spoke_today_is_spelled_out_until_it_is_done() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let rule = json!({"title":"Repay the card","when":{"kind":"daily","time":"00:00:00"}});
+    db.execute(
+        "INSERT INTO reminders(id,rule,state,created_at_ms) VALUES('card',?1,'on',1)",
+        [rule.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO reminder_events VALUES('card',?1,'shown','Credit card ¥3,200.00')",
+        [format!("{}T00:00:00", today())],
+    )
+    .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("id:today-reminder >> text:Repay the card")?;
+    app.wait_for("id:today-reminder >> text:Credit card ¥3,200.00")?;
+    app.press_ready("id:today-reminder >> label:Mark as done")?;
+    app.wait_for_gone("id:today-reminder", GONE)?;
+    let state = || {
+        db.query_row(
+            "SELECT state FROM reminder_events WHERE reminder='card' AND state<>'planned'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(state(), "done");
     Ok(())
 }

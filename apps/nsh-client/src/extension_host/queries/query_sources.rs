@@ -319,14 +319,8 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
         let wearable_coverage = (set & WEARABLE_COVERAGE != 0)
             .then(|| computed(|| (wearable::connected(), wearable::review_coverage())));
         let watched = (set & PRICES != 0).then(|| computed(catalog::watched));
-        let first_use = (set & TODAY_STATE != 0).then(|| {
-            computed(|| {
-                (
-                    crate::features::review::today_projection::first_use(),
-                    crate::features::reminders::fired_today(),
-                )
-            })
-        });
+        let first_use = (set & TODAY_STATE != 0)
+            .then(|| computed(crate::features::review::today_projection::first_use));
         computed(move || {
             day.get();
             lang.get();

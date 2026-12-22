@@ -43,6 +43,8 @@ test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关�
   await app.type("label:金额", "52.50");
   await sheet("保存账目");
   await app.waitFor("text:已记下支出");
+  // The saved expense joins the list before a row is pressed.
+  await app.waitFor("id:extension-action-previous-record");
   await tap("text:午间牛肉面");
   expect(app.shows("task-sheet >> text:确认全天已记全")).toBe(false);
   await app.waitFor("task-sheet >> text:营养构成");

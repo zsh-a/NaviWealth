@@ -1201,7 +1201,7 @@ fn records_discard_is_confirmed_for_exact_conversation_draft_and_can_be_undone()
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Pending · 1")?;
+    app.wait_for("id:extension-action-review-draft")?;
     assert!(!app.shows("text:Start with your first record"));
     app.press_ready("label:Records")?;
     app.wait_for("text:Pending · 1")?;

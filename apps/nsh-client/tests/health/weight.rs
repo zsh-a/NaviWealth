@@ -203,14 +203,14 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), profile, None);
 
-    // Today keeps three facts; goal context is disclosed in the overview.
+    // Today keeps one line; BMI and goal context are disclosed in the overview.
     app.wait_for("text:7d −0.5 kg")?;
     app.wait_for("text:18.3%")?;
-    app.wait_for("text:22.9")?;
 
     // The overview exposes composition and the goal before manual editing.
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
+    app.wait_for("text:22.9")?;
     app.wait_for("text:/\u{2212}2\\.0 kg to goal/")?;
     app.press_ready("Edit weight")?;
     app.wait_for("Save weight")?;
@@ -323,7 +323,6 @@ fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() 
             "id:extension-action-body >> text:400.0 kg",
             "text:7h 32m",
             "text:2,314 kcal",
-            "id:extension-action-log-weight",
         ] {
             let layout = app.screen().layout(selector)?.unwrap();
             assert!(!layout.hidden, "{selector} at {scale}");
@@ -391,7 +390,6 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     .unwrap();
     drop(db);
     let (mut app, _) = start_in(Some(dir.path()), settings, None);
-    app.wait_for(&format!("text:{:.1}", expected.bmi.unwrap()))?;
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
     app.press_ready("Measurement details")?;

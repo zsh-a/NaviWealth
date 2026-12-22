@@ -36,6 +36,7 @@ fn native(registry: &mut Registry) {
         .register::<ui::segmented::DesignSegments>()
         .register::<ui::design::DesignGlyph>()
         .register::<shell::notices::DesignNotices>()
+        .register::<shell::notices::DesignToday>()
         .register::<ui::design::DesignDateField>()
         .module::<ui::design::Design>()
         .module::<crate::extension_host::bridge::hardware::Hardware>()

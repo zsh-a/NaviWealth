@@ -235,16 +235,24 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
         }))
 }
 
-pub(crate) fn today_notice() -> impl IntoElement {
+pub(crate) fn today_insight(
+    limit: Memo<usize>,
+    count: impl Fn(usize) + 'static,
+) -> impl IntoElement {
     let summary = watch();
     let expanded = signal(None::<Kind>);
-    dynamic(move || {
-        let options = settings::insight_options();
-        let overview = summary.get();
-        options
-            .ranked(&overview.findings, clock::today(), true)
+    let first = computed(move || {
+        settings::insight_options()
+            .ranked(&summary.get().findings, clock::today(), true)
             .first()
-            .map(|f| row(f, true, expanded))
+            .map(|f| (*f).clone())
+    });
+    effect(move || count(usize::from(first.with(Option::is_some))));
+    dynamic(move || {
+        first
+            .get()
+            .filter(|_| limit.get() > 0)
+            .map(|f| row(&f, true, expanded))
     })
 }
 

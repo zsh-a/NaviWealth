@@ -6,7 +6,7 @@ One person uses one Android phone to record purchases and meals, check what they
 
 | Tab | Question | What belongs here |
 |---|---|---|
-| Today | What needs my attention? | Unresolved entries first, spending against the daily allowance, intake, recent measurements and quick corrections. Pin a personalized view of selected readings that refreshes locally. |
+| Today | What needs my attention? | Spending against the daily allowance beside intake, then the one thing to deal with now, today's records and the latest measurement. Other open work waits behind a count. Pin a personalized view of selected readings that refreshes locally. |
 | Records | What happened on a particular day? | One timeline across money, meals, body readings and events. Search, correct or add to a date, even an empty one. |
 | Assets | What do I own and owe? | Cash, debts and holdings, their valuation dates and sources, and the reasons net worth changed. |
 | Review | How did the week or month go? | Compare like periods, see how many days were recorded and follow a change back to the day or entry that explains it. |

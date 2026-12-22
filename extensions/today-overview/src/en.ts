@@ -12,8 +12,6 @@ export const en: Readonly<Record<string, string>> = {
   j6axrn: "Intake today",
   // %{meals} 餐饮食记录
   mwhqgm: "Meals: %{meals}",
-  // 尚未记录饮食
-  "1nucdcd": "No meals yet",
   // 热量目标进度
   "1wl9u9j": "Energy goal progress",
   // 设置每日热量目标
@@ -54,8 +52,6 @@ export const en: Readonly<Record<string, string>> = {
   "8w4cqj": "Body",
   // 记录体重
   elvan2: "Log weight",
-  // 尚未记录体重。
-  x779ys: "No weight logged yet.",
   // 查看身体指标
   "1l86z7p": "Body metrics",
   // 体重
@@ -115,8 +111,6 @@ export const en: Readonly<Record<string, string>> = {
   xxu9ve: "Set energy goal",
   // 查看全部 (%{total})
   bsvuur: "View all (%{total})",
-  // 设置目标
-  xxjfey: "Set goal",
   // 当日明细 (%{total})
   "148a5sn": "Day details (%{total})",
   // 此前已用 %{spent} · 待扣预留 %{reserve}
@@ -125,8 +119,30 @@ export const en: Readonly<Record<string, string>> = {
   "1ianl0b": "Fixed payments today %{v}",
   // 日均可用 %{pace} · 今日已用 %{spent}
   ir4kmj: "Daily allowance %{pace} · used today %{spent}",
-  // 今天有提醒
-  daufh: "Reminders from today",
   // 提醒
   ubat5z: "Reminders",
+  // 待核对 · %{n} 张凭证
+  p4y3hx: "Receipts to review · %{n}",
+  // 请先完成账单核对
+  "3zucdw": "Finish reviewing the statement first",
+  // 核对账单
+  "15rbx0z": "Review statement",
+  // 继续未完成的导入
+  "12tr294": "Continue the unfinished import",
+  // 核对后入账
+  "12249mv": "Check before saving",
+  // 收起
+  gk08uy: "Show less",
+  // 还有 %{n} 条
+  "1b8rlgs": "%{n} more",
+  // 还没记早饭
+  "1wg8z0w": "Breakfast not logged",
+  // 还没记午饭
+  l2jimd: "Lunch not logged",
+  // 还没记晚饭
+  "1wywfvf": "Dinner not logged",
+  // 补记
+  "1dm0h68": "Log it",
+  // 尚未记录
+  e8tgq6: "Not logged yet",
 };

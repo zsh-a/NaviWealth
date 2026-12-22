@@ -6,6 +6,22 @@ import { ActionRow, DesignIcon, DesignText, glassStyle, palette } from "./ui";
 
 export { JournalRow, useJournalActions } from "./journal/row";
 
+/** What the next queued receipt needs before it can be saved. */
+export function receiptInstruction(action: NaviExtension.ReceiptAction | null) {
+  switch (action) {
+    case "account":
+      return tr("选择付款账户");
+    case "category":
+      return tr("核对商户分类");
+    case "duplicate":
+      return tr("核对疑似重复");
+    case "details":
+      return tr("核对交易详情");
+    default:
+      return null;
+  }
+}
+
 /** A single receipt queue is one tap target. Mixed work shares a count and
  * retains its source-specific destinations; drafts never enter saved totals. */
 export function PendingWork(props: {
@@ -20,23 +36,9 @@ export function PendingWork(props: {
   const p = palette();
   const total = () => props.drafts + props.receipts + Number(props.statement);
   const title = () => tr("待处理 · %{n} 项", { n: total() });
-  const next = () => {
-    switch (props.receiptAction) {
-      case "account":
-        return tr("选择付款账户");
-      case "category":
-        return tr("核对商户分类");
-      case "duplicate":
-        return tr("核对疑似重复");
-      case "details":
-        return tr("核对交易详情");
-      default:
-        return null;
-    }
-  };
   const onlyReceipts = () => props.receipts > 0 && props.receipts === total();
   const receipts = () => tr("待核对 · %{n} 张凭证", { n: props.receipts });
-  const instruction = () => next() ?? undefined;
+  const instruction = () => receiptInstruction(props.receiptAction) ?? undefined;
   return (
     <If when={total() > 0}>
       <View

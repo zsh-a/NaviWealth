@@ -1,7 +1,9 @@
 //! Presentation only. Each operation retains its own cancellation and recovery.
 use super::nav::{self, Route, Tab};
 use crate::{
-    features::{assistant, backup::workflow as backup, health::wearable, review::review_reading},
+    features::{
+        assistant, backup::workflow as backup, health::wearable, reminders, review::review_reading,
+    },
     i18n::catalog::copy,
     platform::updates,
     ui::{Icon, Type, Typo, color, icon, material, toast},
@@ -156,10 +158,17 @@ fn attention_link(job: Job, label: &'static str) -> impl IntoElement {
         .child(icon(Icon::ChevronRight, 16.0, color::muted()))
 }
 
-pub(super) fn attention() -> impl IntoElement {
+/// What needs the owner: failed jobs first, then today's unanswered reminders.
+pub(super) fn attention(limit: Memo<usize>, count: impl Fn(usize) + 'static) -> impl IntoElement {
+    let backup =
+        computed(|| !backup::busy() && matches!(backup::status(), backup::Status::Failed(_)));
+    let sync = computed(|| matches!(wearable::sync_state(), wearable::SyncState::Failed(_)));
+    let failed = computed(move || usize::from(backup.get()) + usize::from(sync.get()));
+    let due = computed(reminders::outstanding);
+    effect(move || count(failed.get() + due.with(Vec::len)));
     view()
         .child(when(
-            || !backup::busy() && matches!(backup::status(), backup::Status::Failed(_)),
+            move || backup.get() && limit.get() > 0,
             || {
                 attention_link(
                     Job::Backup,
@@ -168,12 +177,16 @@ pub(super) fn attention() -> impl IntoElement {
             },
         ))
         .child(when(
-            || matches!(wearable::sync_state(), wearable::SyncState::Failed(_)),
+            move || sync.get() && limit.get() > usize::from(backup.get()),
             || {
                 attention_link(
                     Job::Sync,
                     copy("Sync failed · Review connection", "同步失败 · 检查连接"),
                 )
             },
+        ))
+        .child(reminders::ui::due(
+            due,
+            computed(move || limit.get().saturating_sub(failed.get())),
         ))
 }
