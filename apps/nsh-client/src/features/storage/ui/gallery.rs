@@ -376,6 +376,59 @@ impl Gallery {
         }))
     }
 
+    /// Stays mounted while photos are analyzed: replacing a button between
+    /// press and release would lose the tap. Only the actions follow the data.
+    fn footer(self, rows: Memo<Vec<Arc<Item>>>) -> impl IntoElement {
+        let items = computed(move || {
+            self.selection.with(|set| {
+                usage().with(|data| {
+                    data.iter()
+                        .flat_map(|data| &data.items)
+                        .filter(|item| set.as_ref().is_some_and(|set| set.contains(item.id())))
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
+            })
+        });
+        task_footer(
+            view()
+                .gap_1()
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            text(move || {
+                                format!("{} {}", copy("Selected", "已选"), items.with(Vec::len))
+                            })
+                            .typo(Type::Callout)
+                            .text_color(color::ink()),
+                        )
+                        .child(
+                            Btn::ghost()
+                                .size(Size::Small)
+                                .label(|| copy("Select all", "全选").into())
+                                .on_press(move || {
+                                    let all = rows.with_untracked(|v| {
+                                        v.iter().map(|i| i.id().to_owned()).collect()
+                                    });
+                                    if self
+                                        .selection
+                                        .with_untracked(|set| set.as_ref() != Some(&all))
+                                    {
+                                        crate::ui::haptics::selection();
+                                        self.selection.set(Some(all));
+                                    }
+                                }),
+                        ),
+                )
+                .child(dynamic(move || {
+                    items.with(|items| self.actions(items).into_element())
+                })),
+        )
+    }
+
     fn preview(self, item: Arc<Item>) -> AnyElement {
         let name = item.id().to_owned();
         let viewer = crate::features::records::ui::viewer::Viewer::new();
@@ -616,53 +669,10 @@ pub(crate) fn page(archived: bool) -> NavPage {
             .child(grid),
         view()
             .child(when(show_status, || task_footer(status())))
-            .child(dynamic(move || {
-                gallery.selection.get().map(|set| {
-                    let items = usage().with(|v| {
-                        v.iter()
-                            .flat_map(|data| &data.items)
-                            .filter(|item| set.contains(item.id()))
-                            .cloned()
-                            .collect::<Vec<_>>()
-                    });
-                    task_footer(
-                        view()
-                            .gap_1()
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .child(
-                                        text(format!(
-                                            "{} {}",
-                                            copy("Selected", "已选"),
-                                            items.len()
-                                        ))
-                                        .typo(Type::Callout)
-                                        .text_color(color::ink()),
-                                    )
-                                    .child(
-                                        Btn::ghost()
-                                            .size(Size::Small)
-                                            .label(|| copy("Select all", "全选").into())
-                                            .on_press(move || {
-                                                let all = rows.with_untracked(|v| {
-                                                    v.iter().map(|i| i.id().to_owned()).collect()
-                                                });
-                                                if gallery.selection.with_untracked(|set| {
-                                                    set.as_ref() != Some(&all)
-                                                }) {
-                                                    crate::ui::haptics::selection();
-                                                    gallery.selection.set(Some(all));
-                                                }
-                                            }),
-                                    ),
-                            )
-                            .child(gallery.actions(&items)),
-                    )
-                })
-            })),
+            .child(when(
+                move || gallery.selection.with(Option::is_some),
+                move || gallery.footer(rows),
+            )),
         sheet::retained_after_close(
             move || gallery.detail.get(),
             move |item| gallery.preview(item),
