@@ -1247,7 +1247,8 @@ fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -
         ),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
-    app.press_ready("id:create-today-view")?;
+    app.press_ready("label:Settings")?;
+    tab::press(&mut app, "settings-scroll", "id:create-today-view")?;
     app.wait_for("label:Message")?;
     assert!(
         app.screen()

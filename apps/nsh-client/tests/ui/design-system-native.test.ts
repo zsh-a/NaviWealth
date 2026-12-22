@@ -43,8 +43,8 @@ test("shared visual system across tabs and asset details", async () => {
     await app.press("label:回顾");
     // The local preview seeds its meals today, not in the default prior week.
     await choosePeriod(app, "本周");
-    await app.waitFor("id:review-metric-intake");
-    await app.waitFor("id:extension-action-open-body");
+    await app.waitFor("id:extension-action-show-intake");
+    await app.waitFor("id:extension-action-show-weight");
     expect(app.layout("label:回顾")?.clipped).toBe(false);
     await app.screenshot(`.nsh/design-system-review-${colorScheme}.png`);
   }

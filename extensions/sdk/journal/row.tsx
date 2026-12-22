@@ -249,10 +249,12 @@ export function JournalRow(props: {
                   }}
                 >
                   <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 2 }}>
-                    {/* A lone reading needs no second name beside its unit. */}
-                    {!props.day && (
-                      <JournalLabel text={title()} counter={counter} inset={inset()} />
-                    )}
+                    <JournalLabel
+                      caption={!!props.day}
+                      text={title()}
+                      counter={counter}
+                      inset={inset()}
+                    />
                     {!stacked() && !!subtitle() && (
                       <JournalLabel caption text={subtitle()} counter={counter} inset={inset()} />
                     )}

@@ -194,12 +194,6 @@ export const en: Readonly<Record<string, string>> = {
     "These are the two groups' average sleep. It's an observed association, not evidence that the event changes sleep.",
   // 两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。
   h5qozw: "Each group needs at least 2 days with sleep records; not enough to compare yet.",
-  // 月预算
-  "1g5tldm": "Monthly budget",
-  // 设置月预算
-  "1xgtboy": "Set monthly budget",
-  // 修改月预算
-  vc3y4x: "Edit monthly budget",
   // 已超预算
   "1spktxt": "Over budget",
   // 预算剩余
@@ -376,8 +370,6 @@ export const en: Readonly<Record<string, string>> = {
   ez9tm6: "Largest spending · %{name}",
   // 增加最多 · %{name}
   "1gecztm": "Biggest increase · %{name}",
-  // 摄入最高
-  gyv862: "Highest intake",
   // 笔记
   hjdmfd: "Notes",
   // 全部笔记
@@ -629,6 +621,12 @@ export const en: Readonly<Record<string, string>> = {
   "1spp8n9": "%{date} · %{by}",
   // 记录日均摄入
   "19etchh": "Average logged intake",
-  // 查看所属月份
-  ef5940: "View the month",
+  // 按月查看资金流向
+  "6aml6p": "See money flow by month",
+  // 设置每月预算
+  "54aegn": "Set monthly budget",
+  // 每月预算
+  n853sv: "Monthly budget",
+  // 修改每月预算
+  "5xf6ay": "Edit monthly budget",
 };

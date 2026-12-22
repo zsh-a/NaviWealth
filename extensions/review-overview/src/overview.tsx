@@ -197,6 +197,9 @@ function Metrics(props: {
     return JSON.stringify([current.from, current.to, selection.period, selection.currency]);
   }, "");
   const inactive = computed(() => all().filter((c) => !c.value));
+  const switches = () => !singleDay() && series().length > 1;
+  // The switch above the chart already reaches every plotted metric.
+  const listed = () => all().filter((c) => c.value && c !== lead() && !(switches() && c.points));
   const inspected = computed(() => lead()?.points?.find((point) => point.day === day()));
   const openLead = () => {
     const { route, points = [] } = lead();
@@ -237,7 +240,7 @@ function Metrics(props: {
   );
   return (
     <View ref={settle}>
-      <If when={!singleDay() && series().length > 1}>
+      <If when={switches()}>
         <View style={{ marginBottom: 12 }}>
           <Tabs
             label={tr("逐日对比")}
@@ -310,7 +313,7 @@ function Metrics(props: {
           />
         )}
       </If>
-      <Each of={all().filter((c) => c.value && c !== lead())} key={(c) => c.id}>
+      <Each of={listed()} key={(c) => c.id}>
         {row}
       </Each>
       <If when={props.summary.dining?.current.all.meals ? props.summary.dining : null}>
@@ -414,18 +417,6 @@ function highlights(summary: MetricSummary, open: Open): Highlight[] {
       label: tr("增加最多 · %{name}", { name: rise.name }),
       value: increase,
       onPress: () => breakdown(rise.account),
-    });
-  }
-  const peak = (health?.daily ?? [])
-    .filter((day) => day.kcal !== null)
-    .sort((a, b) => (b.kcal ?? 0) - (a.kcal ?? 0))[0];
-  const high = peak?.kcal;
-  if (high != null && health?.daily.some((d) => d.kcal != null && d.kcal < high)) {
-    items.push({
-      id: "peak-intake",
-      label: `${tr("摄入最高")} · ${civilDate(peak.day)}`,
-      value: `${kcal(high)} kcal`,
-      onPress: () => open("body", { day: peak.day }),
     });
   }
   const sleep = health?.current.recovery.sleep_seconds ?? null;

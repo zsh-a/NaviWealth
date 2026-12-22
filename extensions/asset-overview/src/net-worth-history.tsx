@@ -179,7 +179,6 @@ function EstimatedGaps(props: {
 
 function EstimatedHistoryView(props: {
   data: NaviExtension.AssetHistoryResult;
-  comparison: boolean;
   requested: HistoryPeriod;
   changePeriod: (value: HistoryPeriod) => void;
   points: AssetPages<NaviExtension.PortfolioHistoryPoint>;
@@ -223,7 +222,6 @@ function EstimatedHistoryView(props: {
       changePeriod={props.changePeriod}
       data={props.data}
       inspection={props.inspection}
-      comparison={props.comparison}
       requested={props.requested}
       resource={props.points}
       primary={incomplete() ? backfill() : null}
@@ -605,7 +603,6 @@ export function NetWorthHistoryScreen(
               <EstimatedHistoryView
                 changePeriod={period.set}
                 data={data()}
-                comparison={comparison}
                 requested={period()}
                 points={points}
                 gaps={gaps}

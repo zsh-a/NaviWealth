@@ -69,7 +69,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
     active,
     () => "hero-history",
   );
-  const heroTrend = computed(() => heroHistory(history.display()));
+  const heroTrend = computed(() => heroHistory(history.display(), period()));
   // Change since yesterday, attributed by the same rules as Review.
   const todayChange = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
     EXT,

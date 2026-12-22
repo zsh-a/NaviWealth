@@ -1,5 +1,6 @@
 //! Form fields: a visible label, the control, and its description or error
-//! right under it. Inputs share one height, inset and focus edge (accent).
+//! right under it. Single-line inputs share one height and a bottom rule that
+//! turns accent on focus; only a multi-line text area has a box.
 
 use nsh_base::{SelectElement, TimeOfDay, input, select, time_field};
 use nsh_core::{
@@ -132,7 +133,18 @@ pub fn text_input(value: Signal<String>) -> Input {
 /// Run a user edit once, after updating the draft (never on mount or reset).
 pub(crate) fn editing_input(value: Signal<String>, changed: impl Fn(&str) + 'static) -> Input {
     input_with(value, changed)
+        .px_0()
+        .border_b(px(1.0))
+        .border_color(color::line_strong())
+        .focus(|s| s.border_color(color::accent()))
+}
+
+/// Several lines of text: the one input whose extent needs an outline.
+pub fn text_area(value: Signal<String>) -> Input {
+    input_with(value, |_| {})
+        .multiline(true)
         .px_3()
+        .py_3()
         .rounded(px(radius::FIELD))
         .border(px(1.0))
         .border_color(color::line_strong())
@@ -196,6 +208,35 @@ pub fn inline_field(
         )
 }
 
+/// A short fixed choice opposite its label, on the same baseline as the
+/// inline inputs around it.
+pub fn choice_row(
+    label: impl Fn() -> &'static str + Copy + 'static,
+    control: impl IntoElement,
+) -> View {
+    let stack = || window().width.0 / font_scale() < 350.0;
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .py_1()
+        .style_when(stack, |s| s.flex_col().items_stretch().gap_1())
+        .border_b(px(1.0))
+        .border_color(color::line())
+        .focus_within(|s| s.border_color(color::accent()))
+        .child(
+            text(label)
+                .typo(Type::Body)
+                .text_color(color::muted())
+                .style_when(move || !stack(), |s| s.flex_1()),
+        )
+        .child(
+            view()
+                .style_when(move || !stack(), |s| s.w(px(204.0)))
+                .child(control),
+        )
+}
+
 pub fn inline_text(
     value: Signal<String>,
     label: impl Fn() -> &'static str + Copy + 'static,
@@ -203,12 +244,22 @@ pub fn inline_text(
     inline_field(label, bound_input(value), None)
 }
 
+/// Money leads with its symbol; every other unit follows the number.
+fn currency_sign(unit: &str) -> Option<&'static str> {
+    match unit {
+        "CNY" => Some("¥"),
+        "HKD" => Some("HK$"),
+        "USD" => Some("US$"),
+        _ => None,
+    }
+}
+
 /// The principal editable value. Keep the unit out of the editable string;
 /// use the same field in a draft, a saved record and a single-value task.
 pub fn value_editor(control: Input, unit: impl IntoReactive<SharedString>) -> View {
     let unit = unit.into_reactive();
     let unit = computed(move || unit.get());
-    let currency = move || matches!(unit.get().as_ref(), "CNY" | "HKD" | "USD");
+    let currency = move || currency_sign(&unit.get()).is_some();
     view()
         .flex_row()
         .items_center()
@@ -219,13 +270,9 @@ pub fn value_editor(control: Input, unit: impl IntoReactive<SharedString>) -> Vi
         .duration(super::theme::motion::INSTANT)
         .focus_within(|s| s.border_color(color::accent()))
         .child(when(currency, move || {
-            text(move || match unit.get().as_ref() {
-                "CNY" => "¥",
-                "HKD" => "HK$",
-                _ => "US$",
-            })
-            .typo(Type::Title)
-            .text_color(color::accent_ink())
+            text(move || currency_sign(&unit.get()).unwrap_or_default())
+                .typo(Type::Title)
+                .text_color(color::accent_ink())
         }))
         .child(
             control
@@ -276,13 +323,10 @@ pub fn time_input(
         .accessibility_label(move || Some(SharedString::from(label())))
         .segment_class("rounded px-1 focus:underline")
         .min_h(px(size::MEDIUM + 2.0))
-        .px_4()
+        .px_0()
         .items_center()
         .bg(AdaptiveColor::TRANSPARENT)
-        .rounded(px(radius::FIELD))
-        .border(px(1.0))
-        .border_color(color::line_strong())
-        .focus_within(|s| s.border_color(color::accent()))
+        .justify_end()
         .typo(Type::Body)
         .tabular_nums()
         .text_color(color::ink())
@@ -332,11 +376,10 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
                 .items_center()
                 .gap_3()
                 .min_h(px(size::MEDIUM + 2.0))
-                .px_4()
+                .px_0()
                 .py_2()
                 .bg(AdaptiveColor::TRANSPARENT)
-                .rounded(px(radius::FIELD))
-                .border(px(1.0))
+                .border_b(px(1.0))
                 .border_color(color::line_strong())
                 .focus_visible(|s| s.border_color(color::accent()))
                 .child(
@@ -434,17 +477,15 @@ fn numeric_field(
         .flex_1()
         .min_w(px(0.0))
         .min_h(px(size::MEDIUM))
-        .px_4()
+        .px_0()
         .tabular_nums();
     let field = field.typo(role);
     view()
         .flex_row()
         .items_center()
         .min_h(px(size::MEDIUM + 2.0))
-        .pr_4()
         .bg(AdaptiveColor::TRANSPARENT)
-        .rounded(px(radius::FIELD))
-        .border(px(1.0))
+        .border_b(px(1.0))
         .border_color(color::line_strong())
         .transition_colors()
         .duration(super::theme::motion::INSTANT)
@@ -468,6 +509,9 @@ pub fn solo_number(
     invalid: impl Fn() -> bool + Copy + 'static,
     save: impl Fn() -> bool + 'static,
 ) -> View {
+    let unit = unit.into_reactive();
+    let unit = computed(move || unit.get());
+    let sign = move || currency_sign(&unit.get());
     // Reserve the cursor, not a whole extra digit. The separator is
     // narrower than a tabular digit; include it in the visual center.
     let width = move |role: Type| {
@@ -509,14 +553,25 @@ pub fn solo_number(
                 }
             })
         })
+        .child(when(
+            move || sign().is_some(),
+            move || {
+                text(move || sign().unwrap_or_default())
+                    .typo(Type::Title)
+                    .text_color(color::accent_ink())
+            },
+        ))
         .child(
             submit_number(value, save)
                 .keyboard_type(KeyboardType::Decimal)
+                .placeholder("0")
                 .element_ref(&focus)
                 .label(label)
                 .typo(Type::Display)
                 .tabular_nums()
+                // The spare cursor width stays on the far side of the symbol.
                 .text_right()
+                .style_when(move || sign().is_some(), |s| s.text_left())
                 .px_0()
                 .min_h(move || px(20.0 + Type::Display.metrics().1 * font_scale()))
                 .w(move || px(width(if compact() { Type::Lead } else { Type::Display })))
@@ -524,7 +579,14 @@ pub fn solo_number(
                 .min_w(px(0.0))
                 .style_when(compact, |s| s.typo(Type::Lead)),
         )
-        .child(text(unit).typo(Type::Headline).text_color(color::muted()))
+        .child(when(
+            move || sign().is_none(),
+            move || {
+                text(move || unit.get())
+                    .typo(Type::Headline)
+                    .text_color(color::muted())
+            },
+        ))
 }
 
 pub fn primary_number(

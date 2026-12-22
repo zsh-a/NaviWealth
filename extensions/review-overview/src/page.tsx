@@ -48,12 +48,7 @@ export function Page(props: NativePageProps) {
       case "net-worth":
       case "finance":
         return (
-          <FinancePage
-            day={feature.day}
-            netFirst={feature.route === "net-worth"}
-            {...page}
-            active={props.active}
-          />
+          <FinancePage netFirst={feature.route === "net-worth"} {...page} active={props.active} />
         );
       case "finance-breakdown":
         return <FinanceBreakdownPage {...page} active={props.active} feature={feature} />;

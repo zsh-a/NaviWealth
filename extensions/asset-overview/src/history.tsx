@@ -37,15 +37,10 @@ export type PeriodComparison = {
   label?: string;
 };
 
-/** The ranges beside the home chart; the history page also has this year. */
-export type HeroPeriod = Exclude<NaviExtension.HoldingPeriod, "year-to-date">;
-export const HERO_PERIODS = ASSET_PERIODS.filter(
-  (item): item is (typeof ASSET_PERIODS)[number] & { value: HeroPeriod } =>
-    item.value !== "year-to-date",
-);
+export type HeroPeriod = NaviExtension.HoldingPeriod;
 
 /** Days before today, so the first point is the range's baseline. */
-const SPAN: Record<Exclude<HeroPeriod, "all">, number> = {
+const SPAN: Record<Exclude<HeroPeriod, "all" | "year-to-date">, number> = {
   week: 7,
   month: 30,
   quarter: 90,
@@ -60,13 +55,19 @@ export type HeroHistory = {
 /** A year or less is read daily; the complete history arrives sampled. */
 export function heroQuery(period: HeroPeriod, today: string): NaviExtension.Query {
   const one = { offset: 0, limit: 1 };
-  return period === "all"
-    ? { type: "asset-history", period, page: one, gaps: one }
-    : { type: "portfolio-history", from: shiftDay(today, -SPAN[period]), to: today };
+  if (period === "all") {
+    return { type: "asset-history", period, page: one, gaps: one };
+  }
+  const from =
+    period === "year-to-date"
+      ? shiftDay(`${today.slice(0, 4)}-01-01`, -1)
+      : shiftDay(today, -SPAN[period]);
+  return { type: "portfolio-history", from, to: today };
 }
 
 export function heroHistory(
   result: NaviExtension.PortfolioHistory | NaviExtension.AssetHistoryResult | undefined,
+  requested: HeroPeriod,
 ): HeroHistory | undefined {
   if (!result) {
     return undefined;
@@ -75,8 +76,14 @@ export function heroHistory(
     return { period: "all", from: result.from, trend: result.trend };
   }
   const span = result.points.length - 1;
-  const period = HERO_PERIODS.find((item) => item.value !== "all" && SPAN[item.value] === span);
-  return { period: period?.value ?? "month", from: result.from, trend: result.points };
+  const fixed = (Object.keys(SPAN) as (keyof typeof SPAN)[]).find((key) => SPAN[key] === span);
+  // On a few days a year, this year spans exactly one of the fixed ranges.
+  const thisYear = result.from.endsWith("-12-31") && (!fixed || requested === "year-to-date");
+  return {
+    period: thisYear ? "year-to-date" : (fixed ?? "month"),
+    from: result.from,
+    trend: result.points,
+  };
 }
 
 /** Valuations from the first complete day; later gaps stay explicit. */
@@ -218,7 +225,7 @@ export function HistoryOverview(props: {
           controlKey="hero-period"
           label={tr("期间")}
           value={props.requested}
-          options={HERO_PERIODS.filter((item) => props.complete || item.value !== "all")}
+          options={ASSET_PERIODS.filter((item) => props.complete || item.value !== "all")}
           onChange={props.changePeriod}
         />
       </If>
@@ -255,7 +262,6 @@ export function HistoryPage(props: {
   changePeriod: (value: NaviExtension.AssetHistoryPeriod) => void;
   data: HistoryData;
   inspection: Signal<Inspection | null>;
-  comparison?: boolean;
   requested: NaviExtension.AssetHistoryPeriod;
   resource: AssetPages<unknown>;
 }) {
@@ -270,12 +276,6 @@ export function HistoryPage(props: {
     const d = data();
     return "complete_days" in d ? d.complete_days : d.days - d.gaps.total;
   };
-  const options = props.comparison
-    ? [
-        ...ASSET_PERIODS,
-        { value: "comparison" as const, label: tr("本次对比"), shortLabel: tr("本期") },
-      ]
-    : ASSET_PERIODS;
   const points = computed(() => {
     const d = data();
     // A long series is sampled. Keep the original cursor and any incomplete
@@ -432,7 +432,7 @@ export function HistoryPage(props: {
         controlKey: saved() ? "snapshot-period" : "history-period",
         label: tr("期间"),
         value: props.requested,
-        options,
+        options: ASSET_PERIODS,
         onChange: props.changePeriod,
       }}
       notes={

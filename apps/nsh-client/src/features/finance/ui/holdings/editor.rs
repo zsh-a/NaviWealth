@@ -5,7 +5,7 @@ use crate::{
     infrastructure::clock,
     ui::{
         Btn, Icon,
-        field::{field, note, text_input},
+        field::{field, inline_field, note, text_input},
         radius,
         segmented::{Segment, pill_segmented},
         sheet::{
@@ -50,6 +50,17 @@ fn decimal(
             .placeholder("0")
             .tabular_nums()
             .typo(role),
+    )
+}
+
+fn fee_row(value: Signal<String>) -> impl IntoElement {
+    inline_field(
+        || copy("Fee (optional)", "手续费（选填）"),
+        text_input(value)
+            .keyboard_type(KeyboardType::Decimal)
+            .placeholder("0")
+            .tabular_nums(),
+        None,
     )
 }
 
@@ -1117,7 +1128,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
                     .text_color(color::caution())
                     .into_element()
                 } else {
-                    view()
+                    nsh_base::toggle_group()
                         .flex_row()
                         .flex_wrap()
                         .gap_2()
@@ -1126,39 +1137,15 @@ pub(crate) fn add_trade_host() -> AnyElement {
                             let active = computed(move || cash.get().as_ref() == Some(&chip_acc));
                             let label = account.name().to_owned();
                             let pick_acc = account.clone();
-                            nsh_base::button()
-                                .on_press(move || {
+                            crate::ui::button::suggestion_chip(
+                                move || label.clone().into(),
+                                move || active.get(),
+                                move || {
                                     dismiss_keyboard();
                                     error.set(None);
                                     cash.set(Some(pick_acc.clone()));
-                                })
-                                .px(px(12.0))
-                                .py(px(8.0))
-                                .rounded(px(16.0))
-                                .border_1()
-                                .border_color(move || {
-                                    if active.get() {
-                                        color::accent_ink()
-                                    } else {
-                                        color::line()
-                                    }
-                                })
-                                .bg(move || {
-                                    if active.get() {
-                                        color::accent_soft()
-                                    } else {
-                                        AdaptiveColor::TRANSPARENT
-                                    }
-                                })
-                                .child(
-                                    text(label).typo(Type::Subhead).text_color(move || {
-                                        if active.get() {
-                                            color::accent_ink()
-                                        } else {
-                                            color::body()
-                                        }
-                                    }),
-                                )
+                                },
+                            )
                         }))
                         .into_element()
                 };
@@ -1199,7 +1186,7 @@ pub(crate) fn add_trade_host() -> AnyElement {
                                 .into_element()
                         }
                     }))
-                    .child(decimal(Type::Body, fee, || copy("Fee (optional)", "手续费（选填）")))
+                    .child(fee_row(fee))
                     .child(field(
                         move || -> SharedString {
                             format!(

@@ -36,6 +36,18 @@ export function Body(
         value: `${grouped(day.burned_kcal)} kcal`,
       },
     ].filter((fact) => !!fact);
+    // One quiet line: when it was measured if not today, then what changed.
+    const detail = [
+      b &&
+        b.day !== props.day &&
+        civilDate(b.day, locale(), false, b.day.slice(0, 4) !== props.day.slice(0, 4)),
+      b?.weekly_change_kg != null &&
+        tr("7 天 %{v}%{v1}", {
+          v: b.weekly_change_kg > 0 ? "+" : "",
+          v1: measure(b.weekly_change_kg, "kg", 1),
+        }),
+      ...facts.map((fact) => `${fact.label} ${fact.value}`),
+    ].filter((part) => !!part);
     return (
       <View testID="today-body">
         <Button
@@ -61,57 +73,19 @@ export function Body(
             backgroundColor: "transparent",
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "baseline",
-                columnGap: 8,
-              }}
-            >
-              <DesignText variant="headline">{b ? tr("体重") : tr("身体")}</DesignText>
-              {b && (
-                <>
-                  <DesignText variant="headline" numeric>
-                    {measure(b.kg, "kg", 1)}
-                  </DesignText>
-                  {b.weekly_change_kg !== null && (
-                    <DesignText variant="caption" tone="muted" numeric accessibilityLabel={trend}>
-                      {tr("7 天 %{v}%{v1}", {
-                        v: b.weekly_change_kg > 0 ? "+" : "",
-                        v1: measure(b.weekly_change_kg, "kg", 1),
-                      })}
-                    </DesignText>
-                  )}
-                  <DesignText variant="caption" tone="muted" accessibilityLabel={measuredOn}>
-                    {b.day === props.day
-                      ? tr("今天")
-                      : civilDate(
-                          b.day,
-                          locale(),
-                          false,
-                          b.day.slice(0, 4) !== props.day.slice(0, 4),
-                        )}
-                  </DesignText>
-                </>
-              )}
-            </View>
-            {facts.length > 0 && (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 2 }}>
-                {facts.map((fact) => (
-                  <View style={{ flexDirection: "row", gap: 4 }}>
-                    <DesignText variant="caption" tone="muted">
-                      {fact.label}
-                    </DesignText>
-                    <DesignText variant="caption" numeric>
-                      {fact.value}
-                    </DesignText>
-                  </View>
-                ))}
-              </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <DesignText variant="headline">{b ? tr("体重") : tr("身体")}</DesignText>
+            {detail.length > 0 && (
+              <DesignText variant="caption" tone="muted" numeric>
+                {detail.join(" · ")}
+              </DesignText>
             )}
           </View>
+          {b && (
+            <DesignText variant="amount" numeric>
+              {measure(b.kg, "kg", 1)}
+            </DesignText>
+          )}
           {b && <DesignIcon icon="chevron" size={15} tone="muted" />}
         </Button>
       </View>

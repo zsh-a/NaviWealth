@@ -367,47 +367,7 @@ fn body(
                     .flex_wrap()
                     .items_center()
                     .gap_2()
-                    .children([(0, s().today), (-1, s().yesterday)].into_iter().map(
-                        |(back, label)| {
-                            let day = clock::today().plus_days(back);
-                            let enabled = quick_limits.accepts(day);
-                            let pick = quick_pick.clone();
-                            nsh_base::toggle()
-                                .pressed(move || state.selected.get() == Some(day))
-                                .disabled(!enabled)
-                                .on_change(move |_: &bool| {
-                                    state.select(day);
-                                    if let Some(pick) = &pick {
-                                        pick(day);
-                                    }
-                                })
-                                .min_w(px(56.0))
-                                .px(px(if quick_limits.all_days.is_some() {
-                                    9.0
-                                } else {
-                                    16.0
-                                }))
-                                .min_h(px(CELL))
-                                .items_center()
-                                .justify_center()
-                                .rounded_full()
-                                .border(px(0.75))
-                                .border_color(color::line_strong())
-                                .pressed_style(|s| {
-                                    s.bg(color::accent_soft()).border_color(color::accent())
-                                })
-                                .active(|s| s.opacity(0.75))
-                                .disabled_style(|s| s.opacity(0.4))
-                                .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
-                                .child(text(label).typo(Type::Subhead).text_color(move || {
-                                    if state.selected.get() == Some(day) {
-                                        color::accent_ink()
-                                    } else {
-                                        color::body()
-                                    }
-                                }))
-                        },
-                    ))
+                    .child(quick_days(state, &quick_limits, quick_pick.clone()))
                     .child(quick_limits.all_days.clone().map(|show| {
                         Btn::ghost()
                             .size(crate::ui::Size::Small)
@@ -419,6 +379,36 @@ fn body(
             })
         }))
         .child(month_grid(state, grid_limits, marks, pick))
+}
+
+fn quick_days(state: Picker, limits: &Limits, pick: Option<Rc<dyn Fn(Day)>>) -> impl IntoElement {
+    let today = clock::today();
+    let days = [(today, s().today), (today.plus_days(-1), s().yesterday)];
+    let options = days
+        .iter()
+        .map(|&(day, label)| crate::ui::segmented::DesignOption {
+            label: label.into(),
+            disabled: !limits.accepts(day),
+            ..Default::default()
+        })
+        .collect();
+    let days = days.map(|(day, _)| day);
+    let pick = stored(pick);
+    view()
+        .w(px(168.0))
+        .child(crate::ui::segmented::optional_segments(
+            options,
+            move || {
+                days.iter()
+                    .position(|&day| state.selected.get() == Some(day))
+            },
+            move |i| {
+                state.select(days[i]);
+                if let Some(pick) = pick.with(|p| p.clone()) {
+                    pick(days[i]);
+                }
+            },
+        ))
 }
 
 fn actions(state: Picker, limits: Limits, confirm: impl Fn(Day) + 'static) -> impl IntoElement {

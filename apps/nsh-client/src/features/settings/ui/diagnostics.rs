@@ -635,17 +635,17 @@ pub fn page(initial: Option<&str>) -> NavPage {
     let recording = move || status.get().is_some_and(|s| s.detailed_until_ms > 0);
     settings_kit::page(|| copy("Diagnostics & logs", "诊断与日志"),
         view().gap_4()
-            .child(view().gap_2()
+            .child(when(move || !available() && !busy.get(), move || crate::ui::feedback::empty_state(Icon::Pulse, || copy("Diagnostics unavailable", "诊断服务暂不可用").into())
+                .body(|| copy("Your records are not affected.", "不影响你的记录。").into())
+                .action(Btn::secondary().icon(Icon::Refresh).label(|| copy("Retry", "重试").into()).on_press(refresh))))
+            .child(when(move || available() || busy.get(), move || view().gap_2()
                 .child(text(move || match status.get() {
                     Some(s) if s.available && s.detailed_until_ms > 0 => format!("{} · {}", copy("Detailed until", "详细记录截止"), when_label(s.detailed_until_ms)),
                     Some(s) if s.available => copy("Standard · always on", "标准模式 · 持续记录").into(),
-                    None if busy.get() => copy("Reading diagnostics…", "正在读取诊断…").into(),
-                    _ => copy("Diagnostics unavailable", "诊断服务暂不可用").into(),
+                    _ => copy("Reading diagnostics…", "正在读取诊断…").into(),
                 }).typo(Type::Headline).text_color(move || if recording() { color::accent_ink() } else { color::ink() }))
                 .child(text(|| copy("No payment text, amounts, credentials, or conversations are recorded.", "不记录支付原文、金额、账号凭据或对话内容。"))
-                    .typo(Type::Subhead).text_color(color::body()))
-                .child(when(move || !available() && !busy.get(), move || Btn::secondary().icon(Icon::Refresh)
-                    .label(|| copy("Retry", "重试").into()).busy(move || busy.get()).on_press(refresh).self_start())))
+                    .typo(Type::Subhead).text_color(color::body()))))
             .child(when(move || message.get().is_some(), move || text(move || message.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::muted())))
             .child(when(available, move || {
                 settings_kit::groups()

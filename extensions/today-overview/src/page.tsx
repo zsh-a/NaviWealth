@@ -505,12 +505,7 @@ export function Page(props: NativePageProps) {
       <View style={{ gap: 4 }}>
         <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
       </View>
-      {props.scope.type === "tab" && (
-        <>
-          <DesignToday part="view" />
-          <DesignToday part="personalize" />
-        </>
-      )}
+      {props.scope.type === "tab" && <DesignToday part="view" />}
     </View>
   );
   return props.scope.type === "tab" ? (

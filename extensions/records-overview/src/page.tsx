@@ -391,7 +391,7 @@ function Timeline(props: {
   );
   const toolbar = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-      {!focus && props.scope.type !== "tab" && calendarButton()}
+      {!focus && calendarButton()}
       <IconAction icon="search" label={tr("搜索与筛选")} id="toggle-filters" run={toggleSearch} />
       <IconAction
         icon={toolsOpen() ? "close" : "plus"}
@@ -619,37 +619,59 @@ function Timeline(props: {
       {filterOpen() && (
         <View style={{ gap: 8 }}>
           <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-            <Input
-              accessibilityLabel={tr("搜索记录")}
-              placeholder={tr("搜索记录")}
-              autoFocus
-              returnKeyType="search"
-              submitBehavior="blurAndSubmit"
-              onSubmit={() => {
-                clearTimeout(searchTimer);
-                search.set(searchInput());
-              }}
-              onFocus={() => typing.set(true)}
-              onBlur={() => typing.set(false)}
-              value={searchInput()}
-              maxLength={120}
-              onChange={(event) => changeSearch(event.value)}
+            <View
               style={{
-                ...textStyle("body"),
                 flex: 1,
                 minWidth: 0,
-                minHeight: p().touch,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                borderRadius: 12,
-                backgroundColor: "transparent",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingLeft: 16,
+                paddingRight: searchInput() ? 0 : 16,
+                borderRadius: p().touch / 2,
+                backgroundColor: p().surface,
                 borderWidth: 1,
-                borderColor: typing() ? p().accent : p().lineStrong,
-                color: p().ink,
-                placeholderColor: p().muted,
-                caretColor: p().accentInk,
+                borderColor: typing() ? p().accent : p().line,
               }}
-            />
+            >
+              <DesignIcon icon="search" size={18} tone="muted" />
+              <Input
+                accessibilityLabel={tr("搜索记录")}
+                placeholder={tr("搜索记录")}
+                autoFocus
+                returnKeyType="search"
+                submitBehavior="blurAndSubmit"
+                onSubmit={() => {
+                  clearTimeout(searchTimer);
+                  search.set(searchInput());
+                }}
+                onFocus={() => typing.set(true)}
+                onBlur={() => typing.set(false)}
+                value={searchInput()}
+                maxLength={120}
+                onChange={(event) => changeSearch(event.value)}
+                style={{
+                  ...textStyle("body"),
+                  flex: 1,
+                  minWidth: 0,
+                  minHeight: p().touch,
+                  paddingHorizontal: 0,
+                  paddingVertical: 10,
+                  backgroundColor: "transparent",
+                  color: p().ink,
+                  placeholderColor: p().muted,
+                  caretColor: p().accentInk,
+                }}
+              />
+              {searchInput() && (
+                <IconAction
+                  icon="close"
+                  label={tr("清空搜索")}
+                  id="clear-search"
+                  run={() => changeSearch("")}
+                />
+              )}
+            </View>
             {!focus && (
               <Action
                 label={
@@ -924,7 +946,6 @@ function Timeline(props: {
     <View ref={bindTop}>
       <Screen
         title={tr("记录")}
-        context={calendarButton()}
         actions={toolbar()}
         pinTitle
         tab="records"

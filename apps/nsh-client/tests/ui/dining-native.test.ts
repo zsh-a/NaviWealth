@@ -69,6 +69,7 @@ test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关�
   await app.waitFor("text:1 笔支出");
   await tap("label:回顾");
   await choosePeriod(app, "本周");
+  await tap("id:extension-action-show-intake");
   await app.waitFor("id:review-metric-intake >> text:450 kcal");
   await tap("id:extension-action-dining");
   await app.waitFor("text:已关联 1/2 餐 · 每餐 ¥26.25");

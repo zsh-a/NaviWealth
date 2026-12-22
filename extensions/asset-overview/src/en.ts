@@ -187,10 +187,6 @@ export const en: Readonly<Record<string, string>> = {
   "1x379uh": "Missing rates: %{v}",
   // 无法估值
   vy3wrm: "Can't value",
-  // 本次对比
-  gtv31f: "This comparison",
-  // 本期
-  oluim4: "This period",
   // 金额超出图表的安全精度，原始金额见每日记录。
   "1oxxd67":
     "Amounts exceed the chart's safe precision; original amounts are in the daily records.",
@@ -336,16 +332,6 @@ export const en: Readonly<Record<string, string>> = {
   "1gje7de": "Archived",
   // 缺少汇率
   u71abu: "Missing rate",
-  // 港
-  btasta: "HK",
-  // 美
-  "12p4g7l": "US",
-  // 沪
-  "1cpnb99": "SH",
-  // 深
-  wc8jq4: "SZ",
-  // 北
-  "53ais6": "BJ",
   // 正在刷新价格…
   eimndw: "Refreshing prices…",
   // 重试刷新价格

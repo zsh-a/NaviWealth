@@ -450,11 +450,9 @@ fn fields(title: Signal<String>, prompt: Signal<String>) -> impl IntoElement {
         ))
         .child(field(
             instructions,
-            text_input(prompt)
+            crate::ui::field::text_area(prompt)
                 .label(instructions)
                 .test_id("skill-prompt")
-                .multiline(true)
-                .py_3()
                 .min_h(px(96.)),
         ))
 }

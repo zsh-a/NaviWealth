@@ -469,13 +469,16 @@ pub fn chip(
         )
 }
 
-/// A standalone suggestion, with a visible surface before it is chosen.
+/// One of an open-ended set, such as an account or a suggestion. A soft
+/// fill shows what can be pressed before anything is chosen.
 pub fn suggestion_chip(
     label: impl Fn() -> SharedString + 'static,
     selected: impl Fn() -> bool + Copy + 'static,
     press: impl Fn() + 'static,
 ) -> ToggleElement {
-    control_face(chip(label, selected, press))
+    chip(label, selected, press)
+        .bg(|| super::theme::active().sunken)
+        .pressed_style(|s| s.bg(|| super::theme::active().accent_soft))
 }
 
 #[cfg(test)]

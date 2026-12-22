@@ -293,9 +293,11 @@ function stackValue(value?: string, detail?: string, measured?: number) {
   if (!value && !detail) {
     return false;
   }
-  const width = (s = "") => s.replace(/[\u2e80-\uffff]/g, "xx").length * 9;
+  const columns = (s = "") => s.replace(/[\u2e80-\uffff]/g, "xx").length;
+  // The detail is set in the smaller caption size.
+  const width = Math.max(columns(value) * 9, columns(detail) * 7.2);
   const room = measured || windowSize().width - 76;
-  return fontScale() > 1.2 || Math.max(width(value), width(detail)) * fontScale() > room * 0.46;
+  return fontScale() > 1.2 || width * fontScale() > room * 0.46;
 }
 
 /** Shared compact list anatomy: one touch target, optional identity, description and trailing evidence. */

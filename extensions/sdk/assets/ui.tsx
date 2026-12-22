@@ -205,7 +205,6 @@ export function ActionRow(
     valueDetail?: string;
     valueTone?: Tone;
     valueDetailTone?: Tone;
-    badge?: string;
     accessibilityLabel?: string;
     key?: string;
   },
@@ -225,7 +224,7 @@ export function ActionRow(
       valueDetailTone={props.valueDetailTone}
       accessibilityLabel={props.accessibilityLabel}
       leading={
-        props.icon || props.badge ? (
+        props.icon ? (
           <View
             style={{
               width: 32,
@@ -235,11 +234,7 @@ export function ActionRow(
               flexShrink: 0,
             }}
           >
-            {props.badge ? (
-              <DesignText variant="caption">{props.badge}</DesignText>
-            ) : (
-              props.icon && <DesignIcon icon={props.icon} size={18} tone="muted" />
-            )}
+            <DesignIcon icon={props.icon} size={18} tone="muted" />
           </View>
         ) : undefined
       }

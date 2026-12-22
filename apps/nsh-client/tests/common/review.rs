@@ -15,6 +15,16 @@ pub fn press(app: &mut Headless, selector: &str) -> Result<(), String> {
     {
         super::tab::press(app, "pane-review", "id:extension-action-toggle-unrecorded")?;
     }
+    // Spending, intake and weight share one card behind a switch.
+    let tab = match selector {
+        "id:extension-action-open-finance" => "id:extension-action-show-spending",
+        "id:extension-action-open-intake" => "id:extension-action-show-intake",
+        "id:extension-action-open-body" => "id:extension-action-show-weight",
+        _ => "",
+    };
+    if !tab.is_empty() && !app.screen().matches(selector)? && app.screen().matches(tab)? {
+        super::tab::press(app, "pane-review", tab)?;
+    }
     super::tab::press(app, "pane-review", selector)
 }
 

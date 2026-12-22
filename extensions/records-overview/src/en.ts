@@ -118,4 +118,6 @@ export const en: Readonly<Record<string, string>> = {
   "1vt001v": "No matching records this year",
   // %{n} 天
   "1e6v3l7": "%{n}d",
+  // 清空搜索
+  "18bjen0": "Clear search",
 };

@@ -565,11 +565,9 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     app.press_ready("label:Back")?;
     period(&mut app, "Last 7 days")?;
     app.wait_for_gone(&comparison, GONE)?;
-    period(&mut app, "This comparison")?;
-    app.wait_for(&comparison)?;
     app.press_ready("label:History basis: Saved snapshots")?;
     app.wait_for("id:native-snapshot-history")?;
     app.press_ready("label:History basis: Estimated history")?;
-    app.wait_for(&comparison)?;
+    app.wait_for("id:native-asset-history")?;
     Ok(())
 }

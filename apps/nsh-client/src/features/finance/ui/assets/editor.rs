@@ -4,12 +4,11 @@ use crate::{
     infrastructure::clock,
     ui::{
         Btn, Type, Typo, color,
-        field::{balance_input, field, figure_input, note, text_input, value_editor},
+        field::{balance_input, choice_row, field, inline_field, note, text_input, value_editor},
         segmented::{Segment, pill_segmented},
         sheet::{
             SheetMode, initial_focus, retained_after_close, sheet_header, step_header, task_sheet,
         },
-        surface::row_button,
         toast::show_toast,
     },
 };
@@ -261,78 +260,36 @@ pub(super) fn account_editor_after_close(
                     .child(
                         view()
                             .gap_3()
-                            .child(field(
+                            .child(inline_field(
                                 || s().account_name,
-                                text_input(name)
-                                    .label(|| s().account_name)
-                                    .element_ref(&focus),
+                                text_input(name).element_ref(&focus),
+                                None,
                             ))
                             .child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_3()
-                                    .child(
-                                        row_button(move || {
-                                            dismiss_keyboard();
-                                            error.set(None);
-                                            choosing_purpose.set(true);
-                                        })
-                                        .mx(px(-crate::shell::components::rows::PRESS_BLEED))
-                                        .px(px(crate::shell::components::rows::PRESS_BLEED))
-                                        .py_2()
-                                        .rounded(px(crate::ui::radius::FIELD))
-                                        .min_h(px(48.0))
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .accessibility_label(move || {
-                                            Some(
-                                                format!(
-                                                    "{}, {}",
-                                                    s().account_type,
-                                                    purpose_label()
-                                                )
-                                                .into(),
-                                            )
-                                        })
-                                        .child(
-                                            view()
-                                                .flex_1()
-                                                .min_w(px(0.0))
-                                                .gap(px(2.0))
-                                                .child(
-                                                    text(|| s().account_type)
-                                                        .typo(Type::Caption)
-                                                        .text_color(color::muted()),
-                                                )
-                                                .child(
-                                                    text(purpose_label)
-                                                        .typo(Type::Body)
-                                                        .text_color(color::ink()),
-                                                ),
-                                        )
-                                        .child(
-                                            crate::ui::icon(
-                                                crate::ui::Icon::ChevronRight,
-                                                15.0,
-                                                color::faint(),
-                                            ),
-                                        ),
+                                crate::ui::field::picker_row(
+                                    || s().account_type,
+                                    move || purpose_label().to_string(),
+                                    move || {
+                                        dismiss_keyboard();
+                                        error.set(None);
+                                        choosing_purpose.set(true);
+                                    },
+                                )
+                                .accessibility_label(move || {
+                                    Some(
+                                        format!("{}, {}", s().account_type, purpose_label()).into(),
                                     )
-                                    .child(
-                                        view()
-                                            .gap(px(2.0))
-                                            .child(
-                                                text(|| s().currency_label)
-                                                    .typo(Type::Caption)
-                                                    .text_color(color::muted()),
-                                            )
-                                            .child(
-                                                text(currency.code())
-                                                    .typo(Type::Body)
-                                                    .text_color(color::muted()),
-                                            ),
-                                    ),
+                                }),
+                            )
+                            .child(
+                                choice_row(
+                                    || s().currency_label,
+                                    text(currency.code())
+                                        .typo(Type::Body)
+                                        .text_color(color::muted())
+                                        .text_right(),
+                                )
+                                .border_b(px(0.0)),
                             )
                             .child(payment_methods_section(own, bindings, error))
                             .child(when(
@@ -873,18 +830,18 @@ pub(crate) fn create_account_host() -> AnyElement {
                     }
                 };
                 let body = view()
-                    .gap_4()
-                    .child(field(
+                    .gap_2()
+                    .child(inline_field(
                         || s().account_name,
                         text_input(name)
-                            .label(|| s().account_name)
                             .placeholder(move || purpose_placeholder(purpose.get()).to_owned())
                             .element_ref(&focus),
+                        None,
                     ))
                     .child(crate::features::finance::ui::transactions::purpose_field(
                         purpose,
                     ))
-                    .child(field(
+                    .child(choice_row(
                         || s().currency_label,
                         pill_segmented(
                             vec![
@@ -898,9 +855,12 @@ pub(crate) fn create_account_host() -> AnyElement {
                     ))
                     .child(field(
                         move || format!("{}{}", balance_label(), copy(" (optional)", "（选填）")),
-                        value_editor(balance_input(opening).label(balance_label), move || {
-                            currency.get().code()
-                        }),
+                        value_editor(
+                            balance_input(opening)
+                                .label(balance_label)
+                                .placeholder("0.00"),
+                            move || currency.get().code(),
+                        ),
                     ))
                     .child(
                         Btn::ghost()
@@ -1044,7 +1004,7 @@ pub(crate) fn repay_account_host() -> AnyElement {
                     .text_color(color::caution())
                     .into_element()
                 } else {
-                    view()
+                    nsh_base::toggle_group()
                         .flex_row()
                         .flex_wrap()
                         .gap_2()
@@ -1054,39 +1014,15 @@ pub(crate) fn repay_account_host() -> AnyElement {
                                 computed(move || selected_source.get().as_ref() == Some(&chip_src));
                             let label = src.name().to_owned();
                             let pick_src = src.clone();
-                            nsh_base::button()
-                                .on_press(move || {
+                            crate::ui::button::suggestion_chip(
+                                move || label.clone().into(),
+                                move || active.get(),
+                                move || {
                                     dismiss_keyboard();
                                     error.set(None);
                                     selected_source.set(Some(pick_src.clone()));
-                                })
-                                .px(px(12.0))
-                                .py(px(8.0))
-                                .rounded(px(16.0))
-                                .border_1()
-                                .border_color(move || {
-                                    if active.get() {
-                                        color::accent_ink()
-                                    } else {
-                                        color::line()
-                                    }
-                                })
-                                .bg(move || {
-                                    if active.get() {
-                                        color::accent_soft()
-                                    } else {
-                                        AdaptiveColor::TRANSPARENT
-                                    }
-                                })
-                                .child(
-                                    text(label).typo(Type::Subhead).text_color(move || {
-                                        if active.get() {
-                                            color::accent_ink()
-                                        } else {
-                                            color::body()
-                                        }
-                                    }),
-                                )
+                                },
+                            )
                         }))
                         .into_element()
                 };
@@ -1124,10 +1060,11 @@ pub(crate) fn repay_account_host() -> AnyElement {
                             .gap_2()
                             .child(field(
                                 || copy("Repayment amount", "还款金额"),
-                                figure_input(
-                                    amount,
-                                    move || SharedString::from(currency.code()),
-                                    || SharedString::from(copy("Repayment amount", "还款金额")),
+                                value_editor(
+                                    balance_input(amount)
+                                        .label(|| copy("Repayment amount", "还款金额"))
+                                        .placeholder("0.00"),
+                                    currency.code(),
                                 ),
                             ))
                             .child(full_button),

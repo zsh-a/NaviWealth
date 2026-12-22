@@ -36,8 +36,8 @@ fn today_provider_preserves_measurement_date_and_trend() -> Result<(), String> {
             } else {
                 ("最近体重", "7 天 −0.7 kg")
             };
-            app.wait_for(&format!("label:{latest} · {day}"))?;
-            app.wait_for(&format!("text:{trend}"))?;
+            app.wait_for(&format!("label:/{latest} · {day}/"))?;
+            app.wait_for(&format!("text:/{trend}/"))?;
         }
     }
     Ok(())

@@ -13,7 +13,7 @@ use crate::{
     i18n::s,
     ui::{
         Btn, Type, Typo, color,
-        field::{field, filter_matches, list_filter, text_input},
+        field::{choice_row, field, filter_matches, inline_text, list_filter},
         surface::row_button,
     },
 };
@@ -100,8 +100,10 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
             })
             .accessibility_label(move || Some(format!("{}, {}", s().account_type, value()).into()))
             .expanded(move || Some(expanded.get()))
-            .px_1()
-            .min_h(px(48.0))
+            .px_0()
+            .min_h(px(crate::ui::compact::ROW))
+            .border_b(px(1.0))
+            .border_color(color::line())
             .child(
                 view()
                     .flex_1()
@@ -116,8 +118,7 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
                     )
                     .child(
                         text(|| s().account_type)
-                            .typo(Type::Subhead)
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .typo(Type::Body)
                             .text_color(color::muted()),
                     )
                     .child(
@@ -210,15 +211,9 @@ pub(super) fn details_panel(form: Form) -> impl IntoElement {
                     })),
             )
         }))
-        .child(field(
-            || s().transaction_payee,
-            text_input(form.payee).label(|| s().transaction_payee),
-        ))
-        .child(field(
-            || s().transaction_note,
-            text_input(form.memo).label(|| s().transaction_note),
-        ))
-        .child(field(
+        .child(inline_text(form.payee, || s().transaction_payee))
+        .child(inline_text(form.memo, || s().transaction_note))
+        .child(choice_row(
             || s().transaction_time,
             crate::ui::field::time_input(form.time, || s().transaction_time),
         ))

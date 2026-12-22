@@ -15,9 +15,9 @@ use crate::{
     shell::{nav, nav::Route, presentation, presentation::Task},
     ui::{
         Icon, Type, Typo, color,
-        field::{editing_input, field, inline_field, note},
+        field::{choice_row, editing_input, inline_field, note},
         icon,
-        segmented::{Segment, segmented},
+        segmented::{Segment, pill_segmented},
     },
 };
 use navi_health::{bodycomp::Sex, meal::Day};
@@ -226,17 +226,20 @@ fn profile_form() -> impl IntoElement {
                     date_error,
                 )),
         )
-        .child(field(
-            || s().sex,
-            segmented(
-                vec![
-                    Segment::new(Some(Sex::Male), || s().male.into()),
-                    Segment::new(Some(Sex::Female), || s().female.into()),
-                ],
-                settings::sex,
-                |sex| settings::edit_or_notify(|s| s.sex = sex),
-            ),
-        ))
+        .child(
+            choice_row(
+                || s().sex,
+                pill_segmented(
+                    vec![
+                        Segment::new(Some(Sex::Male), || s().male.into()),
+                        Segment::new(Some(Sex::Female), || s().female.into()),
+                    ],
+                    settings::sex,
+                    |sex| settings::edit_or_notify(|s| s.sex = sex),
+                ),
+            )
+            .border_b(px(0.0)),
+        )
 }
 
 /// An empty calendar is anchored to the latest valid birth-date month,

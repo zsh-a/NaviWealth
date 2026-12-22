@@ -192,7 +192,7 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
                 },
                 move |d| day.set(d),
             ))
-            .child(field(
+            .child(crate::ui::field::choice_row(
                 || copy("Time", "时间"),
                 time_input(time, || copy("Time", "时间")),
             ))

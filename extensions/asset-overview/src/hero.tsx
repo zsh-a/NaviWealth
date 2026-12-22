@@ -2,6 +2,7 @@ import { displayAmount } from "naviwealth-sdk/assets/money";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
+  ASSET_PERIODS,
   AssetActions,
   Caption,
   MoneyMetric,
@@ -26,7 +27,6 @@ import { Button } from "nsh/base";
 import { AllocationOverview } from "./allocation";
 import {
   Comparison,
-  HERO_PERIODS,
   type HeroHistory,
   type HeroPeriod,
   HistoryOverview,
@@ -188,7 +188,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
             // Name the range only when it is fully observed and still current.
             label:
               !past() && props.history?.period !== "all" && start.day === props.history?.from
-                ? HERO_PERIODS.find((item) => item.value === props.history?.period)?.label
+                ? ASSET_PERIODS.find((item) => item.value === props.history?.period)?.label
                 : undefined,
           };
     }

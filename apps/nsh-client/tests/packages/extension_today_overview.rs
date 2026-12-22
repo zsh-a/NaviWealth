@@ -346,12 +346,9 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.press_ready("id:today-budget-details")?;
     app.wait_for("text:Expenses: 7")?;
     app.wait_for("text:HK$12.34")?;
-    app.wait_for("label:Latest weight · 2026-12-04")?;
+    app.wait_for("label:/Body metrics.*Latest weight · 2026-12-04/")?;
     app.wait_for("text:70.5 kg")?;
-    app.wait_for("text:Body fat")?;
-    app.wait_for("text:25.0%")?;
-    app.wait_for("text:7h 0m")?;
-    app.wait_for("text:1,800 kcal")?;
+    app.wait_for("text:/Body fat 25.0%.*7h 0m.*1,800 kcal/")?;
     assert!(!app.shows("text:49 bpm"));
     assert!(!app.shows("text:1,234"));
     assert!(!app.shows("id:extension-action-garmin-settings"));
@@ -396,10 +393,8 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         "text:500 kcal",
         "text:¥74.04",
         "text:70.5 kg",
-        "text:7h 0m",
-        "text:1,800 kcal",
         "id:extension-action-body",
-        "text:25.0%",
+        "text:/Body fat 25.0%.*7h 0m.*1,800 kcal/",
         "id:extension-action-all-today-records",
     ] {
         let layout = app.screen().layout(selector)?.unwrap();
@@ -455,8 +450,8 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(network.requests().is_empty());
     // A linked device does not give the core tab implicit sync or device
     // navigation commands. Its recorded sleep and expenditure remain useful.
-    app.wait_for("text:7h 0m")?;
-    app.wait_for("text:1,800 kcal")?;
+    app.wait_for("text:/7h 0m/")?;
+    app.wait_for("text:/1,800 kcal/")?;
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());
@@ -481,7 +476,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("Saved 1 record")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Today")?;
-    app.wait_for("label:Latest weight · 2026-12-05")?;
+    app.wait_for("label:/Body metrics.*Latest weight · 2026-12-05/")?;
     app.wait_for("text:69.0 kg")?;
     assert!(!app.screen().matches("id:extension-action-review-draft")?);
     Ok(())

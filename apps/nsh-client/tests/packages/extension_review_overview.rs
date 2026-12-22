@@ -379,8 +379,10 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
     app.wait_for("id:review-metric-spending >> text:¥120.55")?;
-    app.wait_for("id:review-metric-intake >> text:500 kcal")?;
-    let metrics = ["spending", "net-worth", "intake", "weight"].map(|id| {
+    // The switch reaches intake and weight, so the rows never repeat them.
+    assert!(!app.shows("id:review-metric-intake"));
+    assert!(!app.shows("id:review-metric-weight"));
+    let metrics = ["spending", "net-worth"].map(|id| {
         app.screen()
             .layout(&format!("id:review-metric-{id}"))
             .unwrap()
@@ -391,9 +393,6 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
             pair[0].bounds.origin.y.0 + pair[0].bounds.size.height.0 <= pair[1].bounds.origin.y.0
         );
     }
-    // The lead reads inside its card; the rows below share the page gutter.
-    assert_eq!(metrics[1].bounds.origin.x, metrics[2].bounds.origin.x);
-    assert_eq!(metrics[2].bounds.origin.x, metrics[3].bounds.origin.x);
     let plot = "id:review-day-inspector";
     let before = app.screen().layout(plot)?.unwrap();
     ready(&mut app, "id:extension-action-show-intake")?;
@@ -429,19 +428,22 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:review-metric-spending >> text:¥120.55")?;
     ready(&mut app, "id:extension-action-open-finance")?;
     app.wait_for("text:Previous ¥80.00 · records: 1 / 1")?;
-    app.wait_for("id:extension-action-open-spending-day >> label:2026-11-24")?;
-    ready(&mut app, "id:extension-action-open-spending-day")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:review-daily-plot >> label:2026-11-24")?;
+    ready(&mut app, "id:extension-action-open-plot-day")?;
     app.wait_for("id:native-records-record-day")?;
     app.wait_for("text:Fixture dining")?;
     assert!(!app.screen().matches("text:Current lunch")?);
     app.press_ready("label:Back")?;
-    app.wait_for("text:Finances")?;
-    app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
+    ready(&mut app, "text:Back to period")?;
+    ready(&mut app, "id:extension-action-show-weight")?;
     app.wait_for("id:review-metric-weight >> text:70.0 kg")?;
-    app.wait_for("id:review-metric-weight >> label:/−0.8 kg trend this period/")?;
+    app.wait_for("text:−0.8 kg trend this period")?;
+    ready(&mut app, "id:extension-action-show-intake")?;
     app.wait_for("id:review-metric-intake >> text:500 kcal")?;
+    ready(&mut app, "id:extension-action-show-spending")?;
     app.wait_for("text:/^咖啡 2 杯/")?;
     app.wait_for(&format!("text:{NOTE}"))?;
 
@@ -452,7 +454,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.set_environment("large text", |environment| environment.font_scale = 1.3)?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
-    let metrics = ["spending", "net-worth", "intake", "weight"].map(|id| {
+    let metrics = ["spending", "net-worth"].map(|id| {
         app.screen()
             .layout(&format!("id:review-metric-{id}"))
             .unwrap()

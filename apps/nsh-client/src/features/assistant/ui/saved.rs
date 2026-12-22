@@ -356,11 +356,9 @@ fn editor(page: Page) -> impl IntoElement {
                 .gap_3()
                 .child(field(
                     || copy("Memory text", "记忆内容"),
-                    text_input(input)
+                    crate::ui::field::text_area(input)
                         .label(|| copy("Memory text", "记忆内容"))
                         .placeholder(|| copy("A preference or useful fact", "偏好或有用的信息"))
-                        .multiline(true)
-                        .py_3()
                         .min_h(px(112.))
                         .element_ref(&focus),
                 ))

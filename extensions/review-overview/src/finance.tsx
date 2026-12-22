@@ -11,18 +11,11 @@ import {
   seriesSelection,
 } from "naviwealth-sdk/ui";
 import { computed, signal, View } from "nsh";
-import { DayLink } from "./daily";
 import { chartMinor, dated, flowAmount, money, short, signedMoney, span } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import {
-  type Feature,
-  type FinanceKind,
-  monthBack,
-  periodLabel,
-  type Selection,
-} from "./selection";
+import { type Feature, type FinanceKind, monthBack, periodLabel } from "./selection";
 import {
   ActionGroup,
   ContextHeader,
@@ -47,7 +40,7 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
     if (!finance || finance.budget_minor === null) {
       return (
         <ActionGroup
-          items={[{ id: "open-budget", title: tr("设置月预算"), onPress: props.open }]}
+          items={[{ id: "open-budget", title: tr("设置每月预算"), onPress: props.open }]}
         />
       );
     }
@@ -65,10 +58,10 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
     const pace = (budget * BigInt(elapsed) + BigInt(Math.floor(days / 2))) / BigInt(days);
     return (
       <Panel
-        title={tr("月预算")}
+        title={tr("每月预算")}
         trailing={
           <Action
-            label={tr("修改月预算")}
+            label={tr("修改每月预算")}
             variant="quiet"
             size="compact"
             id="open-budget"
@@ -235,10 +228,8 @@ function CategoryFlow(props: {
   title: string;
   spending: boolean;
   flow: NaviExtension.ReviewFlow;
-  day?: NaviExtension.ReviewFinance["spending_daily"][number];
   currency: Currency;
   breakdown: (kind: FinanceKind) => void;
-  utility: (target: FinanceTarget) => void;
 }) {
   const flow = () => props.flow;
   const rows = computed(() => flow().categories.slice(0, 5));
@@ -286,16 +277,6 @@ function CategoryFlow(props: {
               })
         }
       />
-      {props.day && (
-        <DayLink
-          id="open-spending-day"
-          point={{
-            day: props.day.day,
-            amount: props.day.minor === null ? null : money(props.day.minor, props.currency),
-          }}
-          onDay={(day) => props.utility({ type: "spending-day", day })}
-        />
-      )}
       <Rows
         items={rows().map((row) => {
           const delta = BigInt(row.current_minor) - BigInt(row.previous_minor);
@@ -324,14 +305,11 @@ function CategoryFlow(props: {
 
 function CashFlow(props: {
   summary: NaviExtension.ReviewSummary;
-  today: string;
-  onSelection: (selection: Selection) => void;
   breakdown: (kind: FinanceKind) => void;
 }) {
   const summary = () => props.summary;
   const flow = () => summary().finance?.cash_flow ?? null;
   const currency = () => summary().selection.currency;
-  const monthly = () => summary().selection.period === "month";
   const complete = () => flow()?.status === "complete";
   // Focus is local to a period. A changed period must not accidentally
   // inspect another category at the same index.
@@ -415,30 +393,14 @@ function CashFlow(props: {
   }
   return (
     <Panel title={tr("资金流向")}>
-      <If when={!monthly()}>
-        <ActionGroup
-          items={[
-            {
-              title: tr("查看所属月份"),
-              id: "show-month-flow",
-              onPress: () =>
-                props.onSelection({
-                  ...summary().selection,
-                  period: "month",
-                  back: monthBack(props.today, summary().current.to),
-                }),
-            },
-          ]}
-        />
-      </If>
-      <If when={monthly() && !complete()}>
+      <If when={!complete()}>
         <Label>
           {flow()?.status === "empty"
             ? tr("本月没有可归入资金流向的收支或买入。")
             : tr("本月资金流向暂不可用。")}
         </Label>
       </If>
-      <If when={monthly() && complete()}>
+      <If when={complete()}>
         <Metric
           scale="lead"
           value={money(currentModel().flow.total_minor, currency())}
@@ -518,7 +480,7 @@ function CashFlow(props: {
   );
 }
 
-export function FinancePage(props: PageProps & { netFirst: boolean; day?: string }) {
+export function FinancePage(props: PageProps & { netFirst: boolean }) {
   const selection = signal(props.selection);
   const day = signal("");
   void today()
@@ -588,14 +550,8 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
                     title={tr("已记录支出")}
                     spending
                     flow={report().spending}
-                    day={
-                      report().spending_daily.length > 1
-                        ? report().spending_daily.find((d) => d.day === props.day)
-                        : undefined
-                    }
                     currency={summary().selection.currency}
                     breakdown={breakdown}
-                    utility={utility}
                   />
                 )}
                 {summary().selection.period === "month" &&
@@ -609,19 +565,30 @@ export function FinancePage(props: PageProps & { netFirst: boolean; day?: string
                     flow={report().income}
                     currency={summary().selection.currency}
                     breakdown={breakdown}
-                    utility={utility}
                   />
                 )}
-                {day() && (
-                  <CashFlow
-                    summary={summary()}
-                    today={day()}
-                    onSelection={selection.set}
-                    breakdown={breakdown}
-                  />
+                {summary().selection.period === "month" && (
+                  <CashFlow summary={summary()} breakdown={breakdown} />
                 )}
                 {!props.netFirst && (
                   <NetWorth net={report().net_worth} breakdown={breakdown} utility={utility} />
+                )}
+                {/* The flow is drawn per month, so a week only links to its own. */}
+                {summary().selection.period === "week" && day() && (
+                  <ActionGroup
+                    items={[
+                      {
+                        title: tr("按月查看资金流向"),
+                        id: "show-month-flow",
+                        onPress: () =>
+                          selection.set({
+                            ...summary().selection,
+                            period: "month",
+                            back: monthBack(day(), summary().current.to),
+                          }),
+                      },
+                    ]}
+                  />
                 )}
               </If>
             </PageStack>

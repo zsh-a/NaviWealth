@@ -40,9 +40,9 @@ pub(crate) fn updates_page() -> nsh_core::element::NavPage {
                             .text_color(color::muted()),
                     ),
             )
-            .child(crate::features::settings::ui::kit::section(
+            .child(crate::features::settings::ui::kit::form_section(
                 || s().update,
-                view().child(update_controls()),
+                update_controls(),
             )),
     )
 }
@@ -76,48 +76,46 @@ fn update_controls() -> impl IntoElement {
         ))
         .child(dynamic(move || {
             let Some(release) = updates::latest() else {
-                return view()
-                    .child(when(
-                        || updates::checked_at_ms().is_some(),
-                        || {
-                            text(move || s().update_uptodate(updates::current()))
-                                .typo(Type::Headline)
-                                .text_color(color::muted())
-                        },
-                    ))
-                    .into_element();
+                return updates::checked_at_ms().map(|_| {
+                    text(move || s().update_uptodate(updates::current()))
+                        .typo(Type::Headline)
+                        .text_color(color::muted())
+                        .into_element()
+                });
             };
             let (version, notes, url) = (
                 release.version.clone(),
                 release.notes.clone().unwrap_or_default(),
                 release.url.clone(),
             );
-            view()
-                .gap_1()
-                .child(
-                    text(move || s().update_found(&version))
-                        .typo(Type::Headline)
-                        .text_color(color::caution()),
-                )
-                .child(
-                    text(move || notes.clone())
-                        .typo(Type::Caption)
-                        .text_color(color::muted())
-                        .number_of_lines(6),
-                )
-                .child(
-                    link()
-                        .href(url.clone())
-                        .title(|| SharedString::from(s().update))
-                        .min_h(px(crate::ui::theme::size::TOUCH))
-                        .justify_center()
-                        .child(
-                            text(|| s().update_open)
-                                .typo(Type::Body)
-                                .text_color(color::ink()),
-                        ),
-                )
-                .into_element()
+            Some(
+                view()
+                    .gap_1()
+                    .child(
+                        text(move || s().update_found(&version))
+                            .typo(Type::Headline)
+                            .text_color(color::caution()),
+                    )
+                    .child(
+                        text(move || notes.clone())
+                            .typo(Type::Caption)
+                            .text_color(color::muted())
+                            .number_of_lines(6),
+                    )
+                    .child(
+                        link()
+                            .href(url.clone())
+                            .title(|| SharedString::from(s().update))
+                            .min_h(px(crate::ui::theme::size::TOUCH))
+                            .justify_center()
+                            .child(
+                                text(|| s().update_open)
+                                    .typo(Type::Body)
+                                    .text_color(color::ink()),
+                            ),
+                    )
+                    .into_element(),
+            )
         }))
         .child(when(updates::enabled, || {
             Btn::tonal()

@@ -34,7 +34,7 @@ use crate::{
     ui::{
         Btn, Icon, IconBtn, Lift, Size, Type, Typo, Variant, color,
         feedback::{appear, spinner},
-        field::{composer_input, field, text_input},
+        field::{composer_input, field},
         icon, space,
         surface::{HAIRLINE, card, hairline},
         theme::{material, motion, radius, shadow, size},

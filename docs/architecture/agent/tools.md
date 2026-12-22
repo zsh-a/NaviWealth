@@ -38,7 +38,7 @@ The owner reviews the original, reason and editable replacement. A stale proposa
 
 ## Build a live view for Today
 
-Choose **Personalize Today with AI** or ask the Agent to combine spending and health in one view. Each reading shows its scope and coverage. Tap the figure or chart to inspect the source records. A question opens an editable draft in the same conversation.
+Choose **Settings → Today view** or ask the Agent to combine spending and health in one view. Each reading shows its scope and coverage. Tap the figure or chart to inspect the source records. A question opens an editable draft in the same conversation.
 
 ```json
 {"title":"Meals and spending","blocks":[

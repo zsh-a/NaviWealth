@@ -349,7 +349,5 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
         "id:extension-action-history-gap-0 >> text:{}",
         history_interval(start, first_complete.yesterday().unwrap())
     ))?;
-    app.press_ready("label:Period: This comparison")?;
-    app.wait_for(&comparison)?;
     Ok(())
 }

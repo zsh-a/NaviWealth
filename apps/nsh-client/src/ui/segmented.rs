@@ -44,6 +44,17 @@ pub fn pill_segmented<T: Copy + PartialEq + 'static>(
     control(segments, selected, select, Layout::Pill)
 }
 
+/// A short track that may have nothing chosen, such as today or yesterday
+/// while the calendar below holds another day. Pressing the chosen one
+/// again still answers, because it may confirm the choice.
+pub fn optional_segments(
+    options: Vec<DesignOption>,
+    selected: impl Fn() -> Option<usize> + Copy + 'static,
+    select: impl Fn(usize) + Copy + 'static,
+) -> impl IntoElement {
+    track(options, Layout::Pill, None, true, selected, select)
+}
+
 fn control<T: Copy + PartialEq + 'static>(
     segments: Vec<Segment<T>>,
     selected: impl Fn() -> T + Copy + 'static,
@@ -63,6 +74,7 @@ fn control<T: Copy + PartialEq + 'static>(
             options,
             layout,
             None,
+            false,
             move || values.with(|v| v.iter().position(|&x| x == selected())),
             move |i| select(values.with(|v| v[i])),
         )
@@ -122,6 +134,7 @@ pub fn DesignSegments(
             props.options.get(),
             layout,
             props.label.get(),
+            false,
             move || usize::try_from(props.selected.get()).ok(),
             move |i| cx.emit(DesignSegmentsEvent::Change(i as i32)),
         )
@@ -167,6 +180,7 @@ fn track(
     options: Vec<DesignOption>,
     layout: Layout,
     label: Option<SharedString>,
+    repeat: bool,
     selected: impl Fn() -> Option<usize> + Copy + 'static,
     select: impl Fn(usize) + Copy + 'static,
 ) -> impl IntoElement {
@@ -263,7 +277,7 @@ fn track(
             .disabled(disabled)
             .accessibility_label(option.hint)
             .on_press(move |_: &()| {
-                if !disabled && selected() != Some(i) {
+                if !disabled && (repeat || selected() != Some(i)) {
                     super::haptics::selection();
                     select(i);
                 }

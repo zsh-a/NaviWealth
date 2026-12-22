@@ -110,13 +110,9 @@ function GettingStarted() {
   );
 }
 
-function GroupHeader(props: {
-  title: string;
-  count: number;
-  value: NaviExtension.PortfolioSubtotal | null;
-}) {
+function GroupHeader(props: { title: string; value: NaviExtension.PortfolioSubtotal | null }) {
   return () => {
-    const { title, count, value } = props;
+    const { title, value } = props;
     return (
       <Stack gap={6}>
         <View
@@ -128,17 +124,14 @@ function GroupHeader(props: {
             gap: 8,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-            <DesignText variant="headline">{title}</DesignText>
-            {count > 1 && <Caption text={String(count)} />}
-          </View>
-          {count > 1 && value && value.minor !== null && (
+          <DesignText variant="headline">{title}</DesignText>
+          {value && value.minor !== null && (
             <DesignText variant="body" numeric>
               {displayAmount(value.minor, "CNY")}
             </DesignText>
           )}
         </View>
-        {count > 1 && value && value.minor !== null && value.missing_currencies.length > 0 && (
+        {value && value.minor !== null && value.missing_currencies.length > 0 && (
           <Caption text={tr("合计仅含可折算部分")} />
         )}
       </Stack>
@@ -224,23 +217,6 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
   };
 }
 
-function venue(row: Holding): string | undefined {
-  switch (row.binding?.market) {
-    case "hk_stock":
-      return tr("港");
-    case "us_stock":
-      return tr("美");
-    case "cn_a":
-      return /^[56]/.test(row.binding.symbol)
-        ? tr("沪")
-        : /^[013]/.test(row.binding.symbol)
-          ? tr("深")
-          : tr("北");
-    default:
-      return undefined;
-  }
-}
-
 /** The current session's move, or the dated evidence when there is none. */
 export function dayMove(row: Holding, today: string) {
   if (row.price_scaled === null || row.quote_day === null) {
@@ -288,7 +264,6 @@ function SecurityRow(props: {
         }
         valueDetail={move.text}
         valueDetailTone={move.tone}
-        badge={venue(row)}
         icon="chart"
         sharedTitle={`asset:holding:${row.id}`}
         id={props.id}
@@ -305,7 +280,7 @@ function Watchlist(props: { data: Portfolio }) {
   return (
     <Stack gap={6}>
       <If when={rows().length > 0}>
-        <GroupHeader title={tr("自选")} count={rows().length} value={null} />
+        <GroupHeader title={tr("自选")} value={null} />
       </If>
       <Stack gap={0} testID="watched-securities">
         <Each of={rows()} key={(row) => row.id}>
@@ -421,11 +396,7 @@ export function PortfolioPage(
       <View style={{ gap: 28 }}>
         <If when={shows("accounts") && data().accounts.total > 0}>
           <Stack gap={6}>
-            <GroupHeader
-              title={tr("账户")}
-              count={data().accounts.total}
-              value={hidden() ? null : data().cash_subtotal}
-            />
+            <GroupHeader title={tr("账户")} value={hidden() ? null : data().cash_subtotal} />
 
             <ContinuousList
               items={props.accounts.items()}
@@ -445,11 +416,7 @@ export function PortfolioPage(
         </If>
         <If when={shows("investments") && data().holdings.total > 0}>
           <Stack gap={6}>
-            <GroupHeader
-              title={tr("持仓")}
-              count={data().holdings.total}
-              value={hidden() ? null : data().holdings_subtotal}
-            />
+            <GroupHeader title={tr("持仓")} value={hidden() ? null : data().holdings_subtotal} />
 
             {!hidden() &&
               (data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
@@ -481,11 +448,7 @@ export function PortfolioPage(
         </If>
         <If when={shows("debts") && data().debts.total > 0}>
           <Stack gap={6}>
-            <GroupHeader
-              title={tr("负债")}
-              count={data().debts.total}
-              value={hidden() ? null : data().debt_subtotal}
-            />
+            <GroupHeader title={tr("负债")} value={hidden() ? null : data().debt_subtotal} />
 
             <ContinuousList
               items={props.debts.items()}
