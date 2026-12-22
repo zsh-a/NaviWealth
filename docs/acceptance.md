@@ -18,6 +18,10 @@ Check each [channel](architecture/android/capture.md) with consent granted, deni
 - **Notifications:** reconnect the service. Check actual deductions, renewals, transit and payment-code notices, observed-time labels and rejection of reminders, refunds and unsupported notices.
 - **Automatic posting:** verify the separate switch starts off. Teach an account and merchant category. Of a new matching payment, an unknown merchant and a possible duplicate, only the first should post. Undo returns it to review without posting again on resume. Disabling the switch or restoring a backup stops automatic writes.
 
+### Reminders
+
+Turn on a fixed-time reminder and one that depends on a record, then swipe the app away. Check delivery with and without the exact-alarm grant, overnight in Doze, after a restart and with the manufacturer's battery saver on. Check each notification button, the locked-screen text and that recording the missing item cancels tonight's notice.
+
 ## 2. Weighing and reconnection
 
 Use the installed `afu-wl-scale` extension and [Android BLE transport](architecture/android/hardware.md). Compare weight and impedance with device readings. Repeat after reconnect and cold start with a remembered scale. Check profile initialization, denied and revoked permissions, Bluetooth off/on, backgrounding and resume. Old callbacks must not complete a new session.

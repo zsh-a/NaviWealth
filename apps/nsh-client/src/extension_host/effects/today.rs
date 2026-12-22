@@ -64,7 +64,7 @@ impl TodaySnapshot {
             receipt_action: None,
             statement_pending: crate::features::import::statement_import::statement_pending(),
             has_favorites: crate::features::health::favorites::any(),
-            alert_triggered: crate::features::alerts::fired_today(),
+            alert_triggered: crate::features::reminders::fired_today(),
             review_ready: false,
             account_ready,
             ledger_present: !entries.is_empty(),

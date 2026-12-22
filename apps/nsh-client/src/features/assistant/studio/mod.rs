@@ -37,6 +37,11 @@ mod changes;
 pub use changes::{
     Edit, EditState, Patch, apply, can_undo_edit, duplicate, propose_changes, undo_edit,
 };
+mod reminders;
+pub use reminders::{
+    ReminderCard, ReminderReceipt, adjust_reminder, decide_reminder, offer_reminder,
+    propose_reminder,
+};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lens {
@@ -458,6 +463,7 @@ fn append_in(
         Exhibit::SkillChange(_) => copy("Review skill update", "核对技能修改"),
         Exhibit::View(board) => board.layout.title.clone(),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
+        Exhibit::Reminder(card) => card.label(),
     };
     if s.messages.is_empty() && !s.context.named {
         s.title = text.clone();

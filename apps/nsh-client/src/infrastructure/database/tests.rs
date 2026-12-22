@@ -3126,7 +3126,7 @@ fn dining_migration_archives_confirmations_and_restore_rejects_dangling_links() 
 }
 
 #[test]
-fn watchlist_notes_and_alerts_restore_atomically() {
+fn watchlist_notes_and_reminders_restore_atomically() {
     let source = navi_storage::memory(MIGRATIONS).unwrap();
     let target = navi_storage::memory(MIGRATIONS).unwrap();
     let security = navi_finance::holdings::Security::new("index", "Index").unwrap();
@@ -3135,7 +3135,8 @@ fn watchlist_notes_and_alerts_restore_atomically() {
     tx.execute_batch(
         "INSERT INTO watchlist VALUES('index',1);
         INSERT INTO investment_notes VALUES('note','index','2026-12-01',NULL,'Review');
-        INSERT INTO condition_alerts VALUES(1,'price:index',4100000,1,1,0,1,'2026-12-01');",
+        INSERT INTO reminders VALUES('r','{\"when\":{\"kind\":\"daily\",\"time\":\"21:00\"},\"title\":\"Dinner\"}','on',NULL,NULL,0,1);
+        INSERT INTO reminder_events VALUES('r','2026-12-01T21:00:00','shown','');",
     )
     .unwrap();
     tx.commit().unwrap();
@@ -3155,14 +3156,80 @@ fn watchlist_notes_and_alerts_restore_atomically() {
     );
     Connection::open(&path)
         .unwrap()
-        .execute("UPDATE condition_alerts SET metric='price:missing'", [])
+        .execute("UPDATE reminders SET rule='{}'", [])
         .unwrap();
     assert!(restore_file(&target, &path).is_err());
     assert_eq!(
         target
-            .query_row("SELECT metric FROM condition_alerts", [], |r| r
-                .get::<_, String>(0))
+            .query_row("SELECT count(*) FROM reminder_events", [], |r| r
+                .get::<_, i64>(0))
             .unwrap(),
-        "price:index"
+        1
+    );
+}
+
+#[test]
+fn condition_alerts_become_reminders_with_their_history() {
+    let index = MIGRATIONS
+        .iter()
+        .position(|m| m.contains("CREATE TABLE reminders"))
+        .unwrap();
+    let old = navi_storage::memory(&MIGRATIONS[..index]).unwrap();
+    old.execute_batch(
+        "INSERT INTO condition_alerts VALUES
+            (1,'price:index',4100000,1,1,1,1,'2026-12-01'),
+            (2,'account:资产:钱包',100000000,0,0,0,0,NULL),
+            (3,'share:index',20500000,1,0,1,1,'2026-12-02'),
+            (4,'wealth',1000000,1,1,1,0,NULL),(5,'spending',1000000,1,1,1,0,NULL),
+            (6,'budget',80000000,1,1,1,0,NULL),(7,'weight',70000000,0,1,1,0,NULL),
+            (8,'USD',7100000,1,1,1,0,NULL);",
+    )
+    .unwrap();
+    old.execute_batch(MIGRATIONS[index]).unwrap();
+    crate::features::reminders::validate(&old).unwrap();
+    let rule = |id: &str| {
+        old.query_row(
+            "SELECT rule,state,matched FROM reminders WHERE id=?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, bool>(2)?,
+                ))
+            },
+        )
+        .unwrap()
+    };
+    let json = |id: &str| serde_json::from_str::<serde_json::Value>(&rule(id).0).unwrap();
+    assert_eq!(
+        json("alert-1"),
+        serde_json::json!({"when":{"kind":"change"},"condition":{"kind":"compare","op":"gte","than":"4.1",
+            "value":{"source":"price","security":"index"}}})
+    );
+    assert_eq!(rule("alert-1").1, "on");
+    assert!(
+        rule("alert-1").2,
+        "a held condition does not ring again after the update"
+    );
+    assert_eq!(json("alert-2")["condition"]["than"], "100");
+    assert_eq!(
+        json("alert-2")["condition"]["value"]["account"],
+        "资产:钱包"
+    );
+    assert_eq!(
+        (&json("alert-2")["once"], &json("alert-2")["silent"]),
+        (&true.into(), &true.into())
+    );
+    assert_eq!(json("alert-3")["condition"]["than"], "20.5");
+    assert_eq!(rule("alert-3").1, "done");
+    assert_eq!(
+        old.query_row(
+            "SELECT group_concat(reminder||at) FROM reminder_events",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "alert-12026-12-01T00:00:00,alert-32026-12-02T00:00:00"
     );
 }

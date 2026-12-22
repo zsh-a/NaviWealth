@@ -650,7 +650,8 @@ pub(crate) fn page() -> NavPage {
                                                     |row: &DisplayRow| (row.segment_id.clone(), row.message.id.clone()),
                                                     move |message, _| message_row(message,messages,tools,error),
                                                 ))
-                                                .child(pending(error)),
+                                                .child(pending(error))
+                                                .child(crate::features::reminders::ui::offers(error)),
                                         ),
                                 )
                                 .child(when(
@@ -1395,6 +1396,7 @@ fn message_row(
                         | work::Exhibit::View(_),
                     ) => Icon::Chart,
                     Some(work::Exhibit::Portfolio(_)) => Icon::Wallet,
+                    Some(work::Exhibit::Reminder(_)) => Icon::Bell,
                     Some(work::Exhibit::Skill(_) | work::Exhibit::SkillChange(_)) => Icon::Bolt,
                     _ => Icon::Pencil,
                 }),

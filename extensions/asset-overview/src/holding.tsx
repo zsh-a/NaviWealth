@@ -410,7 +410,7 @@ export function HoldingPage(props: {
       shortcuts={[
         {
           icon: "bell",
-          label: tr("价格提醒"),
+          label: tr("提醒我"),
           id: "price-alert",
           run: act({ type: "alert" }),
         },

@@ -35,11 +35,21 @@ Migration 12 separates local occurrence time from capture time. Meals and weight
 
 [Dining reports](../../apps/nsh-client/src/features/dining/report.rs) split the gross purchase before filtering on meal dates. Finance rounds the personal share once to the nearest minor unit and assigns remaining units in stable meal ID order. Review only shares aggregates with a provider declaring both finance and health detail access. Meal photos, names, merchant identities and transaction IDs stay out of this projection.
 
-### Securities and alerts
+### Securities
 
-[Migration 16](../../apps/nsh-client/src/infrastructure/database/schema/investments.sql) stores watch membership separately from trades, dated investment notes with shared attachment links, and local alert thresholds and crossing state. An untraded listing reuses the same security and binding when a trade is later added. Only positions with a nonzero quantity enter current allocation.
+[Migration 16](../../apps/nsh-client/src/infrastructure/database/schema/investments.sql) stores watch membership separately from trades, and dated investment notes with shared attachment links. An untraded listing reuses the same security and binding when a trade is later added. Only positions with a nonzero quantity enter current allocation.
 
-[Portfolio performance](../../crates/navi-finance/src/performance.rs) uses integer minor units and fixed-point daily returns. Day-start deposits and day-end withdrawals exclude settlement cash from the securities portfolio. Rates and prices use observations no later than the valuation date. XIRR uses actual days and a 365-day year for conventional cash flows. Only the chart is sampled. [Alerts](../../apps/nsh-client/src/features/alerts.rs) evaluate local observations and persist a crossing before requesting a generic Android notification. No alert starts a network poll.
+[Portfolio performance](../../crates/navi-finance/src/performance.rs) uses integer minor units and fixed-point daily returns. Day-start deposits and day-end withdrawals exclude settlement cash from the securities portfolio. Rates and prices use observations no later than the valuation date. XIRR uses actual days and a 365-day year for conventional cash flows. Only the chart is sampled.
+
+### Reminders
+
+[Migration 17](../../apps/nsh-client/src/infrastructure/database/schema/reminders.sql) stores each rule as validated JSON with its notices, and converts earlier condition alerts. [One evaluator](../../apps/nsh-client/src/features/reminders/data.rs) serves live checks, previews and plans. A missing or stale observation (a price older than four days) neither fires nor re-arms a rule. Saving a condition that is already true waits for its next change.
+
+While the app is active, every committed change recalculates the [plan](../../apps/nsh-client/src/features/reminders/schedule.rs) for up to 60 days, assuming no further records. [Android](../../apps/nsh-client/android/app/src/main/java/com/naviwealth/app/Reminders.kt) receives only the resulting times and texts, keeps one alarm for the earliest, and re-arms after a restart, an update or a clock change. It never opens the database. Actions pressed on a notification wait in a private file until the app next checks.
+
+- Conditions on new records or prices are checked only while the app runs. A payment captured in the background counts after the app is next opened. No reminder starts a network request.
+- Without the exact-alarm grant, delivery can be up to about 10 minutes late on an awake phone and later in deep idle. After a force stop nothing fires until the app is opened.
+- Changes noticed between 22:00 and 08:00 wait for the morning; chosen times are kept. A phone that was off shows each rule once, and only for the last 24 hours.
 
 ## Query runtime
 

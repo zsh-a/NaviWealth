@@ -323,7 +323,7 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             computed(|| {
                 (
                     crate::features::review::today_projection::first_use(),
-                    crate::features::alerts::fired_today(),
+                    crate::features::reminders::fired_today(),
                 )
             })
         });

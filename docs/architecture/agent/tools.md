@@ -102,11 +102,15 @@ The host resolves references such as `{{current}}` or `{{a.current}}` against th
 - **Follow-ups:** inherit missing dates, currency and filters from the selected report. Changing dates recomputes the default comparison window. `exclude` replaces, `also_exclude` extends and `reset` clears the scope. Health reports never inherit spending filters.
 - **Net worth:** show debt separately from positive-asset allocation. Flag missing FX and cost fallback. A current budget uses month-to-date spending even on a weekly report.
 
-### Investment review and alerts
+### Investment review and reminders
 
 For an investment review, `summarize_finances` includes the same securities-only performance as net worth history. Read dated decision notes explicitly with `read_records` kind `investment_notes`. The note price is in millionths of the instrument currency. This read does not include images.
 
-`review_alert` opens an editable local draft or the manager. For example, after resolving a holding ID, pass `{"metric":"price","security":"fund-open","threshold":"15","above":false,"recurring":true}`. Only the owner saves or removes a rule. Do not treat opening the draft as saving it.
+`propose_reminder` prepares one card from a typed [rule](../../../apps/nsh-client/src/features/reminders/rule.rs): when to look, an optional condition and what happens afterwards. For example, `{"action":"set","rule":{"title":"还信用卡","when":{"kind":"monthly","day":8,"time":"09:00"},"condition":{"kind":"compare","value":{"source":"balance","account":"负债:信用卡"},"op":"ne","than":"0"}}}`. The host words the rule, reads current figures and counts how often it would have fired before. The model supplies only the title. `read_reminders` returns the exact IDs needed to change, pause or remove one.
+
+- The owner turns a card on, adjusts it with its own buttons or dismisses it. Saving commits the rule and receipt together. Undo works only while the saved reminder still matches the card.
+- Refuse a rule that lacks data and name what is missing. Do not substitute a similar measure. A judgement that would need a model at check time is not a rule; offer a computable condition.
+- To add a source, extend `Value` with its label, unit, validation and reading, plus the tool schema. Previews, notices and history then work unchanged.
 
 ## Review plans
 

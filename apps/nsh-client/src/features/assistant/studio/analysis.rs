@@ -280,6 +280,7 @@ pub enum Exhibit {
     Report(Report),
     HealthOverview(Report),
     Edit(Edit),
+    Reminder(Box<ReminderCard>),
 }
 impl Evidence {
     fn daily(day: Day, value: i64, key: String) -> Self {
@@ -312,6 +313,7 @@ impl Exhibit {
             Self::View(v) => v.valid(),
             Self::Skill(skill) => skill.valid(),
             Self::Edit(edit) => edit.valid(),
+            Self::Reminder(card) => card.valid(),
         }
     }
 }

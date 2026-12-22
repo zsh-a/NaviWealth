@@ -284,7 +284,7 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
         HoldingAction::Record {} => {
             crate::shell::actions::Open::Trade(security.id.clone()).present()
         }
-        HoldingAction::Alert {} => crate::features::alerts::price(id),
+        HoldingAction::Alert {} => crate::features::reminders::ui::ask_holding(security)?,
         HoldingAction::Journal {} => crate::features::finance::ui::investments::journal(id),
         HoldingAction::EditHolding {} => task(HoldingTask::EditHolding),
         HoldingAction::UpdatePrice {} => {

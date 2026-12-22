@@ -163,6 +163,11 @@ fn open_file(dir: &Path) -> Result<Connection, navi_storage::Error> {
 /// A seed catalog beside the database, installed once when none is stored.
 /// The offline bootstrap for tests and manual recovery; a downloaded
 /// release replaces it afterwards.
+#[cfg(test)]
+pub(crate) fn memory_for_tests() -> Connection {
+    navi_storage::memory(MIGRATIONS).unwrap()
+}
+
 pub fn catalog_seed() -> Option<String> {
     std::fs::read_to_string(data_dir()?.join("catalog-seed.ndjson")).ok()
 }
@@ -212,9 +217,10 @@ fn restore_tables() -> &'static [(&'static str, &'static str)] {
                 ("watchlist", "security, rank"),
                 ("investment_notes", "id, security, day, price, body"),
                 (
-                    "condition_alerts",
-                    "id, metric, threshold, above, recurring, notify, matched, fired",
+                    "reminders",
+                    "id, rule, state, resume_on, muted_on, matched, created_at_ms",
                 ),
+                ("reminder_events", "reminder, at, state, text"),
                 ("meal_confirmation_history", "day"),
                 ("dining_bills", "transaction_id, diners, delivery"),
                 ("meal_payments", "meal_id, transaction_id"),

@@ -58,7 +58,7 @@ pub(crate) fn today_action(target: TodayAction) -> Result<(), String> {
         }
         TodayAction::StatementImport => nav::push(Route::ReceiptReview),
         TodayAction::StatementFile => nav::push(Route::StatementImport),
-        TodayAction::Alerts => crate::features::alerts::open(),
+        TodayAction::Alerts => crate::features::reminders::ui::open(),
         TodayAction::ModelSettings => nav::push(Route::ModelSettings),
         TodayAction::ReviewDraft => {
             let single = crate::features::capture::workflow::project(|drafts| match drafts {

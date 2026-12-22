@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-test("按已确认的账目触发提醒，移除后今天不再显示", async () => {
+test("一句话选好提醒，触发一次，暂停和删除都能撤回", async () => {
   const app = await open("../..", {
     locale: "zh-CN",
     colorScheme: "light",
@@ -14,27 +14,34 @@ test("按已确认的账目触发提醒，移除后今天不再显示", async ()
     await app.press(selector);
   };
   await tap("id:extension-action-alerts");
-  await tap("text:新建提醒");
-  await tap("text:本月支出 · 元");
-  await app.waitFor("label:阈值");
-  await app.type("label:阈值", "50");
-  await app.screenshot(".nsh/alert-edit.png");
-  await tap("text:保存提醒");
-  await app.waitFor("text:/监测中/");
+  await app.screenshot(".nsh/reminders-empty.png");
+  await tap("id:reminder-new");
+  await app.waitFor("id:reminder-offer-0");
+  await app.screenshot(".nsh/reminder-offers.png");
+  await tap("text:工资到账");
+  await app.waitFor("text:/^一旦今天有工资收入$/");
+  await app.screenshot(".nsh/reminder-card.png");
+  await tap("text:仅应用内");
+  await app.waitFor("text:发系统通知");
+  await tap("id:reminder-confirm");
+  await app.waitFor("text:提醒已开启");
+  await tap("text:全部提醒");
+  await app.waitFor("text:留意中");
+  await tap("id:reminder-row");
+  await app.waitFor("task-sheet >> text:暂停");
+  await app.screenshot(".nsh/reminder-list.png");
+  await tap("task-sheet >> text:删除");
+  await app.waitFor("text:提醒已删除");
+  await tap("task-sheet >> text:撤销");
+  await app.waitFor("id:reminder-row");
   await app.back();
   await app.waitFor("task-sheet", { state: "gone" });
+  await app.back();
   await tap("id:extension-action-quick-expense");
   await app.waitFor("label:金额");
   await app.type("label:金额", "52.50");
   await tap("task-sheet >> text:保存账目");
   await app.waitFor("text:已记下支出");
-  await tap("id:extension-action-triggered-alerts");
-  await app.waitFor("text:/已触发 2026-12-05/");
-  await app.screenshot(".nsh/alert-fired.png");
-  await tap("text:移除提醒");
-  await app.back();
-  await app.waitFor("task-sheet", { state: "gone" });
-  expect(app.shows("id:extension-action-triggered-alerts")).toBe(false);
   await tap("label:资产");
   await tap("id:extension-control-asset-group-investments");
   await tap("id:extension-action-watchlist");

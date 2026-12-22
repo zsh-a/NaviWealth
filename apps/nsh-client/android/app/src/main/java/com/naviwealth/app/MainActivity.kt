@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         nsh.handle("storage.exportCache") { _, reply ->
             reply.resolve(File(cacheDir, "naviwealth-exports").absolutePath)
         }
-        AlertNotifications.install(this, nsh)
+        Reminders.install(this, nsh)
         backups = BackupPicker(this, nsh)
         ble = BleBridge(this, nsh)
         shares = IncomingShare(this, nsh)
@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         if (state == null) {
             shares.receive(intent)
             accessibility.handleIntent(intent)
-            AlertNotifications.open(nsh, intent)
+            Reminders.open(nsh, intent)
         }
     }
 
@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         nsh.handleUrlSchemeIntent(intent)
         shares.receive(intent)
         accessibility.handleIntent(intent)
-        AlertNotifications.open(nsh, intent)
+        Reminders.open(nsh, intent)
     }
     @Suppress("DEPRECATION")
     @Deprecated("Android 12 and earlier back handling")

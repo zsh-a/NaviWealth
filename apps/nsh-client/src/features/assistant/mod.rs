@@ -118,6 +118,9 @@ impl PartialEq for Memories {
 fn memory_state() -> Signal<Memories> {
     global::<Memories>()
 }
+pub(crate) fn new_id() -> String {
+    id()
+}
 fn id() -> String {
     format!(
         "assistant-{}-{}",

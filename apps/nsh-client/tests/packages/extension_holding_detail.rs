@@ -384,9 +384,10 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     app.press_ready("task-sheet >> text:/Index fund/")?;
     app.wait_for("id:native-assets-holding")?;
     action(&mut app, "price-alert")?;
-    app.type_ready("label:Threshold", "15")?;
-    app.press_ready("text:Save alert")?;
-    app.wait_for("text:/Triggered/")?;
+    app.press_ready("text:5% below cost")?;
+    app.wait_for("text:/^As soon as .*versus cost at most -5%$/")?;
+    app.press_ready("id:reminder-confirm")?;
+    app.wait_for("text:Reminder is on")?;
     assert_eq!(store::load(&db).unwrap().trades, trades);
     Ok(())
 }

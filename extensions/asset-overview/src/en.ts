@@ -460,8 +460,6 @@ export const en: Readonly<Record<string, string>> = {
   "1i5c00i": "Maximum drawdown",
   // 同期单价涨跌 · 折合人民币，未复权
   "1nxjp3": "Price change · CNY, unadjusted",
-  // 价格提醒
-  woz6lk: "Price alert",
   // 组合
   "1bvr8ch": "Portfolio",
   // 组合与同期单价涨跌
@@ -510,4 +508,6 @@ export const en: Readonly<Record<string, string>> = {
   syns64: "Investments",
   // 资产分类
   "1f1ha33": "Asset group",
+  // 提醒我
+  e46xaa: "Remind me",
 };

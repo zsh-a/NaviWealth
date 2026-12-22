@@ -1315,6 +1315,12 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 }
                 Exhibit::Edit(e) if e.receipt == work::EditState::Discarded => return None,
                 Exhibit::Edit(e) => edits(id, e, history).into_element(),
+                Exhibit::Reminder(c) if c.receipt == work::ReminderReceipt::Dismissed => {
+                    return None;
+                }
+                Exhibit::Reminder(c) => {
+                    crate::features::reminders::ui::card(id, *c, history).into_element()
+                }
             });
         }
         (lens.is_some() || !recalled.is_empty() || !shared.is_empty()).then(|| {

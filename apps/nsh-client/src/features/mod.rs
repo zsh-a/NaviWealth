@@ -1,4 +1,3 @@
-pub(crate) mod alerts;
 pub(crate) mod assistant;
 pub(crate) mod backup;
 pub mod capture;
@@ -9,6 +8,7 @@ pub(crate) mod health;
 pub(crate) mod import;
 pub(crate) mod models;
 pub(crate) mod records;
+pub(crate) mod reminders;
 pub(crate) mod review;
 pub(crate) mod settings;
 pub(crate) mod storage;
