@@ -59,26 +59,29 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--output", required=True, type=pathlib.Path)
     args = parser.parse_args(argv)
 
-    rows = list(load_rows(args.sources))
+    write_catalog(list(load_rows(args.sources)), args.version, args.output)
+    return 0
+
+
+def write_catalog(rows: list[dict[str, str]], version: str, output: pathlib.Path) -> None:
     rows.sort(key=lambda r: (r["m"], r["s"]))
     rows = dedupe(rows)
 
     checksum = fnv1a64(rows)
     header = {
-        "version": args.version,
+        "version": version,
         "checksum": f"{checksum:016x}",
         "count": len(rows),
     }
 
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("w", encoding="utf-8") as fh:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8") as fh:
         fh.write(json.dumps(header, ensure_ascii=False, separators=(",", ":")))
         fh.write("\n")
         for row in rows:
             fh.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")))
             fh.write("\n")
-    print(f"wrote {len(rows)} entries → {args.output}", file=sys.stderr)
-    return 0
+    print(f"wrote {len(rows)} entries → {output}", file=sys.stderr)
 
 
 def load_rows(src_dir: pathlib.Path) -> Iterable[dict[str, str]]:

@@ -61,16 +61,20 @@ Environment knobs:
 
 ### Runner constraints
 
-BaoStock and mootdx are **mainland-China services** and can be less reliable
-from GitHub-hosted runners in the US/EU. The automated refresh workflow still
-uses `ubuntu-latest`, but runs the full ingest fail-closed: it never passes
-`--allow-degraded`, so an unreachable source fails the run instead of
-publishing a partial catalog. The workflow can be retried manually after a
-transient outage. HKEX, NASDAQ Trader, SEC and CoinGecko are globally
-reachable.
+Every Sunday at 00:17 UTC (08:17 in China), the `securities-catalog`
+workflow fetches all four markets on GitHub-hosted Ubuntu. To retry, run
+the workflow with **refresh** checked. It reads the last published catalog,
+not the repository CSVs, so a failed feed retains its last published rows.
+BaoStock and mootdx in particular can be difficult to reach outside China.
+
+Each feed has five minutes. A failed fetch, a count below the release floor,
+or more than 5% additions or removals keeps that market unchanged and logs
+a warning. For the rolling crypto top-N, the 5% check compares counts instead
+of constituents. If all feeds fail, or the previous catalog cannot be validated,
+the release stays unchanged. Weekly runs do not commit CSVs.
 
 When BaoStock fails, the cn_a adapter automatically falls back to a
-mootdx-only pass. The build script also runs an opt-in cross-check pass
+mootdx-only pass. The local `--full` build also runs a cross-check pass
 (BaoStock vs. mootdx) and warns if the SH+SZ universes disagree by more
 than 1% — this catches BaoStock data lag and mootdx protocol drift.
 TDX's fixed-width name padding is stripped before storing source rows.
@@ -89,9 +93,7 @@ preferred source.
 
 ## Release integration
 
-Refresh the desired sources, run the offline tests and stub bake, then commit
-the source CSVs. The publish workflow bakes the NDJSON from them and runs the
-release gate:
+Both weekly and manual builds run the same release gate:
 
 ```bash
 python3 -m tool.asset_catalog.validate_release
@@ -100,8 +102,8 @@ python3 -m tool.asset_catalog.validate_release
 It verifies the NDJSON count, canonical order, uniqueness and checksum; rejects
 malformed or future-dated versions; and requires conservative minimum
 populations for every production market. There is no age limit: installed apps
-receive newer catalogs out of band (see below); a fresh install downloads its
-first catalog at launch. The current release floors are:
+receive newer catalogs out of band (see below); an online security search triggers
+the initial download. The current release floors are:
 
 | Market | Minimum rows |
 |---|---:|
@@ -110,33 +112,22 @@ first catalog at launch. The current release floors are:
 | US | 5,000 |
 | Crypto | 400 |
 
-Catalog refresh remains separate from app release creation so rebuilding the
-same tag is deterministic and upstream outages cannot mutate or partially
-degrade a published catalog.
-
-Catalog refresh runs manually with `./tool/build-asset-catalog.sh --full`.
-Run the catalog tests and release validator, then review and commit the
-source CSV changes. There is no scheduled refresh workflow or automatic
-catalog PR.
-
 ## Distribution (no app release)
 
-The NSH client keeps its catalog current without a new app release:
-
-1. Refresh the sources, run the offline tests, commit the CSVs, and push to
-   `main`.
-2. `.github/workflows/securities-catalog.yml` runs on any push that changes
-   `tool/asset_catalog/sources/` (or manually via `workflow_dispatch`). It
-   bakes the NDJSON with `tool/build-asset-catalog.sh`, then runs
-   `python3 -m tool.asset_catalog.publish`, which applies the same release
-   validator and writes a deterministic
-   `securities-<version>-<checksum8>.ndjson.gz` plus `catalog-manifest.json`
-   (schema, version, checksum, count, SHA-256 of the gzip and the NDJSON).
+1. The weekly workflow uses `python3 -m tool.asset_catalog.refresh` to build
+   the next catalog. To bootstrap the release or approve a large change,
+   regenerate **all** CSVs with `./tool/build-asset-catalog.sh --full`,
+   test and review them, then push to `main`. Changes under
+   `tool/asset_catalog/sources/` and manual runs with **refresh** unchecked
+   publish the entire committed CSV snapshot, replacing weekly data.
+2. `python3 -m tool.asset_catalog.publish` validates and packages the NDJSON
+   into `securities-<version>-<checksum8>.ndjson.gz` and `catalog-manifest.json`.
 3. Both files go to the rolling `securities-catalog` GitHub Release. It is a
    prerelease that is never marked latest, so it does not disturb
    `releases/latest` consumers. The workflow keeps the newest three gzip
    assets.
-4. At most once per 24 hours (or on demand from the app), the client fetches
+4. On an active online search screen, the client checks once per 24 hours
+   after success and retries after five minutes on failure. It fetches
    the manifest, compares versions, downloads the asset, verifies it against
    the manifest, and installs the verified gzip bytes atomically in SQLite.
    Earlier plaintext rows are compressed after a successful offline read.

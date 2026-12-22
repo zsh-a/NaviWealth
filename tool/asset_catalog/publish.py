@@ -54,6 +54,8 @@ def package_catalog(
 ) -> dict[str, object]:
     report = validate_catalog(catalog, policy=policy)
     compressed = deterministic_gzip(report.raw_bytes)
+    if len(compressed) > 800 * 1024:
+        raise CatalogValidationError("compressed catalog exceeds 800 KiB")
     asset = f"securities-{report.version}-{report.checksum[:8]}.ndjson.gz"
     manifest: dict[str, object] = {
         "schema": MANIFEST_SCHEMA,
