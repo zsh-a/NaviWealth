@@ -60,6 +60,7 @@ fn add_second_model(app: &mut Headless, provider: &Provider) -> Result<(), Strin
 }
 
 fn choose_model(app: &mut Headless, name: &str) -> Result<(), String> {
+    app.press_ready("label:Threads")?;
     app.press_ready("label:/^Switch model, /")?;
     app.press_ready(&format!("label:/^Use model, {name}/"))?;
     app.wait_for_gone("task-sheet", GONE)
@@ -93,6 +94,7 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
         [Some(format!("Bearer {FIRST_KEY}"))]
     );
     let original = records(dir.path(), "assistant_sessions").remove(0);
+    app.press_ready("label:Threads")?;
     app.press_ready("label:/^Switch model, /")?;
     app.press_ready("text:Manage models")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -188,7 +190,9 @@ fn saved_model_switch_routes_credentials_by_destination_and_preserves_main() -> 
     drop(app);
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
     app.wait_for("label:/^Switch model, Second profile/")?;
+    app.press_ready("label:Close")?;
     app.wait_for("The second profile sees the same thread.")?;
     app.press_ready("label:Back")?;
     open_model_manager(&mut app)?;
@@ -262,10 +266,13 @@ fn running_model_request_prevents_manual_switch_until_stopped() -> Result<(), St
     send(&mut app, "Stay on this model while I work.")?;
     first.wait_for_requests(1)?;
     app.wait_for("text:Stop")?;
+    app.press_ready("label:Threads")?;
+    app.wait_for("label:/^Switch model, /")?;
     assert!(
         !app.screen().enabled("label:/^Switch model, /")?,
         "the model chooser cannot interrupt a running request"
     );
+    app.press_ready("label:Close")?;
     assert_eq!(saved_preferences(dir.path())["active_model"], FIRST_PROFILE);
     assert!(second.requests().is_empty());
     app.press_ready("text:Stop")?;

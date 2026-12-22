@@ -199,7 +199,7 @@ export function HistoryOverview(props: {
         )}
       </If>
       {props.loading && !props.available && (
-        <View style={{ height: 104 + 4 + 48, justifyContent: "center", alignItems: "center" }}>
+        <View style={{ height: 104 + 4 + 24, justifyContent: "center", alignItems: "center" }}>
           {loading() && <Caption text={tr("正在读取趋势…")} />}
         </View>
       )}
@@ -214,6 +214,7 @@ export function HistoryOverview(props: {
       )}
       <If when={props.available || props.requested !== "month"}>
         <Choice
+          quiet
           controlKey="hero-period"
           label={tr("期间")}
           value={props.requested}
@@ -303,45 +304,34 @@ export function HistoryPage(props: {
     const start = data().baseline,
       end = current();
     if (!end || !start || start.net_minor === null || end.net_minor === null) {
-      return tr("期初或期末估值不完整，无法计算变化。");
+      return <Caption text={tr("期初或期末估值不完整，无法计算变化。")} />;
     }
     if (start.day === end.day) {
-      return tr("区间起点");
+      return <Caption text={tr("区间起点")} />;
     }
     const delta = historical()
       ? (BigInt(end.net_minor) - BigInt(start.net_minor)).toString()
       : data().change_minor;
-    return delta === null
-      ? tr("完整金额保留，期间变动超出可计算范围。")
-      : tr("较 %{day}：%{v}", {
-          day: civilDate(
-            start.day,
-            undefined,
-            false,
-            start.day.slice(0, 4) !== end.day.slice(0, 4),
-          ),
-          v: displayAmount(delta, "CNY", true),
-        });
+    return delta === null ? (
+      <Caption text={tr("完整金额保留，期间变动超出可计算范围。")} />
+    ) : (
+      <Comparison
+        value={delta}
+        from={start.day}
+        baseline={start.net_minor}
+        day={end.day}
+        currency="CNY"
+      />
+    );
   };
   const amount = (minor: string | null | undefined) =>
     minor == null ? "—" : displayAmount(minor, "CNY");
   const facts = () => {
-    const { baseline, latest, change_minor: delta } = data();
+    const { baseline } = data();
     return [
       {
         label: baseline ? tr("期初 · %{day}", { day: civilDate(baseline.day) }) : tr("期初"),
         value: amount(baseline?.net_minor),
-      },
-      { label: tr("期末"), value: amount(latest?.net_minor) },
-      {
-        label: tr("期间变动"),
-        value: delta === null ? "—" : displayAmount(delta, "CNY", true),
-        tone:
-          delta === null || delta === "0"
-            ? undefined
-            : delta.startsWith("-")
-              ? ("loss" as const)
-              : ("gain" as const),
       },
       { label: tr("完整估值"), value: tr("%{n}/%{total} 天", { n: complete(), total: total() }) },
     ];
@@ -408,7 +398,7 @@ export function HistoryPage(props: {
                 columnGap: 8,
               }}
             >
-              <Caption text={change()} />
+              {change()}
               {historical() && (
                 <Caption
                   text={tr("期末 %{day} · %{v}", {
@@ -450,9 +440,6 @@ export function HistoryPage(props: {
           <If when={hint()}>
             <Caption text={tr("正在更新 · 显示上次结果")} />
           </If>
-          {complete() > data().trend.length && (
-            <Caption text={tr("图表按日期抽样，明细包含全部记录。")} />
-          )}
         </View>
       }
       facts={data().latest ? facts() : []}

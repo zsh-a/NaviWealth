@@ -66,7 +66,7 @@ fn editing_foreign_expense_keeps_currency_and_category_after_restart() -> Result
     app.press_ready("label:Records")?;
     app.wait_for("text:Dollar lunch")?;
     app.press_ready("text:Dollar lunch")?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "42.25")?;
@@ -120,7 +120,7 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.press_ready("label:Records")?;
     app.wait_for("text:Transfer")?;
     app.press_ready("text:Transfer")?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     app.press_ready("To account")?;
     assert!(!app.shows("label:Dollar bank, Asset account · USD"));

@@ -127,6 +127,7 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     app.wait_for("Fund")?;
     action(&mut app, "holding-0")?;
     app.wait_for("text:¥4.125")?;
+    action(&mut app, "holding-more")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
     app.type_ready("label:Price", "6.25")?;
@@ -149,7 +150,7 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
                 app.set_environment("font scale", |e| e.font_scale = scale)?;
                 for action in [
                     "holding-record",
-                    "holding-update-price",
+                    "holding-more",
                     "holding-bind-listing",
                     "holding-price-history",
                 ] {
@@ -343,6 +344,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     app.wait_for("label:CNY 300.00")?;
 
     // 1. Linked holding allows manual price override and withdrawing back to provider close.
+    action(&mut app, "holding-more")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
     app.type_ready("label:Price", "6")?;
@@ -350,6 +352,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     app.wait_for("Price updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("label:CNY 360.00")?;
+    action(&mut app, "holding-more")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Withdraw manual price")?;
     app.press_ready("label:Withdraw manual price")?;
@@ -361,7 +364,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     // 2. Edit an existing trade atomically (and reject an edit that causes oversell).
     action(&mut app, "holding-trade-1")?;
     app.wait_for("Edit trade")?;
-    app.press_ready("Edit trade")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Quantity")?;
     app.clear_ready("label:Quantity")?;
     app.type_ready("label:Quantity", "20")?;

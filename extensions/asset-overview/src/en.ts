@@ -24,10 +24,6 @@ export const en: Readonly<Record<string, string>> = {
   "1987der": "Check entry created",
   // 原核对凭证不可用
   "1pjm2p5": "Original check entry unavailable",
-  // 资产账户
-  "1ulo8mz": "Asset account",
-  // 负债账户
-  "1qt0bff": "Liability account",
   //  · 已归档
   "1eeb2ut": " · Archived",
   // 负债余额
@@ -108,8 +104,6 @@ export const en: Readonly<Record<string, string>> = {
   "1ymc4bl": "No convertible positive assets.",
   // 资产构成
   "121f8aw": "Asset breakdown",
-  // 图中展示主要成员，其余成员合并为一项。完整列表见下方。
-  s8xtqn: "The chart shows the main members and combines the rest; the full list is below.",
   // 金额超出图形精确范围或当前分组为空；分组与成员明细保留完整金额。
   "1tljaqk":
     "Amounts exceed the chart's exact range or the group is empty; group and member details keep full amounts.",
@@ -304,8 +298,6 @@ export const en: Readonly<Record<string, string>> = {
   ge47ck: "New account",
   // 导入账单
   "1gtim8j": "Import statement",
-  // 设置
-  "1vmubx9": "Settings",
   // 允许读取资产概览后，才能查看账户和持仓。
   "1uvdvcn": "Allow reading the asset overview to see accounts and holdings.",
   // 此资产页面不可用。
@@ -398,8 +390,6 @@ export const en: Readonly<Record<string, string>> = {
   "1939qw9": "Estimated net worth",
   // 期末 %{day} · %{v}
   b12yim: "End · %{day} · %{v}",
-  // 图表按日期抽样，明细包含全部记录。
-  "2qlblt": "The chart samples dates. The list shows every record.",
   // 当前资产
   "1uml87o": "Current assets",
   // 价格超出图形精确范围，可在价格走势中查看原值。
@@ -478,10 +468,6 @@ export const en: Readonly<Record<string, string>> = {
   "7va96d": "Start · %{day}",
   // 期初
   "7g87rd": "Start",
-  // 期末
-  "1tmlcrj": "End",
-  // 期间变动
-  "1pnrjoe": "Change in range",
   // 完整估值
   "17e2syp": "Complete valuations",
   // %{n}/%{total} 天
@@ -510,4 +496,6 @@ export const en: Readonly<Record<string, string>> = {
   "1f1ha33": "Asset group",
   // 提醒我
   e46xaa: "Remind me",
+  // 更多操作
+  "1c605a2": "More actions",
 };

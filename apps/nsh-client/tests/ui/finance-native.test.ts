@@ -16,12 +16,12 @@ test("V5 native record and asset details", async () => {
     });
     await app.waitFor("label:Records");
     await app.press("label:Records");
-    await app.waitFor("text:Lunch");
-    await app.press("text:Lunch");
+    await app.waitFor("text:−¥31.50");
+    await app.press("text:−¥31.50");
     await app.waitFor("task-sheet >> text:Spending");
     expect(app.shows("label:Amount")).toBe(false);
     await app.screenshot(`.nsh/v5-money-${colorScheme}.png`);
-    await app.press("task-sheet >> text:Edit");
+    await app.press("id:record-edit");
     await app.waitFor("label:Amount");
     await app.press("task-sheet >> label:Back");
     await app.waitFor("task-sheet >> text:Spending");

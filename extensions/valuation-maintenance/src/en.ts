@@ -253,4 +253,6 @@ export const en: Readonly<Record<string, string>> = {
   "7va96d": "Start · %{day}",
   // 期间变动
   "1pnrjoe": "Change in range",
+  // 更多操作
+  "1c605a2": "More actions",
 };

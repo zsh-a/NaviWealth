@@ -15,12 +15,12 @@ test("V5 saved body record detail", async () => {
     });
     await app.waitFor("label:/^Body metrics, /");
     await app.press("label:/^Body metrics, /");
-    await app.waitFor("task-sheet >> text:Details");
+    await app.waitFor("task-sheet >> text:BMI");
     expect(app.shows("Save weight")).toBe(false);
     await app.screenshot(`.nsh/v5-body-detail-${colorScheme}.png`);
-    await app.press("text:Edit weight");
+    await app.press("label:Edit weight");
     await app.waitFor("text:Save weight");
     await app.press("label:Back");
-    await app.waitFor("text:Edit weight");
+    await app.waitFor("label:Edit weight");
   }
 });

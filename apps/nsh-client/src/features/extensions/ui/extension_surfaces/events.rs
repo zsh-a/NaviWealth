@@ -401,8 +401,8 @@ fn kind_form(
                     )
                     .child(
                         text(copy(
-                            "Type and unit stay fixed so saved values keep their meaning.",
-                            "类型与单位固定，已保存的数值不会改变含义。",
+                            "Type and unit cannot change once created.",
+                            "创建后不能更改类型和单位。",
                         ))
                         .typo(Type::Caption)
                         .text_color(color::muted()),
@@ -697,28 +697,24 @@ pub fn event_host() -> impl IntoElement {
                     .find(|k| k.extension_id == event.extension_id && k.kind.id == event.kind_id)
                     .map(|kind| {
                         let original = event.clone();
-                        Btn::primary()
-                            .icon(Icon::Pencil)
-                            .label(|| copy("Edit record", "编辑记录").into())
-                            .on_press(move || {
-                                active().set(Active(Some(Panel::Entry(
-                                    kind.clone(),
-                                    Some(Box::new(original.clone())),
-                                ))))
-                            })
-                            .w_full()
+                        crate::ui::IconBtn::new(Icon::Pencil, || {
+                            copy("Edit record", "编辑记录").into()
+                        })
+                        .on_press(move || {
+                            active().set(Active(Some(Panel::Entry(
+                                kind.clone(),
+                                Some(Box::new(original.clone())),
+                            ))))
+                        })
                     });
+                let name = event.name.clone();
+                let when = format!(
+                    "{} {}",
+                    s().short_date(event.day),
+                    clock::time_label(event.at_ms)
+                );
                 let body = view()
                     .gap_4()
-                    .child(detail_kit::identity(
-                        event_icon(event.value),
-                        event.name.clone(),
-                        format!(
-                            "{} · {}",
-                            s().short_date(event.day),
-                            clock::time_label(event.at_ms)
-                        ),
-                    ))
                     .child(
                         text(if value.is_empty() {
                             copy("Recorded", "已记录").into()
@@ -729,22 +725,12 @@ pub fn event_host() -> impl IntoElement {
                         .text_color(color::ink()),
                     )
                     .child(detail_kit::facts(
-                        copy("Details", "详情"),
-                        vec![
-                            (
-                                copy("Time", "时间").into(),
-                                format!(
-                                    "{} {}",
-                                    s().short_date(event.day),
-                                    clock::time_label(event.at_ms)
-                                ),
-                            ),
-                            (copy("Source", "来源").into(), event.extension_name.clone()),
-                        ],
+                        "",
+                        vec![(copy("Source", "来源").into(), event.extension_name.clone())],
                     ))
                     .child(event_review_action(event.clone()))
                     .child(record_extensions(&event));
-                let delete = detail_kit::delete_action(
+                let delete = detail_kit::menu_delete(
                     || copy("Delete record", "删除记录").into(),
                     || false,
                     move || {
@@ -756,9 +742,14 @@ pub fn event_host() -> impl IntoElement {
                     move || state.with(|a| a.0.is_some()),
                     move || tools.back(close),
                     || SheetMode::Detail,
-                    tools.header(|| copy("Event", "事件").into(), view(), close),
+                    tools.header(
+                        move || name.clone().into(),
+                        move || when.clone().into(),
+                        edit,
+                        close,
+                    ),
                     tools.body(body, delete, close),
-                    tools.actions(view().child(edit)),
+                    view(),
                 )
                 .into_element()
             }

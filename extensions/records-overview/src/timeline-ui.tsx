@@ -184,9 +184,7 @@ export function DateBand(props: {
     >
       <View
         style={{
-          borderTopWidth: props.focused ? 0 : 0.5,
-          borderColor: p().line,
-          paddingTop: props.focused ? 4 : 10,
+          paddingTop: props.focused ? 4 : 14,
           paddingBottom: 9,
           gap: 4,
         }}

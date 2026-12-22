@@ -172,62 +172,33 @@ fn chat_toolbar(
                     || view().size(px(7.)).rounded_full().bg(color::accent()),
                 )),
         )
-        .child(
-            button()
-                .on_press(|| {
-                    dismiss_keyboard();
-                    if !assistant::ready() {
-                        configure_model();
-                        return;
-                    }
-                    crate::shell::presentation::present(
-                        crate::shell::presentation::Task::ModelPicker,
+        // The model itself lives in the title's menu. Only a missing one, or
+        // work under way, needs a place beside it.
+        .child(when(
+            || !assistant::ready(),
+            || {
+                Btn::secondary()
+                    .size(Size::Small)
+                    .label(|| copy("Set up model", "设置模型").into())
+                    .on_press(configure_model)
+            },
+        ))
+        .child(when(
+            || assistant::ready() && assistant::busy(),
+            || {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .child(spinner(14., color::accent_ink()))
+                    .child(
+                        text(copy("Working", "处理中"))
+                            .typo(Type::Subhead)
+                            .text_color(color::accent_ink()),
                     )
-                })
-                .disabled(crate::features::settings::preferences::model_switch_blocked)
-                .accessibility_label(|| {
-                    if !assistant::ready() {
-                        return Some(copy("Set up model", "设置模型").into());
-                    }
-                    Some(
-                        format!(
-                            "{}, {}",
-                            copy("Switch model", "切换模型"),
-                            crate::features::models::ui::model_picker::active_name()
-                        )
-                        .into(),
-                    )
-                })
-                .rounded_full()
-                .style_with(crate::ui::material::card_face)
-                .max_w(relative(0.36))
-                .min_h(px(40.))
-                .px_3()
-                .gap_1()
-                .flex_row()
-                .items_center()
-                .active(|s| s.bg(color::surface_2()))
-                .child(when(assistant::busy, || spinner(14., color::accent_ink())))
-                .child(
-                    text(|| {
-                        if assistant::busy() {
-                            copy("Working", "处理中").to_owned()
-                        } else if !assistant::ready() {
-                            copy("Set up model", "设置模型").to_owned()
-                        } else {
-                            crate::features::models::ui::model_picker::active_name().to_string()
-                        }
-                    })
-                    .number_of_lines(1)
-                    .flex_shrink(1.)
-                    .typo(Type::Subhead)
-                    .text_color(color::accent_ink()),
-                )
-                .child(when(
-                    || assistant::ready() && !assistant::busy(),
-                    || icon(Icon::ChevronDown, 13., color::muted()),
-                )),
-        )
+            },
+        ))
 }
 
 fn keyboard_remainder(window_height: f32, root_height: Option<f32>, reported: f32) -> f32 {
@@ -728,18 +699,10 @@ fn empty(
     let tab = untracked(nav::tab);
     // Measure the space between the toolbar and composer. An overlay IME
     // and a resized Android root leave different amounts of room here.
-    let room = move || thread_height.get() / font_scale();
     let drafting =
         move || input.with(|t| !t.trim().is_empty()) || !assistant::attachments().is_empty();
     let dated = || assistant::composer_day().is_some();
     let hour = clock::hour_minute(clock::now_ms()).0;
-    let greeting = match hour {
-        5..=10 => copy("Good morning", "早上好"),
-        11..=13 => copy("Good afternoon", "中午好"),
-        14..=17 => copy("Good afternoon", "下午好"),
-        _ => copy("Good evening", "晚上好"),
-    };
-    let show_next = move || room() >= 330. && !drafting() && !dated();
     let pending = computed(|| {
         assistant::thread_list()
             .iter()
@@ -777,47 +740,12 @@ fn empty(
                     .min_w(px(0.0)),
             )
     };
-    let intro = animated_value(if untracked(drafting) { 0. } else { 1. });
-    let editing = computed(drafting);
-    effect(move || {
-        let target = if editing.get() { 0. } else { 1. };
-        if reduce_motion() {
-            intro.set(target);
-        } else {
-            intro.timing(target, motion::REFLOW, motion::SETTLE);
-        }
-    });
+    // Sit just above the composer, where the thumb and the first word are.
     view()
         .items_start()
+        .justify_end()
         .gap_3()
-        .bind_translate_y(&intro.interpolate(&[0., 1.], &[-14., 0.]))
-        .pt(move || {
-            px(if room() < 370. {
-                8.
-            } else {
-                (room() * 0.13).min(102.)
-            })
-        })
-        .child(when(
-            move || room() > 240.,
-            move || {
-                view()
-                    .flex_row()
-                    .gap_3()
-                    .items_center()
-                    .child(
-                        view()
-                            .bind_scale(&intro.interpolate(&[0., 1.], &[0.86, 1.]))
-                            .child(icon(Icon::Compass, 40., color::accent_ink())),
-                    )
-                    .child(
-                        text(greeting)
-                            .typo(Type::Headline)
-                            .text_color(color::accent_ink()),
-                    )
-            },
-        ))
-        .pb_2()
+        .min_h(move || px((thread_height.get() - 60.).max(0.)))
         .child(
             text(move || match tab {
                 _ if dated() => copy("Add a record", "补记一笔"),
@@ -825,75 +753,20 @@ fn empty(
                 nav::Tab::Review => copy("Ask about your records", "问问你的记录"),
                 _ => copy("What can I help with?", "今天想聊什么？"),
             })
-            .typo(Type::LargeTitle)
-            .bind_opacity(&intro)
-            .style_when(
-                || window().width.0 / font_scale() < 345.0,
-                |s| s.typo(Type::Title),
-            )
+            .typo(Type::Title)
             .text_color(color::ink())
             .role(AccessibilityRole::Header),
         )
         .child(when(
-            move || !dated() && room() > 235.,
+            move || pending.get() > 0 && !drafting() && !dated(),
             move || {
-                text(copy(
-                    "Type / for commands or @ for records",
-                    "输入 / 选择操作，@ 引用记录",
+                view().w_full().child(local_action(
+                    Icon::List,
+                    copy("Drafts & approvals", "草稿与待确认"),
+                    move || panel.set(Panel::Pending),
                 ))
-                .typo(Type::Subhead)
-                .text_color(color::muted())
-                .bind_opacity(&intro)
             },
         ))
-        .child(when(show_next, move || {
-            let overview = work::insights::watch_when(move || {
-                pending.get() == 0 && matches!(tab, nav::Tab::Today | nav::Tab::Review)
-            });
-            dynamic(move || {
-                if pending.get() > 0 {
-                    return local_action(
-                        Icon::List,
-                        copy("Drafts & approvals", "草稿与待确认"),
-                        move || panel.set(Panel::Pending),
-                    )
-                    .into_element();
-                }
-                let overview = overview.get();
-                let options = crate::features::settings::preferences::insight_options();
-                if let Some((title, request)) = options
-                    .ranked(&overview.findings, clock::today(), true)
-                    .into_iter()
-                    .find_map(|item| {
-                        if let work::insights::Target::Report(r) = &item.target {
-                            Some((item.title.clone(), r.clone()))
-                        } else {
-                            None
-                        }
-                    })
-                {
-                    return crate::ui::surface::row_button(move || {
-                        report(error, work::local_report(request.clone()))
-                    })
-                    .test_id("starter-report")
-                    .min_h(px(52.))
-                    .px_0()
-                    .gap_2()
-                    .child(icon(Icon::Chart, 18., color::accent_ink()))
-                    .child(
-                        text(title)
-                            .typo(Type::Callout)
-                            .tabular_nums()
-                            .text_color(color::ink())
-                            .flex_1()
-                            .min_w(px(0.)),
-                    )
-                    .child(icon(Icon::ChevronRight, 15., color::muted()))
-                    .into_element();
-                }
-                view().into_element()
-            })
-        }))
         .child(when(
             move || assistant::ready() && !drafting(),
             move || {
@@ -983,16 +856,6 @@ fn empty(
                     ),
                 )
                 .w_full()
-            },
-        ))
-        .child(when(
-            move || !drafting() && !dated() && room() >= 275.,
-            || {
-                view().w_full().child(local_action(
-                    Icon::Chart,
-                    copy("Local analysis & plans", "本地分析与复盘"),
-                    studio::open,
-                ))
             },
         ))
         .child(when(

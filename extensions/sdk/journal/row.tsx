@@ -91,6 +91,8 @@ export function JournalRow(props: {
   last: boolean;
   actions: ReturnType<typeof useJournalActions>;
   inset?: number;
+  /** The date replaces the time rail when this row is all its day holds. */
+  day?: { date: string; weekday: string; relative: string | null };
   children?: JSX.Element;
 }) {
   const run = (action: JournalAction) => props.actions.run(props.row, action);
@@ -161,14 +163,16 @@ export function JournalRow(props: {
   });
   return (
     <View
+      testID={props.day && `extension-timeline-day-${props.row.record.day}`}
       style={{
         paddingHorizontal: props.inset ?? 0,
-        paddingBottom: props.last && props.inset ? 12 : 0,
+        paddingBottom: props.last && props.inset && !props.day ? 12 : 0,
       }}
     >
       <SwipeActions
         id={`extension-action-${props.id}`}
         label={[
+          props.day?.date,
           title(),
           recordValue(props.row),
           props.row.time?.slice(0, 5),
@@ -188,19 +192,50 @@ export function JournalRow(props: {
               flexDirection: "row",
               alignItems: "stretch",
               gap: 9,
-              minHeight: 54,
+              minHeight: props.day ? 48 : 54,
             }}
           >
-            <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
-              <DesignText variant="caption" tone="muted" numeric>
-                {props.row.time?.slice(0, 5) ?? "—"}
-              </DesignText>
-            </View>
-            <View style={{ width: 8, alignItems: "center" }} accessibilityElementsHidden>
-              <View style={{ width: 1, height: 8 + 9 * fontScale(), backgroundColor: p().line }} />
-              <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: mark() }} />
-              {!props.last && <View style={{ width: 1, flex: 1, backgroundColor: p().line }} />}
-            </View>
+            <If
+              when={props.day}
+              else={
+                <>
+                  <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
+                    <DesignText variant="caption" tone="muted" numeric>
+                      {props.row.time?.slice(0, 5) ?? "—"}
+                    </DesignText>
+                  </View>
+                  <View style={{ width: 8, alignItems: "center" }} accessibilityElementsHidden>
+                    <View
+                      style={{ width: 1, height: 8 + 9 * fontScale(), backgroundColor: p().line }}
+                    />
+                    <View
+                      style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: mark() }}
+                    />
+                    {!props.last && (
+                      <View style={{ width: 1, flex: 1, backgroundColor: p().line }} />
+                    )}
+                  </View>
+                </>
+              }
+            >
+              {(day) => (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "baseline",
+                    flexWrap: "wrap",
+                    columnGap: 8,
+                    paddingVertical: 10,
+                    maxWidth: "50%",
+                  }}
+                >
+                  <DesignText variant="headline">{day().date}</DesignText>
+                  <DesignText variant="caption" tone={day().relative ? "accent" : "muted"}>
+                    {day().relative ?? day().weekday}
+                  </DesignText>
+                </View>
+              )}
+            </If>
             <View style={{ flex: 1, minWidth: 0, paddingVertical: 10 }}>
               {/* The amount slides as one column. Counter-translate the title inside
                   its moving clip to keep the first character and time rail fixed. */}
@@ -214,7 +249,10 @@ export function JournalRow(props: {
                   }}
                 >
                   <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 2 }}>
-                    <JournalLabel text={title()} counter={counter} inset={inset()} />
+                    {/* A lone reading needs no second name beside its unit. */}
+                    {!props.day && (
+                      <JournalLabel text={title()} counter={counter} inset={inset()} />
+                    )}
                     {!stacked() && !!subtitle() && (
                       <JournalLabel caption text={subtitle()} counter={counter} inset={inset()} />
                     )}

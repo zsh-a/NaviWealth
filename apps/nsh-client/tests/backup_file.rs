@@ -85,7 +85,7 @@ fn a_shared_backup_file_restores_on_a_fresh_install_without_webdav() -> Result<(
         &[json!({"action": "shared", "target": "Files"})],
     )?;
     open_backup(&mut app)?;
-    assert!(app.shows("No backup file exported yet"));
+    app.wait_for("label:Export backup file, Never")?;
     app.on_dialog(|_| {
         nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
     });
@@ -346,7 +346,7 @@ fn a_dismissed_share_sheet_is_not_an_export() -> Result<(), String> {
             .len()
             == 1
     });
-    app.wait_for("No backup file exported yet")?;
+    app.wait_for("label:Export backup file, Never")?;
     let shares = app.call_fake(SHARE, "shares", &[])?;
     assert_eq!(shares.as_array().unwrap().len(), 1);
     assert!(!app.shows("text:Backup file exported"));
@@ -538,7 +538,7 @@ fn settings_search_exports_data_only_and_reports_scope() -> Result<(), String> {
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Data only".into()));
     app.press_ready("text:Export backup file")?;
     app.wait_for("text:Backup file exported")?;
-    app.wait_for("text:/^Last exported: .*Data only/")?;
+    app.wait_for("label:/^Export backup file, .*Data only/")?;
     let bytes = std::fs::read(&exports(dir.path())[0]).unwrap();
     assert!(
         backup::open(&bytes, PASSPHRASE)

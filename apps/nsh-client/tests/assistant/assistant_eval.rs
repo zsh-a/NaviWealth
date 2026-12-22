@@ -402,6 +402,7 @@ fn skipped_condition_and_reused_routine_never_replay_a_report() -> Result<(), St
     app.press_ready("label:Back")?;
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
+    app.press_ready("label:Threads")?;
     app.press_ready("text:Local analysis & plans")?;
     app.press_ready("text:Plans")?;
     app.press_ready("text:Use a routine from another thread")?;
@@ -1318,6 +1319,7 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
         serde_json::from_str(&json).unwrap()
     };
     app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
     app.press_ready("text:Local analysis & plans")?;
     app.press_ready("text:Plans")?;
     app.press_ready("text:New skill")?;
@@ -1401,6 +1403,7 @@ fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Resu
     let provider = Provider::new(vec![Reply::Text("The lunch records are ready.")]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
+    app.press_ready("label:Threads")?;
     app.press_ready("text:Local analysis & plans")?;
     app.press_ready("text:Plans")?;
     app.press_ready("text:New skill")?;

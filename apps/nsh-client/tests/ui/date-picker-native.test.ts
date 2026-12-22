@@ -20,7 +20,7 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     await snap("records-day");
     await app.press("id:extension-action-clear-record-filters");
     await app.press("text:Groceries");
-    await app.press("task-sheet >> text:编辑");
+    await app.press("id:record-edit");
     await app.press("task-sheet >> label:日期");
     await app.press("task-body-scroll >> text:昨天");
     await app.waitFor("task-actions >> text:/^选择 /");
@@ -30,7 +30,7 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     await app.press("task-header >> label:返回");
     await app.waitFor("text:保存账目");
     await app.press("task-header >> label:返回");
-    await app.waitFor("task-sheet >> text:编辑");
+    await app.waitFor("id:record-edit");
     await app.press("task-header >> label:关闭");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:今天");

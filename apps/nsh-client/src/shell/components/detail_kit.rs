@@ -42,10 +42,12 @@ pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
         )
 }
 
-/// The reading header keeps rare actions behind one consistent control.
+/// The reading header names the record itself. Edit stays one quiet tap away
+/// and rare actions share the menu, so nothing competes with the content.
 pub(crate) fn record_header(
     title: impl Fn() -> SharedString + 'static,
-    shortcut: impl IntoElement,
+    subtitle: impl Fn() -> SharedString + 'static,
+    edit: Option<nsh_base::ButtonElement>,
     more: impl Fn() + 'static,
     close: impl Fn() + 'static,
 ) -> View {
@@ -56,8 +58,8 @@ pub(crate) fn record_header(
     view()
         .flex_row()
         .items_center()
-        .child(header_title(title, None))
-        .child(shortcut)
+        .child(header_title(title, Some(Box::new(subtitle))))
+        .child(edit.map(|edit| edit.test_id("record-edit")))
         .child(
             IconBtn::new(Icon::More, || {
                 crate::i18n::catalog::copy("More actions", "更多操作").into()
@@ -68,35 +70,13 @@ pub(crate) fn record_header(
         .child(sheet_close(|| crate::i18n::s().close.into(), close))
 }
 
-/// One primary action and an optional secondary action share the button
-/// language of every editor and confirmation.
-pub fn action(
-    glyph: Icon,
-    label: impl Fn() -> SharedString + 'static,
-    primary: bool,
-    press: impl Fn() + 'static,
-) -> impl IntoElement {
-    if primary {
-        Btn::primary()
-    } else {
-        Btn::secondary()
-    }
-    .icon(glyph)
-    .label(label)
-    .on_press(press)
-    .px_2()
-    .min_w(px(0.0))
-    .style_when(|| font_scale() <= 1.2, |s| s.flex_1())
-    .min_h(px(48.0))
-}
-
 /// A quiet destructive action at the end of a saved record. The confirmation
 /// (where needed) owns the stronger danger treatment.
 pub fn delete_action(
     label: impl Fn() -> SharedString + 'static,
     disabled: impl Fn() -> bool + 'static,
     press: impl Fn() + 'static,
-) -> impl IntoElement {
+) -> nsh_base::ButtonElement {
     let label = std::rc::Rc::new(label);
     let spoken = label.clone();
     nsh_base::button()
@@ -110,12 +90,29 @@ pub fn delete_action(
         .flex_row()
         .gap_2()
         .active(|s| s.bg(color::danger_soft()))
-        .child(icon(Icon::Trash, 16.0, color::danger()))
+        .child(icon(Icon::Trash, 20.0, color::danger()))
         .child(
             text(move || label())
                 .typo(Type::Callout)
                 .text_color(color::danger()),
         )
+}
+
+/// One row of a record's More menu; every label starts on the same edge.
+pub(crate) fn menu_row(button: Btn, press: impl Fn() + 'static) -> nsh_base::ButtonElement {
+    button.on_press(press).justify_start().px_1()
+}
+
+/// The menu's last row, set apart from the ordinary actions.
+pub(crate) fn menu_delete(
+    label: impl Fn() -> SharedString + 'static,
+    disabled: impl Fn() -> bool + 'static,
+    press: impl Fn() + 'static,
+) -> impl IntoElement {
+    view()
+        .gap_1()
+        .child(hairline(0.0))
+        .child(delete_action(label, disabled, press).justify_start().px_1())
 }
 
 /// Receipt values use the whole line when the trailing column would split
@@ -164,7 +161,7 @@ pub fn linked_fact(label: String, value: String, press: impl Fn() + 'static) -> 
         .child(icon(Icon::ChevronRight, 15.0, color::muted()))
 }
 
-/// A titled, compact group of label–value facts.
+/// A compact group of label–value facts; an empty title needs no heading.
 pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoElement {
     group(
         title,
@@ -182,12 +179,12 @@ pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement
         .gap_2()
         .pt_3()
         .child(hairline(0.0))
-        .child(
+        .child((!title.is_empty()).then(|| {
             text(title)
                 .typo(Type::Subhead)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color::muted())
-                .role(AccessibilityRole::Header),
-        )
+                .role(AccessibilityRole::Header)
+        }))
         .child(content)
 }

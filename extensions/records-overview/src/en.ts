@@ -12,8 +12,6 @@ export const en: Readonly<Record<string, string>> = {
   "15hxh0d": "More record actions",
   // 记录日历
   "1vm828l": "Records calendar",
-  // 设置
-  "1vmubx9": "Settings",
   // 暂时无法在时间线内定位日期，可以打开单日记录。
   "1e0wlot": "Can't jump to that date in the timeline right now; open the single day instead.",
   // 新增记录
@@ -58,10 +56,6 @@ export const en: Readonly<Record<string, string>> = {
   "1slczli": "Load earlier records",
   // 正在加载更早记录…
   "1nb9o4h": "Loading earlier records…",
-  // 已到所选日期范围末尾
-  "11pyv62": "End of the selected range",
-  // 已到最早记录
-  "16xg5f7": "Earliest record reached",
   // 记录
   cdnjf2: "Records",
   // 允许读取记录后，才能查看已保存的记录和待确认草稿。

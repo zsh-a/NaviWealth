@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { App } from "nsh/test";
 import { shownPeriod } from "./review-flow";
 
 // A real local meal migration exercises the same Rust review service as the
@@ -23,6 +24,15 @@ const meals = [
     },
   ],
 }));
+
+/** Days are chosen on the plot: one column for each day shown. */
+async function inspect(app: App, column: number, count = 7) {
+  const plot = app.layout("id:review-day-inspector");
+  if (!plot) throw new Error("daily plot missing");
+  await app.press("id:review-day-inspector", {
+    position: { x: (plot.width * (column + 0.5)) / count, y: plot.height / 2 },
+  });
+}
 
 test("native TSX Review queries, exact days, retained period and feature navigation", async () => {
   const app = await open("../..", {
@@ -68,16 +78,16 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:review-metric-intake >> text:400 kcal");
   await app.waitFor("id:review-daily-plot >> label:2026-12-04");
   await app.waitFor("id:review-daily-plot >> text:300 kcal");
-  await app.press("id:extension-action-next-day");
+  await inspect(app, 6);
   await app.waitFor("id:review-daily-plot >> label:2026-12-05");
   await app.waitFor("id:review-daily-plot >> text:No entry");
-  await app.press("id:extension-action-previous-day");
+  await inspect(app, 5);
   await app.waitFor("id:review-daily-plot >> label:2026-12-04");
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
   await app.press("id:review-daily-plot >> id:extension-action-chart-range");
   await app.waitFor("id:review-daily-plot >> id:chart-anchor");
-  await app.waitFor("id:review-metric-intake >> text:Logged average · 400 kcal");
-  await app.press("id:extension-action-previous-day");
+  await app.waitFor("id:review-metric-intake >> text:Average logged intake · 400 kcal");
+  await inspect(app, 4);
   await app.waitFor("id:review-daily-plot >> label:2026-12-03");
   await app.waitFor("id:review-daily-plot >> text:1 d apart");
   expect(app.accessibility("id:chart-anchor")?.label).toBe("2026-12-04");
@@ -223,7 +233,7 @@ test("one calendar day opens records without a chart or a synthetic peak", async
   await app.press("id:extension-action-jump-0");
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
   expect(app.shows("id:review-daily-plot")).toBe(false);
-  expect(app.shows("id:extension-action-next-day")).toBe(false);
+  expect(app.shows("id:review-day-inspector")).toBe(false);
   expect(app.shows("id:extension-action-highlight-peak-intake")).toBe(false);
   await app.press("id:extension-action-open-plot-day");
   await app.waitFor("id:native-records-record-day");

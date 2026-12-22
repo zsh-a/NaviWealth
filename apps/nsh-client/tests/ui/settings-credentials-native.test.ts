@@ -109,6 +109,8 @@ test("Saved model profiles expose a clear default and separate edit actions", as
     await app.press("label:Back");
     await app.press("label:Back");
     await app.press("label:Personal Agent");
+    await app.press("label:Threads");
+    await app.waitFor("label:/^Switch model, /");
     await app.press("label:/^Switch model, /");
     await app.waitFor("text:Manage models");
     await snap("picker");

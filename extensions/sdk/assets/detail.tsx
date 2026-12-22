@@ -1,6 +1,6 @@
 import { fontScale, View } from "nsh";
 import type { JSX } from "nsh/types";
-import { FocusBand, IconAction, type IconName, Stack, type Tone } from "../ui";
+import { FocusBand, IconMenu, type IconName, Stack, type Tone } from "../ui";
 import { ActionPair, type ActionProps, AssetActions, Choice, KeyValueGrid } from "./ui";
 
 export type DetailRange<T extends string> = {
@@ -24,7 +24,8 @@ export function DetailPage<T extends string>(props: {
   facts?: { label: string; value: string; tone?: Tone }[];
   primary?: ActionProps | null;
   secondary?: ActionProps | null;
-  shortcuts?: DetailShortcut[];
+  /** Rarer actions, in one menu beside the main one. */
+  menu?: { label: string; id: string; items: DetailShortcut[] } | null;
   children?: JSX.Element;
 }) {
   const action = AssetActions();
@@ -36,6 +37,7 @@ export function DetailPage<T extends string>(props: {
         <If when={props.range}>
           {(range) => (
             <Choice
+              quiet
               controlKey={range().controlKey}
               label={range().label}
               value={range().value}
@@ -49,7 +51,7 @@ export function DetailPage<T extends string>(props: {
       <If when={(props.facts?.length ?? 0) > 0}>
         <KeyValueGrid items={props.facts ?? []} />
       </If>
-      <If when={!!props.primary || (props.shortcuts?.length ?? 0) > 0}>
+      <If when={!!props.primary || !!props.menu}>
         <View
           style={{
             flexDirection: fontScale() > 1.2 ? "column" : "row",
@@ -64,18 +66,16 @@ export function DetailPage<T extends string>(props: {
               </View>
             )}
           </If>
-          <View style={{ flexDirection: "row", gap: 4 }}>
-            {props.shortcuts?.map((item) => (
-              <IconAction
-                icon={item.icon}
-                id={item.id}
-                label={item.label}
-                disabled={item.disabled}
-                variant="tonal"
-                run={() => action(item.run)}
+          <If when={props.menu}>
+            {(menu) => (
+              <IconMenu
+                icon="more"
+                id={menu().id}
+                label={menu().label}
+                items={menu().items.map((item) => ({ ...item, run: () => action(item.run) }))}
               />
-            ))}
-          </View>
+            )}
+          </If>
         </View>
       </If>
       {props.children}

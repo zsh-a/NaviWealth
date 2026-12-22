@@ -25,6 +25,7 @@ pub(super) enum Panel {
     Own,
     Other,
     Category,
+    Nature,
     Date,
     Details,
 }

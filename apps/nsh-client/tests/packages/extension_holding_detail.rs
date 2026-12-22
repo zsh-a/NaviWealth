@@ -257,7 +257,7 @@ export function Contribution(props){
     )?;
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Edit trade")?;
-    app.press_ready("Edit trade")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Dividend amount")?;
     app.clear_ready("label:Dividend amount")?;
     app.type_ready("label:Dividend amount", "2")?;
@@ -302,11 +302,13 @@ export function Contribution(props){
     app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("id:native-assets-holding")?;
+    action(&mut app, "holding-more")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
     app.press_ready("Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("label:CNY 200.00")?;
+    action(&mut app, "holding-more")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
     app.clear_ready("label:Price")?;
@@ -361,6 +363,7 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     app.press_ready("label:Assets")?;
     action(&mut app, "holding-0")?;
     app.wait_for("id:native-assets-holding")?;
+    action(&mut app, "holding-more")?;
     action(&mut app, "investment-journal")?;
     app.press_ready("text:Add to watchlist")?;
     app.wait_for("text:Remove from watchlist")?;
@@ -383,6 +386,7 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     action(&mut app, "watchlist")?;
     app.press_ready("task-sheet >> text:/Index fund/")?;
     app.wait_for("id:native-assets-holding")?;
+    action(&mut app, "holding-more")?;
     action(&mut app, "price-alert")?;
     app.press_ready("text:5% below cost")?;
     app.wait_for("text:/^As soon as .*versus cost at most -5%$/")?;

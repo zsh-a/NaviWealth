@@ -378,12 +378,13 @@ fn editor(
     };
     let title = move || {
         match panel.get() {
-            Panel::Detail if editable => kind.label(s()),
+            // The reading header names the record instead.
             Panel::Detail => s().transactions,
             Panel::Main => s().edit_transaction,
             Panel::Own => s().own_account,
             Panel::Other => s().to_account,
             Panel::Category => s().category,
+            Panel::Nature => copy("Spending", "支出性质"),
             Panel::Date => s().transaction_date,
             Panel::Details => s().transaction_details,
         }
@@ -391,7 +392,25 @@ fn editor(
     };
     let header = dynamic(move || {
         if panel.get() == Panel::Detail {
-            tools.header(title, view(), close).into_element()
+            let (name, when) = kept.with(|t| {
+                (
+                    super::rows::transaction_title(t),
+                    super::detail::subtitle(t),
+                )
+            });
+            tools
+                .header(
+                    move || name.clone().into(),
+                    move || when.clone().into(),
+                    editable.then(|| {
+                        crate::ui::IconBtn::new(crate::ui::Icon::Pencil, || {
+                            copy("Edit", "编辑").into()
+                        })
+                        .on_press(move || panel.set(Panel::Main))
+                    }),
+                    close,
+                )
+                .into_element()
         } else {
             navigable_header(
                 title,
@@ -408,7 +427,7 @@ fn editor(
             Panel::Detail => tools
                 .body(
                     super::detail::body(kept.get(), open, panel),
-                    crate::shell::components::detail_kit::delete_action(
+                    crate::shell::components::detail_kit::menu_delete(
                         || s().delete_transaction.into(),
                         move || asking.get(),
                         delete,
@@ -418,43 +437,48 @@ fn editor(
                 .into_element(),
             Panel::Main => {
                 let focus = element_ref();
-                view()
-                    .gap_3()
-                    .child(main_panel(
-                        form,
-                        panel,
-                        (last_expense, last_income),
-                        focus,
-                        editable,
-                    ))
+                main_panel(form, panel, (last_expense, last_income), focus, editable)
                     .child(when(
                         move || form.kind.get() == Kind::Expense,
                         move || {
-                            use crate::ui::segmented::{Segment, segmented};
-                            segmented(
-                                vec![
-                                    Segment::new(ExpenseType::Routine, || {
-                                        copy("Routine", "日常").into()
-                                    }),
-                                    Segment::new(ExpenseType::Fixed, || {
-                                        copy("Fixed", "固定支出").into()
-                                    }),
-                                    Segment::new(ExpenseType::OneOff, || {
-                                        copy("One-off", "一次性").into()
-                                    }),
-                                ],
-                                move || expense_type.get(),
-                                move |v| expense_type.set(v),
+                            crate::ui::field::picker_row(
+                                || copy("Spending", "支出性质"),
+                                move || {
+                                    super::detail::expense_type_label(expense_type.get()).into()
+                                },
+                                move || {
+                                    dismiss_keyboard();
+                                    panel.set(Panel::Nature);
+                                },
                             )
                         },
                     ))
-                    .child(super::detail::delete_section(delete, asking))
                     .into_element()
             }
             Panel::Own | Panel::Other => {
                 accounts_panel(form, panel, selected == Panel::Other).into_element()
             }
             Panel::Category => category_panel(form, panel).into_element(),
+            Panel::Nature => view()
+                .gap_1()
+                .children(
+                    [
+                        ExpenseType::Routine,
+                        ExpenseType::Fixed,
+                        ExpenseType::OneOff,
+                    ]
+                    .map(|kind| {
+                        crate::ui::compact::option(
+                            super::detail::expense_type_label(kind).to_owned(),
+                            expense_type.get() == kind,
+                            move || {
+                                expense_type.set(kind);
+                                panel.set(Panel::Main);
+                            },
+                        )
+                    }),
+                )
+                .into_element(),
             Panel::Date => date_choice.body().into_element(),
             Panel::Details => details_panel(form).into_element(),
         })
@@ -532,15 +556,6 @@ fn editor(
             }))
         }))
         .child(note(move || error.get().map(Into::into), || true))
-        .child(when(
-            move || panel.get() == Panel::Detail && editable && tools.reading(),
-            move || {
-                Btn::primary()
-                    .icon(crate::ui::Icon::Pencil)
-                    .label(|| crate::i18n::catalog::copy("Edit", "编辑").into())
-                    .on_press(move || panel.set(Panel::Main))
-            },
-        ))
         .child(
             when(
                 move || panel.get() == Panel::Main,
@@ -573,7 +588,7 @@ fn editor(
         move || tools.back(close),
         move || match panel.get() {
             Panel::Detail | Panel::Date => SheetMode::Detail,
-            Panel::Main | Panel::Details => SheetMode::Compact,
+            Panel::Main | Panel::Details | Panel::Nature => SheetMode::Compact,
             Panel::Own | Panel::Other | Panel::Category => SheetMode::Editor,
         },
         header,

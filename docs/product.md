@@ -11,7 +11,7 @@ One person uses one Android phone to record purchases and meals, check what they
 | Assets | What do I own and owe? | Cash, debts and holdings, their valuation dates and sources, and the reasons net worth changed. |
 | Review | How did the week or month go? | Compare like periods, see how many days were recorded and follow a change back to the day or entry that explains it. |
 
-Keep the tabs fixed. Filters and chart choices change the current view; they do not create a second navigation hierarchy. Settings is reached from the page header.
+Keep the tabs fixed. Filters and chart choices change the current view; they do not create a second navigation hierarchy. Settings is reached from the Today header.
 
 ## Make a record easy to trust
 

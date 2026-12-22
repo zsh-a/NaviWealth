@@ -690,13 +690,13 @@ export function InteractiveTrend(props: InspectionProps) {
           justifyContent: "space-between",
           alignItems: "center",
           gap: 8,
-          minHeight: props.compact ? 48 : undefined,
+          minHeight: props.headline ? 24 : props.compact ? 48 : undefined,
         }}
       >
         <DesignText tone="muted" variant="caption">
           {model().rows[0] && !empty() ? dateLabel(model().rows[0].day) : blank}
         </DesignText>
-        {props.headline && historical() && reset()}
+        {props.headline && historical() && <View style={{ marginVertical: -12 }}>{reset()}</View>}
         {props.compact && !props.headline ? (
           <>
             {props.dayAction && !empty() ? (

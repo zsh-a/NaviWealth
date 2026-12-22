@@ -19,6 +19,13 @@ export function dense(day: TimelineDay | undefined) {
   return !!day && Math.max(day.items.length, day.detail?.records ?? 0) > 4;
 }
 
+/** A day holding nothing but a weight reads as one line, not as a chapter. */
+export function loneWeight(day: TimelineDay) {
+  return (
+    day.items.length === 1 && day.detail?.records === 1 && day.items[0].row.record.kind === "weight"
+  );
+}
+
 /** One sticky scope per date, even when a day spans several query pages.
  * Keep unchanged days and their photo rows stable across appends and refreshes. */
 export function timelineDays(

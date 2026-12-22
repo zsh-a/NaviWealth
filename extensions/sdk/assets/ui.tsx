@@ -281,7 +281,54 @@ export function Choice<T extends string>(props: {
   label: string;
   value: string;
   options: readonly { value: T; label: string; shortLabel?: string }[];
+  /** Plain labels under a chart, where a full track would outweigh the curve. */
+  quiet?: boolean;
 }) {
+  const p = palette();
+  const labels = () => (
+    <View
+      testID={`extension-control-${props.controlKey}`}
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        flexWrap: "wrap",
+        // The touch height already sets the labels apart from the chart.
+        marginVertical: -8,
+      }}
+    >
+      {props.options.map((item) => {
+        const selected = () => item.value === props.value;
+        return (
+          <Button
+            testID={`extension-control-${props.controlKey}-${item.value}`}
+            accessibilityLabel={`${props.label}: ${item.label}`}
+            accessibilityState={{ selected: selected() }}
+            onPress={() => {
+              if (!selected()) {
+                props.onChange(item.value);
+              }
+            }}
+            activeStyle={pressed("row")}
+            style={{
+              minHeight: p().touch,
+              minWidth: p().touch,
+              paddingHorizontal: 6,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "transparent",
+            }}
+          >
+            <DesignText variant="label" tone={selected() ? "accent" : "muted"}>
+              {item.shortLabel ?? item.label}
+            </DesignText>
+          </Button>
+        );
+      })}
+    </View>
+  );
+  if (props.quiet) {
+    return labels();
+  }
   return (
     <View testID={`extension-control-${props.controlKey}`}>
       <Tabs

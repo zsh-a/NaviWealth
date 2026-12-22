@@ -86,19 +86,7 @@ pub(crate) fn body_profile_page() -> NavPage {
     page(
         title,
         crate::features::settings::ui::kit::groups()
-            .child(form_section(
-                || s().body_profile,
-                view().gap_3().child(profile_form()).child(
-                    text(|| {
-                        copy(
-                            "Valid changes save automatically.",
-                            "有效的修改会自动保存。",
-                        )
-                    })
-                    .typo(Type::Subhead)
-                    .text_color(color::muted()),
-                ),
-            ))
+            .child(form_section(|| s().body_profile, profile_form()))
             .child(section(
                 || copy("Goals", "目标"),
                 view()
@@ -126,12 +114,7 @@ pub(crate) fn body_profile_page() -> NavPage {
                         color::muted,
                         || presentation::present(Task::WeightGoal),
                     )),
-            ))
-            .child(
-                text(|| copy("Goals are optional.", "健康目标可选。"))
-                    .typo(Type::Subhead)
-                    .text_color(color::muted()),
-            ),
+            )),
     )
 }
 
@@ -213,22 +196,33 @@ fn profile_form() -> impl IntoElement {
                         editing_input(birth_date, move |_| save_date())
                             .placeholder("YYYY-MM-DD")
                             .tabular_nums(),
-                        Some(birth_date_picker(birth_date, save_date).into_element()),
+                        Some(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .child(
+                                    text(move || {
+                                        date_value()
+                                            .ok()
+                                            .flatten()
+                                            .and_then(|date| settings::age_on(date, clock::today()))
+                                            .map(|age| {
+                                                copy("Age %{n}", "%{n} 岁")
+                                                    .replace("%{n}", &age.to_string())
+                                            })
+                                            .unwrap_or_default()
+                                    })
+                                    .typo(Type::Subhead)
+                                    .text_color(color::muted()),
+                                )
+                                .child(birth_date_picker(birth_date, save_date))
+                                .into_element(),
+                        ),
                     )
                     .style_when(date_error, |s| s.border_color(color::danger())),
                 )
                 .child(note(
-                    move || {
-                        Some(if date_error() {
-                            s().error_birth_date.into()
-                        } else if let Ok(Some(date)) = date_value()
-                            && let Some(age) = settings::age_on(date, clock::today())
-                        {
-                            format!("{} · {age}", s().age_years).into()
-                        } else {
-                            return None;
-                        })
-                    },
+                    move || date_error().then(|| s().error_birth_date.into()),
                     date_error,
                 )),
         )

@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     i18n::catalog::copy,
     ui::{
-        Btn, Icon,
+        Icon, IconBtn,
         field::note,
         sheet::{SheetMode, task_sheet},
     },
@@ -56,11 +56,29 @@ pub(crate) fn trade_receipt(
         close();
     };
     let kind = t.kind;
+    let asking = signal(false);
     let tools = crate::features::records::ui::detail::RecordTools::new(
         "transaction",
         format!("trade:{}", t.id),
     );
-    let header = tools.header(move || kind_label(kind).into(), view(), close);
+    let for_edit = t.clone();
+    let name = sec.name.clone();
+    let when = format!("{} · {}", kind_label(kind), s().long_date(Day(t.at.date())));
+    let header = tools.header(
+        move || name.clone().into(),
+        move || when.clone().into(),
+        Some(
+            IconBtn::new(Icon::Pencil, || copy("Edit trade", "编辑交易").into()).on_press(
+                move || {
+                    if !asking.get_untracked() {
+                        open.set(false);
+                        edit(for_edit.clone());
+                    }
+                },
+            ),
+        ),
+        close,
+    );
     let mut rows = Vec::new();
     if t.kind == Kind::Dividend {
         rows.push((
@@ -81,21 +99,11 @@ pub(crate) fn trade_receipt(
     if let Some(cash) = &t.cash {
         rows.push((s().cash_account.into(), cash.name().to_owned()));
     }
-    let for_edit = t.clone();
     let for_delete = t.clone();
-    let asking = signal(false);
     let body = view()
         .gap_3()
-        .child(crate::shell::components::detail_kit::identity(
-            Icon::Chart,
-            sec.name.clone(),
-            s().long_date(Day(t.at.date())),
-        ))
-        .child(crate::shell::components::detail_kit::facts(
-            copy("Details", "详情"),
-            rows,
-        ));
-    let delete = crate::shell::components::detail_kit::delete_action(
+        .child(crate::shell::components::detail_kit::facts("", rows));
+    let delete = crate::shell::components::detail_kit::menu_delete(
         || s().remove_trade.into(),
         move || asking.get(),
         move || {
@@ -128,20 +136,7 @@ pub(crate) fn trade_receipt(
             });
         },
     );
-    let action = view()
-        .gap_2()
-        .child(note(move || error.get().map(Into::into), || true))
-        .child(
-            tools.actions(
-                Btn::primary()
-                    .label(|| copy("Edit trade", "编辑交易").into())
-                    .disabled(move || asking.get())
-                    .on_press(move || {
-                        open.set(false);
-                        edit(for_edit.clone());
-                    }),
-            ),
-        );
+    let action = note(move || error.get().map(Into::into), || true);
     task_sheet(
         move || open.get(),
         move || tools.back(close),

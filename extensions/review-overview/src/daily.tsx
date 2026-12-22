@@ -6,13 +6,13 @@ import {
   DesignText,
   dragHaptic,
   duration,
-  IconAction,
   palette,
   pressed,
   seriesSelection,
 } from "naviwealth-sdk/ui";
 import { computed, createAnimatedValue, effect, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
+import { Line, Plot } from "nsh/base/plot";
 import { tr } from "./i18n";
 
 export type Observation = { day: string; value: number | null; amount: string | null };
@@ -34,6 +34,8 @@ export function DayLink(props: {
   marked?: boolean;
   linked?: boolean;
   onDay: (day: string) => void;
+  /** Days are chosen on the plot; assistive technology steps through them here. */
+  step?: (by: number) => void;
 }) {
   const available = () => props.point?.amount != null || !!props.marked;
   const date = () => props.point && civilDate(props.point.day);
@@ -44,6 +46,13 @@ export function DayLink(props: {
       accessibilityLabel={[date(), value(), available() && tr("查看当天记录")]
         .filter(Boolean)
         .join(" · ")}
+      accessibilityActions={
+        props.step && [
+          { name: "previous-day", label: tr("前一天") },
+          { name: "next-day", label: tr("后一天") },
+        ]
+      }
+      onAccessibilityAction={({ actionName }) => props.step?.(actionName === "next-day" ? 1 : -1)}
       disabled={!available()}
       onPress={() => props.point && props.onDay(props.point.day)}
       activeStyle={pressed("row")}
@@ -86,6 +95,7 @@ export function DayLink(props: {
 export function DailyPlot(props: {
   points: Observation[];
   dots?: boolean;
+  /** Days that open even without an amount, such as a lone weigh-in. */
   marks?: string[];
   goal?: number | null;
   day?: string;
@@ -148,14 +158,11 @@ export function DailyPlot(props: {
       high === low ? (props.dots ? 44 : 85) : 4 + (80 * (high - v)) / (high - low);
     return { y, base: y(0) };
   });
-  const step = (n: number) => (
-    <IconAction
-      id={n < 0 ? "previous-day" : "next-day"}
-      label={n < 0 ? tr("前一天") : tr("后一天")}
-      icon={n < 0 ? "back" : "chevron"}
-      disabled={!points()[active() + n]}
-      run={() => choose(active() + n)}
-    />
+  // Join the readings that exist; a missing day stays an unmarked step.
+  const curve = computed(() =>
+    points().flatMap((point, i) =>
+      point.value === null ? [] : [{ x: i + 0.5, y: 90 - axis().y(point.value) }],
+    ),
   );
   return () =>
     single() ? (
@@ -247,7 +254,10 @@ export function DailyPlot(props: {
                         transitionDuration: duration("chart"),
                         transitionTimingFunction: "ease-out",
                         backgroundColor: mark().missing
-                          ? p().faint
+                          ? // A month of placeholders would outweigh the readings.
+                            count() > 7
+                            ? "transparent"
+                            : p().faint
                           : props.goal != null && (point()?.value ?? 0) > props.goal
                             ? p().caution
                             : props.intake || props.dots
@@ -262,20 +272,34 @@ export function DailyPlot(props: {
                       {Number(point()?.day.slice(-2))}
                     </DesignText>
                   )}
-                  {props.marks && (
-                    <View
-                      style={{
-                        height: 4,
-                        width: 4,
-                        borderRadius: 2,
-                        backgroundColor: marked(point()?.day) ? p().accent : "transparent",
-                      }}
-                    />
-                  )}
                 </View>
               );
             })
           }
+          {props.dots && curve().length > 1 && (
+            <View
+              accessibilityElementsHidden
+              style={{ position: "absolute", left: 0, right: 0, top: 0, height: 90 }}
+            >
+              <Plot
+                data={curve()}
+                x="x"
+                y="y"
+                xScale={{ type: "linear", domain: [0, count()] }}
+                yScale={{ type: "linear", domain: [0, 90] }}
+                interactive={false}
+                style={{ height: "100%" }}
+              >
+                <Line
+                  data={curve()}
+                  x="x"
+                  y="y"
+                  curve="linear"
+                  style={{ stroke: p().bodyMark, strokeWidth: 1.5, opacity: 0.5 }}
+                />
+              </Plot>
+            </View>
+          )}
           <InspectionLayer
             testID="review-day-inspector"
             onInspect={(x) => choose(indexAt(x))}
@@ -305,13 +329,13 @@ export function DailyPlot(props: {
           </View>
         )}
         <View style={{ flexDirection: "row", alignItems: "center", minHeight: 48 }}>
-          {step(-1)}
           <DayLink
             point={selected()}
             linked={!!props.reset}
             id={props.intake ? "open-intake-day" : "open-plot-day"}
             marked={marked(selected()?.day)}
             onDay={props.onDay}
+            step={(n) => choose(active() + n)}
           />
           {props.reset && (
             <Action
@@ -324,7 +348,6 @@ export function DailyPlot(props: {
               }}
             />
           )}
-          {step(1)}
         </View>
         {(!!start() || !!props.day) && (
           <RangeAction
@@ -334,14 +357,9 @@ export function DailyPlot(props: {
             disabled={selected()?.value == null}
           />
         )}
-        {props.intake && (props.goal != null || marked(selected()?.day)) && (
+        {props.intake && props.goal != null && (
           <DesignText variant="caption" tone="muted">
-            {[
-              props.goal == null ? null : tr("目标 %{v} kcal", { v: props.goal }),
-              marked(selected()?.day) ? tr("有体重记录") : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            {tr("目标 %{v} kcal", { v: props.goal })}
           </DesignText>
         )}
       </View>

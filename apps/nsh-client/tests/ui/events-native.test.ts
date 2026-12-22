@@ -104,7 +104,7 @@ test("V5 native event and extension management surfaces", async () => {
     await app.press("label:Record type: Event");
     await app.waitFor("text:咖啡");
     await app.press("text:咖啡");
-    await app.waitFor("task-sheet >> text:Details");
+    await app.waitFor("task-sheet >> text:Source");
     await snap("detail");
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });

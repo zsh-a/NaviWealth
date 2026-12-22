@@ -6,7 +6,7 @@ import { dated } from "./format";
 import { tr } from "./i18n";
 import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { Footnote, Label, PageStack, Panel, Rows, Stack } from "./ui";
+import { Label, PageStack, Panel, Rows, Stack } from "./ui";
 
 export function NotesPage(props: PageProps) {
   const selection = signal(props.selection),
@@ -73,7 +73,6 @@ export function NotesPage(props: PageProps) {
               <Panel title={tr("本期笔记")}>
                 <If when={items().length > 0} else={<Label muted>{tr("本期还没有笔记。")}</Label>}>
                   <Stack gap={8}>
-                    <Footnote>{tr("共 %{length} 条笔记", { length: items().length })}</Footnote>
                     <ContinuousList
                       items={items()}
                       keyExtractor={(item) => item.day}

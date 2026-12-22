@@ -32,7 +32,7 @@ fn first_weight_opens_conversation_and_saved_weight_can_be_corrected() -> Result
     assert!(!app.shows("id:extension-action-all-today-records >> text:Recent"));
     assert!(!app.shows("id:extension-action-latest-record"));
     app.press_ready("id:extension-action-body")?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("Save weight")?;
     app.clear_ready("label:Weight")?;
     app.type_ready("label:Weight", "5")?;
@@ -212,12 +212,10 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.press_ready("id:extension-action-body")?;
     app.wait_for("text:22.9")?;
     app.wait_for("text:/\u{2212}2\\.0 kg to goal/")?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("Save weight")?;
-    app.wait_for(
-        "text:/Scale estimate \u{b7} Body fat 18\\.3% \u{b7} Muscle 76\\.9% \u{b7} Water 56\\.9%/",
-    )?;
     app.wait_for("text:BMI 22.9")?;
+    assert!(!app.shows("text:/Muscle 76/"));
     app.press_ready("Save weight")?;
 
     app.press_ready("label:Close")?;
@@ -396,7 +394,7 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     app.wait_for("text:170 cm · Age 23")?;
     app.wait_for(&format!("text:{:.2} kg", expected.fat_mass_kg.unwrap()))?;
     app.wait_for(&format!("text:{:.2} kg", expected.water_mass_kg.unwrap()))?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("Save weight")?;
     app.wait_for(&format!("text:BMI {:.1}", expected.bmi.unwrap()))?;
     app.set_viewport(nsh_core::Size::new(
@@ -464,7 +462,7 @@ fn saved_weight_keeps_failed_edits_until_discard_or_save() -> Result<(), String>
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("label:Weight")?;
     app.clear_ready("label:Weight")?;
     app.type_ready("label:Weight", "70")?;
@@ -479,13 +477,13 @@ fn saved_weight_keeps_failed_edits_until_discard_or_save() -> Result<(), String>
     app.wait_for("Save weight")?;
     db.execute("DROP TRIGGER reject_weight", []).unwrap();
     app.press_ready("Save weight")?;
-    app.wait_for("Edit weight")?;
+    app.wait_for("label:Edit weight")?;
     assert_eq!(stored_weights(dir.path()), [(today().to_string(), 70.)]);
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.type_ready("label:Weight", ".1")?;
     app.on_dialog(|_| DialogAnswer::Press("Discard".into()));
     app.press_ready("label:Back")?;
-    app.wait_for("Edit weight")?;
+    app.wait_for("label:Edit weight")?;
     assert_eq!(stored_weights(dir.path())[0].1, 70.);
     Ok(())
 }
@@ -509,12 +507,12 @@ fn today_opens_the_displayed_earlier_weight_instead_of_creating_a_new_one() -> R
     app.wait_for("task-sheet >> text:Recorded weight")?;
     assert!(!app.shows("task-sheet >> text:Details"));
     assert!(!app.shows("task-sheet >> text:—"));
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("label:Weight")?;
     app.clear_ready("label:Weight")?;
     app.type_ready("label:Weight", "70")?;
     app.press_ready("Save weight")?;
-    app.wait_for("Edit weight")?;
+    app.wait_for("label:Edit weight")?;
     assert_eq!(stored_weights(dir.path()), [(previous.to_string(), 70.)]);
     Ok(())
 }

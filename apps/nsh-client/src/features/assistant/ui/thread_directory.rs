@@ -96,6 +96,39 @@ fn shortcut(
         .child(icon(Icon::ChevronRight, 16.0, color::muted()))
 }
 
+/// The model in use, and the way to change it.
+fn model_row(panel: Signal<Panel>) -> impl IntoElement {
+    use crate::features::models::ui::model_picker::active_name;
+    when(assistant::ready, move || {
+        row_button(move || {
+            dismiss_keyboard();
+            panel.set(Panel::Chat);
+            crate::shell::presentation::present(crate::shell::presentation::Task::ModelPicker);
+        })
+        .disabled(preferences::model_switch_blocked)
+        .accessibility_label(|| {
+            Some(format!("{}, {}", copy("Switch model", "切换模型"), active_name()).into())
+        })
+        .min_h(px(48.0))
+        .child(icon(Icon::Server, 19.0, color::muted()))
+        .child(
+            text(copy("Model", "模型"))
+                .typo(Type::Body)
+                .text_color(color::ink()),
+        )
+        .child(
+            text(|| active_name().to_string())
+                .typo(Type::Subhead)
+                .number_of_lines(1)
+                .text_right()
+                .text_color(color::muted())
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(icon(Icon::ChevronRight, 16.0, color::muted()))
+    })
+}
+
 pub(super) fn directory(
     panel: Signal<Panel>,
     error: Signal<Option<String>>,
@@ -404,6 +437,17 @@ pub(super) fn directory(
                                             move || archive_count.get(),
                                             move || archived.set(true),
                                         )
+                                    },
+                                ))
+                                .child(model_row(panel))
+                                .child(shortcut(
+                                    Icon::Chart,
+                                    copy("Local analysis & plans", "本地分析与复盘"),
+                                    || 0,
+                                    move || {
+                                        dismiss_keyboard();
+                                        panel.set(Panel::Chat);
+                                        super::studio::open();
                                     },
                                 ))
                                 .child(

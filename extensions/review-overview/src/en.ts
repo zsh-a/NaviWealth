@@ -38,8 +38,6 @@ export const en: Readonly<Record<string, string>> = {
   fysqlw: "No meal or weight records this period.",
   // 月度摄入日历
   fxrbyz: "Monthly intake calendar",
-  // 以下保留各日实测记录；未测日期不填零。
-  "16w6jtm": "Each day's logged amount is kept below; unlogged days are not zero.",
   // 前期完整区间：%{v}
   "13n6nyu": "Full previous period: %{v}",
   // 饮食与摄入
@@ -144,8 +142,6 @@ export const en: Readonly<Record<string, string>> = {
   "9o888o": "No body fat estimates in this trend window.",
   // 实测日期
   "1qocoai": "Weigh-in dates",
-  // 共 %{length} 次实测
-  "148pcdv": "Weigh-ins: %{length}",
   // 所选区间没有实测体重。
   "1wbb0sl": "No weigh-ins in this range.",
   // 已归档 · 可查看历史记录
@@ -172,8 +168,6 @@ export const en: Readonly<Record<string, string>> = {
   m6tk74: "Alongside sleep records",
   // 事件类型
   "15p4i3m": "Event types",
-  // 共 %{v} 个类型
-  yvsd9x: "Types: %{v}",
   // 查看更多事件类型
   wyv918: "More event types",
   // 所选期间没有可显示的事件类型。
@@ -273,10 +267,6 @@ export const en: Readonly<Record<string, string>> = {
   "1wask5u": "%{count} categories combined",
   // 资金流向
   x93bto: "Cash flow",
-  // 按所选周结束日期所在的月份查看资金流。
-  hov5l6: "Cash flow is shown for the month containing the selected week's end.",
-  // 查看本周所属月份资金流
-  xaq4tq: "Cash flow for this week's month",
   // 本月没有可归入资金流向的收支或买入。
   "1nqb0lm": "No income, spending or buys to place in this month's cash flow.",
   // 本月资金流向暂不可用。
@@ -291,17 +281,12 @@ export const en: Readonly<Record<string, string>> = {
   oc0l8m: "Ordinary income records this period",
   // 查看本期支出分类
   "13byovy": "Spending categories this period",
-  // 点选节点或流向查看金额；资金在本月汇集后分配。
-  "1d2p7wc": "Tap a node or flow to see its amount; money gathers in the month, then is allocated.",
   // 金额超出图形精确范围，以下保留完整金额。
   "1rx9ulh": "Amounts exceed the chart's exact range; full amounts are kept below.",
   // 来源（%{source_count} 个分类）
   qz6kxw: "Sources (categories: %{source_count})",
   // 用途（%{use_count} 个分类）
   "1631wjb": "Uses (categories: %{use_count})",
-  // 来自已确认的收支及持仓买入，转账不计入。归并项包含其全部金额。
-  "113ada":
-    "From confirmed income, spending and holding buys; transfers are excluded. Combined items include their full amounts.",
   // 对比期间：%{v}
   "1uy5kvy": "Compared with: %{v}",
   // 当前没有获得财务汇总。
@@ -365,8 +350,6 @@ export const en: Readonly<Record<string, string>> = {
   "2ifqkd": "Add a note for this date",
   // 本期笔记
   "12q355k": "Notes this period",
-  // 共 %{length} 条笔记
-  miorx0: "Notes: %{length}",
   // 编辑 %{day} 笔记
   "10oznrb": "Edit note for %{day}",
   // 本期还没有笔记。
@@ -410,8 +393,6 @@ export const en: Readonly<Record<string, string>> = {
     "Allow reading the review summary in extension permissions to see this period's records.",
   // 回顾
   "1i2m7ot": "Review",
-  // 设置
-  "1vmubx9": "Settings",
   // 更新中
   bqaxak: "Updating",
   // 更新未完成
@@ -442,12 +423,8 @@ export const en: Readonly<Record<string, string>> = {
   hjgttb: "Key points",
   // 补充说明
   "1q9ilsd": "More detail",
-  // 继续追问
-  t5nlfi: "Follow up",
   // 正在准备扩展汇总数字…
   ftkbrm: "Preparing summary figures…",
-  // 只发送两期汇总数字；数字由应用计算。
-  "2hn8": "Only the two periods' summary figures are sent; numbers come from the app.",
   // 比较这一期与上一期，用几句话说清哪里变了。
   "1xbh7ge": "Compare this period with the last one in a few sentences.",
   // 生成解读
@@ -481,9 +458,6 @@ export const en: Readonly<Record<string, string>> = {
   "5gq7qw": "Ask about this period, or Note: …",
   // 发送问题或笔记
   gworyp: "Send question or note",
-  // 提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。
-  "35d7u5":
-    "A question opens an unsent conversation; type “Note: …” to add a note on the period's last day after confirming.",
   // 目标 %{v} kcal
   yv0rxi: "Goal %{v} kcal",
   // 查看当天记录
@@ -516,8 +490,6 @@ export const en: Readonly<Record<string, string>> = {
   "2aan97": "Record spending, meals or weight to compare weeks and months.",
   // 本期结束后可生成解读。
   "14sxi46": "Readings are available once this period ends.",
-  // 有体重记录
-  iew7pj: "Weigh-in",
   // 本期暂无可比较的指标
   wu419k: "No metrics to compare yet",
   // 周报要点
@@ -602,8 +574,6 @@ export const en: Readonly<Record<string, string>> = {
   "6uocgv": "Update reading",
   // 汇总已变化，原解读生成于 %{date}。
   "1f21094": "The summary has changed since this reading was generated on %{date}.",
-  // %{date} · %{by} · 查看来源可核对生成时的数字。
-  "1p7hypx": "%{date} · %{by} · Open a source to check the figures used for this reading.",
   // 已关联 %{linked}/%{total} 餐 · 每餐 %{cost}
   yidv6i: "Linked %{linked}/%{total} meals · %{cost} per meal",
   // 我的餐费 · %{cost}
@@ -641,8 +611,6 @@ export const en: Readonly<Record<string, string>> = {
     "By meal date. Each bill is split by diners, then by linked meals, before refunds. Unlinked meals are excluded.",
   // 按日核对
   "13869i0": "Check by day",
-  // 记录日均值
-  "10mdzx6": "Logged average",
   // 仅有部分记录
   "1ee1anq": "Partial logs only",
   // 三餐覆盖日均摄入
@@ -651,8 +619,16 @@ export const en: Readonly<Record<string, string>> = {
   "8dkm0": "Three meals: %{full} · Partial: %{partial} · Missing: %{missing}",
   // 三餐均有记录
   noilav: "Three meals logged",
-  // 仅统计已记录的餐食，不代表全天摄入。
-  "2meu3s": "Only logged meals are included, not necessarily a full day of intake.",
   // 前期三餐覆盖 %{days} 天 · %{value}
   "17txxw": "Prior: %{days} days with three meals · %{value}",
+  // 含持仓买入，不含转账。
+  "1b1m2xd": "Includes investment purchases, not transfers.",
+  // 只发送两期汇总数字。
+  "1e17jkp": "Only the totals of both periods are sent.",
+  // %{date} · %{by}
+  "1spp8n9": "%{date} · %{by}",
+  // 记录日均摄入
+  "19etchh": "Average logged intake",
+  // 查看所属月份
+  ef5940: "View the month",
 };

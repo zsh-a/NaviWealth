@@ -28,9 +28,8 @@ fn weekly_intake_labels_partial_days_and_past_weeks_stay_empty() -> Result<(), S
     current_week(&mut app)?;
     action(&mut app, "open-intake")?;
     app.wait_for("text:300 kcal/day")?;
-    app.wait_for("text:Logged average")?;
+    app.wait_for("text:Average logged intake")?;
     app.wait_for("text:/^Three meals: 0 · Partial: 1/")?;
-    app.wait_for("text:Only logged meals are included, not necessarily a full day of intake.")?;
     action(&mut app, "older")?;
     app.wait_for("text:No meal or weight records this period.")?;
     action(&mut app, "newer")?;

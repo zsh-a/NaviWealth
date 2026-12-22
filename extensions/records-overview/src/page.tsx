@@ -13,6 +13,7 @@ import {
   DesignText,
   glassStyle,
   IconAction,
+  type IconName,
   Note,
   PillSwitch,
   PinnedEdge,
@@ -34,6 +35,7 @@ import {
   cleanup,
   computed,
   effect,
+  fontScale,
   List,
   linkedSignal,
   reduceMotion,
@@ -46,7 +48,7 @@ import type { ViewRef } from "nsh/types";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
-import { dense, type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
+import { dense, loneWeight, type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
 import { DateBand, Drafts } from "./timeline-ui";
 
 import { RecordYear } from "./year";
@@ -333,6 +335,26 @@ function Timeline(props: {
       run={() => utility({ type: "quick-expense", day: (focus && shown().day) || current() })}
     />
   );
+  /** The panel's actions share one look on a two-column grid. */
+  const tool = (item: {
+    id: string;
+    icon: IconName;
+    label: string;
+    disabled?: boolean;
+    run: () => void;
+  }) => (
+    <View style={{ width: fontScale() > 1.2 ? "100%" : "50%", alignItems: "flex-start" }}>
+      <Action
+        id={item.id}
+        label={item.label}
+        variant="quiet"
+        size="compact"
+        disabled={item.disabled}
+        leading={<DesignIcon icon={item.icon} tone="accent" size={16} />}
+        run={item.run}
+      />
+    </View>
+  );
   function calendar() {
     yearOpen.set(false);
     const day = shown().day;
@@ -377,21 +399,14 @@ function Timeline(props: {
         id="record-tools"
         run={toggleTools}
       />
-      {props.scope.type === "tab" && (
-        <IconAction
-          icon="settings"
-          label={tr("设置")}
-          id="settings"
-          run={() => props.run({ type: "open-settings" })}
-        />
-      )}
     </View>
   );
   const settleTools = reflowOnChange(() =>
     [toolsOpen(), filterOpen(), filterOpen() && rangeOpen()].join(":"),
   );
-  const record = (item: Accessor<TimelineItem>) => (
+  const record = (item: Accessor<TimelineItem>, day?: string) => (
     <JournalRow
+      day={day ? dateLabel(day, current()) : undefined}
       row={item().row}
       id={`record-${item().index}`}
       last={item().last}
@@ -441,38 +456,34 @@ function Timeline(props: {
         {toolsOpen() && (
           <View testID="extension-record-tools-panel" style={{ paddingBottom: 8 }}>
             <Surface padding={10} gap={2} radius={18}>
-              <Row>
-                {quickExpense()}
-                <Action
-                  label={addLabel()}
-                  leading={<DesignIcon icon="plus" tone="accent" size={16} />}
-                  variant="quiet"
-                  size="compact"
-                  id="new-entry"
-                  run={add}
-                />
-                <Action
-                  label={tr("导入账单")}
-                  leading={<DesignIcon icon="import" tone="accent" size={16} />}
-                  size="compact"
-                  id="statement-import"
-                  run={() => utility({ type: "statement-import" })}
-                />
-              </Row>
-              {!focus && (
-                <Action
-                  id="year-overview"
-                  label={tr("年度热力图")}
-                  variant="quiet"
-                  leading={<DesignIcon icon="calendar" tone="accent" size={16} />}
-                  disabled={!to()}
-                  run={() => {
-                    toolsOpen.set(false);
-                    yearOpen.set(true);
-                    top?.reveal({ vertical: "start", animated: !reduceMotion() });
-                  }}
-                />
-              )}
+              <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+                {tool({
+                  id: "quick-expense",
+                  icon: "wallet",
+                  label: tr("快捷支出"),
+                  run: () =>
+                    utility({ type: "quick-expense", day: (focus && shown().day) || current() }),
+                })}
+                {tool({ id: "new-entry", icon: "plus", label: addLabel(), run: add })}
+                {tool({
+                  id: "statement-import",
+                  icon: "import",
+                  label: tr("导入账单"),
+                  run: () => utility({ type: "statement-import" }),
+                })}
+                {!focus &&
+                  tool({
+                    id: "year-overview",
+                    icon: "calendar",
+                    label: tr("年度热力图"),
+                    disabled: !to(),
+                    run: () => {
+                      toolsOpen.set(false);
+                      yearOpen.set(true);
+                      top?.reveal({ vertical: "start", animated: !reduceMotion() });
+                    },
+                  })}
+              </View>
             </Surface>
           </View>
         )}
@@ -704,7 +715,7 @@ function Timeline(props: {
               }}
             />
           )}
-          {!focus && query.total() !== undefined && (
+          {!focus && activeFilters().length > 0 && query.total() !== undefined && (
             <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>
           )}
           {activeFilters().length > 0 && (
@@ -830,11 +841,6 @@ function Timeline(props: {
               !focus &&
               (end() || days().at(-1)?.day !== current()) && (
                 <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
-                  {(query.total() ?? 0) > 16 && (
-                    <Note>
-                      {period() !== HISTORY_DAYS ? tr("已到所选日期范围末尾") : tr("已到最早记录")}
-                    </Note>
-                  )}
                   <Action label={tr("回到今天")} id="records-return-today" run={returnToday} />
                 </View>
               )
@@ -844,66 +850,69 @@ function Timeline(props: {
               // Only the pinned band and its neighbour on either side can
               // cross moving text. Older recycled groups need no sampling.
               const sampling = computed(() => Math.abs(position() - leading()) <= 1);
+              const alone = computed(() => !focus && !shown().filtered && loneWeight(group()));
               return (
-                <View>
-                  {!focus && (
-                    <View
-                      style={{
-                        position: "sticky",
-                        top: headerHeight() + tabsHeight(),
-                        zIndex: 1,
-                        ...glassStyle(p(), "date"),
-                        ...(!sampling() ? { backdropFilter: "none" as const } : {}),
-                      }}
-                    >
-                      <PinnedEdge visible={sampling()} />
-                      <If
-                        when={group().detail}
-                        else={
-                          <View style={{ paddingVertical: 8, paddingHorizontal: p().gutter }}>
-                            <DesignText variant="headline">
-                              {dateLabel(group().day, current()).date}
-                            </DesignText>
-                          </View>
-                        }
+                <If when={!alone()} else={record(() => group().items[0], group().day)}>
+                  <View>
+                    {!focus && (
+                      <View
+                        style={{
+                          position: "sticky",
+                          top: headerHeight() + tabsHeight(),
+                          zIndex: 1,
+                          ...glassStyle(p(), "date"),
+                          ...(!sampling() ? { backdropFilter: "none" as const } : {}),
+                        }}
                       >
-                        {(day) => (
-                          <DateBand
-                            day={day()}
-                            kind={shown().kind}
-                            filtered={shown().filtered}
-                            current={current()}
-                          />
-                        )}
-                      </If>
-                    </View>
-                  )}
-                  <If
-                    when={dense(group())}
-                    else={
-                      <Each of={group().items} key={(item) => item.key}>
-                        {(item) => record(item)}
-                      </Each>
-                    }
-                  >
-                    {/* A page may extend just this day. Let its row count,
-                      rather than the unchanged date count, re-arm paging. */}
-                    <List<TimelineItem>
-                      viewport="parent"
-                      each={group().items}
-                      keyExtractor={(item) => item.key}
-                      estimatedItemSize={68}
-                      loadMoreThreshold={1}
-                      onLoadMore={() => {
-                        if (group().day === days().at(-1)?.day) {
-                          query.loadMore();
-                        }
-                      }}
+                        <PinnedEdge visible={sampling()} />
+                        <If
+                          when={group().detail}
+                          else={
+                            <View style={{ paddingVertical: 8, paddingHorizontal: p().gutter }}>
+                              <DesignText variant="headline">
+                                {dateLabel(group().day, current()).date}
+                              </DesignText>
+                            </View>
+                          }
+                        >
+                          {(day) => (
+                            <DateBand
+                              day={day()}
+                              kind={shown().kind}
+                              filtered={shown().filtered}
+                              current={current()}
+                            />
+                          )}
+                        </If>
+                      </View>
+                    )}
+                    <If
+                      when={dense(group())}
+                      else={
+                        <Each of={group().items} key={(item) => item.key}>
+                          {(item) => record(item)}
+                        </Each>
+                      }
                     >
-                      {(item) => record(item)}
-                    </List>
-                  </If>
-                </View>
+                      {/* A page may extend just this day. Let its row count,
+                      rather than the unchanged date count, re-arm paging. */}
+                      <List<TimelineItem>
+                        viewport="parent"
+                        each={group().items}
+                        keyExtractor={(item) => item.key}
+                        estimatedItemSize={68}
+                        loadMoreThreshold={1}
+                        onLoadMore={() => {
+                          if (group().day === days().at(-1)?.day) {
+                            query.loadMore();
+                          }
+                        }}
+                      >
+                        {(item) => record(item)}
+                      </List>
+                    </If>
+                  </View>
+                </If>
               );
             }}
           </ContinuousList>

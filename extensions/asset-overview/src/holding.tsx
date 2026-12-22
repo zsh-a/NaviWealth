@@ -158,6 +158,8 @@ function facts(data: Detail) {
       label: tr("单位成本"),
       value:
         data.average_price_scaled === null ? "—" : nativePrice(data.average_price_scaled, currency),
+      // The same color as the cost line in the chart.
+      tone: data.overlay.some((point) => point[0]) ? ("caution" as const) : undefined,
     },
     { label: tr("持仓成本"), value: formatNativeAmount(holding.cost_minor, currency) },
     ...(change
@@ -262,7 +264,6 @@ function PriceReadout(props: {
       <View
         style={{
           flexDirection: props.lead ? "column" : "row",
-          justifyContent: "space-between",
           alignItems: props.lead ? "flex-start" : "baseline",
           flexWrap: props.lead ? "nowrap" : "wrap",
           gap: 6,
@@ -271,25 +272,22 @@ function PriceReadout(props: {
         <DesignText variant="subhead" tone="muted">
           {historical ? tr("%{day} 单价", { day: dated(point.day) }) : tr("现价")}
         </DesignText>
-        <DesignText variant={props.lead ? "display" : "headline"} numeric fit={props.lead}>
+        <DesignText variant={props.lead ? "display" : "subhead"} numeric fit={props.lead}>
           {displayMoneyLabel(nativePrice(value, holding.currency))}
         </DesignText>
         {point && delta !== null && trend.length > 1 && (
           <DesignText
             variant="subhead"
             numeric
+            accessibilityLabel={tr("较 %{day}：%{v}", {
+              day: civilDate(base.day),
+              v: `${delta > 0n ? "+" : ""}${scaledUnits(delta.toString(), true)}`,
+            })}
             tone={delta > 0n ? "gain" : delta < 0n ? "loss" : "muted"}
           >
             {point === base
               ? tr("区间起点")
-              : tr("较 %{day}：%{v}", {
-                  day: civilDate(base.day),
-                  v:
-                    (delta > 0n ? "+" : "") +
-                    scaledUnits(delta.toString(), true) +
-                    " · " +
-                    percentTenths(((delta * 1000n) / BigInt(base.price_scaled)).toString()),
-                })}
+              : percentTenths(((delta * 1000n) / BigInt(base.price_scaled)).toString())}
           </DesignText>
         )}
       </View>
@@ -368,9 +366,8 @@ export function HoldingPage(props: {
       notes={
         <>
           {() => {
-            const i = inspection()?.day
-              ? data().trend.findIndex((p) => p.day === inspection()?.day)
-              : data().trend.length - 1;
+            // The key figures below give today's cost; a chosen day has its own.
+            const i = inspected() ? data().trend.findIndex((p) => p.day === inspected()) : -1;
             const price = data().overlay[i]?.[0];
             return price && data().trend.length > 1 ? (
               <DesignText variant="caption" tone="caution">
@@ -397,30 +394,34 @@ export function HoldingPage(props: {
         id: "holding-record",
         run: act({ type: "record" }),
       }}
-      secondary={
-        open()
-          ? {
-              icon: "chart",
-              label: tr("手动录价"),
-              id: "holding-update-price",
-              run: act({ type: "update-price" }),
-            }
-          : null
-      }
-      shortcuts={[
-        {
-          icon: "bell",
-          label: tr("提醒我"),
-          id: "price-alert",
-          run: act({ type: "alert" }),
-        },
-        {
-          icon: "pencil",
-          label: tr("自选与投资笔记"),
-          id: "investment-journal",
-          run: act({ type: "journal" }),
-        },
-      ]}
+      menu={{
+        label: tr("更多操作"),
+        id: "holding-more",
+        items: [
+          ...(open()
+            ? [
+                {
+                  icon: "chart" as const,
+                  label: tr("手动录价"),
+                  id: "holding-update-price",
+                  run: act({ type: "update-price" }),
+                },
+              ]
+            : []),
+          {
+            icon: "bell",
+            label: tr("提醒我"),
+            id: "price-alert",
+            run: act({ type: "alert" }),
+          },
+          {
+            icon: "pencil",
+            label: tr("自选与投资笔记"),
+            id: "investment-journal",
+            run: act({ type: "journal" }),
+          },
+        ],
+      }}
     >
       <Stack gap={0}>
         {!data().holding.binding && (

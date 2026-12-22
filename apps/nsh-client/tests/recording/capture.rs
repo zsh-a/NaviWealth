@@ -520,7 +520,7 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     app.clear_ready(portion)?;
     app.type_ready(portion, "185.5")?;
     app.press_ready("text:Done editing")?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.clear_ready("label:Weight")?;
     app.type_ready("label:Weight", "74.3")?;
     app.press_ready("text:Done editing")?;

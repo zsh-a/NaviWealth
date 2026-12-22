@@ -44,7 +44,7 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     app.set_environment("large text", |e| e.font_scale = 1.3)?;
     tab::press(&mut app, "pane-today", "text:Rice")?;
     app.wait_for("task-sheet >> text:/^Breakfast · /")?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("Edit meal")?;
     app.press_ready("text:Dinner")?;
     app.press_ready("text:/^Save meal/")?;
@@ -388,7 +388,7 @@ fn portions_keep_one_selected_factor_when_grams_round_to_the_same_value() -> Res
         nsh_core::Points(640.0),
     ))?;
     tab::press(&mut app, "pane-today", "Tomato pasta")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.press_ready("text:Pasta")?;
     app.wait_for("text:1×")?;
     assert!(
@@ -450,7 +450,7 @@ fn a_meal_with_more_nutrition_shows_its_sums_and_editor() -> Result<(), String> 
     );
     app.wait_for("text:300 kcal")?;
     app.press_ready("Tomato pasta")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("Edit meal")?;
     app.wait_for("text:Fiber 6 g · Sugars 2 g · Sodium 10 mg · Sat. fat 0.4 g")?;
     app.press_ready("text:Pasta")?;
@@ -613,12 +613,12 @@ fn body_profile_age_advances_at_the_local_birthday_after_resume() -> Result<(), 
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Body profile & goals, Complete/")?;
-    app.wait_for("text:Age · 34")?;
+    app.wait_for("text:Age 34")?;
     let original = saved_preferences(dir.path());
     app.set_environment("background", |e| e.lifecycle = Lifecycle::Background)?;
     app.set_system_time(now + Duration::from_secs(60))?;
     app.set_environment("resume", |e| e.lifecycle = Lifecycle::Active)?;
-    app.wait_for("text:Age · 35")?;
+    app.wait_for("text:Age 35")?;
     assert_eq!(
         saved_preferences(dir.path()),
         original,
@@ -648,7 +648,7 @@ fn body_profile_birth_date_copy_and_calendar_are_available_in_chinese() -> Resul
         "opening the calendar must not save a date"
     );
     app.type_ready("label:出生日期", "2000-02-29")?;
-    app.wait_for("text:/^年龄 · /")?;
+    app.wait_for("text:/^\\d+ 岁$/")?;
     app.press_ready("label:选择出生日期")?;
     app.press_ready("id:date-2000-02-28")?;
     let saved: Value = saved_preferences(dir.path());

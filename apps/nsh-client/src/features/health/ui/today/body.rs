@@ -10,7 +10,7 @@ use crate::{
     infrastructure::clock,
     shell::components::detail_kit,
     ui::{
-        Icon, Type, Typo, color,
+        Btn, Icon, IconBtn, Type, Typo, color,
         sheet::{SheetMode, task_sheet},
         surface::disclosure,
         toast::show_toast,
@@ -34,19 +34,33 @@ pub fn body_overview(
     let error = signal(false);
     let close = move || body_open.set(None);
     let tools = crate::features::records::ui::detail::RecordTools::new("weight", day.to_string());
-    let header = tools.header(|| s().body_metrics.into(), view(), close);
+    let header = tools.header(
+        || s().weight.into(),
+        move || {
+            data.get()
+                .map(|d| {
+                    if d.weight.logged_at_ms > 0 {
+                        format!(
+                            "{} {}",
+                            s().short_date(day),
+                            clock::occurrence_label(d.weight.occurrence, d.weight.logged_at_ms)
+                        )
+                    } else {
+                        s().short_date(day)
+                    }
+                })
+                .unwrap_or_default()
+                .into()
+        },
+        Some(
+            IconBtn::new(Icon::Pencil, || s().edit_weight.into())
+                .on_press(move || weight_open.set(Some(day))),
+        ),
+        close,
+    );
     let body = dynamic(move || {
         let Some(d) = data.get() else {
             return view().into_element();
-        };
-        let date = if d.weight.logged_at_ms > 0 {
-            format!(
-                "{} {}",
-                s().short_date(day),
-                clock::occurrence_label(d.weight.occurrence, d.weight.logged_at_ms)
-            )
-        } else {
-            s().short_date(day)
         };
         let source = if d.metrics.is_some() {
             s().scale_estimate
@@ -88,11 +102,6 @@ pub fn body_overview(
         let change = weights::weekly_change(d.weight).map(|v| s().week_change(v));
         view()
             .gap_3()
-            .child(detail_kit::identity(
-                Icon::Scale,
-                s().weight.to_owned(),
-                date,
-            ))
             .child(
                 view()
                     .flex_row()
@@ -111,7 +120,7 @@ pub fn body_overview(
                     .typo(Type::Subhead)
                     .text_color(color::muted()),
             )
-            .child((!facts.is_empty()).then(|| detail_kit::facts(copy("Details", "详情"), facts)))
+            .child((!facts.is_empty()).then(|| detail_kit::facts("", facts)))
             .child((d.metrics.is_none() && d.measurement.is_none()).then(|| {
                 text(|| s().body_missing)
                     .typo(Type::Subhead)
@@ -136,7 +145,7 @@ pub fn body_overview(
                     .text_color(color::danger())
             },
         ))
-        .child(detail_kit::delete_action(
+        .child(detail_kit::menu_delete(
             || s().delete_weight.into(),
             || false,
             move || {
@@ -152,10 +161,10 @@ pub fn body_overview(
         .child(when(
             move || day < clock::today() && weights::on(clock::today()).is_none(),
             move || {
-                detail_kit::action(
-                    Icon::Conversation,
-                    || s().log_weight.into(),
-                    false,
+                detail_kit::menu_row(
+                    Btn::ghost()
+                        .icon(Icon::Conversation)
+                        .label(|| s().log_weight.into()),
                     move || {
                         close();
                         log_weight();
@@ -164,16 +173,6 @@ pub fn body_overview(
             },
         ))
         .child(delete);
-    let actions = view()
-        .flex_row()
-        .gap_2()
-        .style_when(|| font_scale() > 1.2, |s| s.flex_col())
-        .child(detail_kit::action(
-            Icon::Pencil,
-            || s().edit_weight.into(),
-            true,
-            move || weight_open.set(Some(day)),
-        ));
     task_sheet(
         move || body_open.get().is_some(),
         move || tools.back(close),
@@ -187,7 +186,7 @@ pub fn body_overview(
             menu,
             close,
         ),
-        tools.actions(actions),
+        view(),
     )
 }
 

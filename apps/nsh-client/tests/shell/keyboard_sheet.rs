@@ -39,7 +39,7 @@ fn the_saved_weight_editor_meets_the_keyboard_in_its_dialog() -> Result<(), Stri
     app.set_viewport(Size::new(Points(WIDTH), Points(HEIGHT)))?;
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("label:Weight")?;
     let resting = bottom(&app, "task-sheet");
     assert!(
@@ -75,7 +75,7 @@ fn the_sheet_fits_a_tall_keyboard_using_actual_overlap() -> Result<(), String> {
     app.set_viewport(Size::new(Points(WIDTH), Points(HEIGHT)))?;
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("label:Weight")?;
     let keyboard_height = 480.0;
     keyboard(&mut app, keyboard_height)?;
@@ -100,7 +100,7 @@ fn compact_weight_editor_fits_the_available_surface_even_without_keyboard_overla
     app.set_viewport(Size::new(Points(WIDTH), Points(HEIGHT)))?;
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.press_ready("Edit weight")?;
+    app.press_ready("label:Edit weight")?;
     app.wait_for("label:Weight")?;
     // Keep the navigation inset constant while changing only the viewport.
     keyboard(&mut app, 0.0)?;

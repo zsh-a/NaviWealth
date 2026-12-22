@@ -158,17 +158,19 @@ export function Screen(
           {props.context}
         </View>
         {props.control}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 2,
-            borderRadius: 999,
-            ...glassStyle(p(), "toolbar"),
-          }}
-        >
-          {props.actions}
-        </View>
+        {props.actions && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 2,
+              borderRadius: 999,
+              ...glassStyle(p(), "toolbar"),
+            }}
+          >
+            {props.actions}
+          </View>
+        )}
       </View>
       {props.notices !== "none" && <DesignNotices today={false} />}
       <View style={{ gap: 24, paddingTop: 12 }}>{props.children}</View>

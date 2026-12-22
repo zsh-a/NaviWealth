@@ -49,7 +49,7 @@ fn category_drilldown_edits_the_original_transaction() -> Result<(), String> {
     app.wait_for("text:−¥31.50")?;
     assert!(!app.shows("text:Bus"));
     app.press_ready("label:Record · Lunch shop")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "42.00")?;
     app.press_ready("Save transaction")?;

@@ -178,7 +178,6 @@ function Intake(props: {
         </If>
       </If>
       <If when={observed().length > 0 && !safe()}>
-        <Footnote>{tr("以下保留各日实测记录；未测日期不填零。")}</Footnote>
         <Rows
           items={observed().map((row) => ({
             title: dated(row.day),
@@ -264,13 +263,10 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
             >
               <Metric
                 scale="lead"
-                label={current().three_meal_days ? tr("三餐覆盖日均摄入") : tr("记录日均值")}
+                label={current().three_meal_days ? tr("三餐覆盖日均摄入") : tr("记录日均摄入")}
                 value={intake(current())}
                 caption={coverage(current(), health().daily.length)}
               />
-              <If when={!current().three_meal_days && current().logged_days > 0}>
-                <Footnote>{tr("仅统计已记录的餐食，不代表全天摄入。")}</Footnote>
-              </If>
               <If when={comparableIntake(health(), summary().previous)}>
                 <Footnote>
                   {tr("前期三餐覆盖 %{days} 天 · %{value}", {
@@ -639,7 +635,6 @@ export function TrendsPage(props: PageProps) {
               <Panel title={tr("实测日期")}>
                 {rows().length ? (
                   <Stack gap={8}>
-                    <Footnote>{tr("共 %{length} 次实测", { length: rows().length })}</Footnote>
                     <ContinuousList
                       items={rows()}
                       keyExtractor={(row) => row.day}

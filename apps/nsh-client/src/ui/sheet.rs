@@ -185,28 +185,6 @@ use super::{
     theme::{Type, color, motion, radius, size, space},
 };
 
-/// A sheet shown while `open` reads true; `close` is asked to set it false
-/// when the user dismisses it. `content` is made on each opening (use a
-/// `#[component]` for state that should start fresh).
-pub fn bottom_sheet(
-    open: impl Fn() -> bool + 'static,
-    close: impl Fn() + 'static,
-    content: impl IntoElement,
-) -> impl IntoElement {
-    shell(
-        open,
-        move |_| close(),
-        super::surface::form_scroll().flex_shrink(1.0).child(
-            view()
-                .px(px(space::GUTTER))
-                .pt_2()
-                .pb_safe_area_plus(px(16.0))
-                .gap_4()
-                .child(content),
-        ),
-    )
-}
-
 #[derive(Clone)]
 struct RecordScroll;
 

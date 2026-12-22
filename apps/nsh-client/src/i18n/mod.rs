@@ -198,7 +198,6 @@ pub struct Strings {
     pub save_weight: &'static str,
     pub body_fat: &'static str,
     pub seven_days: &'static str,
-    pub body_metrics: &'static str,
     pub body_more: &'static str,
     pub body_missing: &'static str,
     pub fat_mass: &'static str,

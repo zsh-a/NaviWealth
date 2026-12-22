@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 
 use crate::{
     features::{
-        health::{body_metrics, measurements, weights},
+        health::{measurements, weights},
         settings::preferences as settings,
     },
     i18n::{
@@ -26,20 +26,12 @@ use navi_health::{
     weight::records::{rounded, valid_kg},
 };
 
-/// What the day already knows beyond the number: a scale estimate's three
-/// shares, and the BMI of the weight as typed (or as kept).
-fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> impl IntoElement {
+/// The BMI of the weight as typed (or as kept).
+fn typed_bmi(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> impl IntoElement {
     let unchanged = move || {
         weights::on(day)
             .zip(typed())
             .is_some_and(|(entry, kg)| entry.kg == rounded(kg))
-    };
-    let estimate = move || {
-        if !unchanged() {
-            return None;
-        }
-        let saved = body_metrics::on(day).map(|entry| entry.metrics);
-        measurements::evidence_snapshot().composition(day, saved)
     };
     let bmi_text = move || -> Option<String> {
         let kg = typed()
@@ -55,42 +47,13 @@ fn scale_details(day: Day, typed: impl Fn() -> Option<f64> + Copy + 'static) -> 
         Some(format!("{} {bmi:.1}", s().bmi))
     };
     when(
-        move || estimate().is_some() || bmi_text().is_some(),
+        move || bmi_text().is_some(),
         move || {
-            view()
-                .gap_1()
-                .child(when(
-                    move || estimate().is_some(),
-                    move || {
-                        let metrics = estimate().unwrap();
-                        text(format!(
-                            "{} · {} {:.1}% · {} {:.1}% · {} {:.1}%",
-                            s().scale_estimate,
-                            s().body_fat,
-                            metrics.body_fat_percent,
-                            s().muscle,
-                            metrics.muscle_percent,
-                            s().water,
-                            metrics.water_percent,
-                        ))
-                        .typo(Type::Subhead)
-                        .tabular_nums()
-                        .text_color(color::muted())
-                        .number_of_lines(2)
-                        .into_element()
-                    },
-                ))
-                .child(when(
-                    move || bmi_text().is_some(),
-                    move || {
-                        text(move || bmi_text().unwrap_or_default())
-                            .text_center()
-                            .typo(Type::Subhead)
-                            .tabular_nums()
-                            .text_color(color::muted())
-                            .into_element()
-                    },
-                ))
+            text(move || bmi_text().unwrap_or_default())
+                .text_center()
+                .typo(Type::Subhead)
+                .tabular_nums()
+                .text_color(color::muted())
         },
     )
 }
@@ -197,7 +160,7 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
             },
             || true,
         ))
-        .child(scale_details(day, move || value.with(|v| parse_number(v))));
+        .child(typed_bmi(day, move || value.with(|v| parse_number(v))));
     let actions = Btn::primary()
         .label(|| s().save_weight.into())
         .on_save(save);

@@ -558,7 +558,7 @@ pub fn meal_entries(meals: &[Meal]) -> Vec<(String, String)> {
 
 pub fn open_meal_editor(app: &mut Headless, meal: &str) -> Result<(), String> {
     app.press_ready(meal)?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("Edit meal")?;
     Ok(())
 }

@@ -130,7 +130,7 @@ export function RecordYear(props: {
                         <MonthTile
                           id={`year-month-${i + 1}`}
                           label={monthName(i)}
-                          caption={info().days.length ? tr("%{n} 天", { n: info().count }) : "–"}
+                          caption={info().count ? tr("%{n} 天", { n: info().count }) : ""}
                           accessibilityLabel={`${monthName(i)} · ${tr("记录 %{n} 天", { n: info().count })}`}
                           points={info().days}
                           max={max()}

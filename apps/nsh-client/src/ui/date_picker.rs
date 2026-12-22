@@ -419,21 +419,6 @@ fn body(
             })
         }))
         .child(month_grid(state, grid_limits, marks, pick))
-        .child(marks.map(|_| {
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(view().size(px(5.0)).rounded_full().bg(color::muted()))
-                .child(
-                    text(copy(
-                        "Dates with a dot have records.",
-                        "有圆点的日期有记录。",
-                    ))
-                    .typo(Type::Caption)
-                    .text_color(color::muted()),
-                )
-        }))
 }
 
 fn actions(state: Picker, limits: Limits, confirm: impl Fn(Day) + 'static) -> impl IntoElement {

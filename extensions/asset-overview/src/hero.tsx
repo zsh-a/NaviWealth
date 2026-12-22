@@ -61,10 +61,10 @@ function knownBalance(data: Portfolio): boolean {
   );
 }
 
-/** Today's change since yesterday: market moves vs. money in and out. */
+/** One change stands under the total: the selected range's. Today's own change
+ * and its sources open beneath it, and lead only while no range is known. */
 function TodayChange(props: {
   result: NaviExtension.AssetHistoryBreakdownResult | null;
-  /** The selected range's change, on the same line where it fits. */
   period: JSX.Element;
 }) {
   const expanded = signal(false);
@@ -85,14 +85,29 @@ function TodayChange(props: {
       return props.period;
     }
     const tone = (value: bigint) => (value > 0n ? "gain" : value < 0n ? "loss" : "muted");
+    const today = parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日");
+    const rows: [string, bigint][] = [
+      ...(props.period ? ([[today, change]] as [string, bigint][]) : []),
+      ...(parts.length > 1 ? parts : []),
+    ];
+    const lead = props.period ?? (
+      <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
+        <DesignText variant="subhead" tone="muted">
+          {today}
+        </DesignText>
+        <DesignText numeric variant="subhead" tone={tone(change)}>
+          {displayAmount(change.toString(), "CNY", true)}
+        </DesignText>
+      </View>
+    );
     return (
-      <View testID="asset-today-change" style={{ gap: 4 }}>
+      <View testID="asset-today-change">
         <Reveal
-          open={parts.length > 1 && expanded()}
+          open={rows.length > 0 && expanded()}
           gap={4}
           content={
-            <Stack gap={4}>
-              {parts.map(([label, value]) => (
+            <Stack gap={6}>
+              {rows.map(([label, value]) => (
                 <View
                   style={{
                     flexDirection: "row",
@@ -110,39 +125,23 @@ function TodayChange(props: {
             </Stack>
           }
         >
-          <View
+          <Button
+            testID="extension-action-today-change"
+            accessibilityState={{ expanded: rows.length > 0 && expanded() }}
+            disabled={!rows.length}
+            onPress={() => expanded.set(!expanded())}
+            activeStyle={pressed("row")}
             style={{
               flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: "baseline",
-              columnGap: 16,
-              rowGap: 0,
+              alignItems: "center",
+              gap: 6,
+              minHeight: rows.length ? 40 : 0,
+              backgroundColor: "transparent",
             }}
           >
-            <Button
-              accessibilityState={{ expanded: parts.length > 1 && expanded() }}
-              disabled={parts.length < 2}
-              onPress={() => expanded.set(!expanded())}
-              activeStyle={pressed("row")}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-                flexWrap: "wrap",
-                minHeight: parts.length > 1 ? 48 : 0,
-                backgroundColor: "transparent",
-              }}
-            >
-              <DesignText variant="caption" tone="muted">
-                {parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日")}
-              </DesignText>
-              <DesignText numeric variant="callout" tone={tone(change)}>
-                {displayAmount(change.toString(), "CNY", true)}
-              </DesignText>
-              {parts.length > 1 && <DisclosureChevron expanded={expanded()} size={13} />}
-            </Button>
-            {props.period}
-          </View>
+            <View style={{ flexShrink: 1 }}>{lead}</View>
+            {rows.length > 0 && <DisclosureChevron expanded={expanded()} size={13} />}
+          </Button>
         </Reveal>
       </View>
     );
@@ -376,14 +375,17 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                 ))}
             </Stack>
           )}
-          {known() && data().debts.total > 0 && <PortfolioBalance data={data()} />}
-          <AllocationOverview allocation={data().allocation} dimension={props.dimension} />
         </FocusBand>
+      </View>
+      <View style={{ gap: 4, paddingTop: 6 }}>
+        {known() && data().debts.total > 0 && <PortfolioBalance data={data()} />}
+        <AllocationOverview allocation={data().allocation} dimension={props.dimension} />
       </View>
     </Section>
   );
 }
 
+/** Both sides of the total on one quiet line, above how the assets are split. */
 function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
   return () => {
     const { data } = props;
@@ -406,13 +408,13 @@ function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
       },
     ];
     return (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingTop: 6 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 20, rowGap: 4 }}>
         {balances.map((row) => (
-          <View style={{ flexGrow: 1, minWidth: "46%", maxWidth: "100%", gap: 3 }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
             <DesignText variant="caption" tone="muted">
               {row.label}
             </DesignText>
-            <DesignText numeric variant="headline">
+            <DesignText numeric variant="callout">
               {row.amount}
             </DesignText>
           </View>

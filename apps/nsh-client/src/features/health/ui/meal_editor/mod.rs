@@ -150,8 +150,16 @@ fn page(draft: Draft) -> NavPage {
 fn content(draft: Draft, immersive: impl Fn() -> bool + Copy + 'static) -> impl IntoElement {
     view()
         .mt(move || px(if immersive() { -photo::OVERLAP } else { 0.0 }))
-        .rounded_t(px(radius::SHEET))
-        .style_with(crate::ui::material::dialog_finish)
+        // Over a photo the form is a sheet that reaches the footer; without
+        // one it sits on the page like every other form.
+        .style_when(immersive, |s| {
+            crate::ui::material::dialog_finish(s.rounded_t(px(radius::SHEET))).min_h(px((window()
+                .height
+                .0
+                - photo::header_height(window().width.0)
+                + photo::OVERLAP)
+                .max(0.0)))
+        })
         .px(px(space::GUTTER))
         .pt(move || px(if immersive() { 22.0 } else { 6.0 }))
         .pb(px(24.0))

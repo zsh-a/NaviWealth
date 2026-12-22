@@ -15,23 +15,12 @@ use crate::{
         },
         workflow as backup,
     },
+    features::settings::ui::kit::{entry_list_row, row_divider},
     i18n::{catalog::copy, s},
     infrastructure::{clock, tasks},
     shell::{nav, nav::Route},
-    ui::{Btn, Type, Typo, color},
+    ui::{Icon, Type, Typo, color},
 };
-
-fn last_export() -> String {
-    match backup::last_export_ms() {
-        Some(ms) => s().backup_last_export(&format!(
-            "{} {} · {}",
-            s().long_date(clock::day_of(ms)),
-            clock::time_label(ms),
-            super::overview::coverage(false)
-        )),
-        None => s().backup_export_never().to_owned(),
-    }
-}
 
 fn say(message: Signal<Option<Note>>, text: &str, ok: bool) {
     message.try_set(Some(Note {
@@ -127,29 +116,70 @@ pub(super) fn file_group(
             }
         });
     }
+    let rows = crate::ui::surface::group()
+        .child(
+            entry_list_row(
+                Icon::Archive,
+                || s().backup_export(),
+                move || {
+                    if exporting.get() {
+                        copy("Exporting…", "正在导出…").into()
+                    } else {
+                        backup::last_export_ms().map_or_else(
+                            || copy("Never", "尚未导出").into(),
+                            |ms| {
+                                let date = s().long_date(clock::day_of(ms));
+                                match backup::coverage(false) {
+                                    Some(backup::Coverage::Complete) => date,
+                                    _ => format!("{date} · {}", super::overview::coverage(false)),
+                                }
+                            },
+                        )
+                    }
+                },
+                color::muted,
+                export,
+            )
+            .disabled(blocked),
+        )
+        .child(row_divider())
+        .child(
+            entry_list_row(
+                Icon::Refresh,
+                || s().backup_restore_file(),
+                move || {
+                    if picking.get() {
+                        copy("Opening…", "正在打开…").into()
+                    } else {
+                        String::new()
+                    }
+                },
+                color::muted,
+                restore,
+            )
+            .disabled(blocked),
+        )
+        .child(when(
+            move || flow.has_safety(),
+            move || {
+                view().child(row_divider()).child(
+                    entry_list_row(
+                        Icon::Refresh,
+                        || copy("Restore previous state", "恢复到上一次的状态"),
+                        String::new,
+                        color::muted,
+                        move || {
+                            message.set(None);
+                            flow.previous();
+                        },
+                    )
+                    .disabled(blocked),
+                )
+            },
+        ));
     view()
-        .gap_3()
-        .child(text(last_export).typo(Type::Subhead).text_color(color::muted()))
-        .child(dynamic(move || {
-            let action = if backup::configured() { Btn::secondary() } else { Btn::primary() };
-            action.label(|| s().backup_export().into())
-                .busy(move || exporting.get())
-                .disabled(blocked)
-                .on_press(export)
-        }))
-        .child(Btn::secondary()
-            .label(|| s().backup_restore_file().into())
-            .busy(move || picking.get())
-            .disabled(blocked)
-            .on_press(restore))
-        .child(when(move || flow.has_safety(), move || {
-            Btn::ghost().label(|| copy("Restore previous state", "恢复到上一次的状态").into())
-                .disabled(blocked)
-                .on_press(move || {
-                    message.set(None);
-                    flow.previous();
-                })
-        }))
+        .gap_2()
+        .child(rows)
         .child(when(|| !backup::has_passphrase(), || {
             text(|| copy("Export requires an encryption passphrase. You can still restore an existing file with its original passphrase.", "导出需设置加密口令。仍可使用原口令恢复已有文件。"))
                 .typo(Type::Subhead).text_color(color::muted())

@@ -19,6 +19,19 @@ const DEFAULT_WEEK_TAB: &str = "text:Nov 23 – 29";
 const MONTH_TAB: &str = "text:Nov 2026";
 const NOTE: &str = "Walked after dinner.";
 
+/// Days are chosen on the plot itself: one column for each day of the week.
+fn inspect_day(app: &mut Headless, column: i32) -> Result<(), String> {
+    let plot = "id:review-day-inspector";
+    let bounds = app.screen().layout(plot)?.unwrap().bounds;
+    app.press_at(
+        plot,
+        nsh_core::geometry::Point {
+            x: nsh_core::geometry::Points(bounds.size.width.0 * (column as f32 + 0.5) / 7.0),
+            y: nsh_core::geometry::Points(bounds.size.height.0 / 2.0),
+        },
+    )
+}
+
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
     common::review::press(app, selector)
 }
@@ -374,11 +387,13 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
             .unwrap()
     });
     for pair in metrics.windows(2) {
-        assert_eq!(pair[0].bounds.origin.x, pair[1].bounds.origin.x);
         assert!(
             pair[0].bounds.origin.y.0 + pair[0].bounds.size.height.0 <= pair[1].bounds.origin.y.0
         );
     }
+    // The lead reads inside its card; the rows below share the page gutter.
+    assert_eq!(metrics[1].bounds.origin.x, metrics[2].bounds.origin.x);
+    assert_eq!(metrics[2].bounds.origin.x, metrics[3].bounds.origin.x);
     let plot = "id:review-day-inspector";
     let before = app.screen().layout(plot)?.unwrap();
     ready(&mut app, "id:extension-action-show-intake")?;
@@ -392,7 +407,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     // The 27th and the 29th have the same weight. Check the date itself
     // and the other record on that day, not just the number.
     for d in [28, 27] {
-        ready(&mut app, "id:extension-action-previous-day")?;
+        inspect_day(&mut app, d - 23)?;
         app.wait_for(&format!("id:review-daily-plot >> label:2026-11-{d}"))?;
     }
     ready(&mut app, "id:extension-action-open-body")?;
@@ -408,7 +423,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
 
     ready(&mut app, "id:extension-action-show-spending")?;
     for d in [26, 25, 24] {
-        ready(&mut app, "id:extension-action-previous-day")?;
+        inspect_day(&mut app, d - 23)?;
         app.wait_for(&format!("id:review-daily-plot >> label:2026-11-{d}"))?;
     }
     app.wait_for("id:review-metric-spending >> text:¥120.55")?;
@@ -542,7 +557,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("text:−US$43.21")?;
     ready(&mut app, "id:extension-action-open-transaction-0")?;
     app.wait_for("task-sheet")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "44.21")?;
     app.press_ready("Save transaction")?;
@@ -646,8 +661,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     );
     assert_eq!(before.bounds.size, after.bounds.size);
     ready(&mut app, "id:extension-action-open-latest-weight")?;
-    app.wait_for("text:Body metrics")?;
-    app.wait_for("Edit weight")?;
+    app.wait_for("task-sheet >> text:Weight")?;
+    app.wait_for("label:Edit weight")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Weight & body fat")?;
@@ -661,7 +676,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     )?;
     assert!(!app.screen().matches("id:extension-action-weight-next")?);
     ready(&mut app, "id:extension-action-weight-day-2026-09-02")?;
-    app.wait_for("text:Body metrics")?;
+    app.wait_for("task-sheet >> text:Weight")?;
     app.wait_for("text:/^72([.]0)? kg$/")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -718,7 +733,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     ready(&mut app, "id:extension-action-open-notes")?;
     app.wait_for("text:Notes")?;
     app.wait_for(DEFAULT_WEEK)?;
-    app.wait_for("text:Notes: 1")?;
+    app.wait_for("id:notes-list")?;
     app.wait_for("id:extension-control-note-day >> text:/(11月24日|Nov 24)/")?;
     ready(&mut app, "id:extension-action-edit-note-0")?;
     app.wait_for("id:review-note-day")?;
@@ -753,7 +768,6 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(app.screen().input_text("label:One sentence")?, Some(""));
     app.type_ready("label:One sentence", "New note on the selected day.")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Notes: 2")?;
     app.wait_for("text:New note on the selected day.")?;
     assert_eq!(
         db.query_row::<String, _, _>(
@@ -768,7 +782,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:review-note-day")?;
     app.clear_ready("label:One sentence")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Notes: 1")?;
+    app.wait_for_gone("text:New note on the selected day.", GONE)?;
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM review_notes WHERE day='2026-11-29'",
@@ -781,7 +795,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     assert_eq!(saved(), long);
     common::review::choose(&mut app, "Last month")?;
     app.wait_for(MONTH)?;
-    app.wait_for("text:Notes: 7")?;
+    app.wait_for("id:extension-action-edit-note-1")?;
     scroll_to_loaded(&mut app, "id:notes-list", "text:Earlier note 1")?;
     assert!(!app.screen().matches("id:extension-action-notes-next")?);
     ready(&mut app, "id:extension-action-edit-note-6")?;
@@ -791,7 +805,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
         Some("Earlier note 1")
     );
     app.press_ready("label:Back")?;
-    app.wait_for("text:Notes: 7")?;
+    app.wait_for("text:Earlier note 1")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-1")?;
     app.wait_for(DEFAULT_WEEK_TAB)?;
@@ -1081,7 +1095,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.wait_for("text:+¥5,000.00")?;
     ready(&mut app, "label:Record · CNY Salary")?;
     app.wait_for("task-sheet")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "5100")?;
     app.press_ready("Save transaction")?;
@@ -1192,8 +1206,8 @@ fn generated_body_detail_keeps_saved_recovery_and_sparse_latest_without_device_e
     app.wait_for("text:No weigh-ins to plot in this trend window.")?;
     assert!(!app.shows("id:extension-sparkline"));
     ready(&mut app, "id:extension-action-open-latest-weight")?;
-    app.wait_for("text:Body metrics")?;
-    app.wait_for("Edit weight")?;
+    app.wait_for("task-sheet >> text:Weight")?;
+    app.wait_for("label:Edit weight")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:The latest weigh-in is older than this trend window.")?;
@@ -1255,7 +1269,7 @@ fn install_event_package(
 fn choose_event(app: &mut Headless, name: &str, owner: &str) -> Result<(), String> {
     let selector = format!("label:/^(Selected · )?{name} · {owner}$/");
     let list = "id:event-kind-list";
-    app.wait_for("text:Types: 26")?;
+    app.wait_for("id:event-kind-list")?;
     // Find a visible row in the already-loaded prefix, in either direction.
     // The selector is stable even when its native cell is recycled.
     for next in [8, 16, 24, 26] {
@@ -1385,13 +1399,13 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:Foreign period 2026-11-23 — 2026-11-29 · own denied")?;
     ready(&mut app, "id:extension-action-open-events")?;
     app.wait_for("text:Events")?;
-    app.wait_for("text:Types: 26")?;
+    app.wait_for("id:event-kind-list")?;
     assert!(!app.shows("text:/^Foreign period /"));
     assert!(!app.screen().matches("id:extension-action-open-native")?);
     use nsh_core::geometry::{Points, Size};
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large event text", |e| e.font_scale = 1.3)?;
-    let layout = app.screen().layout("text:Types: 26")?.unwrap();
+    let layout = app.screen().layout("id:event-kind-list")?.unwrap();
     assert!(
         !layout.hidden
             && layout.bounds.origin.x.0 >= 0.0
@@ -1437,7 +1451,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
         "id:extension-action-open-event-record-8",
     )?;
     ready(&mut app, "id:extension-action-open-event-record-8")?;
-    app.wait_for("text:Event")?;
+    app.wait_for("task-sheet >> text:/B12/")?;
     app.wait_for("text:Original B12")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Delete record".into()));
     app.press_ready("id:record-more")?;
@@ -1482,7 +1496,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     common::review::choose(&mut app, "Last month")?;
     app.wait_for(MONTH)?;
     assert!(!app.shows("text:/^Foreign period /"));
-    app.wait_for("text:Types: 26")?;
+    app.wait_for("id:event-kind-list")?;
     choose_event(&mut app, "B12", "B Events")?;
     app.wait_for("id:extension-heatmap")?;
     assert!(

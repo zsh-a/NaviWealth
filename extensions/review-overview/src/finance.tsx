@@ -142,22 +142,26 @@ function NetWorth(props: {
     const c = net.contributions;
     const group = (rows: { title: string; minor: string; kind?: FinanceKind; id?: string }[]) => ({
       total: signedMoney(rows.reduce((sum, row) => sum + BigInt(row.minor), 0n).toString(), "CNY"),
-      rows: rows.map((row) => ({
-        title: row.title,
-        value: signedMoney(row.minor, "CNY"),
-        valueTone: (BigInt(row.minor) > 0n ? "gain" : BigInt(row.minor) < 0n ? "loss" : "muted") as
-          | "gain"
-          | "loss"
-          | "muted",
-        id: row.id,
-        onPress: row.kind
-          ? () => {
-              if (row.kind) {
-                props.breakdown(row.kind);
+      // A source that did not move the total needs no line.
+      rows: rows
+        .filter((row) => BigInt(row.minor) !== 0n)
+        .map((row) => ({
+          title: row.title,
+          value: signedMoney(row.minor, "CNY"),
+          valueTone: (BigInt(row.minor) > 0n
+            ? "gain"
+            : BigInt(row.minor) < 0n
+              ? "loss"
+              : "muted") as "gain" | "loss" | "muted",
+          id: row.id,
+          onPress: row.kind
+            ? () => {
+                if (row.kind) {
+                  props.breakdown(row.kind);
+                }
               }
-            }
-          : undefined,
-      })),
+            : undefined,
+        })),
     });
     const economic = group([
       {
@@ -210,15 +214,17 @@ function NetWorth(props: {
             BigInt(net.change_minor) > 0n ? "gain" : BigInt(net.change_minor) < 0n ? "loss" : "ink"
           }
         />
-        <Stack gap={4}>
-          <Footnote>{tr("经济变化 %{total}", { total: economic.total })}</Footnote>
-          <Rows items={economic.rows} />
-        </Stack>
-        <Stack gap={4}>
-          <Footnote>{tr("账务调整 %{total}", { total: bookkeeping.total })}</Footnote>
-          <Rows items={bookkeeping.rows} />
-        </Stack>
-        <Footnote>{tr("期初录入与余额调整是账务变化，不是投资收益。")}</Footnote>
+        <If when={bookkeeping.rows.length > 0} else={<Rows items={economic.rows} />}>
+          <Stack gap={4}>
+            <Footnote>{tr("经济变化 %{total}", { total: economic.total })}</Footnote>
+            <Rows items={economic.rows} />
+          </Stack>
+          <Stack gap={4}>
+            <Footnote>{tr("账务调整 %{total}", { total: bookkeeping.total })}</Footnote>
+            <Rows items={bookkeeping.rows} />
+          </Stack>
+          <Footnote>{tr("期初录入与余额调整是账务变化，不是投资收益。")}</Footnote>
+        </If>
       </Panel>
     );
   };
@@ -410,17 +416,19 @@ function CashFlow(props: {
   return (
     <Panel title={tr("资金流向")}>
       <If when={!monthly()}>
-        <Label>{tr("按所选周结束日期所在的月份查看资金流。")}</Label>
-        <Action
-          label={tr("查看本周所属月份资金流")}
-          id="show-month-flow"
-          run={() =>
-            props.onSelection({
-              ...summary().selection,
-              period: "month",
-              back: monthBack(props.today, summary().current.to),
-            })
-          }
+        <ActionGroup
+          items={[
+            {
+              title: tr("查看所属月份"),
+              id: "show-month-flow",
+              onPress: () =>
+                props.onSelection({
+                  ...summary().selection,
+                  period: "month",
+                  back: monthBack(props.today, summary().current.to),
+                }),
+            },
+          ]}
         />
       </If>
       <If when={monthly() && !complete()}>
@@ -485,9 +493,7 @@ function CashFlow(props: {
                   : []),
               ]}
             />
-          ) : (
-            <Footnote>{tr("点选节点或流向查看金额；资金在本月汇集后分配。")}</Footnote>
-          )}
+          ) : null}
         </If>
         <If when={!geometry()}>
           <Footnote>{tr("金额超出图形精确范围，以下保留完整金额。")}</Footnote>
@@ -506,7 +512,7 @@ function CashFlow(props: {
             <Rows items={currentModel().useRows} />
           </Stack>
         </If>
-        <Footnote>{tr("来自已确认的收支及持仓买入，转账不计入。归并项包含其全部金额。")}</Footnote>
+        <Footnote>{tr("含持仓买入，不含转账。")}</Footnote>
       </If>
     </Panel>
   );

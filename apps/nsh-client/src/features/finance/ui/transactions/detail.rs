@@ -1,7 +1,7 @@
 //! Read-only saved money record. Editing opens the existing explicit-save form;
 //! the receipt always uses the original postings, including split and FX entries.
 
-use navi_finance::journal::{Source, Transaction};
+use navi_finance::journal::{ExpenseType, Source, Transaction};
 use nsh_core::prelude::*;
 
 use super::{
@@ -14,15 +14,12 @@ use crate::{
     i18n::{catalog::copy, s},
     infrastructure::clock,
     shell::{
-        components::{
-            detail_kit,
-            detail_kit::{fact, linked_fact},
-        },
+        components::detail_kit::{fact, linked_fact},
         nav::Route,
         presentation,
         presentation::{Detail, Link},
     },
-    ui::{Icon, Type, color, surface::hairline},
+    ui::{Type, color, surface::hairline},
 };
 use navi_health::meal::Day;
 
@@ -38,21 +35,12 @@ fn channel(key: &str) -> &'static str {
     }
 }
 
-pub(super) fn body(
-    entry: Transaction,
-    open: Signal<Option<String>>,
-    panel: Signal<Panel>,
-) -> impl IntoElement {
-    let parsed = parts(&entry);
-    let source_id = stored(entry.id.clone());
-    let figures: Vec<_> = entry
-        .own_postings()
-        .map(|p| (currency::signed(p.amount, p.account.currency()), p.amount))
-        .collect();
+/// When it happened and where the record came from, under its name.
+pub(super) fn subtitle(entry: &Transaction) -> String {
     let date = format!(
         "{} {}",
         s().short_date(Day(entry.at.date())),
-        clock::transaction_time(&entry)
+        clock::transaction_time(entry)
     );
     let proof = if matches!(entry.source, Source::Statement { .. }) {
         crate::features::finance::ledger::payment_proof(&entry.id)
@@ -62,7 +50,7 @@ pub(super) fn body(
         None
     };
     let source = match &entry.source {
-        Source::Manual => copy("Manual record", "手动记录").to_owned(),
+        Source::Manual => String::new(),
         Source::Statement { provider, .. } => {
             let name = crate::i18n::statement_import::provider_name(provider);
             if let Some(proof) = &proof {
@@ -78,15 +66,39 @@ pub(super) fn body(
                 format!("{} · {name}", copy("Statement", "账单"))
             }
         }
-        Source::Recognition { model, .. } => {
-            format!("{} · {model}", copy("AI recognition", "AI 识别"))
-        }
+        Source::Recognition { .. } => copy("AI recognition", "AI 识别").to_owned(),
         Source::Extension { id, version } => {
             format!("{} · {id} v{version}", copy("Extension", "扩展"))
         }
         Source::BalanceCheck | Source::Investment { .. } => {
             unreachable!("special records have their own detail")
         }
+    };
+    // An entry the owner typed is the ordinary case and needs no remark.
+    if source.is_empty() {
+        date
+    } else {
+        format!("{date} · {source}")
+    }
+}
+
+pub(super) fn body(
+    entry: Transaction,
+    open: Signal<Option<String>>,
+    panel: Signal<Panel>,
+) -> impl IntoElement {
+    let parsed = parts(&entry);
+    let source_id = stored(entry.id.clone());
+    let figures: Vec<_> = entry
+        .own_postings()
+        .map(|p| (currency::signed(p.amount, p.account.currency()), p.amount))
+        .collect();
+    let proof = if matches!(entry.source, Source::Statement { .. }) {
+        crate::features::finance::ledger::payment_proof(&entry.id)
+            .ok()
+            .flatten()
+    } else {
+        None
     };
     let mut facts = Vec::new();
     for p in entry.own_postings() {
@@ -124,23 +136,26 @@ pub(super) fn body(
         }
     }
     if let Some((Kind::Expense, _, _, _)) = &parsed {
-        use navi_finance::journal::ExpenseType;
-        let nature = match entry.expense_type {
-            ExpenseType::Routine => copy("Routine", "日常"),
-            ExpenseType::Fixed => copy("Fixed", "固定支出"),
-            ExpenseType::OneOff => copy("One-off", "一次性"),
-        };
+        let nature = expense_type_label(entry.expense_type);
         let origin = if entry.category_corrected {
             copy("Corrected", "已修正分类")
         } else if proof.as_ref().is_some_and(|p| p.mode == "auto") {
             copy("Auto-categorized", "自动分类")
         } else if matches!(entry.source, Source::Manual) {
-            copy("Manual", "手动分类")
+            ""
         } else {
             copy("Confirmed", "已确认分类")
         };
         facts.push(
-            fact(copy("Spending", "支出性质"), format!("{nature} · {origin}")).into_element(),
+            fact(
+                copy("Spending", "支出性质"),
+                if origin.is_empty() {
+                    nature.to_owned()
+                } else {
+                    format!("{nature} · {origin}")
+                },
+            )
+            .into_element(),
         );
         if let Ok(rules) = crate::features::finance::ledger::mapping_rules()
             && let Some(target) = rules.payees.get(&entry.payee)
@@ -253,11 +268,6 @@ pub(super) fn body(
     }
     view()
         .gap_3()
-        .child(detail_kit::identity(
-            Icon::Wallet,
-            transaction_title(&entry),
-            format!("{date} · {source}"),
-        ))
         .children(figures.into_iter().map(|(value, amount)| {
             let tint = if amount > 0 && parsed.as_ref().is_some_and(|p| p.0 == Kind::Income) {
                 color::positive()
@@ -290,18 +300,12 @@ pub(super) fn body(
         .child(record_extensions(entry.id.clone(), open, panel))
 }
 
-pub(super) fn delete_section(
-    delete: impl Fn() + 'static,
-    asking: Signal<bool>,
-) -> impl IntoElement {
-    view()
-        .gap_1()
-        .child(hairline(0.0))
-        .child(detail_kit::delete_action(
-            || s().delete_transaction.into(),
-            move || asking.get(),
-            delete,
-        ))
+pub(super) fn expense_type_label(kind: ExpenseType) -> &'static str {
+    match kind {
+        ExpenseType::Routine => copy("Routine", "日常"),
+        ExpenseType::Fixed => copy("Fixed", "固定支出"),
+        ExpenseType::OneOff => copy("One-off", "一次性"),
+    }
 }
 
 fn divided(rows: Vec<AnyElement>) -> impl IntoElement {

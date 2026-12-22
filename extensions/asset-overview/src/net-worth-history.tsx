@@ -198,7 +198,6 @@ function EstimatedHistoryView(props: {
       ? {
           label: tr("变化来源"),
           id: "history-breakdown",
-          icon: "chart" as const,
           run: {
             type: "open-page" as const,
             route: "changes",
@@ -227,9 +226,9 @@ function EstimatedHistoryView(props: {
       comparison={props.comparison}
       requested={props.requested}
       resource={props.points}
-      primary={breakdown() ?? (incomplete() ? backfill() : null)}
-      secondary={breakdown() && incomplete() ? backfill() : null}
+      primary={incomplete() ? backfill() : null}
     >
+      <If when={breakdown()}>{(row) => <ActionRow {...row()} />}</If>
       <EstimatedGaps data={props.data} pending={props.points.previous()} list={props.gaps} />
       <Hairline />
       <EstimatedDaily list={props.points} pending={props.points.previous()} baseline={start()} />

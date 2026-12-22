@@ -4,7 +4,7 @@ use crate::{
     features::{dining, records::attachments},
     i18n::{catalog::copy, s},
     shell::{components::detail_kit, presentation::Detail},
-    ui::{Btn, Icon, sheet, surface::hairline},
+    ui::{Btn, Icon, sheet},
 };
 use navi_health::meal::Day;
 use nsh_core::prelude::*;
@@ -63,14 +63,16 @@ impl RecordTools {
     pub fn header(
         self,
         title: impl Fn() -> SharedString + 'static,
-        shortcut: impl IntoElement,
+        subtitle: impl Fn() -> SharedString + 'static,
+        edit: Option<nsh_base::ButtonElement>,
         close: impl Fn() + Copy + 'static,
     ) -> impl IntoElement {
         view()
             .child(
                 detail_kit::record_header(
                     title,
-                    shortcut,
+                    subtitle,
+                    edit,
                     move || self.panel.set(Panel::More),
                     close,
                 )
@@ -100,12 +102,6 @@ impl RecordTools {
                         ))
                 },
             ))
-    }
-
-    pub fn actions(self, action: impl IntoElement) -> impl IntoElement {
-        view()
-            .style_when(move || !self.reading(), |v| v.hidden())
-            .child(action)
     }
 
     pub fn body(
@@ -138,22 +134,21 @@ impl RecordTools {
                     .test_id("record-menu")
                     .gap_1()
                     .style_when(move || self.panel.get() != Panel::More, |v| v.hidden())
-                    .child(
+                    .child(detail_kit::menu_row(
                         Btn::ghost()
                             .icon(Icon::Photo)
-                            .label(move || self.photo_label().into())
-                            .on_press(move || self.panel.set(Panel::Photos)),
-                    )
+                            .label(move || self.photo_label().into()),
+                        move || self.panel.set(Panel::Photos),
+                    ))
                     .child(self.dining.map(|link| {
-                        Btn::ghost()
-                            .icon(Icon::Link)
-                            .label(move || {
+                        detail_kit::menu_row(
+                            Btn::ghost().icon(Icon::Link).label(move || {
                                 link.with(|(source, _)| dining::ui::manage_label(source))
                                     .into()
-                            })
-                            .on_press(move || self.panel.set(Panel::Links))
+                            }),
+                            move || self.panel.set(Panel::Links),
+                        )
                     }))
-                    .child(hairline(0.))
                     .child(menu),
             )
             .child(when(

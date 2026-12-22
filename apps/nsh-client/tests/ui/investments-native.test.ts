@@ -82,6 +82,7 @@ test("从持仓加入自选并记录投资笔记", async () => {
   await app.waitFor("id:chart-anchor", { state: "gone" });
   await tap("label:返回");
   await app.waitFor("id:native-assets-holding");
+  await tap("id:extension-action-holding-more");
   await tap("id:extension-action-investment-journal");
   await tap("text:加入自选");
   await app.waitFor("text:移出自选");

@@ -134,7 +134,7 @@ function cards({ finance, health, selection, previous: priorSpan }: MetricSummar
         label: current.three_meal_days
           ? tr("三餐覆盖日均摄入")
           : current.logged_days
-            ? tr("记录日均值")
+            ? tr("记录日均摄入")
             : tr("日均摄入"),
         value: avg === undefined ? undefined : energy(avg),
         coverage: current.logged_days ? coverage(current, daily.length) : undefined,
@@ -262,8 +262,6 @@ function Metrics(props: {
             onPress={openLead}
             activeStyle={pressed("row")}
             style={{
-              // Align the headline with the rows below the band (12 inset + 0.5 edge − 8 outset).
-              marginHorizontal: -4.5,
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
@@ -295,11 +293,7 @@ function Metrics(props: {
             goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
           />
           <If when={lead()?.id === "intake" && (inspected() || lead()?.note) && lead()?.coverage}>
-            {(summary) => (
-              <View style={{ marginHorizontal: -4.5 }}>
-                <Footnote>{summary()}</Footnote>
-              </View>
-            )}
+            {(summary) => <Footnote>{summary()}</Footnote>}
           </If>
         </FocusBand>
         <View style={{ height: 8 }} />

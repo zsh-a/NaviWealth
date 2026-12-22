@@ -55,11 +55,14 @@ test("A correction remembers only the opted-in rule, and review uses the saved t
   await app.press("label:记录");
   await app.waitFor("id:extension-action-record-0");
   await app.press("id:extension-action-record-0");
-  await app.waitFor("task-sheet >> text:编辑");
-  await app.press("task-sheet >> text:编辑");
+  await app.waitFor("id:record-edit");
+  await app.press("id:record-edit");
   await app.waitFor("text:保存账目");
   await app.screenshot(".nsh/correction-editor.png");
+  await app.press("task-sheet >> text:支出性质");
+  await app.waitFor("task-sheet >> text:一次性");
   await app.press("task-sheet >> text:一次性");
+  await app.waitFor("task-sheet >> text:餐饮");
   await app.press("task-sheet >> text:餐饮");
   await app.waitFor("task-sheet >> text:购物");
   await app.press("task-sheet >> text:购物");

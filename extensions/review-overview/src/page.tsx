@@ -2,7 +2,7 @@ import { command } from "naviwealth-sdk/commands";
 import { Contribution } from "naviwealth-sdk/contributions";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, IconAction, Screen } from "naviwealth-sdk/ui";
+import { DesignText, Screen } from "naviwealth-sdk/ui";
 import { fontScale, signal, windowSize } from "nsh";
 import { BodyPage, TrendsPage } from "./body";
 import { EventDetailPage, EventsPage } from "./events";
@@ -115,14 +115,6 @@ export function Page(props: NativePageProps) {
       pinTitle
       tab="review"
       control={headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}
-      actions={
-        <IconAction
-          icon="settings"
-          label={tr("设置")}
-          id="settings"
-          run={() => run({ type: "open-settings" })}
-        />
-      }
     >
       {body()}
     </Screen>

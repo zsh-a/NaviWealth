@@ -307,15 +307,22 @@ fn the_dock_keeps_its_labels_and_height_across_tabs() -> Result<(), String> {
 }
 
 #[test]
-fn every_tab_header_opens_settings() -> Result<(), String> {
+fn settings_opens_from_today_and_stays_out_of_the_other_headers() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
-    for tab in ["Today", "Records", "Assets", "Review"] {
+    for (tab, pane) in [
+        ("Records", "pane-records"),
+        ("Assets", "pane-assets"),
+        ("Review", "pane-review"),
+    ] {
         app.press_ready(&format!("label:{tab}"))?;
-        app.press_ready("label:Settings")?;
-        app.wait_for("label:/^Appearance, /")?;
-        app.press_ready("label:Back")?;
-        app.wait_for_gone("label:/^Appearance, /", GONE)?;
+        app.wait_for(&format!("id:{pane}"))?;
+        app.wait_for_gone("label:Settings", GONE)?;
     }
+    app.press_ready("label:Today")?;
+    app.press_ready("label:Settings")?;
+    app.wait_for("label:/^Appearance, /")?;
+    app.press_ready("label:Back")?;
+    app.wait_for_gone("label:/^Appearance, /", GONE)?;
     Ok(())
 }
 

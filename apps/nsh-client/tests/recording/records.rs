@@ -26,7 +26,7 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     let (mut app, _) = start_in(Some(dir.path()), meal_entries(&seed), None);
     app.wait_for("Rice")?;
     app.press_ready("Rice")?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("Edit meal")?;
     // Choosing a date does not change the meal before confirmation.
     app.press_ready("label:/^Day, /")?;
@@ -326,7 +326,7 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
         .find(|n| n.test_id.as_deref() == Some("task-sheet"))
         .unwrap();
     assert!(
-        detail.bounds.size.height.0 > 500.0,
+        detail.bounds.size.height.0 > 400.0,
         "read-only details use the screen without reserving a keyboard: {:?}",
         detail.bounds
     );

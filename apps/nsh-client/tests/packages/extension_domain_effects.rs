@@ -414,7 +414,7 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.wait_for("text:Pending · 1")?;
     app.press_ready("Ledger item 09")?;
     app.wait_for("task-sheet >> text:Spending")?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "14.20")?;

@@ -92,7 +92,6 @@ function ReadingBlockView(props: {
     return (
       <ActionRow
         label={row.question}
-        subtitle={tr("继续追问")}
         id={`reading-follow-up-${index}`}
         disabled={props.disabled}
         run={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
@@ -149,7 +148,7 @@ function ReadingContent(props: {
         if (props.compact) {
           return (
             <DesignText variant="caption" tone="muted">
-              {tr("只发送两期汇总数字；数字由应用计算。")}
+              {tr("只发送两期汇总数字。")}
             </DesignText>
           );
         }
@@ -272,7 +271,7 @@ function ReadingContent(props: {
               </Footnote>
             )}
             <Footnote>
-              {tr("%{date} · %{by} · 查看来源可核对生成时的数字。", {
+              {tr("%{date} · %{by}", {
                 date: status.generated_on,
                 by: status.by,
               })}
@@ -544,9 +543,6 @@ export function ReadingPage(props: PageProps) {
           ask={(question) => execute({ type: "ask", question })}
           disabled={!reading.data()}
         />
-        <Footnote>
-          {tr("提问会打开尚未发送的对话；输入「记一下：…」可为本期末日添加笔记，须先确认。")}
-        </Footnote>
         <QuestionCapsules
           ask={(text) => execute({ type: "ask", question: text })}
           disabled={!reading.data()}

@@ -726,7 +726,7 @@ pub fn page(initial: Option<&str>) -> NavPage {
                                 view().child(event_row(item, true)).children((index + 1 < total).then(|| hairline(0.0)))
                             })).into_element()
                         }))
-                        .child(when(move || !query_failed.get() && !events.get().is_empty(), move || text(move || format!("{} {} · {}", events.get().len(), copy("events shown", "条记录"), copy("Newest first · export for full history", "最新优先 · 导出查看完整历史"))).typo(Type::Subhead).text_color(color::muted())))
+                        .child(when(move || !query_failed.get() && !events.get().is_empty(), move || text(move || format!("{} {}", events.get().len(), copy("events shown", "条记录"))).typo(Type::Subhead).text_color(color::muted())))
                         .child(when(move || status.get().is_some_and(|s| s.dropped > 0 || s.suppressed > 0), move || text(move || {
                             let s = status.get().unwrap_or_default();
                             format!("{} {} · {} {}", copy("Dropped", "拥塞丢弃"), s.dropped, copy("Repeated", "重复合并"), s.suppressed)

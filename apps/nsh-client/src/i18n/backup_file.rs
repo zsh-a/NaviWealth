@@ -38,13 +38,6 @@ impl Strings {
             "Backup file exported"
         }
     }
-    pub fn backup_export_never(&self) -> &'static str {
-        if self.zh() {
-            "还没有导出过备份文件"
-        } else {
-            "No backup file exported yet"
-        }
-    }
     /// When a backup file last left the app.
     pub fn backup_last_export(&self, when: &str) -> String {
         if self.zh() {

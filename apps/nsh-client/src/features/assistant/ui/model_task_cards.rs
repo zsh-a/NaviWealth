@@ -104,12 +104,9 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
             },
         ))
         .child(
-            text(copy(
-                "AI-generated result · recorded in this task",
-                "AI 生成结果 · 已记录于此任务",
-            ))
-            .typo(Type::Caption)
-            .text_color(color::muted()),
+            text(copy("AI-generated", "AI 生成"))
+                .typo(Type::Caption)
+                .text_color(color::muted()),
         )
         .into_element()
 }

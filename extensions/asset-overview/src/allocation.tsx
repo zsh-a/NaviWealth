@@ -376,12 +376,6 @@ export function AllocationPage(props: {
                 links={chart()?.links ?? []}
                 onNodePress={(node) => chart()?.onNodePress(node)}
               />
-              {() => {
-                const members = data().members;
-                return selected() && members && members.total > members.items.length ? (
-                  <Caption text={tr("图中展示主要成员，其余成员合并为一项。完整列表见下方。")} />
-                ) : null;
-              }}
             </If>
             {chart() === null && (
               <Caption

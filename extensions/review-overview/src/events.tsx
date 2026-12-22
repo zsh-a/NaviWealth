@@ -164,7 +164,6 @@ export function EventsPage(props: PageProps) {
               <Panel focus title={tr("事件类型")}>
                 {rows().length ? (
                   <Stack gap={8}>
-                    <Footnote>{tr("共 %{v} 个类型", { v: query.total() })}</Footnote>
                     <ContinuousList
                       items={rows()}
                       keyExtractor={(row) => JSON.stringify([row.event.owner, row.event.kind])}

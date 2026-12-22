@@ -425,7 +425,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("id:native-records-record-day")?;
     app.press_ready("Expense today-7")?;
     app.wait_for("task-sheet >> text:Spending")?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "14.20")?;
@@ -446,8 +446,8 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.press_ready("label:Back")?;
     app.wait_for("id:native-today-overview")?;
     tab::press(&mut app, "pane-today", "id:extension-action-body")?;
-    app.wait_for("text:Body metrics")?;
-    app.wait_for("Edit weight")?;
+    app.wait_for("task-sheet >> text:Weight")?;
+    app.wait_for("label:Edit weight")?;
     app.wait_for("text:25.0%")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;

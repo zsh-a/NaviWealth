@@ -261,16 +261,6 @@ fn questions(
                 }))
         }))
         .child(
-            text(|| {
-                copy(
-                    "Choose an option, or add your answer in the message below.",
-                    "选择选项，或在下方输入补充回答。",
-                )
-            })
-            .typo(Type::Caption)
-            .text_color(color::muted()),
-        )
-        .child(
             view()
                 .flex_row()
                 .flex_wrap()

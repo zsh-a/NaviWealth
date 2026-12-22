@@ -66,7 +66,7 @@ fn open_expense(app: &mut Headless) -> Result<(), String> {
     // Today shows only the latest record; Records lists them all.
     app.press_ready("label:Records")?;
     tab::press(app, "pane-records", "text:Lunch shop")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("Save transaction")?;
     assert!(!app.shows("Add account"));
     Ok(())
@@ -83,7 +83,7 @@ fn expense_income_and_transfer_share_one_balanced_persistent_journal() -> Result
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
     tab::press(&mut app, "pane-records", "text:Employer")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "100.00")?;
@@ -142,7 +142,7 @@ fn invalid_money_does_not_change_saved_record_and_cancel_discards_edits() -> Res
     app.press_ready("task-header >> label:Back")?;
     app.wait_for_gone("Save transaction", GONE)?;
     app.wait_for("task-sheet >> text:Spending")?;
-    app.press_ready("task-sheet >> text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     // Reopening must not resurrect the discarded amount or its dirty guard.
     app.on_dialog(|_| panic!("the reopened draft should be clean"));
@@ -161,7 +161,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
     tab::press(&mut app, "pane-records", "text:Lunch shop")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     let previous = today().plus_days(-1);
     app.press_ready("Date")?;
     app.press_ready("Yesterday")?;
@@ -197,15 +197,14 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
 }
 
 #[test]
-fn save_stays_above_keyboard_and_scrolled_delete_cancel_keeps_unsaved_changes() -> Result<(), String>
-{
+fn save_stays_above_keyboard_and_cancelled_delete_keeps_the_record() -> Result<(), String> {
     use nsh_core::geometry::{Points, Size};
     let dir = tempfile::tempdir().unwrap();
     seed_expense(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Records")?;
     tab::press(&mut app, "pane-records", "text:Lunch shop")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     app.set_viewport(Size::new(Points(360.0), Points(640.0)))?;
     app.set_environment("large text with keyboard", |env| {
@@ -221,26 +220,28 @@ fn save_stays_above_keyboard_and_scrolled_delete_cancel_keeps_unsaved_changes() 
     assert!(footer.bounds.origin.y.0 >= 0.0);
     assert!(footer.bounds.origin.y.0 + footer.bounds.size.height.0 <= 360.5);
     assert!(footer.bounds.size.height.0 >= 48.0);
-    assert!(!app.shows("id:task-header >> label:Delete transaction"));
+    // Deleting stays in the record's menu, away from Save.
+    assert!(!app.shows("label:Delete transaction"));
     app.clear_ready("label:Amount")?;
     app.type_ready("label:Amount", "42.25")?;
-    app.on_dialog(|dialog| {
-        assert_eq!(dialog.title.as_deref(), Some("Delete this transaction?"));
-        let summary = dialog.message.as_deref().unwrap();
-        assert!(summary.contains("Lunch shop"));
-        assert!(summary.contains("31.50"));
-        assert!(summary.contains("Cash"));
-        assert!(!summary.contains("42.25"));
-        DialogAnswer::Press("Cancel".into())
-    });
-    press_delete(&mut app)?;
-    assert_eq!(stored(dir.path())[0].postings[0].amount.abs(), 3150);
     app.set_environment("keyboard dismissed", |env| {
         env.keyboard_height = Points(0.0)
     })?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     assert_eq!(stored(dir.path())[0].postings[0].amount.abs(), 4225);
+    tab::press(&mut app, "pane-records", "text:Lunch shop")?;
+    app.press_ready("id:record-more")?;
+    app.on_dialog(|dialog| {
+        assert_eq!(dialog.title.as_deref(), Some("Delete this transaction?"));
+        let summary = dialog.message.as_deref().unwrap();
+        assert!(summary.contains("Lunch shop"));
+        assert!(summary.contains("42.25"));
+        assert!(summary.contains("Cash"));
+        DialogAnswer::Press("Cancel".into())
+    });
+    press_delete(&mut app)?;
+    assert_eq!(stored(dir.path()).len(), 1);
     Ok(())
 }
 
@@ -254,12 +255,12 @@ fn failed_delete_and_failed_undo_can_retry_without_partial_postings() -> Result<
     db.execute_batch("CREATE TRIGGER reject_delete BEFORE DELETE ON finance_postings WHEN OLD.position=1 BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
     app.press_ready("label:Records")?;
     tab::press(&mut app, "pane-records", "text:Lunch shop")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-more")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     press_delete(&mut app)?;
     app.wait_for("Could not delete this record. Please try again.")?;
     assert_eq!(stored(dir.path()), original);
-    assert!(app.shows("Save transaction"));
+    app.wait_for("label:Delete transaction")?;
     db.execute_batch("DROP TRIGGER reject_delete").unwrap();
     press_delete(&mut app)?;
     app.wait_for("Transaction deleted")?;
@@ -283,7 +284,7 @@ fn undo_refuses_to_overwrite_a_newer_transaction_with_the_same_identity() -> Res
     let mut newer = stored(dir.path())[0].clone();
     app.press_ready("label:Records")?;
     tab::press(&mut app, "pane-records", "text:Lunch shop")?;
-    app.press_ready("text:Edit")?;
+    app.press_ready("id:record-more")?;
     app.on_dialog(|_| DialogAnswer::Press("Delete transaction".into()));
     press_delete(&mut app)?;
     app.wait_for("Transaction deleted")?;

@@ -133,7 +133,7 @@ fn existing_unclassified_account_can_set_its_purpose_without_renaming() -> Resul
     app.press_ready("label:Assets")?;
     app.wait_for("text:Metro")?;
     app.press_ready("text:Metro")?;
-    app.wait_for("text:Asset account · CNY")?;
+    app.wait_for("text:CNY")?;
     app.wait_for("id:extension-action-account-edit-account")?;
     app.press_ready("id:extension-action-account-edit-account")?;
     app.wait_for("label:Account name")?;

@@ -13,6 +13,7 @@ test("Create and open a pinned skill without sending it", async () => {
     await app.press(target);
   };
   await tap("label:Personal Agent");
+  await tap("label:Threads");
   await tap("text:Local analysis & plans");
   await tap("text:Plans");
   await tap("text:New skill");

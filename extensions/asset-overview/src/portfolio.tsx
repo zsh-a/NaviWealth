@@ -193,11 +193,7 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
       loan: tr("借款"),
     };
     const details = [
-      row.purpose
-        ? purposes[row.purpose]
-        : row.kind === "liability"
-          ? tr("负债账户")
-          : tr("资金账户"),
+      row.purpose ? purposes[row.purpose] : "",
       row.archived ? tr("已归档") : "",
       row.balance_minor === null || row.checked_day ? "" : tr("账面变动 · 未核对"),
       row.currency !== "CNY" && !row.fx_day && row.balance_minor !== null
@@ -212,7 +208,7 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
       <ActionRow
         label={row.name}
         sharedTitle={`asset:account:${row.id}`}
-        subtitle={details}
+        subtitle={details || undefined}
         value={
           row.balance_minor === null
             ? tr("未设置余额")

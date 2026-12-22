@@ -289,7 +289,11 @@ export function RatesPage(props: {
         disabled: props.rates.previous(),
       }}
       secondary={canRetry() ? retry() : canRefresh() ? refresh() : null}
-      shortcuts={canRetry() && canRefresh() ? [refresh()] : []}
+      menu={
+        canRetry() && canRefresh()
+          ? { label: tr("更多操作"), id: "rate-more", items: [refresh()] }
+          : null
+      }
     >
       {() =>
         props.data.affected !== null && props.data.affected.total > 0 ? (

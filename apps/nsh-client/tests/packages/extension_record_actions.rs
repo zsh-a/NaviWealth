@@ -81,7 +81,7 @@ export function Page(props){{
     app.press_ready("Open extension page")?;
     app.wait_for("Open saved weight")?;
     press_ready(&mut app, "Open saved weight")?;
-    app.wait_for("Edit weight")?;
+    app.wait_for("label:Edit weight")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for("Edit saved weight")?;
     press_ready(&mut app, "Edit saved weight")?;

@@ -56,7 +56,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     ready(&mut app, "text:咖啡")?;
-    app.wait_for("task-sheet >> text:Details")?;
+    app.wait_for("task-sheet >> text:Source")?;
     // The extension worker can open native confirmation after the press
     // step returns. Observe the actual dialog before answering it.
     app.answer_dialogs_myself();
@@ -526,7 +526,7 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     event_records(&mut app)?;
     app.wait_for("text:Manage trackers")?;
     app.press_ready("text:Reading")?;
-    app.press_ready("text:Edit record")?;
+    app.press_ready("id:record-edit")?;
     app.clear_ready("label:Value")?;
     app.type_ready("label:Value", "27")?;
     app.press_ready("text:Save changes")?;

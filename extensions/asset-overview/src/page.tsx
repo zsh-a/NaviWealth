@@ -112,22 +112,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
     ];
   });
   return actionOwner(props, native, () => (
-    <AssetScreen
-      title={tr("资产")}
-      toolbar={[
-        ...toolbarTools(),
-        ...(props.scope.type === "tab"
-          ? [
-              {
-                label: tr("设置"),
-                id: "settings",
-                run: { type: "open-settings" as const },
-                icon: "settings" as const,
-              },
-            ]
-          : []),
-      ]}
-    >
+    <AssetScreen title={tr("资产")} toolbar={toolbarTools()}>
       <TabQueryContent
         query={portfolio}
         render={(data) => (

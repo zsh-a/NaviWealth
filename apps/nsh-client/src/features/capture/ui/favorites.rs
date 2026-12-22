@@ -25,80 +25,32 @@ const PHOTO: f32 = 96.0;
 fn favorites_row(
     day: impl Fn() -> Option<Day> + Copy + 'static,
     close: impl Fn() + Copy + 'static,
+    editing: Signal<bool>,
 ) -> impl IntoElement {
-    let editing = signal(false);
-    // Leaving with no favorites left ends editing.
-    effect(move || {
-        if !favorites::any() {
-            untracked(|| editing.set(false));
-        }
-    });
     when(favorites::any, move || {
-        view()
-            .gap_3()
-            .child(
-                view()
-                    .flex_row()
-                    .items_baseline()
-                    .justify_between()
-                    .gap_3()
-                    .px(px(2.0))
-                    .child(
-                        text(move || {
-                            day().map_or_else(
-                                || s().favorites.to_owned(),
-                                |d| {
-                                    format!(
-                                        "{} · {}",
-                                        s().favorites,
-                                        s().axis_date(d, d.0.year() != clock::today().0.year())
-                                    )
-                                },
-                            )
-                        })
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .typo(Type::Headline)
-                        .text_color(color::ink())
-                        .role(AccessibilityRole::Header),
-                    )
-                    .child(
-                        button()
-                            .on_press(move || editing.update(|e| *e = !*e))
-                            .min_h(px(size::TOUCH))
-                            .px(px(6.0))
-                            .justify_center()
-                            .child(
-                                text(move || if editing.get() { s().done } else { s().edit })
-                                    .typo(Type::Subhead)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(color::ink()),
-                            ),
-                    ),
-            )
-            .child(
-                scroll()
-                    .horizontal()
-                    .scrollbar(false)
-                    .test_id("favorites")
-                    .mx(px(-space::GUTTER))
-                    .child(
-                        view()
-                            .flex_row()
-                            .gap(px(10.0))
-                            .px(px(space::GUTTER))
-                            .child(each(
-                                favorites::all,
-                                |favorite| favorite.id.clone(),
-                                move |favorite, _| {
-                                    dynamic(move || {
-                                        let current = favorite.get();
-                                        untracked(|| tile(current, day, close, editing))
-                                    })
-                                },
-                            )),
-                    ),
-            )
+        view().gap_3().child(
+            scroll()
+                .horizontal()
+                .scrollbar(false)
+                .test_id("favorites")
+                .mx(px(-space::GUTTER))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(px(10.0))
+                        .px(px(space::GUTTER))
+                        .child(each(
+                            favorites::all,
+                            |favorite| favorite.id.clone(),
+                            move |favorite, _| {
+                                dynamic(move || {
+                                    let current = favorite.get();
+                                    untracked(|| tile(current, day, close, editing))
+                                })
+                            },
+                        )),
+                ),
+        )
     })
 }
 
@@ -107,34 +59,64 @@ pub(crate) fn sheet(
     open: Signal<bool>,
     day: impl Fn() -> Option<Day> + Copy + 'static,
 ) -> impl IntoElement {
-    use crate::{i18n::catalog::copy, ui::Btn};
-    crate::ui::sheet::bottom_sheet(
+    use crate::{
+        i18n::catalog::copy,
+        ui::sheet::{SheetMode, sheet_close, task_sheet},
+    };
+    let close = move || open.set(false);
+    let editing = signal(false);
+    // Closing, or leaving with no favorites left, ends editing.
+    effect(move || {
+        if !open.get() || !favorites::any() {
+            untracked(|| editing.set(false));
+        }
+    });
+    let title = move || {
+        day()
+            .map_or_else(
+                || s().favorites.to_owned(),
+                |d| {
+                    format!(
+                        "{} · {}",
+                        s().favorites,
+                        s().axis_date(d, d.0.year() != clock::today().0.year())
+                    )
+                },
+            )
+            .into()
+    };
+    let header = view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .child(crate::ui::sheet::header_title(title, None))
+        .child(when(favorites::any, move || {
+            button()
+                .on_press(move || editing.update(|e| *e = !*e))
+                .min_h(px(size::TOUCH))
+                .px(px(6.0))
+                .justify_center()
+                .child(
+                    text(move || if editing.get() { s().done } else { s().edit })
+                        .typo(Type::Callout)
+                        .text_color(color::accent_ink()),
+                )
+        }))
+        .child(sheet_close(|| s().close.into(), close));
+    task_sheet(
         move || open.get(),
-        move || open.set(false),
-        view()
-            .relative()
-            .min_h(px(160.0))
-            .justify_between()
-            .gap_3()
-            .child(
-                when(favorites::any, move || {
-                    favorites_row(day, move || open.set(false))
-                })
-                .otherwise(|| {
-                    text(copy(
-                        "Save a meal as a favorite from its details, then log it again here.",
-                        "在餐食详情中点「存为常吃」，下次就能在这里快速记录。",
-                    ))
-                    .typo(Type::Body)
-                    .text_color(color::muted())
-                }),
-            )
-            .child(
-                Btn::ghost()
-                    .label(|| s().close.into())
-                    .on_press(move || open.set(false)),
-            )
-            .child(crate::ui::toast::toast_view(|| 52.0)),
+        close,
+        || SheetMode::Compact,
+        header,
+        when(favorites::any, move || favorites_row(day, close, editing)).otherwise(|| {
+            text(copy(
+                "Save a meal as a favorite from its details, then log it again here.",
+                "在餐食详情的「更多操作」里点「存为常吃」，下次就能在这里快速记录。",
+            ))
+            .typo(Type::Body)
+            .text_color(color::muted())
+        }),
+        view(),
     )
 }
 

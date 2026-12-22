@@ -78,14 +78,16 @@ pub(crate) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
         }
     };
     let tools = crate::features::records::ui::detail::RecordTools::new("transaction", t.id.clone());
-    let header = tools.header(move || kind.into(), view(), close);
+    let when = s().long_date(Day(t.at.date()));
+    let header = tools.header(
+        move || kind.into(),
+        move || when.clone().into(),
+        None,
+        close,
+    );
+    let record = stored(t.id.clone());
     let body = view()
         .gap_4()
-        .child(
-            text(s().long_date(Day(t.at.date())))
-                .typo(Type::Body)
-                .text_color(color::muted()),
-        )
         .children(t.own_postings().map(|p| {
             view()
                 .gap_2()
@@ -100,12 +102,29 @@ pub(crate) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
                     p.account.currency(),
                 ))
         }))
+        .child(own.map(|account| {
+            crate::shell::components::detail_kit::linked_fact(
+                s().view_account.to_owned(),
+                String::new(),
+                move || {
+                    if !asking.get_untracked() {
+                        crate::shell::presentation::follow(
+                            crate::shell::presentation::Detail::Transaction(record.get()),
+                            crate::shell::presentation::Link::Page(Route::Account(
+                                account.to_string(),
+                            )),
+                            close,
+                        );
+                    }
+                },
+            )
+        }))
         .child(
             text(|| s().balance_readonly)
                 .typo(Type::Body)
                 .text_color(color::muted()),
         );
-    let delete = crate::shell::components::detail_kit::delete_action(
+    let delete = crate::shell::components::detail_kit::menu_delete(
         || s().revoke_balance.into(),
         move || asking.get(),
         move || {
@@ -117,31 +136,7 @@ pub(crate) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
             )
         },
     );
-    let record = stored(t.id.clone());
-    let action = view()
-        .gap_2()
-        .child(crate::ui::field::note(
-            move || error.get().map(Into::into),
-            || true,
-        ))
-        .child(
-            tools.actions(
-                Btn::primary()
-                    .label(|| s().view_account.into())
-                    .disabled(move || asking.get())
-                    .on_press(move || {
-                        if let Some(a) = &own {
-                            crate::shell::presentation::follow(
-                                crate::shell::presentation::Detail::Transaction(record.get()),
-                                crate::shell::presentation::Link::Page(Route::Account(
-                                    a.to_string(),
-                                )),
-                                close,
-                            );
-                        }
-                    }),
-            ),
-        );
+    let action = crate::ui::field::note(move || error.get().map(Into::into), || true);
     crate::ui::sheet::track_record_scroll();
     crate::ui::sheet::task_sheet(
         move || open.get().is_some(),

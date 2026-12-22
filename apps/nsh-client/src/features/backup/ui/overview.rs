@@ -327,14 +327,6 @@ pub fn backup_page() -> NavPage {
                     view()
                         .gap_2()
                         .child(
-                            view()
-                                .flex_row()
-                                .gap_2()
-                                .style_when(
-                                    || font_scale() > 1.2 || window().width.0 < 350.0,
-                                    |s| s.flex_col(),
-                                )
-                                .child(
                                     Btn::primary()
                                         .label(|| {
                                             if !backing_up() && matches!(backup::status(), Status::Failed(Failure::Network | Failure::Server(_))) {
@@ -350,16 +342,6 @@ pub fn backup_page() -> NavPage {
                                                 let _ = backup::backup_now(true).await;
                                             })
                                         })
-                                        .flex_1(),
-                                )
-                                .child(
-                                    Btn::secondary()
-                                        .label(|| copy("Backup history","备份历史").into())
-
-                                        .disabled(backup::busy)
-                                        .on_press(list)
-                                        .flex_1(),
-                                ),
                         )
                         .child(crate::ui::toggle::bound_switch(
                             backup::automatic_enabled,
@@ -407,21 +389,22 @@ pub fn backup_page() -> NavPage {
                             .text_color(color::muted()),
                         )
                 }))
-                .child(when(
-                    || backup::has_folder() && !backup::configured(),
-                    move || {
-                        Btn::secondary()
-                            .label(|| copy("Backup history","备份历史").into())
-
-                            .disabled(backup::busy)
-                            .on_press(list)
-                    },
-                ))
         }))
-        .child(when(
-            backup::has_folder,
-            crate::features::settings::ui::overview::row_divider,
-        ))
+        .child(when(backup::has_folder, move || {
+            view()
+                .child(settings_kit::row_divider())
+                .child(
+                    entry_list_row(
+                        Icon::Refresh,
+                        || copy("Backup history", "备份历史"),
+                        String::new,
+                        color::muted,
+                        list,
+                    )
+                    .disabled(backup::busy),
+                )
+                .child(settings_kit::row_divider())
+        }))
         .child(entry_list_row(
             Icon::Server,
             || copy("WebDAV folder", "WebDAV 文件夹"),
@@ -486,10 +469,13 @@ pub fn backup_page() -> NavPage {
                     }))
             }))
             .child(settings_kit::section(||copy("On this phone","本机"),crate::features::storage::ui::entry()))
-            .child(settings_kit::section(|| s().backup_group_file(), file_group(restore,action)))
-            .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), view().gap_2().child(cloud)
+            .child(view().gap_2()
+                .child(crate::ui::surface::group_label(|| s().backup_group_file()))
+                .child(file_group(restore, action)))
+            .child(view().gap_2()
+                .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), cloud))
                 .child(text(|| copy("Only encrypted backups are uploaded to your WebDAV folder. Restore downloads the file you choose.", "仅上传加密备份至你的 WebDAV 文件夹；恢复时下载你选择的备份。"))
-                    .typo(Type::Subhead).text_color(color::muted()).px_1())))
+                    .typo(Type::Subhead).text_color(color::muted())))
             .child(settings_kit::section(|| copy("Protection", "备份保护"), view().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || s().backup_passphrase,
                     || if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },

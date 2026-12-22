@@ -58,7 +58,6 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
         : change_30d_minor;
     const { purpose } = account;
     const currency = account.currency;
-    const kind = account.kind === "asset" ? tr("资产账户") : tr("负债账户");
     return (
       <Stack gap={8}>
         <View
@@ -82,7 +81,7 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
             }
           />
           <Caption
-            text={`${purpose === null ? kind : PURPOSES[purpose]} · ${currency}${account.archived ? tr(" · 已归档") : ""}`}
+            text={`${purpose === null ? "" : `${PURPOSES[purpose]} · `}${currency}${account.archived ? tr(" · 已归档") : ""}`}
           />
         </View>
         {account.balance_minor !== null && (
