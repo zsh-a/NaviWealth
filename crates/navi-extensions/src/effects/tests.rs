@@ -187,6 +187,7 @@ fn portfolio_value(day: &str) -> Value {
         "missing_currencies":[],"archived_account_count":0,"closed_holding_count":0,"quote_refresh":"idle","comparison":null,
         "accounts":{"offset":0,"limit":16,"total":0,"items":[]},
         "holdings":{"offset":0,"limit":16,"total":0,"items":[]},
+        "watchlist":[],
         "debts":{"offset":0,"limit":16,"total":0,"items":[]},
         "cash_subtotal":{"minor":null,"missing_currencies":[]},
         "holdings_subtotal":{"minor":null,"missing_currencies":[]},

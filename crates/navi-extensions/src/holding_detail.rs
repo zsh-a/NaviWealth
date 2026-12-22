@@ -23,10 +23,11 @@ pub type HoldingOverlay = (Option<String>, Option<(String, String)>);
 /// 16 trades (955 each), binding, valuation and provenance.
 pub const MAX_HOLDING_DETAIL_RESULT_BYTES: usize = 112 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HoldingPeriod {
     Week,
+    #[default]
     Month,
     Quarter,
     YearToDate,
@@ -167,6 +168,10 @@ fn gross(quantity: i64, price: i64) -> Option<i64> {
 }
 
 impl HoldingPeriod {
+    pub(crate) fn is_month(&self) -> bool {
+        *self == Self::Month
+    }
+
     pub(crate) fn expected_start(self, today: Date) -> Option<Date> {
         match self {
             Self::Week => Some(today.saturating_sub(Span::new().days(6))),
@@ -564,7 +569,7 @@ pub(crate) mod tests {
             json!({"day":"2026-12-05","price_scaled":"15000000","source":"tencent"}),
         ];
         serde_json::from_value(json!({
-            "day":"2026-12-06","holding":{"id":"stock-1","name":"Stock","currency":"USD","quantity_scaled":"2000000","cost_minor":"2500","value_minor":"3000","unrealized_minor":"500","unrealized_tenths":"200","binding":{"market":"us_stock","symbol":"ABC","currency":"USD"},"quote_day":"2026-12-05","price_scaled":"15000000","quote_source":"tencent","basis":"quote","fx_day":"2026-12-05","fx_source":"manual"},
+            "day":"2026-12-06","holding":{"id":"stock-1","name":"Stock","currency":"USD","quantity_scaled":"2000000","cost_minor":"2500","value_minor":"3000","unrealized_minor":"500","unrealized_tenths":"200","binding":{"market":"us_stock","symbol":"ABC","currency":"USD"},"quote_day":"2026-12-05","price_scaled":"15000000","quote_source":"tencent","previous_close":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"manual"},
             "average_price_scaled":"12500000","realized_minor":"-100","dividends_minor":"200","closed_at":null,"realized_total_minor":"100",
             "quote_observation":{"observed_at":"2026-12-05T13:30:00Z","previous_close":false,"earlier":true},
             "period":"month","from":"2026-11-07","to":"2026-12-06",

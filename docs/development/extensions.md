@@ -116,6 +116,16 @@ return (
 - Keep the result mounted at full opacity. `QueryContent` delays the initial skeleton by 160 ms. For inline refresh feedback, `useSwitchHint(history)` returns `"updating"` after that delay, `"failed"` on failure, or `null`. The delay is visual only. Gate commands on the displayed identity or the exact requested data, never on a hint.
 - Money arrives as exact minor-unit or millionth strings (`BigInt` for exact comparisons); missing observations stay `null` rather than zero.
 
+Use `DetailPage` from `naviwealth-sdk/assets/detail` for a page about one
+holding, account, series or rate: pass the headline as `summary`, the plot as
+`chart`, its period control as `range`, key figures as `facts` and commands as
+`primary`, `secondary` and `shortcuts`; records are its children. Give `Page` a
+toolbar item with `menu` for actions used too rarely for their own icon.
+
+On the Assets tab, `asset-history` accepts only the `all` period. Read a year
+or less through `portfolio-history`. Shorter periods and gaps of
+`asset-history` need the history page's scope.
+
 For expandable details, put the trigger inside `Reveal` and pass the details as
 `content`. Bind `open`, the trigger's `accessibilityState.expanded` and
 `DisclosureChevron.expanded` to one signal. The native region clips content

@@ -18,7 +18,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import { type JSX, type Signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
-import { HistoryPlot } from "./history";
+import { HistoryPage } from "./history";
 import { tr } from "./i18n";
 
 export type SnapshotPeriod = NaviExtension.HoldingPeriod;
@@ -110,28 +110,28 @@ export function SnapshotHistoryView(props: {
   gaps: AssetPages<NaviExtension.SnapshotGap>;
 }): JSX.Element {
   return (
-    <Stack testID="native-snapshot-history" gap={20}>
-      <If
-        when={props.data.period === "all" && props.data.page.total < 2}
-        else={
-          <>
-            <HistoryPlot
-              changePeriod={(value) => {
-                if (value !== "day" && value !== "comparison") {
-                  props.changePeriod(value);
-                }
-              }}
-              data={props.data}
-              inspection={props.inspection}
-              requested={props.requested}
-              resource={props.snapshots}
-            />
-            <SnapshotGapDays page={props.data.gaps} list={props.gaps} />
-            <Hairline />
-            <SnapshotList list={props.snapshots} />
-          </>
-        }
-      >
+    <If
+      when={props.data.period === "all" && props.data.page.total < 2}
+      else={
+        <HistoryPage
+          testID="native-snapshot-history"
+          changePeriod={(value) => {
+            if (value !== "day" && value !== "comparison") {
+              props.changePeriod(value);
+            }
+          }}
+          data={props.data}
+          inspection={props.inspection}
+          requested={props.requested}
+          resource={props.snapshots}
+        >
+          <SnapshotGapDays page={props.data.gaps} list={props.gaps} />
+          <Hairline />
+          <SnapshotList list={props.snapshots} />
+        </HistoryPage>
+      }
+    >
+      <View testID="native-snapshot-history">
         {() => {
           const row = props.data.page.items[0];
           if (!row) {
@@ -160,8 +160,8 @@ export function SnapshotHistoryView(props: {
             </FocusBand>
           );
         }}
-      </If>
-    </Stack>
+      </View>
+    </If>
   );
 }
 

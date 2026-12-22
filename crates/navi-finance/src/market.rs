@@ -3,7 +3,10 @@ use crate::{
     catalog,
     holdings::{Book, Quote},
 };
-use jiff::{Timestamp, civil::Date};
+use jiff::{
+    Timestamp,
+    civil::{Date, Weekday},
+};
 use navi_storage::sqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
@@ -70,6 +73,17 @@ pub fn trading_date(at: Timestamp, currency: &str) -> Date {
         jiff::tz::TimeZone::fixed(jiff::tz::Offset::from_hours(8).expect("fixed offset"))
     })
     .date()
+}
+
+/// Whether `next` can be the first session after `previous`. No exchange holiday
+/// calendar is bundled, so any skipped weekday counts as a missing session.
+pub fn adjacent_sessions(previous: Date, next: Date) -> bool {
+    previous <= next
+        && previous
+            .series(jiff::Span::new().days(1))
+            .skip(1)
+            .take_while(|day| *day < next)
+            .all(|day| matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday))
 }
 
 /// Same exchange inference as the A-share SDK; unsupported prefixes stay unsupported.

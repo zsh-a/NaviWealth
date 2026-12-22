@@ -8,11 +8,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::io::{civil, exact_integer, required_nullable};
 
-/// Compact upper bound for all three Portfolio pages. The conservative
-/// maximal encoding is 86,683 bytes (32 maximal 1,497-byte account/debt
-/// rows, 16 maximal 2,288-byte holdings, aggregate metadata and delimiters).
-/// Includes escaped native IDs, four-byte labels and maximal provenance.
-pub const MAX_PORTFOLIO_RESULT_BYTES: usize = 96 * 1024;
+/// Compact upper bound for all three Portfolio pages and the watchlist. The
+/// conservative maximal encoding is under 128,000 bytes (32 maximal 1,497-byte
+/// account/debt rows, 32 maximal 2,360-byte holdings and watched securities,
+/// aggregate metadata and delimiters). Includes escaped native IDs, four-byte
+/// labels and maximal provenance.
+pub const MAX_PORTFOLIO_RESULT_BYTES: usize = 128 * 1024;
+
+/// Watched securities listed beside the holdings; the native list has them all.
+pub const MAX_PORTFOLIO_WATCHLIST: usize = 16;
 
 /// Requests one bounded page; an offset past the current total returns no items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,11 +111,21 @@ pub struct PortfolioHolding {
     pub price_scaled: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub quote_source: Option<String>,
+    /// Close of the session before a current provider quote, when known.
+    #[serde(deserialize_with = "required_nullable")]
+    pub previous_close: Option<PortfolioClose>,
     pub basis: String,
     #[serde(deserialize_with = "required_nullable")]
     pub fx_day: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub fx_source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioClose {
+    pub day: String,
+    pub price_scaled: String,
 }
 
 /// Today's aggregate CNY valuation and independent, paginated native rows.
@@ -126,6 +140,8 @@ pub struct PortfolioResult {
     pub missing_currencies: Vec<String>,
     pub accounts: Page<PortfolioAccount>,
     pub holdings: Page<PortfolioHolding>,
+    /// Watched securities without a current position, most recent first.
+    pub watchlist: Vec<PortfolioHolding>,
     pub debts: Page<PortfolioAccount>,
     pub cash_subtotal: PortfolioSubtotal,
     pub holdings_subtotal: PortfolioSubtotal,
@@ -354,6 +370,18 @@ impl PortfolioHolding {
         }
         if let Some(binding) = &self.binding {
             binding.check(&self.currency)?;
+        }
+        if let Some(close) = &self.previous_close {
+            let quoted = self.quote_day.as_deref().and_then(civil);
+            if self.quote_source.as_deref().is_none_or(|s| s == "manual")
+                || !exact_integer(&close.price_scaled)
+                || close.price_scaled.starts_with(['-', '0'])
+                || !civil(&close.day)
+                    .zip(quoted)
+                    .is_some_and(|(day, quoted)| day < quoted)
+            {
+                return Err("previous close disagrees with the current quote".into());
+            }
         }
         Ok(())
     }
@@ -605,6 +633,15 @@ impl PortfolioResult {
                 return Err("duplicate portfolio holding identity".into());
             }
         }
+        if self.watchlist.len() > MAX_PORTFOLIO_WATCHLIST {
+            return Err("portfolio watchlist is too long".into());
+        }
+        for watched in &self.watchlist {
+            watched.check(day)?;
+            if watched.quantity_scaled != "0" || !holding_ids.insert(&watched.id) {
+                return Err("portfolio watchlist repeats a held security".into());
+            }
+        }
         Ok(())
     }
 }
@@ -677,9 +714,59 @@ pub(crate) mod tests {
             "holdings":{"offset":0,"limit":1,"total":9,"items":[{
                 "id":"stock","name":"Stock","currency":"USD","quantity_scaled":"123000000",
                 "cost_minor":"13900","value_minor":"14900","unrealized_minor":"1000","unrealized_tenths":"72","binding":null,"quote_day":"2026-12-05","price_scaled":"120000",
-                "quote_source":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"provider"
-            }]}
+                "quote_source":null,"previous_close":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"provider"
+            }]},
+            "watchlist":[]
         })
+    }
+
+    #[test]
+    fn previous_closes_and_watched_rows_are_consistent_with_quotes() {
+        let mut value = serde_json::from_value::<PortfolioResult>(example()).unwrap();
+        let close = |day: &str, price: &str| {
+            Some(PortfolioClose {
+                day: day.into(),
+                price_scaled: price.into(),
+            })
+        };
+        let row = &mut value.holdings.items[0];
+        row.quote_source = Some("tencent".into());
+        row.previous_close = close("2026-12-04", "110000");
+        let watched = PortfolioHolding {
+            id: "watched".into(),
+            quantity_scaled: "0".into(),
+            cost_minor: "0".into(),
+            value_minor: "0".into(),
+            unrealized_minor: None,
+            unrealized_tenths: None,
+            basis: "cost".into(),
+            ..row.clone()
+        };
+        value.watchlist = vec![watched.clone()];
+        value.check("2026-12-06").unwrap();
+        for (source, previous) in [
+            (Some("tencent"), close("2026-12-05", "110000")),
+            (Some("tencent"), close("2026-12-04", "0")),
+            (Some("tencent"), close("2026-12-04", "-1")),
+            (Some("manual"), close("2026-12-04", "110000")),
+            (None, close("2026-12-04", "110000")),
+        ] {
+            let mut changed = value.clone();
+            changed.watchlist[0].quote_source = source.map(Into::into);
+            changed.watchlist[0].previous_close = previous;
+            assert!(changed.check("2026-12-06").is_err());
+        }
+        let mut held = value.clone();
+        held.watchlist[0].id = "stock".into();
+        assert!(held.check("2026-12-06").is_err());
+        let mut long = value;
+        long.watchlist = (0..=MAX_PORTFOLIO_WATCHLIST)
+            .map(|index| PortfolioHolding {
+                id: format!("watched-{index}"),
+                ..watched.clone()
+            })
+            .collect();
+        assert!(long.check("2026-12-06").is_err());
     }
 
     #[test]
@@ -984,9 +1071,27 @@ pub(crate) mod tests {
                 quote_day: Some("2026-12-06".into()),
                 price_scaled: Some("200000".into()),
                 quote_source: Some("🌿".repeat(160)),
+                previous_close: Some(PortfolioClose {
+                    day: "2026-12-05".into(),
+                    price_scaled: "190000".into(),
+                }),
                 basis: "quote".into(),
                 fx_day: Some("2026-12-06".into()),
                 fx_source: Some("🌿".repeat(160)),
+            })
+            .collect::<Vec<_>>();
+        let watchlist = holdings
+            .iter()
+            .enumerate()
+            .map(|(index, row)| PortfolioHolding {
+                id: format!("wtch-{}{:02}", "\"".repeat(170), index),
+                quantity_scaled: "0".into(),
+                cost_minor: "0".into(),
+                value_minor: "0".into(),
+                unrealized_minor: None,
+                unrealized_tenths: None,
+                basis: "cost".into(),
+                ..row.clone()
             })
             .collect();
         let subtotal = |minor: &str| PortfolioSubtotal {
@@ -996,7 +1101,7 @@ pub(crate) mod tests {
         PortfolioResult{
             day:"2026-12-06".into(),currency:"CNY".into(),net_minor:"400".into(),assets_minor:"480".into(),debt_minor:"80".into(),missing_currencies:vec![],
             accounts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("asset",index,"10")).collect()},
-            holdings:Page{offset:0,limit:16,total:16,items:holdings},
+            holdings:Page{offset:0,limit:16,total:16,items:holdings},watchlist,
             debts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("liability",index,"5")).collect()},
             cash_subtotal:subtotal("160"),holdings_subtotal:subtotal("320"),debt_subtotal:subtotal("80"),has_values:true,
             allocation:serde_json::from_value(json!({"total_minor":"480","debt_minor":"80","excluded_currencies":[],"negative_asset_accounts":0,"negative_balances":{},

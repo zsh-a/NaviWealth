@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::{
     extension_host::queries::query_runtime::Cancellation,
     features::finance::{
-        ledger as finance, market,
+        catalog, ledger as finance, market,
         market::{PriceSource, PriceSources, QuoteRefresh},
         portfolio::{
             allocation::{
@@ -19,11 +19,11 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    HoldingBinding, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
-    PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,
-    PortfolioComparison, PortfolioDimension, PortfolioGain, PortfolioHistoryPoint,
-    PortfolioHistoryResult, PortfolioHolding, PortfolioQuoteRefresh, PortfolioResult,
-    PortfolioSubtotal,
+    HoldingBinding, MAX_PORTFOLIO_WATCHLIST, Page, PageRequest, PortfolioAccount,
+    PortfolioAllocationMember, PortfolioAllocationResult, PortfolioAllocationSlice,
+    PortfolioAllocationSummary, PortfolioClose, PortfolioComparison, PortfolioDimension,
+    PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding,
+    PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
 };
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
@@ -143,12 +143,12 @@ pub(super) fn quote_source(source: &PriceSource) -> String {
 pub(super) fn holding_row(
     security: &Security,
     position: &Position,
-    source: Option<&PriceSource>,
-    binding: Option<&navi_finance::catalog::SecurityBinding>,
+    sources: &PriceSources,
     rates: &[FxRate],
     day: Date,
 ) -> PortfolioHolding {
     let quote = position.quote.as_ref();
+    let source = quote.and_then(|quote| sources.source(quote));
     let quoted = position.quantity > 0 && position.value.is_some() && quote.is_some();
     let (fx_day, fx_source) = fx(rates, security.currency(), day);
     PortfolioHolding {
@@ -164,14 +164,20 @@ pub(super) fn holding_row(
             None
         },
         unrealized_tenths: holding::unrealized_tenths(position).map(|value| value.to_string()),
-        binding: binding.map(|binding| HoldingBinding {
+        binding: sources.binding(&security.id).map(|binding| HoldingBinding {
             market: binding.market.clone(),
             symbol: binding.symbol.clone(),
             currency: binding.currency.clone(),
         }),
         quote_day: quote.map(|q| q.day.to_string()),
         price_scaled: quote.map(|q| q.price.to_string()),
-        quote_source: source.map(quote_source),
+        previous_close: quote
+            .and_then(|quote| sources.previous_close(quote, source.as_ref()))
+            .map(|(day, price)| PortfolioClose {
+                day: day.to_string(),
+                price_scaled: price.to_string(),
+            }),
+        quote_source: source.as_ref().map(quote_source),
         basis: if quoted { "quote" } else { "cost" }.into(),
         fx_day,
         fx_source,
@@ -470,21 +476,16 @@ fn project_current(
     let holdings = page(
         holdings_request,
         overview.positions.open.iter().collect(),
-        |(security, position)| {
-            let source = position
-                .quote
-                .as_ref()
-                .and_then(|quote| sources.source(quote));
-            holding_row(
-                security,
-                position,
-                source.as_ref(),
-                sources.binding(&security.id),
-                rates,
-                day,
-            )
-        },
+        |(security, position)| holding_row(security, position, &sources, rates, day),
     )?;
+    let watchlist = catalog::watched()
+        .iter()
+        .filter_map(|id| data.book.securities.iter().find(|s| s.id == *id))
+        .filter_map(|security| Some((security, data.book.position(security, day).ok()?)))
+        .filter(|(_, position)| position.quantity == 0)
+        .take(MAX_PORTFOLIO_WATCHLIST)
+        .map(|(security, position)| holding_row(security, &position, &sources, rates, day))
+        .collect();
     Ok(PortfolioResult {
         day: day.to_string(),
         currency: "CNY".into(),
@@ -495,6 +496,7 @@ fn project_current(
         accounts: account_page,
         debts,
         holdings,
+        watchlist,
         cash_subtotal: subtotal(&overview.cash_subtotal),
         holdings_subtotal: subtotal(&overview.holdings_subtotal),
         debt_subtotal: subtotal(&overview.debt_subtotal),
@@ -947,6 +949,83 @@ mod tests {
                 1000
             );
         }
+        assert!(all.watchlist.is_empty());
+        assert_eq!(quote_row.previous_close, None);
+
+        // Two provider closes on adjacent sessions give a daily change; an
+        // owner's price for the same day removes it.
+        let weekday_before = |day: Date| {
+            std::iter::successors(day.yesterday().ok(), |day| day.yesterday().ok())
+                .find(|day| day.weekday().to_monday_zero_offset() < 5)
+                .unwrap()
+        };
+        let session = weekday_before(clock::market_days().for_currency(Currency::CNY));
+        let prior = weekday_before(session);
+        let watched = Security::new("w-watched", "Watched").unwrap();
+        let binding = navi_finance::catalog::SecurityBinding {
+            security: watched.id.clone(),
+            market: "cn_a".into(),
+            symbol: "510300".into(),
+            currency: "CNY".into(),
+        };
+        let bar = |day, close| navi_finance::history::DailyBar {
+            market: binding.market.clone(),
+            symbol: "510300.SH".into(),
+            currency: "CNY".into(),
+            provider: "tencent:raw".into(),
+            day,
+            open: close,
+            high: close,
+            low: close,
+            close,
+            volume: None,
+            fetched_at: jiff::Timestamp::now(),
+        };
+        crate::infrastructure::database::with(|c| {
+            let tx = c.unchecked_transaction().unwrap();
+            holdings::store::insert_security(&tx, &watched).unwrap();
+            navi_finance::catalog::bind(&tx, &binding).unwrap();
+            tx.commit().unwrap();
+            for id in [&watched.id, &quoted.id] {
+                c.execute(
+                    "INSERT INTO watchlist(security,rank) VALUES(?1,(SELECT count(*) FROM watchlist))",
+                    [id],
+                )
+                .unwrap();
+            }
+            let rows = [bar(prior, 4_000_000), bar(session, 4_100_000)];
+            navi_finance::history::save_bars(c, &binding, &rows, jiff::Timestamp::now()).unwrap();
+        })
+        .unwrap();
+        catalog::watchlist_changed();
+        finance::load().unwrap();
+        market::reload_prices().unwrap();
+        let watching = current(&request, &request, &request).unwrap();
+        watching.check(&today.to_string()).unwrap();
+        // The held security keeps its holding row only.
+        let [row] = &watching.watchlist[..] else {
+            panic!("one watched security without a position")
+        };
+        assert_eq!(row.id, watched.id);
+        assert_eq!(row.price_scaled.as_deref(), Some("4100000"));
+        assert_eq!(
+            row.previous_close,
+            Some(PortfolioClose {
+                day: prior.to_string(),
+                price_scaled: "4000000".into(),
+            })
+        );
+        finance::set_quote(&Quote {
+            security: watched.id.clone(),
+            day: session,
+            price: 4_200_000,
+        })
+        .unwrap();
+        market::reload_prices().unwrap();
+        let manual = current(&request, &request, &request).unwrap();
+        assert_eq!(manual.watchlist[0].quote_source.as_deref(), Some("manual"));
+        assert_eq!(manual.watchlist[0].previous_close, None);
+
         let one = PageRequest {
             offset: 0,
             limit: 1,

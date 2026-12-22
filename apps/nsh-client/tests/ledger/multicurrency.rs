@@ -193,6 +193,7 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     again.wait_for("text:Net worth")?;
     assert!(!again.shows("text:Convertible assets"));
     assert!(!again.shows("id:extension-action-missing-rate-usd"));
+    action(&mut again, "asset-tools")?;
     action(&mut again, "tool-prices-and-rates")?;
     again.wait_for("text:/ECB reference rate$/")?;
     action(&mut again, "open-records")?;

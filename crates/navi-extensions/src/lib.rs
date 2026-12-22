@@ -89,11 +89,11 @@ pub use package::{
     MAX_PACKAGE_BYTES, ModuleSource, Package, build_package, newer, package_version,
 };
 pub use portfolio::{
-    MAX_PORTFOLIO_RESULT_BYTES, Page, PageRequest, PortfolioAccount, PortfolioAllocationMember,
-    PortfolioAllocationResult, PortfolioAllocationSlice, PortfolioAllocationSummary,
-    PortfolioComparison, PortfolioDimension, PortfolioGain, PortfolioHistoryPoint,
-    PortfolioHistoryResult, PortfolioHolding, PortfolioQuoteRefresh, PortfolioResult,
-    PortfolioSubtotal,
+    MAX_PORTFOLIO_RESULT_BYTES, MAX_PORTFOLIO_WATCHLIST, Page, PageRequest, PortfolioAccount,
+    PortfolioAllocationMember, PortfolioAllocationResult, PortfolioAllocationSlice,
+    PortfolioAllocationSummary, PortfolioClose, PortfolioComparison, PortfolioDimension,
+    PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding,
+    PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
 };
 pub use private_data::{
     MAX_PRIVATE_BYTES, MAX_PRIVATE_OPERATIONS, MAX_PRIVATE_ROW_BYTES, MAX_PRIVATE_ROWS,

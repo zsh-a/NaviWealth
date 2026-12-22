@@ -30,7 +30,7 @@ import {
 import type { JSX, Signal } from "nsh";
 import { signal, untracked, View } from "nsh";
 import type { AssetPages } from "./continuous";
-import { HistoryPlot, interval, selectedDay } from "./history";
+import { HistoryPage, interval, selectedDay } from "./history";
 import { tr } from "./i18n";
 import {
   SnapshotDetailView,
@@ -193,47 +193,43 @@ function EstimatedHistoryView(props: {
     props.data.period !== "month";
   const start = () => props.data.baseline?.day ?? props.data.from;
   const end = () => selectedDay(props.data, props.inspection())?.day;
+  const breakdown = () =>
+    (end() ?? "") > start()
+      ? {
+          label: tr("变化来源"),
+          id: "history-breakdown",
+          icon: "chart" as const,
+          run: {
+            type: "open-page" as const,
+            route: "changes",
+            params: { from: start(), to: end() ?? start() },
+          },
+          disabled: props.points.previous(),
+        }
+      : null;
+  const backfill = () => ({
+    label: tr("补全历史行情"),
+    id: "history-refresh",
+    icon: "clock" as const,
+    run: {
+      type: "asset-history-action" as const,
+      target: { type: "refresh" as const, period: props.data.period },
+    },
+    disabled: props.points.previous(),
+  });
+  const incomplete = () => refreshable() && props.data.gaps.total > 0;
   return (
-    <Stack testID="native-asset-history" gap={16}>
-      <HistoryPlot
-        changePeriod={props.changePeriod}
-        data={props.data}
-        inspection={props.inspection}
-        comparison={props.comparison}
-        requested={props.requested}
-        resource={props.points}
-      />
-      <Stack gap={0}>
-        {(end() ?? "") > start() && (
-          <>
-            <Hairline />
-            <ActionRow
-              label={tr("查看区间变化来源")}
-              subtitle={
-                end() !== props.data.latest?.day ? interval(start(), end() ?? start()) : undefined
-              }
-              id="history-breakdown"
-              run={{
-                type: "open-page",
-                route: "changes",
-                params: { from: start(), to: end() ?? start() },
-              }}
-              disabled={props.points.previous()}
-            />
-          </>
-        )}
-        {refreshable() && props.data.gaps.total > 0 && (
-          <ActionRow
-            label={tr("补全历史行情")}
-            id="history-refresh"
-            run={{
-              type: "asset-history-action",
-              target: { type: "refresh", period: props.data.period },
-            }}
-            disabled={props.points.previous()}
-          />
-        )}
-      </Stack>
+    <HistoryPage
+      testID="native-asset-history"
+      changePeriod={props.changePeriod}
+      data={props.data}
+      inspection={props.inspection}
+      comparison={props.comparison}
+      requested={props.requested}
+      resource={props.points}
+      primary={breakdown() ?? (incomplete() ? backfill() : null)}
+      secondary={breakdown() && incomplete() ? backfill() : null}
+    >
       <EstimatedGaps data={props.data} pending={props.points.previous()} list={props.gaps} />
       <Hairline />
       <EstimatedDaily list={props.points} pending={props.points.previous()} baseline={start()} />
@@ -259,7 +255,7 @@ function EstimatedHistoryView(props: {
           )}
         </HistoryDisclosure>
       </Stack>
-    </Stack>
+    </HistoryPage>
   );
 }
 

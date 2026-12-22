@@ -49,7 +49,7 @@ export async function exerciseStore(capture: boolean, fixedViewport = true) {
     await app.back();
     await app.back();
     await app.press("label:Assets");
-    await app.waitFor("id:extension-action-tool-prices-and-rates");
+    await app.waitFor("id:extension-action-asset-tools");
     await snap("assets");
   }
 }

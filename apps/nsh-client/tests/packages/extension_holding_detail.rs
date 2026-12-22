@@ -341,6 +341,7 @@ export function Contribution(props){
     app.wait_for("id:native-assets-holding")?;
     app.press_ready("label:Back")?;
     app.wait_for("Long-term index")?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-closed-holdings")?;
     app.wait_for("Closed fund")?;
     app.press_ready("Closed fund")?;
@@ -378,6 +379,7 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     app.back()?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
+    app.press_ready("id:extension-control-asset-group-investments")?;
     action(&mut app, "watchlist")?;
     app.press_ready("task-sheet >> text:/Index fund/")?;
     app.wait_for("id:native-assets-holding")?;

@@ -1,7 +1,9 @@
+import { DetailPage } from "naviwealth-sdk/assets/detail";
 import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
+  type ActionProps,
   ASSET_PERIODS,
   Caption,
   Choice,
@@ -9,19 +11,19 @@ import {
   MoneyMetric,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
   DesignText,
-  FocusBand,
   palette,
   toneColor,
   useLoadingHint,
   useSwitchHint,
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, fontScale, Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 
@@ -32,13 +34,56 @@ export type PeriodComparison = {
   baseline: string;
   day: string;
   currency: string;
+  label?: string;
 };
 
-export function historyWindow(history: NaviExtension.PortfolioHistory | undefined): HistoryPoint[] {
-  return (history?.points ?? []).map((point) => ({
-    day: point.day,
-    minor: point.status === "complete" ? point.net_minor : null,
-  }));
+/** The ranges beside the home chart; the history page also has this year. */
+export type HeroPeriod = Exclude<NaviExtension.HoldingPeriod, "year-to-date">;
+export const HERO_PERIODS = ASSET_PERIODS.filter(
+  (item): item is (typeof ASSET_PERIODS)[number] & { value: HeroPeriod } =>
+    item.value !== "year-to-date",
+);
+
+/** Days before today, so the first point is the range's baseline. */
+const SPAN: Record<Exclude<HeroPeriod, "all">, number> = {
+  week: 7,
+  month: 30,
+  quarter: 90,
+  year: 365,
+};
+export type HeroHistory = {
+  period: HeroPeriod;
+  from: string;
+  trend: NaviExtension.PortfolioHistoryPoint[];
+};
+
+/** A year or less is read daily; the complete history arrives sampled. */
+export function heroQuery(period: HeroPeriod, today: string): NaviExtension.Query {
+  const one = { offset: 0, limit: 1 };
+  return period === "all"
+    ? { type: "asset-history", period, page: one, gaps: one }
+    : { type: "portfolio-history", from: shiftDay(today, -SPAN[period]), to: today };
+}
+
+export function heroHistory(
+  result: NaviExtension.PortfolioHistory | NaviExtension.AssetHistoryResult | undefined,
+): HeroHistory | undefined {
+  if (!result) {
+    return undefined;
+  }
+  if ("trend" in result) {
+    return { period: "all", from: result.from, trend: result.trend };
+  }
+  const span = result.points.length - 1;
+  const period = HERO_PERIODS.find((item) => item.value !== "all" && SPAN[item.value] === span);
+  return { period: period?.value ?? "month", from: result.from, trend: result.points };
+}
+
+/** Valuations from the first complete day; later gaps stay explicit. */
+export function observedHistory(history: HeroHistory | undefined): HistoryPoint[] {
+  const rows = (history?.trend ?? []).map((point) => ({ day: point.day, minor: point.net_minor }));
+  const first = rows.findIndex((point) => point.minor !== null);
+  return first < 0 ? [] : rows.slice(first);
 }
 
 /** Only chart geometry uses floating point; exact cents stay in text. */
@@ -83,15 +128,17 @@ export function Comparison(props: PeriodComparison) {
         })}
       >
         {/* Color the signed change, not the date it is measured from. */}
-        {tr("较 %{v}：%{v1}", {
-          v: civilDate(
-            props.from,
-            undefined,
-            false,
-            props.day.slice(0, 4) !== props.from.slice(0, 4),
-          ),
-          v1: "",
-        })}
+        {props.label
+          ? `${props.label} `
+          : tr("较 %{v}：%{v1}", {
+              v: civilDate(
+                props.from,
+                undefined,
+                false,
+                props.day.slice(0, 4) !== props.from.slice(0, 4),
+              ),
+              v1: "",
+            })}
         <Text style={{ color: toneColor(p(), tone()) }}>
           {displayAmount(props.value, props.currency, true)}
         </Text>
@@ -108,20 +155,19 @@ export function Comparison(props: PeriodComparison) {
 export function HistoryOverview(props: {
   available: boolean;
   inspection: Signal<Inspection | null>;
-  past?: HistoryPoint;
   points: HistoryPoint[];
-  comparison: PeriodComparison | null;
+  period: HeroPeriod;
+  /** Earlier hosts do not offer the complete range on this page. */
+  complete: boolean;
+  requested: HeroPeriod;
+  changePeriod: (period: HeroPeriod) => void;
   loading: boolean;
   error: string | null;
   retry: () => void;
 }): JSX.Element {
   const loading = useLoadingHint(() => props.loading && !props.available);
-  const observed = computed(() => {
-    const first = props.points.findIndex((point) => point.minor !== null);
-    return first < 0 ? [] : props.points.slice(first);
-  });
   const chart = computed(() =>
-    observed().map(({ day, minor }) => ({
+    props.points.map(({ day, minor }) => ({
       day,
       value: minor === null ? null : chartValue(minor),
       exact: minor,
@@ -129,62 +175,26 @@ export function HistoryOverview(props: {
     })),
   );
   const safe = computed(() =>
-    observed().every((point, i) => point.minor === null || chart()[i].value !== null),
+    chart().every((point) => point.exact === null || point.value !== null),
   );
-  const comparison = computed<PeriodComparison | null>(() => {
-    if (!props.past) {
-      return props.comparison;
-    }
-    const start = observed()[0];
-    const end = props.past;
-    if (start?.minor == null || end?.minor == null || start.day === end.day) {
-      return null;
-    }
-    return {
-      value: (BigInt(end.minor) - BigInt(start.minor)).toString(),
-      from: start.day,
-      baseline: start.minor,
-      day: end.day,
-      currency: "CNY",
-    };
-  });
-  const ready = computed(() => safe() && observed().filter((p) => p.minor !== null).length >= 2);
   return (
     <Stack testID="asset-hero-history" gap={0}>
-      {/* A delta, a missing comparison and the first point share one baseline. */}
-      <View style={{ minHeight: props.available ? 22 * fontScale() : 0, justifyContent: "center" }}>
-        {() => {
-          const value = comparison();
-          return value ? (
-            <Comparison {...value} />
-          ) : (
-            props.past && (
-              <Caption text={props.past.minor === null ? tr("无法比较") : tr("区间起点")} />
-            )
-          );
-        }}
-      </View>
       <If when={props.available}>
-        {ready() ? (
+        {safe() ? (
           <InteractiveTrend
             formatDifference={(v) => displayAmount(v, "CNY", true)}
             label={tr("净资产走势")}
             height={104}
             points={chart()}
             compact
+            sparse
             headline={props.inspection}
-            selectionKey="month"
+            selectionKey={props.period}
           />
         ) : (
-          <Caption
-            text={
-              safe()
-                ? tr("本期间可用估值不足两天。")
-                : tr("金额超出图表的安全精度；资产历史保留完整金额。")
-            }
-          />
+          <Caption text={tr("金额超出图表的安全精度；资产历史保留完整金额。")} />
         )}
-        {ready() && observed().some((point) => point.minor === null) && (
+        {safe() && props.points.some((point) => point.minor === null) && (
           <Caption text={tr("缺失估值日期保留空缺。")} />
         )}
       </If>
@@ -193,12 +203,24 @@ export function HistoryOverview(props: {
           {loading() && <Caption text={tr("正在读取趋势…")} />}
         </View>
       )}
+      {!props.loading && !props.available && !props.error && props.requested !== "month" && (
+        <Caption text={tr("本期间可用估值不足两天。")} />
+      )}
       {props.error && (
         <>
           <Caption text={props.available ? tr("读取失败 · 保留上次结果") : props.error} />
           <Action label={tr("重试趋势")} run={props.retry} variant="ghost" />
         </>
       )}
+      <If when={props.available || props.requested !== "month"}>
+        <Choice
+          controlKey="hero-period"
+          label={tr("期间")}
+          value={props.requested}
+          options={HERO_PERIODS.filter((item) => props.complete || item.value !== "all")}
+          onChange={props.changePeriod}
+        />
+      </If>
     </Stack>
   );
 }
@@ -224,7 +246,11 @@ export function selectedDay(data: HistoryData, cursor: Inspection | null) {
 
 /** The headline, comparison, inspection marker and next action follow one
  * actual observation. Changing the cursor never changes the selected range. */
-export function HistoryPlot(props: {
+export function HistoryPage(props: {
+  testID: string;
+  primary?: ActionProps | null;
+  secondary?: ActionProps | null;
+  children?: JSX.Element;
   changePeriod: (value: NaviExtension.AssetHistoryPeriod) => void;
   data: HistoryData;
   inspection: Signal<Inspection | null>;
@@ -297,9 +323,33 @@ export function HistoryPlot(props: {
           v: displayAmount(delta, "CNY", true),
         });
   };
+  const amount = (minor: string | null | undefined) =>
+    minor == null ? "—" : displayAmount(minor, "CNY");
+  const facts = () => {
+    const { baseline, latest, change_minor: delta } = data();
+    return [
+      {
+        label: baseline ? tr("期初 · %{day}", { day: civilDate(baseline.day) }) : tr("期初"),
+        value: amount(baseline?.net_minor),
+      },
+      { label: tr("期末"), value: amount(latest?.net_minor) },
+      {
+        label: tr("期间变动"),
+        value: delta === null ? "—" : displayAmount(delta, "CNY", true),
+        tone:
+          delta === null || delta === "0"
+            ? undefined
+            : delta.startsWith("-")
+              ? ("loss" as const)
+              : ("gain" as const),
+      },
+      { label: tr("完整估值"), value: tr("%{n}/%{total} 天", { n: complete(), total: total() }) },
+    ];
+  };
   return (
-    <FocusBand gap={8}>
-      {() => {
+    <DetailPage
+      testID={props.testID}
+      summary={() => {
         const point = current(),
           end = data().latest;
         if (!point || !end) {
@@ -372,39 +422,44 @@ export function HistoryPlot(props: {
           </Stack>
         );
       }}
-      <If when={drawable()}>
-        <InteractiveTrend
-          formatDifference={(v) => displayAmount(v, "CNY", true)}
-          label={saved() ? tr("完整留存净值") : tr("资产估算趋势")}
-          points={points()}
-          selectionKey={data().period}
-          headline={props.inspection}
-          compact
-          sparse
-        />
-      </If>
-      {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
-      <View accessibilityLabel={`${data().from} — ${data().to}`}>
-        <Choice
-          controlKey={saved() ? "snapshot-period" : "history-period"}
-          label={tr("期间")}
-          value={props.requested}
-          options={options}
-          onChange={props.changePeriod}
-        />
-      </View>
-      <If when={complete() !== total() || hint()}>
-        <Caption
-          text={tr("%{complete_days}/%{total} 日完整%{v}", {
-            complete_days: complete(),
-            total: total(),
-            v: hint() ? tr(" · 上次结果") : "",
-          })}
-        />
-      </If>
-      {complete() > data().trend.length && (
-        <Caption text={tr("图表按日期抽样，明细包含全部记录。")} />
-      )}
-    </FocusBand>
+      chart={
+        <>
+          <If when={drawable()}>
+            <InteractiveTrend
+              formatDifference={(v) => displayAmount(v, "CNY", true)}
+              label={saved() ? tr("完整留存净值") : tr("资产估算趋势")}
+              points={points()}
+              selectionKey={data().period}
+              headline={props.inspection}
+              compact
+              sparse
+            />
+          </If>
+          {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
+        </>
+      }
+      range={{
+        controlKey: saved() ? "snapshot-period" : "history-period",
+        label: tr("期间"),
+        value: props.requested,
+        options,
+        onChange: props.changePeriod,
+      }}
+      notes={
+        <View accessibilityLabel={`${data().from} — ${data().to}`} style={{ gap: 4 }}>
+          <If when={hint()}>
+            <Caption text={tr("正在更新 · 显示上次结果")} />
+          </If>
+          {complete() > data().trend.length && (
+            <Caption text={tr("图表按日期抽样，明细包含全部记录。")} />
+          )}
+        </View>
+      }
+      facts={data().latest ? facts() : []}
+      primary={props.primary}
+      secondary={props.secondary}
+    >
+      {props.children}
+    </DetailPage>
   );
 }

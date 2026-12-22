@@ -296,8 +296,17 @@ impl Interaction {
                         let result: AssetHistoryResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
                         let today = civil(&inputs.today).ok_or("invalid history day")?;
-                        let scope = asset_history_scope(manifest, &inputs.scope, today)
-                            .ok_or("asset history needs exact feature scope")?;
+                        let scope = if matches!(
+                            inputs.scope,
+                            Scope::Tab {
+                                tab: crate::PageTab::Assets
+                            }
+                        ) {
+                            None
+                        } else {
+                            asset_history_scope(manifest, &inputs.scope, today)
+                                .ok_or("asset history needs exact feature scope")?
+                        };
                         result.check(&inputs.today, scope)
                     }
                     QueryKind::AssetHistoryBreakdown => {
@@ -515,6 +524,8 @@ pub enum Query {
     },
     AccountDetail {
         id: String,
+        #[serde(default, skip_serializing_if = "HoldingPeriod::is_month")]
+        period: HoldingPeriod,
         transactions: PageRequest,
         checks: PageRequest,
     },

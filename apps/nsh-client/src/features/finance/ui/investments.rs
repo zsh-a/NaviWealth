@@ -73,11 +73,7 @@ fn register(c: &Connection, row: &Entry) -> Result<(), String> {
     tx.commit().map_err(|e| e.to_string())
 }
 fn list() -> Result<AnyElement, String> {
-    let ids = sql(|c| {
-        c.prepare("SELECT security FROM watchlist ORDER BY rank DESC,security")?
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()
-    })?;
+    let ids = crate::features::finance::catalog::watched();
     let book = ledger::holdings_snapshot();
     let mut rows = view().gap_2();
     if ids.is_empty() {

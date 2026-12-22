@@ -415,7 +415,8 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         18,
     )?;
     app.wait_for("label:CNY 4,440.00")?;
-    press_asset_action(&mut app, "text:Prices & rates")?;
+    app.press_ready("id:extension-action-asset-tools")?;
+    app.press_ready("id:extension-action-tool-prices-and-rates")?;
     app.wait_for("text:Prices & rates")?;
     app.wait_for("text:USD → CNY")?;
     app.press_ready("label:Back")?;
@@ -428,7 +429,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.press_ready("label:Assets")?;
     app.wait_for("id:provider-unavailable")?;
     assert!(!app.shows("Paging account 01"));
-    assert!(!app.shows("Prices & rates"));
+    assert!(!app.shows("id:extension-action-asset-tools"));
     assert!(!app.shows("id:extension-action-hero-full-history"));
     assert_eq!(repository::transactions(&db).unwrap().len(), 69);
     Ok(())

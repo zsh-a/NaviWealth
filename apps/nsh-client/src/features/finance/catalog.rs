@@ -101,10 +101,11 @@ pub(crate) fn watchlist_changed() {
     state().update(|s| s.revision = s.revision.wrapping_add(1));
 }
 
-pub(crate) fn watched() -> std::collections::HashSet<String> {
+/// Watched securities, most recently added first.
+pub(crate) fn watched() -> Vec<String> {
     let _ = state().get();
     db::with(|c| {
-        c.prepare("SELECT security FROM watchlist")?
+        c.prepare("SELECT security FROM watchlist ORDER BY rank DESC,security")?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()
     })

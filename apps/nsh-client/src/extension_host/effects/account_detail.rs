@@ -14,7 +14,8 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     AccountAction, AccountActivity, AccountBalancePoint, AccountCheck, AccountCheckCorrection,
-    AccountDetailResult, AccountOpening, Page, PageRequest, RecordAction, RecordRef, RecordType,
+    AccountDetailResult, AccountOpening, HoldingPeriod, Page, PageRequest, RecordAction, RecordRef,
+    RecordType,
 };
 use navi_finance::{
     account::{Account, AccountPurpose},
@@ -106,26 +107,29 @@ impl AccountInputs {
 #[cfg(test)]
 pub(super) fn query(
     id: &str,
+    period: HoldingPeriod,
     tx_page: &PageRequest,
     check_page: &PageRequest,
 ) -> Result<AccountDetailResult, String> {
-    project(AccountInputs::capture(id)?, tx_page, check_page)
+    project(AccountInputs::capture(id)?, period, tx_page, check_page)
 }
 
 pub(super) async fn native_query(
     id: &str,
+    period: HoldingPeriod,
     tx_page: &PageRequest,
     check_page: &PageRequest,
 ) -> Result<AccountDetailResult, String> {
     let data = AccountInputs::capture(id)?;
     let (tx_page, check_page) = (*tx_page, *check_page);
-    nsh_core::prelude::blocking(move || project(data, &tx_page, &check_page))
+    nsh_core::prelude::blocking(move || project(data, period, &tx_page, &check_page))
         .await
         .map_err(|error| error.to_string())?
 }
 
 fn project(
     data: AccountInputs,
+    period: HoldingPeriod,
     tx_page: &PageRequest,
     check_page: &PageRequest,
 ) -> Result<AccountDetailResult, String> {
@@ -142,6 +146,17 @@ fn project(
     } = data;
     let strings = crate::i18n::strings(lang);
     let observation = account_data::observation(&account, &entries, &checks, day)?;
+    let trend = if period == HoldingPeriod::Month {
+        observation.trend
+    } else {
+        let series = account_data::balances(&account, &entries, &checks, day, |first| {
+            super::portfolio::period_window(period).start(day, first.unwrap_or(day))
+        })?;
+        super::portfolio::sample_indices(series.len())
+            .into_iter()
+            .map(|index| series[index])
+            .collect()
+    };
     let transactions = project_page(
         tx_page,
         account_data::activity(&account, &entries, day),
@@ -211,8 +226,8 @@ fn project(
             minor: minor.to_string(),
         }),
         change_30d_minor: observation.change_30d.map(|minor| minor.to_string()),
-        trend: observation
-            .trend
+        period,
+        trend: trend
             .into_iter()
             .map(|(day, minor)| AccountBalancePoint {
                 day: day.to_string(),
@@ -361,7 +376,7 @@ mod tests {
             offset: 0,
             limit: 1,
         };
-        let detail = query(card.as_str(), &page, &page).unwrap();
+        let detail = query(card.as_str(), HoldingPeriod::Month, &page, &page).unwrap();
         detail.check(&today.to_string()).unwrap();
         assert_eq!(detail.account.balance_minor.as_deref(), Some("2700"));
         assert_eq!(detail.account.purpose.as_deref(), Some("credit"));
@@ -369,6 +384,17 @@ mod tests {
         assert_eq!(detail.change_30d_minor.as_deref(), Some("700"));
         assert_eq!(detail.trend[0].minor.as_deref(), Some("2000"));
         assert_eq!(detail.trend[30].minor.as_deref(), Some("2700"));
+        for period in [HoldingPeriod::Week, HoldingPeriod::Year, HoldingPeriod::All] {
+            let detail = query(card.as_str(), period, &page, &page).unwrap();
+            detail.check(&today.to_string()).unwrap();
+            assert_eq!(detail.change_30d_minor.as_deref(), Some("700"));
+            let first = detail.trend.iter().find_map(|point| point.minor.as_deref());
+            assert!(first.is_some());
+            if period == HoldingPeriod::All {
+                assert_eq!(detail.trend.len(), 32);
+                assert_eq!(first, Some("2000"));
+            }
+        }
         assert!(!detail.can_backfill);
         assert_eq!(detail.transactions.total, 3);
         assert_eq!(detail.transactions.items[0].id, "adjusted");
@@ -380,7 +406,7 @@ mod tests {
             offset: 1,
             limit: 1,
         };
-        let detail = query(card.as_str(), &next, &next).unwrap();
+        let detail = query(card.as_str(), HoldingPeriod::Month, &next, &next).unwrap();
         detail.check(&today.to_string()).unwrap();
         assert_eq!(detail.transactions.items[0].id, "purchase");
         assert_eq!(detail.transactions.items[0].note.chars().count(), 280);
@@ -391,13 +417,17 @@ mod tests {
             "200"
         );
         assert!(resolve(unused.as_str()).is_ok());
-        let empty = query(unused.as_str(), &page, &page).unwrap();
+        let empty = query(unused.as_str(), HoldingPeriod::Month, &page, &page).unwrap();
         empty.check(&today.to_string()).unwrap();
         assert!(empty.account.archived);
         assert!(empty.account.balance_minor.is_none());
         assert!(empty.trend.iter().all(|point| point.minor.is_none()));
         assert!(!empty.can_backfill);
-        assert!(query(pending.as_str(), &page, &page).unwrap().can_backfill);
+        assert!(
+            query(pending.as_str(), HoldingPeriod::Month, &page, &page)
+                .unwrap()
+                .can_backfill
+        );
         assert!(action(unused.as_str(), &AccountAction::CheckBalance {}).is_err());
         assert!(action(card.as_str(), &AccountAction::BackfillOpening {}).is_err());
         assert!(

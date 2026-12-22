@@ -252,7 +252,9 @@ fn track(
     list.children(options.into_iter().enumerate().map(move |(i, option)| {
         let disabled = option.disabled;
         let title = option.label;
-        let fit = !native && title.chars().count() <= 6;
+        // One word cannot wrap, so a long one shrinks instead of overlapping its neighbors.
+        let word = title.is_ascii() && !title.contains(' ');
+        let fit = !native && (word || title.chars().count() <= 6);
         // Responder locations are relative to the original hit node. Keep that
         // node the full tab even for a drag starting on a short text label.
         let item = tab()
@@ -299,7 +301,7 @@ fn track(
                         |s| s.typo(Type::Subhead),
                     )
                     .style_when(move || native, |s| s.font_weight(FontWeight::SEMIBOLD))
-                    .when(fit, |s| s.shrink_to_fit(0.75))
+                    .when(fit, |s| s.max_w(relative(1.0)).shrink_to_fit(0.6))
                     .number_of_lines(if fit || pill { 1 } else { 2 })
                     .text_center()
                     .text_color(move || {

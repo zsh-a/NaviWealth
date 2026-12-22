@@ -253,14 +253,7 @@ fn project(
     let trend = trend.iter().map(&mut project).collect();
     Ok(HoldingDetailResult {
         day: day.to_string(),
-        holding: super::portfolio::holding_row(
-            &security,
-            &position,
-            source.as_ref(),
-            sources.binding(&security.id),
-            &rates,
-            day,
-        ),
+        holding: super::portfolio::holding_row(&security, &position, &sources, &rates, day),
         average_price_scaled: position.average().map(|value| value.to_string()),
         realized_minor: position.realized.to_string(),
         dividends_minor: position.dividends.to_string(),

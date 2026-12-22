@@ -6,6 +6,7 @@
       "version": "1.0.0",
       "path": "../../extensions/sdk",
       "exports": {
+        "naviwealth-sdk/assets/detail": "assets/detail.tsx",
         "naviwealth-sdk/assets/flow": "assets/flow.tsx",
         "naviwealth-sdk/assets/format": "assets/format.ts",
         "naviwealth-sdk/assets/money": "assets/money.ts",

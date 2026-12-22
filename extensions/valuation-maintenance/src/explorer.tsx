@@ -1,3 +1,4 @@
+import { displayPrice, priceChange } from "naviwealth-sdk/assets/money";
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { RangeAction } from "naviwealth-sdk/assets/trend";
 import { Caption, Facts, Stack } from "naviwealth-sdk/assets/ui";
@@ -21,7 +22,6 @@ import { computed, fontScale, type Signal, signal, View, windowSize } from "nsh"
 import { formatObservedTime, marketLabel, sourceLabel, statusNotice } from "./common";
 import { tr } from "./i18n";
 import { PricePlot } from "./price-plot";
-import { change, quote } from "./securities";
 
 type Series = NaviExtension.ValuationSeriesResult;
 type Sample = NaviExtension.ValuationSample;
@@ -61,7 +61,7 @@ function DayDetails(props: {
       [tr("最高"), bar.high_scaled],
       [tr("最低"), bar.low_scaled],
       [tr("收盘"), bar.close_scaled],
-    ].map(([label, v]) => ({ label, value: quote(v, currency) }));
+    ].map(([label, v]) => ({ label, value: displayPrice(v, currency) }));
     const wide =
       windowSize().width / fontScale() >=
       Math.max(342, ...fields.map((f) => f.value.length * 34 + 58));
@@ -128,7 +128,9 @@ function Detail(
   const start = computed(() => data().points.find((p) => p.day === anchor()));
   const anchorLabel = computed(() => {
     const row = start();
-    return row ? { day: row.day, amount: quote(row.price_scaled, name().currency) } : undefined;
+    return row
+      ? { day: row.day, amount: displayPrice(row.price_scaled, name().currency) }
+      : undefined;
   });
   const baseline = () => start() ?? first();
   const calendar = signal(false);
@@ -144,7 +146,7 @@ function Detail(
   const delta = () => {
     const p = point();
     return p && baseline() && p !== baseline()
-      ? change(baseline().price_scaled, p.price_scaled)
+      ? priceChange(baseline().price_scaled, p.price_scaled)
       : null;
   };
   function request(changes: Partial<PriceWindow>) {
@@ -296,7 +298,7 @@ function Detail(
           <Metric
             scale="display"
             testID="price-value"
-            value={quote(point()?.price_scaled ?? "0", name().currency)}
+            value={displayPrice(point()?.price_scaled ?? "0", name().currency)}
           />
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "baseline" }}>
             {delta() && (

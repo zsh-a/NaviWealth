@@ -130,6 +130,7 @@ impl Query {
                 id,
                 transactions,
                 checks,
+                ..
             } => {
                 if !crate::account_detail::valid_account_detail_id(id) {
                     return Err("invalid native account detail identity".into());
@@ -302,6 +303,20 @@ impl Query {
             {
                 if end != &inputs.today {
                     return Err("today's asset change ends today".into());
+                }
+            }
+            // The overview's own chart reads windows of a year or less through
+            // portfolio history; only the complete range needs this query.
+            Self::AssetHistory { period, .. }
+                if matches!(
+                    inputs.scope,
+                    Scope::Tab {
+                        tab: crate::PageTab::Assets
+                    }
+                ) =>
+            {
+                if *period != AssetHistoryPeriod::All {
+                    return Err("the overview reads only its complete history".into());
                 }
             }
             Self::AssetHistory { period, .. } | Self::AssetHistoryBreakdown { period, .. } => {
@@ -622,6 +637,8 @@ impl QueryKind {
                 .is_some_and(|today|asset_history_scope(manifest,&inputs.scope,today).is_some()) => Ok(()),
             // The Assets overview's day change; the query narrows it to `day` ending today.
             Self::AssetHistoryBreakdown if matches!(inputs.scope, Scope::Page | Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
+            // Its complete range; the query narrows it to `all`.
+            Self::AssetHistory if matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
             Self::AssetHistory | Self::AssetHistoryBreakdown => Err("asset history requires exact semantic scope".into()),
             Self::AssetArchive if civil(&inputs.today).is_some() &&
                 [AssetArchiveKind::ArchivedAccounts,AssetArchiveKind::ClosedHoldings].into_iter().any(|kind|kind.scope(manifest,&inputs.scope)) => Ok(()),

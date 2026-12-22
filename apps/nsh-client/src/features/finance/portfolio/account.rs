@@ -85,6 +85,47 @@ pub(crate) struct Observation {
     pub trend: Vec<(Date, Option<i64>)>,
 }
 
+/// Every day's closing balance from the start chosen for the first observation.
+/// Days before that observation have no value.
+pub(crate) fn balances(
+    account: &Account,
+    entries: &[Transaction],
+    saved_checks: &[BalanceCheck],
+    today: Date,
+    start: impl FnOnce(Option<Date>) -> Date,
+) -> Result<Vec<(Date, Option<i64>)>, String> {
+    let activity = activity(account, entries, today);
+    let first = activity
+        .last()
+        .map(|entry| entry.at.date())
+        .into_iter()
+        .chain(
+            checks(account, saved_checks, today)
+                .last()
+                .map(|check| check.day),
+        )
+        .min();
+    let mut chronological = activity.iter().rev().peekable();
+    let mut book = 0_i128;
+    let mut trend = Vec::new();
+    for day in std::iter::successors(Some(start(first)), |day| day.tomorrow().ok())
+        .take_while(|day| *day <= today)
+    {
+        while chronological
+            .peek()
+            .is_some_and(|entry| entry.at.date() <= day)
+        {
+            book += movement(chronological.next().expect("checked next entry"), account);
+        }
+        let value = first
+            .filter(|first| *first <= day)
+            .map(|_| displayed(account, book))
+            .transpose()?;
+        trend.push((day, value));
+    }
+    Ok(trend)
+}
+
 pub(crate) fn observation(
     account: &Account,
     entries: &[Transaction],
@@ -93,12 +134,6 @@ pub(crate) fn observation(
 ) -> Result<Observation, String> {
     let activity = activity(account, entries, today);
     let checks = checks(account, saved_checks, today);
-    let first = activity
-        .last()
-        .map(|entry| entry.at.date())
-        .into_iter()
-        .chain(checks.last().map(|check| check.day))
-        .min();
     let equity = defaults::opening().in_currency(account.currency());
     let opening = if let Some(entry) = activity.iter().rev().find(|entry| {
         movement(entry, account) != 0 && entry.postings.iter().any(|p| p.account == equity)
@@ -118,24 +153,7 @@ pub(crate) fn observation(
     let from = today
         .checked_sub(jiff::Span::new().days(30))
         .map_err(|e| e.to_string())?;
-    let mut chronological = activity.iter().rev().peekable();
-    let mut book = 0_i128;
-    let mut trend = Vec::with_capacity(31);
-    for day in
-        std::iter::successors(Some(from), |day| day.tomorrow().ok()).take_while(|day| *day <= today)
-    {
-        while chronological
-            .peek()
-            .is_some_and(|entry| entry.at.date() <= day)
-        {
-            book += movement(chronological.next().expect("checked next entry"), account);
-        }
-        let value = first
-            .filter(|first| *first <= day)
-            .map(|_| displayed(account, book))
-            .transpose()?;
-        trend.push((day, value));
-    }
+    let trend = balances(account, entries, saved_checks, today, |_| from)?;
     let balance = trend.last().and_then(|(_, value)| *value);
     let change_30d = balance
         .zip(trend.first().and_then(|(_, value)| *value))

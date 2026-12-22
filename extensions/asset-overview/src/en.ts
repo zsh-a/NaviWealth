@@ -50,8 +50,6 @@ export const en: Readonly<Record<string, string>> = {
   fop1or: "Record",
   // 起始余额
   axwnvp: "Opening balance",
-  // 尚无独立起始余额记录
-  "1iuapah": "No separate opening balance recorded",
   // 余额核对历史
   yd7bk: "Balance check history",
   // %{v}%{v1} · %{total} 次核对
@@ -64,8 +62,6 @@ export const en: Readonly<Record<string, string>> = {
   "1xi00av": "Backfill opening balance",
   // 金额超出图形精确范围，以下保留每日完整金额。
   "1r48w9x": "Amounts exceed the chart's exact range; full daily amounts are kept below.",
-  // 近 30 天余额
-  "1cmbtc6": "Balance, last 30 days",
   // 查看交易
   "1ea4p90": "View transaction",
   // 尚无交易。
@@ -214,12 +210,6 @@ export const en: Readonly<Record<string, string>> = {
   "1g34qd7": "Estimated asset trend",
   // 期间
   "1ho0uni": "Period",
-  // %{complete_days}/%{total} 日完整%{v}
-  "1xoyc07": "%{complete_days}/%{total} days complete%{v}",
-  //  · 上次结果
-  "1js6wsa": " · Last result",
-  // 查看区间变化来源
-  "1jgwf3w": "Where the change came from",
   // 请求此区间历史行情
   yhblw1: "Request historical quotes for this range",
   // 每日估值
@@ -364,10 +354,6 @@ export const en: Readonly<Record<string, string>> = {
   wc8jq4: "SZ",
   // 北
   "53ais6": "BJ",
-  // 盈亏 —
-  "9db738": "P&L —",
-  //  · 缺少汇率
-  zf7ohf: " · Missing rate",
   // 正在刷新价格…
   eimndw: "Refreshing prices…",
   // 重试刷新价格
@@ -441,8 +427,6 @@ export const en: Readonly<Record<string, string>> = {
   // 按历史账本、持仓、价格和汇率逐日重算；无行情时按成本估值。
   "1260mw1":
     "Recalculated daily from the ledger, holdings, prices and exchange rates. Uses cost when quotes are unavailable.",
-  // 净资产历史
-  "1itebii": "Net worth history",
   // 暂无已归档账户。
   "1imch4z": "No archived accounts.",
   // 已清仓持仓（%{closed_holding_count}）
@@ -484,4 +468,46 @@ export const en: Readonly<Record<string, string>> = {
   "17j2beo": "Portfolio vs. price change",
   // 当日单位成本
   "12ol8uz": "Unit cost at close",
+  // 余额走势
+  "1xfqe3e": "Balance trend",
+  // 起始余额 · %{day}
+  gzxf6h: "Opening balance · %{day}",
+  // 最近核对
+  "9bpu71": "Last checked",
+  // 历史
+  m67vtd: "History",
+  // 期初 · %{day}
+  "7va96d": "Start · %{day}",
+  // 期初
+  "7g87rd": "Start",
+  // 期末
+  "1tmlcrj": "End",
+  // 期间变动
+  "1pnrjoe": "Change in range",
+  // 完整估值
+  "17e2syp": "Complete valuations",
+  // %{n}/%{total} 天
+  "1pnlu07": "%{n} of %{total} days",
+  // 正在更新 · 显示上次结果
+  v8bffv: "Updating · showing the last result",
+  // %{day}涨跌
+  "160psf4": "Change · %{day}",
+  // 变化来源
+  bhgi9y: "Sources of change",
+  // 更多资产工具
+  "16gl2ki": "More asset tools",
+  // 暂无报价
+  "13fkcm3": "No quote",
+  // 现价 %{price}
+  qhs9mc: "Price %{price}",
+  // 自选
+  "10moboc": "Watchlist",
+  // 管理自选
+  "1atxwlr": "Manage watchlist",
+  // 全部
+  q6w6ul: "All",
+  // 投资
+  syns64: "Investments",
+  // 资产分类
+  "1f1ha33": "Asset group",
 };

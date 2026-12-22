@@ -52,7 +52,7 @@ NW_PREVIEW=account,meals,finance,assets,light \
 NW_PREVIEW_ROUTE=assets nsh run App.tsx --target linux
 ```
 
-- `NW_PREVIEW` flags include `light`, `dark`, `account`, `responses`, `meals`, `goal`, `favorites`, `drafts`, `finance`, `assets`, `holdings`, `afu-wl-scale`.
+- `NW_PREVIEW` flags include `light`, `dark`, `account`, `responses`, `meals`, `goal`, `favorites`, `drafts`, `finance`, `assets`, `holdings`, `quotes` (with `holdings`: provider closes and a watched share), `afu-wl-scale`.
 - `NW_PREVIEW_ROUTE` targets include `assets`, `assets-add`, `assets-empty`, `asset-history`, `asset-account`, `asset-balance`, `records`, `records-jump`, `records-day`, `review`, `review-month`, `transaction`, `edit`, `settings`, `model`, `assistant`, `assistant-ready`, `assistant-missing`, `assistant-ask`, `assistant-photo:<path>`.
 - Optional helpers: `NW_PREVIEW_BASE_URL`, `NW_PREVIEW_PHOTOS`, `NW_PREVIEW_ASSISTANT_IMAGES` (colon-separated), `NW_PREVIEW_EDITOR=1`, `NW_PREVIEW_WIDTH`, `NW_PREVIEW_HEIGHT`.
 

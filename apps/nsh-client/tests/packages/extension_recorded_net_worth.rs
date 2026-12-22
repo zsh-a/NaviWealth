@@ -150,7 +150,7 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     app.wait_for("label:CNY 1,622.70")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;
     app.press_ready("label:Period: Last 7 days")?;
-    app.wait_for(&format!("label:{} — {}", today().plus_days(-6), today()))?;
+    app.wait_for("text:7 of 7 days")?;
     app.wait_for_gone("text:/.*Missing rates.*USD.*/", GONE)?;
     app.press_ready("label:Period: All")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;

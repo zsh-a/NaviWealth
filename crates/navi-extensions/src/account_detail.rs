@@ -9,13 +9,13 @@ use jiff::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    EntryPointKind, Manifest, Page, PortfolioAccount, RouteParam, Scope,
+    EntryPointKind, HoldingPeriod, Manifest, Page, PortfolioAccount, RouteParam, Scope,
     io::{civil, exact_integer, required_nullable},
     record_query::{exact_time, own_account},
 };
 
 /// The ordinary 64 KiB result bound covers both full history pages:
-/// conservative maximum 53,846 compact bytes using 16 maximal activities
+/// conservative maximum 58,000 compact bytes using 16 maximal activities
 /// (2,219 bytes each), 16 maximal linked checks (927 each), account and trend.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +26,8 @@ pub struct AccountDetailResult {
     pub opening: Option<AccountOpening>,
     #[serde(deserialize_with = "required_nullable")]
     pub change_30d_minor: Option<String>,
+    pub period: HoldingPeriod,
+    /// Every day of the default month; at most 90 sampled days otherwise.
     pub trend: Vec<AccountBalancePoint>,
     pub can_backfill: bool,
     pub transactions: Page<AccountActivity>,
@@ -155,15 +157,26 @@ impl AccountDetailResult {
         {
             return Err("account opening backfill is unavailable".into());
         }
-        if self.trend.len() != 31 {
-            return Err("account trend requires 31 consecutive local dates".into());
+        let month = self.period == HoldingPeriod::Month;
+        if (month && self.trend.len() != 31) || !(1..=90).contains(&self.trend.len()) {
+            return Err("account trend requires 31 consecutive or 90 sampled dates".into());
         }
-        let first = day
-            .checked_sub(Span::new().days(30))
-            .map_err(|e| e.to_string())?;
+        let first = if month {
+            day.checked_sub(Span::new().days(30)).ok()
+        } else {
+            self.period.expected_start(day)
+        };
         let mut observed = false;
-        for (offset, point) in self.trend.iter().enumerate() {
-            if civil(&point.day) != first.checked_add(Span::new().days(offset as i64)).ok()
+        let mut previous = None;
+        for point in &self.trend {
+            let date = civil(&point.day).ok_or("invalid account trend date")?;
+            let ordered = match previous {
+                None => first.is_none_or(|first| first == date),
+                Some(prior) if month => date.yesterday().ok() == Some(prior),
+                Some(prior) => prior < date,
+            };
+            previous = Some(date);
+            if !ordered
                 || point
                     .minor
                     .as_ref()
@@ -174,8 +187,9 @@ impl AccountDetailResult {
             }
             observed |= point.minor.is_some();
         }
-        if self.trend.last().and_then(|point| point.minor.as_ref())
-            != self.account.balance_minor.as_ref()
+        if previous != Some(day)
+            || self.trend.last().and_then(|point| point.minor.as_ref())
+                != self.account.balance_minor.as_ref()
         {
             return Err("account trend does not end at current observed balance".into());
         }
@@ -189,7 +203,13 @@ impl AccountDetailResult {
                 let after = i128::from(after.parse::<i64>().expect("checked amount"));
                 (after - before).to_string()
             });
-        if self.change_30d_minor != expected {
+        if month && self.change_30d_minor != expected
+            || !self.change_30d_minor.as_deref().is_none_or(|change| {
+                change
+                    .parse::<i128>()
+                    .is_ok_and(|n| n.to_string() == change)
+            })
+        {
             return Err("account 30-day change disagrees with observed endpoints".into());
         }
         self.transactions.check()?;
@@ -308,7 +328,7 @@ pub(crate) mod tests {
             .collect();
         serde_json::from_value(json!({
             "day":"2026-12-06","account":{"id":"资产:银行卡","name":"银行卡","currency":"CNY","balance_minor":"9223372036854775807","kind":"asset","purpose":"bank","archived":false,"checked_day":"2026-12-05","fx_day":"2026-12-06","fx_source":"base"},
-            "opening":{"day":"2026-01-01","minor":"-9223372036854775808"},"change_30d_minor":"18446744073709551615","trend":trend,"can_backfill":false,
+            "opening":{"day":"2026-01-01","minor":"-9223372036854775808"},"change_30d_minor":"18446744073709551615","period":"month","trend":trend,"can_backfill":false,
             "transactions":{"offset":0,"limit":16,"total":1,"items":[{"id":"check-1","day":"2026-12-05","time":"23:59:59","title":"Balance check","note":"Native memo\nsecond line","minor":"100"}]},
             "checks":{"offset":0,"limit":16,"total":1,"items":[{"id":"check-1","day":"2026-12-05","checked_at":"2026-12-06T09:30:05.123","actual_minor":"100","status":"adjusted","correction":{"id":"check-1","day":"2026-12-05","minor":"100"}}]}
         })).unwrap()
@@ -351,6 +371,23 @@ pub(crate) mod tests {
                 "{pointer}"
             );
         }
+        let mut year = good.clone();
+        year.period = HoldingPeriod::Year;
+        year.trend = [("2025-12-07", "5"), ("2026-06-01", "7")]
+            .map(|(day, minor)| AccountBalancePoint {
+                day: day.into(),
+                minor: Some(minor.into()),
+            })
+            .into();
+        year.trend.push(good.trend[30].clone());
+        year.check("2026-12-06").unwrap();
+        for index in 0..3 {
+            let mut gap = year.clone();
+            gap.trend.remove(index);
+            assert_eq!(gap.check("2026-12-06").is_ok(), index == 1);
+        }
+        year.trend.swap(0, 1);
+        assert!(year.check("2026-12-06").is_err());
         let mut missing = wire;
         missing["trend"][0].as_object_mut().unwrap().remove("minor");
         assert!(serde_json::from_value::<AccountDetailResult>(missing).is_err());
@@ -392,6 +429,7 @@ pub(crate) mod tests {
             id: "account".into(),
             query: Query::AccountDetail {
                 id: id.into(),
+                period: HoldingPeriod::Month,
                 transactions: page,
                 checks: page,
             },

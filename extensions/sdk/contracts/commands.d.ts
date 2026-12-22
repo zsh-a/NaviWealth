@@ -151,7 +151,14 @@ export type Query =
       page: PageRequest;
     }
   | { type: "asset-archive"; kind: AssetArchiveKind; page: PageRequest }
-  | { type: "account-detail"; id: string; transactions: PageRequest; checks: PageRequest }
+  | {
+      type: "account-detail";
+      id: string;
+      /** Omit for a month. Only hosts that return `period` accept another. */
+      period?: HoldingPeriod;
+      transactions: PageRequest;
+      checks: PageRequest;
+    }
   | {
       type: "holding-detail";
       id: string;

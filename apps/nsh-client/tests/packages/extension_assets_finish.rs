@@ -158,10 +158,10 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     action(&mut app, "hero-full-history")?;
     app.wait_for("text:Net worth history")?;
     ready(&mut app, "label:Period: Last 7 days")?;
-    app.wait_for("label:2026-11-29 — 2026-12-05")?;
+    app.wait_for("text:7 of 7 days")?;
     app.wait_for("label:CNY 840.00")?;
     ready(&mut app, "label:Period: All")?;
-    app.wait_for("label:2024-01-01 — 2026-12-05")?;
+    app.wait_for("text:/ of 1070 days/")?;
     app.wait_until("id:extension-control-history-period-all", GONE, |screen| {
         screen
             .accessibility(Some("id:extension-control-history-period-all"))
@@ -177,7 +177,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-trend")?;
     app.wait_for("text:Net worth history")?;
-    app.wait_for("label:2026-11-29 — 2026-12-05")?;
+    app.wait_for("text:7 of 7 days")?;
     action(&mut app, "history-breakdown")?;
     app.wait_for("text:/.*40[.]00.*/")?;
     action(&mut app, "source-adjustment")?;
@@ -186,7 +186,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("id:trend-inspector")?;
     let before = visible_chart(&mut app, "native-asset-history")?;
     ready(&mut app, "label:Period: All")?;
-    app.wait_for("label:2024-01-01 — 2026-12-05")?;
+    app.wait_for("text:/ of 1070 days/")?;
     app.wait_for("id:extension-sparkline")?;
     let after_period = visible_chart(&mut app, "native-asset-history")?;
     assert_eq!(
@@ -210,7 +210,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("text:2026-11-01 — 2026-11-14")?;
     app.press_ready("label:Back")?;
     ready(&mut app, "label:Period: Year to date")?;
-    app.wait_for("label:2025-12-31 — 2026-12-05")?;
+    app.wait_for("text:/ of 340 days/")?;
     assert!(!app.shows("id:extension-action-history-native"));
     app.press_ready("label:Back")?;
     app.wait_for("text:Finances")?;
@@ -257,6 +257,7 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
     }
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:Archived 0")?;
     app.wait_for("id:archive")?;
@@ -282,6 +283,7 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
             .any(|a| a.name() == "Archived 8")
     );
     app.press_ready("label:Back")?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-closed-holdings")?;
     app.wait_for("text:Closed 8")?;
     app.wait_for("id:archive")?;

@@ -9,7 +9,7 @@ use crate::{
     extension_host::storage::events,
     features::{
         capture::workflow as capture,
-        finance::{history, ledger as finance, market, valuation},
+        finance::{catalog, history, ledger as finance, market, valuation},
         health::{body_metrics, meals, wearable, weights},
         import::statement_import,
         review::{notes, review_reading},
@@ -318,6 +318,7 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
         });
         let wearable_coverage = (set & WEARABLE_COVERAGE != 0)
             .then(|| computed(|| (wearable::connected(), wearable::review_coverage())));
+        let watched = (set & PRICES != 0).then(|| computed(catalog::watched));
         let first_use = (set & TODAY_STATE != 0).then(|| {
             computed(|| {
                 (
@@ -344,6 +345,9 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
             }
             if has(RATES) {
                 finance::rates_snapshot();
+            }
+            if let Some(watched) = watched {
+                watched.get();
             }
             if has(PRICES) {
                 clock::market_days();

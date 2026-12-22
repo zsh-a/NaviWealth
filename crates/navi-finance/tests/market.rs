@@ -266,3 +266,23 @@ fn fx_reference_rate_is_exact_dated_and_never_assumes_parity() {
         assert!(market::parse_fx(&bad, Currency::HKD, today).is_err());
     }
 }
+
+#[test]
+fn a_skipped_weekday_is_a_missing_session() {
+    // 2026-11-13 is a Friday.
+    let friday = date(2026, 11, 13);
+    for (previous, next, adjacent) in [
+        (friday, friday, true),
+        (friday, date(2026, 11, 14), true),
+        (friday, date(2026, 11, 16), true),
+        (friday, date(2026, 11, 17), false),
+        (date(2026, 11, 11), friday, false),
+        (friday, date(2026, 11, 12), false),
+    ] {
+        assert_eq!(
+            market::adjacent_sessions(previous, next),
+            adjacent,
+            "{previous} {next}"
+        );
+    }
+}

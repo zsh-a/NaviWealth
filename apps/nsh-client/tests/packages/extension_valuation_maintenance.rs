@@ -197,6 +197,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='valuation-maintenance' AND permission='read-valuation-records'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     app.press_ready("Disable")?;
     back_to_assets(&mut app)?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("id:provider-unavailable")?;
     app.press_ready("label:Back")?;
@@ -204,6 +205,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     provider(&mut app)?;
     app.press_ready("Enable")?;
     back_to_assets(&mut app)?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:Prices & rates")?;
     app.wait_for("text:USD → CNY")?;
@@ -351,6 +353,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     provider(&mut app)?;
     app.press_ready("Disable")?;
     back_to_assets(&mut app)?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("id:provider-unavailable")?;
     Ok(())

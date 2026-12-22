@@ -12,6 +12,7 @@ import {
   ActionRow as DesignRow,
   DesignText,
   IconAction,
+  IconMenu,
   type IconName,
   palette,
   Row,
@@ -152,7 +153,7 @@ export function Metric(props: { value: string; caption?: string }) {
   return <DesignMetric value={props.value} caption={props.caption} scale="lead" />;
 }
 
-type ActionProps = {
+export type ActionProps = {
   label: string;
   id: string;
   run: AssetIntent;
@@ -304,21 +305,31 @@ export function Choice<T extends string>(props: {
     </View>
   );
 }
-export function Page(props: Children & { title: string; toolbar?: ActionProps[] }) {
+export type ToolbarItem = ActionProps | { menu: ActionProps[]; label: string; id: string };
+export function Page(props: Children & { title: string; toolbar?: ToolbarItem[] }) {
   const action = AssetActions();
   return (
     <Screen
       pinTitle
       tab="assets"
       title={props.title}
-      actions={props.toolbar?.map((item) => (
-        <IconAction
-          icon={item.icon ?? "more"}
-          id={item.id}
-          label={item.label}
-          run={() => action(item.run)}
-        />
-      ))}
+      actions={props.toolbar?.map((item) =>
+        "menu" in item ? (
+          <IconMenu
+            icon="more"
+            id={item.id}
+            label={item.label}
+            items={item.menu.map((entry) => ({ ...entry, run: () => action(entry.run) }))}
+          />
+        ) : (
+          <IconAction
+            icon={item.icon ?? "more"}
+            id={item.id}
+            label={item.label}
+            run={() => action(item.run)}
+          />
+        ),
+      )}
     >
       {props.children}
     </Screen>
@@ -334,17 +345,71 @@ type RibbonItem = {
   run: AssetIntent;
   selected?: boolean;
 };
-export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
+const allocationColor = (colors: readonly string[], index: number) => colors[index % colors.length];
+
+/** Shares at a glance: one bar and its named parts, opening the full breakdown. */
+export function DistributionBar(props: {
+  label: string;
+  id: string;
+  run: AssetIntent;
+  items: { label: string; value: number; share: string }[];
+}) {
   const p = palette();
   const action = AssetActions();
-  const color = (index: number) => p().allocation[index % p().allocation.length];
+  return (
+    <Button
+      testID={`extension-action-${props.id}`}
+      accessibilityLabel={[props.label, ...props.items.map((i) => `${i.label} ${i.share}`)].join(
+        " · ",
+      )}
+      onPress={() => action(props.run)}
+      activeStyle={pressed("row")}
+      style={{ minHeight: p().touch, paddingVertical: 6, gap: 8, backgroundColor: "transparent" }}
+    >
+      <View style={{ flexDirection: "row", gap: 3 }}>
+        {props.items.map((item, i) => (
+          <View
+            style={{
+              flexGrow: Math.max(0, item.value),
+              flexBasis: 0,
+              minWidth: 0,
+              height: 8,
+              borderRadius: 4,
+              backgroundColor: allocationColor(p().allocation, i),
+            }}
+          />
+        ))}
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 }}>
+          {props.items.map((item, i) => (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: allocationColor(p().allocation, i),
+                }}
+              />
+              <DesignText variant="caption" tone="muted">
+                {item.label} {item.share}
+              </DesignText>
+            </View>
+          ))}
+        </View>
+        <DesignIcon icon="chevron" size={15} tone="muted" />
+      </View>
+    </Button>
+  );
+}
+
+export function Ribbon(props: { items: RibbonItem[] }) {
+  const p = palette();
+  const action = AssetActions();
+  const color = (index: number) => allocationColor(p().allocation, index);
   const label = (item: RibbonItem) => `${item.label} · ${item.share} · ${item.amount}`;
   const focused = () => props.items.some((item) => item.selected);
-  const fullWidth = () =>
-    props.detailed ||
-    fontScale() > 1.1 ||
-    props.items.length === 1 ||
-    props.items.some((item) => item.label.length > 14);
   const entry = (item: RibbonItem, i: number) => (
     <View
       style={{
@@ -361,12 +426,9 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
         <DesignText variant="caption" tone="muted">
           {item.label}
         </DesignText>
-        {props.detailed && <DesignText variant="body">{displayMoneyLabel(item.amount)}</DesignText>}
+        <DesignText variant="body">{displayMoneyLabel(item.amount)}</DesignText>
       </View>
-      <DesignText
-        variant={props.detailed ? "headline" : "subhead"}
-        tone={item.selected ? "accent" : "ink"}
-      >
+      <DesignText variant="headline" tone={item.selected ? "accent" : "ink"}>
         {item.share}
       </DesignText>
     </View>
@@ -378,7 +440,7 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
           const band = () => (
             <View
               style={{
-                height: props.detailed ? 14 : 10,
+                height: 14,
                 width: "100%",
                 backgroundColor: color(i),
                 borderRadius: 5,
@@ -393,7 +455,7 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
             justifyContent: "center" as const,
             height: p().touch,
           };
-          return item.id ? (
+          return (
             <Button
               testID={`extension-ribbon-${item.id}`}
               accessibilityLabel={label(item)}
@@ -402,41 +464,30 @@ export function Ribbon(props: { items: RibbonItem[]; detailed?: boolean }) {
             >
               {band()}
             </Button>
-          ) : (
-            <View style={shape}>{band()}</View>
           );
         })}
       </View>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {props.items.map((item, i) =>
-          item.id ? (
-            <Button
-              testID={`extension-action-${item.id}`}
-              accessibilityLabel={label(item)}
-              selected={item.selected}
-              onPress={() => action(item.run)}
-              activeStyle={pressed("row")}
-              style={{
-                width: fullWidth() ? "100%" : "48%",
-                minHeight: p().touch,
-                paddingVertical: 4,
-                paddingHorizontal: props.detailed ? 10 : 0,
-                backgroundColor: item.selected ? p().accentSoft : "transparent",
-                borderRadius: 10,
-                justifyContent: "center",
-              }}
-            >
-              {entry(item, i)}
-            </Button>
-          ) : (
-            <View
-              accessibilityLabel={label(item)}
-              style={{ width: fullWidth() ? "100%" : "48%", minWidth: 0 }}
-            >
-              {entry(item, i)}
-            </View>
-          ),
-        )}
+        {props.items.map((item, i) => (
+          <Button
+            testID={`extension-action-${item.id}`}
+            accessibilityLabel={label(item)}
+            selected={item.selected}
+            onPress={() => action(item.run)}
+            activeStyle={pressed("row")}
+            style={{
+              width: "100%",
+              minHeight: p().touch,
+              paddingVertical: 4,
+              paddingHorizontal: 10,
+              backgroundColor: item.selected ? p().accentSoft : "transparent",
+              borderRadius: 10,
+              justifyContent: "center",
+            }}
+          >
+            {entry(item, i)}
+          </Button>
+        ))}
       </View>
     </Stack>
   );

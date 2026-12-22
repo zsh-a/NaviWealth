@@ -300,8 +300,9 @@ export function usePageGroup<T>(
   query: () => PageQuery,
   enabled: () => boolean,
   limit: number,
+  continuity?: () => string,
 ) {
-  const first = useQueryResource<T>(extension, scope, query, enabled);
+  const first = useQueryResource<T>(extension, scope, query, enabled, continuity);
   function collection<R>(
     select: PageSelector<T, R>,
     next: (page: NaviExtension.PageRequest) => PageQuery,
@@ -314,7 +315,7 @@ export function usePageGroup<T>(
       active,
       limit,
       select,
-      undefined,
+      continuity,
       first,
     );
   }

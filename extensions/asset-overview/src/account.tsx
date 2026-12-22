@@ -1,9 +1,10 @@
+import { DetailPage } from "naviwealth-sdk/assets/detail";
 import { signedNativeAmount } from "naviwealth-sdk/assets/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
-  ActionPair,
   ActionRow,
+  ASSET_PERIODS,
   Caption,
   Contributions,
   assetDate as dated,
@@ -14,11 +15,10 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
-import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, FocusBand, Hairline } from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, Hairline, seriesSelection } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, signal, View } from "nsh";
+import { computed, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
 import { tr } from "./i18n";
@@ -43,16 +43,18 @@ const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
 function AccountSummary(props: { data: Detail; inspection: Inspection | null }): JSX.Element {
   return () => {
     const { account, trend, change_30d_minor } = props.data;
+    const month = (props.data.period ?? "month") === "month";
     const selected = trend.find(
       (row) =>
         row.day === props.inspection?.day && row.day !== trend.at(-1)?.day && row.minor !== null,
     );
     const first = trend.find((row) => row.minor !== null);
+    const shown = selected ?? (month ? undefined : trend.at(-1));
     const change =
-      selected && selected.minor !== null && first?.minor != null
-        ? selected === first
+      shown && shown.minor !== null && first?.minor != null
+        ? shown === first
           ? null
-          : (BigInt(selected.minor) - BigInt(first.minor)).toString()
+          : (BigInt(shown.minor) - BigInt(first.minor)).toString()
         : change_30d_minor;
     const { purpose } = account;
     const currency = account.currency;
@@ -97,16 +99,16 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
           </DesignText>
         ) : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
-            {!selected && change !== null && <Caption text={tr("较 30 天前")} />}
+            {!shown && change !== null && <Caption text={tr("较 30 天前")} />}
             {change !== null && (
               <DesignText
                 variant="callout"
                 numeric
                 tone={BigInt(change) > 0n ? "gain" : BigInt(change) < 0n ? "loss" : "muted"}
               >
-                {selected && first
+                {shown && first
                   ? tr("较 %{day}：%{v}", {
-                      day: civilDate(first.day),
+                      day: dated(first.day),
                       v: displayAmount(change, currency, true),
                     })
                   : displayAmount(change, currency, true)}
@@ -128,28 +130,7 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
     );
   };
 }
-function AccountActions(props: { data: Detail }) {
-  const account = () => props.data.account;
-  return (
-    <If when={!account().archived}>
-      <ActionPair
-        primary={{
-          icon: "check",
-          label: account().balance_minor === null ? tr("设置起始余额") : tr("核对余额"),
-          id: "account-check-balance",
-          run: { type: "account-action", id: account().id, target: { type: "check-balance" } },
-        }}
-        secondary={{
-          icon: "pencil",
-          label: account().kind === "liability" ? tr("还款") : tr("记一笔"),
-          id: "account-record",
-          run: { type: "account-action", id: account().id, target: { type: "record" } },
-        }}
-      />
-    </If>
-  );
-}
-function AccountFacts(props: {
+function AccountRecords(props: {
   data: Detail;
   checksOpen: Signal<boolean>;
   checks: AssetPages<NaviExtension.AccountCheckRow>;
@@ -157,10 +138,11 @@ function AccountFacts(props: {
   return () => {
     const { opening, account } = props.data;
     const latest = props.data.checks.offset === 0 ? props.data.checks.items[0] : undefined;
+    const backfill = !opening && !account.archived && props.data.can_backfill;
     return (
-      <Section>
+      <If when={backfill || props.data.checks.total > 0}>
         <Stack gap={0}>
-          {!opening && !account.archived && props.data.can_backfill ? (
+          <If when={backfill}>
             <ActionRow
               label={tr("补录起始余额")}
               id="account-backfill-opening"
@@ -170,20 +152,9 @@ function AccountFacts(props: {
                 target: { type: "backfill-opening" },
               }}
             />
-          ) : (
-            <Facts
-              items={[
-                {
-                  title: tr("起始余额"),
-                  sub: opening === null ? tr("尚无独立起始余额记录") : dated(opening.day),
-                  value:
-                    opening === null ? "—" : formatNativeAmount(opening.minor, account.currency),
-                },
-              ]}
-            />
-          )}
+          </If>
           <If when={props.data.checks.total > 0}>
-            <Hairline />
+            {backfill && <Hairline />}
             <HistoryDisclosure
               title={tr("余额核对历史")}
               subtitle={tr("%{v}%{v1} · %{total} 次核对", {
@@ -214,7 +185,7 @@ function AccountFacts(props: {
             </HistoryDisclosure>
           </If>
         </Stack>
-      </Section>
+      </If>
     );
   };
 }
@@ -261,10 +232,12 @@ function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): 
       <InteractiveTrend
         formatDifference={(v) => displayAmount(v, props.data.account.currency, true)}
         height={104}
-        label={tr("近 30 天余额")}
+        label={tr("余额走势")}
         points={points()}
         compact
         headline={props.inspection}
+        selectionKey={props.data.period ?? "month"}
+        sparse
       />
     </If>
   );
@@ -335,22 +308,70 @@ export function AccountPage(props: {
   checksOpen: Signal<boolean>;
   transactions: AssetPages<NaviExtension.AccountTransactionRow>;
   checks: AssetPages<NaviExtension.AccountCheckRow>;
+  period: NaviExtension.HoldingPeriod;
+  changePeriod: (period: NaviExtension.HoldingPeriod) => void;
 }): JSX.Element {
   const data = () => props.data;
-  const inspection = signal<Inspection | null>(null);
+  const inspection = seriesSelection<Inspection | null>(() => data().period ?? "month", null);
   const hasBalance = () => data().account.balance_minor !== null;
   // The host supplies consecutive observations ending today. A first
   // balance (including zero) is dated above; a curve needs a second day.
   const hasTrend = () => data().trend.at(-2)?.minor != null;
+  const act = (target: NaviExtension.AccountActionTarget) => ({
+    type: "account-action" as const,
+    id: data().account.id,
+    target,
+  });
+  const facts = () => {
+    const { account, opening } = data();
+    return [
+      {
+        label: opening ? tr("起始余额 · %{day}", { day: dated(opening.day) }) : tr("起始余额"),
+        value: opening ? formatNativeAmount(opening.minor, account.currency) : "—",
+      },
+      {
+        label: tr("最近核对"),
+        value: account.checked_day ? dated(account.checked_day) : tr("尚未核对"),
+      },
+    ];
+  };
   return (
-    <Stack testID="native-assets-account" gap={20}>
-      <FocusBand gap={10}>
-        <AccountSummary data={data()} inspection={hasTrend() ? inspection() : null} />
-        {hasTrend() && <Trend data={data()} inspection={inspection} />}
-      </FocusBand>
-      <AccountActions data={data()} />
+    <DetailPage
+      testID="native-assets-account"
+      summary={<AccountSummary data={data()} inspection={hasTrend() ? inspection() : null} />}
+      chart={hasTrend() && <Trend data={data()} inspection={inspection} />}
+      // Hosts that do not name the range can only supply a month.
+      range={
+        data().period && hasBalance() && (hasTrend() || data().period !== "month")
+          ? {
+              controlKey: "account-period",
+              label: tr("期间"),
+              value: props.period,
+              options: ASSET_PERIODS,
+              onChange: props.changePeriod,
+            }
+          : null
+      }
+      facts={hasBalance() ? facts() : []}
+      primary={
+        data().account.archived
+          ? null
+          : {
+              icon: "check",
+              label: hasBalance() ? tr("核对余额") : tr("设置起始余额"),
+              id: "account-check-balance",
+              run: act({ type: "check-balance" }),
+            }
+      }
+      secondary={{
+        icon: "pencil",
+        label: data().account.kind === "liability" ? tr("还款") : tr("记一笔"),
+        id: "account-record",
+        run: act({ type: "record" }),
+      }}
+    >
       {hasBalance() && (
-        <AccountFacts data={data()} checksOpen={props.checksOpen} checks={props.checks} />
+        <AccountRecords data={data()} checksOpen={props.checksOpen} checks={props.checks} />
       )}
       <Contributions />
       <Hairline />
@@ -371,6 +392,6 @@ export function AccountPage(props: {
           )}
         </ContinuousList>
       </Section>
-    </Stack>
+    </DetailPage>
   );
 }

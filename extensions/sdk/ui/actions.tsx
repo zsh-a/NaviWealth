@@ -1,6 +1,6 @@
 import { DesignDateField } from "naviwealth/native";
-import { fontScale, signal, Text, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
+import { colorScheme, fontScale, signal, Text, View, windowSize } from "nsh";
+import { Button, Menu, MenuItem } from "nsh/base";
 import type { JSX } from "nsh/types";
 import { tr } from "../copy";
 import { impactHaptic, selectionHaptic } from "./haptics";
@@ -220,6 +220,70 @@ export function IconAction(
         glyph()
       )}
     </Button>
+  );
+}
+
+/** Occasional tools behind one corner icon, listed beside it. */
+export function IconMenu(props: {
+  icon: IconName;
+  label: string;
+  id: string;
+  items: { label: string; id: string; icon?: IconName; run: () => void; disabled?: boolean }[];
+}) {
+  const p = palette();
+  return (
+    <Menu
+      accessibilityLabel={props.label}
+      presentation="popover"
+      align="end"
+      offset={6}
+      margin={12}
+      popupStyle={{
+        minWidth: 208,
+        maxWidth: windowSize().width - 24,
+        padding: 6,
+        borderRadius: 18,
+        borderWidth: 0.5,
+        borderColor: p().lineStrong,
+        backgroundColor: colorScheme() === "dark" ? p().surface2 : p().surface,
+        boxShadow: "0 8px 28px rgba(0,0,0,0.18)",
+      }}
+      trigger={
+        <View
+          testID={`extension-action-${props.id}`}
+          style={{
+            width: p().touch,
+            height: p().touch,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <DesignIcon icon={props.icon} size={22} />
+        </View>
+      }
+    >
+      {props.items.map((item) => (
+        <MenuItem
+          testID={`extension-action-${item.id}`}
+          accessibilityLabel={item.label}
+          disabled={item.disabled}
+          onSelect={item.run}
+          activeStyle={pressed("row")}
+          style={{
+            minHeight: p().touch,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingHorizontal: 12,
+          }}
+        >
+          {item.icon && <DesignIcon icon={item.icon} size={18} tone="muted" />}
+          <View style={{ flexShrink: 1 }}>
+            <DesignText variant="body">{item.label}</DesignText>
+          </View>
+        </MenuItem>
+      ))}
+    </Menu>
   );
 }
 

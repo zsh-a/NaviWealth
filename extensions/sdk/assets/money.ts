@@ -47,6 +47,25 @@ export function formatMillionths(scaled: string, group = false): string {
   return `${negative ? "−" : ""}${group ? major.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : major}${fraction ? `.${fraction}` : ""}`;
 }
 
+/** A visible unit price in its native currency, with every stored digit. */
+export function displayPrice(scaled: string, currency: string): string {
+  return currencySymbol(currency) + formatMillionths(scaled, true);
+}
+
+/** The exact move between two observed prices; percentages keep two decimals. */
+export function priceChange(start: string, end: string) {
+  const base = BigInt(start);
+  const delta = BigInt(end) - base;
+  const magnitude = delta < 0n ? -delta : delta;
+  const bp = (magnitude * 10000n + base / 2n) / base;
+  const sign = delta < 0n ? "−" : delta > 0n ? "+" : "";
+  return {
+    tone: delta < 0n ? ("loss" as const) : delta > 0n ? ("gain" as const) : ("muted" as const),
+    amount: (delta > 0n ? "+" : "") + formatMillionths(delta.toString(), true),
+    percent: `${sign}${bp / 100n}.${(bp % 100n).toString().padStart(2, "0")}%`,
+  };
+}
+
 /** Convert only a safely round-trippable millionth value into chart geometry. */
 export function chartMillionths(scaled: string): number | null {
   const exact = BigInt(scaled);

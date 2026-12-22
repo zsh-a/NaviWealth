@@ -4,6 +4,7 @@ import {
   ActionRow,
   AssetActions,
   Caption,
+  DistributionBar,
   FlowChart,
   HistoryDisclosure,
   MoneyMetric,
@@ -94,43 +95,27 @@ export function AllocationOverview(props: {
   allocation: Allocation;
   dimension: Dimension;
 }): JSX.Element | null {
-  const allocation = () => props.allocation;
-  const active = () => props.dimension;
-  const rows = computed(() => slices(allocation(), active()));
-  const notes = () => exclusions(allocation(), false);
-  const distributed = () => allocation().by_type.length > 1 || allocation().by_currency.length > 1;
-  const visible = () => distributed() || (rows()[0]?.member_count ?? 0) > 1;
+  const rows = computed(() => slices(props.allocation, props.dimension));
+  // One group with one member has nothing to compare or open.
+  const visible = () => rows().length > 1 || (rows()[0]?.member_count ?? 0) > 1;
   return (
     <If when={visible()}>
-      <Stack gap={0}>
-        <Hairline />
-        <ActionRow
+      <Stack gap={4}>
+        <DistributionBar
           label={tr("资产分布")}
-          value={distributed() ? undefined : name(rows()[0].key)}
           id="open-allocation"
           run={{
             type: "open-page",
             route: "allocation",
-            params: { dimension: active(), group: "" },
+            params: { dimension: props.dimension, group: "" },
           }}
+          items={rows().map((slice) => ({
+            label: name(slice.key),
+            value: slice.share_tenths,
+            share: share(slice),
+          }))}
         />
-        {rows().length > 1 && (
-          <Ribbon
-            items={rows().map((slice) => ({
-              label: name(slice.key),
-              value: slice.share_tenths,
-              share: share(slice),
-              amount: formatNativeAmount(slice.minor, "CNY"),
-              id: `overview-slice-${slice.key}`,
-              run: {
-                type: "open-page" as const,
-                route: "allocation",
-                params: { dimension: active(), group: slice.key },
-              },
-            }))}
-          />
-        )}
-        {notes()}
+        {exclusions(props.allocation, false)}
       </Stack>
     </If>
   );
@@ -352,7 +337,6 @@ export function AllocationPage(props: {
         {rows().length > 1 && (
           <>
             <Ribbon
-              detailed
               items={rows().map((slice, index) => ({
                 label: name(slice.key),
                 value: slice.share_tenths,

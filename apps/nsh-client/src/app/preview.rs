@@ -330,6 +330,9 @@ pub fn apply() {
             })
             .unwrap();
         }
+        if has("quotes") {
+            quoted_listings(&sec);
+        }
         if route.as_deref() == Some("closed-holdings") {
             finance::add_trade(
                 None,
@@ -1142,4 +1145,72 @@ fn seed_meals() {
         crate::features::records::attachments::save("meal", &id, &[], photo.as_slice())
             .expect("preview photos");
     }
+}
+
+/// Provider closes for the held fund and a watched share, for daily changes.
+fn quoted_listings(held: &navi_finance::holdings::Security) {
+    use crate::infrastructure::database as db;
+    use navi_finance::{
+        catalog::{SecurityBinding, bind},
+        currency::Currency,
+        history::{DailyBar, save_bars},
+        holdings::{Security, store},
+    };
+    let watched = Security::new("preview-watch", "贵州茅台").unwrap();
+    let now = jiff::Timestamp::now();
+    let today = clock::market_days().for_currency(Currency::CNY);
+    db::with(|c| {
+        c.execute("DELETE FROM finance_quotes WHERE security=?1", [&held.id])
+            .unwrap();
+        for (security, symbol, exchange, base) in [
+            (held, "510300", "510300.SH", 4_120_000_i64),
+            (&watched, "600519", "600519.SH", 1_452_000_000),
+        ] {
+            let binding = SecurityBinding {
+                security: security.id.clone(),
+                market: "cn_a".into(),
+                symbol: symbol.into(),
+                currency: "CNY".into(),
+            };
+            let tx = c.unchecked_transaction().unwrap();
+            if security.id == watched.id {
+                store::insert_security(&tx, security).unwrap();
+            }
+            bind(&tx, &binding).unwrap();
+            tx.commit().unwrap();
+            let rows: Vec<_> =
+                std::iter::successors(today.yesterday().ok(), |d| d.yesterday().ok())
+                    .filter(|day| day.weekday().to_monday_zero_offset() < 5)
+                    .take(80)
+                    .enumerate()
+                    .map(|(index, day)| {
+                        let step = i64::try_from(80 - index).unwrap();
+                        let close = base + base / 1000 * (step + (step * 7) % 11);
+                        DailyBar {
+                            market: "cn_a".into(),
+                            symbol: exchange.into(),
+                            currency: "CNY".into(),
+                            provider: "tencent:raw".into(),
+                            day,
+                            open: close,
+                            high: close,
+                            low: close,
+                            close,
+                            volume: None,
+                            fetched_at: now,
+                        }
+                    })
+                    .collect();
+            save_bars(c, &binding, &rows, now).unwrap();
+        }
+        c.execute(
+            "INSERT INTO watchlist(security,rank) VALUES(?1,1)",
+            [&watched.id],
+        )
+        .unwrap();
+    })
+    .unwrap();
+    finance::load().unwrap();
+    crate::features::finance::market::reload_prices().unwrap();
+    crate::features::finance::catalog::watchlist_changed();
 }

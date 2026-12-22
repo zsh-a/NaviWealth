@@ -36,6 +36,7 @@ test("按已确认的账目触发提醒，移除后今天不再显示", async ()
   await app.waitFor("task-sheet", { state: "gone" });
   expect(app.shows("id:extension-action-triggered-alerts")).toBe(false);
   await tap("label:资产");
+  await tap("id:extension-control-asset-group-investments");
   await tap("id:extension-action-watchlist");
   await app.waitFor("text:加入自选");
   await app.screenshot(".nsh/watch-empty.png");
@@ -84,6 +85,7 @@ test("从持仓加入自选并记录投资笔记", async () => {
   await app.back();
   await app.waitFor("task-sheet", { state: "gone" });
   await tap("label:返回");
+  await tap("id:extension-control-asset-group-investments");
   await tap("id:extension-action-watchlist");
   await tap("task-sheet >> text:/沪深300ETF/");
   await app.waitFor("id:native-assets-holding");

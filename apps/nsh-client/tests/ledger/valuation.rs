@@ -100,7 +100,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
     app.wait_for("text:vs Dec 31, 2025: +¥3.00")?;
-    app.wait_for("label:2025-12-31 — 2026-01-01")?;
+    app.wait_for("text:2 of 2 days")?;
     drop(app);
 
     let mut app = start_on(dir.path(), march);
@@ -108,7 +108,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
     app.wait_for("text:vs Dec 31, 2025: +¥10.00")?;
-    app.wait_for("label:2025-12-31 — 2026-03-16")?;
+    app.wait_for("text:76 of 76 days")?;
     app.press_ready("label:History basis: Saved snapshots")?;
     period(&mut app, "Year to date")?;
     // No snapshot was taken on December 31. Start the recorded change on
@@ -130,7 +130,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
         snapshot_chart.id
     );
     app.press_ready("label:History basis: Estimated history")?;
-    app.wait_for("label:2025-12-31 — 2026-03-16")?;
+    app.wait_for("text:76 of 76 days")?;
     Ok(())
 }
 
@@ -183,7 +183,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
     app.wait_for("text:vs Mar 12: +¥14.00")?;
-    app.wait_for("label:2025-12-31 — 2026-03-16")?;
+    app.wait_for("text:5 of 76 days")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:Dec 31, 2025 – Mar 11, 2026")?;
     action(&mut app, "history-gap-0")?;
@@ -364,6 +364,7 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     app.wait_for("text:¥6")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-prices-and-rates")?;
     app.wait_for("text:7.1")?;
     action(&mut app, "rate-history")?;

@@ -251,10 +251,13 @@ pub(super) async fn query(
         }
         Query::AccountDetail {
             id,
+            period,
             transactions,
             checks,
-        } => serde_json::to_value(account_detail::native_query(id, transactions, checks).await?)
-            .map_err(|error| error.to_string()),
+        } => serde_json::to_value(
+            account_detail::native_query(id, *period, transactions, checks).await?,
+        )
+        .map_err(|error| error.to_string()),
         Query::HoldingDetail {
             id,
             period,

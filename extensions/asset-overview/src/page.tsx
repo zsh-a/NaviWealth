@@ -1,8 +1,7 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
-import { Page as AssetScreen, Caption } from "naviwealth-sdk/assets/ui";
+import { Page as AssetScreen, Caption, type ToolbarItem } from "naviwealth-sdk/assets/ui";
 import { Contribution } from "naviwealth-sdk/contributions";
-import { shiftDay } from "naviwealth-sdk/dates";
 import { useInfiniteQuery, usePageGroup, useQuery } from "naviwealth-sdk/queries";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
@@ -12,11 +11,11 @@ import { computed, effect, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
 import { ArchivePage } from "./archive";
-import { historyWindow } from "./history";
+import { type HeroPeriod, heroHistory, heroQuery } from "./history";
 import { HoldingPage, TRADE_PAGE_SIZE } from "./holding";
 import { tr } from "./i18n";
 import { ChangesScreen, NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
-import { emptyPortfolio, entryTools, PortfolioPage } from "./portfolio";
+import { assetTools, createAccount, emptyPortfolio, PortfolioPage } from "./portfolio";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
 const EXT = "asset-overview";
@@ -27,7 +26,7 @@ function scopeId(scope: NaviExtension.Scope): string {
   }
   return scope.params.id;
 }
-function Overview(props: AssetPageProps & { canHistory: boolean }) {
+function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: boolean }) {
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
@@ -59,26 +58,25 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
     (data) => data.debts,
     (page) => request("debts", page),
   );
-  // Include the baseline day for the 30-day comparison.
-  const history = useQuery<NaviExtension.PortfolioHistory>(
+  const period = signal<HeroPeriod>("month");
+  const history = useQuery<NaviExtension.PortfolioHistory | NaviExtension.AssetHistoryResult>(
     EXT,
     () => props.scope,
     () => {
       const day = portfolio.display()?.day;
-      return day && props.canHistory
-        ? { type: "portfolio-history", from: shiftDay(day, -30), to: day }
-        : null;
+      return day && props.canHistory ? heroQuery(period(), day) : null;
     },
-    () => props.active !== false,
+    active,
+    () => "hero-history",
   );
-  const historyPoints = computed(() => historyWindow(history.data()));
+  const heroTrend = computed(() => heroHistory(history.display()));
   // Change since yesterday, attributed by the same rules as Review.
   const todayChange = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
     EXT,
     () => props.scope,
     () => {
       const day = portfolio.display()?.day;
-      return day && props.canHistory
+      return day && props.canComplete
         ? {
             type: "asset-history-breakdown",
             period: "day",
@@ -97,10 +95,10 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
   });
   // A display choice for this overview, not a change to detail pages.
   const hidden = signal(false);
-  const toolbarTools = computed(() => {
+  const toolbarTools = computed<ToolbarItem[]>(() => {
     const data = portfolio.display();
     if (!data || emptyPortfolio(data)) {
-      return [];
+      return [assetTools(data)];
     }
     return [
       {
@@ -109,7 +107,8 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
         icon: hidden() ? ("eye" as const) : ("eye-off" as const),
         run: () => hidden.set(!hidden()),
       },
-      entryTools[0],
+      createAccount,
+      assetTools(data),
     ];
   });
   return actionOwner(props, native, () => (
@@ -135,20 +134,19 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
           <PortfolioPage
             hidden={hidden()}
             data={data()}
-            history={historyPoints}
+            history={heroTrend()}
+            period={period()}
+            changePeriod={period.set}
             historyLoading={history.loading()}
             historyError={history.error()}
             historyRetry={history.retry}
             todayChange={todayChange.data() ?? null}
-            hasTrend={
-              (history.data()?.points.filter((p) => p.status === "complete" && p.net_minor !== null)
-                .length ?? 0) >= 2
-            }
             accounts={accounts}
             holdings={holdings}
             debts={debts}
             canHistory={props.canHistory}
-            dimension={allocationDimension}
+            canComplete={props.canComplete}
+            dimension={allocationDimension()}
           />
         )}
       />
@@ -157,6 +155,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean }) {
 }
 function Account(props: AssetPageProps) {
   const checksOpen = signal(false);
+  const period = signal<NaviExtension.HoldingPeriod>("month");
   const native = useCommand(EXT, props);
   const id = () => scopeId(props.scope);
   const active = () => props.active !== false;
@@ -167,6 +166,8 @@ function Account(props: AssetPageProps) {
   ): NaviExtension.Query => ({
     type: "account-detail",
     id: id(),
+    // Earlier hosts know only the default month and reject the field.
+    ...(period() === "month" ? {} : { period: period() }),
     transactions: kind === "transactions" ? page : first,
     checks: kind === "checks" ? page : first,
   });
@@ -176,6 +177,7 @@ function Account(props: AssetPageProps) {
     () => request("transactions", first),
     active,
     ACCOUNT_PAGE_SIZE,
+    () => "account",
   );
   const transactions = detail.collection(
     (data) => data.transactions,
@@ -195,12 +197,15 @@ function Account(props: AssetPageProps) {
           checksOpen={checksOpen}
           transactions={transactions}
           checks={checks}
+          period={period()}
+          changePeriod={period.set}
         />
       )}
     />
   ));
 }
 function Holding(props: AssetPageProps) {
+  const period = signal<NaviExtension.HoldingPeriod>("month");
   const native = useCommand(EXT, props);
   const id = () => scopeId(props.scope);
   const active = () => props.active !== false;
@@ -210,16 +215,22 @@ function Holding(props: AssetPageProps) {
     (page) => ({
       type: "holding-detail",
       id: id(),
-      period: "month",
+      period: period(),
       trades: page,
       prices: { offset: 0, limit: 1 },
     }),
     active,
     TRADE_PAGE_SIZE,
     (data: NaviExtension.HoldingDetailResult) => data.trades,
+    () => "holding",
   );
   return actionOwner(props, native, () => (
-    <QueryContent query={trades} render={(data) => <HoldingPage data={data()} trades={trades} />} />
+    <QueryContent
+      query={trades}
+      render={(data) => (
+        <HoldingPage data={data()} trades={trades} period={period()} changePeriod={period.set} />
+      )}
+    />
   ));
 }
 function Allocation(props: AssetPageProps & { scope: Feature }) {
@@ -332,6 +343,7 @@ export function Page(props: NativePageProps): JSX.Element {
         scope={props.scope}
         active={props.active}
         canHistory={props.granted.includes("read-portfolio-history")}
+        canComplete={props.granted.includes("read-asset-history")}
       />
     );
   }

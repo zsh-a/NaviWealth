@@ -159,6 +159,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/Archived/")?;
     app.press_ready("label:Back")?;
+    action(&mut app, "asset-tools")?;
     app.wait_for("text:Archived accounts (1)")?;
     drop(app);
     let (mut app, _) = start_in(
@@ -167,6 +168,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
         None,
     );
     app.press_ready("label:Assets")?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:Archived accounts")?;
     open_account(&mut app, "Reserve")?;
@@ -218,6 +220,7 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:Wallet", GONE)?;
+    action(&mut app, "asset-tools")?;
     action(&mut app, "tool-archived-accounts")?;
     app.wait_for("text:Archived accounts")?;
     app.wait_for("Wallet")?;
@@ -595,8 +598,7 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         None,
     );
     app.press_ready("label:Assets")?;
-    app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
-    assert!(!app.shows("id:extension-action-overview-allocation-currency"));
+    app.wait_for("text:Brokerage cash 40.0%")?;
     action(&mut app, "open-allocation")?;
     app.wait_for("label:CNY 10,000.00")?;
     app.wait_for("text:Missing HKD rates; affected assets are left out of the allocation.")?;

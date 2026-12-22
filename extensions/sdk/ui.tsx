@@ -4,6 +4,7 @@ export {
   ActionRow,
   DateField,
   IconAction,
+  IconMenu,
   InfoRow,
   RowList,
   type RowListItem,

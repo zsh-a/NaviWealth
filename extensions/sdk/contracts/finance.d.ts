@@ -54,6 +54,8 @@ export type AccountDetailResult = {
   account: PortfolioAccount;
   opening: { day: string; minor: string } | null;
   change_30d_minor: string | null;
+  /** The trend's range; absent on hosts that only supply 30 days. */
+  period?: HoldingPeriod;
   trend: { day: string; minor: string | null }[];
   can_backfill: boolean;
   transactions: Page<AccountTransactionRow>;
@@ -77,6 +79,9 @@ export type PortfolioHolding = {
   quote_day: string | null;
   price_scaled: string | null;
   quote_source: string | null;
+  /** Close of the session before a current provider quote. Null for manual,
+   * stale or first observations; absent on hosts before this field. */
+  previous_close?: { day: string; price_scaled: string } | null;
   basis: "quote" | "cost";
   fx_day: string | null;
   fx_source: string | null;
@@ -323,6 +328,8 @@ export type PortfolioSummary = {
   unrealized: { minor: string | null; unavailable_count: number };
   accounts: Page<PortfolioAccount>;
   holdings: Page<PortfolioHolding>;
+  /** Watched securities without a position, up to 16; absent on earlier hosts. */
+  watchlist?: PortfolioHolding[];
   debts: Page<PortfolioAccount>;
   archived_account_count: number;
   closed_holding_count: number;

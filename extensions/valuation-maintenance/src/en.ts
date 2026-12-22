@@ -249,4 +249,8 @@ export const en: Readonly<Record<string, string>> = {
   "12wqonq": "Rates in this period",
   // 接收时间：%{time}
   gr1jja: "Received: %{time}",
+  // 期初 · %{day}
+  "7va96d": "Start · %{day}",
+  // 期间变动
+  "1pnrjoe": "Change in range",
 };

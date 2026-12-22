@@ -83,7 +83,7 @@ test("Assets history, single-account navigation and valuation records", async ()
   await historyDay("2026-12-05", "CNY 200.00");
   const week = "id:extension-control-history-period-week";
   await app.press(week);
-  await app.waitFor("label:2026-11-29 — 2026-12-05");
+  await app.waitFor("text:2 of 2 days");
   for (const back of [() => app.press("label:Back"), () => app.back()]) {
     await app.waitFor("id:extension-action-history-breakdown");
     await app.press("id:extension-action-history-breakdown");
@@ -128,15 +128,10 @@ test("Assets history, single-account navigation and valuation records", async ()
   await app.press("label:History basis: Saved snapshots");
   await app.waitFor("id:native-snapshot-history");
   await app.back();
-  // Keep the bottom tool clear of the floating dock.
   const prices = "id:extension-action-tool-prices-and-rates";
+  await app.waitFor("id:extension-action-asset-tools");
+  await app.press("id:extension-action-asset-tools");
   await app.waitFor(prices);
-  const tool = app.layout(prices)!;
-  const dock = app.layout("id:floating-dock-bar")!;
-  if (tool.y + tool.height > dock.y) {
-    await app.scroll("id:pane-assets", tool.y + tool.height - dock.y + 16);
-  }
-  expect(app.layout(prices)!.y + tool.height).toBeLessThan(dock.y);
   await app.press(prices);
   await app.waitFor("id:extension-control-section");
   await app.waitFor("id:native-valuation-rates");

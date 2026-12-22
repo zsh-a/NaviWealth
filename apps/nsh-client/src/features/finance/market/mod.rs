@@ -144,6 +144,36 @@ impl PriceSources {
         })
         .flatten()
     }
+
+    /// The saved close of the session before a current provider quote. Manual
+    /// prices, stale quotes and skipped sessions have no daily change.
+    pub fn previous_close(
+        &self,
+        q: &holdings::Quote,
+        source: Option<&PriceSource>,
+    ) -> Option<(jiff::civil::Date, i64)> {
+        if !matches!(
+            source?,
+            PriceSource::Close(_)
+                | PriceSource::Sampled {
+                    previous_close: false,
+                    ..
+                }
+        ) {
+            return None;
+        }
+        let binding = self.binding(&q.security)?;
+        let currency = Currency::parse(&binding.currency)?;
+        if !market::adjacent_sessions(q.day, self.days.for_currency(currency)) {
+            return None;
+        }
+        let from = q.day.saturating_sub(jiff::Span::new().days(4));
+        let to = q.day.yesterday().ok()?;
+        let bar = db::with(|c| navi_finance::history::bars(c, binding, from, to))?
+            .ok()?
+            .pop()?;
+        market::adjacent_sessions(bar.day, q.day).then_some((bar.day, bar.close))
+    }
 }
 pub(super) fn publish_loaded(quotes: Vec<MarketQuote>) {
     batch(|| {

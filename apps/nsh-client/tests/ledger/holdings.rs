@@ -220,11 +220,13 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         None,
     );
     app.press_ready("label:Assets")?;
-    // Closed positions are a quiet link at the foot of the list, with their count; at a large
-    // text size on a narrow screen it stays within the width.
-    app.wait_for("text:Closed holdings (2)")?;
+    // Closed positions stay in the tools menu with their count; at a large text size on a
+    // narrow screen the item stays within the width.
+    app.wait_for("id:extension-action-asset-tools")?;
     app.set_viewport(Size::new(Points(320.0), Points(690.0)))?;
     app.set_environment("larger labels", |e| e.font_scale = 1.8)?;
+    action(&mut app, "asset-tools")?;
+    app.wait_for("text:Closed holdings (2)")?;
     let bounds = app
         .screen()
         .layout_nodes()
@@ -236,7 +238,10 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         })
         .expect("the closed positions link")
         .bounds;
-    assert!(bounds.origin.x.0 + bounds.size.width.0 <= 320.0);
+    assert!(
+        bounds.origin.x.0 + bounds.size.width.0 <= 320.0,
+        "{bounds:?}"
+    );
     app.set_environment("default text size", |e| e.font_scale = 1.0)?;
     action(&mut app, "tool-closed-holdings")?;
 
@@ -256,6 +261,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
     };
     assert!(top("Zeta") < top("Alpha"));
     app.press_ready("label:Back")?;
+    action(&mut app, "asset-tools")?;
     app.wait_for("text:Closed holdings (2)")?;
     Ok(())
 }

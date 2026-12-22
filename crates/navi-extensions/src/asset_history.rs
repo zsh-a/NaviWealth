@@ -1030,6 +1030,20 @@ mod tests {
             (history_scope("2026-12-06", "2026-12-05"), false, false),
             (archive_scope("archive"), false, false),
             (Scope::Page, false, false),
+            (
+                Scope::Tab {
+                    tab: crate::PageTab::Assets,
+                },
+                true,
+                false,
+            ),
+            (
+                Scope::Tab {
+                    tab: crate::PageTab::Today,
+                },
+                false,
+                false,
+            ),
         ] {
             let inputs = inputs(scope);
             assert_eq!(
@@ -1050,6 +1064,15 @@ mod tests {
                     .is_err()
             );
         }
+        let month = effect(Query::AssetHistory {
+            period: AssetHistoryPeriod::Month,
+            page: page(),
+            gaps: page(),
+        });
+        let tab = inputs(Scope::Tab {
+            tab: crate::PageTab::Assets,
+        });
+        assert!(month.check_context(&manifest, &grant, &tab, None).is_err());
         let inputs = inputs(history_scope("2026-12-02", "2026-12-04"));
         let bad = effect(Query::AssetHistoryBreakdown {
             period: AssetHistoryPeriod::Comparison,

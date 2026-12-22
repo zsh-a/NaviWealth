@@ -313,7 +313,7 @@ pub(in crate::extension_host) fn command(
                         && book
                             .position(security, clock::today().0)
                             .is_ok_and(|position| position.quantity != 0)
-                })
+                }) || crate::features::finance::catalog::watched().contains(id)
             };
             if !available {
                 return Err("holding is no longer available".into());
