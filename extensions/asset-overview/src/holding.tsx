@@ -12,7 +12,6 @@ import {
 } from "naviwealth-sdk/assets/money";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
-  ActionButton,
   ActionPair,
   ActionRow,
   Caption,
@@ -233,7 +232,11 @@ function HoldingFacts(props: { data: Detail }): JSX.Element {
     );
   };
 }
-function PriceTrend(props: { inspection: Signal<Inspection | null>; data: Detail }): JSX.Element {
+function PriceTrend(props: {
+  anchor: Signal<string | null>;
+  inspection: Signal<Inspection | null>;
+  data: Detail;
+}): JSX.Element {
   const points = computed(
     () =>
       props.data.trend.map((point, index) => ({
@@ -250,6 +253,7 @@ function PriceTrend(props: { inspection: Signal<Inspection | null>; data: Detail
   return (
     <If when={points().length >= 2}>
       <InteractiveTrend
+        anchor={props.anchor}
         headline={props.inspection}
         label={tr("单位价格走势")}
         height={136}
@@ -384,7 +388,7 @@ export function HoldingPage(props: { data: Detail; trades: AssetPages<Trade> }):
         </If>
         <Hairline />
         <PriceReadout start={start()} data={data()} inspection={inspection()} />
-        <PriceTrend inspection={inspection} data={data()} />
+        <PriceTrend anchor={start} inspection={inspection} data={data()} />
         {() => {
           const i = inspection()?.day
             ? data().trend.findIndex((p) => p.day === inspection()?.day)
@@ -397,13 +401,6 @@ export function HoldingPage(props: { data: Detail; trades: AssetPages<Trade> }):
           ) : null;
         }}
         <If when={!!inspection()?.day && data().trend.length > 1}>
-          <ActionButton
-            id="measure-price"
-            variant="quiet"
-            size="compact"
-            label={start() ? tr("重置区间") : tr("从这天开始测量")}
-            run={() => start.set(start() ? null : (inspection()?.day ?? null))}
-          />
           {selectedTrades().map((trade, index) => (
             <ActionRow
               label={KINDS[trade.kind]}

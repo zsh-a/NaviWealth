@@ -111,6 +111,7 @@ export function HistoryOverview(props: {
     observed().map(({ day, minor }) => ({
       day,
       value: minor === null ? null : chartValue(minor),
+      exact: minor,
       amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
     })),
   );
@@ -153,6 +154,7 @@ export function HistoryOverview(props: {
       <If when={props.available}>
         {ready() ? (
           <InteractiveTrend
+            formatDifference={(v) => displayAmount(v, "CNY", true)}
             label={tr("净资产走势")}
             height={104}
             points={chart()}
@@ -249,6 +251,7 @@ export function HistoryPlot(props: {
       .map(({ day, net_minor: minor }) => ({
         day,
         value: chartValue(minor),
+        exact: minor,
         amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
       }));
   });
@@ -358,6 +361,7 @@ export function HistoryPlot(props: {
       }}
       <If when={drawable()}>
         <InteractiveTrend
+          formatDifference={(v) => displayAmount(v, "CNY", true)}
           label={saved() ? tr("完整留存净值") : tr("资产估算趋势")}
           points={points()}
           selectionKey={data().period}

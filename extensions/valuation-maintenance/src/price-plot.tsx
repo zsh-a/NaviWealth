@@ -1,4 +1,5 @@
 import { chartMillionths, formatMillionths } from "naviwealth-sdk/assets/money";
+import { InspectionLayer, nearestRow } from "naviwealth-sdk/assets/trend";
 import { Caption } from "naviwealth-sdk/assets/ui";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, dragHaptic, palette } from "naviwealth-sdk/ui";
@@ -108,6 +109,8 @@ export function PricePlot(props: {
   data: NaviExtension.ValuationSeriesResult;
   selected: Sample;
   inspect: boolean;
+  anchor?: string;
+  pin: (day: string) => void;
   pick: (point: Sample) => void;
   zoom: (factor: number) => void;
   pan: (earlier: boolean, fraction: number) => void;
@@ -125,21 +128,6 @@ export function PricePlot(props: {
     tick();
     props.pick(next);
   }
-  let width = 0,
-    origin = 0,
-    held = false,
-    pinching = false;
-  function inspect(x: number) {
-    const m = model();
-    if (!m || width <= 0 || pinching) {
-      return;
-    }
-    const f = x / width;
-    const nearest = m.rows.reduce((a, b) =>
-      Math.abs(m.left(a.x) - f) <= Math.abs(m.left(b.x) - f) ? a : b,
-    );
-    pick(m.rows.indexOf(nearest));
-  }
   const pannable = () => props.data.count < props.data.total;
   return () => {
     const m = model();
@@ -156,19 +144,7 @@ export function PricePlot(props: {
     return (
       <View testID="price-plot" style={{ flexDirection: "row" }}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <View
-            style={{ height, position: "relative" }}
-            pinch={{}}
-            onPinchStart={() => {
-              pinching = true;
-            }}
-            onPinchEnd={(e) => {
-              pinching = false;
-              if (e.scale > 1.12 || e.scale < 0.89) {
-                props.zoom(e.scale);
-              }
-            }}
-          >
+          <View style={{ height, position: "relative" }}>
             <Plot<Point>
               data={m.rows}
               x="x"
@@ -187,6 +163,12 @@ export function PricePlot(props: {
                 }
               }}
             >
+              {props.anchor && (
+                <Grid
+                  x={m.rows.filter((row) => row.day === props.anchor).map((row) => row.x)}
+                  style={{ stroke: theme().muted, strokeWidth: 1 }}
+                />
+              )}
               <Grid y={m.grid} style={{ stroke: theme().line, strokeWidth: 0.6 }} />
               {!candles && m.rows.length > 1 && (
                 <Area<Point>
@@ -334,44 +316,12 @@ export function PricePlot(props: {
                 </DesignText>
               </View>
             )}
-            <View
+            <InspectionLayer
               testID="price-inspector"
-              focusable={false}
-              style={{ position: "absolute", left: 0, top: 0, bottom: 0, right: 0 }}
-              onLayout={(e) => {
-                width = e.bounds.size.width;
-              }}
-              onPress={(e) => inspect(e.position.x)}
-              onLongPress={(e) => {
-                held = true;
-                inspect(e.position.x);
-              }}
-              onTouchStart={(e) => {
-                origin = e.locationX;
-                held = false;
-              }}
-              onMoveShouldSetResponder={(_, g) =>
-                g.numberActiveTouches === 1 &&
-                Math.abs(g.dx) > 6 &&
-                Math.abs(g.dx) > Math.abs(g.dy) * 1.5
-              }
-              onResponderGrant={() => true}
-              onResponderMove={(e) => {
-                if (held || !pannable()) {
-                  inspect(e.locationX);
-                }
-              }}
-              onResponderRelease={(e) => {
-                if (pinching) {
-                  return;
-                }
-                const dx = e.locationX - origin;
-                if (!held && pannable() && Math.abs(dx) > 24) {
-                  props.pan(dx > 0, Math.abs(dx) / Math.max(width, 1));
-                } else {
-                  inspect(e.locationX);
-                }
-              }}
+              onInspect={(fraction) => pick(nearestRow(m.rows, m.x, fraction))}
+              onAnchor={(fraction) => props.pin(m.rows[nearestRow(m.rows, m.x, fraction)].day)}
+              onPan={pannable() ? props.pan : undefined}
+              onZoom={props.zoom}
             />
           </View>
           <View style={{ height: 24 * fontScale() }}>

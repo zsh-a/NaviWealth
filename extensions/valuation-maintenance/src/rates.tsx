@@ -91,6 +91,7 @@ function RateTrend(props: {
     props.data.trend.map((point) => ({
       day: point.day,
       value: chartMillionths(point.rate_scaled),
+      exact: point.rate_scaled,
       amount: `${formatMillionths(point.rate_scaled)} CNY`,
     })),
   );
@@ -146,6 +147,7 @@ function RateTrend(props: {
       {hint() === "updating" && <Caption text={tr("正在切换汇率记录…")} />}
       <If when={points().length > 0} else={<Caption text={chartStatus() ?? ""} />}>
         <InteractiveTrend
+          formatDifference={(v) => `${BigInt(v) > 0n ? "+" : ""}${formatMillionths(v)} CNY`}
           label={`${props.data.currency} → CNY`}
           points={safe() && points().length >= 2 ? points() : []}
           status={chartStatus()}

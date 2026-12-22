@@ -462,10 +462,6 @@ export const en: Readonly<Record<string, string>> = {
   "1afs9hp": "Watchlist",
   // 自选与投资笔记
   "1189twb": "Watchlist and investment notes",
-  // 重置区间
-  "1hk5q8k": "Reset range",
-  // 从这天开始测量
-  zh9q7s: "Measure from here",
   // 证券组合表现
   "1xxrajc": "Portfolio performance",
   // 区间盈亏（含汇率）

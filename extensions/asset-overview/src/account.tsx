@@ -236,6 +236,7 @@ function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): 
               {
                 day,
                 value: chartAmount(minor),
+                exact: minor,
                 amount: formatNativeAmount(minor, props.data.account.currency),
               },
             ],
@@ -258,6 +259,7 @@ function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): 
       }
     >
       <InteractiveTrend
+        formatDifference={(v) => displayAmount(v, props.data.account.currency, true)}
         height={104}
         label={tr("近 30 天余额")}
         points={points()}

@@ -1,4 +1,5 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
+import { RangeAction } from "naviwealth-sdk/assets/trend";
 import { Caption, Facts, Stack } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import { useQuery } from "naviwealth-sdk/queries";
@@ -123,6 +124,13 @@ function Detail(
 ) {
   const data = () => props.data;
   const inspection = seriesSelection<string | null>(() => props.seriesKey, null);
+  const anchor = seriesSelection<string | null>(() => props.seriesKey, null);
+  const start = computed(() => data().points.find((p) => p.day === anchor()));
+  const anchorLabel = computed(() => {
+    const row = start();
+    return row ? { day: row.day, amount: quote(row.price_scaled, name().currency) } : undefined;
+  });
+  const baseline = () => start() ?? first();
   const calendar = signal(false);
   const point = computed(() => {
     const day = inspection() ?? data().selected;
@@ -135,13 +143,16 @@ function Detail(
   const name = () => data().instrument;
   const delta = () => {
     const p = point();
-    return p && first() && p !== first() ? change(first().price_scaled, p.price_scaled) : null;
+    return p && baseline() && p !== baseline()
+      ? change(baseline().price_scaled, p.price_scaled)
+      : null;
   };
   function request(changes: Partial<PriceWindow>) {
     calendar.set(false);
     props.set({ ...props.request, mode: mode(), ...changes });
   }
   function reset() {
+    anchor.set(null);
     // Inspecting a sampled point need not change the requested window.
     // In that case no replacement series will arrive to clear the cursor.
     if (props.request.cursor === null && props.request.span === 0) {
@@ -296,7 +307,7 @@ function Detail(
             <Caption
               text={
                 delta()
-                  ? tr("较 %{date}", { date: date(first().day) })
+                  ? tr("较 %{date}", { date: date(baseline().day) })
                   : data().count === 1
                     ? tr("仅一次报价")
                     : tr("区间起点")
@@ -308,10 +319,19 @@ function Detail(
           data={data()}
           selected={point() as Sample}
           inspect={inspected()}
+          anchor={start()?.day}
+          pin={(day) => {
+            if (!props.pending) {
+              anchor.set(day);
+            }
+          }}
           pick={pick}
           zoom={zoom}
           pan={pan}
         />
+        {(!!inspection() || !!start()) && data().points.length > 1 && (
+          <RangeAction anchor={anchor} current={point()?.day} start={anchorLabel()} />
+        )}
       </If>
       <If
         when={data().mode !== "line"}

@@ -42,6 +42,10 @@ For an interactive month, pass `Heatmap` a continuous series of `{ day, value }`
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
 
+Use `selectionKey` for the displayed series, not the pending request. Tap or drag to inspect; hold a point to pin it as a baseline. To show a monetary difference, add `exact: minor` to each point and pass `formatDifference={(delta) => displayAmount(delta, "CNY", true)}`. The SDK subtracts integer strings, never plot coordinates. A null observation keeps its date without inventing a difference.
+
+Custom daily bars and price plots share `InspectionLayer` and `RangeAction`. Map its horizontal fraction to a slot or call `nearestRow(rows, domain, fraction)` for a sorted numeric axis. Only pass `onPan` for a movable window. A drag then pans, while a long press followed by a drag inspects. Static `Sparkline` previews leave touches to their parent.
+
 ### Track an activity
 
 [Daily tracking](../../extensions/events/src/page.tsx) uses an `extension-page`, `owner_defined_kinds`, `write-events` and `inputs.events_days: 29`. The window includes today and the preceding 29 days. Call `useOwnEvents(extension, () => props.scope)` for reactive definitions and that package’s dated records, newest first. Use the stable kind ID rather than the editable name.

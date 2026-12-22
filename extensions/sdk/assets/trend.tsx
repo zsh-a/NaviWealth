@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
-import { Action, DesignIcon, DesignText, palette } from "../ui";
+import { Action, DesignIcon, DesignText, IconAction, palette } from "../ui";
 import { dragHaptic } from "../ui/haptics";
 import { duration, pressed } from "../ui/motion";
 import { seriesSelection } from "../ui/selection";
@@ -14,6 +14,8 @@ export type ChartPoint = {
   day: string;
   value: number | null;
   amount: string | null;
+  /** Signed source integer, never reconstructed from display text or chart coordinates. */
+  exact?: string | null;
   comparison?: number;
   marker?: "buy" | "sell" | "dividend" | "opening";
 };
@@ -33,6 +35,8 @@ type TrendProps = {
 export type Inspection = { day: string; key?: string };
 type InspectionProps = TrendProps & {
   /** The page owns the reading above the plot, instead of a second amount below. */
+  anchor?: Signal<string | null>;
+  formatDifference?: (delta: string) => string;
   headline?: Signal<Inspection | null>;
   /** Use the last measurement for the initial cursor and Reset, retaining missing dates for inspection. */
   latestObserved?: boolean;
@@ -130,6 +134,7 @@ function usePlotModel(props: TrendProps) {
             point.day === other.day &&
             point.value === other.value &&
             point.amount === other.amount &&
+            point.exact === other.exact &&
             point.marker === other.marker &&
             point.comparison === other.comparison
           );
@@ -149,7 +154,11 @@ function usePlotModel(props: TrendProps) {
 type Model = ReturnType<typeof plotModel>;
 // Dense indices and sparse civil dates share the same ascending x axis.
 // Choose the earlier observation on a tie, including at a missing value.
-function nearestRow({ rows, xDomain }: Model, fraction: number) {
+export function nearestRow(
+  rows: readonly { x: number }[],
+  xDomain: [number, number],
+  fraction: number,
+) {
   const x = xDomain[0] + fraction * (xDomain[1] - xDomain[0]);
   let low = 0;
   let high = rows.length - 1;
@@ -168,6 +177,7 @@ function TrendMarks(props: {
   model: Model;
   color: string;
   reference?: TrendProps["reference"];
+  anchor?: Row;
   selected?: Row;
   historical?: boolean;
   interactive: boolean;
@@ -275,10 +285,12 @@ function TrendMarks(props: {
       {props.reference && (
         <Grid y={[props.reference.value]} style={{ stroke: p().muted, strokeWidth: 1 }} />
       )}
+      {props.anchor && <Grid x={[props.anchor.x]} style={{ stroke: p().muted, strokeWidth: 1 }} />}
       {/* Keep cursor and curve on the same native scales during a range change. */}
       {props.selected && (
         <Grid
           x={[props.selected.x]}
+          y={props.historical && props.selected.value !== null ? [props.selected.value] : []}
           style={{
             stroke: props.historical ? props.color : p().lineStrong,
             strokeWidth: 1,
@@ -327,55 +339,146 @@ export function Sparkline(props: TrendProps) {
   );
 }
 
-/** Tap or drag on a normalized horizontal axis; leave vertical motion to the page. */
-export function InspectionLayer(props: { testID: string; onInspect: (fraction: number) => void }) {
+/** Keep the source labels intact, including currency, precision and missing dates. */
+export function RangeAction(props: {
+  anchor: Signal<string | null>;
+  current?: string;
+  difference?: string;
+  start?: { day: string; amount: string | null };
+  disabled?: boolean;
+}) {
+  const elapsed = () => {
+    if (!props.start || !props.current || props.start.day === props.current) {
+      return null;
+    }
+    const n = Math.abs(Date.parse(props.current) - Date.parse(props.start.day)) / 86400000;
+    return Number.isFinite(n) ? tr("相隔 %{n} 天", { n }) : null;
+  };
+  return (
+    <View style={{ alignItems: "center", flexShrink: 1 }}>
+      {props.start && (
+        <DesignText
+          variant="caption"
+          tone="muted"
+          testID="chart-anchor"
+          accessibilityLabel={props.start.day}
+        >
+          {civilDate(props.start.day, locale(), false, true)} ·{" "}
+          {displayMoneyLabel(props.start.amount ?? "—")}
+        </DesignText>
+      )}
+      {elapsed() && (
+        <DesignText variant="caption" tone="accent" testID="chart-difference">
+          {[elapsed(), props.difference].filter(Boolean).join(" · ")}
+        </DesignText>
+      )}
+      <Action
+        id="chart-range"
+        variant="quiet"
+        size="compact"
+        label={props.start ? tr("重置区间") : tr("从这天开始测量")}
+        disabled={!props.start && (!props.current || props.disabled)}
+        run={() => props.anchor.set(props.start ? null : (props.current ?? null))}
+      />
+    </View>
+  );
+}
+
+/** Vertical scroll belongs to the page. On a windowed plot, drag pans;
+ * hold first to inspect. A pinch must never finish as a tap or pan. */
+export function InspectionLayer(props: {
+  testID: string;
+  onInspect: (fraction: number) => void;
+  onAnchor?: (fraction: number) => void;
+  onPan?: (earlier: boolean, fraction: number) => void;
+  onZoom?: (factor: number) => void;
+}) {
   let width = 0;
-  let origin: { x: number; y: number; locked: boolean } | null = null;
+  let origin: { x: number; y: number; locked: boolean; held: boolean } | null = null;
+  let multi = false;
+  const fraction = (x: number) => Math.max(0, Math.min(1, x / width));
   function inspect(x: number) {
-    if (width > 0) {
-      props.onInspect(Math.max(0, Math.min(1, x / width)));
+    if (width > 0 && !multi) {
+      props.onInspect(fraction(x));
     }
   }
+  const inspecting = () => !props.onPan || origin?.held;
   return (
     <View
       testID={props.testID}
+      focusable={false}
+      style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
       onLayout={(e) => {
         width = e.bounds.size.width;
       }}
-      focusable={false}
-      onPress={(event) => inspect(event.position.x)}
-      style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
-      onTouchStart={(e) => {
-        origin = { x: e.locationX, y: e.locationY, locked: false };
+      pinch={props.onZoom ? {} : undefined}
+      onPinchStart={() => {
+        multi = true;
+        origin = null;
       }}
-      onMoveShouldSetResponder={(_e, g) =>
-        g.numberActiveTouches === 1 && Math.abs(g.dx) > 4 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5
+      onPinchEnd={(e) => {
+        if (e.scale > 1.12 || e.scale < 0.89) {
+          props.onZoom?.(e.scale);
+        }
+      }}
+      onPress={(e) => inspect(e.position.x)}
+      onLongPress={(e) => {
+        if (!origin || multi || width <= 0) {
+          return;
+        }
+        origin.held = true;
+        inspect(e.position.x);
+        props.onAnchor?.(fraction(e.position.x));
+      }}
+      onTouchStart={(e) => {
+        multi = false;
+        origin = { x: e.locationX, y: e.locationY, locked: false, held: false };
+      }}
+      onMoveShouldSetResponder={(_, g) =>
+        !multi &&
+        g.numberActiveTouches === 1 &&
+        Math.abs(g.dx) > 4 &&
+        Math.abs(g.dx) > Math.abs(g.dy) * 1.5
       }
       onResponderGrant={(e) => {
         if (origin) {
           origin.locked = true;
         }
-        inspect(e.locationX);
+        if (inspecting()) {
+          inspect(e.locationX);
+        }
         return true;
       }}
-      onResponderMove={(e) => inspect(e.locationX)}
+      onResponderMove={(e) => {
+        if (inspecting()) {
+          inspect(e.locationX);
+        }
+      }}
       onResponderRelease={(e) => {
-        inspect(e.locationX);
+        if (origin && !multi && width > 0) {
+          const dx = e.locationX - origin.x;
+          if (!inspecting() && Math.abs(dx) > 24) {
+            props.onPan?.(dx > 0, Math.abs(dx) / width);
+          } else {
+            inspect(e.locationX);
+          }
+        }
         origin = null;
       }}
       onResponderTerminate={() => {
         origin = null;
       }}
       onTouchEnd={(e) => {
-        if (
-          origin &&
-          !origin.locked &&
-          Math.abs(e.locationX - origin.x) < 8 &&
-          Math.abs(e.locationY - origin.y) < 8
-        ) {
-          inspect(e.locationX);
+        if (origin && !origin.locked) {
+          if (
+            !origin.held &&
+            Math.abs(e.locationX - origin.x) < 8 &&
+            Math.abs(e.locationY - origin.y) < 8
+          ) {
+            inspect(e.locationX);
+          }
+          origin = null;
         }
-        origin = null;
       }}
       onTouchCancel={() => {
         origin = null;
@@ -401,6 +504,28 @@ export function InteractiveTrend(props: InspectionProps) {
       latest()
     );
   });
+  const anchor = props.anchor ?? seriesSelection<string | null>(() => props.selectionKey, null);
+  const start = () => byDay().get(anchor() ?? "");
+  const active = computed(() => {
+    const point = selected();
+    return point ? model().rows.indexOf(point) : -1;
+  });
+  const difference = () => {
+    const a = start()?.exact,
+      b = selected()?.exact;
+    return a == null || b == null
+      ? undefined
+      : props.formatDifference?.((BigInt(b) - BigInt(a)).toString());
+  };
+  const step = (n: number) => (
+    <IconAction
+      id={n < 0 ? "chart-prev" : "chart-next"}
+      label={n < 0 ? tr("上一个数据点") : tr("下一个数据点")}
+      icon={n < 0 ? "back" : "chevron"}
+      disabled={!model().rows[active() + n]}
+      run={() => select(active() + n)}
+    />
+  );
   const historical = () => selected()?.day !== latest()?.day;
   // Without a single observed value the axis has nothing to label: the plot
   // shows only its status line, never placeholder dashes around it.
@@ -424,7 +549,7 @@ export function InteractiveTrend(props: InspectionProps) {
     }
   }
   function inspect(target: number) {
-    select(nearestRow(model(), target));
+    select(nearestRow(model().rows, model().xDomain, target));
   }
   const dateLabel = (day: string) => {
     const rows = model().rows;
@@ -476,6 +601,7 @@ export function InteractiveTrend(props: InspectionProps) {
       label={tr("回到最新")}
       variant="ghost"
       run={() => {
+        anchor.set(null);
         const row = latest();
         if (row) {
           select(model().rows.indexOf(row));
@@ -521,6 +647,7 @@ export function InteractiveTrend(props: InspectionProps) {
           label={props.label}
           reference={props.reference}
           selected={empty() ? undefined : selected()}
+          anchor={start()}
           historical={historical()}
           onInspect={select}
         />
@@ -543,7 +670,16 @@ export function InteractiveTrend(props: InspectionProps) {
             </DesignText>
           </View>
         </If>
-        <InspectionLayer testID="trend-inspector" onInspect={inspect} />
+        <InspectionLayer
+          testID="trend-inspector"
+          onInspect={inspect}
+          onAnchor={() => {
+            const point = selected();
+            if (point && point.value !== null && model().observed.length > 1) {
+              anchor.set(point.day);
+            }
+          }}
+        />
       </View>
       {!props.headline && (
         <View style={{ alignItems: "flex-start" }}>{extreme(tr("最低"), model().low?.amount)}</View>
@@ -601,6 +737,23 @@ export function InteractiveTrend(props: InspectionProps) {
           </DesignText>
         )}
       </View>
+      {(!!start() ||
+        (selection()?.key === props.selectionKey && byDay().has(selection()?.day ?? ""))) &&
+        model().observed.length > 1 && (
+          <View
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+          >
+            {step(-1)}
+            <RangeAction
+              anchor={anchor}
+              start={start()}
+              difference={difference()}
+              current={selected()?.day}
+              disabled={selected()?.value == null}
+            />
+            {step(1)}
+          </View>
+        )}
     </View>
   );
 }
