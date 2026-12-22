@@ -446,13 +446,16 @@ pub(crate) mod tests {
     const TODAY: &str = "2026-12-06";
 
     pub(crate) fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"recorded","name":"Recorded","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-valuation-snapshots"],"routes":[{"id":"snapshots","title":"Snapshots","params":{}},{"id":"snapshot","title":"Snapshot","params":{"id":"text"}}],"entry_points":[{"kind":"net-worth-snapshots","route":"snapshots"},{"kind":"snapshot-detail","route":"snapshot"}]}"#).unwrap()
+        Manifest::parse(r#"{"id":"recorded","name":"Recorded","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-asset-history","read-valuation-snapshots"],"routes":[{"id":"history","title":"History","params":{"from":"text","to":"text"}},{"id":"snapshot","title":"Snapshot","params":{"id":"text"}}],"entry_points":[{"kind":"asset-history","route":"history"},{"kind":"snapshot-detail","route":"snapshot"}]}"#).unwrap()
     }
 
     pub(crate) fn feature() -> Scope {
         Scope::Feature {
-            route: "snapshots".into(),
-            params: BTreeMap::new(),
+            route: "history".into(),
+            params: BTreeMap::from([
+                ("from".into(), RouteParam::Text(String::new())),
+                ("to".into(), RouteParam::Text(String::new())),
+            ]),
         }
     }
 
@@ -493,21 +496,8 @@ pub(crate) mod tests {
     fn snapshot_manifest_requires_independent_read_grant_and_exact_route() {
         let manifest = manifest();
         assert_eq!(
-            manifest.entry_point(EntryPointKind::NetWorthSnapshots),
-            Some("snapshots")
-        );
-        assert_eq!(
             Permission::ReadValuationSnapshots.key(),
             "read-valuation-snapshots"
-        );
-        assert!(manifest.route("snapshots", &BTreeMap::new()).is_ok());
-        assert!(
-            manifest
-                .route(
-                    "snapshots",
-                    &BTreeMap::from([("day".into(), RouteParam::Text(TODAY.into()))])
-                )
-                .is_err()
         );
         let mut changed = manifest.clone();
         changed.permissions.clear();
@@ -601,7 +591,7 @@ pub(crate) mod tests {
             ),
             (
                 Scope::Feature {
-                    route: "snapshots".into(),
+                    route: "history".into(),
                     params: BTreeMap::from([("id".into(), RouteParam::Text("1".into()))]),
                 },
                 false,

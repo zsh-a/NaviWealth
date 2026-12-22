@@ -58,8 +58,6 @@ export const en: Readonly<Record<string, string>> = {
   "1jnn5ml": "Fat",
   // 体重与身体成分
   fsv1u9: "Weight and body composition",
-  // 查看体重与体脂趋势
-  "13be3wy": "Weight and body fat trends",
   // 趋势
   "1e1n4mn": "Trends",
   // 所选周期体重趋势变化
@@ -70,8 +68,6 @@ export const en: Readonly<Record<string, string>> = {
   n73sno: "Latest weigh-in %{day} · %{v}",
   // 本期实测体重
   "10ekcmr": "Weigh-ins this period",
-  // 身体资料与体脂算法
-  "1nibb4v": "Body profile and body fat algorithm",
   // 体重目标
   "1aedroq": "Weight goal",
   // 趋势观测不足，显示原始实测值。
@@ -104,10 +100,6 @@ export const en: Readonly<Record<string, string>> = {
   l9jaip: "Next body fat algorithm",
   // 收起说明
   "8ie6i4": "Hide notes",
-  // 更新中 · 当前显示
-  "1ajo4cx": "Updating · showing ",
-  // 更新未完成 · 当前显示
-  "1adw39o": "Update incomplete · showing ",
   // 图表说明
   os5yyh: "Chart notes",
   // 趋势窗口
@@ -116,18 +108,12 @@ export const en: Readonly<Record<string, string>> = {
   "98mce4": "Last 30 days",
   // 近 90 天
   "180r88y": "Last 90 days",
-  // 趋势概览
-  vpnoel: "Trend overview",
-  // 最近实测早于所选趋势窗口。
-  "10brln9": "The latest weigh-in is older than this trend window.",
   // 过去 90 天没有实测体重。
   m71tiw: "No weigh-ins in the last 90 days.",
   // 窗口趋势变化
   "1owbjan": "Trend change in window",
   // 趋势与目标差值
   "7lhi4i": "Trend vs goal",
-  // 查看最近实测
-  "1to4n2h": "Latest weigh-in",
   // 身体资料与体重目标
   gekblp: "Body profile and weight goal",
   // 曲线
@@ -138,12 +124,6 @@ export const en: Readonly<Record<string, string>> = {
   "6g8o4r": "Raw weight",
   // 体脂估计
   "7q09dv": "Body fat estimate",
-  // 所选趋势窗口没有体脂估计。
-  "9o888o": "No body fat estimates in this trend window.",
-  // 实测日期
-  "1qocoai": "Weigh-in dates",
-  // 所选区间没有实测体重。
-  "1wbb0sl": "No weigh-ins in this range.",
   // 已归档 · 可查看历史记录
   zxlls9: "Archived · history still viewable",
   // 已固定
@@ -176,11 +156,6 @@ export const en: Readonly<Record<string, string>> = {
   g7ivvt: "Records: %{total}",
   // 没有该事件的记录。
   wet11o: "No records of this event.",
-  // %{name}与睡眠
-  n4a66o: "%{name} and sleep",
-  // 仅比较本期有睡眠时长记录的日期；未记录该事件不等于事件未发生。
-  "18egowr":
-    "Only days with recorded sleep are compared; not logging the event doesn't mean it didn't happen.",
   // 记录该事件的睡眠观测日
   "198zdmt": "Sleep days with the event logged",
   // %{logged_days} 天
@@ -245,8 +220,6 @@ export const en: Readonly<Record<string, string>> = {
   "5eeztf": "All income categories",
   // 全部 %{category_count} 类
   dhhnzj: "All %{category_count}",
-  // 全部
-  q6w6ul: "All",
   // 前期 %{v} · 本期 %{current_records} 笔 / 前期 %{previous_records} 笔
   vmfaq9: "Previous %{v} · records: %{current_records} / %{previous_records}",
   // 前期 %{v}
@@ -338,16 +311,8 @@ export const en: Readonly<Record<string, string>> = {
   "1ma8lcn": "Write an observation for this period",
   // 笔记日期
   "6c751d": "Note date",
-  // 编辑所选日期笔记
-  "1gt2puz": "Edit the note for this date",
-  // 添加所选日期笔记
-  "2ifqkd": "Add a note for this date",
-  // 本期笔记
-  "12q355k": "Notes this period",
   // 编辑 %{day} 笔记
   "10oznrb": "Edit note for %{day}",
-  // 本期还没有笔记。
-  "1awnpyc": "No notes this period yet.",
   // 较前一周
   "1frbh0t": "vs. prior week",
   // 较前一月
@@ -372,8 +337,6 @@ export const en: Readonly<Record<string, string>> = {
   "1gecztm": "Biggest increase · %{name}",
   // 笔记
   hjdmfd: "Notes",
-  // 全部笔记
-  "1x0av2p": "All notes",
   // 写笔记
   "1mxuztc": "Write a note",
   // 事件
@@ -492,10 +455,6 @@ export const en: Readonly<Record<string, string>> = {
   "3mgf1e": "Week to date",
   // 本月 · 进行中
   "17jqfwi": "Month to date",
-  // 本期没有体重记录。
-  "6u60ox": "No weigh-ins this period.",
-  // 查看笔记
-  "1sjmvrx": "View note",
   // 分类明细
   uhujoa: "By category",
   // 该币种暂无收支记录
@@ -629,4 +588,18 @@ export const en: Readonly<Record<string, string>> = {
   n853sv: "Monthly budget",
   // 修改每月预算
   "5xf6ay": "Edit monthly budget",
+  // 更新未完成，显示上次结果。
+  "1ylblhp": "Update incomplete. Showing the last result.",
+  // 实测记录
+  gpcjv1: "Measurements",
+  // 收起笔记
+  uaxzf2: "Collapse notes",
+  // 展开全部笔记
+  vaylno: "Show all notes",
+  // 收起
+  gk08uy: "Collapse",
+  // 全部 %{n}
+  f6a0ky: "All %{n}",
+  // 编辑
+  qreyeg: "Edit",
 };

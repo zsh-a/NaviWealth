@@ -42,15 +42,9 @@ fn review_labels_each_algorithm_instead_of_joining_different_models() -> Result<
     drop(c);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     review_body(&mut app)?;
-    for selector in [
-        "id:extension-action-open-body-trends",
-        "label:Curve: Body fat estimate",
-    ] {
-        app.wait_until(selector, GONE, |screen| {
-            screen.enabled(selector).unwrap_or(false)
-        })?;
-        app.press_ready(selector)?;
-    }
+    let curve = "label:Curve: Body fat estimate";
+    app.wait_until(curve, GONE, |screen| screen.enabled(curve).unwrap_or(false))?;
+    app.press_ready(curve)?;
     for (index, algorithm) in ["Segal BIA", "Sun 2003", "Wu 2015"].into_iter().enumerate() {
         app.wait_for(&format!("text:{algorithm}"))?;
         app.wait_for(&format!("text:Algorithm {} / 3", index + 1))?;

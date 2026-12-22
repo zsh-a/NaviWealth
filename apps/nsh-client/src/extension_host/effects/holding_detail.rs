@@ -11,10 +11,7 @@ use crate::{
         portfolio::holding as detail_data,
     },
     infrastructure::clock,
-    shell::{
-        nav,
-        nav::{HoldingTask, Route},
-    },
+    shell::nav::HoldingTask,
 };
 use jiff::civil::Date;
 use navi_extensions::{
@@ -287,31 +284,15 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
         HoldingAction::Alert {} => crate::features::reminders::ui::ask_holding(security)?,
         HoldingAction::Journal {} => crate::features::finance::ui::investments::journal(id),
         HoldingAction::EditHolding {} => task(HoldingTask::EditHolding),
-        HoldingAction::UpdatePrice {} => {
-            if book
-                .position(security, day)
-                .map_err(|e| e.to_string())?
-                .quantity
-                <= 0
-            {
-                return Err("This holding is closed.".into());
+        HoldingAction::UpdatePrice { day: chosen } => {
+            let chosen = chosen.parse().map_err(|_| "Choose a valid price date.")?;
+            if chosen > clock::today() {
+                return Err("Select a past or current date.".into());
             }
-            task(HoldingTask::UpdatePrice {
-                day: clock::today(),
-            });
+            task(HoldingTask::UpdatePrice { day: chosen });
         }
         HoldingAction::BindListing {} => task(HoldingTask::BindListing),
-        HoldingAction::ExplorePrices { period, cursor } => {
-            let period = serde_json::to_value(period).map_err(|e| e.to_string())?;
-            nav::open_valuation(
-                Some(id.into()),
-                Some((
-                    period.as_str().ok_or("Invalid price window")?,
-                    cursor.as_deref(),
-                )),
-            );
-        }
-        HoldingAction::PriceHistory {} => nav::push(Route::PricesAndRates(Some(id.to_owned()))),
+        HoldingAction::ChartMode { mode } => super::prices::remember(*mode)?,
         HoldingAction::OpenTrade {
             id: trade,
             day: expected_day,
@@ -492,7 +473,11 @@ mod tests {
         assert!(done.holding.unrealized_minor.is_none());
         assert!(done.closed_at.is_some());
         assert!(done.quote_observation.is_none());
-        assert!(action(&closed.id, &HoldingAction::UpdatePrice {}).is_err());
+        let tomorrow = clock::today().plus_days(1).to_string();
+        for (id, day) in [(&*closed.id, &*tomorrow), ("missing", "2026-01-02")] {
+            let target = HoldingAction::UpdatePrice { day: day.into() };
+            assert!(action(id, &target).is_err());
+        }
         let unknown = query(&at_cost.id, HoldingPeriod::All, &page, &page).unwrap();
         unknown.check(&day.to_string()).unwrap();
         assert_eq!(unknown.holding.basis, "cost");

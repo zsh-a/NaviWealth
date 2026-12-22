@@ -7,9 +7,7 @@ impl Query {
             Self::SnapshotDetail { .. } => QueryKind::SnapshotDetail,
             Self::ValuationRates { .. } => QueryKind::ValuationRates,
             Self::HistoricalRates { .. } => QueryKind::HistoricalRates,
-            Self::ValuationSecurities { .. } => QueryKind::ValuationSecurities,
             Self::ValuationSeries { .. } => QueryKind::ValuationSeries,
-            Self::ValuationCloses { .. } => QueryKind::ValuationCloses,
             Self::ValuationCloseVersions { .. } => QueryKind::ValuationCloseVersions,
             Self::ValuationChanges { .. } => QueryKind::ValuationChanges,
             Self::AccountDetail { .. } => QueryKind::AccountDetail,
@@ -91,7 +89,6 @@ impl Query {
                 affected.check()?;
             }
             Self::HistoricalRates { page } => page.check()?,
-            Self::ValuationSecurities { page } => page.check()?,
             Self::ValuationSeries {
                 security,
                 cursor,
@@ -103,8 +100,7 @@ impl Query {
                     return Err("invalid price window".into());
                 }
             }
-            Self::ValuationCloses { security, page }
-            | Self::ValuationChanges { security, page } => {
+            Self::ValuationChanges { security, page } => {
                 check_security(security.as_deref())?;
                 page.check()?;
             }
@@ -113,7 +109,7 @@ impl Query {
                 group,
                 page,
             } => {
-                check_security(security.as_deref())?;
+                check_security(Some(security))?;
                 group.check()?;
                 page.check()?;
             }
@@ -344,31 +340,13 @@ impl Query {
                     )?;
                 }
             }
-            Self::AssetArchive { kind, .. } if !kind.scope(manifest, &inputs.scope) => {
-                return Err("asset archive query outside exact selected kind".into());
-            }
-            Self::ValuationSeries { security, .. } => {
-                check_valuation_scope(manifest, inputs, Some(security))?
-            }
-            Self::ValuationSecurities { .. } | Self::ValuationRates { .. } => {
-                check_valuation_scope(manifest, inputs, None)?
-            }
-            Self::ValuationCloses { security, .. }
-            | Self::ValuationChanges { security, .. }
+            Self::ValuationSeries { security, .. }
             | Self::ValuationCloseVersions { security, .. } => {
-                let group = match self {
-                    Self::ValuationCloseVersions { group, .. } => Some(group),
-                    _ => None,
-                };
-                if let Some((id, key)) =
-                    crate::valuation::archive_scope(manifest, &inputs.scope, group.is_some())
-                {
-                    if security.as_deref().unwrap_or_default() != id || key.as_ref() != group {
-                        return Err("query differs from selected valuation record".into());
-                    }
-                } else {
-                    check_valuation_scope(manifest, inputs, security.as_deref())?;
-                }
+                check_price_scope(manifest, inputs, Some(security))?
+            }
+            Self::ValuationRates { .. } => check_price_scope(manifest, inputs, None)?,
+            Self::ValuationChanges { security, .. } => {
+                check_price_scope(manifest, inputs, security.as_deref())?
             }
             _ => {}
         }
@@ -458,25 +436,28 @@ impl QueryKind {
             Self::SnapshotHistory | Self::SnapshotDetail => {
                 Err("recorded net-worth history requires read-valuation-snapshots".into())
             }
-            Self::ValuationRates
-            | Self::HistoricalRates
-            | Self::ValuationSecurities
-            | Self::ValuationSeries
-            | Self::ValuationCloses
-            | Self::ValuationCloseVersions
-            | Self::ValuationChanges
+            Self::ValuationRates | Self::HistoricalRates
                 if has(manifest, granted, Permission::ReadValuationRecords) =>
             {
                 Ok(())
             }
-            Self::ValuationRates
-            | Self::HistoricalRates
-            | Self::ValuationSecurities
-            | Self::ValuationSeries
-            | Self::ValuationCloses
-            | Self::ValuationCloseVersions
-            | Self::ValuationChanges => {
-                Err("valuation archive requires read-valuation-records".into())
+            Self::ValuationRates | Self::HistoricalRates => {
+                Err("exchange rates require read-valuation-records".into())
+            }
+            Self::ValuationSeries | Self::ValuationCloseVersions => {
+                Self::HoldingDetail.check_permission(manifest, granted)
+            }
+            // The scope decides which of the two grants covers these changes.
+            Self::ValuationChanges
+                if has(manifest, granted, Permission::ReadValuationRecords)
+                    || Self::HoldingDetail
+                        .check_permission(manifest, granted)
+                        .is_ok() =>
+            {
+                Ok(())
+            }
+            Self::ValuationChanges => {
+                Err("price changes require read-valuation-records or holding details".into())
             }
             Self::HoldingDetail
                 if has(manifest, granted, Permission::ReadPortfolio)
@@ -640,24 +621,33 @@ impl QueryKind {
             // Its complete range; the query narrows it to `all`.
             Self::AssetHistory if matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
             Self::AssetHistory | Self::AssetHistoryBreakdown => Err("asset history requires exact semantic scope".into()),
-            Self::AssetArchive if civil(&inputs.today).is_some() &&
-                [AssetArchiveKind::ArchivedAccounts,AssetArchiveKind::ClosedHoldings].into_iter().any(|kind|kind.scope(manifest,&inputs.scope)) => Ok(()),
-            Self::AssetArchive => Err("asset archive requires exact semantic scope".into()),
+            Self::AssetArchive
+                if civil(&inputs.today).is_some()
+                    && matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
+            Self::AssetArchive => Err("asset archive belongs to the Assets page".into()),
             Self::SnapshotDetail if civil(&inputs.today).is_some() && snapshot_detail_id(manifest, &inputs.scope).is_some() => Ok(()),
             Self::SnapshotHistory | Self::SnapshotDetail
                 if civil(&inputs.today).is_some_and(|today| snapshot_scope(manifest, &inputs.scope, today)) => Ok(()),
             Self::SnapshotHistory | Self::SnapshotDetail => {
-                Err("recorded net-worth history requires exact net-worth-snapshots feature scope".into())
+                Err("recorded net-worth history requires exact asset-history feature scope".into())
             }
-            Self::ValuationCloses | Self::ValuationChanges | Self::ValuationCloseVersions
+            Self::ValuationRates
                 if civil(&inputs.today).is_some()
-                    && crate::valuation::archive_scope(
-                        manifest, &inputs.scope, matches!(self, Self::ValuationCloseVersions)
-                    ).is_some() => Ok(()),
-            Self::ValuationRates | Self::ValuationSecurities | Self::ValuationSeries | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
-                if civil(&inputs.today).is_some() && valuation_feature_scope(manifest, &inputs.scope).is_some() => Ok(()),
-            Self::ValuationRates | Self::ValuationSecurities | Self::ValuationSeries | Self::ValuationCloses | Self::ValuationCloseVersions | Self::ValuationChanges
-                => Err("valuation archive requires exact semantic feature scope".into()),
+                    && valuation_feature_scope(manifest, &inputs.scope).is_some() => Ok(()),
+            Self::ValuationRates => Err("exchange rates require their exact feature scope".into()),
+            Self::ValuationSeries | Self::ValuationCloseVersions
+                if civil(&inputs.today).is_some()
+                    && crate::holding_detail::holding_feature_id(manifest, &inputs.scope).is_some() => Ok(()),
+            Self::ValuationSeries | Self::ValuationCloseVersions => {
+                Err("a security's prices require its exact detail scope".into())
+            }
+            Self::ValuationChanges
+                if civil(&inputs.today).is_some()
+                    && (valuation_feature_scope(manifest, &inputs.scope).is_some()
+                        && has(manifest, granted, Permission::ReadValuationRecords)
+                        || crate::holding_detail::holding_feature_id(manifest, &inputs.scope).is_some()
+                            && Self::HoldingDetail.check_permission(manifest, granted).is_ok()) => Ok(()),
+            Self::ValuationChanges => Err("price changes require their exact feature scope".into()),
             Self::HistoricalRates if civil(&inputs.today).is_some_and(|today| historical_rate_scope(manifest, &inputs.scope, today).is_some()) => Ok(()),
             Self::HistoricalRates => Err("historical rates require exact semantic feature scope".into()),
             Self::HoldingDetail if civil(&inputs.today).is_some() && (

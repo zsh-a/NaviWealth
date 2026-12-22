@@ -45,7 +45,7 @@ pub use asset_history::{
     AssetHistoryResult, InvestmentPerformance, asset_history_cursor, asset_history_params,
 };
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
-pub use effects::{AssetTool, Command, Query, QueryKind};
+pub use effects::{AssetTool, Command, Query, QueryKind, WatchTarget};
 #[cfg(test)]
 pub(crate) use effects::{Effect, Interaction};
 pub use file_task::{FileTask, MAX_FILE_TASKS, MAX_TEXT_FILE_BYTES, TextFile};
@@ -144,10 +144,8 @@ pub use today::{
 };
 pub use valuation::{
     HistoricalRateGap, HistoricalRatesResult, MAX_VALUATION_RATES_RESULT_BYTES, PriceBucket,
-    PriceMode, PricePeriod, RecentPrice, ValuationAction, ValuationAffected, ValuationBar,
-    ValuationChange, ValuationChangesResult, ValuationCloseGroup, ValuationCloseKey,
-    ValuationCloseVersionsResult, ValuationClosesResult, ValuationInstrument, ValuationRateCurrent,
-    ValuationRatePoint, ValuationRateStatus, ValuationRatesResult, ValuationSample,
-    ValuationSecuritiesResult, ValuationSeriesResult, historical_rate_params,
-    historical_rate_scope,
+    PriceMode, PricePeriod, ValuationAction, ValuationAffected, ValuationBar, ValuationChange,
+    ValuationChangesResult, ValuationCloseKey, ValuationCloseVersionsResult, ValuationInstrument,
+    ValuationRateCurrent, ValuationRatePoint, ValuationRateStatus, ValuationRatesResult,
+    ValuationSample, ValuationSeriesResult, historical_rate_params, historical_rate_scope,
 };

@@ -1,7 +1,7 @@
 //! Owner-selected feature providers. Tabs and independent feature families
 //! share one registry; their semantic subroutes resolve the same selection.
 use crate::features::settings::preferences;
-use navi_extensions::{EntryPointKind, PageTab, Permission, Scope};
+use navi_extensions::{EntryPointKind, PageTab, Permission};
 #[cfg(test)]
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -122,11 +122,10 @@ fn entry(kind: EntryPointKind) -> (ProviderKey, &'static [Permission]) {
         RecordsDay => (ProviderKey::Records, &[ReadRecords]),
         AccountDetail => (ProviderKey::Assets, &[ReadPortfolio, ReadAccountDetails]),
         HoldingDetail => (ProviderKey::Assets, &[ReadPortfolio, ReadHoldingDetails]),
-        ArchivedAccounts | ClosedHoldings => (ProviderKey::Assets, &[ReadPortfolio]),
-        ValuationMaintenance | ValuationRecords | CloseVersions | HistoricalRate => {
+        ValuationMaintenance | HistoricalRate => {
             (ProviderKey::ValuationMaintenance, &[ReadValuationRecords])
         }
-        NetWorthSnapshots | SnapshotDetail => (ProviderKey::Assets, &[ReadValuationSnapshots]),
+        SnapshotDetail => (ProviderKey::Assets, &[ReadValuationSnapshots]),
         AssetHistory | AssetHistoryAt | AssetChanges => (ProviderKey::Assets, &[ReadAssetHistory]),
         GarminDay => (ProviderKey::GarminHealth, &[ReadHealthSeries]),
     }
@@ -218,15 +217,6 @@ pub fn active(tab: PageTab, id: &str) -> bool {
     from_tab(nav::tab()) == tab
         && nav::open().is_empty()
         && available(ProviderKey::tab(tab)).as_deref() == Some(id)
-}
-
-pub(in crate::extension_host) fn granted_scope(
-    extension: &crate::extension_host::Extension,
-    scope: &Scope,
-    kind: EntryPointKind,
-) -> bool {
-    has_entry(extension, kind)
-        && matches!(scope,Scope::Feature{route,params} if extension.manifest().entry_point(kind)==Some(route.as_str()) && extension.manifest().route(route,params).is_ok())
 }
 
 #[cfg(test)]

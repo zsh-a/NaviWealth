@@ -12,8 +12,16 @@ type Sample = NaviExtension.ValuationSample;
 type Point = { x: number; y: number; open: number; high: number; low: number; day: string };
 const pct = (v: number): `${number}%` => `${v * 100}%`;
 
+export type PriceMark = { day: string; kind: NaviExtension.HoldingTradeKind };
+export const PLOT_HEIGHT = 260;
+
 // Only plot coordinates become floats. Labels and comparisons use the wire integers.
-function geometry(samples: Sample[], candles: boolean, zoomed: boolean) {
+function geometry(
+  samples: Sample[],
+  candles: boolean,
+  zoomed: boolean,
+  costs: ReadonlyMap<string, string>,
+) {
   const rows: Point[] = [];
   for (const [i, s] of samples.entries()) {
     const raw = candles ? s.bar : null;
@@ -44,7 +52,20 @@ function geometry(samples: Sample[], candles: boolean, zoomed: boolean) {
   const hi = exact(high, "high"),
     lo = exact(low, "low");
   const mid = ((BigInt(hi) + BigInt(lo)) / 2n).toString();
-  const pad = max === min ? Math.max(min * 0.01, 0.000001) : (max - min) * 0.13;
+  // The cost line may widen the scale, never flatten the price into a line.
+  const reach = max === min ? min * 0.1 : max - min;
+  const cost: Point[] = [];
+  let paid: string | undefined;
+  for (const row of candles ? [] : rows) {
+    paid = costs.get(row.day) ?? paid;
+    const y = paid === undefined ? null : chartMillionths(paid);
+    if (y !== null && y >= min - reach && y <= max + reach) {
+      cost.push({ ...row, y });
+    }
+  }
+  const bottom = Math.min(min, ...cost.map((row) => row.y));
+  const top = Math.max(max, ...cost.map((row) => row.y));
+  const pad = top === bottom ? Math.max(min * 0.01, 0.000001) : (top - bottom) * 0.13;
   const first = rows[0].x,
     last = rows[rows.length - 1].x;
   // Preserve the trading-session pitch when history is sparse. Never
@@ -54,7 +75,7 @@ function geometry(samples: Sample[], candles: boolean, zoomed: boolean) {
   const x: [number, number] = candles
     ? [last - slots + 0.5, last + 0.5]
     : [first - margin, last + margin];
-  const y: [number, number] = [min - pad, max + pad];
+  const y: [number, number] = [bottom - pad, top + pad];
   const ticks = [
     { index: rows.indexOf(high), kind: "high", label: formatMillionths(hi), price: max },
     ...(mid !== hi && mid !== lo
@@ -70,6 +91,7 @@ function geometry(samples: Sample[], candles: boolean, zoomed: boolean) {
     y,
     slots,
     ticks,
+    cost,
     grid: ticks.map((t) => t.price),
     left: (v: number) => (v - x[0]) / (x[1] - x[0]),
     top: (v: number) => (y[1] - v) / (y[1] - y[0]),
@@ -109,15 +131,21 @@ export function PricePlot(props: {
   data: NaviExtension.ValuationSeriesResult;
   selected: Sample;
   inspect: boolean;
-  anchor?: string;
-  pin: (day: string) => void;
+  costs: ReadonlyMap<string, string>;
+  marks: readonly PriceMark[];
   pick: (point: Sample) => void;
   zoom: (factor: number) => void;
   pan: (earlier: boolean, fraction: number) => void;
+  reset: () => void;
 }) {
   const theme = palette();
   const model = computed(() =>
-    geometry(props.data.points, props.data.mode !== "line", props.data.count < props.data.total),
+    geometry(
+      props.data.points,
+      props.data.mode !== "line",
+      props.data.count < props.data.total,
+      props.costs,
+    ),
   );
   const tick = dragHaptic();
   function pick(i: number) {
@@ -138,7 +166,12 @@ export function PricePlot(props: {
     const cursor = () =>
       m.rows.find((p) => p.day === props.selected.day) ?? m.rows[m.rows.length - 1];
     const color = theme().accent;
-    const height = Math.max(240, Math.min(280, Math.round(windowSize().height * 0.285)));
+    const height = PLOT_HEIGHT;
+    // A trade between two observations sits on the first one that follows it.
+    const marked = props.marks.flatMap(({ day, kind }) => {
+      const row = day < m.rows[0].day ? undefined : m.rows.find((r) => r.day >= day);
+      return row ? [{ row, kind }] : [];
+    });
     const gutter = Math.max(54, ...m.ticks.map((t) => t.label.length * 7.5 * fontScale() + 10));
     const plotWidth = Math.max(100, windowSize().width - 2 * theme().gutter - gutter);
     return (
@@ -163,12 +196,6 @@ export function PricePlot(props: {
                 }
               }}
             >
-              {props.anchor && (
-                <Grid
-                  x={m.rows.filter((row) => row.day === props.anchor).map((row) => row.x)}
-                  style={{ stroke: theme().muted, strokeWidth: 1 }}
-                />
-              )}
               <Grid y={m.grid} style={{ stroke: theme().line, strokeWidth: 0.6 }} />
               {!candles && m.rows.length > 1 && (
                 <Area<Point>
@@ -194,6 +221,15 @@ export function PricePlot(props: {
                   y="y"
                   curve="linear"
                   style={{ stroke: color, strokeWidth: 2 }}
+                />
+              )}
+              {m.cost.length > 1 && (
+                <Line<Point>
+                  data={m.cost}
+                  x="x"
+                  y="y"
+                  curve="linear"
+                  style={{ stroke: theme().caution, strokeWidth: 1, opacity: 0.7 }}
                 />
               )}
             </Plot>
@@ -253,6 +289,30 @@ export function PricePlot(props: {
                   }}
                 />
               ))}
+            {marked.map(({ row, kind }) => (
+              <View
+                testID={`price-mark-${kind}`}
+                style={{
+                  position: "absolute",
+                  pointerEvents: "none",
+                  left: pct(m.left(row.x)),
+                  top: pct(m.top(candles ? row.low : row.y)),
+                  width: 9,
+                  height: 9,
+                  marginLeft: -4.5,
+                  marginTop: candles ? 4 : -4.5,
+                  borderRadius: kind === "sell" ? 1 : 5,
+                  borderWidth: 1.5,
+                  borderColor: theme().canvas,
+                  backgroundColor:
+                    kind === "sell"
+                      ? theme().caution
+                      : kind === "dividend"
+                        ? theme().bodyMark
+                        : theme().accent,
+                }}
+              />
+            ))}
             {props.inspect && (
               <>
                 <View
@@ -319,9 +379,9 @@ export function PricePlot(props: {
             <InspectionLayer
               testID="price-inspector"
               onInspect={(fraction) => pick(nearestRow(m.rows, m.x, fraction))}
-              onAnchor={(fraction) => props.pin(m.rows[nearestRow(m.rows, m.x, fraction)].day)}
               onPan={pannable() ? props.pan : undefined}
               onZoom={props.zoom}
+              onReset={props.reset}
             />
           </View>
           <View style={{ height: 24 * fontScale() }}>

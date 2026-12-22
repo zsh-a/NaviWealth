@@ -193,6 +193,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.wait_for(&format!("{correction} >> text:Correction"))?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Daily valuation")?;
+    action(&mut app, "history-daily")?;
     let day = today().plus_days(-1).0;
     app.wait_for(&format!(
         "id:extension-action-history-day-1 >> text:{}",

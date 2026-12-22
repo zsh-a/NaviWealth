@@ -109,28 +109,20 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     period(&mut app, "Year to date")?;
     app.wait_for("text:vs Dec 31, 2025: +¥10.00")?;
     app.wait_for("text:76 of 76 days")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
-    period(&mut app, "Year to date")?;
-    // No snapshot was taken on December 31. Start the recorded change on
-    // January 1; both the list and the chart exclude the actual Dec 30 capture.
-    app.wait_for("text:vs Jan 1: +¥7.00")?;
+    let chart = visible_chart(&mut app, "native-asset-history")?;
+    // No snapshot was taken on December 31. The list keeps to the range and
+    // excludes the actual Dec 30 capture.
+    action(&mut app, "history-snapshots")?;
     app.wait_for("label:/^Saved 2026-01-01/")?;
     assert!(!app.shows("label:/^Saved 2025-12-3/"));
-    let snapshot_chart = visible_chart(&mut app, "native-snapshot-history")?;
     period(&mut app, "Last year")?;
     app.wait_for("label:/^Saved 2025-12-30/")?;
     assert!(!app.shows("label:/^Saved 2024/"));
-    let year_chart = visible_chart(&mut app, "native-snapshot-history")?;
-    assert_eq!(year_chart.id, snapshot_chart.id);
-    assert_eq!(year_chart.bounds.size, snapshot_chart.bounds.size);
+    let year_chart = visible_chart(&mut app, "native-asset-history")?;
+    assert_eq!(year_chart.id, chart.id);
+    assert_eq!(year_chart.bounds.size, chart.bounds.size);
     period(&mut app, "All")?;
     app.wait_for("label:/^Saved 2024-12-15/")?;
-    assert_eq!(
-        visible_chart(&mut app, "native-snapshot-history")?.id,
-        snapshot_chart.id
-    );
-    app.press_ready("label:History basis: Estimated history")?;
-    app.wait_for("text:76 of 76 days")?;
     Ok(())
 }
 
@@ -192,6 +184,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.wait_for("text:vs Mar 12: +¥14.00")?;
     // Missing days before the first complete valuation remain visible.
     // Neither the start itself nor an earlier gap can have a change from it.
+    action(&mut app, "history-daily")?;
     app.wait_for("id:history-points >> text:Mar 11, 2026")?;
     app.wait_for("id:history-points >> text:Missing rates: USD")?;
     assert!(!app.shows("id:extension-action-history-day-4"));
@@ -222,18 +215,12 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     action(&mut app, "hero-full-history")?;
-    action(&mut app, "history-basis")?;
-    app.wait_for("text:/^Recalculated daily/")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
-    app.wait_for("text:/^Saved /")?;
-    assert!(!app.shows("id:extension-control-snapshot-period-month"));
+    action(&mut app, "history-snapshots")?;
     action(&mut app, "snapshot-0")?;
     app.wait_for("text:Snapshot details")?;
     app.press_ready("label:Back")?;
     assert!(!app.shows("Record current valuation"));
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    app.press_ready("label:History basis: Estimated history")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
     assert_eq!(navi_finance::valuation::load(&c).unwrap().len(), 1);
     drop(app);
     for _ in 0..30 {
@@ -246,16 +233,18 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     );
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
-    app.wait_for("id:snapshots")?;
-    for _ in 0..16 {
-        if app.screen().matches("id:extension-action-snapshot-30")? {
-            break;
-        }
-        app.scroll("id:snapshots", nsh_core::geometry::Points(420.0))?;
+    action(&mut app, "history-snapshots")?;
+    for loaded in (8..=24).step_by(8) {
+        app.wait_for(&format!("id:extension-action-snapshot-{}", loaded - 1))?;
+        action(&mut app, "snapshots-more")?;
     }
-    app.wait_for("id:extension-action-snapshot-30")?;
-    app.wait_for("id:extension-action-snapshot-0")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:snapshots",
+        "id:extension-action-snapshot-30",
+        nsh_core::geometry::Points(300.0),
+        8,
+    )?;
     action(&mut app, "snapshot-30")?;
     app.wait_for("text:Snapshot details")?;
     app.wait_for("text:¥100.00")?;
@@ -359,13 +348,17 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     app.wait_for("text:Index")?;
     tab::press(&mut app, "pane-assets", "text:Index")?;
     app.wait_for("text:¥6")?;
-    action(&mut app, "holding-price-history")?;
     app.wait_for("id:price-explorer")?;
-    app.wait_for("text:¥6")?;
-    app.press_ready("label:Back")?;
+    action(&mut app, "price-sources")?;
+    app.wait_for("text:/^Tencent quote · /")?;
+    action(&mut app, "price-versions")?;
+    for (index, close) in ["¥6", "¥5"].into_iter().enumerate() {
+        app.wait_for(&format!("id:close-version-{index} >> text:{close}"))?;
+        app.wait_for(&format!("id:close-version-{index} >> text:¥4"))?;
+    }
     app.press_ready("label:Back")?;
     action(&mut app, "asset-tools")?;
-    action(&mut app, "tool-prices-and-rates")?;
+    action(&mut app, "tool-exchange-rates")?;
     app.wait_for("text:7.1")?;
     action(&mut app, "rate-history")?;
     app.wait_for("text:7.200015")?;
@@ -398,21 +391,9 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
         visible_chart(&mut app, "native-valuation-rates")?.id,
         rate_chart.id
     );
-    action(&mut app, "open-records")?;
-    app.wait_for(&format!("label:/^510300[.]SH · {day} /"))?;
-    action(&mut app, "close-group-0")?;
-    app.wait_for("text:Closing price versions")?;
-    for amount in ["¥4", "¥5", "¥6"] {
-        app.wait_for(&format!("text:{amount}"))?;
-    }
-    app.wait_for("text:Tencent quote")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("label:Valuation records: Valuation changes")?;
-    app.press_ready("label:Valuation records: Valuation changes")?;
-    app.press_ready("label:/^USD → CNY .*Manual 7[.]1$/")?;
-    app.wait_for("text:CNY 7.1 / USD")?;
-    app.wait_for("text:/^Received: /")?;
-    app.wait_for(&format!("text:{day}"))?;
+    action(&mut app, "rate-changes")?;
+    app.wait_for("id:changes >> text:/^Manual/")?;
+    app.wait_for("id:changes >> text:7.1")?;
     Ok(())
 }
 
@@ -486,11 +467,11 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     app.wait_for_gone(warning, GONE)?;
     app.wait_for_gone(&range, GONE)?;
     app.wait_for("id:native-asset-history >> label:CNY 7.00")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
-    app.wait_for("text:Missing rates: USD")?;
-    app.wait_for("text:/.*Known amount.*/")?;
+    period(&mut app, "All")?;
+    action(&mut app, "history-snapshots")?;
+    app.wait_for("text:/^Known amount · Missing rates: USD$/")?;
     period(&mut app, "Last 7 days")?;
-    app.wait_for_gone("text:Missing rates: USD", GONE)?;
+    app.wait_for_gone("text:/^Known amount/", GONE)?;
     Ok(())
 }
 
@@ -565,9 +546,5 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     app.press_ready("label:Back")?;
     period(&mut app, "Last 7 days")?;
     app.wait_for_gone(&comparison, GONE)?;
-    app.press_ready("label:History basis: Saved snapshots")?;
-    app.wait_for("id:native-snapshot-history")?;
-    app.press_ready("label:History basis: Estimated history")?;
-    app.wait_for("id:native-asset-history")?;
     Ok(())
 }

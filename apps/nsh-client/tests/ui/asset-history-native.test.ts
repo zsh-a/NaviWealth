@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { open, test } from "nsh/test";
 
 // NW_PREVIEW=finance,assets,holdings,history,snapshots NW_PREVIEW_ROUTE=asset-history nsh test --target linux tests/ui/asset-history-native.test.ts
 // Inspect the installed first-party providers, using the desktop preview's
@@ -30,10 +30,8 @@ test("asset history and snapshot visual hierarchy", async () => {
     await snap("holding-source");
     await app.press("label:返回");
     await app.waitFor("id:native-asset-history");
-    await app.press("label:历史口径: 留存快照");
-    await app.waitFor("id:native-snapshot-history");
+    await app.press("id:extension-action-history-snapshots");
     await app.waitFor("id:extension-action-snapshot-0");
-    expect(app.shows("id:extension-control-snapshot-period-month")).toBe(false);
     await snap("snapshots");
     await app.press("id:extension-action-snapshot-0");
     await app.waitFor("text:快照明细");

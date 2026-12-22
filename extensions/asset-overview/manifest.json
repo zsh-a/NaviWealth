@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "api": "4",
   "slots": [
     "extension-page"
@@ -30,15 +30,6 @@
   ],
   "routes": [
     {
-      "id": "allocation",
-      "title": "资产分布",
-      "title_en": "Asset allocation",
-      "params": {
-        "dimension": "text",
-        "group": "text"
-      }
-    },
-    {
       "id": "account",
       "title": "账户详情",
       "title_en": "Account",
@@ -53,18 +44,6 @@
       "params": {
         "id": "text"
       }
-    },
-    {
-      "id": "archived-accounts",
-      "title": "已归档账户",
-      "title_en": "Archived accounts",
-      "params": {}
-    },
-    {
-      "id": "closed-holdings",
-      "title": "已清仓持仓",
-      "title_en": "Closed holdings",
-      "params": {}
     },
     {
       "id": "history",
@@ -99,12 +78,6 @@
       "params": {
         "id": "text"
       }
-    },
-    {
-      "id": "snapshots",
-      "title": "净资产历史",
-      "title_en": "Net worth history",
-      "params": {}
     }
   ],
   "entry_points": [
@@ -115,14 +88,6 @@
     {
       "kind": "holding-detail",
       "route": "holding"
-    },
-    {
-      "kind": "archived-accounts",
-      "route": "archived-accounts"
-    },
-    {
-      "kind": "closed-holdings",
-      "route": "closed-holdings"
     },
     {
       "kind": "asset-history",
@@ -139,10 +104,6 @@
     {
       "kind": "snapshot-detail",
       "route": "snapshot"
-    },
-    {
-      "kind": "net-worth-snapshots",
-      "route": "snapshots"
     }
   ],
   "inputs": {

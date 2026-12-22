@@ -617,7 +617,6 @@ pub(super) fn action(scope: &Scope, target: &AssetHistoryAction) -> Result<(), S
                 RecordAction::Open,
             )?;
         }
-        AssetHistoryAction::Snapshots {} => nav::push(Route::AssetSnapshots),
     }
     Ok(())
 }

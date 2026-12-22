@@ -151,7 +151,7 @@ impl Command {
             Self::OpenPage { route, params } => {
                 manifest.route(route, params)?;
             }
-            Self::OpenAccount { id } | Self::OpenHolding { id } => {
+            Self::OpenAccount { id } | Self::OpenHolding { id } | Self::WatchAction { id, .. } => {
                 if !has(manifest, granted, Permission::ReadPortfolio) {
                     return Err("opening portfolio objects needs the read-portfolio grant".into());
                 }
@@ -221,7 +221,9 @@ impl Command {
             return Err("native command requires a page scope".into());
         }
         match self {
-            Command::RetryPortfolioQuotes {} | Command::OpenMissingPortfolioRate { .. } => {
+            Command::RetryPortfolioQuotes {}
+            | Command::OpenMissingPortfolioRate { .. }
+            | Command::WatchAction { .. } => {
                 if !matches!(
                     inputs.scope,
                     Scope::Page
@@ -255,16 +257,6 @@ impl Command {
                 };
                 target.check_scope(today, comparison)?;
             }
-            Command::OpenAccount { .. }
-                if AssetArchiveKind::ClosedHoldings.scope(manifest, &inputs.scope) =>
-            {
-                return Err("cannot open account from closed holdings archive".into());
-            }
-            Command::OpenHolding { .. }
-                if AssetArchiveKind::ArchivedAccounts.scope(manifest, &inputs.scope) =>
-            {
-                return Err("cannot open holding from archived account scope".into());
-            }
             Command::ValuationAction { target } => {
                 let today = civil(&inputs.today).ok_or("invalid valuation action date")?;
                 target.check(Some(today))?;
@@ -278,7 +270,7 @@ impl Command {
                         }
                     }
                 } else {
-                    let security = valuation_feature_scope(manifest, &inputs.scope)
+                    valuation_feature_scope(manifest, &inputs.scope)
                         .ok_or("valuation action requires exact semantic feature owner scope")?;
                     if matches!(
                         target,
@@ -286,19 +278,6 @@ impl Command {
                             | ValuationAction::RetryHistoricalRate {}
                     ) {
                         return Err("historical rate action requires exact historical scope".into());
-                    }
-                    if matches!(
-                        target,
-                        ValuationAction::EditPrice { .. }
-                            | ValuationAction::BindListing {}
-                            | ValuationAction::RefreshPrices {}
-                            | ValuationAction::ChartMode { .. }
-                    ) == security.is_empty()
-                    {
-                        return Err(
-                            "price actions require a security; rate actions require global scope"
-                                .into(),
-                        );
                     }
                 }
             }

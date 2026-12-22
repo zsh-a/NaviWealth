@@ -131,11 +131,6 @@ pub(crate) fn asset_history_scope(
     if manifest.entry_point(EntryPointKind::AssetHistoryAt) == Some(route.as_str()) {
         return asset_history_cursor(params, today).map(|_| None);
     }
-    if manifest.entry_point(EntryPointKind::NetWorthSnapshots) == Some(route.as_str())
-        && params.is_empty()
-    {
-        return Some(None);
-    }
     None
 }
 
@@ -241,7 +236,6 @@ pub enum AssetHistoryAction {
         id: String,
         day: String,
     },
-    Snapshots {},
 }
 
 fn text(value: &str, max: usize) -> bool {
@@ -650,7 +644,6 @@ impl AssetHistoryAction {
         comparison: Option<(Date, Date)>,
     ) -> Result<(), String> {
         match self {
-            Self::Snapshots {} => Ok(()),
             Self::Refresh { period } => period
                 .bounds(today, None, comparison)
                 .map(|_| ())
@@ -683,17 +676,6 @@ impl AssetHistoryAction {
 pub enum AssetArchiveKind {
     ArchivedAccounts,
     ClosedHoldings,
-}
-impl AssetArchiveKind {
-    pub(crate) fn entry(self) -> EntryPointKind {
-        match self {
-            Self::ArchivedAccounts => EntryPointKind::ArchivedAccounts,
-            Self::ClosedHoldings => EntryPointKind::ClosedHoldings,
-        }
-    }
-    pub(crate) fn scope(self, manifest: &Manifest, scope: &Scope) -> bool {
-        matches!(scope,Scope::Feature{route,params} if params.is_empty() && manifest.entry_point(self.entry())==Some(route.as_str()))
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -815,9 +797,9 @@ mod tests {
             "id":"asset-test","name":"Asset Test","version":"1.0.0","api":"4",
             "slots":["extension-page"],"page_tab":"assets",
             "permissions":["read-asset-history","read-portfolio"],
-            "entry_points":[{"kind":"asset-history","route":"history"},{"kind":"archived-accounts","route":"archive"},{"kind":"closed-holdings","route":"closed"},
+            "entry_points":[{"kind":"asset-history","route":"history"},
                 {"kind":"asset-history-at","route":"history-at"},{"kind":"asset-changes","route":"changes"}],
-            "routes":[{"id":"history","title":"History","params":{"from":"text","to":"text"}},{"id":"archive","title":"Archive","params":{}},{"id":"closed","title":"Closed","params":{}},
+            "routes":[{"id":"history","title":"History","params":{"from":"text","to":"text"}},
                 {"id":"history-at","title":"History","params":{"day":"day"}},
                 {"id":"changes","title":"Sources","params":{"from":"day","to":"day"}}]
         }"#).unwrap()
@@ -829,12 +811,6 @@ mod tests {
                 ("from".into(), RouteParam::Text(from.into())),
                 ("to".into(), RouteParam::Text(to.into())),
             ]),
-        }
-    }
-    fn archive_scope(route: &str) -> Scope {
-        Scope::Feature {
-            route: route.into(),
-            params: BTreeMap::new(),
         }
     }
     fn inputs(scope: Scope) -> Inputs {
@@ -882,9 +858,6 @@ mod tests {
         assert!(manifest.check().is_err());
         let mut manifest = self::manifest();
         manifest.entry_points[2].route = manifest.entry_points[1].route.clone();
-        assert!(manifest.check().is_err());
-        let mut manifest = self::manifest();
-        manifest.page_tab = None;
         assert!(manifest.check().is_err());
     }
 
@@ -1028,7 +1001,6 @@ mod tests {
             (history_scope("2026-01-02", "2026-12-07"), false, false),
             (history_scope("", "2026-12-06"), false, false),
             (history_scope("2026-12-06", "2026-12-05"), false, false),
-            (archive_scope("archive"), false, false),
             (Scope::Page, false, false),
             (
                 Scope::Tab {
@@ -1093,26 +1065,6 @@ mod tests {
                 &grant,
                 &inputs
             )
-            .is_err()
-        );
-        assert!(
-            owner_action(
-                Command::AssetHistoryAction {
-                    target: AssetHistoryAction::Snapshots {}
-                },
-                &manifest,
-                &grant,
-                &inputs
-            )
-            .is_ok()
-        );
-        assert!(
-            Effect::Command {
-                command: Command::AssetHistoryAction {
-                    target: AssetHistoryAction::Snapshots {}
-                }
-            }
-            .check_context(&manifest, &grant, &inputs, None)
             .is_err()
         );
     }
@@ -1182,74 +1134,35 @@ mod tests {
     }
 
     #[test]
-    fn archives_are_exact_features_and_owner_navigation_preserves_category() {
+    fn archives_belong_to_the_assets_page_and_its_portfolio_grant() {
         let manifest = manifest();
         let grant = [Permission::ReadPortfolio];
-        let archive = inputs(archive_scope("archive"));
-        let closed = inputs(archive_scope("closed"));
-        let archived = effect(Query::AssetArchive {
-            kind: AssetArchiveKind::ArchivedAccounts,
-            page: page(),
+        let assets = inputs(Scope::Tab {
+            tab: crate::PageTab::Assets,
         });
-        assert!(
-            archived
-                .check_context(&manifest, &grant, &archive, None)
-                .is_ok()
-        );
-        assert!(
-            archived
-                .check_context(&manifest, &grant, &closed, None)
-                .is_err()
-        );
-        assert!(
-            archived
-                .check_context(&manifest, &[Permission::ReadAssetHistory], &archive, None)
-                .is_err()
-        );
-        assert!(
-            owner_action(
-                Command::OpenAccount {
-                    id: "资产:Wallet".into()
-                },
-                &manifest,
-                &grant,
-                &archive
-            )
-            .is_ok()
-        );
-        assert!(
-            owner_action(
-                Command::OpenHolding {
-                    id: "holding-a".into()
-                },
-                &manifest,
-                &grant,
-                &closed
-            )
-            .is_ok()
-        );
-        assert!(
-            owner_action(
-                Command::OpenHolding {
-                    id: "holding-a".into()
-                },
-                &manifest,
-                &grant,
-                &archive
-            )
-            .is_err()
-        );
-        assert!(
-            owner_action(
-                Command::OpenAccount {
-                    id: "资产:Wallet".into()
-                },
-                &manifest,
-                &grant,
-                &closed
-            )
-            .is_err()
-        );
+        for kind in [
+            AssetArchiveKind::ArchivedAccounts,
+            AssetArchiveKind::ClosedHoldings,
+        ] {
+            let query = effect(Query::AssetArchive { kind, page: page() });
+            assert!(
+                query
+                    .check_context(&manifest, &grant, &assets, None)
+                    .is_ok()
+            );
+            for scope in [Scope::Page, history_scope("", "")] {
+                assert!(
+                    query
+                        .check_context(&manifest, &grant, &inputs(scope), None)
+                        .is_err()
+                );
+            }
+            assert!(
+                query
+                    .check_context(&manifest, &[Permission::ReadAssetHistory], &assets, None)
+                    .is_err()
+            );
+        }
         let reply = Interaction::QueryResult {
             id: "q".into(),
             query: QueryKind::AssetArchive,
@@ -1258,12 +1171,7 @@ mod tests {
             }),
         };
         reply
-            .check(&manifest, &grant, &archive, Slot::ExtensionPage)
+            .check(&manifest, &grant, &assets, Slot::ExtensionPage)
             .unwrap();
-        assert!(
-            reply
-                .check(&manifest, &grant, &closed, Slot::ExtensionPage)
-                .is_err()
-        );
     }
 }

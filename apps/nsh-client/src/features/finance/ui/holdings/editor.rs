@@ -232,15 +232,28 @@ pub(super) fn price_editor_after_close(
                 let Some(sec) = security() else {
                     return view().into_element();
                 };
-                let value = signal(String::new());
+                // Start from the price in force on that day; saving needs a change.
+                let known = finance::holdings_snapshot()
+                    .dated_prices(&sec, initial_day.0)
+                    .last_key_value()
+                    .map(|(_, price)| holdings::format_units(*price))
+                    .unwrap_or_default();
+                let value = signal(known.clone());
+                let known = stored(known);
                 let focus = initial_focus();
                 let day = signal(initial_day.to_string());
+                let unchanged = move || {
+                    let typed = value.get();
+                    let typed = typed.trim();
+                    typed.is_empty()
+                        || (known.with(|k| k == typed) && day.get() == initial_day.to_string())
+                };
                 let calendar = signal(false);
                 let date_choice =
                     crate::ui::date_picker::DraftPicker::new(day, None, move || calendar.get());
                 let error = signal(None::<String>);
                 let discard = guarded(
-                    move || !value.get_untracked().is_empty(),
+                    move || known.with(|k| *k != value.get_untracked()),
                     move || open.set(false),
                 );
                 let close = move || {
@@ -431,6 +444,7 @@ pub(super) fn price_editor_after_close(
                     .child(
                         Btn::primary()
                             .label(|| s().update_price.into())
+                            .disabled(unchanged)
                             .on_save(move || {
                                 let proposal = || -> Result<Quote, holdings::Error> {
                                     Ok(Quote {
@@ -481,6 +495,7 @@ pub(super) fn price_editor_after_close(
 pub(super) fn holding_editor_after_close(
     open: Signal<bool>,
     security: impl Fn() -> Option<Security> + Copy + 'static,
+    link: Signal<bool>,
     after_close: impl Fn() + 'static,
 ) -> impl IntoElement {
     retained_after_close(
@@ -500,6 +515,10 @@ pub(super) fn holding_editor_after_close(
                 let dirty =
                     move || original_name.with(|saved| saved != name.get_untracked().trim());
                 let close = guarded(dirty, move || open.set(false));
+                let choose_listing = guarded(dirty, move || {
+                    link.set(true);
+                    open.set(false);
+                });
                 let binding = computed(move || {
                     sec_id.with(|id| catalog::bindings().into_iter().find(|b| b.security == *id))
                 });
@@ -514,7 +533,7 @@ pub(super) fn holding_editor_after_close(
                     })
                 });
                 let header =
-                    step_header(|| copy("Edit holding", "编辑持仓").into(), || false, close);
+                    step_header(|| copy("Edit security", "编辑标的").into(), || false, close);
                 let body = view()
                     .gap_4()
                     .child(field(
@@ -567,7 +586,16 @@ pub(super) fn holding_editor_after_close(
                     )
                     .child(dynamic(move || {
                         let Some(b) = binding.get() else {
-                            return view().into_element();
+                            return row_button(choose_listing)
+                                .px_0()
+                                .child(
+                                    text(|| copy("Link a market listing", "关联市场标的"))
+                                        .typo(Type::Body)
+                                        .text_color(color::ink())
+                                        .flex_1(),
+                                )
+                                .child(crate::ui::icon(Icon::ChevronRight, 15.0, color::faint()))
+                                .into_element();
                         };
                         let summary = format!(
                             "{} · {} · {}",
@@ -580,9 +608,33 @@ pub(super) fn holding_editor_after_close(
                             .gap_2()
                             .child(hairline(0.0))
                             .child(
-                                text(summary)
-                                    .typo(Type::Caption)
-                                    .text_color(color::muted()),
+                                row_button(choose_listing)
+                                    .px_0()
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .gap(px(2.0))
+                                            .child(
+                                                text(|| copy("Market listing", "市场标的"))
+                                                    .typo(Type::Body)
+                                                    .text_color(color::ink()),
+                                            )
+                                            .child(
+                                                text(summary)
+                                                    .typo(Type::Caption)
+                                                    .text_color(color::muted()),
+                                            ),
+                                    )
+                                    .child(
+                                        text(|| copy("Change", "更换"))
+                                            .typo(Type::Subhead)
+                                            .text_color(color::muted()),
+                                    )
+                                    .child(crate::ui::icon(
+                                        Icon::ChevronRight,
+                                        15.0,
+                                        color::faint(),
+                                    )),
                             )
                             .child(
                                 Btn::ghost()
@@ -659,7 +711,7 @@ pub(super) fn holding_editor_after_close(
                                     Ok(()) => {
                                         dismiss_keyboard();
                                         open.set(false);
-                                        show_toast(copy("Holding updated", "持仓已更新"), None);
+                                        show_toast(copy("Security updated", "标的已更新"), None);
                                     }
                                     Err(cause) => {
                                         log::error!("holdings: rename failed: {cause}");

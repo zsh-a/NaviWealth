@@ -88,14 +88,21 @@ pub(crate) fn trade_receipt(
     } else {
         rows.push((s().quantity.into(), holdings::format_units(t.quantity)));
         rows.push((
-            s().trade_price.into(),
+            if kind == Kind::Opening {
+                copy("Unit cost", "单位成本")
+            } else {
+                s().trade_price
+            }
+            .into(),
             crate::features::finance::ui::currency::unit_price(t.price, sec.currency()),
         ));
     }
-    rows.push((
-        s().fee.into(),
-        crate::features::finance::ui::currency::format(t.fee, sec.currency()),
-    ));
+    if t.fee != 0 {
+        rows.push((
+            s().fee.into(),
+            crate::features::finance::ui::currency::format(t.fee, sec.currency()),
+        ));
+    }
     if let Some(cash) = &t.cash {
         rows.push((s().cash_account.into(), cash.name().to_owned()));
     }

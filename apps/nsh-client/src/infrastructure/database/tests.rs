@@ -579,7 +579,7 @@ fn grouped_asset_provider_restores_its_declared_route_and_read_grants() {
             .manifest
             .routes
             .iter()
-            .any(|route| route.id == "allocation")
+            .any(|route| route.id == "history")
     );
     assert_eq!(
         package.manifest.entry_point(EntryPointKind::AccountDetail),
@@ -600,16 +600,6 @@ fn grouped_asset_provider_restores_its_declared_route_and_read_grants() {
             .manifest
             .permissions
             .contains(&Permission::ReadHoldingDetails)
-    );
-    assert_eq!(
-        package
-            .manifest
-            .entry_point(EntryPointKind::ArchivedAccounts),
-        Some("archived-accounts")
-    );
-    assert_eq!(
-        package.manifest.entry_point(EntryPointKind::ClosedHoldings),
-        Some("closed-holdings")
     );
     let encoded = package.encode().unwrap();
     source

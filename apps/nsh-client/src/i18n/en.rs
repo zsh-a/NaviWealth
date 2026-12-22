@@ -16,7 +16,6 @@ pub(super) static STRINGS: Strings = Strings {
     unit_cost: "Cost per unit",
     trade_price: "Price per unit",
     holding_price: "Price",
-    price_history: "Price history",
     record_trade: "Record trade",
     trade_deleted: "Trade deleted",
     update_price: "Update price",

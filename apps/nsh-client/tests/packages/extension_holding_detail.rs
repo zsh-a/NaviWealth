@@ -152,7 +152,7 @@ export function Contribution(props){
     app.press_ready("Disable")?;
     back_to_assets(&mut app)?;
     app.wait_for("id:provider-unavailable")?;
-    assert!(!app.shows("id:extension-action-holding-edit-holding"));
+    assert!(!app.shows("id:extension-action-holding-more"));
     manager(&mut app)?;
     choose_asset(&mut app)?;
     app.press_ready("Enable")?;
@@ -169,7 +169,8 @@ export function Contribution(props){
     }));
     app.wait_for("label:CNY 200.00")?;
     app.wait_for("text:Holding contribution fund-open")?;
-    app.wait_for("id:extension-sparkline")?;
+    app.wait_for("id:price-value >> text:¥20")?;
+    app.wait_for("id:price-inspector")?;
     let holding_chart = |app: &mut Headless| -> Result<nsh_testing::LayoutNode, String> {
         let nodes = app.screen().layout_nodes();
         let page = nodes
@@ -179,7 +180,7 @@ export function Contribution(props){
         nodes
             .iter()
             .find(|node| {
-                if node.hidden || node.test_id.as_deref() != Some("trend-inspector") {
+                if node.hidden || node.test_id.as_deref() != Some("price-explorer") {
                     return false;
                 }
                 let mut parent = node.parent;
@@ -197,23 +198,13 @@ export function Contribution(props){
     let initial_chart = holding_chart(&mut app)?;
     assert!(!app.shows("Closed fund"));
     app.wait_for("id:holding-trades")?;
-    for _ in 0..8 {
-        if app
-            .screen()
-            .matches("id:extension-action-holding-trade-8")?
-        {
-            break;
-        }
-        app.scroll("id:holding-trades", nsh_core::geometry::Points(400.0))?;
-    }
+    action(&mut app, "holding-trades-more")?;
     app.wait_for("id:extension-action-holding-trade-8")?;
     app.wait_for("id:extension-action-holding-trade-0")?;
     assert!(
         !app.screen()
             .matches("id:extension-action-holding-prices-more")?
     );
-    assert!(!app.shows("id:holding-prices"));
-    assert!(!app.shows("label:Price period: Last year"));
     common::tab::scroll_until(
         &mut app,
         "id:holding-trades",
@@ -221,40 +212,23 @@ export function Contribution(props){
         nsh_core::geometry::Points(450.0),
         8,
     )?;
-    app.wait_for("id:extension-sparkline")?;
     let retained_chart = holding_chart(&mut app)?;
     assert_eq!(
         initial_chart.id, retained_chart.id,
         "holding chart was remounted"
     );
     assert_eq!(initial_chart.bounds.size, retained_chart.bounds.size);
-    action(&mut app, "holding-price-history")?;
-    app.wait_for("id:price-explorer")?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:holding-trades",
+        "id:extension-action-price-period-year",
+        nsh_core::geometry::Points(-450.0),
+        8,
+    )?;
     action(&mut app, "price-period-year")?;
-    app.wait_for("text:/.*100 quotes.*Sampled chart.*/")?;
+    app.wait_for("text:/^since /")?;
+    app.wait_for("id:price-change")?;
     assert!(!app.shows("id:extension-action-price-mode-candles"));
-    action(&mut app, "price-prev")?;
-    app.wait_for("text:¥19.999")?;
-    tab::press(&mut app, "pane-assets", "id:price-low")?;
-    app.wait_for("text:Period start")?;
-    action(&mut app, "price-reset")?;
-    app.wait_for("text:/.*0[.]099.*/")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("id:native-assets-holding")?;
-    common::tab::scroll_until(
-        &mut app,
-        "id:holding-trades",
-        "id:extension-action-holding-trade-8",
-        nsh_core::geometry::Points(350.0),
-        8,
-    )?;
-    common::tab::scroll_until(
-        &mut app,
-        "id:holding-trades",
-        "id:extension-action-holding-trade-0",
-        nsh_core::geometry::Points(-350.0),
-        8,
-    )?;
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Edit trade")?;
     app.press_ready("id:record-edit")?;
@@ -316,7 +290,8 @@ export function Contribution(props){
     app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("label:CNY 220.00")?;
-    action(&mut app, "holding-edit-holding")?;
+    action(&mut app, "holding-more")?;
+    action(&mut app, "holding-edit")?;
     app.wait_for("label:Name or code")?;
     app.clear_ready("label:Name or code")?;
     app.type_ready("label:Name or code", "Long-term index")?;
@@ -343,13 +318,14 @@ export function Contribution(props){
     app.wait_for("id:native-assets-holding")?;
     app.press_ready("label:Back")?;
     app.wait_for("Long-term index")?;
-    action(&mut app, "asset-tools")?;
-    action(&mut app, "tool-closed-holdings")?;
+    action(&mut app, "closed-holdings")?;
     app.wait_for("Closed fund")?;
-    app.press_ready("Closed fund")?;
+    action(&mut app, "closed-holding-0")?;
     app.wait_for("id:native-assets-holding")?;
     app.wait_for("text:Total realized gain")?;
-    app.wait_for("label:CNY +10.00")?;
+    app.wait_for("text:+¥10.00")?;
+    action(&mut app, "holding-more")?;
+    app.wait_for("id:extension-action-investment-journal")?;
     assert!(!app.shows("id:extension-action-holding-update-price"));
     Ok(())
 }
@@ -363,10 +339,16 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     app.press_ready("label:Assets")?;
     action(&mut app, "holding-0")?;
     app.wait_for("id:native-assets-holding")?;
+    app.press_ready("label:Add to watchlist")?;
+    app.wait_for("label:Remove from watchlist")?;
+    assert_eq!(
+        db.query_row("SELECT security FROM watchlist", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "fund-open"
+    );
     action(&mut app, "holding-more")?;
     action(&mut app, "investment-journal")?;
-    app.press_ready("text:Add to watchlist")?;
-    app.wait_for("text:Remove from watchlist")?;
     app.type_ready("label:Investment note", "Review at next earnings")?;
     app.press_ready("text:Save note")?;
     app.wait_for("text:Review at next earnings")?;
@@ -381,12 +363,6 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     );
     app.back()?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press_ready("label:Back")?;
-    app.press_ready("id:extension-control-asset-group-investments")?;
-    action(&mut app, "watchlist")?;
-    app.press_ready("task-sheet >> text:/Index fund/")?;
-    app.wait_for("id:native-assets-holding")?;
-    action(&mut app, "holding-more")?;
     action(&mut app, "price-alert")?;
     app.press_ready("text:5% below cost")?;
     app.wait_for("text:/^As soon as .*versus cost at most -5%$/")?;

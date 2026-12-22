@@ -27,17 +27,8 @@ pub fn revision() -> u64 {
 pub(crate) fn invalidate() {
     global::<Revision>().update(|rev| rev.0 = rev.0.wrapping_add(1));
 }
-pub fn close_groups(
-    security: Option<&str>,
-    offset: u32,
-    limit: u32,
-) -> Result<store::ArchivePage<store::CloseGroup>, String> {
-    db::with(|c| store::close_groups_page(c, security, offset, limit))
-        .ok_or("database unavailable")?
-        .map_err(|e| e.to_string())
-}
 pub fn close_versions(
-    security: Option<&str>,
+    security: &str,
     key: &store::CloseKey,
     offset: u32,
     limit: u32,

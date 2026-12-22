@@ -36,6 +36,8 @@ fn page_with_action(
     title: impl Fn() -> SharedString + 'static + Clone,
     back: impl Fn() + 'static,
     body: impl IntoElement,
+    footer: impl IntoElement,
+    has_footer: impl Fn() -> bool + Copy + 'static,
     trailing: Option<AnyElement>,
     shared_title: Option<std::sync::Arc<str>>,
 ) -> NavPage {
@@ -62,17 +64,28 @@ fn page_with_action(
                             view()
                                 .px(px(space::GUTTER))
                                 .pt_3()
-                                .pb(move || px(safe_area().bottom.0 + 32.0))
+                                .pb(move || {
+                                    px(if has_footer() {
+                                        24.0
+                                    } else {
+                                        safe_area().bottom.0 + 32.0
+                                    })
+                                })
                                 .gap_4()
                                 .child(body),
                         ),
                 )
+                .child(footer)
                 // A pushed native navigation surface does not share home's
                 // overlay. Mirror the same timed Undo here while no task
                 // sheet covers it; the home host still owns the deadline.
                 .child(when(
                     || !crate::shell::record_actions::overlay_open(),
-                    || crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
+                    move || {
+                        crate::ui::toast::toast_view(move || {
+                            safe_area().bottom.0 + if has_footer() { 88.0 } else { 12.0 }
+                        })
+                    },
                 )),
         )
 }

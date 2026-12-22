@@ -92,17 +92,16 @@ pub enum Route {
     ReviewNoteDay(Day),
     /// An own financial account.
     Account(String),
-    ArchivedAccounts,
     Holding(String),
     AssetHistory {
         comparison: Option<(Day, Day)>,
     },
-    AssetSnapshots,
-    ClosedHoldings,
     StatementImport,
     ReceiptReview,
     FocusedReceipt(usize),
-    PricesAndRates(Option<String>),
+    ExchangeRates,
+    /// Offline listing search with a star on every result.
+    SecuritySearch,
     HistoricalRate {
         currency: navi_finance::currency::Currency,
         from: Day,
@@ -261,8 +260,14 @@ pub fn push(route: Route) {
             open_asset_detail(AssetDetail::Holding, id);
             return;
         }
-        Route::PricesAndRates(security) => {
-            open_valuation(security, None);
+        Route::ExchangeRates => {
+            open_semantic_or_recovery(
+                navi_extensions::EntryPointKind::ValuationMaintenance,
+                std::collections::BTreeMap::from([(
+                    "currency".into(),
+                    navi_extensions::RouteParam::Text(String::new()),
+                )]),
+            );
             return;
         }
         Route::HistoricalRate { currency, from, to } => {
@@ -285,27 +290,6 @@ pub fn push(route: Route) {
                 ),
             ]);
             open_semantic_or_recovery(navi_extensions::EntryPointKind::AssetHistory, params);
-            return;
-        }
-        Route::ArchivedAccounts => {
-            open_semantic_or_recovery(
-                navi_extensions::EntryPointKind::ArchivedAccounts,
-                Default::default(),
-            );
-            return;
-        }
-        Route::ClosedHoldings => {
-            open_semantic_or_recovery(
-                navi_extensions::EntryPointKind::ClosedHoldings,
-                Default::default(),
-            );
-            return;
-        }
-        Route::AssetSnapshots => {
-            open_semantic_or_recovery(
-                navi_extensions::EntryPointKind::NetWorthSnapshots,
-                Default::default(),
-            );
             return;
         }
         other => other,
@@ -459,31 +443,6 @@ fn open_asset_detail(kind: AssetDetail, id: String) {
     open_semantic_or_recovery(kind.entry(), params);
 }
 
-/// Prices & rates is an independent feature selection, not a dependency on
-/// the selected Assets tab package. Both entry paths retain their scope.
-pub(crate) fn open_valuation(security: Option<String>, selection: Option<(&str, Option<&str>)>) {
-    use navi_extensions::{EntryPointKind, RouteParam};
-    let section = crate::features::finance::ui::prices_and_rates::initial_archive_section(
-        security.as_deref(),
-    );
-    let mut params = std::collections::BTreeMap::from([
-        (
-            "security".into(),
-            RouteParam::Text(security.clone().unwrap_or_default()),
-        ),
-        ("currency".into(), RouteParam::Text(String::new())),
-        ("section".into(), RouteParam::Text(section.into())),
-    ]);
-    if let Some((period, cursor)) = selection {
-        params.insert("period".into(), RouteParam::Text(period.into()));
-        params.insert(
-            "cursor".into(),
-            RouteParam::Text(cursor.unwrap_or_default().into()),
-        );
-    }
-    open_semantic_or_recovery(EntryPointKind::ValuationMaintenance, params);
-}
-
 /// A recorded Garmin day is always readable, even without the optional
 /// feature or outside its granted history window. Only a ready provider owns
 /// the richer day page; the native receipt keeps metrics read-only and owns photos.
@@ -536,25 +495,6 @@ fn open_semantic_feature(
     let Some(route) = extension.manifest().entry_point(kind) else {
         return false;
     };
-    // Earlier valuation providers declare just security, currency and section.
-    // Deliver chart focus only to a provider that declares both optional hints.
-    let mut params = params;
-    if kind == navi_extensions::EntryPointKind::ValuationMaintenance {
-        let accepts_focus = extension
-            .manifest()
-            .routes
-            .iter()
-            .any(|r| r.id == route && r.params.contains_key("period"));
-        for key in ["period", "cursor"] {
-            if accepts_focus {
-                params
-                    .entry(key.into())
-                    .or_insert_with(|| navi_extensions::RouteParam::Text(String::new()));
-            } else {
-                params.remove(key);
-            }
-        }
-    }
     let feature = Route::ExtensionFeature {
         extension: id.clone(),
         route: route.to_owned(),
@@ -671,16 +611,13 @@ pub fn truncate(depth: usize) {
 pub(crate) fn market_view() -> crate::features::finance::market::MarketView {
     let routes = open();
     let show_rates = match routes.last() {
-        Some(Route::PricesAndRates(None)) => true,
+        Some(Route::ExchangeRates) => true,
         Some(Route::ExtensionFeature {
-            extension,
-            route,
-            params,
+            extension, route, ..
         }) => crate::extension_host::get(extension).is_some_and(|ext| {
             ext.manifest()
                 .entry_point(navi_extensions::EntryPointKind::ValuationMaintenance)
                 == Some(route.as_str())
-                && params.get("security") == Some(&navi_extensions::RouteParam::Text(String::new()))
         }),
         _ => false,
     };
@@ -689,9 +626,9 @@ pub(crate) fn market_view() -> crate::features::finance::market::MarketView {
         Some(
             Route::Account(_)
             | Route::Holding(_)
-            | Route::PricesAndRates(_)
-            | Route::AssetHistory { .. }
-            | Route::AssetSnapshots,
+            | Route::ExchangeRates
+            | Route::SecuritySearch
+            | Route::AssetHistory { .. },
         ) => true,
         Some(Route::ExtensionFeature {
             extension, route, ..
@@ -703,7 +640,6 @@ pub(crate) fn market_view() -> crate::features::finance::market::MarketView {
                     HoldingDetail,
                     ValuationMaintenance,
                     AssetHistory,
-                    NetWorthSnapshots,
                 ]
                 .into_iter()
                 .any(|kind| ext.manifest().entry_point(kind) == Some(route.as_str()))

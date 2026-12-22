@@ -14,19 +14,14 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import {
-  ContinuousList,
-  DesignText,
-  FocusBand,
-  Hairline,
-  type IconName,
-  reflowOnChange,
-} from "naviwealth-sdk/ui";
+import { ContinuousList, DesignText, FocusBand, Hairline, reflowOnChange } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { signal, View } from "nsh";
+import { ArchiveTail } from "./archive";
 import type { AssetPages } from "./continuous";
 import { type HeroProps, PortfolioTotals } from "./hero";
 import { tr } from "./i18n";
+import { Watchlist } from "./watchlist";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -53,46 +48,28 @@ const entryTools = [
 
 /** Occasional tools: the page itself lists only what the owner has. */
 export function assetTools(data: Portfolio | undefined): ToolbarItem {
-  const open = (
-    tool: NaviExtension.AssetTool,
-    label: string,
-    icon: IconName,
-  ): Exclude<ToolbarItem, { menu: unknown }> => ({
-    label,
-    icon,
-    id: `tool-${tool}`,
-    run: { type: "open-asset-tool", tool },
-  });
-  const archived = data?.archived_account_count ?? 0;
-  const closed = data?.closed_holding_count ?? 0;
   return {
     label: tr("更多资产工具"),
     id: "asset-tools",
     menu: [
       // The empty page already offers its two starting points.
+      ...(data && !emptyPortfolio(data) ? [entryTools[1]] : []),
+      {
+        label: tr("汇率"),
+        icon: "chart",
+        id: "tool-exchange-rates",
+        run: { type: "open-asset-tool", tool: "exchange-rates" },
+      },
       ...(data && !emptyPortfolio(data)
-        ? [open("statement-import", tr("导入账单"), "import")]
-        : []),
-      open("prices-and-rates", tr("价格与汇率"), "chart"),
-      ...(!data || emptyPortfolio(data) ? [open("watchlist", tr("自选证券"), "eye")] : []),
-      ...(archived > 0
-        ? [
-            open(
-              "archived-accounts",
-              tr("已归档账户（%{archived_account_count}）", { archived_account_count: archived }),
-              "wallet",
-            ),
-          ]
-        : []),
-      ...(closed > 0
-        ? [
-            open(
-              "closed-holdings",
-              tr("已清仓持仓（%{closed_holding_count}）", { closed_holding_count: closed }),
-              "clock",
-            ),
-          ]
-        : []),
+        ? []
+        : [
+            {
+              label: tr("自选证券"),
+              icon: "search" as const,
+              id: "tool-watchlist",
+              run: { type: "open-asset-tool" as const, tool: "watchlist" as const },
+            },
+          ]),
     ],
   };
 }
@@ -218,7 +195,7 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
 }
 
 /** The current session's move, or the dated evidence when there is none. */
-export function dayMove(row: Holding, today: string) {
+function dayMove(row: Holding, today: string) {
   if (row.price_scaled === null || row.quote_day === null) {
     return { text: tr("暂无报价"), tone: "muted" as const };
   }
@@ -236,8 +213,6 @@ function SecurityRow(props: {
   today: string;
   id: string;
   hidden?: boolean;
-  /** Without a position the trailing figure is the price itself. */
-  watched?: boolean;
 }): JSX.Element {
   return () => {
     const { row } = props;
@@ -249,19 +224,13 @@ function SecurityRow(props: {
         subtitle={
           [
             row.binding?.symbol,
-            !props.watched && (price ? tr("现价 %{price}", { price }) : tr("成本估值")),
-            !props.watched && row.currency !== "CNY" && !row.fx_day && tr("缺少汇率"),
+            price ? tr("现价 %{price}", { price }) : tr("成本估值"),
+            row.currency !== "CNY" && !row.fx_day && tr("缺少汇率"),
           ]
             .filter(Boolean)
             .join(" · ") || undefined
         }
-        value={
-          props.watched
-            ? (price ?? "—")
-            : props.hidden
-              ? "••••"
-              : formatNativeAmount(row.value_minor, row.currency)
-        }
+        value={props.hidden ? "••••" : formatNativeAmount(row.value_minor, row.currency)}
         valueDetail={move.text}
         valueDetailTone={move.tone}
         icon="chart"
@@ -274,32 +243,6 @@ function SecurityRow(props: {
 }
 
 type Group = "all" | "accounts" | "investments" | "debts";
-
-function Watchlist(props: { data: Portfolio }) {
-  const rows = () => props.data.watchlist ?? [];
-  return (
-    <Stack gap={6}>
-      <If when={rows().length > 0}>
-        <GroupHeader title={tr("自选")} value={null} />
-      </If>
-      <Stack gap={0} testID="watched-securities">
-        <Each of={rows()} key={(row) => row.id}>
-          {(row, index) => (
-            <Stack gap={0}>
-              <SecurityRow row={row()} today={props.data.day} id={`watched-${index()}`} watched />
-              <RowRule />
-            </Stack>
-          )}
-        </Each>
-        <ActionRow
-          id="watchlist"
-          label={rows().length > 0 ? tr("管理自选") : tr("自选证券")}
-          run={{ type: "open-asset-tool", tool: "watchlist" }}
-        />
-      </Stack>
-    </Stack>
-  );
-}
 
 function RowRule() {
   return (
@@ -319,10 +262,14 @@ export function PortfolioPage(
 ): JSX.Element {
   const data = () => props.data;
   const hidden = () => props.hidden;
+  const archived = () => data().archived_account_count ?? 0;
+  const closed = () => data().closed_holding_count ?? 0;
   const chosen = signal<Group>("all");
   const groups = () => [
     { value: "all" as const, label: tr("全部") },
-    ...(data().accounts.total > 0 ? [{ value: "accounts" as const, label: tr("账户") }] : []),
+    ...(data().accounts.total + archived() > 0
+      ? [{ value: "accounts" as const, label: tr("账户") }]
+      : []),
     { value: "investments" as const, label: tr("投资") },
     ...(data().debts.total > 0 ? [{ value: "debts" as const, label: tr("负债") }] : []),
   ];
@@ -349,7 +296,8 @@ export function PortfolioPage(
         >
           <PortfolioTotals
             data={data()}
-            dimension={props.dimension}
+            scope={props.scope}
+            active={props.active}
             history={props.history}
             period={props.period}
             changePeriod={props.changePeriod}
@@ -394,7 +342,7 @@ export function PortfolioPage(
         />
       </If>
       <View style={{ gap: 28 }}>
-        <If when={shows("accounts") && data().accounts.total > 0}>
+        <If when={shows("accounts") && data().accounts.total + archived() > 0}>
           <Stack gap={6}>
             <GroupHeader title={tr("账户")} value={hidden() ? null : data().cash_subtotal} />
 
@@ -412,9 +360,16 @@ export function PortfolioPage(
                 </Stack>
               )}
             </ContinuousList>
+            <ArchiveTail
+              scope={props.scope}
+              active={props.active}
+              kind="archived-accounts"
+              count={archived()}
+              hidden={hidden()}
+            />
           </Stack>
         </If>
-        <If when={shows("investments") && data().holdings.total > 0}>
+        <If when={shows("investments") && data().holdings.total + closed() > 0}>
           <Stack gap={6}>
             <GroupHeader title={tr("持仓")} value={hidden() ? null : data().holdings_subtotal} />
 
@@ -441,9 +396,21 @@ export function PortfolioPage(
                 </Stack>
               )}
             </ContinuousList>
+            <ArchiveTail
+              scope={props.scope}
+              active={props.active}
+              kind="closed-holdings"
+              count={closed()}
+              hidden={hidden()}
+            />
           </Stack>
         </If>
-        <If when={group() === "investments"}>
+        <If
+          when={
+            group() === "investments" ||
+            (emptyPortfolio(data()) && (data().watchlist?.length ?? 0) > 0)
+          }
+        >
           <Watchlist data={data()} />
         </If>
         <If when={shows("debts") && data().debts.total > 0}>

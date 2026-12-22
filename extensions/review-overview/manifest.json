@@ -1,7 +1,7 @@
 {
   "id": "review-overview",
   "name": "回顾总览",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "api": "4",
   "slots": [
     "extension-page"
@@ -35,17 +35,8 @@
         "period": "text",
         "back": "integer",
         "currency": "text",
-        "day": "text"
-      }
-    },
-    {
-      "id": "net-worth",
-      "title": "财务详情",
-      "title_en": "Finances",
-      "params": {
-        "period": "text",
-        "back": "integer",
-        "currency": "text"
+        "day": "text",
+        "lead": "text"
       }
     },
     {
@@ -56,18 +47,8 @@
         "period": "text",
         "back": "integer",
         "currency": "text",
-        "day": "text"
-      }
-    },
-    {
-      "id": "weight",
-      "title": "身体详情",
-      "title_en": "Body & nutrition",
-      "params": {
-        "period": "text",
-        "back": "integer",
-        "currency": "text",
-        "day": "text"
+        "day": "text",
+        "lead": "text"
       }
     },
     {
@@ -93,16 +74,6 @@
       }
     },
     {
-      "id": "body-trends",
-      "title": "体重与体脂趋势",
-      "title_en": "Weight & body fat",
-      "params": {
-        "period": "text",
-        "back": "integer",
-        "currency": "text"
-      }
-    },
-    {
       "id": "event-records",
       "title": "事件记录",
       "title_en": "Event log",
@@ -113,28 +84,6 @@
         "owner": "text",
         "kind": "text",
         "day": "text"
-      }
-    },
-    {
-      "id": "event-association",
-      "title": "事件与睡眠",
-      "title_en": "Events & sleep",
-      "params": {
-        "period": "text",
-        "back": "integer",
-        "currency": "text",
-        "owner": "text",
-        "kind": "text"
-      }
-    },
-    {
-      "id": "notes",
-      "title": "复盘笔记",
-      "title_en": "Notes",
-      "params": {
-        "period": "text",
-        "back": "integer",
-        "currency": "text"
       }
     },
     {

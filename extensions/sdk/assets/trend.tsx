@@ -17,7 +17,7 @@ export type ChartPoint = {
   /** Signed source integer, never reconstructed from display text or chart coordinates. */
   exact?: string | null;
   comparison?: number;
-  marker?: "buy" | "sell" | "dividend" | "opening";
+  marker?: "saved";
 };
 type TrendProps = {
   label: string;
@@ -256,17 +256,12 @@ function TrendMarks(props: {
             y="value"
             dot
             dotStyle={{
-              width: 10,
-              height: 10,
-              borderRadius: row.marker === "sell" ? 1 : 5,
-              borderWidth: 2,
-              borderColor: p().canvas,
-              backgroundColor:
-                row.marker === "sell"
-                  ? p().caution
-                  : row.marker === "dividend"
-                    ? p().bodyMark
-                    : p().accent,
+              width: 8,
+              height: 8,
+              borderRadius: 4,
+              borderWidth: 1.5,
+              borderColor: props.color,
+              backgroundColor: p().canvas,
             }}
             style={{ stroke: props.color }}
           />
@@ -392,8 +387,11 @@ export function InspectionLayer(props: {
   onAnchor?: (fraction: number) => void;
   onPan?: (earlier: boolean, fraction: number) => void;
   onZoom?: (factor: number) => void;
+  /** Two quick taps in one place. */
+  onReset?: () => void;
 }) {
   let width = 0;
+  let tapped = { at: 0, x: 0 };
   let origin: { x: number; y: number; locked: boolean; held: boolean } | null = null;
   let multi = false;
   const fraction = (x: number) => Math.max(0, Math.min(1, x / width));
@@ -421,7 +419,12 @@ export function InspectionLayer(props: {
           props.onZoom?.(e.scale);
         }
       }}
-      onPress={(e) => inspect(e.position.x)}
+      onPress={(e) => {
+        // A double tap has already reset the range; its press must not reselect.
+        if (!props.onReset || tapped.at !== 0) {
+          inspect(e.position.x);
+        }
+      }}
       onLongPress={(e) => {
         if (!origin || multi || width <= 0) {
           return;
@@ -475,7 +478,13 @@ export function InspectionLayer(props: {
             Math.abs(e.locationX - origin.x) < 8 &&
             Math.abs(e.locationY - origin.y) < 8
           ) {
-            inspect(e.locationX);
+            const again = Date.now() - tapped.at < 320 && Math.abs(e.locationX - tapped.x) < 32;
+            tapped = again ? { at: 0, x: 0 } : { at: Date.now(), x: e.locationX };
+            if (again && props.onReset) {
+              props.onReset();
+            } else {
+              inspect(e.locationX);
+            }
           }
           origin = null;
         }

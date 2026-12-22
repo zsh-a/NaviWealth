@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     EntryPointKind, HoldingPeriod, Manifest, Page, RouteParam, Scope,
-    holding_detail::valid_holding_detail_id,
+    holding_detail::{holding_feature_id, valid_holding_detail_id},
     io::{civil, exact_integer, required_nullable},
 };
 
@@ -73,19 +73,6 @@ pub struct ValuationInstrument {
     pub symbol: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub market: Option<String>,
-    pub recent: Vec<RecentPrice>,
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecentPrice {
-    pub day: String,
-    pub price_scaled: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ValuationSecuritiesResult {
-    pub page: Page<ValuationInstrument>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,7 +111,6 @@ impl ValuationInstrument {
         check_security(Some(&self.id))?;
         if !bounded_text(&self.name, 160)
             || !matches!(self.currency.as_str(), "CNY" | "USD" | "HKD")
-            || self.recent.len() > 30
             || self.symbol.is_some() != self.market.is_some()
         {
             return Err("invalid valuation instrument".into());
@@ -138,31 +124,9 @@ impl ValuationInstrument {
             }
             .check()?;
         }
-        let mut last = None;
-        for point in &self.recent {
-            let day = civil(&point.day).ok_or("invalid quote date")?;
-            if amount(&point.price_scaled)? <= 0 || Some(day) > civil(today) || last >= Some(day) {
-                return Err("invalid recent quote".into());
-            }
-            last = Some(day);
-        }
         Ok(())
     }
 }
-impl ValuationSecuritiesResult {
-    pub fn check(&self, today: &str) -> Result<(), String> {
-        self.page.check()?;
-        let mut ids = BTreeSet::new();
-        for instrument in &self.page.items {
-            instrument.check(today)?;
-            if !ids.insert(&instrument.id) {
-                return Err("duplicate price instrument".into());
-            }
-        }
-        Ok(())
-    }
-}
-
 impl ValuationSeriesResult {
     pub fn check(&self, today: &str) -> Result<(), String> {
         self.instrument.check(today)?;
@@ -341,25 +305,8 @@ pub struct ValuationBar {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ValuationCloseGroup {
-    pub key: ValuationCloseKey,
-    pub latest: ValuationBar,
-    pub version_count: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ValuationClosesResult {
-    #[serde(deserialize_with = "required_nullable")]
-    pub security: Option<String>,
-    pub page: Page<ValuationCloseGroup>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ValuationCloseVersionsResult {
-    #[serde(deserialize_with = "required_nullable")]
-    pub security: Option<String>,
+    pub security: String,
     pub group: ValuationCloseKey,
     pub page: Page<ValuationBar>,
 }
@@ -396,14 +343,6 @@ pub struct ValuationChangesResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ValuationAction {
-    BindListing {},
-    RefreshPrices {},
-    ChartMode {
-        mode: PriceMode,
-    },
-    EditPrice {
-        day: String,
-    },
     EditRate {
         currency: String,
         day: String,
@@ -432,8 +371,7 @@ pub(crate) fn check_security(value: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-/// Empty string is the global archive, never an implicit wildcard on a
-/// security-specific route. Currency and section are initial navigation hints.
+/// The exchange-rate page. Its currency is an initial choice; empty means the default pair.
 pub(crate) fn valuation_feature_scope<'a>(
     manifest: &Manifest,
     scope: &'a Scope,
@@ -444,97 +382,27 @@ pub(crate) fn valuation_feature_scope<'a>(
     if manifest.entry_point(EntryPointKind::ValuationMaintenance) != Some(route.as_str()) {
         return None;
     }
-    valuation_route_security(params)
+    valuation_route_currency(params)
 }
 
-pub(crate) fn valuation_route_security(params: &BTreeMap<String, RouteParam>) -> Option<&str> {
-    let text = |key| match params.get(key)? {
-        RouteParam::Text(value) => Some(value.as_str()),
-        _ => None,
-    };
-    let security = text("security")?;
-    match params.len() {
-        3 => {}
-        5 => {
-            let period = text("period")?;
-            let cursor = text("cursor")?;
-            if (!period.is_empty()
-                && (security.is_empty()
-                    || serde_json::from_value::<HoldingPeriod>(serde_json::Value::String(
-                        period.into(),
-                    ))
-                    .is_err()))
-                || (!cursor.is_empty() && (period.is_empty() || civil(cursor).is_none()))
-            {
-                return None;
-            }
-        }
-        _ => return None,
-    }
-    let currency = text("currency")?;
-    let section = text("section")?;
-    if !matches!(section, "rates" | "closes" | "changes")
-        || (!security.is_empty()
-            && (!valid_holding_detail_id(security) || !currency.is_empty() || section == "rates"))
-        || (!currency.is_empty() && (!valid_rate_currency(currency) || section != "rates"))
-    {
-        return None;
-    }
-    Some(security)
-}
-
-pub(crate) fn archive_params(
-    params: &BTreeMap<String, RouteParam>,
-) -> Option<(&str, Option<ValuationCloseKey>)> {
-    let text = |key| match params.get(key)? {
-        RouteParam::Text(s) => Some(s.as_str()),
-        _ => None,
-    };
-    let security = text("security")?;
-    if !security.is_empty() && !valid_holding_detail_id(security) {
-        return None;
-    }
-    match params.len() {
-        2 if matches!(text("section")?, "closes" | "changes") => Some((security, None)),
-        5 => {
-            let group = ValuationCloseKey {
-                market: text("market")?.into(),
-                symbol: text("symbol")?.into(),
-                currency: text("currency")?.into(),
-                day: text("day")?.into(),
-            };
-            group.check().ok()?;
-            Some((security, Some(group)))
+pub(crate) fn valuation_route_currency(params: &BTreeMap<String, RouteParam>) -> Option<&str> {
+    match params.get("currency")? {
+        RouteParam::Text(value)
+            if params.len() == 1 && (value.is_empty() || valid_rate_currency(value)) =>
+        {
+            Some(value)
         }
         _ => None,
     }
 }
 
-pub(crate) fn archive_scope<'a>(
-    manifest: &Manifest,
-    scope: &'a Scope,
-    versions: bool,
-) -> Option<(&'a str, Option<ValuationCloseKey>)> {
-    let Scope::Feature { route, params } = scope else {
-        return None;
-    };
-    let kind = if versions {
-        EntryPointKind::CloseVersions
-    } else {
-        EntryPointKind::ValuationRecords
-    };
-    if manifest.entry_point(kind) != Some(route.as_str()) {
-        return None;
+/// A security's prices belong to its own detail page; rate history belongs to
+/// the exchange-rate page. Neither can read the other.
+pub(crate) fn price_scope(manifest: &Manifest, scope: &Scope, security: Option<&str>) -> bool {
+    match security {
+        Some(id) => holding_feature_id(manifest, scope) == Some(id),
+        None => valuation_feature_scope(manifest, scope).is_some(),
     }
-    archive_params(params).filter(|(_, group)| group.is_some() == versions)
-}
-
-pub(crate) fn valuation_security_scope(
-    manifest: &Manifest,
-    scope: &Scope,
-    security: Option<&str>,
-) -> bool {
-    valuation_feature_scope(manifest, scope) == Some(security.unwrap_or("")) && security != Some("")
 }
 
 pub(crate) fn historical_rate_route_params(
@@ -895,33 +763,9 @@ impl ValuationBar {
     }
 }
 
-impl ValuationClosesResult {
-    pub fn check(&self) -> Result<(), String> {
-        check_security(self.security.as_deref())?;
-        self.page.check()?;
-        let mut last: Option<&ValuationCloseKey> = None;
-        for group in &self.page.items {
-            group.key.check()?;
-            group.latest.check()?;
-            if group.version_count == 0
-                || last.is_some_and(|key| {
-                    civil(&key.day) < civil(&group.key.day)
-                        || (key.day == group.key.day
-                            && (&key.market, &key.symbol, &key.currency)
-                                >= (&group.key.market, &group.key.symbol, &group.key.currency))
-                })
-            {
-                return Err("invalid close group count or order".into());
-            }
-            last = Some(&group.key);
-        }
-        Ok(())
-    }
-}
-
 impl ValuationCloseVersionsResult {
     pub fn check(&self) -> Result<(), String> {
-        check_security(self.security.as_deref())?;
+        check_security(Some(&self.security))?;
         self.group.check()?;
         self.page.check()?;
         let mut last = None;
@@ -973,10 +817,7 @@ impl ValuationChangesResult {
                         && (row.currency.as_deref() != Some("CNY") || value == 1_000_000) => {}
                 "security"
                     if row.security.as_deref().is_some_and(valid_holding_detail_id)
-                        && self
-                            .security
-                            .as_ref()
-                            .is_none_or(|security| row.security.as_ref() == Some(security))
+                        && row.security == self.security
                         && value >= 0 => {}
                 _ => {
                     return Err("valuation change outside selected security or invalid kind".into());
@@ -991,15 +832,7 @@ impl ValuationChangesResult {
 impl ValuationAction {
     pub(crate) fn check(&self, today: Option<Date>) -> Result<(), String> {
         match self {
-            Self::EditPrice { day } => {
-                if civil(day).is_none_or(|d| today.is_some_and(|t| d > t)) {
-                    return Err("invalid price edit date".into());
-                }
-            }
-            Self::RetryHistoricalRate {}
-            | Self::BindListing {}
-            | Self::RefreshPrices {}
-            | Self::ChartMode { .. } => {}
+            Self::RetryHistoricalRate {} => {}
             Self::EditHistoricalRate { day } => {
                 if civil(day).is_none_or(|day| today.is_some_and(|today| day > today)) {
                     return Err("invalid historical rate edit target".into());
@@ -1044,19 +877,13 @@ pub(crate) mod tests {
     use serde_json::json;
 
     pub(crate) fn manifest() -> Manifest {
-        Manifest::parse(r#"{"id":"valuation","name":"Valuation","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[{"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}}],"entry_points":[{"kind":"valuation-maintenance","route":"valuation"}]}"#).unwrap()
+        Manifest::parse(r#"{"id":"valuation","name":"Valuation","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-valuation-records"],"routes":[{"id":"valuation","title":"Valuation","params":{"currency":"text"}}],"entry_points":[{"kind":"valuation-maintenance","route":"valuation"}]}"#).unwrap()
     }
 
-    pub(crate) fn feature(security: &str, currency: &str, section: &str) -> Scope {
+    pub(crate) fn feature(currency: &str) -> Scope {
         Scope::Feature {
             route: "valuation".into(),
-            params: [
-                ("security", security),
-                ("currency", currency),
-                ("section", section),
-            ]
-            .map(|(key, value)| (key.into(), RouteParam::Text(value.into())))
-            .into(),
+            params: [("currency".into(), RouteParam::Text(currency.into()))].into(),
         }
     }
 
@@ -1065,7 +892,7 @@ pub(crate) mod tests {
           "id":"valuation","name":"Valuation","version":"1.0.0","api":"4",
           "slots":["extension-page"],"permissions":["read-valuation-records"],
           "routes":[
-            {"id":"valuation","title":"Valuation","params":{"security":"text","currency":"text","section":"text"}},
+            {"id":"valuation","title":"Valuation","params":{"currency":"text"}},
             {"id":"historical-rate","title":"Historical rate","params":{"currency":"text","from":"day","to":"day"}}
           ],
           "entry_points":[{"kind":"valuation-maintenance","route":"valuation"},{"kind":"historical-rate","route":"historical-rate"}]
@@ -1228,8 +1055,7 @@ pub(crate) mod tests {
                 false,
                 false,
             ),
-            (feature("", "USD", "rates"), false, false, true),
-            (feature("stock-1", "", "closes"), false, false, false),
+            (feature("USD"), false, false, true),
             (Scope::Page, false, false, false),
             (
                 Scope::Holding {
@@ -1481,219 +1307,261 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn valuation_manifest_and_semantic_scope_require_exact_independent_grant() {
-        let manifest = manifest();
-        let mut changed = manifest.clone();
-        changed.permissions.clear();
-        assert!(changed.check().is_err());
-        let mut changed = manifest.clone();
-        changed.entry_points.clear();
-        assert!(changed.check().is_err());
-        let mut changed = manifest.clone();
-        changed.routes[0].params.remove("section");
-        assert!(changed.check().is_err());
-
-        for (scope, valid, global) in [
-            (feature("", "", "rates"), true, true),
-            (feature("", "USD", "rates"), true, true),
-            (feature("", "", "closes"), true, true),
-            (feature("stock-1", "", "changes"), true, false),
-            (feature("stock-1", "", "closes"), true, false),
-            (feature("stock-1", "", "rates"), false, false),
-            (feature("stock-1", "HKD", "closes"), false, false),
-            (feature("", "USD", "changes"), false, false),
-            (feature("", "CNY", "rates"), false, false),
-            (feature("", "", "other"), false, false),
-            (feature("bad/id", "", "closes"), false, false),
-            (Scope::Page, false, false),
+    fn rates_and_a_securitys_prices_stay_on_their_own_pages_and_grants() {
+        use crate::{HoldingAction, holding_detail::tests as holding};
+        let rates = manifest();
+        for change in [
+            |m: &mut Manifest| m.permissions.clear(),
+            |m: &mut Manifest| m.entry_points.clear(),
+            |m: &mut Manifest| {
+                m.routes[0].params.clear();
+            },
         ] {
-            if let Scope::Feature { route, params } = &scope {
-                assert_eq!(manifest.route(route, params).is_ok(), valid);
-            }
+            let mut changed = rates.clone();
+            change(&mut changed);
+            assert!(changed.check().is_err());
+        }
+        for (currency, valid) in [("", true), ("USD", true), ("HKD", true), ("CNY", false)] {
+            let Scope::Feature { route, params } = feature(currency) else {
+                unreachable!()
+            };
+            assert_eq!(rates.route(&route, &params).is_ok(), valid);
+        }
+        let page = PageRequest {
+            offset: 0,
+            limit: 16,
+        };
+        let group = ValuationCloseKey {
+            market: "cn_a".into(),
+            symbol: "510300.SH".into(),
+            currency: "CNY".into(),
+            day: "2026-12-04".into(),
+        };
+        let series = |security: &str| Query::ValuationSeries {
+            security: security.into(),
+            period: PricePeriod::All,
+            cursor: Some("2026-01-01".into()),
+            span: 0,
+            mode: Some(PriceMode::Line),
+        };
+        let versions = |security: &str| Query::ValuationCloseVersions {
+            security: security.into(),
+            group: group.clone(),
+            page,
+        };
+        let changes = |security: Option<&str>| Query::ValuationChanges {
+            security: security.map(Into::into),
+            page,
+        };
+        let rate = Query::ValuationRates {
+            currency: "USD".into(),
+            period: HoldingPeriod::Month,
+            rates: page,
+            affected: page,
+        };
+        let holding_grant = [Permission::ReadPortfolio, Permission::ReadHoldingDetails];
+        let rate_grant = [Permission::ReadValuationRecords];
+        let prices = holding::manifest();
+        for (manifest, scope, grant, query, allowed) in [
+            (&rates, feature(""), &rate_grant[..], rate.clone(), true),
+            (&rates, feature("USD"), &rate_grant[..], changes(None), true),
+            (
+                &rates,
+                feature(""),
+                &rate_grant[..],
+                series("stock-1"),
+                false,
+            ),
+            (
+                &rates,
+                feature(""),
+                &rate_grant[..],
+                versions("stock-1"),
+                false,
+            ),
+            (
+                &rates,
+                feature(""),
+                &rate_grant[..],
+                changes(Some("stock-1")),
+                false,
+            ),
+            (&rates, Scope::Page, &rate_grant[..], rate.clone(), false),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..],
+                series("stock-1"),
+                true,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..],
+                versions("stock-1"),
+                true,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..],
+                changes(Some("stock-1")),
+                true,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..],
+                series("stock-2"),
+                false,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..],
+                versions("stock-2"),
+                false,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..],
+                changes(None),
+                false,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..],
+                rate.clone(),
+                false,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &holding_grant[..1],
+                series("stock-1"),
+                false,
+            ),
+            (
+                &prices,
+                holding::feature("stock-1"),
+                &rate_grant[..],
+                changes(Some("stock-1")),
+                false,
+            ),
+        ] {
             let inputs = Inputs {
                 today: "2026-12-06".into(),
                 scope,
                 ..Default::default()
             };
-            let page = PageRequest {
-                offset: 0,
-                limit: 16,
-            };
-            let grant = [Permission::ReadValuationRecords];
-            for (query, allowed) in [
-                (Query::ValuationSecurities { page }, global),
-                (
-                    Query::ValuationSeries {
-                        security: "stock-1".into(),
-                        period: PricePeriod::All,
-                        cursor: Some("2026-01-01".into()),
-                        span: 0,
-                        mode: Some(PriceMode::Line),
-                    },
-                    valid && !global,
-                ),
-                (
-                    Query::ValuationSeries {
-                        security: "stock-2".into(),
-                        period: PricePeriod::Month,
-                        cursor: None,
-                        span: 10,
-                        mode: Some(PriceMode::Week),
-                    },
-                    false,
-                ),
-            ] {
-                let request = Effect::Query {
-                    id: "price".into(),
-                    query,
-                };
-                assert_eq!(
-                    request
-                        .check_context(&manifest, &grant, &inputs, None)
-                        .is_ok(),
-                    allowed
-                );
-                assert!(
-                    request
-                        .check_context(&manifest, &[], &inputs, None)
-                        .is_err()
-                );
-            }
-            let edit_price = Effect::Command {
-                command: Command::ValuationAction {
-                    target: ValuationAction::EditPrice {
-                        day: "2026-12-05".into(),
-                    },
-                },
-            };
-            let edit = Interaction::Action {
-                id: "edit-price".into(),
-                payload: None,
+            let request = Effect::Query {
+                id: "price".into(),
+                query,
             };
             assert_eq!(
-                edit_price
-                    .check_context(&manifest, &grant, &inputs, Some(&edit))
+                request
+                    .check_context(manifest, grant, &inputs, None)
                     .is_ok(),
-                valid && !global
+                allowed,
+                "{request:?}"
             );
-            assert!(
-                edit_price
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_err()
+            assert!(request.check_context(manifest, &[], &inputs, None).is_err());
+        }
+        for (security, allowed) in [("stock-1", true), ("stock-2", false)] {
+            let reply = Interaction::QueryResult {
+                id: "changes".into(),
+                query: QueryKind::ValuationChanges,
+                value: json!({"security":security,"page":{"offset":0,"limit":16,"total":0,"items":[]}}),
+            };
+            let inputs = Inputs {
+                today: "2026-12-06".into(),
+                scope: holding::feature("stock-1"),
+                ..Default::default()
+            };
+            assert_eq!(
+                reply
+                    .check(&prices, &holding_grant, &inputs, Slot::ExtensionPage)
+                    .is_ok(),
+                allowed
             );
-            let rate = Effect::Query {
-                id: "rate".into(),
-                query: Query::ValuationRates {
+        }
+        let act = |manifest: &Manifest, grant: &[Permission], scope, command: Command| {
+            command
+                .check_context(
+                    manifest,
+                    grant,
+                    &Inputs {
+                        today: "2026-12-06".into(),
+                        scope,
+                        ..Default::default()
+                    },
+                )
+                .is_ok()
+        };
+        let price = |day: &str| Command::HoldingAction {
+            id: "stock-1".into(),
+            target: HoldingAction::UpdatePrice { day: day.into() },
+        };
+        assert!(act(
+            &prices,
+            &holding_grant,
+            holding::feature("stock-1"),
+            price("2026-12-05")
+        ));
+        assert!(!act(
+            &prices,
+            &holding_grant,
+            holding::feature("stock-1"),
+            price("2026-12-07")
+        ));
+        assert!(!act(
+            &prices,
+            &holding_grant,
+            holding::feature("stock-2"),
+            price("2026-12-05")
+        ));
+        for (target, allowed) in [
+            (
+                ValuationAction::RetryRate {
+                    currency: "HKD".into(),
+                },
+                true,
+            ),
+            (
+                ValuationAction::RetryRate {
+                    currency: "CNY".into(),
+                },
+                false,
+            ),
+            (
+                ValuationAction::EditRate {
+                    currency: "USD".into(),
+                    day: "2026-12-07".into(),
+                },
+                false,
+            ),
+            (
+                ValuationAction::RefreshRates {
                     currency: "USD".into(),
                     period: HoldingPeriod::Month,
-                    rates: page,
-                    affected: page,
                 },
-            };
-            let command = Effect::Command {
-                command: Command::ValuationAction {
-                    target: ValuationAction::RetryRate {
-                        currency: "HKD".into(),
-                    },
-                },
-            };
-            let action = Interaction::Action {
-                id: "open".into(),
-                payload: None,
-            };
-            assert_eq!(
-                rate.check_context(&manifest, &grant, &inputs, None).is_ok(),
-                global
-            );
-            assert_eq!(
-                command
-                    .check_context(&manifest, &grant, &inputs, Some(&action))
-                    .is_ok(),
-                global
-            );
-            assert!(
-                command
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_err()
-            );
-            assert!(
-                command
-                    .check_context(&manifest, &[], &inputs, Some(&action))
-                    .is_err()
-            );
-            assert!(
-                rate.check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
-                    .is_err()
-            );
-            for security in [None, Some("stock-1".into()), Some("stock-2".into())] {
-                let result = Interaction::QueryResult {
-                    id: "changes".into(),
-                    query: QueryKind::ValuationChanges,
-                    value: json!({"security":security,"page":{"offset":0,"limit":16,"total":0,"items":[]}}),
-                };
-                let expected = valid
-                    && if global {
-                        security.is_none()
-                    } else {
-                        security.as_deref() == Some("stock-1")
-                    };
-                let query = Effect::Query {
-                    id: "changes".into(),
-                    query: Query::ValuationChanges { security, page },
-                };
-                assert_eq!(
-                    query
-                        .check_context(&manifest, &grant, &inputs, None)
-                        .is_ok(),
-                    expected
-                );
-                assert_eq!(
-                    result
-                        .check(&manifest, &grant, &inputs, Slot::ExtensionPage)
-                        .is_ok(),
-                    expected
-                );
-                assert!(
-                    result
-                        .check(&manifest, &[], &inputs, Slot::ExtensionPage)
-                        .is_err()
-                );
-            }
-        }
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: feature("", "", "rates"),
-            ..Default::default()
-        };
-        for target in [
-            ValuationAction::EditRate {
-                currency: "USD".into(),
-                day: "2026-12-07".into(),
-            },
-            ValuationAction::RefreshRates {
-                currency: "USD".into(),
-                period: HoldingPeriod::Month,
-            },
-            ValuationAction::RetryRate {
-                currency: "CNY".into(),
-            },
+                false,
+            ),
         ] {
-            let effect = Effect::Command {
-                command: Command::ValuationAction { target },
-            };
-            assert!(
-                effect
-                    .check_context(
-                        &manifest,
-                        &manifest.permissions,
-                        &inputs,
-                        Some(&Interaction::Action {
-                            id: "run".into(),
-                            payload: None
-                        })
-                    )
-                    .is_err()
+            let command = Command::ValuationAction { target };
+            assert_eq!(
+                act(&rates, &rate_grant, feature(""), command.clone()),
+                allowed
             );
+            assert!(!act(&rates, &[], feature(""), command.clone()));
+            assert!(!act(
+                &prices,
+                &holding_grant,
+                holding::feature("stock-1"),
+                command
+            ));
         }
         assert!(
             serde_json::from_value::<Query>(
@@ -1808,78 +1676,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn version_page_reads_only_its_selected_daily_close() {
-        let manifest = Manifest::parse(include_str!(
-            "../../../extensions/valuation-maintenance/manifest.json"
-        ))
-        .unwrap();
-        let group = ValuationCloseKey {
-            market: "cn_a".into(),
-            symbol: "510300.SH".into(),
-            currency: "CNY".into(),
-            day: "2026-12-04".into(),
-        };
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: Scope::Feature {
-                route: "close-versions".into(),
-                params: [
-                    ("security", "stock-1"),
-                    ("market", &group.market),
-                    ("symbol", &group.symbol),
-                    ("currency", &group.currency),
-                    ("day", &group.day),
-                ]
-                .map(|(k, v)| (k.into(), RouteParam::Text(v.into())))
-                .into(),
-            },
-            ..Default::default()
-        };
-        let grant = [Permission::ReadValuationRecords];
-        let page = PageRequest {
-            offset: 0,
-            limit: 6,
-        };
-        let check = |query| {
-            Effect::Query {
-                id: "archive".into(),
-                query,
-            }
-            .check_context(&manifest, &grant, &inputs, None)
-        };
-        let security = Some("stock-1".to_string());
-        let read = |security, group| Query::ValuationCloseVersions {
-            security,
-            group,
-            page,
-        };
-        check(read(security.clone(), group.clone())).unwrap();
-        let allowed = |q| check(q).is_ok();
-        assert!(!allowed(read(None, group.clone())));
-        assert!(!allowed(read(
-            security.clone(),
-            ValuationCloseKey {
-                day: "2026-12-03".into(),
-                ..group
-            }
-        )));
-        assert!(!allowed(Query::ValuationChanges { security, page }));
-        assert!(
-            Command::ValuationAction {
-                target: ValuationAction::BindListing {}
-            }
-            .check_context(&manifest, &grant, &inputs)
-            .is_err()
-        );
-    }
-
-    #[test]
     fn valuation_archive_checks_ohlc_identity_provenance_and_exact_audit_scope() {
         let key =
             json!({"market":"hk_stock","symbol":"00700.HK","currency":"HKD","day":"2026-12-04"});
         let bar = json!({"provider":"tencent","open_scaled":"100","high_scaled":"200","low_scaled":"90","close_scaled":"190","volume":null,"fetched_at":"2026-12-05T00:00:00Z"});
-        let groups = json!({"security":null,"page":{"offset":0,"limit":16,"total":1,"items":[{"key":key,"latest":bar,"version_count":1}]}});
-        let parsed: ValuationClosesResult = serde_json::from_value(groups.clone()).unwrap();
+        let single = json!({"security":"stock-1","group":key,"page":{"offset":0,"limit":16,"total":1,"items":[bar]}});
+        let parsed: ValuationCloseVersionsResult = serde_json::from_value(single.clone()).unwrap();
         parsed.check().unwrap();
         for (field, value) in [
             ("low_scaled", json!("101")),
@@ -1887,17 +1689,17 @@ pub(crate) mod tests {
             ("volume", json!("-1")),
             ("provider", json!("a/b")),
         ] {
-            let mut changed = groups.clone();
-            changed["page"]["items"][0]["latest"][field] = value;
+            let mut changed = single.clone();
+            changed["page"]["items"][0][field] = value;
             assert!(
-                serde_json::from_value::<ValuationClosesResult>(changed)
+                serde_json::from_value::<ValuationCloseVersionsResult>(changed)
                     .unwrap()
                     .check()
                     .is_err()
             );
         }
         let mut changed = parsed;
-        changed.page.items[0].key.symbol = "0700.HK".into();
+        changed.group.symbol = "0700.HK".into();
         assert!(changed.check().is_err());
         let versions = json!({"security":"stock-1","group":key,"page":{"offset":0,"limit":16,"total":2,"items":[bar,bar]}});
         assert!(
@@ -1911,7 +1713,8 @@ pub(crate) mod tests {
         let changes =
             json!({"security":null,"page":{"offset":0,"limit":16,"total":2,"items":[rate,old]}});
         let mut changes: ValuationChangesResult = serde_json::from_value(changes).unwrap();
-        changes.check().unwrap();
+        // The exchange-rate history never mixes in a security's prices.
+        assert!(changes.check().is_err());
         changes.security = Some("stock-1".into());
         assert!(changes.check().is_err());
         changes.page.items.remove(0);

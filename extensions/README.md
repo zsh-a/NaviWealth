@@ -94,9 +94,9 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 |---|---|
 | `today-overview` | Default Today tab provider (daily summary, pending drafts, 1-day timeline, Today contributions) |
 | `records-overview` | Default Records tab provider (multi-kind timeline, calendar, exact-day entry, pinned drafts) |
-| `asset-overview` | Default Assets tab provider (portfolio, allocation, account/holding details, archives, unified estimated history & immutable snapshots) |
-| `review-overview` | Default Review tab provider (period summaries, finance/body/events/notes drill-downs, AI reading) |
-| `valuation-maintenance` | Default Prices & Rates provider (price lines, daily/weekly/monthly candles, OHLC revisions, FX rates and audit archive) |
+| `asset-overview` | Default Assets tab provider (portfolio, allocation, watchlist, account details, security details with prices, candles and close versions, net worth history with saved snapshots) |
+| `review-overview` | Default Review tab provider (period summaries with notes, finance/body/events drill-downs, AI reading) |
+| `valuation-maintenance` | Default Exchange rates provider (rate lines, missing historical rates, affected balances and saved changes) |
 | `statement-importers` | Offline bundled Alipay, WeChat Pay, CMB credit-card, CCB debit-card CSV and generic statement parser |
 
 ### Optional Store packages

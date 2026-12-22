@@ -126,7 +126,26 @@ pub(crate) fn holding_task(
     };
     match task {
         HoldingTask::EditHolding => {
-            editor::holding_editor_after_close(signal(true), security, finish).into_element()
+            let link = signal(false);
+            let linking = signal(false);
+            view()
+                .child(editor::holding_editor_after_close(
+                    signal(true),
+                    security,
+                    link,
+                    move || {
+                        if link.get_untracked() {
+                            linking.set(true);
+                        } else {
+                            finish();
+                        }
+                    },
+                ))
+                .child(when(
+                    move || linking.get(),
+                    move || binding_task(security, serial, finish),
+                ))
+                .into_element()
         }
         HoldingTask::UpdatePrice { day } => {
             editor::price_editor_after_close(signal(true), security, *day, finish).into_element()

@@ -222,22 +222,13 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
 
     // Review: extend the exact trend window, inspect the raw chart and the fat line.
     review_body(&mut app)?;
-    action(&mut app, "open-body-trends")?;
     ready(&mut app, "label:Trend window: Last 90 days")?;
-    let (start, end) = (today().plus_days(-89).0, today().0);
-    let start = start.strftime(if start.year() == end.year() {
-        "%b %-d"
-    } else {
-        "%b %-d, %Y"
-    });
-    app.wait_for(&format!("text:{start} – {}", end.strftime("%b %-d, %Y")))?;
     app.wait_for("id:extension-sparkline")?;
     ready(&mut app, "label:Curve: Body fat estimate")?;
     app.wait_for("text:18.3 %")?;
     app.wait_for("text:Body fat trend by algorithm")?;
 
     // Records: the exact record opens its native evidence and composition.
-    app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
     ready(&mut app, "label:Record type: Body")?;

@@ -24,8 +24,8 @@ use crate::{
     snapshot::{check_snapshot_id, snapshot_detail_id, snapshot_scope},
     today::today_scope,
     valuation::{
-        check_security, historical_rate_scope, valid_rate_currency, valuation_feature_scope,
-        valuation_security_scope,
+        check_security, historical_rate_scope, price_scope, valid_rate_currency,
+        valuation_feature_scope,
     },
 };
 #[cfg(test)]
@@ -36,8 +36,7 @@ use crate::{
     RecordDaysResult, RecordRow, RecordsResult, ReviewBodyDetail, ReviewEventDetail,
     ReviewFinanceDetail, ReviewReadingDetail, ReviewSummary, ServiceCallResult,
     SnapshotDetailResult, SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodaySummary,
-    ValuationChangesResult, ValuationCloseVersionsResult, ValuationClosesResult,
-    ValuationRatesResult, valid_extension_id,
+    ValuationChangesResult, ValuationCloseVersionsResult, ValuationRatesResult, valid_extension_id,
 };
 
 /// The host supplies an event only for a current owner action or a response
@@ -195,7 +194,7 @@ impl Interaction {
                         let result: ValuationRatesResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
                         result.check(&inputs.today)?;
-                        if !valuation_security_scope(manifest, &inputs.scope, None) {
+                        if !price_scope(manifest, &inputs.scope, None) {
                             return Err("rates outside global valuation scope".into());
                         }
                         Ok(())
@@ -219,36 +218,24 @@ impl Interaction {
                         }
                         Ok(())
                     }
-                    QueryKind::ValuationSecurities => {
-                        let result: crate::ValuationSecuritiesResult =
-                            serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-                        result.check(&inputs.today)?;
-                        check_valuation_scope(manifest, inputs, None)
-                    }
                     QueryKind::ValuationSeries => {
                         let result: crate::ValuationSeriesResult =
                             serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
                         result.check(&inputs.today)?;
-                        check_valuation_scope(manifest, inputs, Some(&result.instrument.id))
-                    }
-                    QueryKind::ValuationCloses => {
-                        let result: ValuationClosesResult = serde_json::from_value(value.clone())
-                            .map_err(|error| error.to_string())?;
-                        result.check()?;
-                        check_valuation_scope(manifest, inputs, result.security.as_deref())
+                        check_price_scope(manifest, inputs, Some(&result.instrument.id))
                     }
                     QueryKind::ValuationCloseVersions => {
                         let result: ValuationCloseVersionsResult =
                             serde_json::from_value(value.clone())
                                 .map_err(|error| error.to_string())?;
                         result.check()?;
-                        check_valuation_scope(manifest, inputs, result.security.as_deref())
+                        check_price_scope(manifest, inputs, Some(&result.security))
                     }
                     QueryKind::ValuationChanges => {
                         let result: ValuationChangesResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
                         result.check()?;
-                        check_valuation_scope(manifest, inputs, result.security.as_deref())
+                        check_price_scope(manifest, inputs, result.security.as_deref())
                     }
                     QueryKind::HoldingDetail => {
                         let detail: HoldingDetailResult = serde_json::from_value(value.clone())
@@ -326,9 +313,6 @@ impl Interaction {
                     QueryKind::AssetArchive => {
                         let result: AssetArchiveResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
-                        if !result.kind.scope(manifest, &inputs.scope) {
-                            return Err("asset archive result outside exact selected kind".into());
-                        }
                         result.check(&inputs.today)
                     }
                     QueryKind::PortfolioHistory => {
@@ -488,9 +472,6 @@ pub enum Query {
     HistoricalRates {
         page: PageRequest,
     },
-    ValuationSecurities {
-        page: PageRequest,
-    },
     ValuationSeries {
         security: String,
         period: crate::PricePeriod,
@@ -500,14 +481,8 @@ pub enum Query {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<crate::PriceMode>,
     },
-    ValuationCloses {
-        #[serde(deserialize_with = "crate::io::required_nullable")]
-        security: Option<String>,
-        page: PageRequest,
-    },
     ValuationCloseVersions {
-        #[serde(deserialize_with = "crate::io::required_nullable")]
-        security: Option<String>,
+        security: String,
         group: ValuationCloseKey,
         page: PageRequest,
     },
@@ -635,9 +610,7 @@ pub enum QueryKind {
     SnapshotDetail,
     ValuationRates,
     HistoricalRates,
-    ValuationSecurities,
     ValuationSeries,
-    ValuationCloses,
     ValuationCloseVersions,
     ValuationChanges,
     AccountDetail,
@@ -703,6 +676,11 @@ pub enum Command {
     OpenHolding {
         id: String,
     },
+    /// Order or drop a followed listing. Its prices and notes stay.
+    WatchAction {
+        id: String,
+        target: WatchTarget,
+    },
     OpenAssetTool {
         tool: AssetTool,
     },
@@ -752,6 +730,13 @@ pub enum Command {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WatchTarget {
+    Top,
+    Remove,
+}
+
 /// Fixed native asset utilities, never a raw route or arbitrary command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -759,13 +744,11 @@ pub enum AssetTool {
     NewEntry,
     CreateAccount,
     StatementImport,
-    ArchivedAccounts,
+    /// Offline listing search with a star on every result.
     Watchlist,
-    ClosedHoldings,
-    PricesAndRates,
+    ExchangeRates,
     AssetHistory,
     AssetHistoryAll,
-    AssetSnapshots,
 }
 
 #[cfg(test)]
@@ -975,15 +958,15 @@ impl HealthResult {
     }
 }
 
-fn check_valuation_scope(
+fn check_price_scope(
     manifest: &Manifest,
     inputs: &Inputs,
     security: Option<&str>,
 ) -> Result<(), String> {
-    if valuation_security_scope(manifest, &inputs.scope, security) {
+    if price_scope(manifest, &inputs.scope, security) {
         Ok(())
     } else {
-        Err("query outside exact valuation-maintenance security scope".into())
+        Err("price query outside its exact page scope".into())
     }
 }
 

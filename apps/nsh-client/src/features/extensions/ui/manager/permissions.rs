@@ -183,7 +183,7 @@ pub(crate) fn permission_label(p: Permission) -> &'static str {
         ),
         Permission::ReadAccountDetails => copy("Read selected account details", "读取所选账户详情"),
         Permission::ReadHoldingDetails => copy("Read selected holding details", "读取所选持仓详情"),
-        Permission::ReadValuationRecords => copy("Read valuation records", "读取估值记录"),
+        Permission::ReadValuationRecords => copy("Read exchange rates", "读取汇率记录"),
         Permission::ReadAssetHistory => {
             copy("Read full estimated asset history", "读取完整资产估算历史")
         }
@@ -504,14 +504,14 @@ fn permission_scope(manifest: &Manifest, p: Permission) -> String {
     }
     if p == Permission::ReadValuationRecords {
         return copy(
-                "Saved exchange rates, daily price revisions, valuation audit records and the names affected by missing rates. Native manual-rate and refresh workflows require your tap.",
-                "已保存汇率、每日价格版本、估值变更记录及缺少汇率影响的资产名称。手工汇率录入和刷新须你点击。",
+                "Saved exchange rates, their change history and the names affected by missing rates. Native manual-rate and refresh workflows require your tap.",
+                "已保存汇率及其修改记录、缺少汇率影响的资产名称。手工汇率录入和刷新须你点击。",
             ).to_owned();
     }
     if p == Permission::ReadHoldingDetails {
         return copy(
-                "Selected holding only: cost, quantity, gain, dividends, listing and quote provenance, complete paged trade and price observations. Opens native edit, receipt and explicit price-refresh workflows on your tap.",
-                "仅所选持仓：成本、数量、盈亏、股息、证券绑定及报价来源、完整分页交易与价格观测。点击时才打开原生编辑、凭证或价格刷新流程。",
+                "Selected holding only: cost, quantity, gain, dividends, listing and quote provenance, complete paged trades, daily prices, their saved versions and changes. Opens native edit, receipt and explicit price-refresh workflows on your tap.",
+                "仅所选持仓：成本、数量、盈亏、股息、证券绑定及报价来源、完整分页交易，每日价格及其留存版本与修改记录。点击时才打开原生编辑、凭证或价格刷新流程。",
             ).to_owned();
     }
     if p == Permission::ReadAccountDetails {

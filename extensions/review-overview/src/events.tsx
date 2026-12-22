@@ -1,5 +1,6 @@
+import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
-import { type InfiniteQueryResource, useInfiniteQuery } from "naviwealth-sdk/queries";
+import { type InfiniteQueryResource, useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, Metric, QueryContent } from "naviwealth-sdk/ui";
 import { computed, signal, View } from "nsh";
@@ -31,6 +32,7 @@ const PAGE_SIZE = 8;
 function EventSeries(props: {
   row: NaviExtension.ReviewEventKindRow;
   summary: Detail;
+  page: PageProps;
   run: PageProps["run"];
 }) {
   const item = () => props.row.event;
@@ -116,14 +118,9 @@ function EventSeries(props: {
             id: "open-event-records",
             onPress: () => openRecords(),
           },
-          {
-            title: tr("与睡眠记录关联"),
-            id: "open-event-association",
-            onPress: () =>
-              openPage(props.run, "event-association", summary().selection, identity()),
-          },
         ]}
       />
+      <SleepAssociation page={props.page} selection={summary().selection} event={identity()} />
     </Panel>
   );
 }
@@ -200,6 +197,7 @@ export function EventsPage(props: PageProps) {
                 <EventSeries
                   row={chosen() as NaviExtension.ReviewEventKindRow}
                   summary={result()}
+                  page={props}
                   run={props.run}
                 />
               </If>
@@ -265,50 +263,70 @@ function EventRecords(
     </PageStack>
   );
 }
-function SleepAssociation(props: { summary: Detail; detail: Association }) {
-  const observed = () => props.detail.observation;
-  const minutes = (logged: boolean) => {
-    const value = observed();
-    return value.status === "complete"
-      ? sleepMinutes(logged ? value.logged_minutes : value.other_minutes)
-      : "—";
-  };
+/** Average sleep on days with and without the event, read when opened. */
+function SleepAssociation(props: {
+  page: PageProps;
+  selection: PageProps["selection"];
+  event: NaviExtension.ReviewEventRef;
+}) {
+  const open = signal(false);
+  const query = useQuery<Detail>(
+    ID,
+    () => props.page.scope,
+    () => ({
+      type: "review-event-detail",
+      selection: props.selection,
+      detail: { type: "sleep-association", event: props.event },
+    }),
+    () => props.page.active !== false && open(),
+  );
   return (
-    <PageStack>
-      <ContextHeader
-        title={tr("%{name}与睡眠", { name: props.detail.name })}
-        meta={`${props.detail.owner_name} · ${periodLabel(props.summary.selection)} · ${span(props.summary.current)}`}
-        note={tr("仅比较本期有睡眠时长记录的日期；未记录该事件不等于事件未发生。")}
+    <HistoryDisclosure
+      id="open-event-association"
+      title={tr("与睡眠记录关联")}
+      expanded={open()}
+      toggle={() => open.set(!open())}
+    >
+      <QueryContent
+        query={query}
+        render={(value) => {
+          const observed = () => (value().detail as Association).observation;
+          const minutes = (logged: boolean) => {
+            const row = observed();
+            return row.status === "complete"
+              ? sleepMinutes(logged ? row.logged_minutes : row.other_minutes)
+              : "—";
+          };
+          return (
+            <Stack gap={8} testID="event-association">
+              <Rows
+                items={[
+                  {
+                    title: tr("记录该事件的睡眠观测日"),
+                    sub: tr("%{logged_days} 天", { logged_days: observed().logged_days }),
+                    value: minutes(true),
+                  },
+                  {
+                    title: tr("未记录该事件的睡眠观测日"),
+                    sub: tr("%{other_days} 天", { other_days: observed().other_days }),
+                    value: minutes(false),
+                  },
+                ]}
+              />
+              <Footnote>
+                {observed().status === "complete"
+                  ? tr("以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。")
+                  : tr("两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。")}
+              </Footnote>
+            </Stack>
+          );
+        }}
       />
-      <Stack gap={8}>
-        <Rows
-          topHairline
-          items={[
-            {
-              title: tr("记录该事件的睡眠观测日"),
-              sub: tr("%{logged_days} 天", { logged_days: observed().logged_days }),
-              value: minutes(true),
-            },
-            {
-              title: tr("未记录该事件的睡眠观测日"),
-              sub: tr("%{other_days} 天", { other_days: observed().other_days }),
-              value: minutes(false),
-            },
-          ]}
-        />
-        <Footnote>
-          {observed().status === "complete"
-            ? tr("以上为两组平均睡眠时长。仅为观察关联，不能说明事件导致睡眠变化。")
-            : tr("两组各至少需要 2 个有睡眠记录的日期，目前不足以比较。")}
-        </Footnote>
-      </Stack>
-    </PageStack>
+    </HistoryDisclosure>
   );
 }
 export function EventDetailPage(
-  props: PageProps & {
-    feature: Extract<Feature, { route: "event-records" | "event-association" }>;
-  },
+  props: PageProps & { feature: Extract<Feature, { route: "event-records" }> },
 ) {
   const query = useInfiniteQuery<Detail, NaviExtension.ReviewEventRecord>(
     ID,
@@ -316,15 +334,12 @@ export function EventDetailPage(
     (page) => ({
       type: "review-event-detail",
       selection: props.feature.selection,
-      detail:
-        props.feature.route === "event-records"
-          ? {
-              type: "records",
-              event: props.feature.event,
-              day: props.feature.day,
-              page,
-            }
-          : { type: "sleep-association", event: props.feature.event },
+      detail: {
+        type: "records",
+        event: props.feature.event,
+        day: props.feature.day,
+        page,
+      },
     }),
     () => props.active !== false,
     PAGE_SIZE,
@@ -333,24 +348,14 @@ export function EventDetailPage(
   return (
     <QueryContent
       query={query}
-      render={(value) => {
-        const detail = () => value().detail;
-        return (
-          <Stack>
-            <If when={detail().type === "records"}>
-              <EventRecords
-                {...props}
-                summary={value()}
-                detail={detail() as RecordDetail}
-                query={query}
-              />
-            </If>
-            <If when={detail().type === "sleep-association"}>
-              <SleepAssociation summary={value()} detail={detail() as Association} />
-            </If>
-          </Stack>
-        );
-      }}
+      render={(value) => (
+        <EventRecords
+          {...props}
+          summary={value()}
+          detail={value().detail as RecordDetail}
+          query={query}
+        />
+      )}
     />
   );
 }

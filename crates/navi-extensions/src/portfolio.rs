@@ -114,6 +114,9 @@ pub struct PortfolioHolding {
     /// Close of the session before a current provider quote, when known.
     #[serde(deserialize_with = "required_nullable")]
     pub previous_close: Option<PortfolioClose>,
+    /// Observed prices of the last thirty days, for watched rows only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<PortfolioClose>,
     pub basis: String,
     #[serde(deserialize_with = "required_nullable")]
     pub fx_day: Option<String>,
@@ -382,6 +385,19 @@ impl PortfolioHolding {
             {
                 return Err("previous close disagrees with the current quote".into());
             }
+        }
+        if self.recent.len() > 31
+            || self.recent.iter().any(|p| {
+                civil(&p.day).is_none_or(|d| d > day)
+                    || !exact_integer(&p.price_scaled)
+                    || p.price_scaled.starts_with(['-', '0'])
+            })
+            || self
+                .recent
+                .windows(2)
+                .any(|p| civil(&p[0].day) >= civil(&p[1].day))
+        {
+            return Err("invalid recent prices".into());
         }
         Ok(())
     }
@@ -1071,6 +1087,7 @@ pub(crate) mod tests {
                 quote_day: Some("2026-12-06".into()),
                 price_scaled: Some("200000".into()),
                 quote_source: Some("🌿".repeat(160)),
+                recent: vec![],
                 previous_close: Some(PortfolioClose {
                     day: "2026-12-05".into(),
                     price_scaled: "190000".into(),

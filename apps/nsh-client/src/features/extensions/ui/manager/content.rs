@@ -39,9 +39,13 @@ pub(super) fn feature_scope(
 #[derive(Clone, PartialEq, Eq)]
 struct ObjectHeader {
     name: String,
-    edit: navi_extensions::Command,
-    test_id: &'static str,
-    label: &'static str,
+    kind: ObjectKind,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum ObjectKind {
+    Account { edit: navi_extensions::Command },
+    Holding { id: String },
 }
 
 fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHeader> {
@@ -58,12 +62,12 @@ fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHe
     if !nav::extension_feature_available(owner, route, params) {
         return None;
     }
-    let (edit, name, label, test_id) = if ext.manifest().entry_point(EntryPointKind::HoldingDetail)
+    let (edit, name, holding) = if ext.manifest().entry_point(EntryPointKind::HoldingDetail)
         == Some(route.as_str())
     {
         let edit = Command::HoldingAction {
             id: id.clone(),
-            target: HoldingAction::EditHolding {},
+            target: HoldingAction::Record {},
         };
         let name = crate::features::finance::ledger::holdings_snapshot()
             .securities
@@ -71,12 +75,7 @@ fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHe
             .find(|s| s.id == *id)?
             .name
             .clone();
-        (
-            edit,
-            name,
-            copy("Edit holding", "编辑持仓"),
-            "extension-action-holding-edit-holding",
-        )
+        (edit, name, true)
     } else if ext.manifest().entry_point(EntryPointKind::AccountDetail) == Some(route.as_str()) {
         let edit = Command::AccountAction {
             id: id.clone(),
@@ -89,12 +88,7 @@ fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHe
         {
             return None;
         }
-        (
-            edit,
-            account.name().to_owned(),
-            copy("Edit account", "编辑账户"),
-            "extension-action-account-edit-account",
-        )
+        (edit, account.name().to_owned(), false)
     } else {
         return None;
     };
@@ -110,10 +104,75 @@ fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHe
     .ok()?;
     Some(ObjectHeader {
         name,
-        edit,
-        label,
-        test_id,
+        kind: if holding {
+            ObjectKind::Holding { id: id.clone() }
+        } else {
+            ObjectKind::Account { edit }
+        },
     })
+}
+
+fn run_object(owner: &str, scope: navi_extensions::Scope, command: navi_extensions::Command) {
+    if let Err(error) =
+        extensions::bridge::native_pages::run_command(owner.to_owned(), scope, command)
+    {
+        crate::ui::toast::show_toast(error, None);
+    }
+}
+
+/// Following a listing is one press away on every security page.
+fn follow_button(id: String) -> AnyElement {
+    use crate::{features::finance, ui::toolbar::ToolbarIcon};
+    let watched = finance::catalog::watched().contains(&id);
+    let (glyph, label) = if watched {
+        (Icon::StarFilled, copy("Remove from watchlist", "移出自选"))
+    } else {
+        (Icon::Star, copy("Add to watchlist", "加入自选"))
+    };
+    ToolbarIcon::new(glyph, move || label.into())
+        .on_press(move || finance::ui::investments::toggle(&id))
+        .accessibility_state(move || AccessibilityState {
+            selected: watched,
+            ..Default::default()
+        })
+        .test_id("extension-action-holding-watch")
+        .into_element()
+}
+
+/// The two everyday actions of a security stay under the thumb.
+fn holding_footer(owner: String, scope: navi_extensions::Scope, id: String) -> impl IntoElement {
+    use crate::ui::toolbar::ToolbarIcon;
+    use navi_extensions::{Command, HoldingAction};
+    let run = move |target| {
+        run_object(
+            &owner,
+            scope.clone(),
+            Command::HoldingAction {
+                id: id.clone(),
+                target,
+            },
+        )
+    };
+    let alert = run.clone();
+    task_footer(
+        view()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .child(
+                view().flex_1().child(
+                    Btn::primary()
+                        .label(|| copy("Record trade", "记录交易").into())
+                        .on_press(move || run(HoldingAction::Record {}))
+                        .test_id("extension-action-holding-record"),
+                ),
+            )
+            .child(
+                ToolbarIcon::new(Icon::Bell, || copy("Remind me", "提醒我").into())
+                    .on_press(move || alert(HoldingAction::Alert {}))
+                    .test_id("extension-action-price-alert"),
+            ),
+    )
 }
 
 pub(super) fn feature_toolbar(id: &str, scope: navi_extensions::Scope) -> Option<AnyElement> {
@@ -207,25 +266,6 @@ fn content_page_for(
             .and_then(|ext| match &scope.get() {
                 Scope::Feature { route, params } => {
                     ext.manifest().route(route, params).ok().map(|spec| {
-                        if ext
-                            .manifest()
-                            .entry_point(navi_extensions::EntryPointKind::ValuationMaintenance)
-                            == Some(route)
-                            && ext
-                                .granted
-                                .contains(&navi_extensions::Permission::ReadValuationRecords)
-                            && nav::extension_feature_available(&title_id, route, params)
-                            && let Some(navi_extensions::RouteParam::Text(id)) =
-                                params.get("security")
-                            && !id.is_empty()
-                            && let Some(security) =
-                                crate::features::finance::ledger::holdings_snapshot()
-                                    .securities
-                                    .iter()
-                                    .find(|s| s.id == *id)
-                        {
-                            return security.name.clone();
-                        }
                         if crate::i18n::catalog::is_zh() {
                             spec.title.clone()
                         } else {
@@ -239,25 +279,29 @@ fn content_page_for(
             .into()
     };
     let status_id = id.clone();
+    let footer_id = id.clone();
+    let holding = move || {
+        header.get().and_then(|object| match object.kind {
+            ObjectKind::Holding { id } => Some(id),
+            ObjectKind::Account { .. } => None,
+        })
+    };
+    let footer =
+        dynamic(move || holding().map(|id| holding_footer(footer_id.clone(), scope.get(), id)));
     let trailing = index.map(|_| {
         dynamic(move || {
             use crate::ui::toolbar::{BAR_CONTROL, ToolbarIcon};
             if let Some(object) = header.get() {
-                let owner = id.clone();
-                let label = object.label;
-                let test_id = object.test_id;
-                ToolbarIcon::new(Icon::Pencil, move || label.into())
-                    .on_press(move || {
-                        if let Err(error) = extensions::bridge::native_pages::run_command(
-                            owner.clone(),
-                            scope.get(),
-                            object.edit.clone(),
-                        ) {
-                            crate::ui::toast::show_toast(error, None);
-                        }
-                    })
-                    .test_id(test_id)
-                    .into_element()
+                match object.kind {
+                    ObjectKind::Holding { id } => follow_button(id),
+                    ObjectKind::Account { edit } => {
+                        let owner = id.clone();
+                        ToolbarIcon::new(Icon::Pencil, || copy("Edit account", "编辑账户").into())
+                            .on_press(move || run_object(&owner, scope.get(), edit.clone()))
+                            .test_id("extension-action-account-edit-account")
+                            .into_element()
+                    }
+                }
             } else {
                 feature_toolbar(&id, scope.get())
                     .unwrap_or_else(|| view().size(px(BAR_CONTROL)).into_element())
@@ -293,6 +337,8 @@ fn content_page_for(
                     .unwrap_or_else(|| view().into_element())
             }))
             .child(content),
+        footer,
+        move || holding().is_some(),
         trailing,
         shared_title,
     )

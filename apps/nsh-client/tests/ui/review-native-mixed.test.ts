@@ -123,14 +123,6 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.press("id:extension-action-open-body");
   await app.waitFor(weightHeading);
   expect(app.layout(weightHeading)!.y).toBeLessThan(app.layout(mealsHeading)!.y);
-  await app.press("id:extension-action-open-body-trends");
-  await app.waitFor("id:native-review-body-trends");
-  await app.waitFor("text:Weight & body fat");
-  expect(app.shows("text:Weight and body fat trends")).toBe(false);
-  await app.waitFor("label:Trend window: Last 90 days");
-  await app.press("label:Trend window: Last 90 days");
-  await app.waitFor("text:Sep 7 – Dec 5, 2026");
-  await app.back();
   await app.waitFor("text:400 kcal/day");
   await app.back();
   await app.waitFor("text:Week to date");
@@ -171,10 +163,9 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   }
   expect(app.layout(notes)!.y + row.height).toBeLessThan(dock.y);
   await app.press(notes);
-  await app.waitFor("id:native-review-notes");
-  await app.waitFor("text:Notes this period");
+  await app.waitFor("id:review-notes");
   await app.waitFor("id:extension-action-edit-note");
-  await app.back();
+  await reveal("open-reading");
   await app.press("id:extension-action-open-reading");
   await app.waitFor("id:native-review-reading");
   await app.waitFor("id:extension-control-reading-question");

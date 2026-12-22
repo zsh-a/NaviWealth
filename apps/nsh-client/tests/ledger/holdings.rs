@@ -93,7 +93,7 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     // Advance elapsed time across midnight, rather than changing only the wall
     // clock: the foreground date scheduler waits on monotonic deadlines.
     app.fast_forward(Duration::from_secs(3 * 3600 + 60))?;
-    app.wait_for("text:/Tencent quote .*Older quote/")?;
+    app.wait_for("text:/Tencent quote .*earlier quote/")?;
     Ok(())
 }
 
@@ -134,10 +134,7 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
     app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:¥6.25")?;
-    action(&mut app, "holding-price-history")?;
     app.wait_for("id:price-explorer")?;
-    app.wait_for("text:Fund")?;
-    app.press_ready("label:Back")?;
     for tag in ["en", "zh-CN"] {
         let locale = Locale::parse(tag).unwrap();
         app.set_environment("language", |e| {
@@ -152,7 +149,7 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
                     "holding-record",
                     "holding-more",
                     "holding-bind-listing",
-                    "holding-price-history",
+                    "price-sources",
                 ] {
                     let selector = format!("id:extension-action-{action}");
                     app.wait_for(&selector)?;
@@ -221,33 +218,23 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         None,
     );
     app.press_ready("label:Assets")?;
-    // Closed positions stay in the tools menu with their count; at a large text size on a
-    // narrow screen the item stays within the width.
+    // Closed positions wait behind one row with their count; at a large text size on a
+    // narrow screen the row stays within the width.
     app.wait_for("id:extension-action-asset-tools")?;
     app.set_viewport(Size::new(Points(320.0), Points(690.0)))?;
     app.set_environment("larger labels", |e| e.font_scale = 1.8)?;
-    action(&mut app, "asset-tools")?;
-    app.wait_for("text:Closed holdings (2)")?;
-    let bounds = app
-        .screen()
-        .layout_nodes()
-        .into_iter()
-        .find(|n| {
-            n.text
-                .as_ref()
-                .is_some_and(|t| t.text.text == "Closed holdings (2)")
-        })
-        .expect("the closed positions link")
-        .bounds;
+    let closed = "id:extension-action-closed-holdings";
+    app.wait_for(&format!("{closed} >> text:2"))?;
+    let bounds = app.screen().layout(closed)?.unwrap().bounds;
     assert!(
         bounds.origin.x.0 + bounds.size.width.0 <= 320.0,
         "{bounds:?}"
     );
     app.set_environment("default text size", |e| e.font_scale = 1.0)?;
-    action(&mut app, "tool-closed-holdings")?;
+    action(&mut app, "closed-holdings")?;
 
     app.wait_for("Zeta")?;
-    assert!(!app.shows("text:¥0.00"));
+    assert!(!app.shows("id:closed-holdings >> text:¥0.00"));
     assert!(!app.shows("text:Saved fund"));
     let nodes = app.screen().layout_nodes();
     let top = |name| {
@@ -261,9 +248,6 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
             .0
     };
     assert!(top("Zeta") < top("Alpha"));
-    app.press_ready("label:Back")?;
-    action(&mut app, "asset-tools")?;
-    app.wait_for("text:Closed holdings (2)")?;
     Ok(())
 }
 
@@ -347,6 +331,7 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     action(&mut app, "holding-more")?;
     action(&mut app, "holding-update-price")?;
     app.wait_for("label:Price")?;
+    app.clear_ready("label:Price")?;
     app.type_ready("label:Price", "6")?;
     app.press_ready("task-sheet >> text:Update price")?;
     app.wait_for("Price updated")?;
@@ -433,18 +418,20 @@ fn holding_rename_unbind_manual_price_override_and_trade_edit_undo_stay_atomic()
     );
 
     // 4. Rename holding and unlink catalog code from Edit holding sheet.
-    action(&mut app, "holding-edit-holding")?;
+    action(&mut app, "holding-more")?;
+    action(&mut app, "holding-edit")?;
     app.wait_for("label:Name or code")?;
     app.clear_ready("label:Name or code")?;
     app.type_ready("label:Name or code", "CSI 300 ETF")?;
     app.press_ready("Save changes")?;
-    app.wait_for("Holding updated")?;
+    app.wait_for("Security updated")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:CSI 300 ETF")?;
     assert_eq!(store::load(&db).unwrap().securities[0].name, "CSI 300 ETF");
     store::validate(&db).unwrap();
 
-    action(&mut app, "holding-edit-holding")?;
+    action(&mut app, "holding-more")?;
+    action(&mut app, "holding-edit")?;
     app.wait_for("Unlink code")?;
     app.on_dialog(|_| DialogAnswer::Press("Unlink code".into()));
     app.press_ready("Unlink code")?;
@@ -607,7 +594,8 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
     app.scroll("id:pane-assets", Points(260.0))?;
     holding(&mut app, "ProShares UltraPro QQQ")?;
     // 5. Rename sheet catches duplicate names live before Save.
-    action(&mut app, "holding-edit-holding")?;
+    action(&mut app, "holding-more")?;
+    action(&mut app, "holding-edit")?;
     app.wait_for("label:Name or code")?;
     app.clear_ready("label:Name or code")?;
     app.type_ready("label:Name or code", "Invesco QQQ Trust, Series 1")?;

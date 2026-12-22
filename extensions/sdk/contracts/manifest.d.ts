@@ -44,13 +44,11 @@ export interface Manifest {
       | "account-detail"
       | "holding-detail"
       | "valuation-maintenance"
-      | "valuation-records"
-      | "close-versions"
       | "historical-rate"
-      | "net-worth-snapshots"
       | "asset-history"
-      | "archived-accounts"
-      | "closed-holdings";
+      | "asset-history-at"
+      | "asset-changes"
+      | "snapshot-detail";
     route: string;
   }[];
   private_data?: PrivateSchema;

@@ -125,13 +125,11 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                             Route::ReceiptReview => {
                                 crate::features::import::ui::statement_import_page(true, None)
                             }
+                            Route::SecuritySearch => crate::features::finance::ui::investments::search_page(),
                             Route::Account(_)
                             | Route::Holding(_)
-                            | Route::ArchivedAccounts
-                            | Route::ClosedHoldings
                             | Route::AssetHistory { .. }
-                            | Route::AssetSnapshots
-                            | Route::PricesAndRates(_)
+                            | Route::ExchangeRates
                             | Route::HistoricalRate { .. } => unreachable!(
                                 "semantic feature intents are resolved before mounting"
                             ),

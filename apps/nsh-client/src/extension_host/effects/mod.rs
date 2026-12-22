@@ -151,9 +151,6 @@ pub(super) async fn query(
             affected,
         } => serde_json::to_value(valuation::rates(currency, *period, rates, affected)?)
             .map_err(|error| error.to_string()),
-        Query::ValuationSecurities { page } => {
-            serde_json::to_value(prices::securities(*page).await?).map_err(|e| e.to_string())
-        }
         Query::ValuationSeries {
             security,
             period,
@@ -164,15 +161,11 @@ pub(super) async fn query(
             prices::series(security, *period, cursor.as_deref(), *span, *mode).await?,
         )
         .map_err(|e| e.to_string()),
-        Query::ValuationCloses { security, page } => {
-            serde_json::to_value(valuation::closes(security.as_deref(), page)?)
-                .map_err(|error| error.to_string())
-        }
         Query::ValuationCloseVersions {
             security,
             group,
             page,
-        } => serde_json::to_value(valuation::versions(security.as_deref(), group, page)?)
+        } => serde_json::to_value(valuation::versions(security, group, page)?)
             .map_err(|error| error.to_string()),
         Query::ValuationChanges { security, page } => {
             serde_json::to_value(valuation::changes(security.as_deref(), page)?)

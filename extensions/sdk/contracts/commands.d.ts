@@ -23,11 +23,9 @@ import type {
   ValuationActionTarget,
   ValuationChangesResult,
   ValuationCloseKey,
-  ValuationClosesResult,
   ValuationCloseVersionsResult,
   ValuationRateCurrency,
   ValuationRatesResult,
-  ValuationSecuritiesResult,
   ValuationSeriesResult,
 } from "./finance";
 import type { HealthSummary, IntegrationStatus } from "./health";
@@ -78,9 +76,7 @@ export type QueryResults = {
   "holding-detail": HoldingDetailResult;
   "valuation-rates": ValuationRatesResult;
   "historical-rates": HistoricalRatesResult;
-  "valuation-securities": ValuationSecuritiesResult;
   "valuation-series": ValuationSeriesResult;
-  "valuation-closes": ValuationClosesResult;
   "valuation-close-versions": ValuationCloseVersionsResult;
   "valuation-changes": ValuationChangesResult;
   "snapshot-history": SnapshotHistoryResult;
@@ -114,7 +110,6 @@ export type Query =
       affected: PageRequest;
     }
   | { type: "historical-rates"; page: PageRequest }
-  | { type: "valuation-securities"; page: PageRequest }
   | {
       type: "valuation-series";
       security: string;
@@ -123,10 +118,9 @@ export type Query =
       span: number;
       mode?: PriceMode;
     }
-  | { type: "valuation-closes"; security: string | null; page: PageRequest }
   | {
       type: "valuation-close-versions";
-      security: string | null;
+      security: string;
       group: ValuationCloseKey;
       page: PageRequest;
     }
@@ -292,6 +286,8 @@ export type Command =
   | { type: "open-holding"; id: string }
   | { type: "holding-action"; id: string; target: HoldingActionTarget }
   | { type: "open-page"; route: string; params: RouteParams }
+  /** Order or drop a followed listing. Its prices and notes stay. */
+  | { type: "watch-action"; id: string; target: "top" | "remove" }
   | { type: "open-asset-tool"; tool: AssetTool }
   | { type: "retry-portfolio-quotes" }
   | { type: "open-missing-portfolio-rate"; currency: "USD" | "HKD" }
@@ -314,10 +310,7 @@ export type AssetTool =
   | "new-entry"
   | "create-account"
   | "statement-import"
-  | "archived-accounts"
   | "watchlist"
-  | "closed-holdings"
-  | "prices-and-rates"
+  | "exchange-rates"
   | "asset-history"
-  | "asset-history-all"
-  | "asset-snapshots";
+  | "asset-history-all";

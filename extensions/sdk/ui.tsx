@@ -52,3 +52,4 @@ export {
   useSwitchHint,
 } from "./ui/resources";
 export { PillSwitch, seriesSelection, Tabs } from "./ui/selection";
+export { type SwipeAction, SwipeActions } from "./ui/swipe-actions";

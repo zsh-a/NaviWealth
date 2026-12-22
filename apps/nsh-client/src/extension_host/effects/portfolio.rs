@@ -181,7 +181,23 @@ pub(super) fn holding_row(
         basis: if quoted { "quote" } else { "cost" }.into(),
         fx_day,
         fx_source,
+        recent: vec![],
     }
+}
+
+/// The last 30 days of saved prices, ending at the latest one.
+fn recent_prices(book: &Book, security: &Security, today: Date) -> Vec<PortfolioClose> {
+    let prices = book.dated_prices(security, today);
+    let Some((&last, _)) = prices.last_key_value() else {
+        return vec![];
+    };
+    prices
+        .range(Window::Month.start(last, last)..)
+        .map(|(day, price)| PortfolioClose {
+            day: day.to_string(),
+            price_scaled: price.to_string(),
+        })
+        .collect()
 }
 
 pub(super) fn period_window(period: navi_extensions::HoldingPeriod) -> Window {
@@ -484,7 +500,10 @@ fn project_current(
         .filter_map(|security| Some((security, data.book.position(security, day).ok()?)))
         .filter(|(_, position)| position.quantity == 0)
         .take(MAX_PORTFOLIO_WATCHLIST)
-        .map(|(security, position)| holding_row(security, &position, &sources, rates, day))
+        .map(|(security, position)| PortfolioHolding {
+            recent: recent_prices(&data.book, security, day),
+            ..holding_row(security, &position, &sources, rates, day)
+        })
         .collect();
     Ok(PortfolioResult {
         day: day.to_string(),
@@ -503,7 +522,14 @@ fn project_current(
         has_values: overview.has_values,
         allocation,
         unrealized: gain(&overview.positions.open, rates, day)?,
-        archived_account_count: count(archived.len())?,
+        archived_account_count: count(
+            archived
+                .iter()
+                .filter(|account| {
+                    !current::displayed_account(account, archived, &overview.balances)
+                })
+                .count(),
+        )?,
         closed_holding_count: count(overview.positions.closed_count)?,
         quote_refresh: quote_refresh(),
         comparison,
@@ -883,7 +909,8 @@ mod tests {
         assert_eq!(all.accounts.total, 5);
         assert_eq!(all.debts.total, 1);
         assert_eq!(all.holdings.total, 2);
-        assert_eq!(all.archived_account_count, 2);
+        // The debt still counts, so it stays in the account list.
+        assert_eq!(all.archived_account_count, 1);
         assert_eq!(all.closed_holding_count, 1);
         assert_eq!(all.missing_currencies, ["USD"]);
         let record = |account: &Account| {

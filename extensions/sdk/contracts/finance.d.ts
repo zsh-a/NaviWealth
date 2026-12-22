@@ -85,6 +85,8 @@ export type PortfolioHolding = {
   basis: "quote" | "cost";
   fx_day: string | null;
   fx_source: string | null;
+  /** The last 30 days of saved prices, for followed listings without a position. */
+  recent?: { day: string; price_scaled: string }[];
 };
 export type HoldingPeriod = "week" | "month" | "quarter" | "year-to-date" | "year" | "all";
 export type HoldingPrice = { day: string; price_scaled: string; source: string | null };
@@ -125,17 +127,9 @@ export type HoldingDetailResult = {
   trades: Page<HoldingTrade>;
 };
 export type HoldingActionTarget =
-  | { type: "explore-prices"; period: HoldingPeriod; cursor: string | null }
-  | {
-      type:
-        | "record"
-        | "alert"
-        | "journal"
-        | "edit-holding"
-        | "update-price"
-        | "bind-listing"
-        | "price-history";
-    }
+  | { type: "record" | "alert" | "journal" | "edit-holding" | "bind-listing" }
+  | { type: "update-price"; day: string }
+  | { type: "chart-mode"; mode: PriceMode }
   | { type: "open-trade"; id: string; day: string }
   | { type: "refresh-prices"; period: HoldingPeriod };
 export type ValuationRateCurrency = "USD" | "HKD";
@@ -187,20 +181,13 @@ export type ValuationBar = {
   volume: string | null;
   fetched_at: string;
 };
-export type ValuationCloseGroup = {
-  key: ValuationCloseKey;
-  latest: ValuationBar;
-  version_count: number;
-};
 export type ValuationInstrument = {
   id: string;
   name: string;
   currency: CurrencyCode;
   symbol: string | null;
   market: string | null;
-  recent: { day: string; price_scaled: string }[];
 };
-export type ValuationSecuritiesResult = { page: Page<ValuationInstrument> };
 export type PriceMode = "line" | "day" | "week" | "month";
 export type PricePeriod = HoldingPeriod | "half-year";
 export type ValuationSample = HoldingPrice & {
@@ -223,9 +210,8 @@ export type ValuationSeriesResult = {
   selected: string | null;
   points: ValuationSample[];
 };
-export type ValuationClosesResult = { security: string | null; page: Page<ValuationCloseGroup> };
 export type ValuationCloseVersionsResult = {
-  security: string | null;
+  security: string;
   group: ValuationCloseKey;
   page: Page<ValuationBar>;
 };
@@ -243,12 +229,9 @@ export type ValuationChange = {
   previous_binding: boolean;
   baseline: boolean;
 };
+/** One security's price changes, or every exchange-rate change without one. */
 export type ValuationChangesResult = { security: string | null; page: Page<ValuationChange> };
 export type ValuationActionTarget =
-  | { type: "refresh-prices" }
-  | { type: "bind-listing" }
-  | { type: "chart-mode"; mode: PriceMode }
-  | { type: "edit-price"; day: string }
   | { type: "edit-rate"; currency: ValuationRateCurrency; day: string }
   | { type: "retry-rate"; currency: ValuationRateCurrency }
   | { type: "refresh-rates"; currency: ValuationRateCurrency; period: HoldingPeriod }
@@ -459,8 +442,7 @@ export type AssetHistoryAction =
       to: string;
     }
   | { type: "open-holding"; period: AssetHistoryPeriod; end: string; id: string }
-  | { type: "open-transaction"; period: AssetHistoryPeriod; end: string; id: string; day: string }
-  | { type: "snapshots" };
+  | { type: "open-transaction"; period: AssetHistoryPeriod; end: string; id: string; day: string };
 export type AssetHistoryActionTarget = AssetHistoryAction;
 export type AssetArchiveKind = "archived-accounts" | "closed-holdings";
 export type AssetArchiveRow =

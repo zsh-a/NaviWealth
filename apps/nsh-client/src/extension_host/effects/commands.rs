@@ -218,23 +218,23 @@ pub(in crate::extension_host) fn command(
         Command::AssetHistoryAction { target } => asset_history::action(scope, target),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
-            let archived = crate::extension_host::get(extension).is_some_and(|ext| {
-                crate::extension_host::registry::providers::granted_scope(
-                    &ext,
-                    scope,
-                    navi_extensions::EntryPointKind::ArchivedAccounts,
-                )
-            });
-            let available = if archived {
-                asset_archive::account_available(&account)
-            } else {
-                portfolio::account_available(&account)
-            };
+            let available = portfolio::account_available(&account)
+                || asset_archive::account_available(&account);
             if account.as_str() != id || !available {
                 return Err("account is no longer available".into());
             }
             nav::push(Route::Account(id.clone()));
             Ok(())
+        }
+        Command::WatchAction { id, target } => {
+            use crate::features::finance::{catalog, ui::investments};
+            if !catalog::watched().contains(id) {
+                return Err("This listing is no longer followed.".into());
+            }
+            match target {
+                navi_extensions::WatchTarget::Top => catalog::watch_first(id),
+                navi_extensions::WatchTarget::Remove => investments::unwatch(id),
+            }
         }
         Command::OpenAssetTool { tool } => {
             nav::push(match tool {
@@ -247,18 +247,15 @@ pub(in crate::extension_host) fn command(
                     return Ok(CommandOutcome::Native);
                 }
                 AssetTool::Watchlist => {
-                    crate::features::finance::ui::investments::watchlist();
+                    nav::push(Route::SecuritySearch);
                     return Ok(CommandOutcome::Native);
                 }
                 AssetTool::StatementImport => Route::StatementImport,
-                AssetTool::ArchivedAccounts => Route::ArchivedAccounts,
-                AssetTool::ClosedHoldings => Route::ClosedHoldings,
-                AssetTool::PricesAndRates => Route::PricesAndRates(None),
+                AssetTool::ExchangeRates => Route::ExchangeRates,
                 AssetTool::AssetHistory => Route::AssetHistory {
                     comparison: portfolio::comparison_days(),
                 },
                 AssetTool::AssetHistoryAll => Route::AssetHistory { comparison: None },
-                AssetTool::AssetSnapshots => Route::AssetSnapshots,
             });
             Ok(())
         }
@@ -279,42 +276,23 @@ pub(in crate::extension_host) fn command(
             }
             nav::open_semantic_or_recovery(
                 navi_extensions::EntryPointKind::ValuationMaintenance,
-                std::collections::BTreeMap::from([
-                    (
-                        "security".into(),
-                        navi_extensions::RouteParam::Text(String::new()),
-                    ),
-                    (
-                        "currency".into(),
-                        navi_extensions::RouteParam::Text(currency.clone()),
-                    ),
-                    (
-                        "section".into(),
-                        navi_extensions::RouteParam::Text("rates".into()),
-                    ),
-                ]),
+                std::collections::BTreeMap::from([(
+                    "currency".into(),
+                    navi_extensions::RouteParam::Text(currency.clone()),
+                )]),
             );
             Ok(())
         }
         Command::OpenHolding { id } => {
             let book = finance::holdings_snapshot();
-            let closed = crate::extension_host::get(extension).is_some_and(|ext| {
-                crate::extension_host::registry::providers::granted_scope(
-                    &ext,
-                    scope,
-                    navi_extensions::EntryPointKind::ClosedHoldings,
-                )
-            });
-            let available = if closed {
-                asset_archive::holding_available(id)
-            } else {
-                book.securities.iter().any(|security| {
+            let available = asset_archive::holding_available(id)
+                || crate::features::finance::catalog::watched().contains(id)
+                || book.securities.iter().any(|security| {
                     security.id == *id
                         && book
                             .position(security, clock::today().0)
                             .is_ok_and(|position| position.quantity != 0)
-                }) || crate::features::finance::catalog::watched().contains(id)
-            };
+                });
             if !available {
                 return Err("holding is no longer available".into());
             }

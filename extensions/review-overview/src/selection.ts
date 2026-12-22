@@ -5,26 +5,20 @@ export const MAX_BACK = 120;
 export type Selection = NaviExtension.ReviewSelection;
 
 export const DEFAULT_SELECTION: Selection = { period: "week", back: 1, currency: "CNY" };
-export type DetailRoute =
-  | "net-worth"
-  | "weight"
-  | "finance"
-  | "body"
-  | "events"
-  | "notes"
-  | "reading";
+export type DetailRoute = "events" | "reading";
 export type FinanceKind = NaviExtension.ReviewFinanceDetailKind;
 export type Feature =
-  | { route: DetailRoute; selection: Selection; day?: string }
+  | { route: DetailRoute; selection: Selection }
+  /** `lead` puts the metric the owner came from first. */
+  | { route: "finance"; selection: Selection; day: string; lead: "" | "net-worth" }
+  | { route: "body"; selection: Selection; day: string; lead: "" | "weight" }
   | { route: "finance-breakdown"; selection: Selection; kind: FinanceKind; category: string | null }
-  | { route: "body-trends"; selection: Selection }
   | {
       route: "event-records";
       selection: Selection;
       event: NaviExtension.ReviewEventRef;
       day: string | null;
-    }
-  | { route: "event-association"; selection: Selection; event: NaviExtension.ReviewEventRef };
+    };
 
 export function financeKind(value: NaviExtension.Json | undefined): FinanceKind | null {
   switch (value) {
@@ -49,17 +43,12 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
   const { route, params } = scope;
   const { period, back, currency } = params;
   if (
-    (route !== "net-worth" &&
-      route !== "weight" &&
-      route !== "finance" &&
+    (route !== "finance" &&
       route !== "body" &&
       route !== "events" &&
-      route !== "notes" &&
       route !== "reading" &&
       route !== "finance-breakdown" &&
-      route !== "body-trends" &&
-      route !== "event-records" &&
-      route !== "event-association") ||
+      route !== "event-records") ||
     (period !== "week" && period !== "month") ||
     typeof back !== "number" ||
     !Number.isInteger(back) ||
@@ -83,25 +72,25 @@ export function detail(scope: NaviExtension.Scope): Feature | null {
     }
     return { route, kind, selection, category: params.category || null };
   }
-  if (route === "event-records" || route === "event-association") {
+  if (route === "event-records") {
     const { owner, kind } = params;
     if (typeof owner !== "string" || !owner || typeof kind !== "string" || !kind) {
       throw new Error("Invalid event identity");
     }
     const event = { owner, kind };
-    if (route === "event-records") {
-      if (typeof params.day !== "string") {
-        throw new Error("Invalid event day");
-      }
-      return { route, selection, event, day: params.day || null };
-    }
-    return { route, selection, event };
-  }
-  if (route === "body" || route === "weight" || route === "finance") {
     if (typeof params.day !== "string") {
+      throw new Error("Invalid event day");
+    }
+    return { route, selection, event, day: params.day || null };
+  }
+  if (route === "body" || route === "finance") {
+    const { day, lead } = params;
+    if (typeof day !== "string") {
       throw new Error("Invalid Review day");
     }
-    return { route, selection, day: params.day };
+    return route === "body"
+      ? { route, selection, day, lead: lead === "weight" ? lead : "" }
+      : { route, selection, day, lead: lead === "net-worth" ? lead : "" };
   }
   return { route, selection };
 }

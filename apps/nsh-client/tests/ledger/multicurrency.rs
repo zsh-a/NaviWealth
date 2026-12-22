@@ -194,15 +194,13 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     assert!(!again.shows("text:Convertible assets"));
     assert!(!again.shows("id:extension-action-missing-rate-usd"));
     action(&mut again, "asset-tools")?;
-    action(&mut again, "tool-prices-and-rates")?;
+    action(&mut again, "tool-exchange-rates")?;
     again.wait_for("text:/ECB reference rate$/")?;
-    action(&mut again, "open-records")?;
-    again.press_ready("label:Valuation records: Valuation changes")?;
-    again.wait_for("label:/^USD → CNY .*ECB reference rate 7$/")?;
-    action(&mut again, "valuation-receipt-0")?;
-    again.wait_for("text:CNY 7 / USD")?;
-    again.wait_for("text:/^Received: /")?;
-    again.wait_for(&format!("text:{}", today()))?;
+    action(&mut again, "rate-changes")?;
+    let change = "id:valuation-change-0";
+    again.wait_for(&format!("{change} >> text:/^USD/"))?;
+    again.wait_for(&format!("{change} >> text:/^ECB reference rate/"))?;
+    again.wait_for(&format!("{change} >> text:7"))?;
     Ok(())
 }
 
@@ -276,10 +274,8 @@ fn missing_rate_routes_to_its_pair_and_names_only_excluded_balances_and_open_pos
     }
     assert!(!app.shows("text:Unused HKD wallet"));
     assert!(!app.shows("text:Dollar bank"));
-    action(&mut app, "open-records")?;
-    app.press_ready("label:Valuation records: Valuation changes")?;
-    app.press_ready("label:Back")?;
-    selected_pair(&mut app, "hkd")?;
+    // Nothing was ever saved, so there is no history to open.
+    assert!(!app.shows("id:extension-action-rate-changes"));
     app.press_ready("label:Back")?;
     action(&mut app, "missing-rate-usd")?;
     selected_pair(&mut app, "usd")?;

@@ -194,6 +194,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
         "period switch remounted the chart"
     );
     assert_eq!(after_period.bounds.size, before.bounds.size);
+    action(&mut app, "history-daily")?;
     app.wait_for("id:history-points")?;
     for _ in 0..10 {
         if app.screen().matches("id:extension-action-history-day-8")? {
@@ -257,49 +258,31 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
     }
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
-    action(&mut app, "asset-tools")?;
-    action(&mut app, "tool-archived-accounts")?;
-    app.wait_for("text:Archived 0")?;
-    app.wait_for("id:archive")?;
-    for _ in 0..4 {
-        if app.shows("Archived 8") {
-            break;
-        }
-        app.scroll("id:archive", nsh_core::geometry::Points(350.0))?;
-    }
-    app.wait_for("text:Archived 8")?;
-    app.wait_for("text:Archived 0")?;
-    app.press_ready("Archived 8")?;
+    action(&mut app, "archived-accounts")?;
+    app.wait_for("id:extension-action-archived-account-0 >> text:Archived 0")?;
+    action(&mut app, "archived-accounts-more")?;
+    app.wait_for("id:extension-action-archived-account-8 >> text:Archived 8")?;
+    action(&mut app, "archived-account-8")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
     app.press_ready("Reactivate account")?;
     app.wait_for("id:extension-action-account-edit-account")?;
     app.press_ready("label:Back")?;
-    app.wait_for_gone("text:Archived 8", GONE)?;
+    app.wait_for("id:extension-action-archived-accounts >> text:8")?;
+    app.wait_for_gone("id:extension-action-archived-account-8", GONE)?;
     assert!(
         !repository::archived_accounts(&db)
             .unwrap()
             .iter()
             .any(|a| a.name() == "Archived 8")
     );
-    app.press_ready("label:Back")?;
-    action(&mut app, "asset-tools")?;
-    action(&mut app, "tool-closed-holdings")?;
-    app.wait_for("text:Closed 8")?;
-    app.wait_for("id:archive")?;
-    for _ in 0..4 {
-        if app.shows("Closed 0") {
-            break;
-        }
-        app.scroll("id:archive", nsh_core::geometry::Points(350.0))?;
-    }
-    app.wait_for("text:Closed 0")?;
-    app.wait_for("text:Closed 8")?;
-    app.press_ready("Closed 0")?;
+    action(&mut app, "closed-holdings")?;
+    app.wait_for("id:extension-action-closed-holding-0 >> text:Closed 8")?;
+    action(&mut app, "closed-holdings-more")?;
+    app.wait_for("id:extension-action-closed-holding-8 >> text:Closed 0")?;
+    action(&mut app, "closed-holding-8")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:Closed 0")?;
-    assert!(!app.shows("id:extension-action-archive-native"));
-    app.press_ready("label:Back")?;
+    app.wait_for("id:extension-action-closed-holding-8")?;
     Ok(())
 }

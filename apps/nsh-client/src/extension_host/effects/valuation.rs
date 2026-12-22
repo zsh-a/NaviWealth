@@ -14,9 +14,8 @@ use jiff::{Timestamp, civil::Date};
 use navi_extensions::{
     HistoricalRateGap, HistoricalRatesResult, HoldingPeriod, Page, PageRequest, RouteParam, Scope,
     ValuationAction, ValuationAffected, ValuationBar, ValuationChange, ValuationChangesResult,
-    ValuationCloseGroup, ValuationCloseKey, ValuationCloseVersionsResult, ValuationClosesResult,
-    ValuationRateCurrent, ValuationRatePoint, ValuationRateStatus, ValuationRatesResult,
-    historical_rate_params,
+    ValuationCloseKey, ValuationCloseVersionsResult, ValuationRateCurrent, ValuationRatePoint,
+    ValuationRateStatus, ValuationRatesResult, historical_rate_params,
 };
 use navi_finance::{
     currency::{self, Currency, FxRate},
@@ -203,14 +202,6 @@ fn archive_page<T, U>(
         items: data.items.into_iter().map(project).collect(),
     }
 }
-fn close_key(key: CloseKey) -> ValuationCloseKey {
-    ValuationCloseKey {
-        market: key.market,
-        symbol: key.symbol,
-        currency: key.currency,
-        day: key.day.to_string(),
-    }
-}
 pub(super) fn bar(row: DailyBar) -> ValuationBar {
     ValuationBar {
         provider: row.provider,
@@ -223,30 +214,14 @@ pub(super) fn bar(row: DailyBar) -> ValuationBar {
     }
 }
 
-pub(super) fn closes(
-    security: Option<&str>,
-    request: &PageRequest,
-) -> Result<ValuationClosesResult, String> {
-    request.check()?;
-    validate_security(security)?;
-    let data = history::close_groups(security, request.offset, u32::from(request.limit))?;
-    Ok(ValuationClosesResult {
-        security: security.map(str::to_owned),
-        page: archive_page(request, data, |group| ValuationCloseGroup {
-            key: close_key(group.latest.key()),
-            latest: bar(group.latest),
-            version_count: group.version_count,
-        }),
-    })
-}
 pub(super) fn versions(
-    security: Option<&str>,
+    security: &str,
     group: &ValuationCloseKey,
     request: &PageRequest,
 ) -> Result<ValuationCloseVersionsResult, String> {
     request.check()?;
     group.check()?;
-    validate_security(security)?;
+    validate_security(Some(security))?;
     let key = CloseKey {
         market: group.market.clone(),
         symbol: group.symbol.clone(),
@@ -255,7 +230,7 @@ pub(super) fn versions(
     };
     let data = history::close_versions(security, &key, request.offset, u32::from(request.limit))?;
     Ok(ValuationCloseVersionsResult {
-        security: security.map(str::to_owned),
+        security: security.to_owned(),
         group: group.clone(),
         page: archive_page(request, data, bar),
     })
@@ -299,78 +274,22 @@ pub(super) fn changes(
     })
 }
 
-fn require_global_scope(scope: &Scope) -> Result<(), String> {
+fn require_rates_scope(scope: &Scope) -> Result<(), String> {
     let Scope::Feature { params, .. } = scope else {
         return Err("Valuation action requires its selected page.".into());
     };
-    let text = |key| match params.get(key) {
-        Some(RouteParam::Text(value)) => Ok(value.as_str()),
-        _ => Err("Invalid valuation scope."),
-    };
-    let security = text("security")?;
-    let currency = text("currency")?;
-    let security = (!security.is_empty()).then(|| security.to_owned());
-    validate_security(security.as_deref())?;
-    if security.is_some() {
-        return Err("A holding archive cannot change exchange rates.".into());
+    match params.get("currency") {
+        Some(RouteParam::Text(currency)) if currency.is_empty() => Ok(()),
+        Some(RouteParam::Text(currency)) => foreign(currency).map(|_| ()),
+        _ => Err("Invalid valuation scope.".into()),
     }
-    if !currency.is_empty() {
-        foreign(currency)?;
-    }
-    Ok(())
 }
 
 pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), String> {
     if let Some((currency, from, to)) = historical_scope(scope) {
         return historical_action(currency, from, to, target);
     }
-    if matches!(
-        target,
-        ValuationAction::EditPrice { .. }
-            | ValuationAction::BindListing {}
-            | ValuationAction::RefreshPrices {}
-            | ValuationAction::ChartMode { .. }
-    ) {
-        let Scope::Feature { params, .. } = scope else {
-            return Err("Select a security.".into());
-        };
-        let Some(RouteParam::Text(id)) = params.get("security") else {
-            return Err("Select a security.".into());
-        };
-        validate_security(Some(id))?;
-        let day = match target {
-            ValuationAction::BindListing {} => {
-                return super::holding_detail::action(
-                    id,
-                    &navi_extensions::HoldingAction::BindListing {},
-                );
-            }
-            ValuationAction::RefreshPrices {} => {
-                if !market::live_enabled() {
-                    return Err("Market updates are disabled.".into());
-                }
-                return super::holding_detail::action(
-                    id,
-                    &navi_extensions::HoldingAction::RefreshPrices {
-                        period: HoldingPeriod::All,
-                    },
-                );
-            }
-            ValuationAction::ChartMode { mode } => return super::prices::remember(*mode),
-            ValuationAction::EditPrice { day } => day,
-            _ => unreachable!(),
-        };
-        let day = day.parse::<Day>().map_err(|e| e.to_string())?;
-        if day > clock::today() {
-            return Err("Select a past or current date.".into());
-        }
-        crate::shell::presentation::present(crate::shell::presentation::Task::Holding {
-            id: id.clone(),
-            task: crate::shell::nav::HoldingTask::UpdatePrice { day },
-        });
-        return Ok(());
-    }
-    require_global_scope(scope)?;
+    require_rates_scope(scope)?;
     match target {
         ValuationAction::EditRate { currency, day } => {
             let currency = foreign(currency)?;
@@ -407,12 +326,7 @@ pub(super) fn action(scope: &Scope, target: &ValuationAction) -> Result<(), Stri
             .ok_or("This period has no historical refresh.")?;
             history::request_range(history::HistoryScope::Rate(currency), from, today);
         }
-        ValuationAction::EditPrice { .. }
-        | ValuationAction::BindListing {}
-        | ValuationAction::RefreshPrices {}
-        | ValuationAction::ChartMode { .. }
-        | ValuationAction::EditHistoricalRate { .. }
-        | ValuationAction::RetryHistoricalRate {} => {
+        ValuationAction::EditHistoricalRate { .. } | ValuationAction::RetryHistoricalRate {} => {
             return Err("A historical rate action requires its selected period.".into());
         }
     }
@@ -726,15 +640,16 @@ mod tests {
         .unwrap()
         .unwrap();
         market::reload_prices().unwrap();
-        let closes = closes(Some(&security.id), &page).unwrap();
-        closes.check().unwrap();
-        assert_eq!(closes.page.total, 1);
-        let group = &closes.page.items[0];
-        assert_eq!(group.key.symbol, "AAPL.US");
-        assert_eq!(group.latest.volume.as_deref(), Some("123"));
-        let versions = versions(Some(&security.id), &group.key, &page).unwrap();
+        let key = ValuationCloseKey {
+            market: binding.market.clone(),
+            symbol: "AAPL.US".into(),
+            currency: "USD".into(),
+            day: bar_day.to_string(),
+        };
+        let versions = versions(&security.id, &key, &page).unwrap();
         versions.check().unwrap();
-        assert_eq!(versions.page.items, std::slice::from_ref(&group.latest));
+        assert_eq!(versions.page.total, 1);
+        assert_eq!(versions.page.items[0].volume.as_deref(), Some("123"));
         finance::set_quote(&Quote {
             security: security.id.clone(),
             day: today,
@@ -746,10 +661,10 @@ mod tests {
         assert_eq!(audit.page.total, 1);
         assert_eq!(audit.page.items[0].name, "Dollar holding");
         assert_eq!(audit.page.items[0].source.as_deref(), Some("manual"));
-        let global = changes(None, &page).unwrap();
-        global.check().unwrap();
-        assert_eq!(global.page.total, 102);
-        assert_eq!(global.page.items[1].kind, "rate");
+        let rates = changes(None, &page).unwrap();
+        rates.check().unwrap();
+        assert_eq!(rates.page.total, 101);
+        assert!(rates.page.items.iter().all(|row| row.kind == "rate"));
         text("Valuation projection checked")
     }
 

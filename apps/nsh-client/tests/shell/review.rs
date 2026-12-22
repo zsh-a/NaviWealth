@@ -86,7 +86,7 @@ fn a_note_survives_restart_and_stays_with_its_day() -> Result<(), String> {
     action(&mut app, "open-notes")?;
     app.wait_for("Dinner was lighter.")?;
     common::review::choose(&mut app, "Last week")?;
-    app.wait_for("text:No notes this period yet.")?;
+    app.wait_for_gone("Dinner was lighter.", GONE)?;
     common::review::choose(&mut app, "This week")?;
     app.wait_for("Dinner was lighter.")?;
     Ok(())

@@ -359,16 +359,11 @@ pub enum EntryPointKind {
     AccountDetail,
     HoldingDetail,
     ValuationMaintenance,
-    ValuationRecords,
-    CloseVersions,
     HistoricalRate,
-    NetWorthSnapshots,
     SnapshotDetail,
     AssetHistory,
     AssetHistoryAt,
     AssetChanges,
-    ArchivedAccounts,
-    ClosedHoldings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -528,15 +523,9 @@ impl Manifest {
             .ok_or("unknown extension route")?;
         spec.check_params(params)?;
         if self.entry_point(EntryPointKind::ValuationMaintenance) == Some(route)
-            && crate::valuation::valuation_route_security(params).is_none()
+            && crate::valuation::valuation_route_currency(params).is_none()
         {
             return Err("invalid valuation-maintenance route parameters".into());
-        }
-        if self.entry_point(EntryPointKind::ValuationRecords) == Some(route)
-            || self.entry_point(EntryPointKind::CloseVersions) == Some(route)
-        {
-            crate::valuation::archive_params(params)
-                .ok_or("invalid valuation archive parameters")?;
         }
         if self.entry_point(EntryPointKind::HistoricalRate) == Some(route)
             && crate::valuation::historical_rate_route_params(params).is_none()
@@ -1017,62 +1006,16 @@ impl Manifest {
                         ));
                     }
                 }
-                EntryPointKind::ArchivedAccounts | EntryPointKind::ClosedHoldings => {
-                    let route = m.routes.iter().find(|route| route.id == entry.route);
-                    if m.page_tab != Some(PageTab::Assets)
-                        || !m.slots.contains(&Slot::ExtensionPage)
-                        || !m.permissions.contains(&Permission::ReadPortfolio)
-                        || !route.is_some_and(|route| route.params.is_empty())
-                    {
-                        return Err(ManifestError::Invalid("asset archive entry requires Assets tab, portfolio grant and exact zero-parameter route".into()));
-                    }
-                }
-                EntryPointKind::NetWorthSnapshots => {
-                    let route = m.routes.iter().find(|route| route.id == entry.route);
-                    if !m.slots.contains(&Slot::ExtensionPage)
-                        || !m.permissions.contains(&Permission::ReadValuationSnapshots)
-                        || !route.is_some_and(|route| route.params.is_empty())
-                    {
-                        return Err(ManifestError::Invalid("net-worth-snapshots entry requires valuation snapshot grant and exact zero-parameter route".into()));
-                    }
-                }
                 EntryPointKind::ValuationMaintenance => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     if !m.slots.contains(&Slot::ExtensionPage)
                         || !m.permissions.contains(&Permission::ReadValuationRecords)
                         || !route.is_some_and(|route| {
-                            (route.params.len() == 3
-                                || (route.params.len() == 5
-                                    && ["period", "cursor"].iter().all(|key| {
-                                        route.params.get(*key) == Some(&RouteParamKind::Text)
-                                    })))
-                                && ["security", "currency", "section"].iter().all(|field| {
-                                    route.params.get(*field) == Some(&RouteParamKind::Text)
-                                })
+                            route.params.len() == 1
+                                && route.params.get("currency") == Some(&RouteParamKind::Text)
                         })
                     {
-                        return Err(ManifestError::Invalid("valuation-maintenance entry requires valuation read grant and security/currency/section route with optional period/cursor pair".into()));
-                    }
-                }
-                EntryPointKind::ValuationRecords | EntryPointKind::CloseVersions => {
-                    let versions = entry.kind == EntryPointKind::CloseVersions;
-                    let fields: &[&str] = if versions {
-                        &["security", "market", "symbol", "currency"]
-                    } else {
-                        &["security", "section"]
-                    };
-                    let route = m.routes.iter().find(|r| r.id == entry.route);
-                    if m.entry_point(EntryPointKind::ValuationMaintenance)
-                        .is_none()
-                        || !route.is_some_and(|r| {
-                            r.params.len() == fields.len() + usize::from(versions)
-                                && fields
-                                    .iter()
-                                    .all(|k| r.params.get(*k) == Some(&RouteParamKind::Text))
-                                && (!versions || r.params.get("day") == Some(&RouteParamKind::Day))
-                        })
-                    {
-                        return Err(ManifestError::Invalid("valuation archive requires valuation-maintenance and exact archive parameters".into()));
+                        return Err(ManifestError::Invalid("valuation-maintenance entry requires valuation read grant and exact currency route".into()));
                     }
                 }
                 EntryPointKind::HistoricalRate => {
@@ -1149,10 +1092,10 @@ impl Manifest {
             ));
         }
         if m.permissions.contains(&Permission::ReadValuationSnapshots)
-            && m.entry_point(EntryPointKind::NetWorthSnapshots).is_none()
+            && m.entry_point(EntryPointKind::AssetHistory).is_none()
         {
             return Err(ManifestError::Invalid(
-                "read-valuation-snapshots requires a net-worth-snapshots semantic entry".into(),
+                "read-valuation-snapshots requires an asset-history semantic entry".into(),
             ));
         }
         if m.permissions.contains(&Permission::ReadValuationRecords)

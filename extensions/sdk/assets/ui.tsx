@@ -378,22 +378,14 @@ export function Page(props: Children & { title: string; toolbar?: ToolbarItem[] 
   );
 }
 
-type RibbonItem = {
-  label: string;
-  value: number;
-  share: string;
-  amount: string;
-  id: string;
-  run: AssetIntent;
-  selected?: boolean;
-};
 const allocationColor = (colors: readonly string[], index: number) => colors[index % colors.length];
 
-/** Shares at a glance: one bar and its named parts, opening the full breakdown. */
+/** Shares at a glance: one bar and its named parts, opening the breakdown below it. */
 export function DistributionBar(props: {
   label: string;
   id: string;
   run: AssetIntent;
+  expanded: boolean;
   items: { label: string; value: number; share: string }[];
 }) {
   const p = palette();
@@ -404,6 +396,7 @@ export function DistributionBar(props: {
       accessibilityLabel={[props.label, ...props.items.map((i) => `${i.label} ${i.share}`)].join(
         " · ",
       )}
+      accessibilityState={{ expanded: props.expanded }}
       onPress={() => action(props.run)}
       activeStyle={pressed("row")}
       style={{ minHeight: p().touch, paddingVertical: 6, gap: 8, backgroundColor: "transparent" }}
@@ -440,98 +433,9 @@ export function DistributionBar(props: {
             </View>
           ))}
         </View>
-        <DesignIcon icon="chevron" size={15} tone="muted" />
+        <DisclosureChevron expanded={props.expanded} size={15} />
       </View>
     </Button>
-  );
-}
-
-export function Ribbon(props: { items: RibbonItem[] }) {
-  const p = palette();
-  const action = AssetActions();
-  const color = (index: number) => allocationColor(p().allocation, index);
-  const label = (item: RibbonItem) => `${item.label} · ${item.share} · ${item.amount}`;
-  const focused = () => props.items.some((item) => item.selected);
-  const entry = (item: RibbonItem, i: number) => (
-    <View
-      style={{
-        flexDirection: "row",
-        gap: 8,
-        minWidth: 0,
-        flex: 1,
-        alignItems: "center",
-        flexWrap: "wrap",
-      }}
-    >
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color(i) }} />
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-        <DesignText variant="caption" tone="muted">
-          {item.label}
-        </DesignText>
-        <DesignText variant="body">{displayMoneyLabel(item.amount)}</DesignText>
-      </View>
-      <DesignText variant="headline" tone={item.selected ? "accent" : "ink"}>
-        {item.share}
-      </DesignText>
-    </View>
-  );
-  return (
-    <Stack gap={2}>
-      <View style={{ flexDirection: "row", alignItems: "center", height: p().touch, gap: 3 }}>
-        {props.items.map((item, i) => {
-          const band = () => (
-            <View
-              style={{
-                height: 14,
-                width: "100%",
-                backgroundColor: color(i),
-                borderRadius: 5,
-                opacity: focused() && !item.selected ? 0.35 : 1,
-              }}
-            />
-          );
-          const shape = {
-            flexGrow: Math.max(0, item.value),
-            flexBasis: 0,
-            minWidth: 0,
-            justifyContent: "center" as const,
-            height: p().touch,
-          };
-          return (
-            <Button
-              testID={`extension-ribbon-${item.id}`}
-              accessibilityLabel={label(item)}
-              onPress={() => action(item.run)}
-              style={{ ...shape, backgroundColor: "transparent" }}
-            >
-              {band()}
-            </Button>
-          );
-        })}
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {props.items.map((item, i) => (
-          <Button
-            testID={`extension-action-${item.id}`}
-            accessibilityLabel={label(item)}
-            selected={item.selected}
-            onPress={() => action(item.run)}
-            activeStyle={pressed("row")}
-            style={{
-              width: "100%",
-              minHeight: p().touch,
-              paddingVertical: 4,
-              paddingHorizontal: 10,
-              backgroundColor: item.selected ? p().accentSoft : "transparent",
-              borderRadius: 10,
-              justifyContent: "center",
-            }}
-          >
-            {entry(item, i)}
-          </Button>
-        ))}
-      </View>
-    </Stack>
   );
 }
 

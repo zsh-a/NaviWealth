@@ -971,12 +971,9 @@ fn native_asset_tools_are_closed_enum_and_require_owner_action_and_portfolio_gra
     };
     for tool in [
         "statement-import",
-        "archived-accounts",
-        "closed-holdings",
-        "prices-and-rates",
+        "exchange-rates",
         "asset-history",
         "asset-history-all",
-        "asset-snapshots",
     ] {
         let effect = parse(tool, &manifest.permissions).unwrap();
         assert!(parse(tool, &[Permission::ReadPortfolioHistory]).is_err());

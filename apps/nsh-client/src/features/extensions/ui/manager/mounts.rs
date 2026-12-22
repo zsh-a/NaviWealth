@@ -81,7 +81,7 @@ pub(super) fn entry_choice(
             return if is_default {
                 match key {
                     ProviderKey::ValuationMaintenance => {
-                        copy("Default for prices and rates", "价格与汇率的默认扩展")
+                        copy("Default for exchange rates", "汇率的默认扩展")
                     }
                     ProviderKey::GarminHealth => {
                         copy("Default for Garmin health", "Garmin 健康的默认扩展")
@@ -94,7 +94,7 @@ pub(super) fn entry_choice(
             .into();
         }
         match key {
-            ProviderKey::ValuationMaintenance => copy("Use for prices and rates", "用于价格与汇率"),
+            ProviderKey::ValuationMaintenance => copy("Use for exchange rates", "用于汇率"),
             ProviderKey::GarminHealth => copy("Use for Garmin health", "用于 Garmin 健康"),
             _ => unreachable!("standalone feature choice"),
         }

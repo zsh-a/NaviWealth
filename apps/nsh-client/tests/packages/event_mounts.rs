@@ -476,7 +476,7 @@ fn built_in_review_uses_measured_days_without_the_event_packages_health_grant() 
         ready(app, "label:/^(Selected · )?头疼 · 日常追踪$/")?;
         app.wait_for("label:Selected · 头疼 · 日常追踪")?;
         action(app, "open-event-association")?;
-        app.wait_for("text:头疼 and sleep")?;
+        app.wait_for("id:event-association")?;
         app.wait_for("text:6h 30m")?;
         app.wait_for("text:8h 30m")?;
         app.wait_for("text:/.*observed association, not evidence that the event changes sleep.*/")?;

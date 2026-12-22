@@ -1,26 +1,16 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
-import { ActionRow, Caption, Choice, Stack } from "naviwealth-sdk/assets/ui";
+import { Caption, Stack } from "naviwealth-sdk/assets/ui";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { QueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { signal, untracked } from "nsh";
-import { ChangesPage, ClosesPage, VersionsPage } from "./archives";
-import {
-  type AffectedItem,
-  Entry,
-  PAGE_SIZE,
-  PERIODS,
-  type Period,
-  type RateCurrency,
-  VERSION_PAGE_SIZE,
-} from "./common";
-import { Explorer, type PriceWindow } from "./explorer";
+import { RateChanges } from "./changes";
+import { type AffectedItem, Entry, PAGE_SIZE, type Period, type RateCurrency } from "./common";
 import { HistoricalRatesPage } from "./historical-rates";
 import { tr } from "./i18n";
 import { RatesPage } from "./rates";
-import { Securities } from "./securities";
 
 const EXT = "valuation-maintenance";
 function Historical(props: AssetPageProps): JSX.Element {
@@ -40,118 +30,12 @@ function Historical(props: AssetPageProps): JSX.Element {
     />
   ));
 }
-function versionRoute(security: string | null, group: NaviExtension.ValuationCloseKey) {
-  return {
-    type: "open-page",
-    route: "close-versions",
-    params: { security: security ?? "", ...group },
-  } as const;
-}
-
-function Versions(
-  props: AssetPageProps & { security: string | null; group: NaviExtension.ValuationCloseKey },
-) {
-  const { security, group } = props;
-  const enabled = () => props.active !== false;
-  const versionQuery = useInfiniteQuery<
-    NaviExtension.ValuationCloseVersionsResult,
-    NaviExtension.ValuationBar
-  >(
-    EXT,
-    () => props.scope,
-    (page) => ({ type: "valuation-close-versions", security, group, page }),
-    enabled,
-    VERSION_PAGE_SIZE,
-    (data) => data.page,
-  );
-  return (
-    <QueryContent
-      query={versionQuery}
-      render={(data) => <VersionsPage data={data()} resource={versionQuery} />}
-    />
-  );
-}
-
-function Records(
-  props: AssetPageProps & { security: string | null; initial: "closes" | "changes" },
-) {
-  const security = props.security;
-  const enabled = () => props.active !== false;
-  const native = useCommand(EXT, props);
-  const section = signal(props.initial);
-  const closeQuery = useInfiniteQuery<
-    NaviExtension.ValuationClosesResult,
-    NaviExtension.ValuationCloseGroup
-  >(
-    EXT,
-    () => props.scope,
-    (page) => (section() === "closes" ? { type: "valuation-closes", security, page } : null),
-    enabled,
-    PAGE_SIZE,
-    (data) => data.page,
-  );
-  const changeQuery = useInfiniteQuery<
-    NaviExtension.ValuationChangesResult,
-    NaviExtension.ValuationChange
-  >(
-    EXT,
-    () => props.scope,
-    (page) => (section() === "changes" ? { type: "valuation-changes", security, page } : null),
-    enabled,
-    PAGE_SIZE,
-    (data) => data.page,
-  );
-  return actionOwner(props, native, () => (
-    <Stack gap={16}>
-      <Choice
-        controlKey="archive-section"
-        onChange={section.set}
-        label={tr("估值记录")}
-        value={section()}
-        options={[
-          { value: "closes", label: tr("收盘价版本") },
-          { value: "changes", label: tr("估值变动") },
-        ]}
-      />
-      <If when={section() === "closes"}>
-        <QueryContent
-          query={closeQuery}
-          render={() => (
-            <ClosesPage
-              open={(key) => native.run(versionRoute(security, key))}
-              resource={closeQuery}
-            />
-          )}
-        />
-      </If>
-      <If when={section() === "changes"}>
-        <QueryContent query={changeQuery} render={() => <ChangesPage resource={changeQuery} />} />
-      </If>
-    </Stack>
-  ));
-}
-
 function Maintenance(props: AssetPageProps) {
   // The shell keys instances by immutable scope; only active can change here.
   const scope = untracked(() => props.scope);
   if (scope.type !== "feature") {
     throw new Error("Invalid valuation route");
   }
-  const security =
-    typeof scope.params.security === "string" && scope.params.security !== ""
-      ? scope.params.security
-      : null;
-  const start = scope.params.section;
-  const focus = signal<PriceWindow>({
-    period: PERIODS.find((p) => p.value === scope.params.period)?.value ?? "month",
-    cursor:
-      typeof scope.params.cursor === "string" && scope.params.cursor ? scope.params.cursor : null,
-    span: 0,
-    ...(scope.params.cursor ? { mode: "line" as const } : {}),
-  });
-  const section = signal<"prices" | "rates">(
-    security === null && start === "rates" ? "rates" : "prices",
-  );
   const currency = signal<RateCurrency>(scope.params.currency === "HKD" ? "HKD" : "USD"),
     period = signal<Period>("month");
   const native = useCommand(EXT, props);
@@ -163,16 +47,13 @@ function Maintenance(props: AssetPageProps) {
   >(
     EXT,
     () => props.scope,
-    (page) =>
-      section() === "rates"
-        ? {
-            type: "valuation-rates",
-            currency: currency(),
-            period: period(),
-            rates: page,
-            affected: first,
-          }
-        : null,
+    (page) => ({
+      type: "valuation-rates",
+      currency: currency(),
+      period: period(),
+      rates: page,
+      affected: first,
+    }),
     enabled,
     PAGE_SIZE,
     (data) => data.rates,
@@ -197,97 +78,34 @@ function Maintenance(props: AssetPageProps) {
     PAGE_SIZE,
     (data) => data.affected,
   );
-  const securities = useInfiniteQuery<
-    NaviExtension.ValuationSecuritiesResult,
-    NaviExtension.ValuationInstrument
+  const changes = useInfiniteQuery<
+    NaviExtension.ValuationChangesResult,
+    NaviExtension.ValuationChange
   >(
     EXT,
     () => props.scope,
-    (page) =>
-      section() === "prices" && security === null ? { type: "valuation-securities", page } : null,
+    (page) => ({ type: "valuation-changes", security: null, page }),
     enabled,
     PAGE_SIZE,
     (data) => data.page,
   );
-  function openVersions(group: NaviExtension.ValuationCloseKey) {
-    native.run(versionRoute(security, group));
-  }
-  function run(target: NaviExtension.ValuationActionTarget) {
-    native.run({ type: "valuation-action", target });
-  }
   return actionOwner(props, native, () => (
-    <Stack gap={20}>
-      {security === null && (
-        <Choice
-          controlKey="section"
-          onChange={section.set}
-          label={tr("查看")}
-          value={section()}
-          options={[
-            { value: "prices", label: tr("证券价格") },
-            { value: "rates", label: tr("汇率") },
-          ]}
-        />
-      )}
-      <If when={section() === "prices"}>
-        {security === null ? (
-          <QueryContent
-            query={securities}
-            render={() => (
-              <Securities
-                resource={securities}
-                open={(id) =>
-                  native.run({
-                    type: "open-page",
-                    route: "valuation",
-                    params: {
-                      security: id,
-                      currency: "",
-                      section: "closes",
-                      period: "",
-                      cursor: "",
-                    },
-                  })
-                }
-              />
-            )}
-          />
-        ) : (
-          <Explorer
-            id={security}
-            scope={props.scope}
-            active={props.active}
-            focus={focus}
-            run={run}
-            versions={openVersions}
+    <Stack gap={4}>
+      <QueryContent
+        query={rateQuery}
+        render={(data) => (
+          <RatesPage
+            choose={currency.set}
+            changePeriod={period.set}
+            data={data()}
+            requested={period()}
+            requestedCurrency={currency()}
+            rates={rateQuery}
+            affected={affectedQuery}
           />
         )}
-      </If>
-      <If when={section() === "rates"}>
-        <QueryContent
-          query={rateQuery}
-          render={(data) => (
-            <RatesPage
-              choose={currency.set}
-              changePeriod={period.set}
-              data={data()}
-              requested={period()}
-              requestedCurrency={currency()}
-              rates={rateQuery}
-              affected={affectedQuery}
-            />
-          )}
-        />
-      </If>
-      <ActionRow
-        label={tr("估值记录")}
-        id="open-records"
-        run={{
-          type: "open-page",
-          route: "valuation-records",
-          params: { security: security ?? "", section: start === "changes" ? "changes" : "closes" },
-        }}
       />
+      <RateChanges resource={changes} />
     </Stack>
   ));
 }
@@ -298,36 +116,6 @@ export function Page(props: AssetPageProps): JSX.Element {
   }
   if (props.scope.type !== "feature") {
     return <Caption text={tr("此估值维护页面不可用。")} />;
-  }
-  const { route, params } = props.scope;
-  const security = typeof params.security === "string" && params.security ? params.security : null;
-  if (route === "valuation-records") {
-    return (
-      <Records
-        scope={props.scope}
-        active={props.active}
-        security={security}
-        initial={params.section === "changes" ? "changes" : "closes"}
-      />
-    );
-  }
-  if (route === "close-versions") {
-    const { market, symbol, currency, day } = params;
-    if (
-      typeof market === "string" &&
-      typeof symbol === "string" &&
-      typeof day === "string" &&
-      (currency === "CNY" || currency === "USD" || currency === "HKD")
-    ) {
-      return (
-        <Versions
-          scope={props.scope}
-          active={props.active}
-          security={security}
-          group={{ market, symbol, currency, day }}
-        />
-      );
-    }
   }
   return props.scope.route === "historical-rate" ? (
     <Historical scope={props.scope} active={props.active} contributions={props.contributions} />

@@ -145,14 +145,17 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     app.wait_for("text:Net worth history")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
+    action(&mut app, "history-snapshots")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 1,622.70")?;
+    // The partial capture is older than the first page.
+    action(&mut app, "snapshots-more")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;
     app.press_ready("label:Period: Last 7 days")?;
     app.wait_for("text:7 of 7 days")?;
     app.wait_for_gone("text:/.*Missing rates.*USD.*/", GONE)?;
     app.press_ready("label:Period: All")?;
+    action(&mut app, "snapshots-more")?;
     app.wait_for("text:/.*Missing rates.*USD.*/")?;
     let original = format!("label:/^Saved {}T12:00/", today().plus_days(-1));
     app.wait_for(&original)?;
@@ -211,7 +214,7 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     assert!(!app.shows("label:/^Permissions, /"));
     back_to_assets(&mut app)?;
     action(&mut app, "hero-full-history")?;
-    app.press_ready("label:History basis: Saved snapshots")?;
+    app.wait_for("id:extension-action-history-snapshots")?;
     app.wait_for("id:extension-sparkline")?;
     Ok(())
 }

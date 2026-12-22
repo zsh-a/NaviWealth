@@ -159,8 +159,9 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:/Archived/")?;
     app.press_ready("label:Back")?;
-    action(&mut app, "asset-tools")?;
-    app.wait_for("text:Archived accounts (1)")?;
+    // It still counts, so it stays in the list rather than in the archive.
+    app.wait_for("Reserve")?;
+    assert!(!app.shows("id:extension-action-archived-accounts"));
     drop(app);
     let (mut app, _) = start_in(
         Some(dir.path()),
@@ -168,9 +169,6 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
         None,
     );
     app.press_ready("label:Assets")?;
-    action(&mut app, "asset-tools")?;
-    action(&mut app, "tool-archived-accounts")?;
-    app.wait_for("text:Archived accounts")?;
     open_account(&mut app, "Reserve")?;
     action(&mut app, "account-edit-account")?;
     app.wait_for("Reactivate account")?;
@@ -178,9 +176,7 @@ fn deactivated_account_keeps_its_balance_and_can_be_reactivated_from_list_footer
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("text:Check balance")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:No archived accounts.")?;
-    app.press_ready("label:Back")?;
-    app.wait_for_gone("id:extension-action-tool-archived-accounts", GONE)?;
+    app.wait_for_gone("text:Archived", GONE)?;
     app.wait_for("Reserve")?;
     app.wait_for("label:CNY 135.50")?;
     Ok(())
@@ -220,11 +216,9 @@ fn new_account_keeps_its_opening_action_until_a_balance_is_recorded() -> Result<
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("text:Wallet", GONE)?;
-    action(&mut app, "asset-tools")?;
-    action(&mut app, "tool-archived-accounts")?;
-    app.wait_for("text:Archived accounts")?;
-    app.wait_for("Wallet")?;
-    app.wait_for("text:¥0.00")?;
+    action(&mut app, "archived-accounts")?;
+    app.wait_for("id:extension-action-archived-account-0 >> text:Wallet")?;
+    app.wait_for("id:extension-action-archived-account-0 >> text:¥0.00")?;
     Ok(())
 }
 
@@ -600,26 +594,22 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.press_ready("label:Assets")?;
     app.wait_for("text:Brokerage cash 40.0%")?;
     action(&mut app, "open-allocation")?;
-    app.wait_for("label:CNY 10,000.00")?;
     app.wait_for("text:Missing HKD rates; affected assets are left out of the allocation.")?;
     app.wait_for("text:Liabilities counted separately: ¥1,500.00")?;
-    app.wait_for("label:/.*40[.]0% · CNY 4,000[.]00/")?;
+    app.wait_for("id:extension-action-allocation-slice-0 >> text:¥4,000.00")?;
     action(&mut app, "allocation-slice-0")?;
     app.wait_for("IBKR")?;
     app.wait_for("id:extension-action-allocation-account-0 >> label:CNY 4,000.00")?;
     app.wait_for("id:extension-action-allocation-account-0 >> text:USD 500.00")?;
-    assert!(!app.shows("id:extension-action-allocation-flow"));
     action(&mut app, "allocation-account-0")?;
     app.wait_for("id:native-assets-account")?;
     app.press_ready("label:Back")?;
     app.wait_for("id:extension-action-allocation-account-0 >> text:IBKR")?;
     action(&mut app, "allocation-currency")?;
-    app.wait_for("label:/.*60[.]0% · CNY 6,000[.]00/")?;
+    app.wait_for("id:extension-action-allocation-slice-0 >> text:¥6,000.00")?;
     action(&mut app, "allocation-slice-0")?;
-    app.wait_for("CSI 300 ETF")?;
-    action(&mut app, "allocation-flow")?;
-    app.wait_for("id:extension-sankey")?;
-    app.press_ready("id:allocation-node-member-1")?;
+    app.wait_for("id:allocation >> text:CSI 300 ETF")?;
+    app.press_ready("id:allocation >> text:CSI 300 ETF")?;
     app.wait_for("id:extension-action-holding-record")?;
     Ok(())
 }

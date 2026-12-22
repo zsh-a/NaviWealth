@@ -16,7 +16,6 @@ pub(super) static STRINGS: Strings = Strings {
     unit_cost: "单位成本",
     trade_price: "成交单价",
     holding_price: "价格",
-    price_history: "价格记录",
     record_trade: "记录交易",
     trade_deleted: "交易已删除",
     update_price: "更新价格",

@@ -508,7 +508,7 @@ mod tests {
                 )
                 .unwrap();
             }))
-            .child(text("View rates").on_press(|| nav::push(nav::Route::PricesAndRates(None))))
+            .child(text("View rates").on_press(|| nav::push(nav::Route::ExchangeRates)))
             .child(text(|| {
                 use crate::extension_host::registry::{providers, providers::ProviderKey};
                 if providers::available(ProviderKey::ValuationMaintenance).is_some() {

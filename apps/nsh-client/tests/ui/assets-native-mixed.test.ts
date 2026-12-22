@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 // Use the actual Alipay reader and confirmation flow to place two entries in
 // the local ledger, then exercise native TSX query results and route state.
-test("Assets history, single-account navigation and valuation records", async () => {
+test("Assets history, single-account navigation and exchange rates", async () => {
   const app = await open("../..", {
     locale: "en-US",
     clock: { time: Date.parse("2026-12-05T12:30:00Z") },
@@ -77,7 +77,6 @@ test("Assets history, single-account navigation and valuation records", async ()
   };
   await historyDay("2026-12-04", "CNY 100.00");
   expect(app.accessibility("id:extension-control-history-period-all")?.selected).toBe(true);
-  await app.waitFor("text:End · Dec 5 · ¥200.00");
   expect(app.shows("id:extension-action-history-breakdown")).toBe(false);
   await app.press("id:extension-action-trend-reset");
   await historyDay("2026-12-05", "CNY 200.00");
@@ -125,25 +124,18 @@ test("Assets history, single-account navigation and valuation records", async ()
     await app.waitUntil(() => app.accessibility(control)?.selected === true);
     await app.waitFor("id:trend-inspector");
   }
-  await app.press("label:History basis: Saved snapshots");
-  await app.waitFor("id:native-snapshot-history");
+  await app.press("id:extension-action-history-snapshots");
+  await app.waitFor("id:extension-action-snapshot-0");
   await app.back();
-  const prices = "id:extension-action-tool-prices-and-rates";
+  const rates = "id:extension-action-tool-exchange-rates";
   await app.waitFor("id:extension-action-asset-tools");
   await app.press("id:extension-action-asset-tools");
-  await app.waitFor(prices);
-  await app.press(prices);
-  await app.waitFor("id:extension-control-section");
+  await app.waitFor(rates);
+  await app.press(rates);
   await app.waitFor("id:native-valuation-rates");
-  await app.press("id:extension-control-section-prices");
-  await app.waitFor("text:Record a trade to see security prices.");
-  expect(app.shows("id:extension-control-section-archive")).toBe(false);
-  await app.press("id:extension-action-open-records");
-  await app.waitFor("id:extension-control-archive-section");
-  await app.press("id:extension-control-archive-section-changes");
-  await app.waitFor("text:No valuation changes yet.");
-  await app.back();
-  await app.waitFor("text:Record a trade to see security prices.");
+  // Nothing was ever saved, and prices belong to each security.
+  expect(app.shows("id:extension-action-rate-changes")).toBe(false);
+  expect(app.shows("id:extension-control-section")).toBe(false);
   await app.back();
   await app.waitFor("label:vs 2026-12-04: CNY +100.00");
 }, 120000);

@@ -42,6 +42,9 @@ pub enum Icon {
     Chart,
     Bookmark,
     BookmarkFilled,
+    /// Following a listing: hollow until it is on the watchlist.
+    Star,
+    StarFilled,
     List,
     /// Overflow menu: three horizontal dots, never a list glyph.
     More,
@@ -214,6 +217,12 @@ impl Icon {
             }
             Icon::TabReviewFilled => {
                 r#"<path stroke-width="3.4" d="M5 19.2v-5.4M12 19.2V4.8M19 19.2V9.8"/>"#
+            }
+            Icon::Star => {
+                r#"<path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>"#
+            }
+            Icon::StarFilled => {
+                r#"<path fill="currentColor" d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>"#
             }
             Icon::BookmarkFilled => {
                 r#"<path fill="currentColor" d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v15.5L12 16.5l-6.5 4V5A1.5 1.5 0 0 1 7 3.5z"/>"#

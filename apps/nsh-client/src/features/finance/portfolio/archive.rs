@@ -1,7 +1,7 @@
 use super::current;
 use crate::{features::finance::ledger as finance, infrastructure::clock};
 use navi_finance::{
-    account::{Account, AccountKind},
+    account::Account,
     holdings::{self, Security},
     journal,
 };
@@ -32,25 +32,13 @@ pub(crate) fn archived_rows() -> Result<Vec<(Account, Option<i64>)>, String> {
         .map_err(|_| "account balance exceeds native money range")?;
     let checks = finance::checks_snapshot();
     let checked = current::checked_days(&checks, today);
-    accounts
+    // One with money left still counts, so it stays in the account list.
+    Ok(accounts
         .iter()
+        .filter(|account| !current::displayed_account(account, &accounts, &balances))
         .map(|account| {
-            let balance = balances
-                .get(account)
-                .copied()
-                .or_else(|| checked.contains_key(account).then_some(0));
-            let displayed = balance
-                .map(|value| {
-                    if account.kind() == AccountKind::Liabilities {
-                        value
-                            .checked_neg()
-                            .ok_or("account balance exceeds native money range")
-                    } else {
-                        Ok(value)
-                    }
-                })
-                .transpose()?;
-            Ok((account.clone(), displayed))
+            let known = balances.contains_key(account) || checked.contains_key(account);
+            (account.clone(), known.then_some(0))
         })
-        .collect()
+        .collect())
 }

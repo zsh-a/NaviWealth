@@ -1,11 +1,10 @@
-import { type Inspection, InteractiveTrend } from "naviwealth-sdk/assets/trend";
+import type { Inspection } from "naviwealth-sdk/assets/trend";
+import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
 import { useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
-  ContinuousList,
   DesignText,
-  FocusBand,
   Metric,
   QueryContent,
   seriesSelection,
@@ -17,7 +16,7 @@ import { DailyPlot, DayLink } from "./daily";
 import { dated, measured, span, weight } from "./format";
 import { chartable, comparableIntake, coverage, intake, oneDecimal, sleep } from "./health-format";
 import { tr } from "./i18n";
-import { ID, openPage, type PageProps } from "./page-types";
+import { ID, type PageProps } from "./page-types";
 import { Period } from "./period";
 
 import {
@@ -193,20 +192,17 @@ function Intake(props: {
 
 export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string }) {
   const selection = signal(props.selection);
+  const days = signal<30 | 90>(30);
   const query = useQuery<NaviExtension.ReviewBodyDetail>(
     ID,
     () => props.scope,
-    () => ({ type: "review-body-detail", selection: selection(), days: 30 }),
+    () => ({ type: "review-body-detail", selection: selection(), days: days() }),
     () => props.active !== false,
     () => "review-body",
   );
   const period = computed(() => JSON.stringify(query.display()?.selection));
   const day = seriesSelection<string | undefined>(period, undefined, props.day);
-  const inspection = seriesSelection<Inspection | null>(
-    period,
-    null,
-    props.day && props.weightFirst ? { day: props.day } : null,
-  );
+  const hint = useSwitchHint(query);
   const utility = (target: BodyTarget) => {
     const result = query.display();
     if (result) {
@@ -230,20 +226,11 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
           const nutrients = () => current().three_meal_average ?? current().logged_average;
           const openDay = (day: string) =>
             props.run({ type: "open-review-day", selection: summary().selection, day });
-          // The selected month can have 31 days; the separate rolling window only has 30.
-          const points = computed(() =>
-            health().daily.map(({ day, weight_kg: value }) => ({
-              day,
-              value,
-              amount: value == null ? null : measured(value, "kg", 1),
-            })),
+          const observations = computed(() =>
+            health().daily.filter((row) => row.weight_kg !== null),
           );
-          const observations = computed(() => points().filter((point) => point.value !== null));
           // One weigh-in is a measurement, not a change or a line.
           const single = () => observations().length === 1 && current().weight_change_kg === null;
-          const canChart = () => observations().length >= 2 && chartable(points());
-          const selected = () =>
-            points().find((point) => point.day === inspection()?.day) ?? observations().at(-1);
           const meals = (
             <Panel
               focus={!props.weightFirst}
@@ -297,25 +284,14 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
             </Panel>
           );
           const weightPanel = (
-            <Panel
-              focus={props.weightFirst}
-              title={tr("体重与身体成分")}
-              trailing={
-                <MoreLink
-                  id="open-body-trends"
-                  label={tr("查看体重与体脂趋势")}
-                  text={tr("趋势")}
-                  onPress={() => openPage(props.run, "body-trends", summary().selection)}
-                />
-              }
-            >
+            <Panel focus={props.weightFirst} title={tr("体重与身体成分")}>
               {observations().length > 0 && (
                 <Metric
                   scale="lead"
                   label={single() ? tr("本期实测体重") : tr("所选周期体重趋势变化")}
                   value={
                     single()
-                      ? measured(observations()[0]?.value ?? null, "kg", 1)
+                      ? measured(observations()[0]?.weight_kg ?? null, "kg", 1)
                       : weight(current().weight_change_kg)
                   }
                   caption={
@@ -334,35 +310,19 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
                   }
                 />
               )}
-              {!single() && !canChart() && trend().latest && (
-                <Footnote>
-                  {tr("最近实测 %{day} · %{v}", {
-                    day: dated(trend().latest?.day),
-                    v: measured(trend().latest?.kg ?? null, "kg", 1),
-                  })}
-                </Footnote>
-              )}
-              {canChart() && (
-                <>
-                  <DayLink id="open-weight-day" point={selected()} onDay={openDay} />
-                  <InteractiveTrend
-                    health
-                    label={tr("本期实测体重")}
-                    points={points()}
-                    compact
-                    headline={inspection}
-                    latestObserved
-                    connect_observed
-                  />
-                </>
-              )}
-              {observations().length === 0 && !trend().latest && (
-                <Footnote>{tr("本期没有体重记录。")}</Footnote>
-              )}
+              <WeightTrends
+                trend={trend()}
+                days={days()}
+                changeDays={days.set}
+                hint={hint()}
+                day={props.weightFirst ? props.day : undefined}
+                onDay={openDay}
+                utility={utility}
+              />
               <ActionGroup
                 items={[
                   {
-                    title: tr("身体资料与体脂算法"),
+                    title: tr("身体资料与体重目标"),
                     id: "open-body-profile",
                     onPress: () => utility({ type: "body-profile" }),
                   },
@@ -401,7 +361,12 @@ function ChartNote(props: { text: string }) {
   );
 }
 
-function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
+function WeightChart(props: {
+  trend: WeightTrend;
+  mode: "trend" | "raw";
+  day?: string;
+  onDay: (day: string) => void;
+}) {
   const useRolling = () =>
     props.mode === "trend" && props.trend.points.some((row) => row.trend_kg !== null);
   const points = computed(() =>
@@ -415,6 +380,18 @@ function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
     return goal === null || goal > 1e12 ? undefined : { value: goal, label: tr("体重目标") };
   });
   const safe = () => chartable(points());
+  const key = () => `${props.trend.from}:${props.trend.to}:${props.mode}`;
+  const inspection = seriesSelection<Inspection | null>(
+    key,
+    null,
+    props.day ? { day: props.day, key: key() } : null,
+  );
+  const selected = () => {
+    const row =
+      props.trend.points.find((point) => point.day === inspection()?.day) ??
+      props.trend.points.findLast((point) => point.kg !== null);
+    return row && { day: row.day, amount: row.kg === null ? null : measured(row.kg, "kg", 1) };
+  };
   return (
     <Stack>
       {props.mode === "trend" && !useRolling() && (
@@ -422,6 +399,7 @@ function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
           {tr("趋势观测不足，显示原始实测值。")}
         </Label>
       )}
+      <DayLink id="open-weight-day" point={selected()} onDay={props.onDay} />
       <Trend
         health
         label={useRolling() ? tr("七日滚动体重趋势") : tr("实测体重")}
@@ -430,7 +408,8 @@ function WeightChart(props: { trend: WeightTrend; mode: "trend" | "raw" }) {
         reference={safe() ? reference() : undefined}
         connectObserved={!useRolling()}
         status={safe() ? null : tr("所选趋势区间没有可绘制的体重观测。")}
-        selectionKey={`${props.trend.from}:${props.trend.to}:${props.mode}`}
+        selectionKey={key()}
+        headline={inspection}
       />
       <ChartNote
         text={
@@ -535,134 +514,104 @@ function FatChart(props: { trend: WeightTrend }) {
     </Stack>
   );
 }
-export function TrendsPage(props: PageProps) {
-  const days = signal<30 | 90>(30);
+/** Weight and body fat over a trailing window that always covers the period. */
+function WeightTrends(props: {
+  trend: WeightTrend;
+  days: 30 | 90;
+  changeDays: (days: 30 | 90) => void;
+  hint: ReturnType<ReturnType<typeof useSwitchHint>>;
+  day?: string;
+  onDay: (day: string) => void;
+  utility: (target: BodyTarget) => void;
+}) {
   const mode = signal<Mode>("trend");
-  const query = useQuery<NaviExtension.ReviewBodyDetail>(
-    ID,
-    () => props.scope,
-    () => ({ type: "review-body-detail", selection: props.selection, days: days() }),
-    () => props.active !== false,
-    () => "body-trend-window",
-  );
-  const utility = (target: BodyTarget) =>
-    props.run({ type: "open-review-body", selection: props.selection, target });
-  const hint = useSwitchHint(query);
-  const presentedWindow = () => {
-    const result = query.display();
-    return result ? span(result.trend) : "";
-  };
+  const open = signal(false);
+  const trend = () => props.trend;
+  const latest = () => trend().latest;
+  const hasFat = () => trend().fat.length > 0;
+  const shown = () => (hasFat() || mode() !== "fat" ? mode() : "trend");
+  const rows = computed(() => [...trend().points].reverse().filter((row) => row.kg !== null));
+  const openDay = (day: string) => props.utility({ type: "weight-day", day });
   return (
-    <PageStack>
-      <Stack gap={6}>
-        <DesignText variant="headline" numeric>
-          {`${hint() === "updating" ? tr("更新中 · 当前显示 ") : hint() === "failed" ? tr("更新未完成 · 当前显示 ") : ""}${presentedWindow()}`}
-        </DesignText>
+    <If
+      when={rows().length > 0 || hasFat()}
+      else={
+        <Footnote>
+          {latest()
+            ? tr("最近实测 %{day} · %{v}", {
+                day: dated(latest()?.day),
+                v: measured(latest()?.kg ?? null, "kg", 1),
+              })
+            : tr("过去 90 天没有实测体重。")}
+        </Footnote>
+      }
+    >
+      <Stack gap={12} testID="review-weight-trend">
+        <Tabs<Mode>
+          label={tr("曲线")}
+          selected={shown()}
+          options={[
+            { value: "trend", label: tr("体重趋势") },
+            { value: "raw", label: tr("原始体重") },
+            ...(hasFat() ? [{ value: "fat" as const, label: tr("体脂估计") }] : []),
+          ]}
+          onChange={mode.set}
+        />
+        <If when={shown() === "fat"}>
+          <FatChart trend={trend()} />
+        </If>
+        <If when={shown() !== "fat"}>
+          <WeightChart
+            trend={trend()}
+            mode={shown() === "raw" ? "raw" : "trend"}
+            day={props.day}
+            onDay={props.onDay}
+          />
+        </If>
         <Tabs
           label={tr("趋势窗口")}
-          selected={`days-${days()}` as "days-30" | "days-90"}
+          selected={`days-${props.days}` as "days-30" | "days-90"}
           options={[
             { value: "days-30", label: tr("近 30 天") },
             { value: "days-90", label: tr("近 90 天") },
           ]}
-          onChange={(value) => days.set(value === "days-90" ? 90 : 30)}
+          onChange={(value) => props.changeDays(value === "days-90" ? 90 : 30)}
         />
+        <If when={props.hint === "failed"}>
+          <Footnote>{tr("更新未完成，显示上次结果。")}</Footnote>
+        </If>
+        <Rows
+          items={[
+            ...(trend().change_kg === null
+              ? []
+              : [{ title: tr("窗口趋势变化"), value: weight(trend().change_kg) }]),
+            ...(trend().goal_kg === null
+              ? []
+              : [
+                  { title: tr("体重目标"), value: measured(trend().goal_kg, "kg", 1) },
+                  { title: tr("趋势与目标差值"), value: weight(trend().goal_delta_kg) },
+                ]),
+          ]}
+        />
+        <If when={rows().length > 0}>
+          <HistoryDisclosure
+            id="weight-days"
+            title={tr("实测记录")}
+            value={String(rows().length)}
+            expanded={open()}
+            toggle={() => open.set(!open())}
+          >
+            <Rows
+              items={rows().map((row) => ({
+                title: dated(row.day),
+                value: measured(row.kg, "kg", 1),
+                id: `weight-day-${row.day}`,
+                onPress: () => openDay(row.day),
+              }))}
+            />
+          </HistoryDisclosure>
+        </If>
       </Stack>
-      <QueryContent
-        query={query}
-        render={(summary) => {
-          const trend = () => summary().trend;
-          const latest = () => trend().latest;
-          const hasFat = () => trend().fat.length > 0;
-          const rows = computed(() =>
-            [...trend().points].reverse().filter((row) => row.kg !== null),
-          );
-          return (
-            <PageStack>
-              <FocusBand>
-                <Tabs<Mode>
-                  label={tr("曲线")}
-                  selected={hasFat() || mode() !== "fat" ? mode() : "trend"}
-                  options={[
-                    { value: "trend", label: tr("体重趋势") },
-                    { value: "raw", label: tr("原始体重") },
-                    ...(hasFat() ? [{ value: "fat" as const, label: tr("体脂估计") }] : []),
-                  ]}
-                  onChange={mode.set}
-                />
-                <If when={mode() === "fat" && hasFat()}>
-                  <FatChart trend={trend()} />
-                </If>
-                <If when={mode() !== "fat" || !hasFat()}>
-                  <WeightChart trend={trend()} mode={mode() === "raw" ? "raw" : "trend"} />
-                </If>
-                {!latest() && <Footnote>{tr("过去 90 天没有实测体重。")}</Footnote>}
-                {latest() && (latest()?.day ?? "") < trend().from && (
-                  <Footnote>{tr("最近实测早于所选趋势窗口。")}</Footnote>
-                )}
-                {!hasFat() && <Footnote>{tr("所选趋势窗口没有体脂估计。")}</Footnote>}
-              </FocusBand>
-              <Panel title={tr("趋势概览")} first>
-                <Rows
-                  items={[
-                    { title: tr("窗口趋势变化"), value: weight(trend().change_kg) },
-                    { title: tr("体重目标"), value: measured(trend().goal_kg, "kg", 1) },
-                    { title: tr("趋势与目标差值"), value: weight(trend().goal_delta_kg) },
-                  ]}
-                />
-                <ActionGroup
-                  items={[
-                    ...(latest()
-                      ? [
-                          {
-                            title: tr("查看最近实测"),
-                            sub: dated(latest()?.day),
-                            value: measured(latest()?.kg ?? null, "kg", 1),
-                            id: "open-latest-weight",
-                            onPress: () =>
-                              utility({ type: "weight-day", day: latest()?.day ?? "" }),
-                          },
-                        ]
-                      : []),
-                    {
-                      title: tr("身体资料与体重目标"),
-                      id: "open-body-profile",
-                      onPress: () => utility({ type: "body-profile" }),
-                    },
-                  ]}
-                />
-              </Panel>
-              <Panel title={tr("实测日期")}>
-                {rows().length ? (
-                  <Stack gap={8}>
-                    <ContinuousList
-                      items={rows()}
-                      keyExtractor={(row) => row.day}
-                      testID="weight-list"
-                    >
-                      {(row, index) => (
-                        <Rows
-                          items={[
-                            {
-                              title: dated(row().day),
-                              value: measured(row().kg, "kg", 1),
-                              id: `weight-day-${row().day}`,
-                              onPress: () => utility({ type: "weight-day", day: row().day }),
-                            },
-                          ]}
-                          topHairline={index() > 0}
-                        />
-                      )}
-                    </ContinuousList>
-                  </Stack>
-                ) : (
-                  <Label muted>{tr("所选区间没有实测体重。")}</Label>
-                )}
-              </Panel>
-            </PageStack>
-          );
-        }}
-      />
-    </PageStack>
+    </If>
   );
 }

@@ -1,28 +1,30 @@
 import { formatNativeAmount } from "naviwealth-sdk/assets/money";
-import { ActionRow, assetDate, Caption, Section, Stack } from "naviwealth-sdk/assets/ui";
+import { ActionRow, assetDate, Caption, HistoryDisclosure, Stack } from "naviwealth-sdk/assets/ui";
+import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-
-import type { AssetPages } from "./continuous";
+import { signal } from "nsh";
 import { tr } from "./i18n";
 
 type Row = NaviExtension.AssetArchiveRow;
 
-function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
+function ArchiveRow(props: { row: Row; index: number; hidden: boolean }): JSX.Element {
   return () => {
     const { row, index } = props;
     if (row.type === "account") {
       return (
         <ActionRow
           label={row.name}
-          id={`account-${index}`}
+          id={`archived-account-${index}`}
           run={{ type: "open-account", id: row.id }}
           subtitle={`${row.purpose} · ${row.currency}`}
           value={
             row.balance_minor === null
               ? tr("尚无确认余额")
-              : formatNativeAmount(row.balance_minor, row.currency)
+              : props.hidden
+                ? "••••"
+                : formatNativeAmount(row.balance_minor, row.currency)
           }
         />
       );
@@ -30,7 +32,7 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
     return (
       <ActionRow
         label={row.name}
-        id={`holding-${index}`}
+        id={`closed-holding-${index}`}
         run={{ type: "open-holding", id: row.id }}
         subtitle={row.currency}
         value={assetDate(row.closed_at.slice(0, 10))}
@@ -39,27 +41,51 @@ function ArchiveRow(props: { row: Row; index: number }): JSX.Element {
   };
 }
 
-export function ArchivePage(props: {
-  data: NaviExtension.AssetArchiveResult;
-  list: AssetPages<Row>;
+/** Archived accounts and closed holdings wait at the end of their own list. */
+export function ArchiveTail(props: {
+  scope: NaviExtension.Scope;
+  active: boolean;
+  kind: NaviExtension.AssetArchiveKind;
+  count: number;
+  hidden: boolean;
 }): JSX.Element {
-  const archived = () => props.data.kind === "archived-accounts";
+  const open = signal(false);
+  const list = useInfiniteQuery<NaviExtension.AssetArchiveResult, Row>(
+    "asset-overview",
+    () => props.scope,
+    (page) => ({ type: "asset-archive", kind: props.kind, page }),
+    () => props.active && open(),
+    8,
+    (data) => data.page,
+  );
+  const accounts = () => props.kind === "archived-accounts";
   return (
-    <Section>
-      <ContinuousList
-        items={props.list.items()}
-        keyExtractor={(row) => `${row.type}:${row.id}`}
-        resource={props.list}
-        testID="archive"
-        empty={<Caption text={archived() ? tr("暂无已归档账户。") : tr("暂无已清仓持仓。")} />}
+    <If when={props.count > 0}>
+      <HistoryDisclosure
+        id={props.kind}
+        title={accounts() ? tr("已归档") : tr("已清仓")}
+        value={String(props.count)}
+        expanded={open()}
+        toggle={() => open.set(!open())}
       >
-        {(row, index) => (
-          <Stack gap={0}>
-            {index() > 0 && <Hairline />}
-            <ArchiveRow row={row()} index={index()} />
-          </Stack>
-        )}
-      </ContinuousList>
-    </Section>
+        <If when={!!list.error()}>
+          <Caption text={list.error()} />
+        </If>
+        <ContinuousList
+          items={list.items()}
+          keyExtractor={(row) => `${row.type}:${row.id}`}
+          resource={list}
+          autoLoad={false}
+          testID={props.kind}
+        >
+          {(row, index) => (
+            <Stack gap={0}>
+              {index() > 0 && <Hairline />}
+              <ArchiveRow row={row()} index={index()} hidden={props.hidden} />
+            </Stack>
+          )}
+        </ContinuousList>
+      </HistoryDisclosure>
+    </If>
   );
 }

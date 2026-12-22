@@ -109,21 +109,16 @@ mod tests {
 
         let page = |offset| PageRequest { offset, limit: 2 };
         let first = query(AssetArchiveKind::ArchivedAccounts, &page(0)).unwrap();
-        assert_eq!(first.page.total, 3);
-        let second = query(AssetArchiveKind::ArchivedAccounts, &page(2)).unwrap();
-        let accounts = first
-            .page
-            .items
-            .into_iter()
-            .chain(second.page.items)
-            .collect::<Vec<_>>();
-        for (account, expected) in [(&zero, Some("0")), (&unknown, None), (&debt, Some("-500"))] {
-            let row = accounts.iter().find(|row| matches!(row, AssetArchiveRow::Account { id, .. } if id == account.as_str())).unwrap();
+        // The debt still counts, so it stays in the account list.
+        assert_eq!(first.page.total, 2);
+        for (account, expected) in [(&zero, Some("0")), (&unknown, None)] {
+            let row = first.page.items.iter().find(|row| matches!(row, AssetArchiveRow::Account { id, .. } if id == account.as_str())).unwrap();
             assert!(
                 matches!(row, AssetArchiveRow::Account { balance_minor, .. } if balance_minor.as_deref() == expected)
             );
             assert!(account_available(account));
         }
+        assert!(account_available(&debt));
         assert!(!account_available(&cash));
         finance::set_account_archived(&zero, false).unwrap();
         assert!(!account_available(&zero));
@@ -132,7 +127,7 @@ mod tests {
                 .unwrap()
                 .page
                 .total,
-            2
+            1
         );
 
         for (index, id) in ["earlier", "later", "open"].into_iter().enumerate() {

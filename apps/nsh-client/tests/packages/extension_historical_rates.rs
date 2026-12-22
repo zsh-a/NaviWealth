@@ -202,7 +202,7 @@ fn historical_valuation_family_preserves_review_period_and_owner_editor() -> Res
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;
-    app.press_ready("text:估值维护")?;
+    app.press_ready("text:汇率")?;
     app.press_ready("Disable")?;
     back_to_home(&mut app)?;
     app.press_ready("label:Review")?;

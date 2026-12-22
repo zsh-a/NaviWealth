@@ -32,7 +32,6 @@ pub struct Strings {
     pub unit_cost: &'static str,
     pub trade_price: &'static str,
     pub holding_price: &'static str,
-    pub price_history: &'static str,
     pub record_trade: &'static str,
     pub trade_deleted: &'static str,
     pub update_price: &'static str,

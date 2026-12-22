@@ -18,7 +18,7 @@ import {
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { type Accessor, computed, signal, View } from "nsh";
+import { type Accessor, computed, type Signal, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { DailyPlot, dayIndex, type Observation } from "./daily";
 
@@ -27,13 +27,14 @@ import { eventAmount } from "./event-format";
 import { short, span, weight } from "./format";
 import { comparableIntake, coverage } from "./health-format";
 import { tr } from "./i18n";
+import { Notes } from "./notes";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
 import { readingForPeriod } from "./projection";
 import { ReadingOverview, useOverviewReading } from "./reading";
 import { comparisonLabel } from "./selection";
 import { SpendingStory } from "./story";
-import { Footnote, MoreLink, PageStack, Panel, Rows } from "./ui";
+import { Footnote, PageStack, Panel, Rows } from "./ui";
 
 type Summary = NaviExtension.ReviewSummary;
 type MetricSummary = Pick<
@@ -466,35 +467,17 @@ function Highlights(props: { summary: MetricSummary; open: Open; featured: boole
   };
 }
 
-function Journal(props: { summary: Summary; open: Open }) {
-  const notes = section(() => props.summary.notes?.items ?? []);
+function Journal(props: {
+  summary: Summary;
+  open: Open;
+  run: PageProps["run"];
+  composing: Signal<boolean>;
+}) {
   const events = section(() => props.summary.events?.items ?? []);
   const recorded = computed(() => events().filter((item) => Number(item.current) !== 0));
   return (
     <>
-      <If when={notes().at(-1)}>
-        {(note) => (
-          <Panel
-            first
-            title={tr("笔记")}
-            trailing={
-              <MoreLink
-                id="open-notes"
-                label={tr("全部笔记")}
-                text={notes().length > 1 ? tr("全部") : tr("查看笔记")}
-                onPress={() => props.open("notes")}
-              />
-            }
-          >
-            <View style={{ gap: 4 }}>
-              <DesignText variant="body">{short(note().text, 120)}</DesignText>
-              <DesignText variant="caption" tone="muted">
-                {civilDate(note().day)}
-              </DesignText>
-            </View>
-          </Panel>
-        )}
-      </If>
+      <Notes summary={props.summary} run={props.run} composing={props.composing} />
       <If when={events().length > 0}>
         <ActionRow
           id="open-events"
@@ -533,6 +516,8 @@ export function Overview(
     () => props.active !== false,
     () => "review-overview",
   );
+  // A new period starts with its notes folded.
+  const composing = seriesSelection(() => JSON.stringify(props.selection), false);
   // Both reads start immediately. Only the summary controls the visible period.
   const reading = useOverviewReading(props);
   const displayed = computed<NaviExtension.ReviewReading | undefined>(
@@ -571,13 +556,17 @@ export function Overview(
           });
           const selection = section(() => value().selection);
           const canWrite = computed(() => summary.data()?.notes?.items.length === 0);
-          const open: Open = (route, params) =>
-            openPage(
-              props.run,
-              route,
-              value().selection,
-              params ?? (["finance", "body", "weight"].includes(route) ? { day: "" } : {}),
-            );
+          // The metric that was pressed leads its page.
+          const open: Open = (target, params) => {
+            const route =
+              target === "weight" ? "body" : target === "net-worth" ? "finance" : target;
+            openPage(props.run, route, value().selection, {
+              ...(route === "body" || route === "finance"
+                ? { day: "", lead: route === target ? "" : target }
+                : {}),
+              ...params,
+            });
+          };
           return (
             <PageStack>
               <Metrics
@@ -589,12 +578,12 @@ export function Overview(
                   !!value().events?.items.some((e) => Number(e.current) !== 0)
                 }
               />
-              <Journal summary={value()} open={open} />
+              <Journal summary={value()} open={open} run={props.run} composing={composing} />
               <ReadingOverview
                 {...props}
                 reading={preview}
                 selection={selection()}
-                writeNote={canWrite() ? () => open("notes") : undefined}
+                writeNote={canWrite() && !composing() ? () => composing.set(true) : undefined}
               />
               {props.contributions?.(selection())}
             </PageStack>

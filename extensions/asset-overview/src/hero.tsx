@@ -39,7 +39,8 @@ type Portfolio = NaviExtension.PortfolioSummary;
 
 export type HeroProps = {
   data: Portfolio;
-  dimension: NaviExtension.PortfolioAllocationDimension;
+  scope: NaviExtension.Scope;
+  active: boolean;
   /** The displayed range, which trails `period` while a new one is read. */
   history: HeroHistory | undefined;
   period: HeroPeriod;
@@ -379,7 +380,11 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
       </View>
       <View style={{ gap: 4, paddingTop: 6 }}>
         {known() && data().debts.total > 0 && <PortfolioBalance data={data()} />}
-        <AllocationOverview allocation={data().allocation} dimension={props.dimension} />
+        <AllocationOverview
+          scope={props.scope}
+          active={props.active}
+          allocation={data().allocation}
+        />
       </View>
     </Section>
   );

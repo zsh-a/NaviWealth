@@ -194,15 +194,13 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.wait_for("Debt 09")?;
     app.wait_for("label:CNY 4,200.00")?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.wait_for("text:Asset allocation")?;
-    app.wait_for("label:CNY 5,200.00")?;
-    assert!(!app.shows("id:extension-sankey"));
+    app.wait_for("id:native-assets-allocation")?;
     app.press_ready("id:extension-action-allocation-slice-0")?;
-    app.wait_for("储蓄卡")?;
+    app.wait_for("id:allocation >> text:储蓄卡")?;
     app.press_ready("id:extension-action-allocation-account-0")?;
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
-    app.wait_for("储蓄卡")?;
+    app.wait_for("id:allocation >> text:储蓄卡")?;
     app.press_ready("id:extension-action-allocation-currency")?;
     app.wait_until("id:extension-action-allocation-currency", GONE, |screen| {
         screen
@@ -211,11 +209,9 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
             .flatten()
             .is_some_and(|node| node.selected)
     })?;
-    app.wait_for("label:CNY 5,200.00")?;
-    assert!(!app.shows("美元储蓄"));
-    app.press_ready("label:Back")?;
-    // The allocation link is near the top. Its return position can put
-    // the last loaded liability outside the virtual list's mounted window.
+    assert!(!app.shows("id:native-assets-allocation >> text:美元储蓄"));
+    // The panel is near the top; the last loaded liability can be outside
+    // the virtual list's mounted window.
     common::tab::scroll_until(
         &mut app,
         "id:pane-assets",
@@ -363,27 +359,12 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         12,
     )?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.wait_for("text:Convertible positive assets")?;
-    app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("id:extension-action-allocation-slice-0")?;
     app.wait_for("id:allocation")?;
-    assert!(!app.shows("id:extension-sankey"));
-    press_asset_action(&mut app, "id:extension-action-allocation-flow")?;
-    app.wait_for("id:extension-sankey")?;
-    press_asset_action(&mut app, "id:extension-action-allocation-flow")?;
-    for _ in 0..8 {
-        if app
-            .screen()
-            .matches("id:extension-action-allocation-account-5")?
-        {
-            break;
-        }
-        app.scroll("id:allocation", nsh_core::geometry::Points(400.0))?;
-    }
-    app.wait_for("id:extension-action-allocation-account-5")?;
-    app.wait_for("id:extension-action-allocation-account-0")?;
+    press_asset_action(&mut app, "id:extension-action-allocation-more")?;
+    press_asset_action(&mut app, "id:extension-action-open-allocation")?;
+    app.wait_for_gone("id:allocation", GONE)?;
     app.wait_for("label:CNY 4,440.00")?;
-    app.press_ready("label:Back")?;
     common::tab::scroll_until(
         &mut app,
         "id:pane-assets",
@@ -416,8 +397,8 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     )?;
     app.wait_for("label:CNY 4,440.00")?;
     app.press_ready("id:extension-action-asset-tools")?;
-    app.press_ready("id:extension-action-tool-prices-and-rates")?;
-    app.wait_for("text:Prices & rates")?;
+    app.press_ready("id:extension-action-tool-exchange-rates")?;
+    app.wait_for("text:Exchange rates")?;
     app.wait_for("text:USD → CNY")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,440.00")?;

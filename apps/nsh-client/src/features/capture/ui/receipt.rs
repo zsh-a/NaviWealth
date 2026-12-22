@@ -237,7 +237,7 @@ pub(crate) fn observation_page(record: Rc<Record>) -> NavPage {
             Record::Price {
                 security, currency, ..
             } => capture::saved_security_id(security, *currency)
-                .map(|id| (s().price_history, Route::PricesAndRates(Some(id)))),
+                .map(|id| (copy("View security", "查看标的"), Route::Holding(id))),
             _ => None,
         };
         if let Some((label, route)) = link {

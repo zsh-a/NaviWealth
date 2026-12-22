@@ -686,7 +686,7 @@ pub fn apply() {
         }
         Some("review" | "review-month") => nav::select(nav::Tab::Review),
         Some("records") => nav::select(nav::Tab::Records),
-        Some("prices-and-rates") => nav::push(Route::PricesAndRates(None)),
+        Some("exchange-rates") => nav::push(Route::ExchangeRates),
         Some("statement-import") => {
             if has("subscription-hook") {
                 seed_subscription_statement();
@@ -781,9 +781,9 @@ pub fn apply() {
             nav::select(nav::Tab::Assets);
             nav::push(Route::AssetHistory { comparison: None });
         }
-        Some("closed-holdings") => {
+        Some("security-search") => {
             nav::select(nav::Tab::Assets);
-            nav::push(Route::ClosedHoldings);
+            nav::push(Route::SecuritySearch);
         }
         Some("holdings") => nav::select(nav::Tab::Assets),
         Some("holding" | "holding-price") => {

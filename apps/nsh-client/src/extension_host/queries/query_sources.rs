@@ -87,11 +87,8 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
         Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
         Query::ValuationRates { .. } => FINANCIAL | PRICES,
         Query::HistoricalRates { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
-        Query::ValuationSecurities { .. } => HOLDINGS | ARCHIVE | PRICES,
         Query::ValuationSeries { .. } => HOLDINGS | ARCHIVE | PRICES | PRICE_JOBS,
-        Query::ValuationCloses { .. }
-        | Query::ValuationCloseVersions { .. }
-        | Query::ValuationChanges { .. } => HOLDINGS | ARCHIVE,
+        Query::ValuationCloseVersions { .. } | Query::ValuationChanges { .. } => HOLDINGS | ARCHIVE,
         Query::HoldingDetail { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
         Query::AccountDetail { .. } => FINANCIAL,
         Query::Spending { .. } => JOURNAL,

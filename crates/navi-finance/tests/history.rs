@@ -143,9 +143,11 @@ fn bounded_archive_pages_select_actual_timestamp_and_revision_order() {
         ["2026-11-15T09:00:00.000000001+08:00"],
     )
     .unwrap();
-    let newest = history::close_groups_page(&c, Some(&security.id), 0, 1).unwrap();
-    assert_eq!(newest.total, 2);
-    let group = &newest.items[0];
+    let days = history::chart_closes(&c, &binding, jiff::civil::Date::MIN, jiff::civil::Date::MAX)
+        .unwrap();
+    assert_eq!(days.len(), 2);
+    assert_eq!(days[0].latest.day, date(2026, 11, 2));
+    let group = &days[1];
     assert_eq!(group.version_count, 3);
     assert_eq!(group.latest.close, 7_000_000);
     assert_eq!(
@@ -153,7 +155,7 @@ fn bounded_archive_pages_select_actual_timestamp_and_revision_order() {
         ts("2026-11-15T01:00:00.000000001Z")
     );
     let key = group.latest.key();
-    let versions = history::close_versions_page(&c, Some(&security.id), &key, 1, 2).unwrap();
+    let versions = history::close_versions_page(&c, &security.id, &key, 1, 2).unwrap();
     assert_eq!(versions.total, 3);
     assert_eq!(
         versions
@@ -163,13 +165,7 @@ fn bounded_archive_pages_select_actual_timestamp_and_revision_order() {
             .collect::<Vec<_>>(),
         [6_000_000, 5_000_000]
     );
-    let old = history::close_groups_page(&c, Some(&security.id), 1, 1).unwrap();
-    assert_eq!(old.total, 2);
-    assert_eq!(old.items[0].latest.day, date(2026, 11, 2));
-    let beyond = history::close_groups_page(&c, None, 9, 1).unwrap();
-    assert_eq!(beyond.total, 2);
-    assert!(beyond.items.is_empty());
-    assert!(history::close_groups_page(&c, None, 0, 0).is_err());
+    assert!(history::close_versions_page(&c, &security.id, &key, 0, 0).is_err());
     catalog::bind(
         &c,
         &SecurityBinding {
@@ -178,19 +174,7 @@ fn bounded_archive_pages_select_actual_timestamp_and_revision_order() {
         },
     )
     .unwrap();
-    assert_eq!(
-        history::close_groups_page(&c, Some(&security.id), 0, 2)
-            .unwrap()
-            .total,
-        0
-    );
-    assert!(history::close_versions_page(&c, Some(&security.id), &key, 0, 2).is_err());
-    assert_eq!(
-        history::close_versions_page(&c, None, &key, 0, 2)
-            .unwrap()
-            .total,
-        3
-    );
+    assert!(history::close_versions_page(&c, &security.id, &key, 0, 2).is_err());
 }
 
 #[test]
@@ -308,8 +292,9 @@ fn audit_is_transactional_manual_fx_and_rebinding_preserve_revisions() {
     assert_eq!(history::audit_rows(&c, None, 1).unwrap().len(), 1);
     assert_eq!(history::audit_rows(&c, Some("etf"), 10).unwrap().len(), 2);
     assert!(history::audit_rows(&c, Some("USD"), 10).unwrap().is_empty());
-    let global_page = history::audit_page(&c, None, 2, 1).unwrap();
-    assert_eq!(global_page.total, 4);
+    let rates = history::audit_page(&c, None, 0, 10).unwrap();
+    assert_eq!(rates.total, 2);
+    assert!(rates.items.iter().all(|row| row.kind == "fx_rate"));
     let scoped = history::audit_page(&c, Some("etf"), 1, 1).unwrap();
     assert_eq!(scoped.total, 2);
     let observed = scoped.items.into_iter().next().unwrap();

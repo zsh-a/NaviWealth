@@ -289,20 +289,26 @@ pub fn audit_rows(
     security: Option<&str>,
     limit: i64,
 ) -> Result<Vec<AuditRevision>, Error> {
-    audit_rows_at(c, security, limit, 0)
+    audit_rows_where(
+        c,
+        "?1 IS NULL OR (kind != 'fx_rate' AND item_key = ?1)",
+        security,
+        limit,
+        0,
+    )
 }
 
-fn audit_rows_at(
+fn audit_rows_where(
     c: &Connection,
+    filter: &str,
     security: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<AuditRevision>, Error> {
-    let mut q = c.prepare(
+    let mut q = c.prepare(&format!(
         "SELECT id,kind,item_key,day,body,received_at FROM finance_price_audit
-         WHERE ?1 IS NULL OR (kind != 'fx_rate' AND item_key = ?1)
-         ORDER BY id DESC LIMIT ?2 OFFSET ?3",
-    )?;
+         WHERE {filter} ORDER BY id DESC LIMIT ?2 OFFSET ?3"
+    ))?;
     Ok(q.query_map(params![security, limit, offset], |r| {
         Ok(AuditRevision {
             id: r.get(0)?,
@@ -321,18 +327,11 @@ pub struct ArchivePage<T> {
     pub total: u32,
     pub items: Vec<T>,
 }
-impl<T> ArchivePage<T> {
-    fn empty() -> Self {
-        Self {
-            total: 0,
-            items: Vec::new(),
-        }
-    }
-}
 fn count(total: i64) -> Result<u32, Error> {
     u32::try_from(total).map_err(|_| Error::Invalid)
 }
 
+/// One security's price changes, or every exchange-rate change without one.
 pub fn audit_page(
     c: &Connection,
     security: Option<&str>,
@@ -342,10 +341,16 @@ pub fn audit_page(
     if limit == 0 {
         return Err(Error::Invalid);
     }
-    let total = count(c.query_row("SELECT count(*) FROM finance_price_audit WHERE ?1 IS NULL OR (kind != 'fx_rate' AND item_key=?1)",[security],|r|r.get(0))?)?;
+    let total = count(c.query_row("SELECT count(*) FROM finance_price_audit WHERE CASE WHEN ?1 IS NULL THEN kind='fx_rate' ELSE kind!='fx_rate' AND item_key=?1 END",[security],|r|r.get(0))?)?;
     Ok(ArchivePage {
         total,
-        items: audit_rows_at(c, security, i64::from(limit), i64::from(offset))?,
+        items: audit_rows_where(
+            c,
+            "CASE WHEN ?1 IS NULL THEN kind='fx_rate' ELSE kind!='fx_rate' AND item_key=?1 END",
+            security,
+            i64::from(limit),
+            i64::from(offset),
+        )?,
     })
 }
 
@@ -594,53 +599,11 @@ pub fn chart_closes(
     Ok(result)
 }
 
-/// Newest listing/date groups without fetching their entire revision history.
-/// The outer SQL page owns group order and count. Only one full bar per
-/// selected group comes back to the client.
-pub fn close_groups_page(
-    c: &Connection,
-    security: Option<&str>,
-    offset: u32,
-    limit: u32,
-) -> Result<ArchivePage<CloseGroup>, Error> {
-    if limit == 0 {
-        return Err(Error::Invalid);
-    }
-    let binding = current_listing(c, security)?;
-    if security.is_some() && binding.is_none() {
-        return Ok(ArchivePage::empty());
-    }
-    let market = binding.as_ref().map(|b| &b.0);
-    let symbol = binding.as_ref().map(|b| &b.1);
-    let currency = binding.as_ref().map(|b| &b.2);
-    timestamp_order(c)?;
-    let total=count(c.query_row("SELECT count(*) FROM (SELECT 1 FROM finance_daily_bars WHERE ?1 IS NULL OR (market=?1 AND symbol=?2 AND currency=?3) GROUP BY day,market,symbol,currency)",params![market,symbol,currency],|r|r.get(0))?)?;
-    let mut stmt=c.prepare("WITH dates AS (
-        SELECT day,market,symbol,currency,count(*) AS version_count FROM finance_daily_bars
-        WHERE ?1 IS NULL OR (market=?1 AND symbol=?2 AND currency=?3)
-        GROUP BY day,market,symbol,currency ORDER BY day DESC,market,symbol,currency LIMIT ?4 OFFSET ?5
-    ) SELECT b.market,b.symbol,b.currency,b.provider,b.day,b.open,b.high,b.low,b.close,b.volume,b.fetched_at,dates.version_count
-      FROM dates JOIN finance_daily_bars b ON b.revision=(
-          SELECT r.revision FROM finance_daily_bars r WHERE r.day=dates.day AND r.market=dates.market AND r.symbol=dates.symbol AND r.currency=dates.currency
-          ORDER BY r.fetched_at COLLATE navi_history_timestamp DESC,r.revision DESC LIMIT 1
-      ) ORDER BY dates.day DESC,dates.market,dates.symbol,dates.currency")?;
-    let mut rows = stmt.query(params![market, symbol, currency, limit, offset])?;
-    let mut items = Vec::new();
-    while let Some(row) = rows.next()? {
-        items.push(CloseGroup {
-            latest: read_bar(row)?,
-            version_count: count(row.get(11)?)?,
-        });
-    }
-    Ok(ArchivePage { total, items })
-}
-
-/// Exact revisions of one group. A per-security query remains constrained to
-/// that holding's current canonical listing even if it previously had another
-/// binding; the general archive keeps the historical groups available.
+/// Exact revisions of one day, constrained to the holding's current canonical
+/// listing even if it previously had another binding.
 pub fn close_versions_page(
     c: &Connection,
-    security: Option<&str>,
+    security: &str,
     key: &CloseKey,
     offset: u32,
     limit: u32,
@@ -648,13 +611,9 @@ pub fn close_versions_page(
     if limit == 0 {
         return Err(Error::Invalid);
     }
-    if security.is_some()
-        && current_listing(c, security)?
-            .as_ref()
-            .is_none_or(|binding| {
-                binding != &(key.market.clone(), key.symbol.clone(), key.currency.clone())
-            })
-    {
+    if current_listing(c, Some(security))?.is_none_or(|binding| {
+        binding != (key.market.clone(), key.symbol.clone(), key.currency.clone())
+    }) {
         return Err(Error::Invalid);
     }
     timestamp_order(c)?;

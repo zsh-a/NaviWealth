@@ -101,7 +101,20 @@ pub(crate) fn watchlist_changed() {
     state().update(|s| s.revision = s.revision.wrapping_add(1));
 }
 
-/// Watched securities, most recently added first.
+/// Puts a followed listing at the head of the list.
+pub(crate) fn watch_first(id: &str) -> Result<(), String> {
+    db::with(|c| {
+        c.execute(
+            "UPDATE watchlist SET rank=(SELECT max(rank)+1 FROM watchlist) WHERE security=?1",
+            [id],
+        )
+    })
+    .ok_or("database is not open")?
+    .map_err(|e| e.to_string())?;
+    watchlist_changed();
+    Ok(())
+}
+/// Watched securities, most recently added or raised first.
 pub(crate) fn watched() -> Vec<String> {
     let _ = state().get();
     db::with(|c| {

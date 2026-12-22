@@ -6,9 +6,11 @@ use crate::{
     infrastructure::{clock, database as db},
     shell::nav::{self, Route},
     ui::{
-        Btn, Type, Typo, color,
+        Btn, Icon, Type, Typo, color,
         field::text_input,
+        icon,
         sheet::{self, SheetMode},
+        toast::show_toast,
     },
 };
 use navi_finance::{
@@ -16,24 +18,20 @@ use navi_finance::{
     currency::Currency,
     holdings::{self, Security},
 };
-use nsh_core::prelude::*;
+use nsh_core::{prelude::*, storage::Storage};
 use rusqlite::{Connection, params};
+use std::rc::Rc;
 
 #[derive(Clone, Default, PartialEq)]
 struct Active(Option<Panel>);
 #[derive(Clone, PartialEq)]
 enum Panel {
-    List,
-    Search,
     Journal(String),
     Photos(String),
 }
 
 fn show(panel: Panel) {
     global::<Active>().set(Active(Some(panel)))
-}
-pub(crate) fn watchlist() {
-    show(Panel::List)
 }
 pub(crate) fn journal(id: &str) {
     show(Panel::Journal(id.into()))
@@ -47,7 +45,7 @@ fn sql<T>(run: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, Str
 fn watch(c: &Connection, id: &str) -> rusqlite::Result<usize> {
     c.execute("INSERT OR IGNORE INTO watchlist(security,rank) VALUES(?1,(SELECT coalesce(max(rank),0)+1 FROM watchlist))",[id])
 }
-fn register(c: &Connection, row: &Entry) -> Result<(), String> {
+fn register(c: &Connection, row: &Entry) -> Result<String, String> {
     let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
     let bindings = catalog::bindings(&tx).map_err(|e| e.to_string())?;
     let id = if let Some(old) = bindings
@@ -70,53 +68,218 @@ fn register(c: &Connection, row: &Entry) -> Result<(), String> {
         id
     };
     watch(&tx, &id).map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(id)
 }
-fn list() -> Result<AnyElement, String> {
-    let ids = crate::features::finance::catalog::watched();
-    let book = ledger::holdings_snapshot();
-    let mut rows = view().gap_2();
-    if ids.is_empty() {
-        rows = rows.child(
-            text(copy(
-                "Follow a listing without buying it.",
-                "关注证券，无需先记录买入。",
-            ))
-            .text_color(color::muted()),
-        );
-    }
-    for id in ids {
-        let sec = book
-            .securities
-            .iter()
-            .find(|s| s.id == id)
-            .ok_or("Unknown listing")?;
-        let quote = book
-            .position(sec, clock::today().0)
-            .map_err(|e| e.to_string())?
-            .quote;
-        let value = quote
-            .map(|q| {
-                format!(
-                    "{} {} · {}",
-                    sec.currency().code(),
-                    holdings::format_units(q.price),
-                    q.day
-                )
-            })
-            .unwrap_or_else(|| copy("No quote", "暂无报价").into());
-        let label = format!("{}   {}", sec.name, value);
-        rows = rows.child(
-            Btn::ghost()
-                .label(move || label.clone().into())
-                .on_press(move || {
-                    global::<Active>().set(Active(None));
-                    nav::push(Route::Holding(id.clone()));
-                }),
-        );
-    }
-    Ok(rows.into_element())
+
+/// The saved security behind a listing, and whether it is followed (tracked).
+fn saved(row: &Entry) -> Option<(String, bool)> {
+    use crate::features::finance::catalog;
+    let id = catalog::bindings()
+        .into_iter()
+        .find(|b| b.market == row.market && b.symbol == row.symbol && b.currency == row.currency)?
+        .security;
+    let watched = catalog::watched().contains(&id);
+    Some((id, watched))
 }
+fn report(result: Result<(), String>) {
+    if let Err(cause) = result {
+        log::warn!("watchlist: {cause}");
+        show_toast(s().error_transaction_storage, None);
+    }
+}
+fn follow(row: &Entry) -> Result<String, String> {
+    let id = db::with(|c| register(c, row)).ok_or("database unavailable")??;
+    ledger::load()?;
+    crate::features::finance::catalog::watchlist_changed();
+    Ok(id)
+}
+fn follow_id(id: &str) -> Result<(), String> {
+    sql(|c| watch(c, id))?;
+    crate::features::finance::catalog::watchlist_changed();
+    Ok(())
+}
+
+/// Stop following. Undo puts the listing back in its old place.
+pub(crate) fn unwatch(id: &str) -> Result<(), String> {
+    let rank: i64 = sql(|c| {
+        c.query_row("SELECT rank FROM watchlist WHERE security=?1", [id], |r| {
+            r.get(0)
+        })
+    })?;
+    sql(|c| c.execute("DELETE FROM watchlist WHERE security=?1", [id]))?;
+    crate::features::finance::catalog::watchlist_changed();
+    let id = id.to_owned();
+    show_toast(
+        copy("Removed from watchlist", "已移出自选"),
+        Some((
+            s().undo.into(),
+            Rc::new(move || {
+                let result = sql(|c| {
+                    c.execute(
+                        "INSERT OR IGNORE INTO watchlist(security,rank) VALUES(?1,?2)",
+                        params![id, rank],
+                    )
+                });
+                crate::features::finance::catalog::watchlist_changed();
+                report(result.map(|_| ()));
+            }),
+        )),
+    );
+    Ok(())
+}
+
+/// Follow or stop following the listing open in a detail page.
+pub(crate) fn toggle(id: &str) {
+    report(
+        if crate::features::finance::catalog::watched().contains(&id.to_owned()) {
+            unwatch(id)
+        } else {
+            follow_id(id)
+        },
+    );
+}
+
+const RECENT: &str = crate::infrastructure::kv_key!("finance.search.recent");
+const MAX_RECENT: usize = 8;
+fn recent() -> Vec<String> {
+    Storage::get_item(RECENT)
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+fn remember(term: String) {
+    if term.is_empty() {
+        return;
+    }
+    let mut terms = recent();
+    terms.retain(|saved| *saved != term);
+    terms.insert(0, term);
+    terms.truncate(MAX_RECENT);
+    if let Ok(raw) = serde_json::to_string(&terms) {
+        let _ = Storage::set_item(RECENT, raw);
+    }
+}
+
+fn star(entry: &Entry) -> AnyElement {
+    let entry = stored(entry.clone());
+    let watched = computed(move || entry.with(|e| saved(e)).is_some_and(|(_, watched)| watched));
+    nsh_base::button()
+        .test_id(&format!("follow-{}", entry.with(|e| e.symbol.clone())))
+        .accessibility_label(move || {
+            Some(
+                if watched.get() {
+                    copy("Remove from watchlist", "移出自选")
+                } else {
+                    copy("Add to watchlist", "加入自选")
+                }
+                .into(),
+            )
+        })
+        .on_press(move || {
+            let row = entry.get();
+            report(match untracked(|| saved(&row)) {
+                Some((id, true)) => unwatch(&id),
+                _ => follow(&row).map(|_| ()),
+            });
+        })
+        .size(px(48.0))
+        .mr(px(-12.0))
+        .items_center()
+        .justify_center()
+        .child(dynamic(move || {
+            if watched.get() {
+                icon(Icon::StarFilled, 20.0, color::accent()).into_element()
+            } else {
+                icon(Icon::Star, 20.0, color::muted()).into_element()
+            }
+        }))
+        .into_element()
+}
+
+/// One full page: search, follow from the result row, or open the listing.
+pub(crate) fn search_page() -> nsh_core::element::NavPage {
+    let search = Search::new();
+    let terms = signal(recent());
+    let open = move |entry: Entry| {
+        remember(search.text());
+        dismiss_keyboard();
+        let known = untracked(|| saved(&entry));
+        let id = match known {
+            Some((id, _)) => Ok(id),
+            // Prices are only collected for a followed listing.
+            None => follow(&entry).inspect(|_| {
+                show_toast(copy("Added to watchlist", "已加入自选"), None);
+            }),
+        };
+        match id {
+            Ok(id) => nav::push(Route::Holding(id)),
+            Err(cause) => report(Err(cause)),
+        }
+    };
+    let body = view()
+        .gap_4()
+        .child(search.input())
+        .child(when(
+            move || search.is_empty() && !terms.with(Vec::is_empty),
+            move || {
+                view()
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(|| copy("Recent searches", "最近搜索"))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::muted()),
+                            )
+                            .child(
+                                Btn::ghost()
+                                    .size(crate::ui::Size::Small)
+                                    .label(|| copy("Clear", "清除").into())
+                                    .on_press(move || {
+                                        Storage::remove_item(RECENT);
+                                        terms.set(Vec::new());
+                                    }),
+                            ),
+                    )
+                    .child(view().flex_row().flex_wrap().gap_2().children(
+                        terms.get().into_iter().map(move |term| {
+                            let label = term.clone();
+                            crate::ui::button::suggestion_chip(
+                                move || label.clone().into(),
+                                || false,
+                                move || search.set(term.clone()),
+                            )
+                        }),
+                    ))
+            },
+        ))
+        .child(when(
+            move || search.is_empty() && terms.with(Vec::is_empty),
+            || {
+                text(|| {
+                    copy(
+                        "Follow a listing without buying it.",
+                        "关注证券，无需先记录买入。",
+                    )
+                })
+                .typo(Type::Subhead)
+                .text_color(color::muted())
+            },
+        ))
+        .child(search.results(open, Some(star)));
+    crate::features::settings::ui::kit::managed_page(
+        || copy("Search securities", "搜索证券").into(),
+        nav::pop,
+        body,
+        view(),
+        crate::ui::toast::toast_view(|| safe_area().bottom.0 + 12.0),
+        None,
+    )
+}
+
 fn notes(
     id: String,
     draft: Signal<String>,
@@ -124,13 +287,6 @@ fn notes(
     revision: Signal<u32>,
     error: Signal<bool>,
 ) -> Result<AnyElement, String> {
-    let watched = sql(|c| {
-        c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM watchlist WHERE security=?1)",
-            [&id],
-            |r| r.get::<_, bool>(0),
-        )
-    })?;
     let book = ledger::holdings_snapshot();
     let sec = book
         .securities
@@ -138,22 +294,6 @@ fn notes(
         .find(|s| s.id == id)
         .ok_or("Unknown listing")?;
     let key = stored(id.clone());
-
-    let toggle = move || {
-        let result = sql(|c| {
-            if watched {
-                c.execute("DELETE FROM watchlist WHERE security=?1", [key.get()])
-            } else {
-                watch(c, &key.get())
-            }
-        });
-        if result.is_ok() {
-            crate::features::finance::catalog::watchlist_changed();
-            revision.update(|n| *n += 1);
-        } else {
-            error.set(true)
-        }
-    };
     let save = move || {
         let day = clock::today().0;
         let book = ledger::holdings_snapshot();
@@ -188,27 +328,19 @@ fn notes(
         .gap_3()
         .child(text(sec.name.clone()).typo(Type::Headline))
         .child(
-            Btn::secondary()
-                .label(move || {
-                    if watched {
-                        copy("Remove from watchlist", "移出自选").into()
-                    } else {
-                        copy("Add to watchlist", "加入自选").into()
-                    }
-                })
-                .on_press(toggle),
-        )
-        .child(
             text_input(draft)
                 .label(|| copy("Investment note", "投资笔记"))
                 .placeholder(|| copy("What changed your view?", "记录判断和关注点")),
         )
-        .child(
-            Btn::primary()
-                .label(|| copy("Save note", "保存笔记").into())
-                .disabled(move || draft.get().trim().is_empty())
-                .on_press(save),
-        );
+        .child(when(
+            move || !draft.get().trim().is_empty(),
+            move || {
+                Btn::primary()
+                    .label(|| copy("Save note", "保存笔记").into())
+                    .on_press(save)
+            },
+        ));
+    let selected = signal(None::<String>);
     let history = sql(|c| {
         c.prepare(
             "SELECT id,day,price,body FROM investment_notes WHERE security=?1 ORDER BY rowid DESC",
@@ -223,7 +355,8 @@ fn notes(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()
     })?;
-    for (note, day, price, body_text) in history {
+    let count = history.len();
+    for (index, (note, day, price, body_text)) in history.into_iter().enumerate() {
         let label = price.map_or(day.clone(), |p| {
             format!(
                 "{day} · {} {}",
@@ -258,11 +391,46 @@ fn notes(
                 }
             })
         };
-        body = body
-            .child(text(label).typo(Type::Caption).text_color(color::muted()))
-            .child(text(body_text.clone()))
-            .child((!files.is_empty()).then(|| gallery::preview(files, 110.)))
+        let chosen = move || selected.with(|id| note_id.with(|n| id.as_ref() == Some(n)));
+        // A dated line of dots; the actions of one note appear when it is pressed.
+        let rail = view()
+            .w(px(12.0))
+            .items_center()
             .child(
+                view()
+                    .mt(px(6.0))
+                    .size(px(7.0))
+                    .rounded_full()
+                    .bg(color::accent()),
+            )
+            .child(
+                (index + 1 < count)
+                    .then(|| view().flex_1().mt(px(4.0)).w(px(1.0)).bg(color::line())),
+            );
+        let entry = view()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap_1()
+            .pb_4()
+            .child(
+                crate::ui::surface::row_button(move || {
+                    selected.set((!chosen()).then(|| note_id.get()));
+                })
+                .flex_col()
+                .items_start()
+                .gap_1()
+                .px_0()
+                .py_0()
+                .child(text(label).typo(Type::Caption).text_color(color::muted()))
+                .child(
+                    text(body_text.clone())
+                        .typo(Type::Body)
+                        .text_color(color::ink()),
+                ),
+            )
+            .child((!files.is_empty()).then(|| gallery::preview(files, 110.)))
+            .child(when(chosen, move || {
+                let edit_text = body_text.clone();
                 view()
                     .flex_row()
                     .child(
@@ -271,7 +439,7 @@ fn notes(
                             .disabled(move || !draft.get().is_empty())
                             .on_press(move || {
                                 editing.set(Some(note_id.get()));
-                                draft.set(body_text.clone());
+                                draft.set(edit_text.clone());
                             }),
                     )
                     .child(
@@ -287,8 +455,9 @@ fn notes(
                             .on_press(move || {
                                 delete();
                             }),
-                    ),
-            );
+                    )
+            }));
+        body = body.child(view().flex_row().gap_3().child(rail).child(entry));
     }
     Ok(body.into_element())
 }
@@ -305,52 +474,24 @@ pub(crate) fn host() -> impl IntoElement {
             let error = signal(false);
             let selected = stored(panel.clone());
             let back = move || match selected.get() {
-                Panel::Search => watchlist(),
                 Panel::Photos(_) => journal(&owner.get()),
                 _ => state.set(Active(None)),
             };
-            let nested = matches!(panel, Panel::Search | Panel::Photos(_));
+            let nested = matches!(panel, Panel::Photos(_));
             let title = match &panel {
-                Panel::List => copy("Watchlist", "自选证券"),
                 Panel::Journal(id) => {
                     owner.set(id.clone());
                     copy("Investment notes", "投资笔记")
                 }
-                Panel::Search => copy("Add to watchlist", "加入自选"),
                 Panel::Photos(_) => copy("Photos", "照片"),
             };
             let body = dynamic(move || {
                 let _ = revision.get();
                 let result = match selected.get() {
-                    Panel::List => list(),
-                    Panel::Search => {
-                        let search = Search::new();
-                        Ok(view()
-                            .gap_2()
-                            .child(search.input())
-                            .child(search.results(move |entry| {
-                                let result = db::with(|c| register(c, &entry))
-                                    .ok_or_else(|| "database unavailable".to_string())
-                                    .and_then(|r| r)
-                                    .and_then(|_| ledger::load());
-                                if result.is_ok() {
-                                    crate::features::finance::catalog::watchlist_changed();
-                                    watchlist()
-                                } else {
-                                    error.set(true)
-                                }
-                            }))
-                            .into_element())
-                    }
                     Panel::Journal(id) => notes(id, draft, editing, revision, error),
                     Panel::Photos(id) => Ok(gallery::editor("investment", id).into_element()),
                 };
                 result.unwrap_or_else(|_| text(s().error_transaction_storage).into_element())
-            });
-            let action = matches!(panel, Panel::List).then(|| {
-                Btn::primary()
-                    .label(|| copy("Add to watchlist", "加入自选").into())
-                    .on_press(|| show(Panel::Search))
             });
             sheet::task_sheet(
                 move || state.with(|s| s.0.is_some()),
@@ -358,12 +499,10 @@ pub(crate) fn host() -> impl IntoElement {
                 || SheetMode::Detail,
                 sheet::step_header(move || title.into(), move || nested, back),
                 body,
-                view()
-                    .child(when(
-                        move || error.get(),
-                        || text(s().error_transaction_storage),
-                    ))
-                    .child(action),
+                view().child(when(
+                    move || error.get(),
+                    || text(s().error_transaction_storage),
+                )),
             )
             .into_element()
         },

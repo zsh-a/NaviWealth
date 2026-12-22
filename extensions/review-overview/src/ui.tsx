@@ -1,4 +1,4 @@
-import { InteractiveTrend } from "naviwealth-sdk/assets/trend";
+import { type Inspection, InteractiveTrend } from "naviwealth-sdk/assets/trend";
 import {
   Action,
   ActionGroup,
@@ -13,6 +13,7 @@ import {
   SelectRow,
   Stack,
 } from "naviwealth-sdk/ui";
+import type { Signal } from "nsh";
 import { computed, View } from "nsh";
 import type { JSX } from "nsh/types";
 
@@ -87,6 +88,7 @@ export function Trend(props: {
   connectObserved?: boolean;
   status?: string | null;
   selectionKey?: string;
+  headline?: Signal<Inspection | null>;
 }) {
   const points = computed(() =>
     props.points.map(({ day, value }) => ({
@@ -102,6 +104,8 @@ export function Trend(props: {
       points={points()}
       status={props.status}
       selectionKey={props.selectionKey}
+      headline={props.headline}
+      compact={!!props.headline}
       reference={
         props.reference
           ? { ...props.reference, amount: `${props.reference.value} ${props.unit}` }

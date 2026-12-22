@@ -1,6 +1,6 @@
 //! The chart has a bounded wire size, not a bounded search range. Resolve dates,
 //! neighbours and extremes against the owner's full local series before sampling.
-use super::portfolio::{count, page, period_window, sample_indices};
+use super::portfolio::{count, sample_indices};
 use crate::features::settings::preferences;
 use crate::{
     features::finance::ledger,
@@ -8,8 +8,8 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    HoldingPeriod, PageRequest, PriceBucket, PriceMode, PricePeriod, RecentPrice,
-    ValuationInstrument, ValuationSample, ValuationSecuritiesResult, ValuationSeriesResult,
+    PriceBucket, PriceMode, PricePeriod, ValuationInstrument, ValuationSample,
+    ValuationSeriesResult,
 };
 use navi_finance::{
     catalog::{self, SecurityBinding},
@@ -26,33 +26,7 @@ fn instrument(s: &Security, binding: Option<&SecurityBinding>) -> ValuationInstr
         currency: s.currency().to_string(),
         market: binding.map(|b| b.market.clone()),
         symbol: binding.and_then(market::canonical_binding),
-        recent: vec![],
     }
-}
-
-pub(super) async fn securities(request: PageRequest) -> Result<ValuationSecuritiesResult, String> {
-    let book = ledger::holdings_snapshot();
-    let today = clock::today().0;
-    database::read(move |c| {
-        let bindings = catalog::bindings(c).map_err(|e| e.to_string())?;
-        let page = page(&request, book.securities.iter().collect(), |s| {
-            let mut item = instrument(s, bindings.iter().find(|b| b.security == s.id));
-            let prices = book.dated_prices(s, today);
-            if let Some((&last, _)) = prices.last_key_value() {
-                let first = period_window(HoldingPeriod::Month).start(last, last);
-                item.recent = prices
-                    .range(first..)
-                    .map(|(day, price)| RecentPrice {
-                        day: day.to_string(),
-                        price_scaled: price.to_string(),
-                    })
-                    .collect();
-            }
-            item
-        })?;
-        Ok(ValuationSecuritiesResult { page })
-    })
-    .await
 }
 
 pub(super) fn remember(mode: PriceMode) -> Result<(), String> {

@@ -1,45 +1,9 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
-  // %{v} · %{version_count} 个版本 · %{v1}
-  lryx2r: "%{v} · versions: %{version_count} · %{v1}",
-  // 尚无收盘价记录。
-  "1skp70x": "No close prices yet.",
-  // 加载更多分组
-  "1899iqu": "Load more groups",
-  // 开盘
-  "6059hh": "Open",
-  // 最高
-  "187aoud": "High",
-  // 最低
-  bjd37n: "Low",
-  // 收盘
-  "13nav7n": "Close",
-  // 成交量
-  "11fztlm": "Volume",
-  // 共 %{total} 个版本
-  "1rybmcz": "Versions: %{total}",
-  // 此分组没有可显示的版本。
-  xc2q2: "No versions to show in this group.",
-  // 加载更多版本
-  ek7wvs: "Load more versions",
   // 已撤回
   "1ndey4n": "Withdrawn",
-  // 原绑定
-  jc0yfp: "Original link",
   // 基线留存
   ix6wm7: "Baseline kept",
-  // 尚无估值变动记录。
-  "1i92zs2": "No valuation changes yet.",
-  // 加载更多变动
-  b8di6s: "Load more changes",
-  // A 股
-  "1dkc7jz": "China A",
-  // 港股
-  "1fjmnh": "Hong Kong",
-  // 美股
-  hhyck0: "US",
-  // %{value}（币种未记录）
-  "1nyk69t": "%{value} (currency not recorded)",
   // 正在刷新…
   "18eneqd": "Refreshing…",
   // 暂未获取到新记录
@@ -48,22 +12,8 @@ export const en: Readonly<Record<string, string>> = {
   d64bkk: "Refresh failed",
   // 刷新失败 · %{v}
   "1yapmtq": "Refresh failed · %{v}",
-  // 估值维护
-  md3wah: "Valuation maintenance",
-  // 请在扩展权限中允许读取估值记录，才能查看汇率、收盘价版本和变动记录。
-  "1ulfilq":
-    "Allow reading valuation records in extension permissions to see rates, close versions and changes.",
-  // 查看实际保存的汇率、收盘价版本与估值来源；修改和刷新由原生流程处理。
-  "119qgce":
-    "See the saved rates, close versions and valuation sources; edits and refreshes go through the native flows.",
-  // 打开价格与汇率
-  "1nb5krr": "Open prices & rates",
   // 汇率
   thcb1v: "Rates",
-  // 收盘价版本
-  "15p5j8w": "Close versions",
-  // 估值变动
-  "1ifmjpt": "Valuation changes",
   // 缺少汇率 · %{v}
   rmhwgs: "Missing rate · %{v}",
   // 补录后将重新计入该区间净资产估值。
@@ -127,132 +77,20 @@ export const en: Readonly<Record<string, string>> = {
   u4ny8c: "Items: %{total}",
   // 加载更多项目
   lmcep7: "Load more items",
-  // 证券价格
-  is7jnb: "Securities",
-  // 价格走势
-  nl7dwv: "Price history",
-  // 查看
-  "10fbkvl": "View",
-  // 区间最高
-  pidfmj: "Period high",
-  // 区间最低
-  "1m5tcf1": "Period low",
-  // 原始日行情
-  "1immtx5": "Unadjusted daily bar",
-  // 查看 %{n} 个版本
-  "1mqymf8": "View all %{n} versions",
-  // 图表类型
-  wbws2p: "Chart",
-  // 折线
-  zelfs: "Line",
-  // 本期没有报价，请选择更长的时间范围。
-  "10hhuid": "No quotes this period. Try a longer range.",
-  // 较 %{date}
-  "1miucb1": "vs %{date}",
-  // 仅一次报价
-  "1g9oej3": "One quote",
-  // 区间起点
-  ardeiv: "Period start",
-  // 更早区间
-  "666jmw": "Earlier range",
-  // 缩小
-  "13fg24x": "Zoom out",
-  // 放大
-  "1p20g36": "Zoom in",
-  // 更晚区间
-  o2xh45: "Later range",
-  // 价格期间
-  "10jeo05": "Price period",
-  // 上一个报价日
-  "7aqtcy": "Previous quote",
-  // 报价日期
-  ruu35p: "Quote date",
-  // 下一个报价日
-  qcs29f: "Next quote",
-  // 未复权收盘价
-  zyqsmg: "Unadjusted close",
-  // %{n} 个报价
-  "1pz0hdu": "%{n} quotes",
-  // 图表已抽样
-  "1b51gxr": "Sampled chart",
-  // 回到最新
-  "1uan0qz": "Latest",
-  // 所选日期没有报价，已定位到最近的报价日。
-  "17qp47p": "No quote on that date. Showing the nearest quote.",
-  // 价格超出绘图精度，请按日期查看原值。
-  "1hznezw": "These prices exceed chart precision. Pick a date for the exact value.",
-  // 尚无报价
-  "1aalgpf": "No quote yet",
-  // 近 30 天走势 · 较上次报价
-  d6bxzw: "30-day trend · change since prior quote",
-  // 尚无证券，记录交易后可查看价格。
-  adoltm: "Record a trade to see security prices.",
-  // 重置范围
-  "1danq3p": "Reset range",
-  // 手动修正当天价格
-  bqb9jq: "Edit this day’s price",
-  // 1年
-  oj8ud4: "1Y",
-  // 全部
-  q6w6ul: "All",
-  // 日 K
-  "1kpw34h": "Daily",
-  // 周 K
-  "15e6xx6": "Weekly",
-  // 月 K
-  "16nj3dm": "Monthly",
-  // K 线
-  "2oq22b": "Candles",
-  // K 线周期
-  "1l014ca": "Interval",
-  // 上一根
-  "187xmd6": "Previous candle",
-  // 下一根
-  gv32kl: "Next candle",
-  // 根据 %{n} 个交易日汇总
-  "1j0c9k5": "Based on %{n} sessions",
-  // 本期数据可能不完整
-  l0dvtp: "Coverage may be incomplete",
-  // 多个行情源
-  "1b9jd0u": "Multiple sources",
-  // 显示 %{n} / %{total} 根
-  pxfeov: "%{n} of %{total} bars",
-  // 共 %{n} 根
-  "1j4qiqi": "%{n} bars",
-  // 收起缩放
-  w35b11: "Hide zoom",
-  // 缩放
-  "1ggdham": "Zoom",
-  // 补全历史行情
-  "1y0fxa3": "Fetch price history",
-  // 已保存行情始于
-  "1vygx3m": "History starts",
-  // 行情始于 %{day}
-  "1ltd0h8": "History from %{day}",
-  // 7天
-  "1b0f6z1": "7D",
-  // 半年
-  "1mhwa4r": "6M",
-  // 关联市场标的
-  "1lt1pst": "Link listing",
-  // 修改关联标的
-  n68n9g: "Change listing",
-  // 估值记录
-  svlj62: "Valuation records",
-  // 30天
-  q1kx3h: "30D",
-  // 90天
-  "1j86z5r": "90D",
   // 录入今日汇率
   ipdykk: "Set today’s rate",
   // 本期汇率明细
   "12wqonq": "Rates in this period",
-  // 接收时间：%{time}
-  gr1jja: "Received: %{time}",
   // 期初 · %{day}
   "7va96d": "Start · %{day}",
   // 期间变动
   "1pnrjoe": "Change in range",
   // 更多操作
   "1c605a2": "More actions",
+  // 修改记录
+  "1j8wqmv": "Change log",
+  // 查看实际保存的汇率；修改和刷新由原生流程处理。
+  "1v21i49": "See the saved exchange rates. The app handles edits and refreshes.",
+  // 打开汇率
+  nctiyk: "Open exchange rates",
 };

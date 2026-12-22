@@ -1,5 +1,4 @@
 import { formatMillionths, formatNativeAmount } from "naviwealth-sdk/assets/money";
-import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
   Caption,
@@ -16,153 +15,65 @@ import {
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, FocusBand, Hairline } from "naviwealth-sdk/ui";
-import { type JSX, type Signal, View } from "nsh";
+import { type JSX, View } from "nsh";
 import type { AssetPages } from "./continuous";
-import { HistoryPage } from "./history";
 import { tr } from "./i18n";
-
-export type SnapshotPeriod = NaviExtension.HoldingPeriod;
 
 function missingLabel(currencies: string[]): string {
   return tr("缺少汇率：%{v}", { v: currencies.join(tr("、")) });
 }
 
-function SnapshotGapDays(props: {
-  list: AssetPages<NaviExtension.SnapshotGap>;
-  page: NaviExtension.Page<NaviExtension.SnapshotGap>;
+/** What was recorded on a day, untouched by later corrections. */
+export function SnapshotList(props: {
+  list: AssetPages<NaviExtension.SnapshotSummary>;
 }): JSX.Element {
   return (
-    <If when={props.page.total > 0}>
-      <Section title={tr("缺少汇率的日期")}>
-        <ContinuousList
-          items={props.list.total() === undefined ? props.page.items : props.list.items()}
-          keyExtractor={(gap) => gap.day}
-          resource={props.list}
-          autoLoad={false}
-          testID="gaps"
-        >
-          {(gap, index) => (
-            <Stack gap={0}>
-              {index() > 0 && <Hairline />}
-              <Facts
-                items={[
-                  {
-                    title: civilDate(gap().day, undefined, false, true),
-                    value: missingLabel(gap().missing_currencies),
-                  },
-                ]}
-              />
-            </Stack>
-          )}
-        </ContinuousList>
-      </Section>
-    </If>
-  );
-}
-
-function SnapshotList(props: { list: AssetPages<NaviExtension.SnapshotSummary> }): JSX.Element {
-  return (
-    <Section title={tr("快照记录")}>
-      <ContinuousList
-        items={props.list.items()}
-        keyExtractor={(row) => row.id}
-        resource={props.list}
-        testID="snapshots"
-        empty={<Caption text={tr("本期间暂无快照。")} />}
-      >
-        {(row, index) => (
-          <>
-            <If when={index() > 0}>
-              <Hairline />
-            </If>
-            <ActionRow
-              label={civilDate(row().day, undefined, false, true)}
-              subtitle={tr("留存于 %{v}", { v: formatObservedTime(row().captured_at) })}
-              value={formatNativeAmount(row().net_minor, "CNY")}
-              valueDetail={
-                row().missing_currencies.length > 0
-                  ? tr("已知金额 · %{v}", { v: missingLabel(row().missing_currencies) })
-                  : undefined
-              }
-              valueDetailTone={row().missing_currencies.length > 0 ? "caution" : undefined}
-              id={`snapshot-${index()}`}
-              run={{ type: "open-page", route: "snapshot", params: { id: row().id } }}
-              disabled={props.list.previous()}
-              accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
-                captured_at: row().captured_at,
-                v: row().missing_currencies.length > 0 ? tr("已知金额") : tr("净值"),
-                v1: formatNativeAmount(row().net_minor, "CNY"),
-              })}
-            />
-          </>
-        )}
-      </ContinuousList>
-    </Section>
-  );
-}
-
-export function SnapshotHistoryView(props: {
-  data: NaviExtension.SnapshotHistoryResult;
-  requested: SnapshotPeriod;
-  changePeriod: (value: SnapshotPeriod) => void;
-  inspection: Signal<Inspection | null>;
-  snapshots: AssetPages<NaviExtension.SnapshotSummary>;
-  gaps: AssetPages<NaviExtension.SnapshotGap>;
-}): JSX.Element {
-  return (
-    <If
-      when={props.data.period === "all" && props.data.page.total < 2}
-      else={
-        <HistoryPage
-          testID="native-snapshot-history"
-          changePeriod={(value) => {
-            if (value !== "day" && value !== "comparison") {
-              props.changePeriod(value);
-            }
-          }}
-          data={props.data}
-          inspection={props.inspection}
-          requested={props.requested}
-          resource={props.snapshots}
-        >
-          <SnapshotGapDays page={props.data.gaps} list={props.gaps} />
-          <Hairline />
-          <SnapshotList list={props.snapshots} />
-        </HistoryPage>
-      }
+    <ContinuousList
+      items={props.list.items()}
+      keyExtractor={(row) => row.id}
+      resource={props.list}
+      autoLoad={false}
+      testID="snapshots"
     >
-      <View testID="native-snapshot-history">
-        {() => {
-          const row = props.data.page.items[0];
-          if (!row) {
-            return <Caption text={tr("尚无留存快照。")} />;
-          }
-          const partial = row.missing_currencies.length > 0;
-          return (
-            <FocusBand>
-              <Caption text={civilDate(row.day, undefined, false, true)} />
-              <MoneyMetric
-                minor={row.net_minor}
-                currency="CNY"
-                scale="display"
-                label={partial ? tr("已知金额") : tr("净值")}
-                caption={tr("留存于 %{v}", { v: formatObservedTime(row.captured_at) })}
-              />
-              {partial && (
-                <StatusBanner tone="caution" title={missingLabel(row.missing_currencies)} />
-              )}
-              <ActionRow
-                label={tr("查看快照明细")}
-                id="snapshot-0"
-                run={{ type: "open-page", route: "snapshot", params: { id: row.id } }}
-                disabled={props.snapshots.previous()}
-              />
-            </FocusBand>
-          );
-        }}
-      </View>
-    </If>
+      {(row, index) => (
+        <Stack gap={0}>
+          <If when={index() > 0}>
+            <Hairline />
+          </If>
+          <SnapshotRow row={row()} id={`snapshot-${index()}`} disabled={props.list.previous()} />
+        </Stack>
+      )}
+    </ContinuousList>
   );
+}
+
+export function SnapshotRow(props: {
+  row: NaviExtension.SnapshotSummary;
+  id: string;
+  label?: string;
+  disabled?: boolean;
+}): JSX.Element {
+  return () => {
+    const { row } = props;
+    const partial = row.missing_currencies.length > 0;
+    return (
+      <ActionRow
+        label={props.label ?? civilDate(row.day, undefined, false, true)}
+        subtitle={
+          partial ? `${tr("已知金额")} · ${missingLabel(row.missing_currencies)}` : undefined
+        }
+        value={formatNativeAmount(row.net_minor, "CNY")}
+        id={props.id}
+        run={{ type: "open-page", route: "snapshot", params: { id: row.id } }}
+        disabled={props.disabled}
+        accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
+          captured_at: row.captured_at,
+          v: partial ? tr("已知金额") : tr("净值"),
+          v1: formatNativeAmount(row.net_minor, "CNY"),
+        })}
+      />
+    );
+  };
 }
 
 function SnapshotHoldingRow(props: { row: NaviExtension.SnapshotHolding }): JSX.Element {

@@ -2,17 +2,15 @@ import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { Page as AssetScreen, Caption, type ToolbarItem } from "naviwealth-sdk/assets/ui";
 import { Contribution } from "naviwealth-sdk/contributions";
-import { useInfiniteQuery, usePageGroup, useQuery } from "naviwealth-sdk/queries";
+import { usePageGroup, useQuery } from "naviwealth-sdk/queries";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { QueryContent, Screen, selectionHaptic, TabQueryContent } from "naviwealth-sdk/ui";
+import { QueryContent, Screen, TabQueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, effect, signal, untracked } from "nsh";
+import { computed, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
-import { ALLOCATION_PAGE_SIZE, AllocationPage, slices } from "./allocation";
-import { ArchivePage } from "./archive";
 import { type HeroPeriod, heroHistory, heroQuery } from "./history";
-import { HoldingPage, TRADE_PAGE_SIZE } from "./holding";
+import { HoldingScreen } from "./holding";
 import { tr } from "./i18n";
 import { ChangesScreen, NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
 import { assetTools, createAccount, emptyPortfolio, PortfolioPage } from "./portfolio";
@@ -87,12 +85,6 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
     },
     () => props.active !== false,
   );
-  const allocationDimension = computed(() => {
-    const summary = portfolio.display()?.allocation;
-    return summary && summary.by_type.length < 2 && summary.by_currency.length > 1
-      ? "currency"
-      : "type";
-  });
   // A display choice for this overview, not a change to detail pages.
   const hidden = signal(false);
   const toolbarTools = computed<ToolbarItem[]>(() => {
@@ -131,7 +123,8 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
             debts={debts}
             canHistory={props.canHistory}
             canComplete={props.canComplete}
-            dimension={allocationDimension()}
+            scope={props.scope}
+            active={active()}
           />
         )}
       />
@@ -189,110 +182,6 @@ function Account(props: AssetPageProps) {
     />
   ));
 }
-function Holding(props: AssetPageProps) {
-  const period = signal<NaviExtension.HoldingPeriod>("month");
-  const native = useCommand(EXT, props);
-  const id = () => scopeId(props.scope);
-  const active = () => props.active !== false;
-  const trades = useInfiniteQuery(
-    EXT,
-    () => props.scope,
-    (page) => ({
-      type: "holding-detail",
-      id: id(),
-      period: period(),
-      trades: page,
-      prices: { offset: 0, limit: 1 },
-    }),
-    active,
-    TRADE_PAGE_SIZE,
-    (data: NaviExtension.HoldingDetailResult) => data.trades,
-    () => "holding",
-  );
-  return actionOwner(props, native, () => (
-    <QueryContent
-      query={trades}
-      render={(data) => (
-        <HoldingPage data={data()} trades={trades} period={period()} changePeriod={period.set} />
-      )}
-    />
-  ));
-}
-function Allocation(props: AssetPageProps & { scope: Feature }) {
-  const params = props.scope.params;
-  const dimension = signal<NaviExtension.PortfolioAllocationDimension>(
-    params.dimension === "currency" ? "currency" : "type",
-  );
-  const key = signal<string | null>(
-    typeof params.group === "string" && params.group ? params.group : null,
-  );
-  const native = useCommand(EXT, props);
-  const active = () => props.active !== false;
-  const request = (page: NaviExtension.PageRequest): NaviExtension.Query => ({
-    type: "portfolio-allocation",
-    dimension: dimension(),
-    key: key(),
-    page,
-  });
-  const query = useInfiniteQuery(
-    EXT,
-    () => props.scope,
-    request,
-    active,
-    ALLOCATION_PAGE_SIZE,
-    (data: NaviExtension.PortfolioAllocationResult) => data.members,
-    () => "allocation",
-  );
-  effect(() => {
-    const data = query.data();
-    if (!data || data.dimension !== dimension()) {
-      return;
-    }
-    const rows = slices(data.allocation, dimension());
-    // A lone group has no competing choice. Open its members directly.
-    if (rows.length === 1) {
-      key.set(rows[0].key);
-    } else if (key() !== null && !rows.some((slice) => slice.key === key())) {
-      key.set(null);
-    }
-  });
-  return actionOwner(props, native, () => (
-    <QueryContent
-      query={query}
-      render={(data) => (
-        <AllocationPage
-          changeDimension={(value) => {
-            dimension.set(value);
-            key.set(null);
-          }}
-          select={(value) => {
-            if (query.data() && key() !== value) {
-              selectionHaptic();
-              key.set(value);
-            }
-          }}
-          data={data()}
-          dimension={dimension()}
-          members={query}
-        />
-      )}
-    />
-  ));
-}
-function Archive(props: AssetPageProps & { kind: NaviExtension.AssetArchiveKind }) {
-  const native = useCommand(EXT, props);
-  const query = useInfiniteQuery(
-    EXT,
-    () => props.scope,
-    (page) => ({ type: "asset-archive", kind: props.kind, page }),
-    () => props.active !== false,
-    PAGE_SIZE,
-    (data: NaviExtension.AssetArchiveResult) => data.page,
-  );
-  return actionOwner(props, native, () => (
-    <QueryContent query={query} render={(data) => <ArchivePage data={data()} list={query} />} />
-  ));
-}
 export function Page(props: NativePageProps): JSX.Element {
   // The shell keys instances by immutable scope; only active can change here.
   const scope = untracked(() => props.scope);
@@ -302,12 +191,11 @@ export function Page(props: NativePageProps): JSX.Element {
   if (scope.type === "feature" && scope.route === "snapshot") {
     return <SnapshotScreen scope={scope} active={props.active} id={scopeId(scope)} />;
   }
-  if (scope.type === "feature" && ["history", "history-at", "snapshots"].includes(scope.route)) {
+  if (scope.type === "feature" && ["history", "history-at"].includes(scope.route)) {
     return (
       <NetWorthHistoryScreen
         scope={props.scope}
         active={props.active}
-        initialMode={scope.route === "snapshots" ? "snapshots" : "estimated"}
         canEstimated={props.granted.includes("read-asset-history")}
         canSnapshots={props.granted.includes("read-valuation-snapshots")}
       />
@@ -344,18 +232,13 @@ export function Page(props: NativePageProps): JSX.Element {
       );
     case "holding":
       return (
-        <Holding
+        <HoldingScreen
+          id={scopeId(feature)}
           scope={props.scope}
           active={props.active}
           contributions={<Contribution kind="holding" extension={EXT} scope={props.scope} />}
         />
       );
-    case "allocation":
-      return <Allocation scope={feature} active={props.active} />;
-    case "archived-accounts":
-      return <Archive scope={props.scope} active={props.active} kind="archived-accounts" />;
-    case "closed-holdings":
-      return <Archive scope={props.scope} active={props.active} kind="closed-holdings" />;
     default:
       return <Caption text={tr("此资产页面不可用。")} />;
   }

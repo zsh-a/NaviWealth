@@ -89,7 +89,21 @@ impl Search {
             .placeholder(copy::search)
             .element_ref(&focus)
     }
-    pub(super) fn results(self, choose: impl Fn(Entry) + Copy + 'static) -> impl IntoElement {
+    pub(super) fn is_empty(self) -> bool {
+        self.query.get().trim().is_empty()
+    }
+    pub(super) fn text(self) -> String {
+        self.query.get_untracked().trim().to_owned()
+    }
+    pub(super) fn set(self, value: String) {
+        self.query.set(value);
+    }
+    /// `star` replaces the chevron with a control that keeps the list open.
+    pub(super) fn results(
+        self,
+        choose: impl Fn(Entry) + Copy + 'static,
+        star: Option<fn(&Entry) -> AnyElement>,
+    ) -> impl IntoElement {
         let entries = signal(Vec::<Entry>::new());
         effect(move || {
             let query = self.settled.get();
@@ -103,7 +117,7 @@ impl Search {
         view()
             .gap_1()
             .child(when(
-                move || self.settled.get().trim().is_empty(),
+                move || star.is_none() && self.settled.get().trim().is_empty(),
                 || {
                     view().pt_1().child(
                         text(copy::hint)
@@ -158,53 +172,58 @@ impl Search {
                             let supported = entry.supported();
                             let chosen = entry.clone();
                             let show_divider = pos + 1 < count;
+                            let follow = star.filter(|_| supported).map(|star| star(&entry));
+                            let row = row_button(move || {
+                                if supported {
+                                    choose(chosen.clone());
+                                }
+                            })
+                            .accessibility_label(move || Some(format!("{name}, {label}").into()))
+                            .disabled(!supported)
+                            .mx(px(-PRESS_BLEED))
+                            .px(px(PRESS_BLEED))
+                            .rounded(px(radius::FIELD))
+                            .min_h(px(56.0))
+                            .py_2()
+                            .gap_3()
+                            .child(
+                                view()
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .gap(px(2.0))
+                                    .child(text(title).typo(Type::Headline).text_color(
+                                        if supported {
+                                            color::ink()
+                                        } else {
+                                            color::muted()
+                                        },
+                                    ))
+                                    .child(
+                                        text(meta)
+                                            .typo(Type::Caption)
+                                            .tabular_nums()
+                                            .text_color(color::muted()),
+                                    )
+                                    .child((!supported).then(|| {
+                                        text(copy::unsupported)
+                                            .typo(Type::Caption)
+                                            .text_color(color::muted())
+                                    })),
+                            )
+                            .child(supported.then(|| currency_badge(currency)))
+                            .child(
+                                (supported && star.is_none())
+                                    .then(|| icon(Icon::ChevronRight, 15.0, color::faint())),
+                            )
+                            .flex_1();
                             view()
                                 .child(
-                                    row_button(move || {
-                                        if supported {
-                                            choose(chosen.clone());
-                                        }
-                                    })
-                                    .accessibility_label(move || {
-                                        Some(format!("{name}, {label}").into())
-                                    })
-                                    .disabled(!supported)
-                                    .mx(px(-PRESS_BLEED))
-                                    .px(px(PRESS_BLEED))
-                                    .rounded(px(radius::FIELD))
-                                    .min_h(px(56.0))
-                                    .py_2()
-                                    .gap_3()
-                                    .child(
-                                        view()
-                                            .flex_1()
-                                            .min_w(px(0.0))
-                                            .gap(px(2.0))
-                                            .child(text(title).typo(Type::Headline).text_color(
-                                                if supported {
-                                                    color::ink()
-                                                } else {
-                                                    color::muted()
-                                                },
-                                            ))
-                                            .child(
-                                                text(meta)
-                                                    .typo(Type::Caption)
-                                                    .tabular_nums()
-                                                    .text_color(color::muted()),
-                                            )
-                                            .child((!supported).then(|| {
-                                                text(copy::unsupported)
-                                                    .typo(Type::Caption)
-                                                    .text_color(color::muted())
-                                            })),
-                                    )
-                                    .child(supported.then(|| currency_badge(currency)))
-                                    .child(
-                                        supported.then(|| {
-                                            icon(Icon::ChevronRight, 15.0, color::faint())
-                                        }),
-                                    ),
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(row)
+                                        .child(follow),
                                 )
                                 .child(show_divider.then(|| hairline(0.0)))
                         })
@@ -249,10 +268,13 @@ pub(crate) fn selector_after_close(
                         close,
                     ))
                     .child(search.input()),
-                search.results(move |entry| {
-                    choose(entry);
-                    close();
-                }),
+                search.results(
+                    move |entry| {
+                        choose(entry);
+                        close();
+                    },
+                    None,
+                ),
                 view(),
             )
             .into_element()
