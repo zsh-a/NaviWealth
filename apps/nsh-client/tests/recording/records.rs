@@ -218,6 +218,14 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
             .is_none_or(|row| row.clipped),
         "the first record should be outside the viewport"
     );
+    // The title's actions and the filters stay on screen, one above the other.
+    let mut below = 0.0;
+    for id in ["extension-action-toggle-filters", "records-kind-strip"] {
+        let pinned = app.screen().layout(&format!("id:{id}"))?.unwrap();
+        assert!(!pinned.clipped, "{id} scrolled away");
+        assert!(pinned.bounds.origin.y.0 >= below, "{id} is covered");
+        below = pinned.bounds.origin.y.0 + pinned.bounds.size.height.0;
+    }
     record(&mut app, "Older lunch")?;
     app.wait_for("text:Nutrition")?;
     app.wait_for("text:Older pasta")?;

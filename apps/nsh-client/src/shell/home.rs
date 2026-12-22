@@ -411,8 +411,8 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
             if let Some(position) = today_offset {
                 position.replace(offset);
             }
-            if let Some(compact) = crate::ui::toolbar::title_compaction(offset) {
-                nav::set_reading(tab, compact);
+            if let Some(scrolled) = crate::ui::toolbar::title_compaction(offset) {
+                nav::set_reading(tab, scrolled);
             }
         })
         .flex_1()
@@ -500,6 +500,26 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
     view()
         .flex_1()
         .pt(|| safe_area().top)
+        .child(
+            view()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(|| safe_area().top)
+                .pointer_events(PointerEvents::None)
+                .accessibility_elements_hidden(true)
+                .style_with(crate::ui::material::status_face)
+                .transition_opacity()
+                .duration(crate::ui::motion::FAST)
+                .opacity(move || {
+                    if nav::compact_heading(tab) {
+                        1.0_f32
+                    } else {
+                        0.0
+                    }
+                }),
+        )
         .child(content)
         .into_element()
 }

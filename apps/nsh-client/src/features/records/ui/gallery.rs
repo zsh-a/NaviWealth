@@ -110,7 +110,9 @@ fn grid(
                     .h(px(height))
                     .rounded(px(radius::THUMB))
                     .overflow_hidden()
-                    .bg(color::photo_well());
+                    .bg(color::photo_well())
+                    // In a timeline a photo identifies the entry; tap to see it whole.
+                    .when(compact, |cell| cell.max_w(px(height * 4.0 / 3.0)));
                 let Some(list) = editing else {
                     return cell.child(tile);
                 };
@@ -325,7 +327,7 @@ fn library(
 pub(super) fn album(files: Vec<String>, edit: impl Fn() + 'static) -> impl IntoElement {
     let height = if files.len() == 1 { 184. } else { 100. };
     view().pb_3().child(grid(files, height, false, None)).child(
-        view().absolute().right_0().top_0().child(
+        view().absolute().right(px(8.0)).top(px(8.0)).child(
             IconBtn::new(Icon::Pencil, || copy("Edit photos", "编辑照片").into())
                 .variant(crate::ui::Variant::Glass)
                 .on_press(edit),

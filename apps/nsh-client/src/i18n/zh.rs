@@ -128,7 +128,7 @@ pub(super) static STRINGS: Strings = Strings {
     appearance_system: "跟随系统",
     appearance_light: "浅色",
     appearance_dark: "深色",
-    kcal: "千卡",
+    kcal: "kcal",
     protein: "蛋白质",
     carbs: "碳水",
     fat: "脂肪",
@@ -316,5 +316,5 @@ pub(super) static STRINGS: Strings = Strings {
     error_url: "请输入以 https:// 开头的地址。",
     error_model: "请输入模型名称。",
     error_key: "请输入 API 密钥。",
-    error_goal: "请输入 500–10000 千卡，或留空。",
+    error_goal: "请输入 500–10000 kcal，或留空。",
 };

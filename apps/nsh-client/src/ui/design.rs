@@ -41,6 +41,19 @@ impl Design {
         computed(|| settings::with(|s| style_key(s.theme, s.visual_effects)))
     }
 
+    /// Whether content has scrolled under a main tab's pinned header.
+    pub fn reading(tab: String, _cx: &mut ModuleCx) -> Memo<bool> {
+        use crate::shell::nav::{self, Tab};
+        let tab = match tab.as_str() {
+            "today" => Some(Tab::Today),
+            "records" => Some(Tab::Records),
+            "assets" => Some(Tab::Assets),
+            "review" => Some(Tab::Review),
+            _ => None,
+        };
+        computed(move || tab.is_some_and(nav::compact_heading))
+    }
+
     /// A discrete drag boundary. Host and signed pages share the motor limit.
     pub fn detent(_cx: &mut ModuleCx) {
         super::haptics::detent();

@@ -22,12 +22,14 @@ export {
   Metric,
   Note,
   PageStack,
+  PinnedEdge,
   Row,
   Screen,
   Section,
   SettingsGroup,
   Stack,
   Surface,
+  useReading,
 } from "./ui/layout";
 export { DisclosureChevron, duration, pressed, Reveal, reflowOnChange } from "./ui/motion";
 export {
@@ -38,6 +40,7 @@ export {
   type TextRole,
   type Tone,
   textStyle,
+  toneColor,
 } from "./ui/primitives";
 export {
   ContinuousList,

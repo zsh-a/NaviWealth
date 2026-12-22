@@ -595,6 +595,22 @@ pub(crate) fn page() -> NavPage {
                                             }
                                         })
                                         .flex_1()
+                                        // Fade the last line itself. A tinted strip would
+                                        // cut a visible edge across the page wash.
+                                        .mask_linear(
+                                            deg(180.0),
+                                            move || -> Vec<ColorStop> {
+                                                let height = thread_height.get();
+                                                if height < 48.0 {
+                                                    return Vec::new();
+                                                }
+                                                vec![
+                                                    black().into(),
+                                                    (black(), px(height - 20.0)).into(),
+                                                    transparent_black().into(),
+                                                ]
+                                            },
+                                        )
                                         .child(
                                             view()
                                                 .on_layout(move |bounds: &Bounds<Points>| {

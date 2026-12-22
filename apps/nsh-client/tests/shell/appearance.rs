@@ -35,6 +35,14 @@ fn the_app_shows_the_appearance_the_setting_asks_for() -> Result<(), String> {
         "the app asks for dark and the engine follows"
     );
 
+    // The light and dark samples make the same choice.
+    app.clear_commands();
+    app.press_ready("id:appearance-sample-light")?;
+    assert!(app.screen().sent(&bar(StatusBarStyle::Dark)));
+    app.clear_commands();
+    app.press_ready("id:appearance-sample-dark")?;
+    assert!(app.screen().sent(&bar(StatusBarStyle::Light)));
+
     // 跟随系统 hands the decision back: the device's light returns, and a
     // device change is followed again while it is chosen.
     app.clear_commands();
@@ -104,6 +112,9 @@ fn visual_effects_persist_independently_of_theme_and_mode() -> Result<(), String
     app.press_ready("label:/^Appearance, /")?;
     app.press_ready("text:Simple")?;
     assert_eq!(saved_preferences(dir.path())["visual_effects"], "simple");
+    // A preview makes the same choice as its label.
+    app.press_ready("id:effect-sample-liquid")?;
+    assert_eq!(saved_preferences(dir.path())["visual_effects"], "liquid");
     app.press_ready("text:Frosted")?;
     app.press_ready("text:Dark")?;
     app.press_ready("id:theme-option-jade")?;

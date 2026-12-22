@@ -29,7 +29,6 @@ pub(super) fn styles(
     let panel = |fill| {
         let mut style = json!({
             "backgroundColor": hex(fill),
-            "backdropFilter": blur(material::PANEL_BLUR),
             "borderWidth": 0.5,
             "borderColor": hex(edge()),
         });
@@ -44,8 +43,8 @@ pub(super) fn styles(
         }
         style
     };
-    // Lift the primary reading only. Repeated groups and timeline rows
-    // have no shadow or extra backdrop pass.
+    // Only the still page wash lies behind a panel, so its tint is enough:
+    // sampling a smooth gradient changes nothing. Lift just the primary reading.
     let mut focus = panel(p.panel(effects));
     if liquid {
         let contact = hex(material::adaptive(p.ink, 0.07, 0.0));
@@ -63,6 +62,15 @@ pub(super) fn styles(
         "focus": focus,
         "pending": panel(if simple { p.caution_soft } else { p.caution_soft.opacity(0.80) }),
         "header": chrome(material::HEADER_OPACITY, material::GLASS_BLUR),
+        "pinned": chrome(material::PINNED_OPACITY, material::GLASS_BLUR),
+        // Soften the lower edge instead of cutting passing rows in a line.
+        "pinnedEdge": {
+            "backgroundImage": format!(
+                "linear-gradient(to bottom,{} 0%,{} 100%)",
+                hex(pinned_tint(p, live)),
+                hex(p.canvas.opacity(0.0))
+            ),
+        },
         "date": chrome(material::DATE_OPACITY, material::DATE_BLUR),
         "toolbar": {
             "glassEffect": if refract { "regular" } else { "none" },
@@ -72,6 +80,19 @@ pub(super) fn styles(
             "backdropFilter": if refract { "none".to_owned() } else { blur(material::PANEL_BLUR) },
         },
     })
+}
+
+fn pinned_tint(p: &theme::ThemePalette, live: bool) -> AdaptiveColor {
+    if live {
+        p.canvas.opacity(material::PINNED_OPACITY)
+    } else {
+        p.canvas
+    }
+}
+
+/// Match a pinned header in the status inset, where no content passes.
+pub fn status_face<E: Styled>(element: E) -> E {
+    element.bg(|| pinned_tint(theme::active(), material::live()))
 }
 
 /// Inset light follows the shape, fading out before the centre. The lower
@@ -100,7 +121,7 @@ pub fn panel_tint() -> AdaptiveColor {
 }
 
 pub fn card_face<E: Styled>(element: E) -> E {
-    finish(frost(element, material::PANEL_BLUR, panel_tint))
+    finish(element.bg(panel_tint))
 }
 
 pub fn media_face<E: Styled>(element: E) -> E {
@@ -154,7 +175,8 @@ pub fn toolbar<E: Styled>(element: E) -> E {
     if material::liquid() {
         liquid(element, material::glass_ink).bg(|| material::toolbar_tint(theme::active()))
     } else {
-        card_face(element)
+        // Unlike a card, a toolbar can sit over moving content.
+        finish(frost(element, material::PANEL_BLUR, panel_tint))
     }
 }
 
@@ -164,10 +186,17 @@ pub fn page_header_face<E: Styled>(element: E) -> E {
     })
 }
 
-/// Only the fixed, softly graded page wash lies below the timeline.
-/// Sample moving content at the sticky bands and dock, not across the screen.
+/// Keep the wash behind the title and settle into a neutral reading plane
+/// above the first date. The sticky dates share its tint, so they show only
+/// when rows pass beneath them.
 pub fn journal_face<E: Styled>(element: E) -> E {
-    element.bg(|| reading_tint(theme::active().canvas, 0.54))
+    let plane = || reading_tint(theme::active().canvas, material::JOURNAL_OPACITY);
+    element
+        .bg_linear_to_b()
+        .gradient_from(|| reading_tint(theme::active().canvas, 0.0))
+        .gradient_via(plane)
+        .gradient_via_position(percentage(0.20))
+        .gradient_to(plane)
 }
 
 pub fn date_band<E: Styled>(element: E) -> E {
@@ -221,6 +250,31 @@ pub fn dock_lens<E: Styled>(element: E) -> E {
         })
 }
 
+/// A still likeness of each effect for its setting. The blur runs only on
+/// that page and over shapes that never move.
+pub fn effect_bar<E: Styled>(element: E, effect: settings::VisualEffects) -> E {
+    use settings::VisualEffects;
+    let surface = || theme::active().surface;
+    match effect {
+        VisualEffects::Simple => element
+            .bg(surface)
+            .border(px(0.5))
+            .border_color(|| theme::active().line),
+        VisualEffects::Frosted => element
+            .bg(move || surface().opacity(material::DOCK_OPACITY))
+            .backdrop_blur(px(8.0))
+            .border(px(0.5))
+            .border_color(|| theme::active().line),
+        VisualEffects::Liquid => element
+            .bg(move || material::adaptive(surface(), 0.30, 0.42))
+            .backdrop_blur(px(2.0))
+            .border(px(1.0))
+            .border_color(material::adaptive(material::HIGHLIGHT, 0.80, 0.24))
+            .shadow(shadow::LENS)
+            .dark(|s| s.shadow(shadow::LENS_DARK)),
+    }
+}
+
 pub fn dialog_finish<E: Styled>(element: E) -> E {
     finish(frost(element, material::SHEET_BLUR, || {
         reading_tint(theme::active().surface, material::SHEET_OPACITY)
@@ -238,7 +292,12 @@ mod tests {
         let simple = styles(p, VisualEffects::Simple, Some(33), hex);
         let frosted = styles(p, VisualEffects::Frosted, Some(33), hex);
         let liquid = styles(p, VisualEffects::Liquid, Some(33), hex);
-        for role in ["focus", "content", "pending", "header", "date", "toolbar"] {
+        for role in ["focus", "content", "pending"] {
+            for style in [&simple, &frosted, &liquid] {
+                assert!(style[role]["backdropFilter"].is_null());
+            }
+        }
+        for role in ["header", "pinned", "date", "toolbar"] {
             assert_eq!(simple[role]["backdropFilter"], "none");
             assert!(
                 frosted[role]["backdropFilter"]
@@ -267,6 +326,7 @@ mod tests {
         assert_eq!(android12["toolbar"], frosted["toolbar"]);
         let legacy = styles(p, VisualEffects::Liquid, Some(30), hex);
         assert_eq!(legacy["header"], simple["header"]);
+        assert_eq!(legacy["pinned"], simple["pinned"]);
         assert_eq!(legacy["date"], simple["date"]);
         assert_eq!(legacy["toolbar"]["backdropFilter"], "none");
         assert_eq!(legacy["toolbar"]["glassEffect"], "none");

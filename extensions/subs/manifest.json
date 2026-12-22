@@ -1,7 +1,7 @@
 {
   "id": "subs",
   "name": "固定支出管理",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "api": "4",
   "slots": [
     "today-cards",

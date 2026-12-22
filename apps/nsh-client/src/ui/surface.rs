@@ -282,8 +282,8 @@ mod tests {
                 _ => {}
             }
         }
-        // One card, toolbar button, group, header,
-        // sheet, sticky date, composer, dock and photo button. No timeline or per-row blur.
-        assert_eq!(samples.len(), 9);
+        // One toolbar button, header, sheet, sticky date, composer, dock and
+        // photo button. No card, group, timeline or per-row blur.
+        assert_eq!(samples.len(), 7);
     }
 }

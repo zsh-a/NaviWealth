@@ -1062,6 +1062,7 @@ export function Page(props: NativePageProps) {
         return s ? date(s) : null;
       }}
       pinTitle
+      tab="today"
       actions={
         <>
           <IconAction

@@ -295,7 +295,11 @@ function Metrics(props: {
             goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
           />
           <If when={lead()?.id === "intake" && (inspected() || lead()?.note) && lead()?.coverage}>
-            {(summary) => <Footnote>{summary()}</Footnote>}
+            {(summary) => (
+              <View style={{ marginHorizontal: -4.5 }}>
+                <Footnote>{summary()}</Footnote>
+              </View>
+            )}
           </If>
         </FocusBand>
         <View style={{ height: 8 }} />

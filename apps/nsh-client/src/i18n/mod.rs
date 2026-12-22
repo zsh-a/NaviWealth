@@ -446,7 +446,7 @@ impl Strings {
     /// What `grams` of a food hold, as its editor shows it.
     pub fn portion(&self, grams: f64, kcal: f64) -> String {
         if self.zh() {
-            format!("{} 克 · {} 千卡", format::grams(grams), format::kcal(kcal))
+            format!("{} 克 · {} kcal", format::grams(grams), format::kcal(kcal))
         } else {
             format!("{} g · {} kcal", format::grams(grams), format::kcal(kcal))
         }

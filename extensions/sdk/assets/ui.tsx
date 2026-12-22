@@ -309,6 +309,7 @@ export function Page(props: Children & { title: string; toolbar?: ActionProps[] 
   return (
     <Screen
       pinTitle
+      tab="assets"
       title={props.title}
       actions={props.toolbar?.map((item) => (
         <IconAction

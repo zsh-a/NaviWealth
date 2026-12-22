@@ -15,6 +15,7 @@ import {
   IconAction,
   Note,
   PillSwitch,
+  PinnedEdge,
   palette,
   pressed,
   Row,
@@ -25,6 +26,7 @@ import {
   TabPlaceholder,
   Tabs,
   textStyle,
+  useReading,
 } from "naviwealth-sdk/ui";
 import type { Accessor } from "nsh";
 import {
@@ -112,6 +114,8 @@ function Timeline(props: {
   const filterOpen = signal(false);
   const rangeOpen = signal(false);
   const typing = signal(false);
+  // Only the tab has a pinned title above its filters.
+  const headerHeight = signal(props.scope.type === "tab" ? 48 : 0);
   const tabsHeight = signal(48);
   const yearOpen = signal(false);
   const toolsOpen = signal(false);
@@ -276,6 +280,10 @@ function Timeline(props: {
     toolsOpen.set(false);
     rangeOpen.set(false);
     filterOpen.set(!filterOpen());
+    if (filterOpen() && !focus) {
+      // Search replaces the timeline, so start from its first result.
+      top?.reveal({ vertical: "start", animated: !reduceMotion() });
+    }
   }
   function toggleTools() {
     filterOpen.set(false);
@@ -395,11 +403,12 @@ function Timeline(props: {
           extension={ID}
           scope={JSON.stringify(props.scope)}
           record={JSON.stringify(item().row.record)}
-          height={124}
+          height={72}
         />
       </If>
     </JournalRow>
   );
+  const reading = useReading(focus ? undefined : "records");
   const body = () => (
     <View
       ref={settleTools}
@@ -409,57 +418,64 @@ function Timeline(props: {
       {props.error && <Note error>{props.error}</Note>}
       {clockError() && <Note error>{clockError()}</Note>}
       {anchorError() && <Note error>{tr("暂时无法在时间线内定位日期，可以打开单日记录。")}</Note>}
-      {toolsOpen() && (
-        <View testID="extension-record-tools-panel">
-          <Surface padding={10} gap={2} radius={18}>
-            <Row>
-              {quickExpense()}
-              <Action
-                label={addLabel()}
-                leading={<DesignIcon icon="plus" tone="accent" size={16} />}
-                variant="quiet"
-                size="compact"
-                id="new-entry"
-                run={add}
-              />
-              <Action
-                label={tr("导入账单")}
-                leading={<DesignIcon icon="import" tone="accent" size={16} />}
-                size="compact"
-                id="statement-import"
-                run={() => utility({ type: "statement-import" })}
-              />
-            </Row>
-            {!focus && (
-              <Action
-                id="year-overview"
-                label={tr("年度热力图")}
-                variant="quiet"
-                leading={<DesignIcon icon="calendar" tone="accent" size={16} />}
-                disabled={!to()}
-                run={() => {
-                  toolsOpen.set(false);
-                  yearOpen.set(true);
-                }}
-              />
-            )}
-          </Surface>
-        </View>
-      )}
       <View
         testID="records-kind-strip"
         onLayout={(e) => tabsHeight.set(e.bounds.size.height)}
         style={{
           position: "sticky",
-          top: 0,
+          top: headerHeight(),
           zIndex: 3,
           paddingVertical: 4,
           // The pinned filters and day navigation can cross a full-width photo.
-          ...glassStyle(p(), "date"),
+          // Older hosts report no scroll state, so the filters stay covered there.
+          ...(focus || !p().glass?.pinned
+            ? glassStyle(p(), "date")
+            : reading()
+              ? glassStyle(p(), "pinned")
+              : { backgroundColor: "transparent" }),
           marginHorizontal: -p().gutter,
           paddingHorizontal: p().gutter,
         }}
       >
+        {/* Stay within reach without giving up the place in the timeline. */}
+        {toolsOpen() && (
+          <View testID="extension-record-tools-panel" style={{ paddingBottom: 8 }}>
+            <Surface padding={10} gap={2} radius={18}>
+              <Row>
+                {quickExpense()}
+                <Action
+                  label={addLabel()}
+                  leading={<DesignIcon icon="plus" tone="accent" size={16} />}
+                  variant="quiet"
+                  size="compact"
+                  id="new-entry"
+                  run={add}
+                />
+                <Action
+                  label={tr("导入账单")}
+                  leading={<DesignIcon icon="import" tone="accent" size={16} />}
+                  size="compact"
+                  id="statement-import"
+                  run={() => utility({ type: "statement-import" })}
+                />
+              </Row>
+              {!focus && (
+                <Action
+                  id="year-overview"
+                  label={tr("年度热力图")}
+                  variant="quiet"
+                  leading={<DesignIcon icon="calendar" tone="accent" size={16} />}
+                  disabled={!to()}
+                  run={() => {
+                    toolsOpen.set(false);
+                    yearOpen.set(true);
+                    top?.reveal({ vertical: "start", animated: !reduceMotion() });
+                  }}
+                />
+              )}
+            </Surface>
+          </View>
+        )}
         {focus && (
           <View
             testID="record-day-navigation"
@@ -834,12 +850,13 @@ function Timeline(props: {
                     <View
                       style={{
                         position: "sticky",
-                        top: tabsHeight(),
+                        top: headerHeight() + tabsHeight(),
                         zIndex: 1,
                         ...glassStyle(p(), "date"),
                         ...(!sampling() ? { backdropFilter: "none" as const } : {}),
                       }}
                     >
+                      <PinnedEdge visible={sampling()} />
                       <If
                         when={group().detail}
                         else={
@@ -900,6 +917,9 @@ function Timeline(props: {
         title={tr("记录")}
         context={calendarButton()}
         actions={toolbar()}
+        pinTitle
+        tab="records"
+        onHeaderHeight={headerHeight.set}
         testID="native-records-overview"
       >
         {body()}

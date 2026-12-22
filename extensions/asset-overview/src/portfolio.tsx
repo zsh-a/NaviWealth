@@ -208,6 +208,8 @@ function PortfolioTotals(props: HeroProps): JSX.Element {
                   alignItems: "center",
                   flexWrap: "wrap",
                   gap: 4,
+                  // The link keeps its 48 pt target inside the card's inset.
+                  marginTop: -12,
                 }}
               >
                 <DesignText variant="label" tone="muted">

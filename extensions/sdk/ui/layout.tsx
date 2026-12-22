@@ -1,7 +1,9 @@
-import { DesignNotices, DesignSurface, DesignTitle } from "naviwealth/native";
+import { Design, DesignNotices, DesignSurface, DesignTitle } from "naviwealth/native";
 import { computed, fontScale, platform, signal, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh/types";
+import type { PageTab } from "../contracts/scope";
 import type { GlassRole, Palette } from "../palette";
+import { duration } from "./motion";
 import {
   type Children,
   DesignText,
@@ -15,12 +17,44 @@ import {
 /** The material belongs on the sticky view, not a child that scrolls under it. */
 export function glassStyle(p: Palette, role: GlassRole) {
   if (platform.os === "android" && Number(platform.version) < 31) {
-    if (role === "header" || role === "date") {
+    if (role === "header" || role === "pinned" || role === "date") {
       return { backgroundColor: p.canvas };
     }
   }
   // Independently installed Store panels also run on the first API 4 hosts.
   return p.glass?.[role] ?? { backgroundColor: p.group };
+}
+
+/** True once content passes under the tab's pinned header. Older hosts have
+ * no such signal, so their header keeps one finish throughout. */
+export function useReading(tab?: PageTab) {
+  if (!tab || typeof Design.reading !== "function") {
+    return () => false;
+  }
+  const current = computed(async () => Design.reading(tab));
+  return () => current()?.() ?? false;
+}
+
+/** Fades rows out below a pinned header. Its parent must be the sticky view. */
+export function PinnedEdge(props: { visible: boolean }) {
+  const p = palette();
+  return (
+    <View
+      accessibilityElementsHidden
+      style={{
+        ...p().glass?.pinnedEdge,
+        pointerEvents: "none",
+        position: "absolute",
+        top: "100%",
+        left: 0,
+        right: 0,
+        height: 12,
+        opacity: props.visible ? 1 : 0,
+        transitionProperty: "opacity",
+        transitionDuration: duration("control"),
+      }}
+    />
+  );
 }
 
 /** Use the native host’s surfaces for independent objects and overlays. */
@@ -76,16 +110,24 @@ export function Screen(
   props: Children & {
     title: string;
     context?: JSX.Element;
+    /** A control with its own track, beside the toolbar rather than in it. */
+    control?: JSX.Element;
     actions?: JSX.Element;
     testID?: string;
     pinTitle?: boolean;
+    /** The main tab whose scroll position drives the pinned header. */
+    tab?: PageTab;
+    /** The header's height, for a control pinned directly below it. */
+    onHeaderHeight?: (height: number) => void;
     notices?: "none";
   },
 ) {
   const p = palette();
+  const reading = useReading(props.pinTitle ? props.tab : undefined);
   return (
     <View testID={props.testID} style={{ paddingHorizontal: p().gutter, paddingTop: 4 }}>
       <View
+        onLayout={(e) => props.onHeaderHeight?.(e.bounds.size.height)}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -94,11 +136,14 @@ export function Screen(
           position: props.pinTitle ? "sticky" : "relative",
           top: 0,
           zIndex: 2,
-          ...glassStyle(p(), "header"),
+          ...glassStyle(p(), reading() ? "pinned" : "header"),
+          transitionProperty: "background-color",
+          transitionDuration: duration("control"),
           marginHorizontal: -p().gutter,
           paddingHorizontal: p().gutter,
         }}
       >
+        {props.pinTitle && <PinnedEdge visible={reading()} />}
         <View
           style={{
             flex: 1,
@@ -112,6 +157,7 @@ export function Screen(
           <DesignTitle title={props.title} pinned={!!props.pinTitle} />
           {props.context}
         </View>
+        {props.control}
         <View
           style={{
             flexDirection: "row",

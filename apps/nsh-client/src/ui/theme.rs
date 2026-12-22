@@ -142,8 +142,8 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     positive: rgb(0x16694A, 0x9AD8BB),
     positive_soft: rgb(0xE1EFE8, 0x13261E),
     protein: rgb(0x167460, 0x62D0B4),
-    carbs: rgb(0x63B3A0, 0x388573),
-    fat: rgb(0xB4DDD3, 0x224D43),
+    carbs: rgb(0x63B3A0, 0x4FA08C),
+    fat: rgb(0xB4DDD3, 0x3F7B6C),
     allocation: [
         rgb(0x115D4C, 0x9DE8D4),
         rgb(0x3D8B79, 0x6FB1A0),
@@ -186,8 +186,8 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
     positive: rgb(0x166647, 0x9AD8BB),
     positive_soft: rgb(0xE1EFE6, 0x16271F),
     protein: rgb(0x9A5B14, 0xE2AA5A),
-    carbs: rgb(0xC69354, 0x9A6F37),
-    fat: rgb(0xE3C9A5, 0x5B4324),
+    carbs: rgb(0xC69354, 0xB98645),
+    fat: rgb(0xE3C9A5, 0x87683E),
     allocation: [
         rgb(0x7A460A, 0xF2CA8A),
         rgb(0xA67437, 0xB89362),
@@ -230,8 +230,8 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
     positive: rgb(0x16694A, 0x9AD8BB),
     positive_soft: rgb(0xE1EFE8, 0x13261E),
     protein: rgb(0xB3493D, 0xEC9187),
-    carbs: rgb(0xD5857B, 0xA4544C),
-    fat: rgb(0xECC0BA, 0x623430),
+    carbs: rgb(0xD5857B, 0xCE7068),
+    fat: rgb(0xECC0BA, 0xA25A54),
     allocation: [
         rgb(0x94362C, 0xF7BCB5),
         rgb(0xBC6A60, 0xBF8680),
@@ -274,8 +274,8 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     positive: iris::POSITIVE,
     positive_soft: iris::POSITIVE_SOFT,
     protein: rgb(0x2D3340, 0xC6CDD9),
-    carbs: rgb(0x767E8E, 0x7A8294),
-    fat: rgb(0xB8BFC9, 0x444A57),
+    carbs: rgb(0x767E8E, 0x8B93A5),
+    fat: rgb(0xB8BFC9, 0x696F7D),
     allocation: [
         rgb(0x1E222B, 0xE2E7F0),
         rgb(0x4E5563, 0xACB3C2),
@@ -388,10 +388,10 @@ pub mod iris {
     /// Energy from protein: the full accent. The macronutrients are three
     /// steps of one accent ramp, so the ring reads as one quiet figure.
     pub const PROTEIN: AdaptiveColor = ACCENT;
-    /// Energy from carbohydrates: the accent at about 58%.
-    pub const CARBS: AdaptiveColor = c(0x8C93E3, 0x4A51A6);
-    /// Energy from fat: the accent at about 28%, lifted in dark for legibility.
-    pub const FAT: AdaptiveColor = c(0xC6CAF2, 0x2E3266);
+    /// Energy from carbohydrates: a step below the accent.
+    pub const CARBS: AdaptiveColor = c(0x8C93E3, 0x7C85DA);
+    /// Energy from fat: the quietest step, still 3:1 on a dark sheet.
+    pub const FAT: AdaptiveColor = c(0xC6CAF2, 0x616AB3);
     /// Distinct category hues, independent of the gain and loss colors.
     pub const ALLOCATION: [AdaptiveColor; 6] = [
         c(0x495DB0, 0x98ACFF),
@@ -627,8 +627,13 @@ pub mod material {
     pub const DOCK_OPACITY: f32 = 0.74;
     // Let the fixed light continue through the title at rest.
     pub const HEADER_OPACITY: f32 = 0.05;
-    pub const DATE_OPACITY: f32 = 0.90;
-    pub const SHEET_OPACITY: f32 = 0.87;
+    /// A header with content moving under it. Close to opaque, so it meets
+    /// the status inset, which has no content to sample, without a seam.
+    pub const PINNED_OPACITY: f32 = 0.94;
+    /// The timeline's reading plane, below its fading top.
+    pub const JOURNAL_OPACITY: f32 = 0.92;
+    pub const DATE_OPACITY: f32 = 0.94;
+    pub const SHEET_OPACITY: f32 = 0.95;
 }
 
 /// Text roles.
@@ -833,6 +838,17 @@ mod tests {
                         "theme={theme:?} lens dark={dark} ratio={ratio:.2}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn macro_shares_stand_out_on_a_dark_sheet() {
+        for theme in crate::features::settings::preferences::Theme::ALL {
+            let p = super::palette_for(theme);
+            for (name, part) in [("protein", p.protein), ("carbs", p.carbs), ("fat", p.fat)] {
+                let ratio = contrast(packed(part, true), packed(p.surface, true));
+                assert!(ratio >= 3.0, "{theme:?} {name} ratio={ratio:.2}");
             }
         }
     }

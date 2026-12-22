@@ -270,18 +270,6 @@ pub(super) fn composer(
                 })
         })
         .gap_2()
-        .child(
-            view()
-                .absolute()
-                .left(px(0.))
-                .right(px(0.))
-                .top(px(-18.))
-                .h(px(24.))
-                .pointer_events(PointerEvents::None)
-                .bg_linear_to_b()
-                .gradient_from(|| color::canvas().opacity(0.))
-                .gradient_to(|| color::canvas().opacity(0.86)),
-        )
         .child(delivery::options(choosing, explained, input, error))
         .child(delivery::waiting(error))
         .child(when(

@@ -113,16 +113,15 @@ export function Page(props: NativePageProps) {
       title={tr("回顾")}
       testID="native-review-overview"
       pinTitle
+      tab="review"
+      control={headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}
       actions={
-        <>
-          {headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}
-          <IconAction
-            icon="settings"
-            label={tr("设置")}
-            id="settings"
-            run={() => run({ type: "open-settings" })}
-          />
-        </>
+        <IconAction
+          icon="settings"
+          label={tr("设置")}
+          id="settings"
+          run={() => run({ type: "open-settings" })}
+        />
       }
     >
       {body()}

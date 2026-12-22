@@ -11,9 +11,17 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, FocusBand, useLoadingHint, useSwitchHint } from "naviwealth-sdk/ui";
+import {
+  Action,
+  DesignText,
+  FocusBand,
+  palette,
+  toneColor,
+  useLoadingHint,
+  useSwitchHint,
+} from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, fontScale, View } from "nsh";
+import { computed, fontScale, Text, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 
@@ -58,6 +66,7 @@ function percentChange(change: string, baseline: string): string | null {
   return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${tenths / 10n}.${tenths % 10n}%`;
 }
 export function Comparison(props: PeriodComparison) {
+  const p = palette();
   const tone = computed(() => {
     const amount = BigInt(props.value);
     return amount > 0n ? "gain" : amount < 0n ? "loss" : "muted";
@@ -67,12 +76,13 @@ export function Comparison(props: PeriodComparison) {
     <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
       <DesignText
         variant="subhead"
-        tone={tone()}
+        tone="muted"
         accessibilityLabel={tr("较 %{from}：%{v}", {
           from: props.from,
           v: signedNativeAmount(props.value, props.currency),
         })}
       >
+        {/* Color the signed change, not the date it is measured from. */}
         {tr("较 %{v}：%{v1}", {
           v: civilDate(
             props.from,
@@ -80,8 +90,11 @@ export function Comparison(props: PeriodComparison) {
             false,
             props.day.slice(0, 4) !== props.from.slice(0, 4),
           ),
-          v1: displayAmount(props.value, props.currency, true),
+          v1: "",
         })}
+        <Text style={{ color: toneColor(p(), tone()) }}>
+          {displayAmount(props.value, props.currency, true)}
+        </Text>
       </DesignText>
       {percent() && (
         <DesignText variant="caption" tone={tone()}>

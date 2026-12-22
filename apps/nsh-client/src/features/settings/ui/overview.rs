@@ -522,15 +522,28 @@ pub(crate) fn appearance_page() -> NavPage {
             ))
             .child(section(
                 || copy("Visual effects", "视觉效果"),
-                view().py_2().child(segmented(
-                    vec![
-                        Segment::new(VisualEffects::Simple, || copy("Simple", "简洁").into()),
-                        Segment::new(VisualEffects::Frosted, || copy("Frosted", "磨砂").into()),
-                        Segment::new(VisualEffects::Liquid, || copy("Liquid", "通透").into()),
-                    ],
-                    settings::visual_effects,
-                    |choice| settings::edit_or_notify(|s| s.visual_effects = choice),
-                )),
+                view()
+                    .py_3()
+                    .gap_3()
+                    .child(
+                        view().flex_row().gap_3().children(
+                            [
+                                VisualEffects::Simple,
+                                VisualEffects::Frosted,
+                                VisualEffects::Liquid,
+                            ]
+                            .map(effect_sample),
+                        ),
+                    )
+                    .child(segmented(
+                        vec![
+                            Segment::new(VisualEffects::Simple, || copy("Simple", "简洁").into()),
+                            Segment::new(VisualEffects::Frosted, || copy("Frosted", "磨砂").into()),
+                            Segment::new(VisualEffects::Liquid, || copy("Liquid", "通透").into()),
+                        ],
+                        settings::visual_effects,
+                        |choice| settings::edit_or_notify(|s| s.visual_effects = choice),
+                    )),
             ))
             .child(section(
                 || copy("Color theme", "主题配色"),
@@ -560,56 +573,132 @@ fn appearance_sample(dark: bool) -> impl IntoElement {
     let tone = move |role: fn(&crate::ui::theme::ThemePalette) -> AdaptiveColor| {
         fixed_color(role(crate::ui::theme::active()), dark)
     };
+    let choice = if dark {
+        settings::Appearance::Dark
+    } else {
+        settings::Appearance::Light
+    };
+    let chosen = move || settings::appearance() == choice;
+    sample_tile(
+        if dark {
+            "appearance-sample-dark"
+        } else {
+            "appearance-sample-light"
+        },
+        chosen,
+        move || settings::edit_or_notify(|s| s.appearance = choice),
+    )
+    .p_3()
+    .gap_2()
+    .bg(move || tone(|p| p.canvas))
+    .style_when(move || !chosen(), move |s| s.border_color(tone(|p| p.line)))
+    .child(
+        view()
+            .w(relative(0.65))
+            .h(px(7.0))
+            .rounded_full()
+            .bg(move || tone(|p| p.ink)),
+    )
+    .child(
+        view()
+            .rounded(px(8.0))
+            .p_2()
+            .gap_2()
+            .bg(move || tone(|p| p.surface))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        view()
+                            .size(px(12.0))
+                            .rounded_full()
+                            .bg(move || tone(|p| p.accent)),
+                    )
+                    .child(
+                        view()
+                            .flex_1()
+                            .h(px(5.0))
+                            .rounded_full()
+                            .bg(move || tone(|p| p.muted)),
+                    ),
+            )
+            .child(
+                view()
+                    .h(px(4.0))
+                    .w(relative(0.7))
+                    .rounded_full()
+                    .bg(move || tone(|p| p.line)),
+            ),
+    )
+}
+
+/// A picture of one choice. The labelled control below names the same choice
+/// for screen readers.
+fn sample_tile(
+    id: &'static str,
+    chosen: impl Fn() -> bool + Copy + 'static,
+    choose: impl Fn() + 'static,
+) -> View {
     view()
+        .test_id(id)
+        .on_press(move || {
+            if !chosen() {
+                crate::ui::haptics::selection();
+                choose();
+            }
+        })
+        .active(|s| s.opacity(0.78))
         .flex_1()
         .min_w(px(0.0))
-        .rounded(px(12.0))
-        .p_3()
-        .gap_2()
-        .bg(move || tone(|p| p.canvas))
-        .border(px(0.5))
-        .border_color(move || tone(|p| p.line))
-        .child(
-            view()
-                .w(relative(0.65))
-                .h(px(7.0))
-                .rounded_full()
-                .bg(move || tone(|p| p.ink)),
-        )
-        .child(
-            view()
-                .rounded(px(8.0))
-                .p_2()
-                .gap_2()
-                .bg(move || tone(|p| p.surface))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            view()
-                                .size(px(12.0))
-                                .rounded_full()
-                                .bg(move || tone(|p| p.accent)),
-                        )
-                        .child(
-                            view()
-                                .flex_1()
-                                .h(px(5.0))
-                                .rounded_full()
-                                .bg(move || tone(|p| p.muted)),
-                        ),
-                )
-                .child(
-                    view()
-                        .h(px(4.0))
-                        .w(relative(0.7))
-                        .rounded_full()
-                        .bg(move || tone(|p| p.line)),
-                ),
-        )
+        .rounded(px(crate::ui::theme::radius::WELL))
+        .border(px(1.5))
+        .border_color(move || {
+            let p = crate::ui::theme::active();
+            if chosen() { p.accent } else { p.line }
+        })
         .accessibility_elements_hidden(true)
+}
+
+/// One bar over the same still shapes. It is drawn, not sampled, so all three
+/// looks stay visible whichever effect is on.
+fn effect_sample(effect: settings::VisualEffects) -> impl IntoElement {
+    use crate::ui::{material, theme::active};
+    use settings::VisualEffects;
+    let shape = |left: f32, size: f32, tint: fn() -> AdaptiveColor| {
+        view()
+            .absolute()
+            .top(px(26.0 - size / 2.0))
+            .left(relative(left))
+            .size(px(size))
+            .rounded_full()
+            .bg(tint)
+    };
+    sample_tile(
+        match effect {
+            VisualEffects::Simple => "effect-sample-simple",
+            VisualEffects::Frosted => "effect-sample-frosted",
+            VisualEffects::Liquid => "effect-sample-liquid",
+        },
+        move || settings::visual_effects() == effect,
+        move || settings::edit_or_notify(|s| s.visual_effects = effect),
+    )
+    .h(px(64.0))
+    .overflow_hidden()
+    .bg(|| active().canvas)
+    .child(shape(0.14, 30.0, || active().accent))
+    .child(shape(0.52, 36.0, || active().carbs))
+    .child(material::effect_bar(
+        view()
+            .absolute()
+            .left(px(8.0))
+            .right(px(8.0))
+            .top(px(24.0))
+            .h(px(28.0))
+            .rounded_full(),
+        effect,
+    ))
 }
 
 fn theme_row(choice: settings::Theme) -> impl IntoElement {

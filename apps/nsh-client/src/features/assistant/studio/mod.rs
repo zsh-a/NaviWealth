@@ -141,6 +141,22 @@ impl Lens {
         lens.label = lens.label.chars().take(120).collect();
         lens.valid().then_some(lens)
     }
+    /// Records opens on the longest window a package may read.
+    fn whole_history(&self) -> bool {
+        self.source == "records"
+            && self.current.is_some_and(|s| {
+                s.from
+                    .plus_days(crate::features::assistant::reports::MAX_REPORT_DAYS - 1)
+                    <= s.to
+            })
+    }
+    fn unfiltered(&self) -> bool {
+        serde_json::from_str::<Value>(&self.selection).is_ok_and(|v| {
+            v["search"].as_str().is_none_or(str::is_empty)
+                && v["weights_only"] != true
+                && v["kinds"].as_array().is_none_or(|kinds| kinds.len() != 1)
+        })
+    }
     pub fn remember(self) {
         global::<Views>().update(|v| match self.source.as_str() {
             "records" => v.records = Some(self),
@@ -150,10 +166,13 @@ impl Lens {
     }
     pub fn title(&self) -> String {
         let mut out = self.label.clone();
-        if let Some(s) = self.current {
-            out.push_str(&format!(" · {}", s.from));
+        if let Some(s) = self.current.filter(|_| !self.whole_history()) {
+            let text = crate::i18n::s();
+            let years = s.from.0.year() != s.to.0.year()
+                || s.to.0.year() != crate::infrastructure::clock::today().0.year();
+            out.push_str(&format!(" · {}", text.axis_date(s.from, years)));
             if s.from != s.to {
-                out.push_str(&format!(" – {}", s.to));
+                out.push_str(&format!(" – {}", text.axis_date(s.to, years)));
             }
         }
         if let Some(c) = self.currency {
@@ -192,7 +211,8 @@ fn page_lens(tab: Tab) -> Option<Lens> {
     match tab {
         Tab::Today => None,
         Tab::Review => v.review,
-        Tab::Records => v.records,
+        // The unfiltered timeline is not a choice the owner made.
+        Tab::Records => v.records.filter(|l| !(l.whole_history() && l.unfiltered())),
         Tab::Assets => v.assets.or_else(|| {
             Some(Lens::object(
                 "assets",
@@ -726,5 +746,36 @@ impl Report {
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod lens_tests {
+    use super::*;
+
+    fn records(from: &str, kinds: Value) -> Lens {
+        let mut lens = Lens::object(
+            "records",
+            "Records".into(),
+            json!({"kinds": kinds, "search": null, "weights_only": false}).to_string(),
+        );
+        lens.current = Some(Span {
+            from: from.parse().unwrap(),
+            to: "2026-12-05".parse().unwrap(),
+        });
+        lens
+    }
+
+    #[test]
+    fn only_a_chosen_records_view_counts_as_context() {
+        let all = records("2016-11-28", json!([]));
+        assert!(all.whole_history() && all.unfiltered());
+        assert_eq!(all.title(), "Records");
+
+        let meals = records("2016-11-28", json!(["meal"]));
+        assert!(meals.whole_history() && !meals.unfiltered());
+
+        let month = records("2026-11-06", json!([]));
+        assert!(!month.whole_history() && month.unfiltered());
     }
 }
