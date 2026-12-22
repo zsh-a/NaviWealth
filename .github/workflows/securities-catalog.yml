@@ -1,18 +1,25 @@
 name: securities-catalog
 
-# Bakes the catalog from the committed source CSVs and publishes it to the
+# Publishes weekly upstream data or explicitly committed CSVs to the
 # rolling `securities-catalog` GitHub Release. Installed apps poll its
 # catalog-manifest.json, so listing refreshes ship without a new app release.
 # The tag does not match the app release trigger (v*) and the release is a
 # prerelease that is never marked latest, so the APK self-update manifest at
 # releases/latest is unaffected.
 on:
+  schedule:
+    - cron: "17 0 * * 0" # Sunday 08:17 Asia/Shanghai
   push:
     branches: [main]
     paths:
       - tool/asset_catalog/sources/**
-      - .github/workflows/securities-catalog.yml
+
   workflow_dispatch:
+    inputs:
+      refresh:
+        description: Fetch live listings instead of publishing committed CSVs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,16 +35,36 @@ jobs:
   publish:
     name: publish catalog
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
+    env:
+      REFRESH: ${{ github.event_name == 'schedule' || inputs.refresh == true }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Bake the catalog from committed sources
+        if: env.REFRESH != 'true'
         run: ./tool/build-asset-catalog.sh
+      - name: Load the last published catalog for per-market recovery
+        if: env.REFRESH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download "$CATALOG_TAG" -R "$GITHUB_REPOSITORY" -p catalog-manifest.json
+          asset="$(jq -er '.asset | select(test("^securities-[a-zA-Z0-9.-]+$"))' catalog-manifest.json)"
+          gh release download "$CATALOG_TAG" -R "$GITHUB_REPOSITORY" -p "$asset"
+          gzip -dc "$asset" > previous.ndjson
+      - name: Refresh upstream listings
+        if: env.REFRESH == 'true'
+        run: |
+          python3 -m pip install -r tool/asset_catalog/requirements.txt
+          python3 -m tool.asset_catalog.refresh "$RUNNER_TEMP/previous.ndjson"
       - name: Validate and package the baked catalog
         run: python3 -m tool.asset_catalog.publish --output "$RUNNER_TEMP/catalog"
       - name: Upload to rolling release
