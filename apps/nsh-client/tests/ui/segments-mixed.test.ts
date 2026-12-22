@@ -57,6 +57,9 @@ test("segmented controls preview without committing until release", async () => 
   await app.press(week);
   await app.waitFor("text:Last week");
 
+  // Settings opens from Today.
+  await app.press("label:Today");
+  await app.waitFor("label:Settings");
   await app.press("label:Settings");
   await app.press("label:/^Appearance, /");
   const lightInk = app.spanStyle("text:Appearance").color;
