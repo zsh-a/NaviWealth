@@ -134,7 +134,7 @@ const JADE_PALETTE: ThemePalette = ThemePalette {
     action: rgb(0x156E5B, 0x167460),
     action_pressed: rgb(0x105D4C, 0x116250),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
-    on_glass_muted: rgb(0x364440, 0xD2E2DC),
+    on_glass_muted: rgb(0x3E4D49, 0xCCDCD6),
     danger: iris::DANGER,
     danger_soft: iris::DANGER_SOFT,
     caution: iris::CAUTION,
@@ -178,7 +178,7 @@ const PARCHMENT_PALETTE: ThemePalette = ThemePalette {
     action: rgb(0x8C510F, 0x945611),
     action_pressed: rgb(0x77430B, 0x7E480D),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
-    on_glass_muted: rgb(0x463E35, 0xE2D9CE),
+    on_glass_muted: rgb(0x50473E, 0xDFD6CB),
     danger: rgb(0x9E352C, 0xF0ADA3),
     danger_soft: rgb(0xF7E5E2, 0x2E1815),
     caution: rgb(0x7A4F09, 0xE9C98F),
@@ -222,7 +222,7 @@ const TERRACOTTA_PALETTE: ThemePalette = ThemePalette {
     action: rgb(0xA63F34, 0xAD4439),
     action_pressed: rgb(0x90342A, 0x97382E),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
-    on_glass_muted: rgb(0x473937, 0xE3D6D4),
+    on_glass_muted: rgb(0x554644, 0xE1D4D2),
     danger: rgb(0x9E352C, 0xF0ADA3),
     danger_soft: rgb(0xF7E5E2, 0x2E1815),
     caution: rgb(0x7A520B, 0xE9C98F),
@@ -266,7 +266,7 @@ const GRAPHITE_PALETTE: ThemePalette = ThemePalette {
     action: rgb(0x252A34, 0x4B5364),
     action_pressed: rgb(0x1B1F27, 0x3E4554),
     on_action: rgb(0xFFFFFF, 0xFFFFFF),
-    on_glass_muted: rgb(0x3B404A, 0xD8DCE4),
+    on_glass_muted: rgb(0x454A55, 0xD2D6DF),
     danger: iris::DANGER,
     danger_soft: iris::DANGER_SOFT,
     caution: iris::CAUTION,
@@ -374,7 +374,7 @@ pub mod iris {
 
     /// Navigation ink stays legible on the locally sampled glass even when
     /// the scrolling content is a bright photo or dark chart.
-    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x30394A, 0xDCE3F0);
+    pub const ON_GLASS_MUTED: AdaptiveColor = c(0x3F4A5C, 0xD2DAE8);
     /// Destructive actions and errors.
     pub const DANGER: AdaptiveColor = c(0xA2382F, 0xF0ADA3);
     pub const DANGER_SOFT: AdaptiveColor = c(0xF7E6E4, 0x2A1715);

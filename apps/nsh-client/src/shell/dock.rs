@@ -21,6 +21,7 @@ pub(crate) fn bar_height() -> f32 {
 /// Clear reading space between the final row and the raised surface.
 pub(crate) const CONTENT_CLEARANCE: f32 = 16.0;
 const ACTION_SIDE: f32 = 52.0;
+const ICON_SIDE: f32 = 19.0;
 fn gutter() -> f32 {
     if window().width.0 < 360.0 || font_scale() > 1.15 {
         10.0
@@ -30,6 +31,10 @@ fn gutter() -> f32 {
 }
 /// The bar's padding around the lens.
 const PAD: f32 = 4.0;
+/// How far the lens stands in from the tab it marks.
+const LENS_INSET: f32 = 2.0;
+/// How far the lens grows under the finger.
+const LENS_LIFT: f32 = 1.04;
 fn slot_width(width: f32) -> f32 {
     (width - 2.0 * PAD).max(1.0) / Tab::ALL.len() as f32
 }
@@ -173,7 +178,7 @@ pub(crate) fn dock() -> impl IntoElement {
                                 .p(px(PAD))
                                 .test_id("floating-dock-bar")
                                 .style_with(material::dock_face)
-                                .child(lens(origin, pressed, offset, stretch))
+                                .children(lens(origin, pressed, offset, stretch))
                                 .children(Tab::ALL.into_iter().map(|tab_of| {
                                     tab_item(
                                         tab_of,
@@ -246,7 +251,7 @@ fn lens(
     pressed: Signal<Option<Tab>>,
     offset: AnimatedValue,
     stretch: AnimatedValue,
-) -> impl IntoElement {
+) -> [View; 2] {
     // Only the optical layer moves. Hit areas and label baselines stay fixed.
     let lift = animated_value(0.0);
     let down = computed(move || pressed.get().is_some());
@@ -258,29 +263,32 @@ fn lens(
             lift.spring(if down.get() { 1.0 } else { 0.0 }, motion::PRESS);
         }
     });
-    view()
-        .absolute()
-        .pointer_events(PointerEvents::None)
-        .accessibility_elements_hidden(true)
-        // A single measured slot supplies the width. Crossing a label never
-        // retargets layout or starts a second animation under the finger.
-        .follow(move || Some(origin))
-        .top(px(PAD))
-        .bottom(px(PAD))
-        .test_id("floating-dock-lens")
-        .style_with(material::dock_lens)
-        .bind_translate_x(&offset)
-        .bind_transform(
-            TransformKind::ScaleX,
-            &lift.interpolate(&[0.0, 1.0], &[1.0, 1.085]).add(&stretch),
-        )
-        .bind_transform(
-            TransformKind::ScaleY,
-            &lift
-                .interpolate(&[0.0, 1.0], &[1.0, 1.085])
-                .sub(&stretch.mul(0.35)),
-        )
-        .bind_translate_y(&lift.interpolate(&[0.0, 1.0], &[0.0, -1.5]))
+    let grow = lift.interpolate(&[0.0, 1.0], &[1.0, LENS_LIFT]);
+    let layer = move || {
+        view()
+            .absolute()
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true)
+            // A single measured slot supplies the width. Crossing a label never
+            // retargets layout or starts a second animation under the finger.
+            // Only the native side knows it, so a nested layer would be empty.
+            .follow(move || Some(origin))
+            .top(px(PAD + LENS_INSET))
+            .bottom(px(PAD + LENS_INSET))
+            .bind_translate_x(&offset)
+            .bind_transform(TransformKind::ScaleX, &grow.add(&stretch))
+            .bind_transform(TransformKind::ScaleY, &grow.sub(&stretch.mul(0.35)))
+            .bind_translate_y(&lift.interpolate(&[0.0, 1.0], &[0.0, -1.0]))
+    };
+    [
+        layer()
+            .test_id("floating-dock-lens")
+            .style_with(material::dock_lens),
+        // Glass belongs to the gesture: it fades in with the lift.
+        layer()
+            .style_with(material::dock_lens_lifted)
+            .bind_opacity(&lift),
+    ]
 }
 
 fn tab_item(
@@ -300,11 +308,27 @@ fn tab_item(
             p.on_glass_muted
         }
     };
-    let glyph = match tab_of {
-        Tab::Today => Icon::TabToday,
-        Tab::Records => Icon::TabRecords,
-        Tab::Review => Icon::TabReview,
-        Tab::Assets => Icon::TabAssets,
+    let (outline, filled) = match tab_of {
+        Tab::Today => (Icon::TabToday, Icon::TabTodayFilled),
+        Tab::Records => (Icon::TabRecords, Icon::TabRecordsFilled),
+        Tab::Review => (Icon::TabReview, Icon::TabReviewFilled),
+        Tab::Assets => (Icon::TabAssets, Icon::TabAssetsFilled),
+    };
+    // Both glyphs stay mounted, so a crossing fades instead of swapping.
+    let glyph = move |glyph: Icon, when_chosen: bool| {
+        view()
+            .absolute()
+            .inset_0()
+            .transition_opacity()
+            .duration(motion::FAST)
+            .opacity(move || {
+                if highlighted.get() == when_chosen {
+                    1.0_f32
+                } else {
+                    0.0
+                }
+            })
+            .child(icon(glyph, ICON_SIDE, tint))
     };
     tab()
         .selected(chosen)
@@ -323,15 +347,28 @@ fn tab_item(
         .flex_1()
         .h(|| px(bar_height() - 2.0 * PAD))
         .rounded_full()
-        // The lens's target: the whole tab.
-        .child(target.map(|target| view().absolute().inset_0().element_ref(&target)))
+        // The lens's target, a little narrower than the tab.
+        .child(target.map(|target| {
+            view()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(px(LENS_INSET))
+                .right(px(LENS_INSET))
+                .element_ref(&target)
+        }))
         .child(
             view()
                 .flex_1()
                 .items_center()
                 .justify_center()
                 .gap(px(2.0))
-                .child(icon(glyph, 19.0, tint))
+                .child(
+                    view()
+                        .size(px(ICON_SIDE))
+                        .child(glyph(outline, false))
+                        .child(glyph(filled, true)),
+                )
                 .child(
                     text(move || tab_name(tab_of))
                         .typo(Type::Caption)
@@ -341,6 +378,10 @@ fn tab_item(
                         .text_center()
                         .max_w(relative(1.0))
                         .font_weight(FontWeight::MEDIUM)
+                        .style_when(
+                            move || highlighted.get(),
+                            |s| s.font_weight(FontWeight::SEMIBOLD),
+                        )
                         .text_color(tint),
                 ),
         )

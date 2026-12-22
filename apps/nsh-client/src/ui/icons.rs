@@ -63,6 +63,11 @@ pub enum Icon {
     TabRecords,
     TabAssets,
     TabReview,
+    /// The chosen tab: the same outlines, filled.
+    TabTodayFilled,
+    TabRecordsFilled,
+    TabAssetsFilled,
+    TabReviewFilled,
 }
 
 impl Icon {
@@ -197,6 +202,19 @@ impl Icon {
                 r#"<path d="M12 3 21 8 12 13 3 8 12 3ZM3 12l9 5 9-5M3 16l9 5 9-5"/>"#
             }
             Icon::TabReview => r#"<path d="M5 20v-7M12 20V4M19 20V9"/>"#,
+            Icon::TabTodayFilled => {
+                r#"<path fill="currentColor" d="M4 8.4V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1.4ZM4 11.6h16V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M8 3v4M16 3v4"/>"#
+            }
+            // The holes are drawn oversize: the stroke closes in on them.
+            Icon::TabRecordsFilled => {
+                r#"<path fill="currentColor" fill-rule="evenodd" d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v15.5L12 17l-6.5 3.5V5A1.5 1.5 0 0 1 7 3.5ZM8.2 6.4h7.6v3.2H8.2ZM8.2 11h7.6v3.2H8.2Z"/>"#
+            }
+            Icon::TabAssetsFilled => {
+                r#"<path fill="currentColor" d="M12 3 21 8 12 13 3 8Z"/><path d="M3 12l9 5 9-5M3 16l9 5 9-5"/>"#
+            }
+            Icon::TabReviewFilled => {
+                r#"<path stroke-width="3.4" d="M5 19.2v-5.4M12 19.2V4.8M19 19.2V9.8"/>"#
+            }
             Icon::BookmarkFilled => {
                 r#"<path fill="currentColor" d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v15.5L12 16.5l-6.5 4V5A1.5 1.5 0 0 1 7 3.5z"/>"#
             }

@@ -229,25 +229,26 @@ pub fn dock_action<E: Styled>(element: E) -> E {
     lift(face.border(px(0.5)).border_color(material::rim()))
 }
 
+/// The chosen tab at rest: one flat tone, with nothing else to compete with
+/// its icon and label.
 pub fn dock_lens<E: Styled>(element: E) -> E {
-    element
-        .rounded_full()
-        .bg(|| theme::active().accent_soft)
-        .style_when(material::rich, |s| {
-            // The bar owns live refraction. Its moving lens adds only a rim,
-            // contact shadow and tint, never a second backdrop filter.
-            s.bg(|| material::adaptive(theme::active().accent, 0.14, 0.24))
-                .border(px(0.5))
-                .border_color(material::adaptive(material::HIGHLIGHT, 0.50, 0.10))
-                .border_t_color(material::rim())
-                .shadow(shadow::LENS)
-                .dark(|s| s.shadow(shadow::LENS_DARK))
-                .bg_linear_to_b()
-                .gradient_from(material::adaptive(material::HIGHLIGHT, 0.56, 0.13))
-                .gradient_via(material::HIGHLIGHT.opacity(0.0))
-                .gradient_via_position(percentage(0.56))
-                .gradient_to(material::adaptive(material::HIGHLIGHT, 0.22, 0.04))
-        })
+    element.rounded_full().bg(|| theme::active().accent_soft)
+}
+
+/// The light a dragged selection catches. The bar owns live refraction, so
+/// this adds a rim and contact shadow, never a second backdrop filter.
+pub fn dock_lens_lifted<E: Styled>(element: E) -> E {
+    element.rounded_full().style_when(material::rich, |s| {
+        s.border(px(0.5))
+            .border_color(material::adaptive(material::HIGHLIGHT, 0.50, 0.10))
+            .border_t_color(material::rim())
+            .shadow(shadow::LENS)
+            .dark(|s| s.shadow(shadow::LENS_DARK))
+            .bg_linear_to_b()
+            .gradient_from(material::adaptive(material::HIGHLIGHT, 0.28, 0.13))
+            .gradient_to(material::HIGHLIGHT.opacity(0.0))
+            .gradient_to_position(percentage(0.56))
+    })
 }
 
 /// A still likeness of each effect for its setting. The blur runs only on

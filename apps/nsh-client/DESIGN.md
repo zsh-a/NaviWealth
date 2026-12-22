@@ -21,7 +21,7 @@ colors:
   faint: "#8B8F9B"
   dock: "#FFFFFFBD"
   dock-selection: "#E9EFF9"
-  on-glass-muted: "#30394A"
+  on-glass-muted: "#3F4A5C"
   money-mark: "#304DB2"
   meal-mark: "#AF632C"
   body-mark: "#265E61"
@@ -60,7 +60,7 @@ colors:
   faint-dark: "#747B89"
   dock-dark: "#1C2431BD"
   dock-selection-dark: "#2A3964"
-  on-glass-muted-dark: "#DCE3F0"
+  on-glass-muted-dark: "#D2DAE8"
   danger-dark: "#F0ADA3"
   danger-soft-dark: "#2A1715"
   caution-dark: "#E9C98F"
@@ -174,12 +174,12 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 - Groups, proposals and focus bands: 53% light or 68% dark surface tint, without backdrop sampling. In Liquid, lift the primary reading with a small contact shadow and a wider reflection in the theme accent. Keep repeated groups flat. A 0.5 pt edge catches light at the top. Fade the highlight before the midpoint.
 - Use 24 pt blur with just 5% canvas tint to let the light continue through page titles at rest. Once content passes beneath, ease to a 94% tint over 160 ms, match it across the status inset and fade the lower 12 pt so rows never meet a hard edge. Sticky dates use 12 pt blur and the same 94% tint. On Records the wash stays behind the title and settles into a neutral 92% reading plane above the first date, so dates and filters show no band until rows pass beneath them. Enable live sampling as a date approaches the pinned strip. Only overlays need to sample moving entries.
 - Floating controls: pair a narrow contact shadow with a wider, softer shadow. Use 24 pt blur and 74% surface tint on the composer and frosted dock. Keep a separate media mask behind white controls on photos.
-- On Android 13 and above, reserve refraction for the dock, pencil and toolbar controls. Use a single sample: refracted controls need no second blur. Refract the moving backdrop without stretching the entire bar on press. Give the lens its own accent tint, rim and contact shadow without sampling again. Disable interactive refraction under reduced motion.
+- On Android 13 and above, reserve refraction for the dock, pencil and toolbar controls. Use a single sample: refracted controls need no second blur. Refract the moving backdrop without stretching the entire bar on press. Give the held lens its own rim and contact shadow without sampling again. Disable interactive refraction under reduced motion.
 - Sheets and pickers: 32 pt blur, 95% tint above the scrim. On Android 8–11 keep the panel tint over the fixed page wash and use opaque overlays above scrolling content.
 
 ## Shapes
 
-Use a capsule for the dock and continuous corners on sheets, the composer and task groups. Buttons, chips and exclusive choices are round-ended. Keep icon buttons circular. Use 12 pt continuous corners for the pressed state of compact management rows inside 16 pt groups. Use the shared [line glyphs](src/ui/icons.rs) on a 24 pt grid with 1.8 pt round strokes, visible labels for tabs and localized accessible names for actions.
+Use a capsule for the dock and continuous corners on sheets, the composer and task groups. Buttons, chips and exclusive choices are round-ended. Keep icon buttons circular. Use 12 pt continuous corners for the pressed state of compact management rows inside 16 pt groups. Use the shared [line glyphs](src/ui/icons.rs) on a 24 pt grid with 1.8 pt round strokes, filled only for the chosen tab, visible labels for tabs and localized accessible names for actions.
 
 ### App mark: Leaf · 翻卷
 
@@ -208,7 +208,7 @@ icon in the Android app drawer.
 
 The [dock](src/shell/dock.rs) holds Today, Records, Assets and Review in one native tab list. Keep all four 19 pt glyphs and 12 pt labels visible while scrolling. The bar starts at 56 pt, grows with the text scale, and sits 14 pt above the safe area, with a 10 pt gap to the 52 pt primary pencil. Tap the pencil to focus the Personal Agent composer. Hold it to open the photo picker once. Leave attachments in the composer until the owner sends them. Settings remains a corner action on every tab.
 
-During a drag, translate just the lens continuously across the bar, clamping its centre to the outermost tabs. Change label tint, never weight or position. A boundary crossing can give a selection tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination without another tick. Keep taps and keyboard selection native. Each tap gives one selection tick, including a tap on the active tab to return to the top. Retain each tab’s scroll position. Pause tab reads in the background and defer module preloading until the app is active again. Hide the departing pane immediately, including from touch and accessibility. The lens carries the transition. Keep the incoming text still at its saved position; never crossfade pages. Compact the title at 32 pt and expand it below 16 pt so a small reversal does not toggle the size. Back dismisses the current task first; on Records it clears local context before returning to Today.
+During a drag, translate just the lens continuously across the bar, clamping its centre to the outermost tabs. At rest the lens is one flat accent tone, 2 pt inside its tab, without a gradient, rim or shadow. The glass rim and light fade in only while it is held, with at most 4% growth. The previewed tab takes the accent tint and its filled glyph; only the committed tab takes semibold, so labels hold still under the finger. A boundary crossing can give a selection tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination without another tick. Keep taps and keyboard selection native. Each tap gives one selection tick, including a tap on the active tab to return to the top. Retain each tab’s scroll position. Pause tab reads in the background and defer module preloading until the app is active again. Hide the departing pane immediately, including from touch and accessibility. The lens carries the transition. Keep the incoming text still at its saved position; never crossfade pages. Compact the title at 32 pt and expand it below 16 pt so a small reversal does not toggle the size. Back dismisses the current task first; on Records it clears local context before returning to Today.
 
 Let Android own page navigation and sheet motion. From Assets, carry the account, holding or net worth history label into the native detail title. Pair by object ID, never row index or amount. The title moves on push and returns on Back without waiting for chart data. Use the standard reduced-motion transition when motion is disabled. Within a sheet, shift only the incoming panel by 8 pt and ease it from 80% opacity to full. Use 90 ms for press feedback, 160 ms for control changes, theme changes and steps within a transaction, 240 ms for a proposal changing depth and a 240 ms spring for disclosures. Use a 340 ms spring for the dock lens. Buttons press to 97%, icon buttons to 96%. Under reduced motion skip the press spring, lens lift and dock travel, and show results without staged movement. Show the true first value immediately.
 
