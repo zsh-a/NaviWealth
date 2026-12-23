@@ -1,15 +1,9 @@
 import { fontScale, View } from "nsh";
 import type { JSX } from "nsh/types";
+import { ChartRange, type ChartRangeProps } from "../charts/range";
 import { FocusBand, IconMenu, type IconName, Stack, type Tone } from "../ui";
-import { ActionPair, type ActionProps, AssetActions, Choice, KeyValueGrid } from "./ui";
+import { ActionPair, type ActionProps, AssetActions, KeyValueGrid } from "./ui";
 
-export type DetailRange<T extends string> = {
-  controlKey: string;
-  label: string;
-  value: string;
-  options: readonly { value: T; label: string; shortLabel?: string }[];
-  onChange: (value: T) => void;
-};
 export type DetailShortcut = Omit<ActionProps, "icon"> & { icon: IconName };
 
 /** One reading order for every asset detail: the figure, its history with the
@@ -18,7 +12,7 @@ export function DetailPage<T extends string>(props: {
   testID: string;
   summary: JSX.Element;
   chart?: JSX.Element;
-  range?: DetailRange<T> | null;
+  range?: ChartRangeProps<T> | null;
   /** Coverage or sampling remarks about the chart above. */
   notes?: JSX.Element;
   facts?: { label: string; value: string; tone?: Tone }[];
@@ -36,8 +30,7 @@ export function DetailPage<T extends string>(props: {
         {props.chart}
         <If when={props.range}>
           {(range) => (
-            <Choice
-              quiet
+            <ChartRange
               controlKey={range().controlKey}
               label={range().label}
               value={range().value}

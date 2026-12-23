@@ -1,4 +1,7 @@
 import { ASSET_PERIODS, Caption, Stack } from "naviwealth-sdk/assets/ui";
+import { useChartCursor } from "naviwealth-sdk/charts/cursor";
+import { ChartPanel } from "naviwealth-sdk/charts/panel";
+import { ChartRange } from "naviwealth-sdk/charts/range";
 import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
@@ -17,7 +20,6 @@ import {
 import type { JSX } from "nsh";
 import { Canvas, computed, fontScale, locale, type Signal, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { ChartRange } from "./chart-range";
 import { periodStart } from "./history";
 import { tr } from "./i18n";
 import type { PriceMark } from "./price-canvas";
@@ -104,12 +106,11 @@ export function usePriceCursor(series: QueryResource<Series>) {
     return data ? `${data.mode}:${data.period}` : last;
   });
   const day = seriesSelection<string | null>(key, null);
-  const inspected = computed(() => {
-    const target = day();
-    return target ? series.display()?.points.find((p) => p.day === target) : undefined;
+  return useChartCursor<Sample>({
+    rows: () => series.display()?.points ?? [],
+    day,
+    change: day.set,
   });
-  const point = computed(() => inspected() ?? series.display()?.points.at(-1));
-  return { day, point, inspected };
 }
 export type PriceCursor = ReturnType<typeof usePriceCursor>;
 
@@ -327,36 +328,80 @@ export function PriceView(props: {
     props.focus.set({ ...props.focus(), mode: mode(), ...changes });
   }
   return (
-    <Stack gap={12} testID="price-explorer">
-      <Stack gap={2}>
-        <If
-          when={
-            props.holding.binding?.market === "us_stock" &&
-            props.holding.name !== props.holding.binding.symbol
-          }
-        >
-          <DesignText variant="body" tone="body">
-            {props.holding.name}
+    <ChartPanel
+      gap={12}
+      testID="price-explorer"
+      readout={
+        <Stack gap={2}>
+          <If
+            when={
+              props.holding.binding?.market === "us_stock" &&
+              props.holding.name !== props.holding.binding.symbol
+            }
+          >
+            <DesignText variant="body" tone="body">
+              {props.holding.name}
+            </DesignText>
+          </If>
+          <DesignText fit variant="caption" tone="muted">
+            {props.caption}
           </DesignText>
+          <Quote
+            holding={props.holding}
+            today={props.today}
+            data={data()}
+            inspected={props.cursor.inspected()}
+          />
+          <If
+            when={
+              line() && quoted() && quoted() !== props.today && (data()?.points.length ?? 0) > 1
+            }
+          >
+            <Caption text={tr("最新报价 %{date}", { date: civilDate(quoted() ?? "") })} />
+          </If>
+          <If when={!line() && newest() && (newest()?.day ?? "") < (quoted() ?? "")}>
+            <Caption text={tr("K 线截至 %{date}", { date: civilDate(newest()?.day ?? "") })} />
+          </If>
+        </Stack>
+      }
+      toolbar={
+        <If when={props.holding.price_scaled !== null || (data()?.total ?? 0) > 0}>
+          <View
+            testID="price-toolbar"
+            style={{ flexDirection: "row", alignItems: "center", marginTop: -6 }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <If
+                when={line()}
+                else={
+                  <ChartRange
+                    controlKey="price-mode"
+                    label={tr("图表")}
+                    value={mode()}
+                    options={CANDLES}
+                    onChange={changeMode}
+                  />
+                }
+              >
+                <ChartRange
+                  controlKey="price-period"
+                  label={tr("期间")}
+                  value={props.focus().period}
+                  options={ASSET_PERIODS}
+                  onChange={(period) => request({ period, cursor: null })}
+                />
+              </If>
+            </View>
+            <If when={!!data()?.has_bars}>
+              <ChartToggle
+                line={line()}
+                toggle={() => changeMode(line() ? lastCandle() : "line")}
+              />
+            </If>
+          </View>
         </If>
-        <DesignText fit variant="caption" tone="muted">
-          {props.caption}
-        </DesignText>
-        <Quote
-          holding={props.holding}
-          today={props.today}
-          data={data()}
-          inspected={props.cursor.inspected()}
-        />
-        <If
-          when={line() && quoted() && quoted() !== props.today && (data()?.points.length ?? 0) > 1}
-        >
-          <Caption text={tr("最新报价 %{date}", { date: civilDate(quoted() ?? "") })} />
-        </If>
-        <If when={!line() && newest() && (newest()?.day ?? "") < (quoted() ?? "")}>
-          <Caption text={tr("K 线截至 %{date}", { date: civilDate(newest()?.day ?? "") })} />
-        </If>
-      </Stack>
+      }
+    >
       <If
         when={(data()?.points.length ?? 0) > 1}
         else={
@@ -389,12 +434,11 @@ export function PriceView(props: {
       >
         <PricePlot
           data={data() as Series}
-          selected={props.cursor.inspected()?.day ?? null}
+          cursor={props.cursor}
           pending={props.series.previous()}
           marks={props.marks}
           cost={props.cost}
           price={(quoted() ?? "") >= (newest()?.day ?? "") ? props.holding.price_scaled : null}
-          pick={props.cursor.day.set}
           load={(cursor) => {
             if (cursor !== props.focus().cursor) {
               request({ cursor });
@@ -402,38 +446,6 @@ export function PriceView(props: {
           }}
         />
       </If>
-      <If when={props.holding.price_scaled !== null || (data()?.total ?? 0) > 0}>
-        <View
-          testID="price-toolbar"
-          style={{ flexDirection: "row", alignItems: "center", marginTop: -6 }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <If
-              when={line()}
-              else={
-                <ChartRange
-                  controlKey="price-mode"
-                  label={tr("图表")}
-                  value={mode()}
-                  options={CANDLES}
-                  onChange={changeMode}
-                />
-              }
-            >
-              <ChartRange
-                controlKey="price-period"
-                label={tr("期间")}
-                value={props.focus().period}
-                options={ASSET_PERIODS}
-                onChange={(period) => request({ period, cursor: null })}
-              />
-            </If>
-          </View>
-          <If when={!!data()?.has_bars}>
-            <ChartToggle line={line()} toggle={() => changeMode(line() ? lastCandle() : "line")} />
-          </If>
-        </View>
-      </If>
-    </Stack>
+    </ChartPanel>
   );
 }

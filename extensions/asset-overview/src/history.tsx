@@ -1,5 +1,6 @@
 import { DetailPage } from "naviwealth-sdk/assets/detail";
 import { ASSET_PERIODS, Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
+import { ChartRange } from "naviwealth-sdk/charts/range";
 import { ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
@@ -16,7 +17,6 @@ import {
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, Text, View } from "nsh";
-import { ChartRange } from "./chart-range";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";

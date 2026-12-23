@@ -1,15 +1,16 @@
-import { DesignText, duration, palette, pressed, selectionHaptic } from "naviwealth-sdk/ui";
 import { signal, View } from "nsh";
 import { Button } from "nsh/base";
+import { DesignText, duration, palette, pressed, selectionHaptic } from "../ui";
 
-/** Equal tap areas with a smaller moving selection behind the labels. */
-export function ChartRange<T extends string>(props: {
+export type ChartRangeProps<T extends string> = {
   controlKey: string;
   label: string;
   value: string;
   options: readonly { value: T; label: string; shortLabel?: string }[];
   onChange: (value: T) => void;
-}) {
+};
+/** Equal tap areas with a smaller moving selection behind the labels. */
+export function ChartRange<T extends string>(props: ChartRangeProps<T>) {
   const p = palette();
   const width = signal(0);
   const slot = () => width() / props.options.length;

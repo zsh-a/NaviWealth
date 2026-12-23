@@ -1,3 +1,4 @@
+import { chartStroke } from "naviwealth-sdk/charts/panel";
 import { chartMillionths, formatMillionths } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { palette } from "naviwealth-sdk/ui";
@@ -172,7 +173,7 @@ export function draw(
   cx.font = `500 ${size}px sans-serif`;
   cx.fontVariantNumeric = "tabular-nums";
   cx.textBaseline = "middle";
-  cx.lineWidth = 0.6;
+  cx.lineWidth = chartStroke.grid;
   const newest = chartMillionths(input.price);
   // Beside its own bar the newest price always shows, at the edge if beyond it.
   const lastY =
@@ -232,10 +233,10 @@ export function draw(
     cx.fill();
     trace();
     cx.strokeStyle = colors.accent;
-    cx.lineWidth = 2;
+    cx.lineWidth = chartStroke.line;
     cx.lineJoin = "round";
     cx.stroke();
-    cx.lineWidth = 0.6;
+    cx.lineWidth = chartStroke.grid;
   }
 
   if (drawn.cost !== null) {
@@ -299,6 +300,7 @@ export function draw(
     cx.font = `500 ${size}px sans-serif`;
   }
   if (selected) {
+    cx.lineWidth = chartStroke.cursor;
     line(x(selected), 0, x(selected), plot, colors.ink, [3, 3]);
     line(0, readY ?? 0, width, readY ?? 0, colors.ink, [3, 3]);
     cx.fillStyle = colors.canvas;
@@ -323,7 +325,7 @@ export function draw(
       cx.strokeStyle = colors.ink;
       cx.lineWidth = 0.8;
       cx.stroke();
-      cx.lineWidth = 0.6;
+      cx.lineWidth = chartStroke.grid;
     }
     type(
       formatMillionths(value, true),

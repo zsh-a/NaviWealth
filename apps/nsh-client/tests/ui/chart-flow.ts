@@ -1,4 +1,5 @@
 import { expect, open } from "nsh/test";
+import { chartFrame } from "./chart-frame";
 
 // Runs on the Android development host as well as headless: real tap/drag
 // events exercise the production chart's responder and the surrounding scroll.
@@ -15,17 +16,30 @@ export async function verifyCharts(capture: boolean) {
         app.accessibility("id:trend-date")?.label === day,
     );
   await read("CNY 200.97", "2026-12-05");
+  const stable = chartFrame(app, "id:trend-inspector");
   const chart = app.layout("id:trend-inspector");
   if (!chart) throw new Error("chart layout missing");
   await app.press("id:trend-inspector", {
     position: { x: chart.width * 0.03, y: chart.height * 0.5 },
   });
   await read("CNY 100.23", "2026-12-01");
+  stable();
+  // Selection of a missing day is explicit, not the nearest observed amount.
+  await app.press("id:trend-inspector", {
+    position: { x: chart.width * 0.5, y: chart.height * 0.5 },
+  });
+  await read("—", "2026-12-03");
+  stable();
+  await app.press("id:extension-action-trend-reset");
+  await read("CNY 200.97", "2026-12-05");
+  stable();
   // From the middle to the right hand sample. Exact values, not coordinates,
   // survive release; vertical movements belong to the page instead.
   await app.drag("id:trend-inspector", { x: chart.width * 0.23, y: 0 });
   await read("CNY 180.12", "2026-12-04");
   if (capture) await app.screenshot(".nsh/chart-native-selected.png");
+  stable();
+  // Compare absolute bounds before deliberately scrolling the containing page.
   await app.drag("id:trend-inspector", { x: 0, y: -85 });
   await read("CNY 180.12", "2026-12-04");
   // GTK's native test agent drives a mouse, not a finger: even an ordinary
@@ -37,13 +51,6 @@ export async function verifyCharts(capture: boolean) {
   expect(app.layout("id:trend-inspector")?.y).toBeLessThan(chart.y);
   await app.scroll("id:chart-fixture-scroll", -120);
   await read("CNY 180.12", "2026-12-04");
-  // Selection of a missing day is explicit, not the nearest observed amount.
-  await app.press("id:trend-inspector", {
-    position: { x: chart.width * 0.5, y: chart.height * 0.5 },
-  });
-  await read("—", "2026-12-03");
-  await app.press("id:extension-action-trend-reset");
-  await read("CNY 200.97", "2026-12-05");
   const flow = app.layout("id:allocation-flow-canvas");
   if (!flow) throw new Error("allocation chart missing");
   await app.press("id:allocation-flow-canvas", {

@@ -1,14 +1,7 @@
-import { InspectionLayer } from "naviwealth-sdk/charts/trend";
+import { useChartCursor } from "naviwealth-sdk/charts/cursor";
+import { InspectionLayer } from "naviwealth-sdk/charts/inspection";
 import { civilDate } from "naviwealth-sdk/format";
-import {
-  Action,
-  DesignIcon,
-  DesignText,
-  dragHaptic,
-  duration,
-  palette,
-  pressed,
-} from "naviwealth-sdk/ui";
+import { Action, DesignIcon, DesignText, duration, palette, pressed } from "naviwealth-sdk/ui";
 import { computed, createAnimatedValue, effect, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
 import { Line, Plot } from "nsh/base/plot";
@@ -123,21 +116,25 @@ export function DailyPlot(props: {
     prior = next;
   });
   // The calendar changes on a period switch, not on every drag sample.
-  const byDay = computed(() => new Map(points().map((point, i) => [point.day, i])));
-  const fallback = computed(() => dayIndex(points(), undefined, props.marks));
-  const active = computed(() => byDay().get(props.day ?? "") ?? fallback());
-  const selected = () => points()[active()];
-  const indexAt = (x: number) => Math.min(points().length - 1, Math.floor(x * points().length));
-  const tick = dragHaptic();
-  const choose = (index: number) => {
-    const point = points()[index];
-    if (point && point.day !== props.day) {
-      if (active() !== index) {
-        tick();
+  const {
+    index: active,
+    point: selected,
+    select: choose,
+    step,
+    reset,
+  } = useChartCursor({
+    rows: points,
+    day: () => props.day,
+    change: (day) => {
+      if (day) {
+        props.onInspect(day);
+      } else {
+        props.reset?.();
       }
-      props.onInspect(point.day);
-    }
-  };
+    },
+    latestIndex: () => dayIndex(points(), undefined, props.marks),
+  });
+  const indexAt = (x: number) => Math.min(points().length - 1, Math.floor(x * points().length));
   const axis = computed(() => {
     const values = points().flatMap((point) => (point.value === null ? [] : [point.value]));
     if (!props.dots || !values.length) {
@@ -319,15 +316,10 @@ export function DailyPlot(props: {
             id={props.intake ? "open-intake-day" : "open-plot-day"}
             marked={marked(selected()?.day)}
             onDay={props.onDay}
-            step={(n) => choose(active() + n)}
+            step={step}
           />
           {props.reset && (
-            <Action
-              variant="quiet"
-              size="compact"
-              label={tr("回到本期")}
-              run={() => props.reset?.()}
-            />
+            <Action variant="quiet" size="compact" label={tr("回到本期")} run={reset} />
           )}
         </View>
         {props.intake && props.goal != null && (

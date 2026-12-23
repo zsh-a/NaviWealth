@@ -229,7 +229,14 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
   const height = app.layout("id:price-toolbar")?.height;
   await app.screenshot(".nsh/price-daily.png");
   await inspect("daily");
+  // A candle drag pans; a long press reads. A new granularity clears the old reading.
+  const plot = "id:price-inspector";
+  await app.drag(plot, { x: 60, y: 0 });
+  expect(app.shows("id:price-day")).toBe(false);
+  await app.longPress(plot);
+  await app.waitFor("id:price-day");
   await tap(weekly);
+  await app.waitFor("id:price-day", { state: "gone" });
   await app.waitUntil(() => app.accessibility(weekly)?.selected === true);
   await tap(toggle);
   await tap(seven);

@@ -20,6 +20,7 @@ import {
   palette,
   pressed,
   reflowOnChange,
+  seriesSelection,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, View } from "nsh";
@@ -125,7 +126,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
   const points = computed(() => observedHistory(props.history));
   const hasTrend = () => points().filter((point) => point.minor !== null).length >= 2;
   const settle = reflowOnChange(() => String(hasTrend() || props.historyLoading));
-  const inspection = signal<Inspection | null>(null);
+  const inspection = seriesSelection<Inspection | null>(() => props.history?.period, null);
   const past = computed(() => {
     const point = inspection();
     return point && point.key === props.history?.period && point.day !== data().day && hasTrend()

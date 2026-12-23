@@ -1,13 +1,16 @@
-import { computed, locale, type Signal, View } from "nsh";
+import { locale, type Signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
 import { displayMoneyLabel } from "../money";
 import { Action, DesignIcon, DesignText, palette } from "../ui";
-import { dragHaptic } from "../ui/haptics";
 import { duration, pressed } from "../ui/motion";
 import { seriesSelection } from "../ui/selection";
+import { useChartCursor } from "./cursor";
+import { InspectionLayer } from "./inspection";
+import { ChartPanel, ChartSurface, chartStroke } from "./panel";
+import { ReadoutSlot } from "./readout";
 import {
   type Model,
   nearestRow,
@@ -18,7 +21,6 @@ import {
 } from "./trend-model";
 
 export { type ChartPoint, nearestRow } from "./trend-model";
-
 export type Inspection = { day: string; key?: string };
 type InspectionProps = TrendProps & {
   /** The page owns the reading above the plot, instead of a second amount below. */
@@ -78,7 +80,7 @@ function TrendMarks(props: {
         }
       }}
     >
-      <Grid y={guides()} style={{ stroke: p().line, strokeWidth: 0.5 }} />
+      <Grid y={guides()} style={{ stroke: p().line, strokeWidth: chartStroke.grid }} />
       {props.model.segments
         .filter((part) => part.length > 1)
         .map((part) => (
@@ -101,7 +103,7 @@ function TrendMarks(props: {
           curve="linear"
           dot={part.length === 1}
           dotStyle={{ width: 7, height: 7, backgroundColor: props.color, borderRadius: 4 }}
-          style={{ stroke: props.color, strokeWidth: 2 }}
+          style={{ stroke: props.color, strokeWidth: chartStroke.line }}
         />
       ))}
       {props.model.observed
@@ -144,7 +146,7 @@ function TrendMarks(props: {
           y={props.historical && props.selected.value !== null ? [props.selected.value] : []}
           style={{
             stroke: props.historical ? props.color : p().lineStrong,
-            strokeWidth: 1,
+            strokeWidth: chartStroke.cursor,
             opacity: 0.58,
           }}
         />
@@ -169,7 +171,6 @@ function TrendMarks(props: {
     </Plot>
   );
 }
-
 /** Static mini charts have no focus or touch interception. */
 export function Sparkline(props: TrendProps) {
   const p = palette();
@@ -189,38 +190,6 @@ export function Sparkline(props: TrendProps) {
     </View>
   );
 }
-
-/** Tap, hold or drag sideways to read a day. Vertical scroll belongs to the page. */
-export function InspectionLayer(props: { testID: string; onInspect: (fraction: number) => void }) {
-  let width = 0;
-  function inspect(x: number) {
-    if (width > 0) {
-      props.onInspect(Math.max(0, Math.min(1, x / width)));
-    }
-  }
-  return (
-    <View
-      testID={props.testID}
-      focusable={false}
-      style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0 }}
-      onLayout={(e) => {
-        width = e.bounds.size.width;
-      }}
-      onPress={(e) => inspect(e.position.x)}
-      onLongPress={(e) => inspect(e.position.x)}
-      onMoveShouldSetResponder={(_, g) =>
-        g.numberActiveTouches === 1 && Math.abs(g.dx) > 4 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5
-      }
-      onResponderGrant={(e) => {
-        inspect(e.locationX);
-        return true;
-      }}
-      onResponderMove={(e) => inspect(e.locationX)}
-      onResponderRelease={(e) => inspect(e.locationX)}
-    />
-  );
-}
-
 /** Keep the selected civil day, including an explicit missing observation, after release.
  * Native Plot supplies keyboard/screen-reader inspection; the touch layer claims only
  * horizontal gestures, so vertical scrolling remains owned by the containing page. */
@@ -229,16 +198,16 @@ export function InteractiveTrend(props: InspectionProps) {
   const model = usePlotModel(props);
   const selection =
     props.headline ?? seriesSelection<Inspection | null>(() => props.selectionKey, null);
-  const latest = () => (props.latestObserved && model().observed.at(-1)) || model().rows.at(-1);
-  const byDay = computed(() => new Map(model().rows.map((row) => [row.day, row])));
-  const selected = computed(() => {
-    const current = selection();
-    return (
-      (current?.key === props.selectionKey ? byDay().get(current?.day ?? "") : undefined) ??
-      latest()
-    );
+  const cursor = useChartCursor({
+    rows: () => model().rows,
+    day: () => (selection()?.key === props.selectionKey ? selection()?.day : undefined),
+    change: (day) => selection.set(day ? { day, key: props.selectionKey } : null),
+    latestIndex: () =>
+      props.latestObserved && model().observed.length
+        ? model().rows.findLastIndex((row) => row.value !== null)
+        : model().rows.length - 1,
   });
-  const historical = () => selected()?.day !== latest()?.day;
+  const { point: selected, historical } = cursor;
   // Without a single observed value the axis has nothing to label: the plot
   // shows only its status line, never placeholder dashes around it.
   const empty = () => model().observed.length === 0;
@@ -246,18 +215,9 @@ export function InteractiveTrend(props: InspectionProps) {
   // disappears, without painting a placeholder or moving the plot.
   const blank = "\u00a0";
   const status = () => props.status ?? (empty() ? tr("暂无可用数据") : null);
-  const tick = dragHaptic();
   function select(index: number) {
-    const row = model().rows[index];
-    if (
-      !empty() &&
-      row &&
-      (row.day !== selection()?.day || props.selectionKey !== selection()?.key)
-    ) {
-      if (row.day !== selected()?.day) {
-        tick();
-      }
-      selection.set({ day: row.day, key: props.selectionKey });
+    if (!empty()) {
+      cursor.select(index);
     }
   }
   function inspect(target: number) {
@@ -271,23 +231,29 @@ export function InteractiveTrend(props: InspectionProps) {
   };
   const readout = (compact: boolean) => (
     <View style={{ gap: 2, flex: 1, minWidth: 0, alignItems: compact ? "flex-end" : "flex-start" }}>
-      <DesignText
-        testID={props.readoutTestID ?? "extension-trend-readout"}
-        accessibilityLabel={empty() ? undefined : (selected()?.amount ?? "—")}
-        variant={compact ? "callout" : "lead"}
-        numeric
-        tone={historical() ? "accent" : "ink"}
-      >
-        {empty() ? blank : displayMoneyLabel(selected()?.amount ?? "—")}
-      </DesignText>
-      <DesignText
-        testID="trend-date"
-        accessibilityLabel={empty() ? undefined : selected()?.day}
-        tone="muted"
-        variant="caption"
-      >
-        {empty() ? blank : selected() ? dateLabel(selected()?.day ?? "") : "—"}
-      </DesignText>
+      <ReadoutSlot variant={compact ? "callout" : "lead"}>
+        <DesignText
+          fit
+          testID={props.readoutTestID ?? "extension-trend-readout"}
+          accessibilityLabel={empty() ? undefined : (selected()?.amount ?? "—")}
+          variant={compact ? "callout" : "lead"}
+          numeric
+          tone={historical() ? "accent" : "ink"}
+        >
+          {empty() ? blank : displayMoneyLabel(selected()?.amount ?? "—")}
+        </DesignText>
+      </ReadoutSlot>
+      <ReadoutSlot variant="caption">
+        <DesignText
+          fit
+          testID="trend-date"
+          accessibilityLabel={empty() ? undefined : selected()?.day}
+          tone="muted"
+          variant="caption"
+        >
+          {empty() ? blank : selected() ? dateLabel(selected()?.day ?? "") : "—"}
+        </DesignText>
+      </ReadoutSlot>
     </View>
   );
   // The range labels name themselves and sit on the leading edge, so they
@@ -313,45 +279,113 @@ export function InteractiveTrend(props: InspectionProps) {
       label={tr("回到最新")}
       variant="quiet"
       size="compact"
-      run={() => {
-        const row = latest();
-        if (row) {
-          select(model().rows.indexOf(row));
-        }
-      }}
+      run={cursor.reset}
     />
   );
   return (
-    <View testID="extension-sparkline" style={{ gap: 4 }}>
-      {!props.compact && (
+    <ChartPanel
+      testID="extension-sparkline"
+      gap={4}
+      readout={
         <>
-          <DesignText variant="subhead" tone="muted">
-            {props.label}
-          </DesignText>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48 }}>
-            {readout(false)}
-            {!empty() && historical() && reset()}
+          {!props.compact && (
+            <>
+              <DesignText variant="subhead" tone="muted">
+                {props.label}
+              </DesignText>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48 }}>
+                {readout(false)}
+                {!empty() && historical() && reset()}
+              </View>
+            </>
+          )}
+          {!props.headline && (
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "baseline",
+                gap: 6,
+              }}
+            >
+              {extreme(tr("最高"), model().high?.amount)}
+              {props.reference && (
+                <DesignText tone="muted" variant="caption">
+                  {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
+                </DesignText>
+              )}
+            </View>
+          )}
+        </>
+      }
+      toolbar={
+        <>
+          {!props.headline && (
+            <View style={{ alignItems: "flex-start" }}>
+              {extreme(tr("最低"), model().low?.amount)}
+            </View>
+          )}
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 8,
+              minHeight: props.headline ? 24 : props.compact ? 48 : undefined,
+            }}
+          >
+            <DesignText tone="muted" variant="caption">
+              {model().rows[0] && !empty() ? dateLabel(model().rows[0].day) : blank}
+            </DesignText>
+            {props.headline && historical() && (
+              <View style={{ marginVertical: -12 }}>{reset()}</View>
+            )}
+            {props.compact && !props.headline ? (
+              <>
+                {props.dayAction && !empty() ? (
+                  <Button
+                    testID={`extension-action-${props.dayAction.id}`}
+                    accessibilityLabel={[props.dayAction.label, selected()?.day, selected()?.amount]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    disabled={props.dayAction.disabled}
+                    onPress={() => {
+                      const row = selected();
+                      if (row) {
+                        props.dayAction?.open(row.day);
+                      }
+                    }}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      minHeight: 48,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      backgroundColor: "transparent",
+                    }}
+                    activeStyle={pressed("row")}
+                  >
+                    {readout(true)}
+                    <DesignIcon icon="chevron" size={16} tone="accent" />
+                  </Button>
+                ) : (
+                  readout(true)
+                )}
+                {!empty() && historical() && reset()}
+              </>
+            ) : (
+              <DesignText tone="muted" variant="caption">
+                {model().rows.at(-1) && !empty()
+                  ? dateLabel(model().rows.at(-1)?.day ?? "")
+                  : blank}
+              </DesignText>
+            )}
           </View>
         </>
-      )}
-      {!props.headline && (
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "baseline",
-            gap: 6,
-          }}
-        >
-          {extreme(tr("最高"), model().high?.amount)}
-          {props.reference && (
-            <DesignText tone="muted" variant="caption">
-              {[props.reference.label, props.reference.amount].filter(Boolean).join(" · ")}
-            </DesignText>
-          )}
-        </View>
-      )}
-      <View style={{ height: props.height ?? (props.compact ? 104 : 144), position: "relative" }}>
+      }
+    >
+      <ChartSurface height={props.height ?? (props.compact ? 104 : 144)}>
         <TrendMarks
           color={props.health ? p().bodyMark : p().accent}
           model={model()}
@@ -382,63 +416,7 @@ export function InteractiveTrend(props: InspectionProps) {
           </View>
         </If>
         <InspectionLayer testID="trend-inspector" onInspect={inspect} />
-      </View>
-      {!props.headline && (
-        <View style={{ alignItems: "flex-start" }}>{extreme(tr("最低"), model().low?.amount)}</View>
-      )}
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 8,
-          minHeight: props.headline ? 24 : props.compact ? 48 : undefined,
-        }}
-      >
-        <DesignText tone="muted" variant="caption">
-          {model().rows[0] && !empty() ? dateLabel(model().rows[0].day) : blank}
-        </DesignText>
-        {props.headline && historical() && <View style={{ marginVertical: -12 }}>{reset()}</View>}
-        {props.compact && !props.headline ? (
-          <>
-            {props.dayAction && !empty() ? (
-              <Button
-                testID={`extension-action-${props.dayAction.id}`}
-                accessibilityLabel={[props.dayAction.label, selected()?.day, selected()?.amount]
-                  .filter(Boolean)
-                  .join(" · ")}
-                disabled={props.dayAction.disabled}
-                onPress={() => {
-                  const row = selected();
-                  if (row) {
-                    props.dayAction?.open(row.day);
-                  }
-                }}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  minHeight: 48,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 4,
-                  backgroundColor: "transparent",
-                }}
-                activeStyle={pressed("row")}
-              >
-                {readout(true)}
-                <DesignIcon icon="chevron" size={16} tone="accent" />
-              </Button>
-            ) : (
-              readout(true)
-            )}
-            {!empty() && historical() && reset()}
-          </>
-        ) : (
-          <DesignText tone="muted" variant="caption">
-            {model().rows.at(-1) && !empty() ? dateLabel(model().rows.at(-1)?.day ?? "") : blank}
-          </DesignText>
-        )}
-      </View>
-    </View>
+      </ChartSurface>
+    </ChartPanel>
   );
 }

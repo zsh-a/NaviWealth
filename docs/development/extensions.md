@@ -24,7 +24,7 @@ Use a `FocusBand` inside the page gutter for a related set of figures, a chart w
 
 Let the control own touch feedback. `Tabs`, `PillSwitch` and `DateField` already signal changes in the host. `Action` with `selected` and `SelectRow` signal a new choice. For a toggle that can turn off, or a previous/next button, use `feedback="selection"` and disable unavailable steps. Primary actions give a light impact. For a save, use `feedback="none"` and call `outcomeHaptic(success)` from `naviwealth-sdk/ui` once the result is known. Cancellation stays silent.
 
-For a custom chart, create one `const tick = dragHaptic()` per chart and call `tick()` only when the pointer crosses into another data point. The host spaces ticks by motor capability and skips repeated ticks on basic motors. Packages that use `dragHaptic` or `InteractiveTrend` need app 1.0.9 or later. Use `thresholdHaptic()` once when a swipe first crosses its action threshold. Keep `selectionHaptic()` for discrete user choices outside shared controls. Never trigger feedback from data refreshes.
+Dated charts using `useChartCursor` already emit a tick when the active point changes. For other custom charts, create one `const tick = dragHaptic()` per chart and call it only when the pointer crosses into another data point. The host spaces ticks by motor capability and skips repeated ticks on basic motors. Packages that use `dragHaptic` or `InteractiveTrend` need app 1.0.9 or later. Use `thresholdHaptic()` once when a swipe first crosses its action threshold. Keep `selectionHaptic()` for discrete user choices outside shared controls. Never trigger feedback from data refreshes.
 
 Pass exact strings to `Metric`, including sign and currency. Use `scale="report"` for a summary, `tile` for comparisons.
 
@@ -40,13 +40,30 @@ import { TaskStatus } from "naviwealth-sdk/ui";
 
 For an interactive month, pass `Heatmap` a continuous series of `{ day, value }` points in ascending order. Use `null` for an empty day and `0` for a measured zero. For money, provide the exact formatted `label` and use `value` only for color intensity. Use `MonthTile` for a one-button month overview, then show the daily grid on selection. The [annual record view](../../extensions/records-overview/src/year.tsx) uses `record-days` with `day_index`: up to 366 inclusive days within the manifest window, confirmed kinds only.
 
+### Interactive charts
+
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/charts/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
 
 Use `selectionKey` for the displayed series, not the pending request. Tap or drag to inspect. Pass `headline` when the page’s own figure follows the selection; the chart then only offers the way back to the latest value. A null observation keeps its date without inventing a value.
 
 Reserve each changing line above the plot with `ReadoutSlot` from `naviwealth-sdk/charts/readout`. Match `variant` to the preferred type size, even if the number fits at a smaller size. Pick `lines` from the layout or chart mode, never from the inspected point. For example, the [price header](../../extensions/asset-overview/src/price-view.tsx) keeps two lines for candle changes and dates, including at the first observation where no change is available.
 
-Custom daily bars use `InspectionLayer`. Map its horizontal fraction to a slot or call `nearestRow(rows, domain, fraction)` for a sorted numeric axis. Static `Sparkline` previews leave touches to their parent.
+For a custom plot, use `ChartPanel` from `naviwealth-sdk/charts/panel`. Pass the header as `readout`, a fixed-height `ChartSurface` as children, and `ChartRange` from `naviwealth-sdk/charts/range` in `toolbar`. Keep price and date formatting in the page. Static `Sparkline` previews leave touches to their parent.
+
+Keep the selected day in one place. Bind the [cursor](../../extensions/sdk/charts/cursor.ts) to the displayed series so a refresh or an earlier page of data cannot move the selection to a different day:
+
+```tsx
+const day = seriesSelection<string | null>(() => history.display()?.period, null, initialDay);
+const cursor = useChartCursor({
+  rows: () => history.display()?.points ?? [],
+  day,
+  change: day.set,
+});
+```
+
+The initial day applies only to the first series. Use `cursor.point()` for the current row and `cursor.inspected()` when the live quote differs from the last sample. Reset with `cursor.reset()`. Supply `latestIndex` if the default should be the last measurement rather than the last calendar day.
+
+[Daily bars](../../extensions/review-overview/src/daily.tsx) use `InspectionLayer` from `naviwealth-sdk/charts/inspection`. Map its horizontal fraction to a slot or call `nearestRow(rows, domain, fraction)` for a sorted numeric axis, then pass the index to `cursor.select`. Use `cursor.step` for adjacent readings. The [candle viewport](../../extensions/asset-overview/src/price-viewport.ts) handles pan and pinch separately; a long press reads a candle.
 
 ### Track an activity
 
@@ -170,10 +187,7 @@ For expandable details, put the trigger inside `Reveal` and pass the details as
 `content`. Bind `open`, the trigger's `accessibilityState.expanded` and
 `DisclosureChevron.expanded` to one signal. The native region clips content
 through the closing animation and honors reduced motion. Use `pressed` for
-press feedback. Bind a chart cursor to the displayed period with
-`seriesSelection<string | null>(() => history.display()?.period, null, initialDay)`.
-The optional initial day applies only to the first series. Refreshing it or
-requesting another period keeps the cursor until the new series is displayed.
+press feedback.
 
 ### Continuous lists
 
