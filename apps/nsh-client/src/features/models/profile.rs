@@ -46,11 +46,16 @@ impl ModelAccount {
     /// A single owner profile feeds both conversational and one-shot calls.
     pub fn assistant_config(
         &self,
+        session_id: String,
         system_prompt: String,
         limits: navi_assistant::Limits,
         context_summary: Option<navi_assistant::ContextSummary>,
     ) -> navi_assistant::Config {
         navi_assistant::Config {
+            session: Some(navi_assistant::ClientSession {
+                user_agent: concat!("NaviWealth/", env!("CARGO_PKG_VERSION")),
+                id: session_id,
+            }),
             provider: self.provider,
             base_url: self.normalized_base_url(),
             api_key: self.api_key.clone(),

@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rpi_ai::{
     AssistantMessageEventStream, Context, InputModality, Model, Provider as PiProvider,
     SimpleStreamOptions,
@@ -10,6 +11,8 @@ use rpi_ai::{
     },
 };
 use rpi_runtime::{ModelRequest, ProviderDeclaration, ProviderRegistry, RuntimeConfig};
+
+use sha2::{Digest, Sha256};
 
 use crate::{Config, Provider};
 
@@ -28,6 +31,10 @@ pub(crate) fn build(
     config: &Config,
     purpose: Purpose,
 ) -> Result<(Model, Arc<dyn PiProvider>), String> {
+    bind(config, request_model(config, purpose)?)
+}
+
+fn request_model(config: &Config, purpose: Purpose) -> Result<Model, String> {
     if (config.provider.requires_key() && config.api_key.trim().is_empty())
         || !crate::CONTEXT_WINDOWS.contains(&config.limits.context_window)
         || config.model.trim().is_empty()
@@ -36,14 +43,12 @@ pub(crate) fn build(
         return Err("assistant_configuration".into());
     }
     let base = normalize_base(config.provider, &config.base_url)?;
-    let api = config.provider.api();
-    let key = (!config.api_key.trim().is_empty()).then_some(config.api_key.as_str());
     let mut model = Model::new(
         &config.model,
         &config.model,
-        api.clone(),
+        config.provider.api(),
         OWNER_PROVIDER,
-        base.clone(),
+        base,
     );
     model.context_window = config.limits.context_window;
     model.max_tokens = config.limits.output_tokens.clamp(256, 16_384);
@@ -59,9 +64,34 @@ pub(crate) fn build(
         ));
     }
     // Responses v0.29 requires a header name even for anonymous servers.
-    if config.provider == Provider::OpenAiResponses && key.is_none() {
+    if config.provider == Provider::OpenAiResponses && config.api_key.trim().is_empty() {
         model.headers = Some(BTreeMap::from([("Authorization".into(), String::new())]));
     }
+    // Match the normalized HTTPS origin and path segments, never model names
+    // or gateway suffixes. Pi's session_id changes prompt caching on other
+    // protocols and does not set OpenCode's routing header.
+    if is_opencode_go(&model.base_url) {
+        let session = config
+            .session
+            .as_ref()
+            .filter(|s| !s.id.is_empty())
+            .ok_or("assistant_configuration")?;
+        let headers = model.headers.get_or_insert_with(BTreeMap::new);
+        headers.insert("user-agent".into(), session.user_agent.into());
+        // Local segment IDs contain creation times; send only a provider-scoped alias.
+        let alias = Sha256::new()
+            .chain_update(b"opencode-go:")
+            .chain_update(session.id.as_bytes())
+            .finalize();
+        headers.insert("x-opencode-session".into(), URL_SAFE_NO_PAD.encode(alias));
+    }
+    Ok(model)
+}
+
+fn bind(config: &Config, model: Model) -> Result<(Model, Arc<dyn PiProvider>), String> {
+    let api = config.provider.api();
+    let key = (!config.api_key.trim().is_empty()).then_some(config.api_key.as_str());
+    let base = model.base_url.clone();
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
@@ -150,6 +180,18 @@ impl PiProvider for OwnerTransport {
     }
 }
 
+fn is_opencode_go(base: &str) -> bool {
+    [
+        "https://opencode.ai/inference/go",
+        "https://opencode.ai/zen/go",
+    ]
+    .iter()
+    .any(|root| {
+        base.strip_prefix(root)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
 fn normalize_base(provider: Provider, base: &str) -> Result<String, String> {
     let url = url::Url::parse(base.trim()).map_err(|_| "assistant_configuration")?;
     // The host owns endpoint consent, including explicit HTTP on the owner's
@@ -177,6 +219,120 @@ fn normalize_base(provider: Provider, base: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn account(provider: Provider, base: &str, id: &str) -> Config {
+        Config {
+            session: Some(crate::ClientSession {
+                user_agent: "NaviWealth/1.2.3",
+                id: id.into(),
+            }),
+            provider,
+            base_url: base.into(),
+            api_key: "fixture-key".into(),
+            model: "fixture-model".into(),
+            system_prompt: String::new(),
+            limits: crate::Limits::default(),
+            context_summary: None,
+            earlier_context: None,
+        }
+    }
+
+    #[test]
+    fn go_routing_is_scoped_to_the_official_https_service() {
+        let headers = |base, id| {
+            request_model(
+                &account(Provider::OpenAiCompatible, base, id),
+                Purpose::Text,
+            )
+            .unwrap()
+            .headers
+        };
+        for base in [
+            "http://opencode.ai/inference/go",
+            "https://opencode.ai:444/inference/go/v1",
+            "https://opencode.ai.example.org/zen/go",
+            "https://gateway.example/opencode.ai/inference/go",
+            "https://opencode.ai/zen/v1",
+            "https://opencode.ai/zen/gopher/v1",
+        ] {
+            assert!(headers(base, "one").is_none(), "{base}");
+        }
+        let legacy = headers("https://opencode.ai/zen/go/v1/", "one").unwrap();
+        let current = "https://OPENCODE.AI:443/inference/go";
+        assert_eq!(legacy, headers(current, "one").unwrap());
+        assert_ne!(
+            legacy["x-opencode-session"],
+            headers(current, "two").unwrap()["x-opencode-session"]
+        );
+        let mut keyless = account(Provider::OpenAiResponses, current, "one");
+        keyless.api_key.clear();
+        let merged = request_model(&keyless, Purpose::Single)
+            .unwrap()
+            .headers
+            .unwrap();
+        assert_eq!(merged["Authorization"], "");
+        assert_eq!(merged["x-opencode-session"], legacy["x-opencode-session"]);
+    }
+
+    #[tokio::test]
+    async fn go_routing_reaches_every_wire_protocol_without_exporting_the_local_id() {
+        use rpi_ai::types::UserMessage;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let mut previous = None;
+        for provider in Provider::ALL {
+            let cfg = account(
+                provider,
+                "https://opencode.ai/inference/go/v1",
+                "assistant-local-123",
+            );
+            let mut model = request_model(&cfg, Purpose::Multimodal).unwrap();
+            // Resolve the real gateway metadata, then send only to this loopback socket.
+            let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            model.base_url = format!("http://{}", server.local_addr().unwrap());
+            let (model, transport) = bind(&cfg, model).unwrap();
+            let options = SimpleStreamOptions {
+                max_retries: Some(0),
+                ..Default::default()
+            };
+            let context = Context::new(vec![UserMessage::new("hello", 0).into()]);
+            let _stream = transport.stream_simple(&model, &context, &options).await;
+            let headers = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                let (socket, _) = server.accept().await.unwrap();
+                let mut reader = BufReader::new(socket);
+                let mut fields = Vec::new();
+                loop {
+                    let mut line = String::new();
+                    assert!(reader.read_line(&mut line).await.unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    fields.push(line.trim().to_owned());
+                }
+                reader
+                    .get_mut()
+                    .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+                    .await
+                    .unwrap();
+                fields
+            })
+            .await
+            .unwrap();
+            let values = |key: &str| {
+                headers
+                    .iter()
+                    .filter_map(|s| s.split_once(": "))
+                    .filter(|(k, _)| k.eq_ignore_ascii_case(key))
+                    .map(|(_, v)| v)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(values("user-agent"), ["NaviWealth/1.2.3"]);
+            let ids = values("x-opencode-session");
+            assert_eq!(ids.len(), 1);
+            assert_eq!(ids[0].len(), 43);
+            assert!(!headers.iter().any(|h| h.contains("assistant-local-123")));
+            assert_eq!(previous.get_or_insert_with(|| ids[0].to_owned()), ids[0]);
+        }
+    }
 
     #[test]
     fn owner_profile_prefixes_and_credential_boundaries() {

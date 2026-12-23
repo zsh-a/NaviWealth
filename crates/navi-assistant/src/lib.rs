@@ -73,9 +73,18 @@ impl Provider {
     }
 }
 
+/// Host identity for conversation-affine gateways. Never serialized as model input.
+#[derive(Clone)]
+pub struct ClientSession {
+    pub user_agent: &'static str,
+    /// A local conversation key, or a fresh key for a standalone request.
+    pub id: String,
+}
+
 /// Intentionally has no Debug implementation: credentials never enter logs.
 #[derive(Clone)]
 pub struct Config {
+    pub session: Option<ClientSession>,
     pub provider: Provider,
     pub base_url: String,
     pub api_key: String,

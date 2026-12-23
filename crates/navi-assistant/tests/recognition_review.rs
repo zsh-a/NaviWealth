@@ -148,6 +148,7 @@ fn config(provider: Provider, base_url: String) -> Config {
         },
         context_summary: None,
         earlier_context: None,
+        session: None,
     }
 }
 fn expected_model(provider: Provider) -> &'static str {

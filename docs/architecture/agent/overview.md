@@ -10,6 +10,12 @@ A profile binds protocol, normalized endpoint and model. Adding a profile does n
 
 The [Rust runtime](../../../crates/navi-assistant/README.md) uses pinned pi-rust with the app's no-redirect transport, no inherited credentials or ambient proxy, and a destination check. It supports Anthropic Messages, OpenAI Chat Completions and stateless Responses (`store: false`). Keyless Chat omits authorization; Responses sends an empty header to prevent key fallback. Gateways rejecting that header need an explicit key.
 
+For OpenCode Go, select the existing protocol and enter the official Go base
+URL. The app identifies itself as `NaviWealth/<version>` and sends a routing
+alias for the current conversation segment. Turns, retries and tool follow-ups
+reuse that alias, including after restart. A new segment, connection test or
+independent reading has its own alias. No profile setting is required.
+
 ## From Send to receipt
 
 1. **Submit.** Freeze the destination and selected sources. Persist the task, owner message, turn and first attempt together. Keep subsequent questions and revisions attached to that task.

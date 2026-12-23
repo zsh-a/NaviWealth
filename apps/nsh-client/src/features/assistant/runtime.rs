@@ -194,7 +194,12 @@ fn send_turn(
     let cancel = CancellationToken::new();
     CANCEL.with(|c| *c.borrow_mut() = Some(cancel.clone()));
     let model_identity = (account.model.clone(), fingerprint);
-    let mut config = account.assistant_config(system_prompt, Limits::default(), context_summary);
+    let mut config = account.assistant_config(
+        session_id.clone(),
+        system_prompt,
+        Limits::default(),
+        context_summary,
+    );
     config.limits = config.limits.for_conversation();
     config.earlier_context = earlier_context;
     let offer = assistant_tools::Offer {

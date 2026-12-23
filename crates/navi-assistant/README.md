@@ -10,6 +10,13 @@ only the operations the application registers. The application owns consent,
 draft confirmation, business transactions and persistence. Tool failures use
 safe machine-readable codes; raw upstream diagnostics are not exposed.
 
+For [OpenCode Go](https://opencode.ai/docs/console/go/#where-can-i-use-it),
+supply `Config.session` with the host user agent and a stable local segment
+key. The adapter derives an opaque `x-opencode-session` before binding the
+model. It adds these headers only to the official HTTPS service under
+`opencode.ai/inference/go` or `opencode.ai/zen/go`. A standalone check or
+reading uses a new key. Other services ignore this field.
+
 Set `ToolSpec.completion` to `Completion::Continue` for evidence the model needs
 to read, or `Completion::EndTurn` for a successful call that should wait for
 the owner. Errors allow correction within the remaining request budget.

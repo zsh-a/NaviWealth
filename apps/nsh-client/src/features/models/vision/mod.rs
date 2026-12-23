@@ -19,6 +19,7 @@ pub const PING_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn configuration(account: &ModelAccount, timeout: Duration) -> navi_assistant::Config {
     account.assistant_config(
+        crate::infrastructure::diagnostics::new_trace(),
         String::new(),
         navi_assistant::Limits {
             timeout,
@@ -241,6 +242,20 @@ pub(crate) fn record_context(
 mod tests {
     use super::*;
     use navi_health::recognition::Lang;
+
+    #[test]
+    fn standalone_calls_have_independent_routing_sessions() {
+        let account = ModelAccount::new(navi_assistant::Provider::OpenAiCompatible);
+        let check = configuration(&account, PING_TIMEOUT).session.unwrap();
+        let review = configuration(&account, RECOGNIZE_TIMEOUT).session.unwrap();
+        assert!(!check.id.is_empty());
+        assert_ne!(check.id, review.id);
+        assert_eq!(
+            check.user_agent,
+            concat!("NaviWealth/", env!("CARGO_PKG_VERSION"))
+        );
+    }
+
     #[test]
     fn failures_keep_classification_and_reject_untrusted_diagnostics() {
         for (code, expected) in [

@@ -325,6 +325,7 @@ mod tests {
             limits: crate::Limits::default(),
             context_summary: None,
             earlier_context: None,
+            session: None,
         };
         let request = LlmRequest {
             system: None,
