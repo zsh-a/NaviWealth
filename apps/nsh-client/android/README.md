@@ -10,6 +10,14 @@ and commits confirmed records.
 - [Diagnostics and trace history](../../../docs/architecture/android/diagnostics.md)
 - [Physical acceptance checklist](../../../docs/acceptance.md)
 
+## APK updates
+
+Only the release manifest declares `REQUEST_INSTALL_PACKAGES` and NSH’s
+private `UpdateApkProvider`. The packaged `nsh-updater.json` selects GitHub.
+Settings validates the version and exact release asset URL before requesting
+a download. NSH verifies the file, requests install access when needed and
+opens Android’s installer. No update starts automatically after a restart.
+
 ## Build
 
 Use NSH **0.11.0**, Android SDK platform 36, build tools 35.0.1, an Android NDK for

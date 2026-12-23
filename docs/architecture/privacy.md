@@ -18,7 +18,7 @@ The live SQLite database is **not encrypted by the app**. It relies on Android's
 | Review reading | Period calculations and figure insertion | The authorized service receives period summary facts or the selected event and its permitted companion facts. Period readings exclude raw entries, notes and photos. |
 | Receipt capture | Offline OCR on an explicitly shared image; a sanitized copy stays with the pending receipt and can travel in photo-inclusive backups; local parsers for supported payments | Automatic capture makes no model or network request. An unsent image or text draft can later be sent by the owner. |
 | Public research | Validate and bound requests | Optional Brave Search receives queries using the owner's key. Fetching a public page contacts its publisher. |
-| Markets and distribution | Offline catalog search, package verification | Tencent and Frankfurter serve market requests. GitHub serves catalog, update and Store assets. Update checks can run daily; installation is manual. |
+| Markets and distribution | Offline catalog search, package verification | Tencent and Frankfurter serve market requests. GitHub serves catalog, update and Store assets. Update checks can run daily. The owner starts the APK download and separately confirms installation in Android. |
 | Integrations and devices | Host mediates credentials, permissions and measurement review | Approved integrations contact declared HTTPS origins, e.g. Garmin. Bluetooth profiles communicate with the selected nearby device. |
 
 ## Enforced boundaries

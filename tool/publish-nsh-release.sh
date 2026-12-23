@@ -54,16 +54,25 @@ else
   draft=false
 fi
 
-notes=$(mktemp)
-trap 'rm -f "$notes"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+notes="$work/notes"
 {
   git log -1 --format=%b | sed '/^NaviWealth-Release: /d'
   printf '\n[Release build](https://github.com/%s/actions/runs/%s) · commit `%s`.\n' \
     "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
 } > "$notes"
+# NSH infers the ABI from the input name. Publish one stable APK, not a
+# second copy under the CLI's versioned name.
+base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag"
+archive="$work/NaviWealth-${tag#nsh-v}-android-aarch64.apk"
+ln -s "$(realpath "$artifact/NaviWealth.apk")" "$archive"
 nsh update-manifest --entry apps/nsh-client --notes "$notes" \
-  --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag" \
-  --link "android=https://github.com/${GITHUB_REPOSITORY}/releases/tag/$tag" --out "$artifact"
+  --base-url "$base" --out "$work" "$archive"
+jq -e --arg url "$base/NaviWealth.apk" '
+  select(.platforms["android-aarch64"] | .size > 0 and (.sha256 | test("^[a-f0-9]{64}$"))) |
+  .platforms["android-aarch64"].url = $url
+' "$work/latest.json" > "$artifact/latest.json"
 (cd "$artifact" && sha256sum NaviWealth.apk latest.json > SHA256SUMS)
 assets=("$artifact/NaviWealth.apk" "$artifact/latest.json" "$artifact/SHA256SUMS")
 

@@ -73,12 +73,17 @@ elif a[1] == "edit":
     s["release"]["isDraft"] = False; s["latest"] = a[2]; p.write_text(json.dumps(s))
 else: raise AssertionError(a)
 ''')
-        self.command("nsh", '''import sys
+        self.command("nsh", '''import json, sys
 from pathlib import Path
 assert sys.argv[1] == "update-manifest"
 notes = Path(sys.argv[sys.argv.index("--notes") + 1]).read_text()
 assert "User-facing notes" in notes and "NaviWealth-Release:" not in notes
-out = Path(sys.argv[sys.argv.index("--out") + 1]); (out / "latest.json").write_text("{}")
+apk = Path(sys.argv[-1])
+assert apk.name == "NaviWealth-0.31.50-android-aarch64.apk"
+assert apk.read_bytes() == b"signed artifact fixture"
+out = Path(sys.argv[sys.argv.index("--out") + 1])
+asset = {"size": apk.stat().st_size, "sha256": "a" * 64, "url": apk.name}
+(out / "latest.json").write_text(json.dumps({"platforms": {"android-aarch64": asset}}))
 ''')
         self.artifact = self.repo / "artifact"
         self.artifact.mkdir()
@@ -115,6 +120,11 @@ out = Path(sys.argv[sys.argv.index("--out") + 1]); (out / "latest.json").write_t
         self.assertEqual(self.git("cat-file", "-t", "nsh-v0.31.50"), "tag")
         self.assertEqual(self.git("rev-parse", "nsh-v0.31.50^{commit}"), self.sha)
         self.assertTrue((self.artifact / "SHA256SUMS").exists())
+        manifest = json.loads((self.artifact / "latest.json").read_text())
+        self.assertEqual(manifest["platforms"]["android-aarch64"], {
+            "size": len(b"signed artifact fixture"), "sha256": "a" * 64,
+            "url": "https://github.com/test/fixture/releases/download/nsh-v0.31.50/NaviWealth.apk",
+        })
         self.assertIn("nsh-v0.31.50", self.git("ls-remote", "--tags", "origin"))
         result = self.publish()
         self.assertEqual(result.returncode, 0, result.stderr)

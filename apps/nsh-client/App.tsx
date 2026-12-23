@@ -1,5 +1,5 @@
 import { mount, host } from "nsh";
-import { checkForUpdate, shellInfo } from "nsh/updater";
+import { checkForUpdate, downloadUpdate, installAndRestart, shellInfo } from "nsh/updater";
 import { App, NativePages, Updates } from "naviwealth/native";
 import { installBleTransport } from "./tsx/extensions/BleTransport";
 import {
@@ -13,7 +13,46 @@ import { invokeHandler } from "naviwealth-sdk/modules";
 
 async function connectUpdater() {
   if ((await shellInfo()).version != null) {
-    await Updates.setChecker(() => checkForUpdate());
+    let transfer: AbortController | undefined;
+    await Updates.connect(async (action: string) => {
+      switch (action) {
+        case "check":
+          return checkForUpdate();
+        case "download": {
+          const controller = new AbortController();
+          transfer = controller;
+          let percent = -1;
+          try {
+            await downloadUpdate(({ received, total }) => {
+              if (!total || controller.signal.aborted) return;
+              const next = Math.min(100, Math.floor(100 * received / total));
+              if (next !== percent) {
+                percent = next;
+                void Updates.progress(next);
+              }
+            }, { signal: controller.signal });
+            return controller.signal.aborted ? "cancelled" : "ready";
+          } catch (error) {
+            if (controller.signal.aborted) return "cancelled";
+            throw error;
+          } finally {
+            transfer = undefined;
+          }
+        }
+        case "cancel":
+          transfer?.abort();
+          return null;
+        case "install":
+          try {
+            await installAndRestart();
+            return "opened";
+          } catch (error) {
+            return (error as { code?: string }).code ?? "failed";
+          }
+        default:
+          throw new Error("Unknown update action");
+      }
+    });
   }
 }
 

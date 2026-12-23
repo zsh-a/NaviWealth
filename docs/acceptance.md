@@ -4,6 +4,8 @@ All four checks are open. Start by exporting the data before the signed upgrade.
 
 ## 1. Upgrade and daily use
 
+- With two successive signed APK releases, cancel a download, retry, deny install access and retry installation. Cancel Android’s confirmation once and confirm the old build still works. Then accept and verify the new version and existing records after relaunch.
+
 - Before replacing 0.31.72, [export and convert a backup with photos](guides/backup-restore.md). Upgrade the signed `com.naviwealth.app` in place. Check that the new database starts empty, the original files survive startup, and the converted backup restores records, photos and pending receipts without executing anything. Reinstall optional extensions, review access and verify retained data.
 - Prepare a verified encrypted backup with photos before testing a clean install. Exercise both WebDAV and the Files picker/share sheet. Compare balances, holdings, prices, snapshots, conversations, memories and extensions with the source.
 - Check HTTPS and TLS for each configured model protocol, quotes, FX, catalog, Garmin, WebDAV, updates and Store downloads. Obtain permission before any live model request.

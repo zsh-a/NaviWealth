@@ -220,7 +220,12 @@ jobs:
           fi
           files=$(unzip -Z1 "$apk")
           grep -Fx 'assets/nsh/bundle.nshc' <<< "$files"
+          grep -Fx 'assets/nsh/assets/nsh-updater.json' <<< "$files"
+          manifest=$("$aapt2" dump xmltree "$apk" --file AndroidManifest.xml)
+          grep -F 'com.longbridge.nsh.UpdateApkProvider' <<< "$manifest"
+          grep -F 'com.naviwealth.app.nsh-updater' <<< "$manifest"
           permissions=$("$aapt2" dump permissions "$apk")
+          grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' <<< "$permissions"
           grep -F 'android.permission.BLUETOOTH_SCAN' <<< "$permissions"
           grep -F 'android.permission.BLUETOOTH_CONNECT' <<< "$permissions"
       - uses: actions/upload-artifact@v4
