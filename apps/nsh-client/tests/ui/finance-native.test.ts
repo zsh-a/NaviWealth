@@ -14,6 +14,12 @@ test("V5 native record and asset details", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
+    await app.waitFor("id:extension-action-quick-expense");
+    await app.press("id:extension-action-quick-expense");
+    await app.waitFor("label:Amount");
+    await app.screenshot(`.nsh/finance-quick-${colorScheme}.png`);
+    await app.back();
+    await app.waitFor("task-sheet", { state: "gone" });
     await app.waitFor("label:Records");
     await app.press("label:Records");
     await app.waitFor("text:−¥31.50");
@@ -23,6 +29,7 @@ test("V5 native record and asset details", async () => {
     await app.screenshot(`.nsh/v5-money-${colorScheme}.png`);
     await app.press("id:record-edit");
     await app.waitFor("label:Amount");
+    await app.screenshot(`.nsh/finance-edit-${colorScheme}.png`);
     await app.press("task-sheet >> label:Back");
     await app.waitFor("task-sheet >> text:Spending");
     expect(app.shows("label:Amount")).toBe(false);
@@ -53,5 +60,17 @@ test("V5 native record and asset details", async () => {
     await app.press(holding);
     await app.waitFor("id:native-assets-holding");
     await app.screenshot(`.nsh/v5-holding-${colorScheme}.png`);
+    await app.back();
+    await app.press("label:Records");
+    await app.waitFor("text:Bank → Wallet");
+    await app.press("text:Bank → Wallet");
+    await app.waitFor("task-sheet >> text:From account · Bank");
+    await app.waitFor("task-sheet >> text:To account · Wallet");
+    await app.screenshot(`.nsh/finance-movement-${colorScheme}.png`);
+    await app.press("id:record-edit");
+    await app.waitFor("label:Swap accounts");
+    await app.screenshot(`.nsh/finance-transfer-${colorScheme}.png`);
+    await app.press("label:Swap accounts");
+    await app.waitFor("label:From account >> text:Wallet");
   }
 });

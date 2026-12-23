@@ -153,11 +153,9 @@ function AccountRecords(props: {
       <HistoryDisclosure
         title={tr("余额核对")}
         subtitle={
-          account.checked_day
-            ? `${dated(account.checked_day)}${latest?.status === "matched" ? tr(" · 相符") : ""}`
-            : tr("尚未核对")
+          !account.checked_day ? tr("尚未核对") : latest ? STATUS[latest.status] : undefined
         }
-        value={checks.total > 0 ? tr("%{total} 次", { total: checks.total }) : undefined}
+        value={checks.total > 0 ? String(checks.total) : undefined}
         id="account-checks-toggle"
         expanded={props.checksOpen()}
         toggle={() => props.checksOpen.set(!props.checksOpen())}

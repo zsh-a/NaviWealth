@@ -143,6 +143,7 @@ pub fn picker(
         ))
         .child(swap.then(|| {
             crate::ui::Btn::ghost()
+                .icon(crate::ui::Icon::Swap)
                 .label(|| crate::i18n::catalog::copy("Swap accounts", "交换账户").into())
                 .on_press(move || {
                     let mut next = draft.get_untracked();

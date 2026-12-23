@@ -36,8 +36,6 @@ export const en: Readonly<Record<string, string>> = {
   x44at6: "Not checked yet",
   // 起始余额
   axwnvp: "Opening balance",
-  //  · 相符
-  s9nnz6: " · Matched",
   // 补录起始余额
   "1xi00av": "Backfill opening balance",
   // 金额超出图形精确范围，以下保留每日完整金额。
@@ -376,8 +374,6 @@ export const en: Readonly<Record<string, string>> = {
   "1oa0jg0": "No other records.",
   // 余额核对
   "41nxv4": "Balance checks",
-  // %{total} 次
-  "12h3ehj": "%{total} checks",
   // 重试
   lswd2v: "Retry",
   // 每日记录

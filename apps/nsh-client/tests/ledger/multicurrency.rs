@@ -120,8 +120,13 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.press_ready("label:Records")?;
     app.wait_for("text:Transfer")?;
     app.press_ready("text:Transfer")?;
+    app.wait_for("task-sheet >> text:From account · Dollar bank · USD")?;
+    app.wait_for("task-sheet >> text:To account · Yuan bank")?;
     app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
+    app.press_ready("label:Swap accounts")?;
+    assert_eq!(app.screen().input_text("label:Amount")?, Some("700.00"));
+    app.press_ready("label:Swap accounts")?;
     app.press_ready("To account")?;
     assert!(!app.shows("label:Dollar bank, Asset account · USD"));
     app.press_ready("Swap accounts")?;

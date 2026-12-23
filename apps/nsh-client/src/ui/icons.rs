@@ -38,6 +38,7 @@ pub enum Icon {
     EyeOff,
     Lock,
     Refresh,
+    Swap,
     Utensils,
     Chart,
     Bookmark,
@@ -155,6 +156,7 @@ impl Icon {
             Icon::Lock => {
                 r#"<rect x="5" y="10.5" width="14" height="10" rx="2.6"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/>"#
             }
+            Icon::Swap => r#"<path d="M7 20V4L3 8M17 4v16l4-4"/>"#,
             Icon::Refresh => {
                 r#"<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 4.5v4.3h-4.3"/>"#
             }

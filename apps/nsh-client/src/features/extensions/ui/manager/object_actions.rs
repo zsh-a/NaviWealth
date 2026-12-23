@@ -199,15 +199,16 @@ pub(super) fn history_menu(owner: String, scope: Scope) -> AnyElement {
     )
 }
 
-/// Two equal actions under the thumb.
-fn footer_pair(first: impl IntoElement, second: impl IntoElement) -> AnyElement {
-    let side = || view().flex_1().min_w(px(0.0));
+/// Allow both actions to grow to the same height if a long label wraps.
+fn footer_pair(first: nsh_base::ButtonElement, second: nsh_base::ButtonElement) -> AnyElement {
+    let side = |button: nsh_base::ButtonElement| button.flex_1().min_w(px(0.0)).px_2().py_2();
     task_footer(
         view()
             .flex_row()
+            .items_stretch()
             .gap_3()
-            .child(side().child(first))
-            .child(side().child(second)),
+            .child(side(first))
+            .child(side(second)),
     )
     .into_element()
 }

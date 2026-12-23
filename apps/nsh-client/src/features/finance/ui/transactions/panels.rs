@@ -78,6 +78,7 @@ pub(super) fn accounts_panel(form: Form, panel: Signal<Panel>, other: bool) -> i
                 }))
             .then(|| {
                 Btn::ghost()
+                    .icon(crate::ui::Icon::Swap)
                     .label(|| crate::i18n::catalog::copy("Swap accounts", "交换账户").into())
                     .on_press(move || {
                         form.swap_accounts();

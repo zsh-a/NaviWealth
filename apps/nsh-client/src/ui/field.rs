@@ -629,7 +629,7 @@ pub fn picker_row(
                 .gap_3()
                 .items_center()
                 .style_when(stack, |s| s.flex_col().items_start().gap_1())
-                .child(text(label).typo(Type::Body).text_color(color::muted()))
+                .child(text(label).typo(Type::Subhead).text_color(color::muted()))
                 .child(
                     text(move || value.get())
                         .typo(Type::Callout)

@@ -70,7 +70,6 @@ pub(super) fn fields(
     new_cash: Option<Input>,
 ) -> View {
     view()
-        .gap_1()
         .child(crate::ui::field::value_editor(
             text_input(form.amount)
                 .label(|| s().money_amount)
@@ -86,81 +85,89 @@ pub(super) fn fields(
         ))
         .child(
             view()
-                .child(if let Some(name) = new_cash {
-                    let label = || {
-                        crate::i18n::catalog::copy("New cash account · CNY", "新建现金账户 · CNY")
-                    };
-                    field(label, name.label(label)).into_element()
-                } else {
-                    picker_row(
-                        move || {
-                            if form.kind.get() == Kind::Transfer {
-                                s().from_account
-                            } else {
-                                s().own_account
-                            }
-                        },
-                        move || {
-                            form.own
-                                .account()
-                                .map(|a| selected_account_label(&a))
-                                .unwrap_or_else(|| s().choose_account.into())
-                        },
-                        move || {
-                            dismiss_keyboard();
-                            panel.set(Panel::Own);
-                        },
-                    )
-                    .into_element()
-                })
-                .child(picker_row(
-                    move || {
-                        if form.kind.get() == Kind::Transfer {
-                            s().to_account
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(if let Some(name) = new_cash {
+                            let label = || {
+                                crate::i18n::catalog::copy(
+                                    "New cash account · CNY",
+                                    "新建现金账户 · CNY",
+                                )
+                            };
+                            field(label, name.label(label)).into_element()
                         } else {
-                            s().category
-                        }
+                            picker_row(
+                                move || {
+                                    if form.kind.get() == Kind::Transfer {
+                                        s().from_account
+                                    } else {
+                                        s().own_account
+                                    }
+                                },
+                                move || {
+                                    form.own
+                                        .account()
+                                        .map(|a| selected_account_label(&a))
+                                        .unwrap_or_else(|| s().choose_account.into())
+                                },
+                                move || {
+                                    dismiss_keyboard();
+                                    panel.set(Panel::Own);
+                                },
+                            )
+                            .into_element()
+                        })
+                        .child(picker_row(
+                            move || {
+                                if form.kind.get() == Kind::Transfer {
+                                    s().to_account
+                                } else {
+                                    s().category
+                                }
+                            },
+                            move || {
+                                if form.kind.get() == Kind::Transfer {
+                                    form.other
+                                        .account()
+                                        .map(|a| selected_account_label(&a))
+                                        .unwrap_or_else(|| s().choose_account.into())
+                                } else {
+                                    Account::parse(&form.category.get())
+                                        .map(|a| category_label(&a))
+                                        .unwrap_or_default()
+                                }
+                            },
+                            move || {
+                                dismiss_keyboard();
+                                panel.set(if form.kind.get() == Kind::Transfer {
+                                    Panel::Other
+                                } else {
+                                    Panel::Category
+                                });
+                            },
+                        )),
+                )
+                .child(when(
+                    move || {
+                        form.kind.get() == Kind::Transfer
+                            && form.own.account().is_some()
+                            && form.other.account().is_some()
                     },
                     move || {
-                        if form.kind.get() == Kind::Transfer {
-                            form.other
-                                .account()
-                                .map(|a| selected_account_label(&a))
-                                .unwrap_or_else(|| s().choose_account.into())
-                        } else {
-                            Account::parse(&form.category.get())
-                                .map(|a| category_label(&a))
-                                .unwrap_or_default()
-                        }
-                    },
-                    move || {
-                        dismiss_keyboard();
-                        panel.set(if form.kind.get() == Kind::Transfer {
-                            Panel::Other
-                        } else {
-                            Panel::Category
-                        });
+                        crate::ui::IconBtn::new(crate::ui::Icon::Swap, || {
+                            crate::i18n::catalog::copy("Swap accounts", "交换账户").into()
+                        })
+                        .variant(crate::ui::button::Variant::Tonal)
+                        .on_press(move || form.swap_accounts())
+                        .flex_shrink_0()
                     },
                 )),
         )
-        .child(when(
-            move || {
-                form.kind.get() == Kind::Transfer
-                    && form.own.account().is_some()
-                    && form.other.account().is_some()
-            },
-            move || {
-                crate::ui::Btn::ghost()
-                    .size(crate::ui::Size::Small)
-                    .icon(crate::ui::Icon::Refresh)
-                    .label(|| {
-                        crate::i18n::statement_import::copy("Swap accounts", "互换转出与转入账户")
-                            .into()
-                    })
-                    .on_press(move || form.swap_accounts())
-                    .self_start()
-            },
-        ))
         .child(when(
             move || {
                 form.kind.get() == Kind::Transfer
@@ -219,6 +226,7 @@ pub(super) fn fields(
                     ))
             },
         ))
+        .child(crate::ui::surface::hairline(0.0))
         .child(picker_row(
             || s().transaction_date,
             move || {

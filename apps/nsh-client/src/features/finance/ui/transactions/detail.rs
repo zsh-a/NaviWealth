@@ -19,7 +19,10 @@ use crate::{
         presentation,
         presentation::{Detail, Link},
     },
-    ui::{Type, color, surface::hairline},
+    ui::{
+        Btn, Icon, Type, Typo, color,
+        surface::{hairline, row_button},
+    },
 };
 use navi_health::meal::Day;
 
@@ -89,10 +92,11 @@ pub(super) fn body(
 ) -> impl IntoElement {
     let parsed = parts(&entry);
     let source_id = stored(entry.id.clone());
-    let figures: Vec<_> = entry
-        .own_postings()
-        .map(|p| (currency::signed(p.amount, p.account.currency()), p.amount))
-        .collect();
+    let transfer = parsed.as_ref().is_some_and(|p| p.0 == Kind::Transfer);
+    let mut postings = entry.own_postings().collect::<Vec<_>>();
+    if transfer {
+        postings.sort_by_key(|p| p.amount > 0);
+    }
     let proof = if matches!(entry.source, Source::Statement { .. }) {
         crate::features::finance::ledger::payment_proof(&entry.id)
             .ok()
@@ -101,24 +105,51 @@ pub(super) fn body(
         None
     };
     let mut facts = Vec::new();
-    for p in entry.own_postings() {
+    let mut figures = Vec::new();
+    for p in &postings {
         let account = p.account.to_string();
-        let name = currency::account_label(&p.account);
-        let (label, value) = if figures.len() == 1 {
-            (s().own_account.to_owned(), name)
-        } else {
-            (name, currency::signed(p.amount, p.account.currency()))
+        let name = super::rows::selected_account_label(&p.account);
+        let amount = currency::signed(p.amount, p.account.currency());
+        let follow = move || {
+            presentation::follow(
+                Detail::Transaction(source_id.with(|id| id.clone())),
+                Link::Page(Route::Account(account.clone())),
+                move || open.set(None),
+            );
         };
-        facts.push(
-            linked_fact(label, value, move || {
-                presentation::follow(
-                    Detail::Transaction(source_id.with(|id| id.clone())),
-                    Link::Page(Route::Account(account.clone())),
-                    move || open.set(None),
-                );
-            })
-            .into_element(),
-        );
+        if transfer {
+            let direction = if p.amount < 0 {
+                s().from_account
+            } else {
+                s().to_account
+            };
+            facts.push(
+                row_button(follow)
+                    .px_0()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap_1()
+                            .child(
+                                text(format!("{direction} · {name}"))
+                                    .typo(Type::Subhead)
+                                    .text_color(color::muted()),
+                            )
+                            .child(currency::headline(amount, Type::Report, color::ink(), 28.0)),
+                    )
+                    .child(crate::ui::icon(Icon::ChevronRight, 15.0, color::muted()))
+                    .into_element(),
+            );
+        } else {
+            figures.push((amount.clone(), p.amount));
+            let (label, value) = if postings.len() == 1 {
+                (s().own_account.to_owned(), name)
+            } else {
+                (name, amount)
+            };
+            facts.push(linked_fact(label, value, follow).into_element());
+        }
     }
     if let Some((kind, _, other, _)) = &parsed {
         if *kind != Kind::Transfer && !entry.payee.trim().is_empty() {
@@ -276,27 +307,30 @@ pub(super) fn body(
             };
             currency::headline(value, Type::Display, tint, 0.0)
         }))
-        .child(hairline(0.0))
+        .child((!transfer).then(|| hairline(0.0)))
         .child(divided(facts))
-        .child(linked_fact(
-            copy("Ask about this entry", "问问这笔记录").into(),
-            String::new(),
-            {
-                let lens = crate::features::assistant::studio::Lens::object(
-                    "transaction",
-                    format!("{} · {}", entry.at.date(), transaction_title(&entry)),
-                    entry.id.clone(),
-                );
-                move || {
-                    open.set(None);
-                    if let Err(err) =
-                        crate::features::assistant::ui::ask_context(String::new(), lens.clone())
-                    {
-                        crate::ui::toast::show_toast(err, None);
+        .child(
+            Btn::ghost()
+                .icon(Icon::Conversation)
+                .label(|| copy("Ask about this entry", "问问这笔记录").into())
+                .on_press({
+                    let lens = crate::features::assistant::studio::Lens::object(
+                        "transaction",
+                        format!("{} · {}", entry.at.date(), transaction_title(&entry)),
+                        entry.id.clone(),
+                    );
+                    move || {
+                        open.set(None);
+                        if let Err(err) =
+                            crate::features::assistant::ui::ask_context(String::new(), lens.clone())
+                        {
+                            crate::ui::toast::show_toast(err, None);
+                        }
                     }
-                }
-            },
-        ))
+                })
+                .self_start()
+                .px_0(),
+        )
         .child(record_extensions(entry.id.clone(), open, panel))
 }
 

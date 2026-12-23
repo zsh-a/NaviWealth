@@ -442,7 +442,7 @@ fn editor(
                         move || form.kind.get() == Kind::Expense,
                         move || {
                             crate::ui::field::picker_row(
-                                || copy("Spending", "支出性质"),
+                                || copy("Expense type", "支出性质"),
                                 move || {
                                     super::detail::expense_type_label(expense_type.get()).into()
                                 },
