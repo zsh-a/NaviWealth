@@ -379,7 +379,11 @@ fn photo_editor(
                 tasks::spawn_app(async move {
                     let mut added = Vec::new();
                     for file in pick_images(PickRequest::new(true, 0)).await {
-                        let upload = photos::capture(file.data.to_vec()).await;
+                        let upload = photos::capture(
+                            file.data.to_vec(),
+                            crate::features::settings::preferences::photo_detail(),
+                        )
+                        .await;
                         if busy.try_get() != Some(true) {
                             return;
                         }

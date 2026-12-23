@@ -1,6 +1,14 @@
 use super::*;
-use crate::features::settings::preferences::{self, RestoreSettings};
+use crate::app::stores::STORES;
 use navi_storage::Replacement;
+/// Which personal settings survive a restore.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum RestoreSettings {
+    Keep,
+    Import,
+    ImportExceptWebDav,
+}
+
 /// Only a fully validated current-generation snapshot can replace the live tables.
 pub(crate) struct PreparedRestore {
     source: Scratch,
@@ -26,77 +34,47 @@ pub(crate) fn replace_prepared(prepared: PreparedRestore) -> Result<Replacement,
     with(|c| replace_tables(c, &prepared.source.path)).unwrap_or(Err(RestoreError::Storage))
 }
 
-/// What a database holds, for a restore's impact: counts the owner recognizes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Contents {
-    pub accounts: i64,
-    pub transactions: i64,
-    pub meals: i64,
-    pub weights: i64,
-    pub conversations: i64,
-    pub events: i64,
-    pub memories: i64,
-    pub packages: i64,
-    pub models: i64,
+/// A disposable replacement: what `contents` finds in the current database and
+/// in the restored one, and what the backup itself brought.
+pub(crate) struct Rehearsal<T> {
+    pub file: Vec<u8>,
+    pub before: T,
+    pub after: T,
+    pub missing: usize,
     pub settings: bool,
-}
-
-pub(super) fn contents_of(c: &Connection) -> Result<Contents, RestoreError> {
-    // Income, expense and equity accounts are ledger categories, not money held or owed.
-    let accounts = navi_finance::repository::accounts(c)
-        .map_err(|_| RestoreError::Storage)?
-        .iter()
-        .filter(|account| account.kind().is_own())
-        .count() as i64;
-    let count = |table: &str| -> Result<i64, RestoreError> {
-        c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
-            .map_err(|_| RestoreError::Storage)
-    };
-    let conversations = c
-        .query_row(
-            "SELECT COUNT(DISTINCT thread_id) FROM assistant_thread_segments",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(|_| RestoreError::Storage)?;
-    let settings = preferences::read(c).map_err(|_| RestoreError::Unreadable)?;
-    Ok(Contents {
-        models: settings.as_ref().map_or(0, |s| s.model_count()),
-        settings: settings.is_some(),
-        accounts,
-        transactions: count("finance_transactions")?,
-        meals: count("meals")?,
-        weights: count("weights")?,
-        conversations,
-        events: count("ext_events")?,
-        memories: count("assistant_memories")?,
-        packages: count("ext_packages")?,
-    })
 }
 
 /// Dry run the actual replacement on a disposable SQLite copy of the current
 /// database. This exercises migration, integrity, version, merges and destination
 /// constraints without attaching or writing the incoming backup to live data.
-pub async fn inspect(
+pub(crate) async fn inspect<T: Send + 'static>(
     file: Vec<u8>,
     photos: std::collections::HashMap<String, String>,
-) -> Result<(Vec<u8>, Contents, Contents, usize), RestoreError> {
+    contents: fn(&Connection) -> Result<T, RestoreError>,
+) -> Result<Rehearsal<T>, RestoreError> {
     let dir = scratch_dir();
     read_task(move |current| {
-        let before = contents_of(current)?;
-        let (after, missing) = inspect_on(current, &dir, &file, &photos)?;
-        Ok((file, before, after, missing))
+        let before = contents(current)?;
+        let (after, (missing, settings)) = inspect_on(current, &dir, &file, &photos, contents)?;
+        Ok(Rehearsal {
+            file,
+            before,
+            after,
+            missing,
+            settings,
+        })
     })
     .await
     .map_err(|_| RestoreError::Storage)?
 }
 
-fn inspect_on(
+fn inspect_on<T>(
     current: &Connection,
     dir: &Path,
     file: &[u8],
     photos: &std::collections::HashMap<String, String>,
-) -> Result<(Contents, usize), RestoreError> {
+    contents: fn(&Connection) -> Result<T, RestoreError>,
+) -> Result<(T, (usize, bool)), RestoreError> {
     let source = Scratch::new(dir, "restore").map_err(|_| RestoreError::Storage)?;
     fs::write(&source.path, file).map_err(|_| RestoreError::Storage)?;
     // The paired scratch uses the same process/file lock. Both names are
@@ -115,13 +93,8 @@ fn inspect_on(
         .execute("VACUUM INTO ?1", [candidate.path.to_string_lossy()])
         .map_err(|_| RestoreError::Storage)?;
     let destination = Connection::open(&candidate.path).map_err(|_| RestoreError::Storage)?;
-    let (missing, settings) = restore_file_with_photos(&destination, &source.path, photos)?;
-    let mut after = contents_of(&destination)?;
-    after.settings = settings;
-    if !settings {
-        after.models = 0;
-    }
-    Ok((after, missing))
+    let impact = restore_file_with_photos(&destination, &source.path, photos)?;
+    Ok((contents(&destination)?, impact))
 }
 
 /// Where the safety copy taken before a restore is kept: the app's private storage.
@@ -171,31 +144,30 @@ fn prepare_source(
         return Err(RestoreError::Newer);
     }
     migrate(&mut restored).map_err(|_| RestoreError::Unreadable)?;
-    crate::features::assistant::persistence::prune_unlinked_drafts(&restored)
+    store::each(&restored, |store| store.trim).map_err(|_| RestoreError::Unreadable)?;
+    store::validate(&restored).map_err(|_| RestoreError::Unreadable)?;
+    let settings = restored
+        .query_row("SELECT EXISTS(SELECT 1 FROM app_preferences)", [], |r| {
+            r.get(0)
+        })
         .map_err(|_| RestoreError::Unreadable)?;
-    validate_restored(&restored).map_err(|_| RestoreError::Unreadable)?;
-    let settings = preferences::prepare_restore(&restored, current, restore_settings)
-        .map_err(|_| RestoreError::Unreadable)?;
-    let missing = remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
-    // The live grant is reset by the same transaction that replaces the ledger.
-    restored
-        .execute_batch("DELETE FROM device_auto_record; DELETE FROM device_receipt_routes;")
-        .map_err(|_| RestoreError::Unreadable)?;
-    // Scale review drafts are never imported. Clearing the source first lets the
-    // normal table replacement invalidate current drafts in the same transaction.
-    restored
-        .execute("DELETE FROM scale_drafts", [])
-        .map_err(|_| RestoreError::Unreadable)?;
-    // A restored run is an interrupted conversation, never authorization to
-    // execute tools. Keep this normalization in the source copy so replacement
-    // remains atomic with all business records.
-    crate::features::assistant::persistence::recover(&restored)
-        .map_err(|_| RestoreError::Unreadable)?;
+    let missing = store::remap_photos(&restored, photos).map_err(|_| RestoreError::Unreadable)?;
+    for store in STORES {
+        // Clearing the source first lets the normal table replacement reset
+        // this phone's grants, links and drafts in the same transaction.
+        for table in store.device_only {
+            restored
+                .execute(&format!("DELETE FROM {table}"), [])
+                .map_err(|_| RestoreError::Unreadable)?;
+        }
+        (store.restore)(&restored, current, restore_settings)
+            .map_err(|_| RestoreError::Unreadable)?;
+    }
     Ok((missing, settings))
 }
 
 fn replace_tables(connection: &Connection, path: &Path) -> Result<Replacement, RestoreError> {
-    navi_storage::replace_tables(connection, path, restore_tables()).map_err(|error| {
+    navi_storage::replace_tables(connection, path, &store::tables()).map_err(|error| {
         let failure = match error {
             navi_storage::Error::Sql(rusqlite::Error::SqliteFailure(error, _))
                 if error.code == rusqlite::ErrorCode::ConstraintViolation =>

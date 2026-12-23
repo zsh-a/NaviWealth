@@ -362,13 +362,9 @@ fn save_updates(
                 },
                 Snapshot::Note { text: next, .. },
             ) => {
-                let written = tx
-                    .execute(
-                        "UPDATE review_notes SET text=?1,updated_at_ms=?2 WHERE day=?3 AND text=?4",
-                        rusqlite::params![next, now, day.to_string(), original],
-                    )
+                let written = notes::rewrite(tx, *day, (original, next), now)
                     .map_err(|_| "assistant_storage")?;
-                if written != 1 {
+                if !written {
                     return Err(conflict());
                 }
             }

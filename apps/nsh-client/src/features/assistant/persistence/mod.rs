@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::{
     features::capture::model::{AskUser, Draft, MAX_ATTACHMENTS, MAX_INPUT, Record, Turn},
-    infrastructure::backup::bundle::is_photo_name,
+    infrastructure::{backup::bundle::is_photo_name, database::Store},
 };
 use navi_health::meal::Day;
 
@@ -573,6 +573,20 @@ pub fn validate(connection: &Connection) -> Result<(), String> {
     validate_inventory(connection)?;
     memories::validate_versions(connection)
 }
+
+/// Conversations, tasks and memories. A restored run is an interrupted
+/// conversation, never authorization to execute tools.
+pub(crate) const STORE: Store = Store {
+    trim: prune_unlinked_drafts,
+    validate: |c| {
+        validate(c)?;
+        validate_conversation_drafts(c)
+    },
+    restore: |restored, _, _| recover(restored),
+    photos: photo_names,
+    rename_photos: remap_photos,
+    ..Store::new(TABLES)
+};
 
 #[cfg(test)]
 mod tests;

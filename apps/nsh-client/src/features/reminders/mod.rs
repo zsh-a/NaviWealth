@@ -13,7 +13,11 @@ pub(crate) use rule::{Rule, When};
 pub(crate) use schedule::{Past, past};
 pub(crate) use tools::{propose, read, schema};
 
-use crate::infrastructure::{clock, database as db, tasks};
+use crate::infrastructure::{
+    clock,
+    database::{self as db, Store},
+    tasks,
+};
 use jiff::civil::{Date, DateTime};
 use nsh_core::prelude::*;
 use rule::Value;
@@ -242,6 +246,17 @@ pub(crate) fn validate(c: &Connection) -> Result<(), String> {
     }
     Ok(())
 }
+
+pub(crate) const STORE: Store = Store {
+    validate,
+    ..Store::new(&[
+        (
+            "reminders",
+            "id, rule, state, resume_on, muted_on, matched, created_at_ms",
+        ),
+        ("reminder_events", "reminder, at, state, text"),
+    ])
+};
 
 /// A reminder that spoke today and has no answer yet.
 #[derive(Clone, PartialEq)]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::stores::STORES;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SnapshotError {
@@ -14,7 +15,7 @@ pub(crate) async fn export_snapshot(
         let temp = Scratch::new(&dir, "snapshot").map_err(|_| SnapshotError::Storage)?;
         let copy = snapshot_copy(c, &temp.path)?;
         let names = if include_photos {
-            snapshot_photo_names(&copy).map_err(|_| SnapshotError::Invalid)?
+            photo_names(&copy).map_err(|_| SnapshotError::Invalid)?
         } else {
             HashSet::new()
         };
@@ -24,14 +25,6 @@ pub(crate) async fn export_snapshot(
     })
     .await
     .map_err(|_| SnapshotError::Storage)?
-}
-
-pub(super) fn snapshot_photo_names(copy: &Connection) -> Result<HashSet<String>, String> {
-    let mut names = crate::features::assistant::persistence::photo_names(copy)?;
-    names.extend(crate::features::records::attachments::names(copy)?);
-    names
-        .extend(navi_finance::import::receipts::ocr::photo_names(copy).map_err(|e| e.to_string())?);
-    Ok(names)
 }
 
 #[cfg(test)]
@@ -52,22 +45,15 @@ pub(super) fn snapshot_copy(
         .execute("VACUUM INTO ?1", [path.to_string_lossy()])
         .map_err(|_| SnapshotError::Storage)?;
     let copy = Connection::open(path).map_err(|_| SnapshotError::Storage)?;
-    for table in PUBLIC_CACHES.iter().chain(PRIVATE_TABLES) {
+    let dropped = STORES
+        .iter()
+        .flat_map(|s| s.caches.iter().chain(s.device_only));
+    for table in dropped {
         copy.execute(&format!("DELETE FROM {table}"), [])
             .map_err(|_| SnapshotError::Storage)?;
     }
-    crate::features::assistant::persistence::prune_unlinked_drafts(&copy)
-        .map_err(|_| SnapshotError::Invalid)?;
-    {
-        let tx = copy
-            .unchecked_transaction()
-            .map_err(|_| SnapshotError::Storage)?;
-        crate::extension_host::registry::registry_snapshot::read_installed(&tx, drop)
-            .map_err(|_| SnapshotError::Invalid)?;
-        tx.commit().map_err(|_| SnapshotError::Storage)?;
-    }
-    crate::features::settings::preferences::prepare_export(&copy)
-        .map_err(|_| SnapshotError::Invalid)?;
+    store::each(&copy, |store| store.trim).map_err(|_| SnapshotError::Invalid)?;
+    store::each(&copy, |store| store.export).map_err(|_| SnapshotError::Invalid)?;
     copy.execute("VACUUM", [])
         .map_err(|_| SnapshotError::Storage)?;
     // Check the final portable copy, never the writer. Cache removal and
@@ -85,6 +71,6 @@ pub(super) fn snapshot_copy(
     if ok != "ok" || orphan {
         return Err(SnapshotError::Invalid);
     }
-    validate_restored(&copy).map_err(|_| SnapshotError::Invalid)?;
+    store::validate(&copy).map_err(|_| SnapshotError::Invalid)?;
     Ok(copy)
 }

@@ -11,7 +11,7 @@ Paths beginning with `src/` below are relative to [the client](../apps/nsh-clien
 | Navigation, actions or controls | `src/shell/`, `src/ui/`, [design](../apps/nsh-client/DESIGN.md) | Headless navigation, mixed UI and emulator interactions |
 | Ledger, holdings or FX | [Finance](../crates/navi-finance/src/) | Balanced postings, exact rounding, provenance and missing data |
 | Meals, body or wearable observations | [Health](../crates/navi-health/src/), `src/features/health/` | Domain fixtures and edits |
-| Persistence and backup | [Storage](../crates/navi-storage/), `src/infrastructure/database/`, `src/features/backup/` | Migrate and round-trip; failed restore leaves live data intact |
+| Persistence and backup | [Storage](../crates/navi-storage/), `src/app/stores.rs`, `src/infrastructure/database/`, `src/features/backup/` | Migrate and round-trip; failed restore leaves live data intact |
 | Queries, photos and background work | [Data flow](architecture/data.md), `src/extension_host/queries/`, `src/infrastructure/` | Invalidation, cancellation, cache bounds and large inputs |
 
 ## Agent and extensions

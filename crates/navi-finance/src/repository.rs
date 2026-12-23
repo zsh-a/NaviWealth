@@ -15,6 +15,18 @@ use crate::{
     journal::{Posting, Source, Transaction},
 };
 
+/// Provider quotes, daily bars and the public catalog can be fetched again.
+/// Manual prices, valuations, FX rates and the owner's security bindings
+/// travel with the backup.
+pub const CACHES: &[&str] = &[
+    "finance_market_quotes",
+    "finance_daily_bars",
+    "securities_catalog",
+];
+
+/// Which captured payment became which record is known to one phone only.
+pub const DEVICE_ONLY: &[&str] = &["device_receipt_routes"];
+
 /// Parents before children, for atomic backup replacement.
 pub const TABLES: &[(&str, &str)] = &[
     (
@@ -80,6 +92,7 @@ pub const TABLES: &[(&str, &str)] = &[
         "finance_market_quotes",
         "security,symbol,currency,provider,price,observed_at,fetched_at,previous_close_only,day",
     ),
+    ("device_receipt_routes", "trace_id, transaction_id"),
 ];
 
 /// Archive membership only affects future selection. The account and all of

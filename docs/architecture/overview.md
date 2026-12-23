@@ -44,6 +44,7 @@ Before adding an abstraction, adapter or fallback, name the current caller, supp
 | A capability shared by packages | [Extension host](extensions.md) | Pair the SDK contract with native validation, grants and cancellation. |
 | Navigation, confirmation, credentials or recovery | [Client layout](../../apps/nsh-client/README.md#shell-responsibilities--layout) | The shell presents the workflow. Business modules do not import screens. |
 | An invariant or calculation | [Finance](../../crates/navi-finance/) or [health](../../crates/navi-health/) | Neither imports the other. Share [storage primitives](../../crates/navi-storage/) and compose results in the app. |
+| A new table | The owning crate or module | Append a migration and describe the table in its [`Store`](data.md#backup-and-restore). Reach domain tables only through their crate. |
 | A new way to ask a question | [Agent lifecycle](agent/overview.md) | The model can propose. The host selects context, checks tools and owns writes. |
 
 [What leaves the phone](privacy.md) · [Restoring a backup](data.md#backup-and-restore) · [Find code and tests](../agent-map.md)

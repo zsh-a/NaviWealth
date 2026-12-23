@@ -415,7 +415,7 @@ async fn commit_reviewed<T>(
         }
         crate::extension_host::storage::private_data::install(&tx, &id, actual.as_ref(), package.manifest.private_data.as_ref())
             .map_err(|message| rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(message))))?;
-        crate::features::health::measurements::discard_source_drafts(&tx, &id)?;
+        navi_health::store::scale::discard_source_drafts(&tx, &id)?;
         if let Some(body) = body {
             tx.execute("INSERT INTO ext_packages VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",params![id,body])?;
         } else {

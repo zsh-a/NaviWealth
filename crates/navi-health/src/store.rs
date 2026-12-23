@@ -2,6 +2,10 @@
 //! succeed, and may pass their own SQLite transaction to the single-row writes.
 //! Migration ordering and transactions spanning other domains stay with the host.
 
+pub mod body;
+pub mod scale;
+pub mod wearable;
+
 use navi_storage::sqlite::{self, Connection, OptionalExtension, params};
 
 use crate::{favorite::Favorite, meal::Meal};
@@ -14,6 +18,29 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("invalid health record: {0}")]
     Invalid(&'static str),
+}
+
+/// Backup tables and their columns.
+pub const TABLES: &[(&str, &str)] = &[
+    ("meals", "id, day, logged_at_ms, body"),
+    ("weights", "day, kg, logged_at_ms, occurrence"),
+    ("wearable_days", "source, day, body, fetched_at_ms"),
+    ("saved_meals", "id, saved_at_ms, used_at_ms, body"),
+    ("body_metrics", "day, body, fetched_at_ms"),
+    ("scale_measurements", "day, session_id, body"),
+    ("scale_drafts", "session_id, body"),
+];
+
+/// Unconfirmed reviews and edit guards never leave the phone.
+pub const DEVICE_ONLY: &[&str] = &["scale_drafts", "weight_revisions"];
+
+/// Whether `id` can name a measuring extension.
+pub fn valid_source(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 40
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 fn meal_row(id: String, day: String, at: i64, body: String) -> Result<Meal, Error> {
@@ -98,14 +125,24 @@ fn remove_meal_matching(
     expected: Option<&Meal>,
 ) -> Result<Option<Meal>, Error> {
     let tx = connection.unchecked_transaction()?;
-    let Some(removed) = meal(&tx, id)? else {
+    let removed = remove_meal_in(&tx, id, expected)?;
+    tx.commit()?;
+    Ok(removed)
+}
+
+/// Removes a meal inside a host-owned transaction, refusing a changed one.
+pub fn remove_meal_in(
+    tx: &sqlite::Transaction<'_>,
+    id: &str,
+    expected: Option<&Meal>,
+) -> Result<Option<Meal>, Error> {
+    let Some(removed) = meal(tx, id)? else {
         return Ok(None);
     };
     if expected.is_some_and(|expected| expected != &removed) {
         return Err(Error::Invalid("meal changed"));
     }
     tx.execute("DELETE FROM meals WHERE id=?1", [&removed.id])?;
-    tx.commit()?;
     Ok(Some(removed))
 }
 
@@ -210,7 +247,9 @@ pub fn log_favorite_in(
 pub fn validate(connection: &Connection) -> Result<(), Error> {
     meals(connection)?;
     favorites(connection)?;
-    Ok(())
+    body::validate(connection)?;
+    wearable::validate(connection)?;
+    scale::validate(connection).map_err(|_| Error::Invalid("scale measurement"))
 }
 
 #[cfg(test)]
@@ -222,10 +261,7 @@ mod tests {
     };
 
     fn database() -> Connection {
-        let c = Connection::open_in_memory().unwrap();
-        c.execute_batch("CREATE TABLE meals(id TEXT PRIMARY KEY,day TEXT NOT NULL,logged_at_ms INTEGER NOT NULL,body TEXT NOT NULL);
-                         CREATE TABLE saved_meals(id TEXT PRIMARY KEY,saved_at_ms INTEGER NOT NULL,used_at_ms INTEGER NOT NULL,body TEXT NOT NULL);").unwrap();
-        c
+        navi_storage::memory(&[crate::SCHEMA]).unwrap()
     }
     fn meal(id: &str) -> Meal {
         Meal {

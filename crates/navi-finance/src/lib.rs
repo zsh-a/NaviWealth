@@ -28,6 +28,7 @@ pub mod money;
 pub mod performance;
 pub mod recognition;
 pub mod repository;
+pub mod research;
 pub mod review;
 pub mod statement;
 

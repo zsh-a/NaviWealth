@@ -112,14 +112,6 @@ fn write_photo(path: &Path, bytes: &[u8], replace: bool) -> io::Result<()> {
     }
 }
 
-pub(crate) fn detailed() -> bool {
-    crate::features::settings::preferences::with(|s| s.photo_detail)
-}
-
-pub(crate) fn set_detailed(enabled: bool) -> Result<(), String> {
-    crate::features::settings::preferences::edit(|s| s.photo_detail = enabled)
-}
-
 pub(crate) struct Capture(Vec<u8>);
 
 pub(crate) fn capture_name(stem: &str, bytes: &[u8]) -> String {
@@ -139,8 +131,7 @@ impl Capture {
     }
 }
 
-pub(crate) async fn capture(bytes: Vec<u8>) -> Option<Capture> {
-    let detail = untracked(detailed);
+pub(crate) async fn capture(bytes: Vec<u8>, detail: bool) -> Option<Capture> {
     blocking(move || prepare_capture(&bytes, detail).map(Capture))
         .await
         .ok()
@@ -403,21 +394,14 @@ fn remove_candidates(candidates: Vec<PathBuf>) {
 }
 
 /// Deletes kept photos no meal, favorite or draft refers to (meals deleted
-/// earlier, after their Undo window). Only initial candidates are considered;
+/// earlier, after their Undo window). `referenced` starts with names held
+/// outside saved rows. Only initial candidates are considered;
 /// file deletion runs off the engine thread.
-pub fn sweep_orphans() {
+pub fn sweep_orphans(mut referenced: HashSet<String>) {
     let Some(dir) = folder() else {
         return;
     };
-    let mut referenced = crate::features::capture::workflow::photo_names();
-    match crate::infrastructure::database::with(|c| {
-        let mut names = crate::features::assistant::persistence::photo_names(c)?;
-        names.extend(crate::features::records::attachments::names(c)?);
-        names.extend(
-            navi_finance::import::receipts::ocr::photo_names(c).map_err(|e| e.to_string())?,
-        );
-        Ok::<_, String>(names)
-    }) {
+    match crate::infrastructure::database::with(crate::infrastructure::database::photo_names) {
         Some(Ok(names)) => referenced.extend(names),
         // If any durable reference cannot be read, retaining files is safer
         // than collecting a still-live conversation attachment.

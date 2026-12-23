@@ -299,7 +299,12 @@ async fn open_capture(text: String, images: impl IntoIterator<Item = Arc<Vec<u8>
     let mut draft = capture::new();
     draft.input = text;
     for (serial, bytes) in images.into_iter().enumerate() {
-        let Some(image) = photos::capture(Arc::unwrap_or_clone(bytes)).await else {
+        let Some(image) = photos::capture(
+            Arc::unwrap_or_clone(bytes),
+            crate::features::settings::preferences::photo_detail(),
+        )
+        .await
+        else {
             log::warn!("incoming: a shared image could not be prepared");
             continue;
         };

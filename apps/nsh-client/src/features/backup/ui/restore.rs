@@ -6,6 +6,7 @@ use crate::{
     features::{
         backup::{
             backup_file,
+            contents::Contents,
             ui::overview::{Note, failure_copy, missing_photos},
             workflow as backup,
             workflow::{Impact, Preview, Source},
@@ -13,7 +14,7 @@ use crate::{
         settings::ui::connections::secure_field,
     },
     i18n::{catalog::copy, s},
-    infrastructure::{backup::format::MIN_PASSPHRASE, database::Contents, tasks},
+    infrastructure::{backup::format::MIN_PASSPHRASE, tasks},
     ui::{
         Btn, Type, Typo, Variant, color,
         sheet::{SheetMode, retained_after_close, sheet_header, task_sheet},

@@ -11,6 +11,7 @@ use crate::{
             ui::overview::failure_copy,
             workflow::{self, Failure},
         },
+        settings::preferences,
         settings::ui::kit,
     },
     i18n::{catalog::copy, s},
@@ -554,16 +555,16 @@ pub(crate) fn page() -> NavPage {
                             Segment::new(false, || copy("Standard", "标准").into()),
                             Segment::new(true, || copy("High detail", "高清").into()),
                         ],
-                        photos::detailed,
+                        || preferences::with(|s| s.photo_detail),
                         |v| {
-                            if photos::set_detailed(v).is_err() {
+                            if preferences::edit(|s| s.photo_detail = v).is_err() {
                                 crate::ui::toast::show_toast(failure_copy(Failure::Storage), None);
                             }
                         },
                     ))
                     .child(
                         text(|| {
-                            if photos::detailed() {
+                            if preferences::with(|s| s.photo_detail) {
                                 copy(
                                     "Keep more detail in labels and receipts.",
                                     "保留更多票据和标签细节，仅影响新图片。",

@@ -179,69 +179,6 @@ pub(crate) fn migrate(connection: &mut Connection) -> Result<(), navi_storage::E
 /// The schema version this app writes: how many migrations exist.
 pub const SCHEMA: u32 = MIGRATIONS.len() as u32;
 
-/// What a backup carries and a restore replaces: each table and its columns.
-const HEALTH_TABLES: &[(&str, &str)] = &[
-    ("meals", "id, day, logged_at_ms, body"),
-    ("weights", "day, kg, logged_at_ms, occurrence"),
-    ("wearable_days", "source, day, body, fetched_at_ms"),
-    ("saved_meals", "id, saved_at_ms, used_at_ms, body"),
-    ("review_notes", "day, text, updated_at_ms"),
-    ("body_metrics", "day, body, fetched_at_ms"),
-    ("scale_measurements", "day, session_id, body"),
-    ("scale_drafts", "session_id, body"),
-];
-
-const EXTENSION_TABLES: &[(&str, &str)] = &[
-    ("ext_grants", "ext, permission, granted"),
-    ("ext_state", "ext, enabled"),
-    ("ext_packages", "ext, body"),
-    ("ext_storage", "ext, body"),
-    ("ext_audit", "ext, at, event"),
-    ("ext_pair_grants", "reader, provider, body, granted"),
-    ("ext_private_data", "ext, body"),
-    ("ext_events", "id, ext, body"),
-    ("ext_event_kinds", "ext, id, body"),
-    ("ext_dismissals", "ext, key, at"),
-    ("ext_import_hook_batches", "ext, receipt, body"),
-];
-
-/// Validate the exact table set that will be replaced, in dependency order.
-fn restore_tables() -> &'static [(&'static str, &'static str)] {
-    static TABLES: std::sync::OnceLock<Vec<(&str, &str)>> = std::sync::OnceLock::new();
-    TABLES.get_or_init(|| {
-        [
-            HEALTH_TABLES,
-            navi_finance::repository::TABLES,
-            crate::features::assistant::persistence::TABLES,
-            &[
-                ("watchlist", "security, rank"),
-                ("investment_notes", "id, security, day, price, body"),
-                (
-                    "reminders",
-                    "id, rule, state, resume_on, muted_on, matched, created_at_ms",
-                ),
-                ("reminder_events", "reminder, at, state, text"),
-                ("meal_confirmation_history", "day"),
-                ("dining_bills", "transaction_id, diners, delivery"),
-                ("meal_payments", "meal_id, transaction_id"),
-                ("app_preferences", "id, body"),
-                ("capture_drafts", "id, created_at_ms, body"),
-                ("device_auto_record", "enabled"),
-                ("device_receipt_routes", "trace_id, transaction_id"),
-            ],
-            EXTENSION_TABLES,
-            &[
-                ("attachments", "id, storage_key, media_type"),
-                (
-                    "record_attachments",
-                    "kind, record_id, position, attachment_id",
-                ),
-            ],
-        ]
-        .concat()
-    })
-}
-
 /// Why a restore was refused; nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RestoreError {
@@ -344,35 +281,14 @@ pub(crate) fn scratch_dir() -> PathBuf {
     data_dir().unwrap_or_else(|| std::env::temp_dir().join("naviwealth-backup"))
 }
 
-/// Provider quotes, daily bars and the public catalog can be fetched again.
-/// Manual prices, valuations, FX rates and the owner's security bindings
-/// travel with the backup.
-const PUBLIC_CACHES: &[&str] = &[
-    "finance_market_quotes",
-    "finance_daily_bars",
-    "securities_catalog",
-];
-
-/// Device-local recognition evidence and concurrency guards are not records.
-/// Statement import reviews keep their existing finance backup contract.
-const PRIVATE_TABLES: &[&str] = &[
-    "scale_drafts",
-    "weight_revisions",
-    "device_auto_record",
-    "device_receipt_routes",
-];
+mod store;
+pub(crate) use store::{Store, photo_names};
 
 mod snapshot;
 pub(crate) use snapshot::*;
 
 mod restore;
 pub(crate) use restore::*;
-mod photos;
-use photos::*;
-mod extensions;
-use extensions::*;
-mod validation;
-use validation::*;
 /// Runs `f` on the open database; `None` before [`open`].
 pub fn with<R>(f: impl FnOnce(&Connection) -> R) -> Option<R> {
     let connection = db().with_untracked(|db| db.0.clone())?;

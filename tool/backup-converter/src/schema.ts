@@ -5,7 +5,7 @@ export const root = fileURLToPath(new URL("../../../", import.meta.url));
 const database = "apps/nsh-client/src/infrastructure/database/schema/";
 export const schema = [
   database + "system.sql",
-  database + "health.sql",
+  "crates/navi-health/src/schema.sql",
   "crates/navi-finance/src/schema.sql",
   "apps/nsh-client/src/features/assistant/persistence/schema.sql",
   database + "extensions.sql",

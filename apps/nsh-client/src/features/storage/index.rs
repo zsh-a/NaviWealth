@@ -234,11 +234,10 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
     let drafts = capture::workflow::photo_names();
     let zone = clock::zone();
     let (chat, receipts, linked) = db::read(|c| {
-        let linked = c
+        let mut linked = c
             .prepare(
                 "SELECT a.storage_key,t.day,r.kind,
-            CASE WHEN r.kind='investment' THEN (SELECT security FROM investment_notes WHERE id=r.record_id)
-                 ELSE r.record_id END
+            r.record_id
             FROM record_attachments r JOIN attachments a ON a.id=r.attachment_id
             JOIN attachment_targets t USING(kind,record_id)",
             )
@@ -254,6 +253,15 @@ pub(super) async fn scan() -> Result<Usage, Failure> {
                 .collect::<rusqlite::Result<Vec<_>>>()
             })
             .map_err(|e| e.to_string())?;
+        // A note opens on the security it is about.
+        let notes = navi_finance::research::note_securities(c).map_err(|e| e.to_string())?;
+        for (_, _, kind, id) in &mut linked {
+            if kind == "investment"
+                && let Some(security) = notes.get(id)
+            {
+                id.clone_from(security);
+            }
+        }
         Ok((
             persistence::photo_links(c)?,
             navi_finance::import::receipts::ocr::photo_names(c).map_err(|e| e.to_string())?,

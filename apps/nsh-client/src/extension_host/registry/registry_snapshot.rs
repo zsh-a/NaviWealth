@@ -108,7 +108,7 @@ pub(in crate::extension_host) fn remove_installation(
     tx: &Transaction<'_>,
     id: &str,
 ) -> rusqlite::Result<()> {
-    crate::features::health::measurements::discard_source_drafts(tx, id)?;
+    navi_health::store::scale::discard_source_drafts(tx, id)?;
     tx.execute("DELETE FROM ext_packages WHERE ext=?1", [id])?;
     tx.execute("DELETE FROM ext_state WHERE ext=?1", [id])?;
     if builtin(id).is_some() {

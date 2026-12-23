@@ -799,7 +799,11 @@ fn pick_photos(picking: Signal<bool>, error: Signal<Option<String>>, camera: boo
     };
     crate::infrastructure::tasks::spawn_app(async move {
         for file in request.await.into_iter().take(remaining) {
-            let prepared = photos::capture(file.data.to_vec()).await;
+            let prepared = photos::capture(
+                file.data.to_vec(),
+                crate::features::settings::preferences::photo_detail(),
+            )
+            .await;
             if assistant::selected_segment() != selected {
                 break;
             }

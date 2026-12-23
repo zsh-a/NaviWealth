@@ -91,7 +91,7 @@ fn series_in_range(
 pub(crate) struct HealthProjection {
     nutrition: Arc<BTreeMap<Day, DaySummary>>,
     weights: Arc<Vec<Weight>>,
-    metrics: Arc<Vec<body_metrics::Metric>>,
+    metrics: Arc<Vec<navi_health::store::body::Metric>>,
     evidence: measurements::EvidenceSnapshot,
     wearable: wearable::Days,
 }

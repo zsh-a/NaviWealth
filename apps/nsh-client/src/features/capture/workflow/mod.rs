@@ -7,7 +7,10 @@ use crate::{
         finance::ledger as finance,
         health::{meals, weights},
     },
-    infrastructure::{clock, database as db},
+    infrastructure::{
+        clock,
+        database::{self as db, Store},
+    },
 };
 pub(crate) use batch::saved_security_id;
 pub use batch::{
@@ -22,6 +25,10 @@ use std::{
     collections::{HashMap, HashSet},
     sync::atomic::{AtomicU64, Ordering},
 };
+
+/// Conversations own the drafts a backup keeps: they drop unlinked ones,
+/// check the rest and hold their photo references.
+pub(crate) const STORE: Store = Store::new(&[("capture_drafts", "id, created_at_ms, body")]);
 
 #[derive(Clone, Default, PartialEq)]
 struct Drafts(Vec<Draft>);

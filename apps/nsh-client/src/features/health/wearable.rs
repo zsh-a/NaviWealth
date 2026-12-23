@@ -4,9 +4,11 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use navi_health::wearable::{DateSpan, WearableDay, merge_spans};
+use navi_health::{
+    store::wearable as store,
+    wearable::{DateSpan, WearableDay, merge_spans},
+};
 use nsh_core::prelude::*;
-use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::infrastructure::{clock, database as db};
 use navi_health::meal::Day;
@@ -20,46 +22,6 @@ fn observations() -> Signal<Observations> {
     global::<Observations>()
 }
 
-pub(crate) fn valid_source(source: &str) -> bool {
-    !source.is_empty()
-        && source.len() <= 40
-        && source
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-fn read_all(connection: &Connection) -> rusqlite::Result<Observations> {
-    let mut statement = connection.prepare("SELECT source, day, body FROM wearable_days")?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })?;
-    let mut result: BTreeMap<String, BTreeMap<Day, WearableDay>> = BTreeMap::new();
-    for row in rows {
-        let (source, day, body) = row?;
-        match (
-            day.parse::<Day>(),
-            serde_json::from_str::<WearableDay>(&body),
-        ) {
-            (Ok(date), Ok(summary))
-                if valid_source(&source) && summary.day == day && date.to_string() == day =>
-            {
-                result.entry(source).or_default().insert(date, summary);
-            }
-            _ => log::warn!("wearable: unreadable observation at {day}"),
-        }
-    }
-    Ok(Observations(
-        result
-            .into_iter()
-            .map(|(source, days)| (source, Arc::new(days)))
-            .collect(),
-    ))
-}
-
 pub fn load() -> Result<(), String> {
     let publish = db::with(read_snapshot).ok_or("database unavailable")??;
     publish();
@@ -67,9 +29,13 @@ pub fn load() -> Result<(), String> {
 }
 
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
-    let rows = read_all(c).map_err(|e| e.to_string())?;
+    let rows = store::observations(c).map_err(|e| e.to_string())?;
+    let rows = rows
+        .into_iter()
+        .map(|(source, days)| (source, Arc::new(days)))
+        .collect();
     Ok(move || {
-        observations().set(rows);
+        observations().set(Observations(rows));
     })
 }
 
@@ -152,9 +118,6 @@ pub(crate) fn commit(
     source: &str,
     rows: Vec<navi_extensions::WearableDayInput>,
 ) -> Result<(), String> {
-    if !valid_source(source) {
-        return Err("Invalid observation source".into());
-    }
     if rows.is_empty() {
         return Ok(());
     }
@@ -180,42 +143,9 @@ pub(crate) fn commit(
         };
         incoming.insert(day, value);
     }
-    let now = clock::now_ms();
-    let changed = db::with(|connection| {
-        let tx = connection.unchecked_transaction()?;
-        let mut changed = BTreeMap::new();
-        for (day, row) in incoming {
-            let kept: Option<String> = tx
-                .query_row(
-                    "SELECT body FROM wearable_days WHERE source=?1 AND day=?2",
-                    params![source, row.day],
-                    |result| result.get(0),
-                )
-                .optional()?;
-            let mut merged: WearableDay = match kept {
-                Some(body) => serde_json::from_str(&body).map_err(|_| rusqlite::Error::InvalidQuery)?,
-                None => WearableDay { day: row.day.clone(), ..WearableDay::default() },
-            };
-            if merged.day != row.day {
-                return Err(rusqlite::Error::InvalidQuery);
-            }
-            merged.merge_from(&row);
-            let body = serde_json::to_string(&merged).map_err(|_| rusqlite::Error::InvalidQuery)?;
-            let updated = tx.execute(
-                "INSERT INTO wearable_days(source,day,body,fetched_at_ms) VALUES(?1,?2,?3,?4)
-                 ON CONFLICT(source,day) DO UPDATE SET body=excluded.body,fetched_at_ms=excluded.fetched_at_ms
-                 WHERE wearable_days.body <> excluded.body",
-                params![source, merged.day, body, now],
-            )?;
-            if updated != 0 {
-                changed.insert(day, merged);
-            }
-        }
-        tx.commit()?;
-        Ok::<_, rusqlite::Error>(changed)
-    })
-    .ok_or_else(|| "Observation database unavailable".to_owned())?
-    .map_err(|error| error.to_string())?;
+    let changed = db::with(|c| store::merge(c, source, incoming, clock::now_ms()))
+        .ok_or("Observation database unavailable")?
+        .map_err(|error| error.to_string())?;
     if changed.is_empty() {
         return Ok(());
     }

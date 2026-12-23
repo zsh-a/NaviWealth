@@ -111,18 +111,17 @@ fn pending_payment_receipt_batch_roundtrips_and_malformed_evidence_cannot_restor
         check_time: false,
     };
     receipts::ocr::enqueue(&shared, &report, None, &image).unwrap();
-    assert!(
-        snapshot_photo_names(&shared)
-            .unwrap()
-            .contains("receipt.png")
-    );
+    assert!(photo_names(&shared).unwrap().contains("receipt.png"));
     let remapped = [("receipt.png".to_owned(), "restored.png".to_owned())].into();
-    assert_eq!(remap_photos(&shared, &remapped).unwrap(), 0);
+    assert_eq!(super::store::remap_photos(&shared, &remapped).unwrap(), 0);
     assert_eq!(
         receipts::ocr::photo_names(&shared).unwrap(),
         ["restored.png"]
     );
-    assert_eq!(remap_photos(&shared, &Default::default()).unwrap(), 1);
+    assert_eq!(
+        super::store::remap_photos(&shared, &Default::default()).unwrap(),
+        1
+    );
     let fallback = receipts::ocr::pending(&shared, &report).unwrap().unwrap();
     assert!(fallback.image.starts_with("unavailable-") && fallback.check_amount);
     receipts::enqueue_from(&source, &report, Some(trace), "capture").unwrap();
@@ -1417,11 +1416,21 @@ fn assistant_thread_restore_keeps_membership_order_and_rejects_unowned_segments(
     assistant::append_segment(&source, assistant::MAIN_THREAD_ID, &next).unwrap();
     let topic_id = assistant::create_topic(&source, &topic).unwrap();
     let expected = assistant::threads(&source).unwrap();
-    assert_eq!(contents_of(&source).unwrap().conversations, 2);
+    assert_eq!(
+        crate::features::backup::contents::of(&source)
+            .unwrap()
+            .conversations,
+        2
+    );
     snapshot_file(&source, &path).unwrap();
     restore_file(&destination, &path).unwrap();
     assert_eq!(assistant::threads(&destination).unwrap(), expected);
-    assert_eq!(contents_of(&destination).unwrap().conversations, 2);
+    assert_eq!(
+        crate::features::backup::contents::of(&destination)
+            .unwrap()
+            .conversations,
+        2
+    );
     assert_eq!(
         assistant::thread_segments(&destination, assistant::MAIN_THREAD_ID)
             .unwrap()
@@ -1778,7 +1787,12 @@ fn invalid_superseded_memory_aborts_restore_before_live_writes() {
         )
         .unwrap();
     assert!(restore_file(&destination, &path).is_err());
-    assert_eq!(contents_of(&destination).unwrap().weights, 1);
+    assert_eq!(
+        crate::features::backup::contents::of(&destination)
+            .unwrap()
+            .weights,
+        1
+    );
 }
 
 #[test]
@@ -1961,10 +1975,13 @@ fn restore_converted_03172() {
         navi_finance::repository::transactions(&dest).unwrap(),
         [spending("backup", 4150)]
     );
-    let contents = contents_of(&dest).unwrap();
+    let contents = crate::features::backup::contents::of(&dest).unwrap();
     assert_eq!(contents.accounts, 1);
     navi_finance::repository::ensure_defaults(&dest).unwrap();
-    assert_eq!(contents_of(&dest).unwrap(), contents);
+    assert_eq!(
+        crate::features::backup::contents::of(&dest).unwrap(),
+        contents
+    );
     assert_eq!(contents.weights, 2);
     assert_eq!(contents.conversations, 1);
     assert_eq!(
@@ -2534,7 +2551,7 @@ fn scale_backup_excludes_reviews_restores_provenance_and_rejects_tampering() {
     )
     .unwrap();
     let preview = crate::features::health::measurements::Preview {
-        source: crate::features::health::measurements::Source::default(),
+        source: crate::features::health::measurements::test_source(),
         session_id: "1".repeat(32),
         token: "2".repeat(32),
         day: "2026-11-18".parse().unwrap(),
@@ -2591,7 +2608,7 @@ fn scale_backup_excludes_reviews_restores_provenance_and_rejects_tampering() {
         1,
         "snapshot leaves current review untouched"
     );
-    assert!(validate_restored(&copy).is_ok());
+    assert!(store::validate(&copy).is_ok());
     let current = navi_storage::memory(MIGRATIONS).unwrap();
     current
         .execute(
@@ -2788,7 +2805,7 @@ fn a_restore_checks_favorites_too() {
             [&body],
         )
         .unwrap();
-    assert_eq!(validate_restored(&connection), Ok(()));
+    assert_eq!(store::validate(&connection), Ok(()));
     connection
         .execute(
             "UPDATE saved_meals SET body = '{\"id\":\"f1\",\"foods\":[],\"saved_at_ms\":1,\"used_at_ms\":1}'",
@@ -2796,7 +2813,7 @@ fn a_restore_checks_favorites_too() {
         )
         .unwrap();
     assert!(
-        validate_restored(&connection).is_err(),
+        store::validate(&connection).is_err(),
         "a favorite without foods"
     );
 }
@@ -3009,7 +3026,7 @@ fn malformed_or_missing_linked_review_refuses_restore_before_replacing_data() {
 
 #[test]
 fn settings_restore_binds_only_matching_device_credentials_and_prunes_stale_choices() {
-    use crate::features::settings::preferences::{RestoreSettings, prepare_restore, read};
+    use crate::features::settings::preferences::{STORE, read};
     use serde_json::{Value, json};
 
     let source = navi_storage::memory(MIGRATIONS).unwrap();
@@ -3035,7 +3052,7 @@ fn settings_restore_binds_only_matching_device_credentials_and_prunes_stale_choi
     store(&current, &settings);
     store(&source, &settings);
     // An incoming slot reference is invalid even if the local slot exists.
-    assert!(prepare_restore(&source, &current, RestoreSettings::Import).is_err());
+    assert!((STORE.restore)(&source, &current, RestoreSettings::Import).is_err());
     settings["models"][0]
         .as_object_mut()
         .unwrap()
@@ -3043,7 +3060,7 @@ fn settings_restore_binds_only_matching_device_credentials_and_prunes_stale_choi
     settings["backup"]["images"] = json!(true);
     settings["backup"]["paused"] = json!(false);
     store(&source, &settings);
-    prepare_restore(&source, &current, RestoreSettings::ImportExceptWebDav).unwrap();
+    (STORE.restore)(&source, &current, RestoreSettings::ImportExceptWebDav).unwrap();
     let chosen = serde_json::to_value(read(&source).unwrap().unwrap()).unwrap();
     assert_eq!(chosen["models"][0]["credential_revision"], slot);
     assert_eq!(chosen["backup"]["images"], false);
@@ -3054,14 +3071,14 @@ fn settings_restore_binds_only_matching_device_credentials_and_prunes_stale_choi
 
     settings["models"][0]["account"]["base_url"] = json!("https://other.example/v1");
     store(&source, &settings);
-    prepare_restore(&source, &current, RestoreSettings::Import).unwrap();
+    (STORE.restore)(&source, &current, RestoreSettings::Import).unwrap();
     let chosen = serde_json::to_value(read(&source).unwrap().unwrap()).unwrap();
     assert!(chosen["models"][0].get("credential_revision").is_none());
     assert_eq!(chosen["models"][0]["needs_key"], true);
 
     settings["models"][0]["account"]["base_url"] = json!("https://user:password@other.example/v1");
     store(&source, &settings);
-    assert!(prepare_restore(&source, &current, RestoreSettings::Import).is_err());
+    assert!((STORE.restore)(&source, &current, RestoreSettings::Import).is_err());
     let live = serde_json::to_value(read(&current).unwrap().unwrap()).unwrap();
     assert_eq!(live["models"][0]["credential_revision"], slot);
     assert_eq!(live["ledger"]["own"], "资产:已删除");

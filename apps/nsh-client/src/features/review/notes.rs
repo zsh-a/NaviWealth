@@ -3,9 +3,12 @@
 //! Review tab shows the notes of its period; an empty line removes one.
 
 use nsh_core::prelude::*;
-use rusqlite::params;
+use rusqlite::{Connection, params};
 
-use crate::infrastructure::{clock, database as db};
+use crate::infrastructure::{
+    clock,
+    database::{self as db, Store},
+};
 use navi_health::meal::Day;
 
 pub use self::{MAX_NOTE_CHARS as MAX_CHARS, valid_note as valid};
@@ -55,6 +58,67 @@ pub(crate) fn reflect(day: Day, text: Option<String>) {
         }
     });
 }
+
+/// A new note for a day without one, inside a batch that can be undone.
+pub(crate) fn insert(c: &Connection, day: Day, text: &str, at: i64) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO review_notes(day,text,updated_at_ms) VALUES(?1,?2,?3)",
+        params![day.to_string(), text, at],
+    )?;
+    Ok(())
+}
+
+/// Whether the day still holds exactly this saved revision.
+pub(crate) fn unchanged(c: &Connection, day: Day, text: &str, at: i64) -> rusqlite::Result<bool> {
+    c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM review_notes WHERE day=?1 AND text=?2 AND updated_at_ms=?3)",
+        params![day.to_string(), text, at],
+        |r| r.get(0),
+    )
+}
+
+/// Removes exactly this saved revision; `false` when the note changed.
+pub(crate) fn remove(c: &Connection, day: Day, text: &str, at: i64) -> rusqlite::Result<bool> {
+    let removed = c.execute(
+        "DELETE FROM review_notes WHERE day=?1 AND text=?2 AND updated_at_ms=?3",
+        params![day.to_string(), text, at],
+    )?;
+    Ok(removed == 1)
+}
+
+/// Rewrites a reviewed note; `false` when it no longer reads `from`.
+pub(crate) fn rewrite(
+    c: &Connection,
+    day: Day,
+    (from, to): (&str, &str),
+    at: i64,
+) -> rusqlite::Result<bool> {
+    let changed = c.execute(
+        "UPDATE review_notes SET text=?1,updated_at_ms=?2 WHERE day=?3 AND text=?4",
+        params![to, at, day.to_string(), from],
+    )?;
+    Ok(changed == 1)
+}
+
+pub(crate) const STORE: Store = Store {
+    validate: |c| {
+        let rows = c
+            .prepare("SELECT day, text FROM review_notes")
+            .and_then(|mut q| {
+                q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .map_err(|e| e.to_string())?;
+        if rows
+            .iter()
+            .any(|(day, text)| day.parse::<Day>().is_err() || !valid(text))
+        {
+            return Err("Invalid review note".into());
+        }
+        Ok(())
+    },
+    ..Store::new(&[("review_notes", "day, text, updated_at_ms")])
+};
 
 /// The notes of the days from `first` to `last`, in day order (tracked).
 pub fn between(first: Day, last: Day) -> Vec<(Day, String)> {

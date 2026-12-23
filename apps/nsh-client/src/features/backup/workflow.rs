@@ -1,7 +1,10 @@
 //! Manual files, WebDAV and local recovery share one encrypted snapshot and
 //! one verified restore. WebDAV snapshots reference immutable encrypted images.
 
-use super::snapshot::{Snapshot, Staged};
+use super::{
+    contents::{self, Contents},
+    snapshot::{Snapshot, Staged},
+};
 use nsh_core::{prelude::*, storage::Storage};
 use serde::{Deserialize, Serialize};
 
@@ -648,8 +651,8 @@ pub(crate) enum Source {
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct Impact {
-    pub backup: db::Contents,
-    pub current: db::Contents,
+    pub backup: Contents,
+    pub current: Contents,
     pub photos: usize,
     pub missing: usize,
 }
@@ -677,16 +680,20 @@ async fn open_preview(source: Source, passphrase: String) -> Result<Preview, Fai
         .iter()
         .map(|(name, _)| (name.clone(), name.clone()))
         .collect();
-    let (database, current, backup, missing) = db::inspect(bundle.database, names)
+    let mut rehearsal = db::inspect(bundle.database, names, contents::of)
         .await
         .map_err(restore_failure)?;
     check_revision(revision)?;
-    bundle.database = database;
+    bundle.database = rehearsal.file;
+    rehearsal.after.settings = rehearsal.settings;
+    if !rehearsal.settings {
+        rehearsal.after.models = 0;
+    }
     Ok(Preview {
         impact: Impact {
-            current,
-            backup,
-            missing,
+            current: rehearsal.before,
+            backup: rehearsal.after,
+            missing: rehearsal.missing,
             photos: bundle.photos.len(),
         },
         bundle,
@@ -751,11 +758,11 @@ async fn apply(
         .map_err(|_| Failure::Storage)?;
     check_revision(expected)?;
     let policy = if !restore_settings {
-        preferences::RestoreSettings::Keep
+        db::RestoreSettings::Keep
     } else if untracked(has_folder) {
-        preferences::RestoreSettings::ImportExceptWebDav
+        db::RestoreSettings::ImportExceptWebDav
     } else {
-        preferences::RestoreSettings::Import
+        db::RestoreSettings::Import
     };
     let prepared = db::prepare_replace(bundle.database, photos.restored().clone(), policy)
         .await

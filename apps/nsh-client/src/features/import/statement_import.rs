@@ -2,7 +2,10 @@
 pub(crate) mod automatic;
 use crate::{
     features::finance::ledger as finance,
-    infrastructure::{database as db, diagnostics},
+    infrastructure::{
+        database::{self as db, Store},
+        diagnostics,
+    },
 };
 use navi_finance::{
     import::{
@@ -14,6 +17,12 @@ use navi_finance::{
 };
 use nsh_core::prelude::*;
 use std::{collections::BTreeSet, sync::Arc};
+/// The owner lets one phone save payments by itself, never the next one.
+pub(crate) const STORE: Store = Store {
+    device_only: &["device_auto_record"],
+    ..Store::new(&[("device_auto_record", "enabled")])
+};
+
 /// The available statement reader choices. Automatic and the three explicit
 /// source choices dispatch to the same signed offline package; all other
 /// imports are opt-in file choices in their own parser namespaces.

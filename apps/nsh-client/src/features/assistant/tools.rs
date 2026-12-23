@@ -490,15 +490,13 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
                     "currency":account.currency().code(),"as_of":to})
             }).collect()
         }
-        "investment_notes"=>crate::infrastructure::database::with(|c|{
-            c.prepare("SELECT n.day,n.security,s.name,n.price,n.body FROM investment_notes n
-                JOIN finance_securities s ON s.id=n.security WHERE n.day BETWEEN ?1 AND ?2
-                ORDER BY n.day DESC,n.rowid DESC")?
-                .query_map([from.to_string(),to.to_string()],|r|Ok(json!({
-                    "day":r.get::<_,String>(0)?,"security":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,
-                    "price_millionths":r.get::<_,Option<i64>>(3)?.map(|v|v.to_string()),"note":r.get::<_,String>(4)?
-                })))?.collect::<rusqlite::Result<Vec<_>>>()
-        }).ok_or("holdings_unavailable")?.map_err(|_|"holdings_unavailable")?,
+        "investment_notes"=>crate::infrastructure::database::with(|c| {
+            navi_finance::research::notes_between(c, from.0, to.0)
+        }).ok_or("holdings_unavailable")?.map_err(|_|"holdings_unavailable")?
+            .into_iter().map(|(note,name)|json!({
+                "day":note.day,"security":note.security,"name":name,
+                "price_millionths":note.price.map(|v|v.to_string()),"note":note.body
+            })).collect(),
         "holdings"=> {
             let book=finance::holdings_snapshot();
             book.securities.iter().map(|security| {

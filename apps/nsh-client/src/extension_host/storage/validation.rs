@@ -1,7 +1,8 @@
-use super::*;
-/// Reject malformed records before replacing anything, using the same health
-/// contracts as normal loading and confirmed writes.
-pub(super) fn validate_extensions(connection: &Connection) -> Result<(), String> {
+//! What a backup may contain about extensions. Reject malformed rows before
+//! replacing anything, using the same contracts as normal loading.
+use rusqlite::Connection;
+
+pub(super) fn validate(connection: &Connection) -> Result<(), String> {
     let check = || -> rusqlite::Result<()> {
         use navi_extensions::{
             MAX_STORAGE, OwnerKind, Package, StoredEvent, is_owner_kind_id, valid_extension_id,

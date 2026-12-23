@@ -2,6 +2,7 @@
 mod fixtures;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod preview;
+pub(crate) mod stores;
 use crate::{
     appearance::look,
     features::{
@@ -169,7 +170,7 @@ pub(crate) fn ready_content(native_slots: crate::shell::native_slots::NativeSlot
     crate::platform::payment_notices::listen();
     crate::infrastructure::diagnostics::watch_mode();
     crate::platform::keyboard::track();
-    photos::sweep_orphans();
+    photos::sweep_orphans(capture::photo_names());
     #[cfg(target_os = "android")]
     spawn(crate::features::backup::backup_file::sweep_exports());
     crate::features::finance::market::start(shell::nav::market_view);

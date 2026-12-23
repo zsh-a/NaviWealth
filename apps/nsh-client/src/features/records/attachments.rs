@@ -1,8 +1,11 @@
 //! Ordered record links. File lifetime is shared with conversations and backups.
-use crate::infrastructure::{backup::bundle::is_photo_name, database as db};
+use crate::infrastructure::{
+    backup::bundle::is_photo_name,
+    database::{self as db, Store},
+};
 use nsh_core::prelude::*;
 use rusqlite::{Connection, params};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Default, PartialEq)]
 struct Revision(u64);
@@ -30,6 +33,35 @@ pub fn validate(c: &Connection) -> Result<(), String> {
     }
     Ok(())
 }
+
+fn rename(c: &Connection, names: &HashMap<String, String>) -> rusqlite::Result<()> {
+    // Move through temporary keys so even a swap cannot violate uniqueness.
+    let tx = c.unchecked_transaction()?;
+    for (old, new) in names {
+        tx.execute(
+            "UPDATE attachments SET storage_key='/'||?1 WHERE storage_key=?2",
+            [new, old],
+        )?;
+    }
+    tx.execute(
+        "UPDATE attachments SET storage_key=substr(storage_key,2) WHERE substr(storage_key,1,1)='/'",
+        [],
+    )?;
+    tx.commit()
+}
+
+pub(crate) const STORE: Store = Store {
+    validate,
+    photos: names,
+    rename_photos: |c, names| rename(c, names).map_err(|e| e.to_string()),
+    ..Store::new(&[
+        ("attachments", "id, storage_key, media_type"),
+        (
+            "record_attachments",
+            "kind, record_id, position, attachment_id",
+        ),
+    ])
+};
 
 /// Only explicitly referenced photos, never unlinked files or pending inputs.
 pub fn library() -> Result<Vec<String>, String> {

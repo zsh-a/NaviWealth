@@ -1,6 +1,9 @@
 //! The same row participates in the live transaction, backup rehearsal and rollback.
 use super::{Settings, model_profiles::hex_id, normalize};
-use crate::features::{backup::webdav::Folder, models::profile::AccountError};
+use crate::{
+    features::{backup::webdav::Folder, models::profile::AccountError},
+    infrastructure::database::{RestoreSettings, Store},
+};
 use navi_finance::account::AccountKind;
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
@@ -103,18 +106,11 @@ pub(crate) fn prepare_export(copy: &Connection) -> Result<(), String> {
     write(copy, &prefs)
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum RestoreSettings {
-    Keep,
-    Import,
-    ImportExceptWebDav,
-}
-
 pub(crate) fn prepare_restore(
     source: &Connection,
     current: &Connection,
     policy: RestoreSettings,
-) -> Result<bool, String> {
+) -> Result<(), String> {
     let local = read(current)?.unwrap_or_default();
     let incoming = read(source)?;
     if let Some(prefs) = &incoming {
@@ -123,7 +119,6 @@ pub(crate) fn prepare_restore(
             return Err("backup contains a local credential reference".into());
         }
     }
-    let included = incoming.is_some();
     let mut chosen = if let Some(mut prefs) = incoming.filter(|_| policy != RestoreSettings::Keep) {
         // Keep the upload scope and schedule paired with the authorized destination.
         if policy == RestoreSettings::ImportExceptWebDav {
@@ -145,6 +140,11 @@ pub(crate) fn prepare_restore(
         local
     };
     chosen.reconcile(source)?;
-    write(source, &chosen)?;
-    Ok(included)
+    write(source, &chosen)
 }
+
+pub(crate) const STORE: Store = Store {
+    export: prepare_export,
+    restore: prepare_restore,
+    ..Store::new(&[("app_preferences", "id, body")])
+};

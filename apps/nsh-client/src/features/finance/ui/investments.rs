@@ -13,13 +13,9 @@ use crate::{
         toast::show_toast,
     },
 };
-use navi_finance::{
-    catalog::{self, Entry},
-    currency::Currency,
-    holdings::{self, Security},
-};
+use navi_finance::{catalog::Entry, holdings, research};
 use nsh_core::{prelude::*, storage::Storage};
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use std::rc::Rc;
 
 #[derive(Clone, Default, PartialEq)]
@@ -37,41 +33,11 @@ pub(crate) fn journal(id: &str) {
     show(Panel::Journal(id.into()))
 }
 
-fn sql<T>(run: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
+fn sql<T, E: ToString>(run: impl FnOnce(&Connection) -> Result<T, E>) -> Result<T, String> {
     db::with(run)
         .ok_or("database unavailable")?
         .map_err(|e| e.to_string())
 }
-fn watch(c: &Connection, id: &str) -> rusqlite::Result<usize> {
-    c.execute("INSERT OR IGNORE INTO watchlist(security,rank) VALUES(?1,(SELECT coalesce(max(rank),0)+1 FROM watchlist))",[id])
-}
-fn register(c: &Connection, row: &Entry) -> Result<String, String> {
-    let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
-    let bindings = catalog::bindings(&tx).map_err(|e| e.to_string())?;
-    let id = if let Some(old) = bindings
-        .iter()
-        .find(|b| b.market == row.market && b.symbol == row.symbol && b.currency == row.currency)
-    {
-        old.security.clone()
-    } else {
-        let currency = Currency::parse(&row.currency)
-            .filter(|_| row.supported())
-            .ok_or("Unsupported listing")?;
-        let book = holdings::store::load(&tx).map_err(|e| e.to_string())?;
-        let name = holdings::suggested_name(row.name(), &row.symbol, &book.securities);
-        let id: String = tx
-            .query_row("SELECT lower(hex(randomblob(12)))", [], |r| r.get(0))
-            .map_err(|e| e.to_string())?;
-        let security = Security::new_in(&id, &name, currency).map_err(|e| e.to_string())?;
-        holdings::store::insert_security(&tx, &security).map_err(|e| e.to_string())?;
-        catalog::bind(&tx, &row.binding(&id)).map_err(|e| e.to_string())?;
-        id
-    };
-    watch(&tx, &id).map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())?;
-    Ok(id)
-}
-
 /// The saved security behind a listing, and whether it is followed (tracked).
 fn saved(row: &Entry) -> Option<(String, bool)> {
     use crate::features::finance::catalog;
@@ -89,25 +55,20 @@ fn report(result: Result<(), String>) {
     }
 }
 fn follow(row: &Entry) -> Result<String, String> {
-    let id = db::with(|c| register(c, row)).ok_or("database unavailable")??;
+    let id = sql(|c| research::follow(c, row))?;
     ledger::load()?;
     crate::features::finance::catalog::watchlist_changed();
     Ok(id)
 }
 fn follow_id(id: &str) -> Result<(), String> {
-    sql(|c| watch(c, id))?;
+    sql(|c| research::watch(c, id))?;
     crate::features::finance::catalog::watchlist_changed();
     Ok(())
 }
 
 /// Stop following. Undo puts the listing back in its old place.
 pub(crate) fn unwatch(id: &str) -> Result<(), String> {
-    let rank: i64 = sql(|c| {
-        c.query_row("SELECT rank FROM watchlist WHERE security=?1", [id], |r| {
-            r.get(0)
-        })
-    })?;
-    sql(|c| c.execute("DELETE FROM watchlist WHERE security=?1", [id]))?;
+    let rank = sql(|c| research::unwatch(c, id))?.ok_or("not followed")?;
     crate::features::finance::catalog::watchlist_changed();
     let id = id.to_owned();
     show_toast(
@@ -115,14 +76,9 @@ pub(crate) fn unwatch(id: &str) -> Result<(), String> {
         Some((
             s().undo.into(),
             Rc::new(move || {
-                let result = sql(|c| {
-                    c.execute(
-                        "INSERT OR IGNORE INTO watchlist(security,rank) VALUES(?1,?2)",
-                        params![id, rank],
-                    )
-                });
+                let result = sql(|c| research::watch_at(c, &id, rank));
                 crate::features::finance::catalog::watchlist_changed();
-                report(result.map(|_| ()));
+                report(result);
             }),
         )),
     );
@@ -306,17 +262,10 @@ fn notes(
             .map(|q| q.price);
         let text = draft.get();
         let result = sql(|c| match editing.get() {
-            Some(note) => c.execute(
-                "UPDATE investment_notes SET body=?1 WHERE id=?2 AND security=?3",
-                params![text.trim(), note, id],
-            ),
-            None => c.execute(
-                "INSERT INTO investment_notes(id,security,day,price,body)
-                 VALUES(lower(hex(randomblob(12))),?1,?2,?3,?4)",
-                params![id, day.to_string(), price, text.trim()],
-            ),
+            Some(note) => research::edit_note(c, &note, &text),
+            None => research::add_note(c, &id, day, price, &text).map(|()| true),
         });
-        if matches!(result, Ok(1)) {
+        if matches!(result, Ok(true)) {
             editing.set(None);
             draft.set(String::new());
             revision.update(|n| *n += 1);
@@ -341,22 +290,16 @@ fn notes(
             },
         ));
     let selected = signal(None::<String>);
-    let history = sql(|c| {
-        c.prepare(
-            "SELECT id,day,price,body FROM investment_notes WHERE security=?1 ORDER BY rowid DESC",
-        )?
-        .query_map([id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, Option<i64>>(2)?,
-                r.get::<_, String>(3)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()
-    })?;
+    let history = sql(|c| research::notes(c, &id))?;
     let count = history.len();
-    for (index, (note, day, price, body_text)) in history.into_iter().enumerate() {
+    for (index, note) in history.into_iter().enumerate() {
+        let research::Note {
+            id: note,
+            day,
+            price,
+            body: body_text,
+            ..
+        } = note;
         let label = price.map_or(day.clone(), |p| {
             format!(
                 "{day} · {} {}",
@@ -379,11 +322,7 @@ fn notes(
                 )
                 .await
                 {
-                    if matches!(
-                        sql(|c| c
-                            .execute("DELETE FROM investment_notes WHERE id=?1", [note_id.get()])),
-                        Ok(1)
-                    ) {
+                    if matches!(sql(|c| research::remove_note(c, &note_id.get())), Ok(true)) {
                         revision.update(|n| *n += 1);
                     } else {
                         error.set(true)
@@ -508,41 +447,4 @@ pub(crate) fn host() -> impl IntoElement {
         },
         || {},
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn watching_an_instrument_twice_never_creates_an_opening_or_a_second_identity() {
-        let mut connection = Connection::open_in_memory().unwrap();
-        db::migrate(&mut connection).unwrap();
-        let c = &connection;
-        let row = Entry {
-            symbol: "ABC".into(),
-            market: "us_stock".into(),
-            kind: "stock".into(),
-            currency: "USD".into(),
-            english: "Example".into(),
-            chinese: String::new(),
-            pinyin: String::new(),
-            initials: String::new(),
-            aliases: String::new(),
-        };
-        register(c, &row).unwrap();
-        register(c, &row).unwrap();
-        let book = holdings::store::load(c).unwrap();
-        assert_eq!(book.securities.len(), 1);
-        assert!(book.trades.is_empty());
-        assert!(
-            navi_finance::repository::transactions(c)
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(
-            c.query_row("SELECT count(*) FROM watchlist", [], |r| r.get::<_, i64>(0))
-                .unwrap(),
-            1
-        );
-    }
 }

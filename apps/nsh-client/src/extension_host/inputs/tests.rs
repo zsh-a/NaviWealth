@@ -80,7 +80,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
         algorithm_version: navi_health::measurement::ALGORITHM_VERSION.into(),
     };
     let preview = measurements::Preview {
-        source: measurements::Source::default(),
+        source: measurements::test_source(),
         session_id: "1".repeat(32),
         token: "2".repeat(32),
         day: first,
@@ -118,7 +118,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     weights::load().unwrap();
     body_metrics::load().unwrap();
     wearable::load().unwrap();
-    assert!(db::with(|c| measurements::validate_saved(c).is_ok()).unwrap());
+    assert!(db::with(|c| navi_health::store::validate(c).is_ok()).unwrap());
 
     let card = navi_finance::account::Account::parse("资产:Private account").unwrap();
     finance::save(

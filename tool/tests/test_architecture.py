@@ -30,6 +30,26 @@ class ArchitectureTests(unittest.TestCase):
                 with self.subTest(source=path.relative_to(APP)):
                     self.assertNotRegex(code, r"\b(?:shell|ui)::|::(?:shell|ui)\b")
 
+    def test_storage_does_not_know_who_uses_it(self):
+        # Modules describe their rows in a Store; app/stores.rs lists them.
+        for path in (APP / "src/infrastructure").rglob("*.rs"):
+            if path.name == "tests.rs":
+                continue
+            code = path.read_text().partition("#[cfg(test)]\nmod tests {")[0]
+            with self.subTest(source=path.relative_to(APP)):
+                self.assertNotRegex(code, r"\b(?:features|extension_host)::")
+
+    def test_domain_tables_are_only_reached_through_their_crate(self):
+        tables = ("weights", "weight_revisions", "body_metrics", "scale_measurements", "scale_drafts",
+                  "wearable_days", "saved_meals", "watchlist", "investment_notes")
+        access = re.compile(rf"\b(?:INTO|UPDATE|FROM|JOIN)\s+(?:{'|'.join(tables)})\b")
+        for path in (APP / "src").rglob("*.rs"):
+            if path.name == "tests.rs":
+                continue
+            code = path.read_text().partition("#[cfg(test)]\nmod tests {")[0]
+            with self.subTest(source=path.relative_to(APP)):
+                self.assertNotRegex(code, access)
+
     def test_shared_interface_does_not_know_features(self):
         for path in [*(APP / "src/ui").rglob("*.rs"), APP / "src/appearance.rs"]:
             with self.subTest(source=path.relative_to(APP)):

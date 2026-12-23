@@ -1,6 +1,6 @@
 //! Owner-confirmed joins. No journal postings or meals are written by linking.
 
-use crate::infrastructure::database as db;
+use crate::infrastructure::database::{self as db, Store};
 use navi_finance::{journal::Transaction, money::shared_cost};
 use nsh_core::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -262,6 +262,17 @@ pub(crate) fn validate(c: &Connection) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Meals joined to the purchases that paid for them. The history table holds
+/// day confirmations from earlier releases and is kept for backups only.
+pub(crate) const STORE: Store = Store {
+    validate,
+    ..Store::new(&[
+        ("meal_confirmation_history", "day"),
+        ("dining_bills", "transaction_id, diners, delivery"),
+        ("meal_payments", "meal_id, transaction_id"),
+    ])
+};
 
 #[cfg(test)]
 pub(crate) mod tests;

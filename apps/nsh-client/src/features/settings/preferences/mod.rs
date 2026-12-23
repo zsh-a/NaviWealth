@@ -15,7 +15,7 @@ use navi_health::{
 };
 
 mod persistence;
-pub(crate) use persistence::{RestoreSettings, prepare_export, prepare_restore, read};
+pub(crate) use persistence::{STORE, read};
 mod model_profiles;
 pub use model_profiles::{
     ModelProfile, active_model_id, model_profile, model_profiles, model_switch_blocked,
@@ -154,6 +154,11 @@ fn commit(next: Settings) -> Result<(), String> {
 }
 
 /// Publish a preference change only once the complete snapshot is durable.
+/// Whether a new photo keeps more detail, for code outside the interface.
+pub(crate) fn photo_detail() -> bool {
+    untracked(|| with(|s| s.photo_detail))
+}
+
 pub(crate) fn edit(change: impl FnOnce(&mut Settings)) -> Result<(), String> {
     let mut next = settings().get_untracked();
     change(&mut next);

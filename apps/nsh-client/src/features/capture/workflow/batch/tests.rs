@@ -410,11 +410,7 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
     assert_eq!(count("capture_drafts"), 0);
     assert_eq!(count("weights"), 1);
     assert_eq!(
-        connection
-            .query_row("SELECT occurrence FROM weights", [], |r| {
-                weights::read_occurrence(r, 0)
-            })
-            .unwrap(),
+        navi_health::store::body::weights(&connection).unwrap()[0].occurrence,
         navi_health::meal::Occurrence::Unknown
     );
     assert_eq!(count("review_notes"), 1);
@@ -433,11 +429,7 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
     assert!(undo_in(&connection, &receipt).is_err());
     assert_eq!(count("weights"), 1);
     assert_eq!(
-        connection
-            .query_row("SELECT occurrence FROM weights", [], |r| {
-                weights::read_occurrence(r, 0)
-            })
-            .unwrap(),
+        navi_health::store::body::weights(&connection).unwrap()[0].occurrence,
         navi_health::meal::Occurrence::Unknown
     );
     assert_eq!(count("review_notes"), 1);

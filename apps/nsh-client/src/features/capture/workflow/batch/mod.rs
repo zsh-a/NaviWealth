@@ -9,7 +9,10 @@ use navi_finance::{
     holdings::{self, Book, Quote, Security, Trade, store},
     journal, repository,
 };
-use navi_health::meal::{Day, Meal};
+use navi_health::{
+    meal::{Day, Meal},
+    store::body,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::collections::{HashMap, HashSet};
 
@@ -494,20 +497,42 @@ impl CaptureUndo {
         {
             return false;
         }
-        db::with(|c| self.files.iter().all(|(kind,id,files)|attachments::read(c,kind,id).is_ok_and(|v|v==*files)) && self.written.iter().all(|row| match row {
-            Written::Money(entry) => entries.contains(entry),
-            Written::Balance(check,entry) => checks.contains(check) && entry.as_ref().is_none_or(|entry| entries.contains(entry)),
-            Written::Trade(trade) => book.trades.contains(trade),
-            Written::Price(quote,revision) => quote_revision(c,&quote.security,Day(quote.day)).is_ok_and(|current| current == *revision),
-            Written::Meal(meal,bill) => super::meals::get(&meal.id).as_ref() == Some(meal)
-                && crate::features::dining::for_meal(c,&meal.id).is_ok_and(|b| b==*bill),
-            Written::Weight {day,revision,..} => weights::on(*day).is_some() && weights::weight_revision(c,*day).is_ok_and(|current| current == *revision),
-            Written::Note {day,text,updated} => {
-                // Track the note mirror as well as its precise committed revision.
-                let visible = crate::features::review::notes::between(*day,*day).iter().any(|(_,kept)| kept == text);
-                visible && c.query_row("SELECT EXISTS(SELECT 1 FROM review_notes WHERE day=?1 AND text=?2 AND updated_at_ms=?3)",params![day.to_string(),text,updated],|r|r.get::<_,bool>(0)).unwrap_or(false)
-            }
-        })).unwrap_or(false)
+        db::with(|c| {
+            self.files
+                .iter()
+                .all(|(kind, id, files)| attachments::read(c, kind, id).is_ok_and(|v| v == *files))
+                && self.written.iter().all(|row| match row {
+                    Written::Money(entry) => entries.contains(entry),
+                    Written::Balance(check, entry) => {
+                        checks.contains(check)
+                            && entry.as_ref().is_none_or(|entry| entries.contains(entry))
+                    }
+                    Written::Trade(trade) => book.trades.contains(trade),
+                    Written::Price(quote, revision) => {
+                        quote_revision(c, &quote.security, Day(quote.day))
+                            .is_ok_and(|current| current == *revision)
+                    }
+                    Written::Meal(meal, bill) => {
+                        super::meals::get(&meal.id).as_ref() == Some(meal)
+                            && crate::features::dining::for_meal(c, &meal.id)
+                                .is_ok_and(|b| b == *bill)
+                    }
+                    Written::Weight { day, revision, .. } => {
+                        weights::on(*day).is_some()
+                            && body::revision(c, *day).is_ok_and(|current| current == *revision)
+                    }
+                    Written::Note { day, text, updated } => {
+                        // Track the note mirror as well as its precise committed revision.
+                        let visible = crate::features::review::notes::between(*day, *day)
+                            .iter()
+                            .any(|(_, kept)| kept == text);
+                        visible
+                            && crate::features::review::notes::unchanged(c, *day, text, *updated)
+                                .unwrap_or(false)
+                    }
+                })
+        })
+        .unwrap_or(false)
     }
 }
 
@@ -661,23 +686,14 @@ fn commit_in(
                     return Err("invalid weight".into());
                 }
                 let previous = weights::snapshot_on(&tx, *day)?;
-                let kg = navi_health::weight::records::rounded(*kg);
-                crate::features::health::measurements::reconcile_weight_in_transaction(
+                body::save_weight(
                     &tx,
-                    &day.to_string(),
-                    Some(kg),
-                )?;
-                let occurred = occurrence(*day, *time, captured);
-                tx.execute(
-                    "INSERT INTO weights(day,kg,logged_at_ms,occurrence) VALUES(?1,?2,?3,?4)
-                     ON CONFLICT(day) DO UPDATE SET kg=excluded.kg,
-                     logged_at_ms=excluded.logged_at_ms,occurrence=excluded.occurrence",
-                    params![
-                        day.to_string(),
-                        kg,
-                        draft.created_at_ms,
-                        serde_json::to_string(&occurred)?
-                    ],
+                    &navi_health::weight::records::Weight {
+                        day: *day,
+                        kg: navi_health::weight::records::rounded(*kg),
+                        logged_at_ms: draft.created_at_ms,
+                        occurrence: occurrence(*day, *time, captured),
+                    },
                 )?;
                 let mut combined = attachments::read(&tx, "weight", &day.to_string())?;
                 for file in files {
@@ -690,7 +706,7 @@ fn commit_in(
                 undo.written.push(Written::Weight {
                     day: *day,
                     previous,
-                    revision: weights::weight_revision(&tx, *day)?,
+                    revision: body::revision(&tx, *day)?,
                 });
             }
             Record::Trade {
@@ -828,10 +844,7 @@ fn commit_in(
                 if !crate::features::review::notes::valid(text) {
                     return Err("invalid review note".into());
                 }
-                tx.execute(
-                    "INSERT INTO review_notes(day,text,updated_at_ms) VALUES(?1,?2,?3)",
-                    params![day.to_string(), text, draft.created_at_ms],
-                )?;
+                crate::features::review::notes::insert(&tx, *day, text, draft.created_at_ms)?;
                 undo.written.push(Written::Note {
                     day: *day,
                     text: text.clone(),
@@ -957,11 +970,7 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
                 store::retract_quote(&tx, q)?;
             }
             Written::Note { day, text, updated } => {
-                if tx.execute(
-                    "DELETE FROM review_notes WHERE day=?1 AND text=?2 AND updated_at_ms=?3",
-                    params![day.to_string(), text, updated],
-                )? != 1
-                {
+                if !crate::features::review::notes::remove(&tx, *day, text, *updated)? {
                     return Err("review note changed".into());
                 }
             }
@@ -969,16 +978,7 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
                 if crate::features::dining::for_meal(&tx, &meal.id)? != *bill {
                     return Err("meal payment changed".into());
                 }
-                if tx.execute(
-                    "DELETE FROM meals WHERE id=?1 AND day=?2 AND logged_at_ms=?3 AND body=?4",
-                    params![
-                        meal.id,
-                        meal.day.to_string(),
-                        meal.logged_at_ms,
-                        serde_json::to_string(meal)?
-                    ],
-                )? != 1
-                {
+                if navi_health::store::remove_meal_in(&tx, &meal.id, Some(meal))?.is_none() {
                     return Err("meal changed".into());
                 }
             }
@@ -987,15 +987,7 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
                 previous,
                 revision,
             } => {
-                if weights::weight_revision(&tx, *day)? != *revision {
-                    return Err("weight changed".into());
-                }
-                crate::features::health::measurements::reconcile_weight_in_transaction(
-                    &tx,
-                    &day.to_string(),
-                    None,
-                )?;
-                if tx.execute("DELETE FROM weights WHERE day=?1", [day.to_string()])? != 1 {
+                if body::revision(&tx, *day)? != *revision || !body::remove_weight(&tx, *day)? {
                     return Err("weight changed".into());
                 }
                 if let Some(old) = previous {

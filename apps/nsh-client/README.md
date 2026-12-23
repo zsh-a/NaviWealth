@@ -43,7 +43,8 @@ for tools, record validation and receipts.
 The SDK and extension host share a typed contract; host
 queries produce data, while `effects/commands.rs` handles owner actions.
 The host coordinates ordered migrations and atomic restore under
-`infrastructure/database/`; domain repositories still own row validation.
+`infrastructure/database/`. Each module describes its own tables, checks and
+photo references in a `Store`; `app/stores.rs` lists them once.
 
 ## Desktop Previews
 
