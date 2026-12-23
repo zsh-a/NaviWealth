@@ -22,7 +22,7 @@ const LABELS: Partial<Record<string, string>> = {
   "unclassified-cash": tr("资金账户"),
 };
 export function shareLabel(tenths: number): string {
-  return `${(tenths / 10).toFixed(1)}%`;
+  return tenths === 1000 ? "100%" : `${(tenths / 10).toFixed(1)}%`;
 }
 
 function Metric(props: { label: string; value: string }) {
@@ -148,6 +148,7 @@ export function AllocationOverview(props: {
   const overviewMode = signal<"type" | "currency" | null>(null);
   const analysisMode = signal<"type" | "currency" | "market" | "member">("type");
   const allocation = () => props.data.allocation;
+  const diverse = () => allocation().by_type.length > 1 || allocation().by_currency.length > 1;
   const summaryMode = () =>
     overviewMode() ??
     (allocation().by_type.length < 2 && allocation().by_currency.length > 1 ? "currency" : "type");
@@ -233,13 +234,15 @@ export function AllocationOverview(props: {
             </Stack>
           }
         >
-          <DistributionBar
-            label={tr("资产分布")}
-            id="open-allocation"
-            expanded={open()}
-            run={toggle}
-            items={bar()}
-          />
+          <If when={diverse()}>
+            <DistributionBar
+              label={tr("资产分布")}
+              id="open-allocation"
+              expanded={open()}
+              run={toggle}
+              items={bar()}
+            />
+          </If>
         </Reveal>
       </If>
       <If when={allocation().negative_asset_accounts > 0}>

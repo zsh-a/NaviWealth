@@ -99,18 +99,12 @@ export const en: Readonly<Record<string, string>> = {
   "1u7n40": "Last year",
   // Garmin 健康
   tflc9h: "Garmin Health",
-  // 查看日记录与趋势
-  nraxip: "Daily records and trends",
   // 今日尚无测量。
   "3ii40a": "No measurements today.",
   // Garmin 恢复与活动
   "11j7art": "Garmin recovery and activity",
-  // 本期日均 · 查看健康趋势
-  "1dcs569": "Daily average · health trends",
   // 所选期间超出扩展授权的历史范围。
   "1oa4v8u": "The selected period is beyond the extension's allowed history.",
-  // %{from} — %{to} · %{length} 天有观测
-  "1awq20n": "%{from} — %{to} · days observed: %{length}",
   // 本期没有 Garmin 观测。
   "1g3zhfr": "No Garmin observations this period.",
   // %{count} 天有测量
@@ -179,4 +173,6 @@ export const en: Readonly<Record<string, string>> = {
   z4lltx: "View",
   // 日视图
   dqpbyc: "Day view",
+  // 日均 · %{from} — %{to} · %{length} 天有观测
+  t13sk2: "Daily averages · %{from} – %{to} · %{length} days recorded",
 };

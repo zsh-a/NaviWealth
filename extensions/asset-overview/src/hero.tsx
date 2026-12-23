@@ -14,6 +14,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignIcon,
   DesignText,
+  DisclosureChevron,
   Hairline,
   palette,
   pressed,
@@ -21,7 +22,7 @@ import {
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Menu, MenuItem } from "nsh/base";
 import {
   Comparison,
   type HeroHistory,
@@ -207,27 +208,60 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                 </DesignText>
                 <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
                   <If when={!past() && Object.keys(data().display_rates ?? {}).length > 0}>
-                    <Button
-                      testID="asset-display-unit"
+                    <Menu
                       accessibilityLabel={tr("切换净资产显示币种")}
-                      activeStyle={pressed("row")}
-                      style={{
-                        minHeight: 48,
-                        minWidth: 48,
-                        backgroundColor: "transparent",
-                        justifyContent: "center",
+                      presentation="popover"
+                      align="end"
+                      offset={4}
+                      margin={12}
+                      popupStyle={{
+                        minWidth: 152,
+                        padding: 6,
+                        borderRadius: 18,
+                        backgroundColor: p().surface,
+                        boxShadow: "0 8px 28px rgba(0,0,0,0.18)",
                       }}
-                      onPress={() => {
-                        const units = (["CNY", "USD", "HKD"] as const).filter(
-                          (c) => c === "CNY" || data().display_rates?.[c],
-                        );
-                        unit.set(units[(units.indexOf(unit()) + 1) % units.length]);
-                      }}
+                      trigger={
+                        <View
+                          testID="asset-display-unit"
+                          style={{
+                            minHeight: p().touch,
+                            minWidth: p().touch,
+                            flexDirection: "row",
+                            gap: 4,
+                            alignItems: "center",
+                          }}
+                        >
+                          <DesignText variant="subhead" tone="body">
+                            {rate() ? unit() : "CNY"}
+                          </DesignText>
+                          <DisclosureChevron expanded={false} size={12} />
+                        </View>
+                      }
                     >
-                      <DesignText variant="subhead" tone="body">
-                        {rate() ? unit() : "CNY"} ↻
-                      </DesignText>
-                    </Button>
+                      {(["CNY", "USD", "HKD"] as const).map((code) => (
+                        <If when={code === "CNY" || data().display_rates?.[code]}>
+                          <MenuItem
+                            testID={`asset-unit-${code}`}
+                            accessibilityLabel={code}
+                            onSelect={() => unit.set(code)}
+                            activeStyle={pressed("row")}
+                            style={{
+                              minHeight: p().touch,
+                              paddingHorizontal: 12,
+                              flexDirection: "row",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                            }}
+                          >
+                            <DesignText variant="body">{code}</DesignText>
+                            <If when={(rate() ? unit() : "CNY") === code}>
+                              <DesignIcon icon="check" size={18} tone="accent" />
+                            </If>
+                          </MenuItem>
+                        </If>
+                      ))}
+                    </Menu>
                   </If>
                   <Button
                     testID="extension-action-hero-full-history"

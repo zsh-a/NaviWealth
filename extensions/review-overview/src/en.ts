@@ -477,8 +477,6 @@ export const en: Readonly<Record<string, string>> = {
   "8kovbc": "Spent %{amount} less %{period}",
   // %{count} 笔 · 笔均 %{amount}
   "16qqric": "%{count} payments · %{amount} avg.",
-  // 饮食已记 %{days} 天
-  hlkqux: "Food logged on %{days} days",
   // 上期 %{data}
   ve55ad: "Previous: %{data}",
   // 上期无支出记录
@@ -602,4 +600,8 @@ export const en: Readonly<Record<string, string>> = {
   f6a0ky: "All %{n}",
   // 编辑
   qreyeg: "Edit",
+  // 摄入
+  hmdmte: "Intake",
+  // 期末可用
+  "17lobl4": "Available at period end",
 };

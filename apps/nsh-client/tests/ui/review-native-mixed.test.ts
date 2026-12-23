@@ -149,16 +149,20 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   const notes = "id:extension-action-open-notes";
   await app.waitFor(notes);
-  const row = app.layout(notes)!;
-  const dock = app.layout("id:floating-dock-bar")!;
-  if (row.y + row.height > dock.y) {
-    await app.scroll("id:pane-review", row.y + row.height - dock.y + 16);
-  }
-  expect(app.layout(notes)!.y + row.height).toBeLessThan(dock.y);
+  const scrollAboveDock = async (selector: string) => {
+    const row = app.layout(selector)!;
+    const dock = app.layout("id:floating-dock-bar")!;
+    if (row.y + row.height > dock.y) {
+      await app.scroll("id:pane-review", row.y + row.height - dock.y + 16);
+    }
+    expect(app.layout(selector)!.y + row.height).toBeLessThan(dock.y);
+  };
+  await scrollAboveDock(notes);
   await app.press(notes);
   await app.waitFor("id:review-notes");
   await app.waitFor("id:extension-action-edit-note");
   await reveal("open-reading");
+  await scrollAboveDock("id:extension-action-open-reading");
   await app.press("id:extension-action-open-reading");
   await app.waitFor("id:native-review-reading");
   await app.waitFor("id:extension-control-reading-question");
@@ -190,7 +194,7 @@ test("rapid Review switches keep the chart mounted and show only matching readin
   expect(app.shows("id:review-metric-intake >> text:400 kcal")).toBe(true);
   expect(app.shows("id:review-daily-plot >> label:2026-12-04")).toBe(true);
   expect(app.shows("id:extension-action-generate-reading")).toBe(false);
-  await app.waitFor("text:Readings are available once this period ends.");
+  await app.waitFor("text:Available at period end");
   expect(app.layout(plot)!.width).toBe(initial.width);
 }, 60000);
 

@@ -453,7 +453,6 @@ fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(),
                 "text:Net spent ¥123,456,789.00",
                 "text:Net spent HK$123,456,789.00",
                 "text:Net spent US$123,456,789.00",
-                "text:Meals 300 kcal",
             ][..],
         ),
         (

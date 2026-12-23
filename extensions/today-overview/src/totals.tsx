@@ -130,7 +130,7 @@ export function Intake(
         {n ? (
           <Figure
             id="nutrition-details"
-            label={tr("今日摄入")}
+            label={tr("摄入")}
             accessibilityLabel={props.expanded ? tr("收起营养明细") : tr("营养明细")}
             expanded={props.expanded}
             run={props.toggle}
@@ -145,7 +145,7 @@ export function Intake(
         ) : (
           <View style={{ minHeight: 62, gap: 6 }}>
             <DesignText variant="caption" tone="muted">
-              {tr("今日摄入")}
+              {tr("摄入")}
             </DesignText>
             <DesignText variant="headline" tone="muted">
               {tr("尚未记录")}
@@ -169,17 +169,19 @@ export function Intake(
           {goal !== null && n && (
             <DesignText variant="subhead" numeric tone={eaten > goal ? "caution" : "accent"}>
               {eaten > goal
-                ? tr("超出 %{v}", { v: grouped(eaten - goal) })
-                : tr("还差 %{v}", { v: grouped(goal - eaten) })}
+                ? tr("超出 %{v} kcal", { v: grouped(eaten - goal) })
+                : tr("剩余 %{v} kcal", { v: grouped(goal - eaten) })}
             </DesignText>
           )}
-          <DesignText
-            variant={goal === null ? "subhead" : "caption"}
-            numeric
-            tone={goal === null ? "accent" : "muted"}
-          >
-            {goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
-          </DesignText>
+          {(!n || goal === null || props.expanded) && (
+            <DesignText
+              variant={goal === null ? "subhead" : "caption"}
+              numeric
+              tone={goal === null ? "accent" : "muted"}
+            >
+              {goal === null ? tr("设置热量目标") : tr("目标 %{v}", { v: grouped(goal) })}
+            </DesignText>
+          )}
         </Status>
       </Column>
     );
@@ -258,7 +260,7 @@ export function Spending(
           <View style={{ gap: 6 }}>
             <Figure
               id="spending"
-              label={tr("今日支出")}
+              label={tr("支出")}
               accessibilityLabel={tr("查看今日支出记录")}
               run={() => props.action("spending")}
             >
@@ -274,7 +276,7 @@ export function Spending(
                 </View>
               ) : (
                 <DesignText variant="headline" tone="muted">
-                  {tr("今天暂无支出")}
+                  {tr("暂无支出")}
                 </DesignText>
               )}
             </Figure>

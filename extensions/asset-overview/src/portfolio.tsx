@@ -176,7 +176,7 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
             gap: 4,
           }}
         >
-          <Caption text={unavailable > 0 ? tr("已知未实现盈亏") : tr("未实现盈亏")} />
+          <Caption text={unavailable > 0 ? tr("已知未实现盈亏") : tr("浮动盈亏")} />
           <DesignText variant="callout" tone={movement(minor)}>
             {minor === null ? "—" : displayAmount(minor, "CNY", true)}
           </DesignText>
@@ -408,8 +408,8 @@ export function PortfolioPage(
               onPress={props.toggleAnalysis}
               activeStyle={pressed("row")}
               style={{
-                minHeight: 44,
-                minWidth: 44,
+                minHeight: p().touch,
+                minWidth: p().touch,
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: "flex-end",

@@ -97,8 +97,8 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   expect(app.shows("id:extension-action-hero-week")).toBe(false);
   await app.scroll("id:pane-assets", 180);
   await app.press("id:extension-action-total-assets");
-  await app.waitFor("id:native-assets-allocation >> text:100.0%");
-  await app.press("id:extension-action-open-allocation");
+  await app.waitFor("id:native-assets-allocation >> text:100%");
+  await app.press("id:extension-action-total-assets");
   await app.waitUntil(() => !app.shows("id:native-assets-allocation"));
   await app.press("id:extension-action-account-0");
   await app.waitFor("id:native-assets-account");
@@ -111,6 +111,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.press("label:Assets");
   await app.waitFor("label:vs 2026-12-04: CNY +100.00");
 
+  await app.scroll("id:pane-assets", -180);
   // Unified net-worth history (estimated + recorded snapshots) is bundled in asset-overview.
   await app.press("id:extension-action-hero-full-history");
   await app.waitFor("id:native-asset-history");

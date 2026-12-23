@@ -471,18 +471,6 @@ function Timeline(props: {
                   label: tr("导入账单"),
                   run: () => utility({ type: "statement-import" }),
                 })}
-                {!focus &&
-                  tool({
-                    id: "year-overview",
-                    icon: "calendar",
-                    label: tr("年度热力图"),
-                    disabled: !to(),
-                    run: () => {
-                      toolsOpen.set(false);
-                      yearOpen.set(true);
-                      top?.reveal({ vertical: "start", animated: !reduceMotion() });
-                    },
-                  })}
               </View>
             </Surface>
           </View>
@@ -720,22 +708,37 @@ function Timeline(props: {
             </Row>
           )}
           {!focus && rangeOpen() && (
-            <PillSwitch
-              label={tr("日期范围")}
-              idPrefix="period"
-              stretch
-              options={[HISTORY_DAYS, 7, 30, 90, 365].map((days) => ({
-                value: days === HISTORY_DAYS ? "all" : String(days),
-                label: days === HISTORY_DAYS ? tr("全部") : tr("%{days}天", { days }),
-                accessibilityLabel:
-                  days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
-              }))}
-              selected={period() === HISTORY_DAYS ? "all" : String(period())}
-              onChange={(value) => {
-                period.set(value === "all" ? HISTORY_DAYS : Number(value));
-                rangeOpen.set(false);
-              }}
-            />
+            <View style={{ gap: 4 }}>
+              <PillSwitch
+                label={tr("日期范围")}
+                idPrefix="period"
+                stretch
+                options={[HISTORY_DAYS, 7, 30, 90, 365].map((days) => ({
+                  value: days === HISTORY_DAYS ? "all" : String(days),
+                  label: days === HISTORY_DAYS ? tr("全部") : tr("%{days}天", { days }),
+                  accessibilityLabel:
+                    days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
+                }))}
+                selected={period() === HISTORY_DAYS ? "all" : String(period())}
+                onChange={(value) => {
+                  period.set(value === "all" ? HISTORY_DAYS : Number(value));
+                  rangeOpen.set(false);
+                }}
+              />
+              <Action
+                id="year-overview"
+                label={tr("年度热力图")}
+                variant="quiet"
+                leading={<DesignIcon icon="calendar" size={16} tone="accent" />}
+                disabled={!to()}
+                run={() => {
+                  filterOpen.set(false);
+                  rangeOpen.set(false);
+                  yearOpen.set(true);
+                  top?.reveal({ vertical: "start", animated: !reduceMotion() });
+                }}
+              />
+            </View>
           )}
           {!focus && activeFilters().length > 0 && query.total() !== undefined && (
             <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>

@@ -257,7 +257,7 @@ fn settings_results(
                     Icon::Conversation,
                     || copy("Saved memories", "已保存的记忆"),
                     || match crate::features::assistant::memory_count() {
-                        0 => copy("None", "暂无").into(),
+                        0 => String::new(),
                         1 => copy("1 memory", "1 条").into(),
                         count => format!("{count} {}", copy("memories", "条")),
                     },
@@ -488,7 +488,7 @@ fn budget_row() -> impl IntoElement {
                         navi_finance::currency::Currency::CNY,
                     )
                 })
-                .unwrap_or_else(|| s().goal_unset.into())
+                .unwrap_or_default()
         },
         color::muted,
         || presentation::present(Task::Budget),

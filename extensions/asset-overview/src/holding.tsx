@@ -146,9 +146,8 @@ function HoldingPage(props: {
     const point = props.cursor.inspected();
     const source = point ? point.source : holding().quote_source;
     return [
-      binding?.symbol,
-      binding && (MARKETS[binding.market] ?? binding.market),
-      currency,
+      binding?.market === "us_stock" ? "" : binding?.symbol,
+      binding ? (MARKETS[binding.market] ?? binding.market) : currency,
       source === "manual" ? tr("手动") : "",
       refresh()?.state === "loading"
         ? tr("正在刷新…")

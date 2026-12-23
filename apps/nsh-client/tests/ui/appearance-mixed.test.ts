@@ -42,10 +42,10 @@ test("saved appearance drives the native shell and installed extension text toge
   await app.type("id:settings-search", "zzz");
   await app.waitFor("text:No matching settings");
   await app.press("text:Show all settings");
-  await app.waitFor("label:/^Monthly budget, /");
+  await app.waitFor("label:Monthly budget");
   await app.type("id:settings-search", "theme general");
   await app.waitFor("label:/^Appearance, /");
-  expect(app.shows("label:/^Monthly budget, /")).toBe(false);
+  expect(app.shows("label:Monthly budget")).toBe(false);
   await app.press("label:/^Appearance, /");
   await app.press("text:Dark");
   await app.back();

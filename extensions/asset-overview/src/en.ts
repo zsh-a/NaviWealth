@@ -480,4 +480,6 @@ export const en: Readonly<Record<string, string>> = {
   "96lw7q": "Unlisted or unlinked",
   // 其他资产
   amdhwk: "Other assets",
+  // 浮动盈亏
+  "1807dle": "Unrealized P&L",
 };

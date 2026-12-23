@@ -78,7 +78,12 @@ fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHe
             .find(|s| s.id == *id)?
             .name
             .clone();
-        (edit, name, true)
+        let sources = crate::features::finance::market::PriceSources::current();
+        let title = sources
+            .binding(id)
+            .filter(|b| b.market == "us_stock")
+            .map_or(name, |b| b.symbol.clone());
+        (edit, title, true)
     } else if ext.manifest().entry_point(EntryPointKind::AccountDetail) == Some(route.as_str()) {
         let edit = Command::AccountAction {
             id: id.clone(),

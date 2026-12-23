@@ -245,7 +245,11 @@ function Metrics(props: {
         <View style={{ marginBottom: 12 }}>
           <Tabs
             label={tr("逐日对比")}
-            options={series().map((c) => ({ value: c.id, id: `show-${c.id}`, label: c.label }))}
+            options={series().map((c) => ({
+              value: c.id,
+              id: `show-${c.id}`,
+              label: c.id === "intake" ? tr("摄入") : c.label,
+            }))}
             selected={lead()?.id ?? ""}
             onChange={(v) => choice.set(v)}
           />
@@ -275,13 +279,15 @@ function Metrics(props: {
           >
             <View testID={`review-metric-${lead()?.id}`} style={{ flex: 1, minWidth: 0 }}>
               <Metric
-                label={singleDay() || series().length === 1 ? lead()?.label : undefined}
+                label={switches() ? undefined : lead()?.label}
                 value={inspected() ? (inspected()?.amount ?? "—") : (lead()?.value ?? "")}
                 scale="report"
                 caption={
                   inspected()
                     ? `${lead()?.label} · ${lead()?.value}`
-                    : lead()?.note || lead()?.coverage
+                    : switches() && lead()?.id === "intake"
+                      ? [lead()?.label, lead()?.note].filter(Boolean).join(" · ")
+                      : lead()?.note || lead()?.coverage
                 }
               />
             </View>
@@ -296,7 +302,13 @@ function Metrics(props: {
             dots={lead()?.id === "weight"}
             goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
           />
-          <If when={lead()?.id === "intake" && (inspected() || lead()?.note) && lead()?.coverage}>
+          <If
+            when={
+              lead()?.id === "intake" &&
+              (switches() || inspected() || lead()?.note) &&
+              lead()?.coverage
+            }
+          >
             {(summary) => <Footnote>{summary()}</Footnote>}
           </If>
         </FocusBand>
@@ -307,7 +319,6 @@ function Metrics(props: {
           <SpendingStory
             finance={finance()}
             selection={props.summary.selection}
-            days={props.summary.health?.current.logged_days ?? 0}
             records={(category) =>
               props.open("finance-breakdown", { kind: "selected-spending-records", category })
             }
@@ -545,6 +556,7 @@ export function Overview(
         selection={props.selection}
         query={summary}
         compare={compare()}
+        compactComparison
         onChange={props.onChange}
       />
       <TabQueryContent

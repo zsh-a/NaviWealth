@@ -273,14 +273,14 @@ fn proposal_details(draft: &ExtensionDraft) -> impl IntoElement {
                 .children(manifest.agent_contexts.iter().map(|context| {
                     view().gap_1()
                         .child(text(context.label.clone()).typo(Type::Body).text_color(color::ink()))
-                        .child(text(copy("Canonical bounded read · assistant-tools + domain grant", "原生限定读取 · 对话工具与领域授权")).typo(Type::Caption).text_color(color::muted()))
+                        .child(text(copy("Requires assistant tools and access to the selected data", "需允许助手使用工具并读取对应数据")).typo(Type::Caption).text_color(color::muted()))
                 }))
                 .children(manifest.model_tasks.iter().filter(|task| task.agent).map(|task| {
                     view().gap_1()
                         .child(text(task.label.clone()).typo(Type::Body).text_color(color::ink()))
-                        .child(text(copy("Structured result · assistant-tools + model-tasks grants", "结构化结果 · 对话工具与模型任务授权")).typo(Type::Caption).text_color(color::muted()))
+                        .child(text(copy("Requires assistant tools and model tasks", "需允许助手使用工具和运行模型任务")).typo(Type::Caption).text_color(color::muted()))
                 }))
-                .child(text(copy("These grants start off. A conversation task records a validated local result only in the owner-requested turn.", "这些授权默认关闭。对话任务仅在你发起的会话轮次内保存经验证的本地结果。")).typo(Type::Caption).text_color(color::muted()))
+                .child(text(copy("Off by default. Only tasks you request in chat can save verified results on this device.", "默认关闭。只有你在对话中发起的任务才能将验证后的结果保存在本机。")).typo(Type::Caption).text_color(color::muted()))
         }))
         .child(
             view()

@@ -58,7 +58,7 @@ function tasks(s: Pending) {
       id: "review",
       target: "review" as const,
       icon: "sparkle" as const,
-      label: tr("可生成上周解读"),
+      label: tr("上周解读待生成"),
       subtitle: undefined,
     },
   ].filter((task) => !!task);
@@ -86,45 +86,52 @@ export function Attention(props: TodayActions & { summary: Pending; host: boolea
               marginHorizontal: -8,
               paddingHorizontal: 12,
               paddingVertical: 4,
+              flexDirection: expanded() ? "column" : "row",
+              alignItems: expanded() ? "stretch" : "center",
               borderRadius: 16,
             }
           : {}
       }
     >
-      {props.host && (
-        <DesignToday
-          part="attention"
-          limit={expanded() ? undefined : 1}
-          onCount={(event) => urgent.set(event.value)}
-        />
-      )}
-      <Each of={shown()} key={(task) => task.id}>
-        {(task) => (
-          <ActionRow
-            id={task().id}
-            leading={<DesignIcon icon={task().icon} size={18} tone="accent" />}
-            label={task().label}
-            subtitle={task().subtitle}
-            accessibilityLabel={[task().label, task().subtitle].filter(Boolean).join(" · ")}
-            run={() => props.action(task().target)}
+      <View style={expanded() || !total() ? {} : { flex: 1, minWidth: 0 }}>
+        {props.host && (
+          <DesignToday
+            part="attention"
+            limit={expanded() ? undefined : 1}
+            onCount={(event) => urgent.set(event.value)}
           />
         )}
-      </Each>
-      {props.host && (
-        <DesignToday
-          part="insight"
-          limit={expanded() || urgent() + own().length === 0 ? 1 : 0}
-          onCount={(event) => insight.set(event.value)}
-        />
-      )}
+        <Each of={shown()} key={(task) => task.id}>
+          {(task) => (
+            <ActionRow
+              id={task().id}
+              leading={<DesignIcon icon={task().icon} size={18} tone="accent" />}
+              label={task().label}
+              subtitle={task().subtitle}
+              accessibilityLabel={[task().label, task().subtitle].filter(Boolean).join(" · ")}
+              run={() => props.action(task().target)}
+            />
+          )}
+        </Each>
+        {props.host && (
+          <DesignToday
+            part="insight"
+            limit={expanded() || urgent() + own().length === 0 ? 1 : 0}
+            onCount={(event) => insight.set(event.value)}
+          />
+        )}
+      </View>
       {total() > 1 && (
         <Button
           testID="today-attention-more"
+          accessibilityLabel={open() ? tr("收起") : tr("另有 %{n} 条", { n: total() - 1 })}
           accessibilityState={{ expanded: open() }}
           onPress={() => open.set(!open())}
           activeStyle={pressed("row")}
           style={{
-            minHeight: 44,
+            minHeight: p().touch,
+            minWidth: p().touch,
+            justifyContent: "center",
             flexDirection: "row",
             alignItems: "center",
             gap: 4,
@@ -132,7 +139,7 @@ export function Attention(props: TodayActions & { summary: Pending; host: boolea
           }}
         >
           <DesignText variant="subhead" tone="accent">
-            {open() ? tr("收起") : tr("还有 %{n} 条", { n: total() - 1 })}
+            {open() ? tr("收起") : `+${total() - 1}`}
           </DesignText>
           <DisclosureChevron expanded={open()} size={13} />
         </Button>

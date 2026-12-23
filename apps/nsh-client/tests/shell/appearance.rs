@@ -155,7 +155,7 @@ fn optional_setup_stays_in_its_own_row_and_opens_the_right_editor() -> Result<()
         app.wait_for(group)?;
     }
     assert!(!app.shows("text:Data flow"));
-    app.press_ready("label:/^Web search, /")?;
+    app.press_ready("label:Web search")?;
     app.wait_for("task-sheet >> label:Brave Search API key")?;
     app.type_ready("label:Brave Search API key", "sample-local-key")?;
     app.press_ready("task-sheet >> text:Save")?;
@@ -181,7 +181,7 @@ fn optional_setup_stays_in_its_own_row_and_opens_the_right_editor() -> Result<()
     app.press_ready("Clear key")?;
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("label:/^Web search, Not set up/")?;
+    app.wait_for("label:Web search")?;
     assert!(!app.shows("label:Garmin 健康"));
     assert!(!app.shows("label:AFU-WL 体脂秤"));
     Ok(())
@@ -272,7 +272,7 @@ fn optional_hardware_provider_owns_its_today_and_settings_entries() -> Result<()
 fn saved_memories_are_available_directly_from_settings_without_a_model() -> Result<(), String> {
     let (mut app, _) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:Saved memories, None")?;
+    app.press_ready("label:Saved memories")?;
     app.wait_for("text:No saved memories.")?;
     app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "Tea without sugar")?;

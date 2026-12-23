@@ -13,7 +13,7 @@ import {
   selectionHaptic,
   useSwitchHint,
 } from "naviwealth-sdk/ui";
-import { computed, fontScale, linkedSignal, View, windowSize } from "nsh";
+import { computed, linkedSignal, View } from "nsh";
 import { Button } from "nsh/base";
 import { span } from "./format";
 import { tr } from "./i18n";
@@ -30,7 +30,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 
 function rangeTitle({ selection, current }: Summary): string {
   if (selection.period === "week") {
-    return span(current, false, windowSize().width / fontScale() < 330);
+    return span(current, false, true);
   }
   const [year, month] = current.from.split("-").map(Number);
   // i18n-ignore: month and year in the user's calendar order.
@@ -62,6 +62,7 @@ export function Period(props: {
   selection: Selection;
   query: QueryResource<Summary>;
   compare?: string;
+  compactComparison?: boolean;
   onChange: (selection: Selection) => void;
   headerSwitch?: boolean;
   currencies?: boolean;
@@ -194,6 +195,11 @@ export function Period(props: {
                       />
                     ))}
                   </View>
+                  {props.compactComparison && props.compare && (
+                    <DesignText variant="caption" tone="muted">
+                      {props.compare}
+                    </DesignText>
+                  )}
                   <DateField
                     testID="review-jump-date"
                     label={tr("按日期跳转")}
@@ -209,6 +215,11 @@ export function Period(props: {
           </If>
         }
       />
+      {!props.compactComparison && props.compare && (
+        <DesignText variant="caption" tone="muted">
+          {props.compare}
+        </DesignText>
+      )}
       {(!props.headerSwitch || props.currencies) && (
         <View
           style={{
@@ -230,11 +241,6 @@ export function Period(props: {
             />
           )}
         </View>
-      )}
-      {props.compare && (
-        <DesignText variant="caption" tone="muted">
-          {props.compare}
-        </DesignText>
       )}
     </View>
   );

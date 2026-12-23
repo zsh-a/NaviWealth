@@ -312,6 +312,7 @@ export function ReadingOverview(
     }
   };
   const open = () => openPage(props.run, "reading", props.selection);
+  const inProgress = () => reading.data()?.status.status === "in-progress" && !reading.error();
   const done = () => reading.display()?.status.status === "done";
   const idle = () => reading.display()?.status.status === "idle";
   return (
@@ -349,7 +350,7 @@ export function ReadingOverview(
           />
         ) : (
           <Action
-            label={done() ? tr("展开全文") : tr("解读说明")}
+            label={done() ? tr("展开全文") : inProgress() ? tr("期末可用") : tr("解读说明")}
             variant="quiet"
             size="compact"
             disabled={!reading.data()}
@@ -358,7 +359,7 @@ export function ReadingOverview(
           />
         )}
       </View>
-      <View style={{ minHeight: 32, justifyContent: "center" }}>
+      <If when={!inProgress()}>
         <QueryContent
           compact
           query={reading}
@@ -371,7 +372,7 @@ export function ReadingOverview(
             />
           )}
         />
-      </View>
+      </If>
 
       <View
         style={{

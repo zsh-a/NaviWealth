@@ -8,8 +8,6 @@ export const en: Readonly<Record<string, string>> = {
   rsnaqq: "Review draft",
   // 记一笔
   fop1or: "Add record",
-  // 今日摄入
-  j6axrn: "Intake today",
   // %{meals} 餐饮食记录
   mwhqgm: "Meals: %{meals}",
   // 热量目标进度
@@ -20,16 +18,10 @@ export const en: Readonly<Record<string, string>> = {
   pkx0a3: "Daily goal %{v} · Edit",
   // 目标 %{v}
   "7sclxz": "Goal %{v}",
-  // 超出 %{v}
-  "14r8ts3": "%{v} over",
-  // 还差 %{v}
-  "61z2m4": "%{v} to go",
   // 蛋白质 %{v}g · 碳水 %{v1}g · 脂肪 %{v2}g
   "17901q9": "Protein %{v}g · Carbs %{v1}g · Fat %{v2}g",
   // 查看今日支出记录
   w9uire: "Today's spending records",
-  // 今日支出
-  "1qoel65": "Spent today",
   // 今日预算进度
   "9ger3k": "Today's budget progress",
   // 本月预算已用完 · 超出 %{v}
@@ -81,8 +73,6 @@ export const en: Readonly<Record<string, string>> = {
   "1x2kuqr": "Start recording",
   // 收藏餐食
   "1mb02sb": "Favorite meals",
-  // 可生成上周解读
-  "12upsb5": "Last week's reading is ready to generate",
   // 请授权读取今日记录，可在扩展权限中更改授权。
   fwxsbn: "Allow reading today's records. You can change this in extension permissions.",
   // 今天
@@ -101,16 +91,10 @@ export const en: Readonly<Record<string, string>> = {
   "1gtim8j": "Import statement",
   // %{count} 笔支出
   szpuuq: "Expenses: %{count}",
-  // 今天暂无支出
-  "4m0o3v": "No expenses today",
   // 设置模型
   "1qoa59p": "Set up model",
-  // 今日记录
-  "1lnnizr": "Recent",
   // 设置热量目标
   xxu9ve: "Set energy goal",
-  // 查看全部 (%{total})
-  bsvuur: "View all (%{total})",
   // 当日明细 (%{total})
   "148a5sn": "Day details (%{total})",
   // 此前已用 %{spent} · 待扣预留 %{reserve}
@@ -133,8 +117,6 @@ export const en: Readonly<Record<string, string>> = {
   "12249mv": "Check before saving",
   // 收起
   gk08uy: "Show less",
-  // 还有 %{n} 条
-  "1b8rlgs": "%{n} more",
   // 还没记早饭
   "1wg8z0w": "Breakfast not logged",
   // 还没记午饭
@@ -145,4 +127,22 @@ export const en: Readonly<Record<string, string>> = {
   "1dm0h68": "Log it",
   // 尚未记录
   e8tgq6: "Not logged yet",
+  // 摄入
+  hmdmte: "Intake",
+  // 支出
+  "1eqfv3g": "Spending",
+  // 暂无支出
+  "103hn26": "No expenses",
+  // 超出 %{v} kcal
+  "1uirlo2": "%{v} kcal over",
+  // 剩余 %{v} kcal
+  zptj5v: "%{v} kcal left",
+  // 最近记录
+  "65xz29": "Recent records",
+  // 全部 (%{total})
+  "1d1oo0v": "All (%{total})",
+  // 上周解读待生成
+  "1f0gaj3": "Last week's reading is ready to generate",
+  // 另有 %{n} 条
+  "10fc2ee": "%{n} more",
 };

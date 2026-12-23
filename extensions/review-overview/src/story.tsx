@@ -25,7 +25,6 @@ function net(m: Mix) {
 function story(
   finance: NaviExtension.ReviewFinance,
   selection: NaviExtension.ReviewSelection,
-  days: number,
   records: (category: string) => void,
 ) {
   const { current, previous, leading, new_merchants, new_merchant_minor } = finance.drivers;
@@ -71,9 +70,7 @@ function story(
       now: average(current),
     });
   };
-  const subtitle = [pattern(), days ? tr("饮食已记 %{days} 天", { days }) : ""]
-    .filter(Boolean)
-    .join(" · ");
+  const subtitle = pattern();
   const rows: RowListItem[] = [];
   const link = (id: string, label: string, category: string, a: Mix, b: Mix) => {
     const sub = comparable ? tr("上期 %{data}", { data: ticket(b) }) : tr("上期无支出记录");
@@ -133,11 +130,10 @@ function story(
 export function SpendingStory(props: {
   finance: NaviExtension.ReviewFinance;
   selection: NaviExtension.ReviewSelection;
-  days: number;
   records: (category: string) => void;
 }) {
   const expanded = signal(false);
-  const model = computed(() => story(props.finance, props.selection, props.days, props.records));
+  const model = computed(() => story(props.finance, props.selection, props.records));
   return (
     <Reveal open={expanded()} content={<Rows topHairline items={model().rows} />}>
       <Button

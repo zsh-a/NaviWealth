@@ -352,8 +352,8 @@ fn records_provider_scrolls_all_native_kinds_and_opens_confirmed_workflows() -> 
     app.wait_for("label:Records calendar · Records: 13")?;
     app.wait_for("text:Net spent ¥98.72")?;
     app.wait_for("text:Net spent HK$12.34")?;
-    app.wait_for("text:Meals 130 kcal")?;
-    // The all-records header keeps spending and meals; body values live in their rows.
+    // In a mixed day, the all-records header prioritizes spending.
+    assert!(!app.shows("text:Meals 130 kcal"));
     assert!(!app.shows("text:Weight 70.5 kg"));
     assert!(
         !app.screen()

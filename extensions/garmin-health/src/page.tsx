@@ -100,7 +100,6 @@ function TodayContribution(props: NativePageProps) {
         <ActionRow
           id="garmin"
           label={tr("Garmin 健康")}
-          subtitle={tr("查看日记录与趋势")}
           disabled={!clock.day() || actions.pending()}
           run={() => actions.openDay(clock.day())}
         />
@@ -145,7 +144,6 @@ function ReviewContribution(props: NativePageProps) {
         <ActionRow
           id="garmin-review-dashboard"
           label={tr("Garmin 恢复与活动")}
-          subtitle={tr("本期日均 · 查看健康趋势")}
           run={actions.openDashboard}
           disabled={actions.pending()}
         />
@@ -153,13 +151,15 @@ function ReviewContribution(props: NativePageProps) {
           <Note>{tr("所选期间超出扩展授权的历史范围。")}</Note>
         </If>
         <If when={resource.data()}>
-          <Note>
-            {tr("%{from} — %{to} · %{length} 天有观测", {
-              from: resource.data()?.from,
-              to: resource.data()?.to,
-              length: rows().length,
-            })}
-          </Note>
+          <If when={rows().length > 0}>
+            <Note>
+              {tr("日均 · %{from} — %{to} · %{length} 天有观测", {
+                from: resource.data()?.from,
+                to: resource.data()?.to,
+                length: rows().length,
+              })}
+            </Note>
+          </If>
           <If when={rows().length > 0} else={<Note>{tr("本期没有 Garmin 观测。")}</Note>}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
               <Each of={readings()} key={(item) => item.spec.key}>
@@ -171,7 +171,11 @@ function ReviewContribution(props: NativePageProps) {
                       spec={item().spec}
                       measured={item().mean}
                       average
-                      caption={tr("%{count} 天有测量", { count: item().count })}
+                      caption={
+                        item().count === rows().length
+                          ? undefined
+                          : tr("%{count} 天有测量", { count: item().count })
+                      }
                     />
                   </View>
                 )}

@@ -499,8 +499,9 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.wait_for("id:asset-net-worth >> text:¥3,000.00")?;
     action(&mut app, "total-assets")?;
     app.wait_for("id:native-assets-allocation >> text:¥3,000.00")?;
-    app.wait_for("id:native-assets-allocation >> text:100.0%")?;
-    action(&mut app, "open-allocation")?;
+    app.wait_for("id:native-assets-allocation >> text:100%")?;
+    assert!(!app.shows("id:extension-action-open-allocation"));
+    action(&mut app, "total-assets")?;
     app.wait_for_gone("id:native-assets-allocation", GONE)?;
     drop(app);
 

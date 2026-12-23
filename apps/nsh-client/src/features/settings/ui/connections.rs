@@ -64,7 +64,13 @@ pub(crate) fn search_row() -> impl IntoElement {
     entry_list_row(
         Icon::Search,
         || copy("Web search", "网页搜索"),
-        search_summary,
+        || {
+            if assistant::search_configured() {
+                "Brave".into()
+            } else {
+                String::new()
+            }
+        },
         color::muted,
         || presentation::present(Task::SearchSettings),
     )

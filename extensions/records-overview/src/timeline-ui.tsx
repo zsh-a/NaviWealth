@@ -157,7 +157,8 @@ export function DateBand(props: {
       ...(props.kind === "transaction" || props.kind === "all" ? props.day.spending : []).map(
         (item) => tr("净支出 %{v}", { v: displayAmount(item.minor, item.currency) }),
       ),
-      (props.kind === "all" || props.kind === "meal") && props.day.kcal !== null
+      ((props.kind === "all" && !props.day.spending.length) || props.kind === "meal") &&
+      props.day.kcal !== null
         ? tr("饮食 %{v} kcal", { v: groupedKcal(props.day.kcal) })
         : null,
       (props.kind === "body" ||

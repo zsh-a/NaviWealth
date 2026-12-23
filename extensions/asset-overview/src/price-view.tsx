@@ -298,30 +298,44 @@ export function PriceView(props: {
   return (
     <Stack gap={12} testID="price-explorer">
       <Stack gap={2}>
-        <Caption
-          text={[
-            props.caption,
-            // A range's change does not say how old its last price is.
-            line() && quoted() && quoted() !== props.today
-              ? tr("%{date} 报价", { date: civilDate(quoted() ?? "") })
-              : "",
-            // The figures beside a newer price are still those of the last bar.
-            !line() &&
-            !props.cursor.inspected() &&
-            newest() &&
-            (newest()?.day ?? "") < (quoted() ?? "")
-              ? tr("K 线截至 %{date}", { date: civilDate(newest()?.day ?? "") })
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        />
+        <If
+          when={
+            props.holding.binding?.market === "us_stock" &&
+            props.holding.name !== props.holding.binding.symbol
+          }
+        >
+          <DesignText variant="body" tone="body">
+            {props.holding.name}
+          </DesignText>
+        </If>
+        <Caption text={props.caption} />
         <Quote
           holding={props.holding}
           today={props.today}
           data={data()}
           inspected={props.cursor.inspected()}
         />
+        <If
+          when={
+            !props.cursor.inspected() &&
+            line() &&
+            quoted() &&
+            quoted() !== props.today &&
+            (data()?.points.length ?? 0) > 1
+          }
+        >
+          <Caption text={tr("%{date} 报价", { date: civilDate(quoted() ?? "") })} />
+        </If>
+        <If
+          when={
+            !line() &&
+            !props.cursor.inspected() &&
+            newest() &&
+            (newest()?.day ?? "") < (quoted() ?? "")
+          }
+        >
+          <Caption text={tr("K 线截至 %{date}", { date: civilDate(newest()?.day ?? "") })} />
+        </If>
       </Stack>
       <If
         when={(data()?.points.length ?? 0) > 1}

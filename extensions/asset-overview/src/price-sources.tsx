@@ -41,23 +41,34 @@ function BarSource(props: { bar: Bar; close?: string }): JSX.Element {
   };
 }
 
-function ChangeRow(props: { row: Change }): JSX.Element {
+function changeSource(row: Change): string {
+  return [
+    formatValuationSource(row.source),
+    row.previous_binding ? tr("原绑定") : "",
+    row.baseline ? tr("基线留存") : "",
+    formatObservedTime(row.received_at),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function ChangeRow(props: { row: Change; previous?: Change }): JSX.Element {
   return () => {
-    const { row } = props;
+    const { row, previous } = props;
     const retracted = row.value_scaled === "0" && row.source === "manual_retracted";
+    const source = changeSource(row);
     return (
-      <InfoRow
-        label={assetDate(row.day)}
-        subtitle={[
-          formatValuationSource(row.source),
-          row.previous_binding ? tr("原绑定") : "",
-          row.baseline ? tr("基线留存") : "",
-          formatObservedTime(row.received_at),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-        value={retracted ? tr("已撤回") : displayPrice(row.value_scaled, row.currency ?? "")}
-      />
+      <Stack gap={0}>
+        {(!previous || changeSource(previous) !== source) && (
+          <View style={{ paddingTop: 8 }}>
+            <Caption text={source} />
+          </View>
+        )}
+        <InfoRow
+          label={assetDate(row.day)}
+          value={retracted ? tr("已撤回") : displayPrice(row.value_scaled, row.currency ?? "")}
+        />
+      </Stack>
     );
   };
 }
@@ -218,7 +229,7 @@ export function PriceSources(props: {
                 {(row, index) => (
                   <Stack gap={0} testID={`valuation-change-${index()}`}>
                     {index() > 0 && <Hairline />}
-                    <ChangeRow row={row()} />
+                    <ChangeRow row={row()} previous={changes.items()[index() - 1]} />
                   </Stack>
                 )}
               </ContinuousList>

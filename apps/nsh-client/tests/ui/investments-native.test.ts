@@ -113,6 +113,16 @@ test("资产分布原地展开分析，转账和导入收进更多菜单", async
   await app.waitFor("id:asset-balance-sheet");
   await app.wait(350);
   await app.screenshot(".nsh/portfolio-summary.png");
+  await tap("id:asset-display-unit");
+  await app.waitFor("id:asset-unit-USD");
+  expect(app.shows("id:asset-unit-HKD")).toBe(false);
+  await app.wait(300);
+  await app.screenshot(".nsh/portfolio-currency.png");
+  await tap("id:asset-unit-USD");
+  await app.waitFor("id:asset-display-unit >> text:USD");
+  await tap("id:asset-display-unit");
+  await tap("id:asset-unit-CNY");
+  await app.waitFor("id:asset-display-unit >> text:CNY");
   await tap(analysis);
   await app.waitFor(byType);
   await app.wait(350);

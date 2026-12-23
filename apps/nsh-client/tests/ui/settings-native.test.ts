@@ -37,12 +37,12 @@ test("Unified native settings and connection details", async () => {
     await reveal(app, "text:Personal Agent", 460);
     expect(app.shows("text:Data flow")).toBe(false);
     await reveal(app, "id:settings-scroll", -400);
-    await app.press("label:/^Web search, /");
+    await app.press("label:Web search");
     await app.waitFor("task-sheet >> label:Brave Search API key");
     await snap("search");
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
-    await app.press("label:/^Saved memories, /");
+    await app.press("label:Saved memories");
     await app.press("text:Add memory");
     await app.waitFor("label:Memory text");
     expect(app.shows("Save memory")).toBe(true);

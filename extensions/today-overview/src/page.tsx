@@ -464,12 +464,12 @@ export function Page(props: NativePageProps) {
                 }}
               >
                 {preview().length > 0 && (
-                  <DesignText variant="headline">{tr("今日记录")}</DesignText>
+                  <DesignText variant="headline">{tr("最近记录")}</DesignText>
                 )}
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
                   <DesignText variant="caption" tone={preview().length ? "muted" : "accent"}>
                     {preview().length > 0 && (total() ?? 0) > preview().length
-                      ? tr("查看全部 (%{total})", { total: total() ?? 0 })
+                      ? tr("全部 (%{total})", { total: total() ?? 0 })
                       : tr("当日明细 (%{total})", { total: total() ?? 0 })}
                   </DesignText>
                   <DesignIcon icon="chevron" size={15} tone="muted" />

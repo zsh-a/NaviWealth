@@ -217,7 +217,7 @@ fn memory_count(dir: &Path) -> i64 {
 fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Web search, /")?;
+    app.press_ready("label:Web search")?;
     app.type_ready("label:Brave Search API key", "test-brave-secret")?;
     assert!(
         !storage
@@ -227,7 +227,7 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
     );
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press_ready("label:/^Saved memories, /")?;
+    app.press_ready("label:Saved memories")?;
     app.press_ready("text:Add memory")?;
     app.type_ready("label:Memory text", "A local note")?;
     app.press_ready("task-sheet >> label:Close")?;

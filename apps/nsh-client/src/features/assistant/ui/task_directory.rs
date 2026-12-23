@@ -324,6 +324,7 @@ fn detail(
         });
     });
     let status = task_status(&task.status);
+    let completed = task.status == TaskStatus::Completed;
     let metadata = format!(
         "{} · {}",
         thread_name(&task.thread_id),
@@ -363,7 +364,7 @@ fn detail(
                             .typo(Type::Caption)
                             .text_color(color::muted()),
                     )
-                    .child(
+                    .child((task.attempt_count > 1 || task.turn_count > 1).then(|| {
                         text(
                             if crate::i18n::s().lang == navi_health::recognition::Lang::Zh {
                                 format!("{} 轮 · {} 次尝试", task.turn_count, task.attempt_count)
@@ -386,8 +387,8 @@ fn detail(
                             },
                         )
                         .typo(Type::Subhead)
-                        .text_color(color::body()),
-                    )
+                        .text_color(color::body())
+                    }))
                     .child(
                         Btn::tonal()
                             .size(Size::Small)
@@ -477,17 +478,29 @@ fn detail(
                                                         .typo(Type::Body)
                                                         .text_color(color::ink()),
                                                 )
-                                                .child(
-                                                    text(move || {
-                                                        artifact
-                                                            .with(|a| artifact_status(&a.status).0)
-                                                    })
-                                                    .typo(Type::Caption)
-                                                    .text_color(move || {
-                                                        artifact
-                                                            .with(|a| artifact_status(&a.status).1)
-                                                    }),
-                                                ),
+                                                .child(when(
+                                                    move || {
+                                                        !completed
+                                                            || artifacts.with(|rows| rows.len()) > 1
+                                                            || artifact.with(|a| {
+                                                                a.status
+                                                                    != ArtifactStatus::Completed
+                                                            })
+                                                    },
+                                                    move || {
+                                                        text(move || {
+                                                            artifact.with(|a| {
+                                                                artifact_status(&a.status).0
+                                                            })
+                                                        })
+                                                        .typo(Type::Caption)
+                                                        .text_color(move || {
+                                                            artifact.with(|a| {
+                                                                artifact_status(&a.status).1
+                                                            })
+                                                        })
+                                                    },
+                                                )),
                                         )
                                         .child(when(
                                             move || {

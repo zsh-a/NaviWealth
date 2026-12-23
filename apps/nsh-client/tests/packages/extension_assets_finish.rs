@@ -365,7 +365,12 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
     }
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
-    app.wait_for("id:asset-display-unit")?;
+    app.press_ready("id:asset-display-unit")?;
+    app.press_ready("id:asset-unit-USD")?;
+    app.wait_for("id:asset-display-unit >> text:USD")?;
+    app.press_ready("id:asset-display-unit")?;
+    app.press_ready("id:asset-unit-CNY")?;
+    app.wait_for("id:asset-display-unit >> text:CNY")?;
     action(&mut app, "asset-analysis")?;
     app.wait_for("id:asset-attribution")?;
     app.wait_for("id:extension-action-event-2026-12-02")?;

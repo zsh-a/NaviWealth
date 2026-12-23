@@ -39,7 +39,7 @@ pub fn viewport() -> View {
                 .style_when(|| !material::rich(), |s| s.hidden())
                 .bottom(relative(-0.48))
                 .right(relative(-0.79))
-                .gradient_from(|| active().dusk)
+                .gradient_from(|| active().dusk.opacity(0.52))
                 .gradient_to(|| active().dusk.opacity(0.0)),
         )
 }

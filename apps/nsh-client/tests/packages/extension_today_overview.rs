@@ -59,7 +59,7 @@ fn generated_today_first_use_has_core_access_and_optional_ai() -> Result<(), Str
     back_to_today(&mut app)?;
     app.wait_for("text:Start with your first record")?;
     assert!(!app.shows("text:未连接"));
-    assert!(!app.screen().matches("text:Spent today")?);
+    assert!(!app.screen().matches("text:Spending")?);
     ready(&mut app, "setup-model")?;
     app.wait_for("text:Add model")?;
     app.press_ready("label:Back")?;
@@ -340,7 +340,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     back_to_today(&mut app)?;
     app.wait_for("label:2026-12-05")?;
     app.wait_for("text:500 kcal")?;
-    app.wait_for("text:1,300 to go")?;
+    app.wait_for("text:1,300 kcal left")?;
     app.wait_for("text:¥74.04")?;
     app.wait_for("text:Monthly budget used up · ¥74.04 over")?;
     app.press_ready("id:today-budget-details")?;
@@ -382,7 +382,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:¥74.04")?;
     app.wait_for("text:Expenses: 7")?;
     // Today previews recent entries without repeating the current weight.
-    app.wait_for("id:extension-action-all-today-records >> text:View all (10)")?;
+    app.wait_for("id:extension-action-all-today-records >> text:All (10)")?;
     app.wait_for("id:extension-action-latest-record")?;
     app.wait_for("id:extension-action-previous-record")?;
     app.wait_for("id:extension-action-earlier-record")?;
@@ -415,7 +415,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Yesterday only"));
     app.press_ready("label:Back")?;
     app.wait_for("id:native-today-overview")?;
-    app.wait_for("id:extension-action-all-today-records >> text:View all (10)")?;
+    app.wait_for("id:extension-action-all-today-records >> text:All (10)")?;
     ready(&mut app, "all-today-records")?;
     app.wait_for("id:native-records-record-day")?;
     app.press_ready("Expense today-7")?;

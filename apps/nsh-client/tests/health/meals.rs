@@ -476,7 +476,7 @@ fn settings_goals_share_the_explicit_save_sheets() -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:Back")?;
     app.wait_for("label:/^Body profile & goals, .*1800 kcal.*66 kg/")?;
-    app.press_ready("label:/^Monthly budget, /")?;
+    app.press_ready("label:Monthly budget")?;
     app.type_ready("label:Monthly budget", "4500")?;
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
