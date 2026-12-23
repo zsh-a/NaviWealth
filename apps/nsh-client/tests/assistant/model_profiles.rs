@@ -376,6 +376,7 @@ fn review_generation_uses_the_same_selected_default_and_credentials() -> Result<
     };
     let sent: Value = serde_json::from_slice(body).unwrap();
     assert_eq!(sent["model"], REVIEW_MODEL);
+    assert_eq!(sent["max_tokens"], 8_000);
     assert!(!sent.to_string().contains("Profile review dinner"));
     Ok(())
 }

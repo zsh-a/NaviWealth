@@ -16,6 +16,8 @@ use crate::infrastructure::diagnostics::Operation;
 
 pub const RECOGNIZE_TIMEOUT: Duration = Duration::from_secs(150);
 pub const PING_TIMEOUT: Duration = Duration::from_secs(60);
+// Reasoning and the final structured reading can share the same token budget.
+const SINGLE_CALL_OUTPUT_TOKENS: u32 = 8_000;
 
 fn configuration(account: &ModelAccount, timeout: Duration) -> navi_assistant::Config {
     account.assistant_config(
@@ -23,7 +25,7 @@ fn configuration(account: &ModelAccount, timeout: Duration) -> navi_assistant::C
         String::new(),
         navi_assistant::Limits {
             timeout,
-            output_tokens: 8000,
+            output_tokens: SINGLE_CALL_OUTPUT_TOKENS.into(),
             ..Default::default()
         },
         None,
@@ -40,7 +42,7 @@ pub async fn read_review(
     let request = LlmRequest {
         system: Some(system),
         user,
-        max_output_tokens: 2000,
+        max_output_tokens: SINGLE_CALL_OUTPUT_TOKENS,
         response_schema: Some(crate::features::review::reading::schema()),
     };
     let response =
