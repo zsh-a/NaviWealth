@@ -2,7 +2,7 @@
 //! back, swipe down) in the app's surface, with a grabber, the safe area
 //! and the keyboard taken into account.
 
-use nsh_base::{ButtonElement, OpenChangeReason, SheetEvent, button, sheet};
+use nsh_base::{ButtonElement, OpenChangeReason, SheetEvent, sheet};
 use nsh_core::prelude::*;
 use std::rc::Rc;
 
@@ -182,7 +182,7 @@ use super::{
     icons::{Icon, icon},
     material,
     surface::{HAIRLINE, hairline},
-    theme::{Type, color, motion, radius, size, space},
+    theme::{Type, color, radius, space},
 };
 
 #[derive(Clone)]
@@ -469,35 +469,9 @@ fn sheet_navigation(
     label: impl Fn() -> SharedString + 'static,
     close: impl Fn() + 'static,
 ) -> ButtonElement {
-    let visual = 32.0;
-    let slop = (size::TOUCH - visual) / 2.0;
-    let scale = animated_value(1.0);
-    button()
-        .on_press(close)
-        .accessibility_label(move || Some(label()))
-        .on_press_down(move || {
-            if !reduce_motion() {
-                scale.spring(motion::PRESS_SCALE_ICON, motion::PRESS);
-            }
-        })
-        .on_press_up(move || {
-            if !reduce_motion() {
-                scale.spring(1.0, motion::PRESS);
-            }
-        })
-        .bind_scale(&scale)
-        .size(px(visual))
-        .hit_slop(EdgeInsets::all(px(slop)))
-        .items_center()
-        .justify_center()
-        .rounded_full()
+    super::button::navigation_button(32.0, label, close)
         .border(px(HAIRLINE))
         .border_color(color::line())
-        .transition_colors()
-        .duration(motion::INSTANT)
-        .hover(|s| s.bg(color::sunken()))
-        .active(|s| s.bg(color::sunken()))
-        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
         .child(icon(glyph, 17.0, color::ink()))
 }
 

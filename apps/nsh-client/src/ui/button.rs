@@ -77,6 +77,32 @@ pub(crate) fn press_motion(scale: nsh_core::element::AnimatedValue, down: bool, 
     }
 }
 
+/// A small visible circle, with the same target and press feedback in bars and sheets.
+pub(super) fn navigation_button(
+    diameter: f32,
+    label: impl Fn() -> SharedString + 'static,
+    press: impl Fn() + 'static,
+) -> ButtonElement {
+    let scale = animated_value(1.0);
+    button()
+        .accessibility_label(move || Some(label()))
+        .on_press_down(move || press_motion(scale, true, motion::PRESS_SCALE_ICON))
+        .on_press_up(move || press_motion(scale, false, motion::PRESS_SCALE_ICON))
+        .on_press(press)
+        .bind_scale(&scale)
+        .size(px(diameter))
+        .flex_shrink_0()
+        .hit_slop(EdgeInsets::all(px((size::TOUCH - diameter) / 2.0)))
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .transition_colors()
+        .duration(motion::INSTANT)
+        .hover(|s| s.bg(|| super::theme::active().surface_2))
+        .active(|s| s.bg(|| super::theme::active().sunken))
+        .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
+}
+
 /// How big a button is: height, padding, text and icon together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Size {

@@ -2,14 +2,14 @@
 
 use std::rc::Rc;
 
-use nsh_base::{ButtonElement, button};
+use nsh_base::ButtonElement;
 use nsh_core::{TransformOrigin, prelude::*};
 
 use super::{
     Type, Typo,
-    button::press_motion,
+    button::navigation_button,
     icons::{Icon, icon},
-    theme::{motion, size},
+    theme::motion,
 };
 
 /// Ignore small reversals between the two thresholds.
@@ -56,7 +56,6 @@ pub fn reading_title<K: Copy + PartialEq + 'static>(
 
 /// Visual height of toolbar controls; hit slop preserves the 48 pt touch target.
 pub const BAR_CONTROL: f32 = 40.0;
-const BAR_SLOP: f32 = (size::TOUCH - BAR_CONTROL) / 2.0;
 
 type Label = Rc<dyn Fn() -> SharedString>;
 
@@ -76,27 +75,8 @@ impl ToolbarIcon {
 
     pub fn on_press(self, press: impl Fn() + 'static) -> ButtonElement {
         let Self { glyph, label } = self;
-        let scale = animated_value(1.0);
-        let control = button()
-            .accessibility_label(move || Some(label()))
-            .on_press_down(move || press_motion(scale, true, motion::PRESS_SCALE_ICON))
-            .on_press_up(move || press_motion(scale, false, motion::PRESS_SCALE_ICON))
-            .on_press(press)
-            .bind_scale(&scale)
-            .size(px(BAR_CONTROL))
-            .hit_slop(EdgeInsets::all(px(BAR_SLOP)))
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .style_with(super::material::toolbar)
-            .transition_colors()
-            .duration(motion::INSTANT)
-            .hover(|s| s.bg(|| super::theme::active().surface_2))
-            .active(|s| s.bg(|| super::theme::active().sunken))
-            .focus_visible(|s| {
-                s.outline(px(2.0))
-                    .outline_color(|| super::theme::active().ink)
-            });
+        let control = navigation_button(BAR_CONTROL, move || label(), press)
+            .style_with(super::material::toolbar);
         control.child(icon(glyph, 19.0, || super::theme::active().ink))
     }
 }

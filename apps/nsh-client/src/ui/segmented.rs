@@ -186,6 +186,8 @@ fn track(
 ) -> impl IntoElement {
     let count = options.len();
     let dense = count as f32 * 64.0;
+    // Let long form labels borrow space from shorter neighbours before wrapping.
+    let uneven = options.iter().any(|o| o.label.contains(' '));
     let long = options.iter().any(|o| o.label.chars().count() >= 5);
     let slots = stored(
         options
@@ -277,9 +279,14 @@ fn track(
             .disabled(disabled)
             .accessibility_label(option.hint)
             .on_press(move |_: &()| {
-                if !disabled && (repeat || selected() != Some(i)) {
-                    super::haptics::selection();
-                    select(i);
+                if !disabled {
+                    let changed = selected() != Some(i);
+                    if changed {
+                        super::haptics::selection();
+                    }
+                    if changed || repeat {
+                        select(i);
+                    }
                 }
             })
             .min_h(px(if pill { 38.0 } else { size::TOUCH }))
@@ -296,7 +303,7 @@ fn track(
             .px(px(if header || pill {
                 10.0
             } else if native {
-                0.0
+                6.0
             } else {
                 2.0
             }))
@@ -359,7 +366,7 @@ fn track(
         };
         wrapper
             .style_when(
-                move || native && count >= 4 && window().width.0 / font_scale() < 360.0,
+                move || native && (uneven || count >= 4 && window().width.0 / font_scale() < 360.0),
                 |s| s.basis(auto()),
             )
             .child(item)

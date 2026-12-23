@@ -782,6 +782,23 @@ fn tasks_show_pending_artifact_and_follow_exact_source_without_replay() -> Resul
     app.press_ready("label:Threads")?;
     app.press_ready("text:Tasks")?;
     app.wait_for("text:Needs review")?;
+    app.set_viewport(nsh_core::geometry::Size::new(
+        nsh_core::geometry::Points(360.0),
+        nsh_core::geometry::Points(640.0),
+    ))?;
+    app.set_environment("large task text", |e| e.font_scale = 1.3)?;
+    let status = app
+        .screen()
+        .layout("text:Needs review")?
+        .expect("task status");
+    let title = app
+        .screen()
+        .layout("id:assistant-task-0 >> text:Record a noodle lunch")?
+        .expect("task title");
+    assert!(
+        !status.clipped
+            && status.bounds.origin.y.0 >= title.bounds.origin.y.0 + title.bounds.size.height.0
+    );
     app.press_ready("id:assistant-task-0")?;
     app.wait_for("text:Outputs and actions")?;
     app.press_ready(&format!("id:assistant-task-artifact-Capture-{capture}"))?;

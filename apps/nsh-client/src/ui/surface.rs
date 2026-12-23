@@ -140,27 +140,26 @@ pub fn row_button(press: impl Fn() + 'static) -> ButtonElement {
 /// A row that shows or hides the content under it; its chevron turns as
 /// it opens.
 pub fn disclosure(open: Signal<bool>, label: impl Fn() -> SharedString + 'static) -> ButtonElement {
-    button()
-        .expanded(move || Some(open.get()))
-        .on_press(move || {
-            open.update(|open| *open = !*open);
-        })
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .min_h(px(48.0))
-        .rounded(px(radius::BADGE))
-        .focus_visible(|s| {
-            s.outline(px(2.0))
-                .outline_color(|| super::theme::active().ink)
-        })
-        .active(|s| s.opacity(0.7))
-        .child(
-            text(label)
-                .typo(Type::Headline)
-                .text_color(|| super::theme::active().ink),
-        )
-        .child(disclosure_chevron(open))
+    row_button(move || {
+        open.update(|open| *open = !*open);
+    })
+    .expanded(move || Some(open.get()))
+    .px_0()
+    .justify_between()
+    .min_h(px(48.0))
+    .rounded(px(radius::BADGE))
+    .focus_visible(|s| {
+        s.outline(px(2.0))
+            .outline_color(|| super::theme::active().ink)
+    })
+    .child(
+        text(label)
+            .flex_shrink(1.0)
+            .min_w(px(0.0))
+            .typo(Type::Headline)
+            .text_color(|| super::theme::active().ink),
+    )
+    .child(disclosure_chevron(open))
 }
 
 /// The native clip stays mounted through the exit. Fade its contents before

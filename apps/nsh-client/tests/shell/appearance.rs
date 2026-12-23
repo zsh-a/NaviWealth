@@ -219,6 +219,18 @@ fn independent_settings_pages_reflow_and_return_to_index_with_large_text() -> Re
             .expect("settings title");
         assert!(!header.clipped && header.bounds.size.width.0 <= 360.0);
         app.wait_for(control)?;
+        if expected_title == "Appearance" {
+            let mut right = 0.0;
+            for choice in ["Match system", "Light", "Dark"] {
+                let label = app
+                    .screen()
+                    .layout(&format!("text:{choice}"))?
+                    .expect("mode");
+                assert!(!label.clipped && label.bounds.origin.x.0 >= right);
+                right = label.bounds.origin.x.0 + label.bounds.size.width.0;
+            }
+            assert!(right <= 360.0);
+        }
         app.back()?;
         app.wait_for("id:settings-index")?;
     }

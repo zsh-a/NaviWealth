@@ -199,75 +199,89 @@ fn list(selected: Signal<Option<TaskSummary>>, error: Signal<Option<String>>) ->
                         view()
                             .child(when(move || index.get() > 0, || hairline(0.0)))
                             .child(
-                                row_button(move || selected.set(Some(task.get_untracked())))
-                                    .test_id(&format!("assistant-task-{}", index.get_untracked()))
-                                    .px_0()
-                                    .child(
-                                        view()
-                                            .flex_1()
-                                            .min_w(px(0.0))
-                                            .gap_1()
-                                            .child(
-                                                text(move || task.get().title)
-                                                    .typo(Type::Body)
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .text_color(color::ink())
-                                                    .number_of_lines(2),
-                                            )
-                                            .child(
-                                                text(move || {
-                                                    let task = task.get();
-                                                    let name = threads
-                                                        .with(|rows| {
-                                                            rows.iter()
-                                                                .find(|t| t.id == task.thread_id)
-                                                                .map(|t| {
-                                                                    if t.main {
-                                                                        title().into()
-                                                                    } else {
-                                                                        t.title.clone()
-                                                                    }
-                                                                })
-                                                        })
-                                                        .unwrap_or_else(|| title().into());
-                                                    format!(
-                                                        "{name} · {}",
-                                                        s().short_date(clock::day_of(
-                                                            task.updated_at_ms
-                                                        ))
-                                                    )
-                                                })
-                                                .typo(Type::Caption)
-                                                .text_color(color::muted()),
-                                            )
-                                            .child(when(
-                                                move || task.with(|t| t.pending_count > 0),
-                                                move || {
+                                crate::ui::compact::row(move || {
+                                    selected.set(Some(task.get_untracked()))
+                                })
+                                .test_id(&format!("assistant-task-{}", index.get_untracked()))
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap_1()
+                                        .child(
+                                            text(move || task.get().title)
+                                                .typo(Type::Body)
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(color::ink())
+                                                .number_of_lines(2),
+                                        )
+                                        .child(
+                                            view()
+                                                .flex_row()
+                                                .flex_wrap()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(
                                                     text(move || {
-                                                        let count = task.get().pending_count;
-                                                        if crate::i18n::s().lang
-                                                            == navi_health::recognition::Lang::Zh
-                                                        {
-                                                            format!("{count} 条待处理")
-                                                        } else {
-                                                            format!("{count} pending")
-                                                        }
+                                                        let task = task.get();
+                                                        let name = threads
+                                                            .with(|rows| {
+                                                                rows.iter()
+                                                                    .find(|t| {
+                                                                        t.id == task.thread_id
+                                                                    })
+                                                                    .map(|t| {
+                                                                        if t.main {
+                                                                            title().into()
+                                                                        } else {
+                                                                            t.title.clone()
+                                                                        }
+                                                                    })
+                                                            })
+                                                            .unwrap_or_else(|| title().into());
+                                                        format!(
+                                                            "{name} · {}",
+                                                            s().short_date(clock::day_of(
+                                                                task.updated_at_ms
+                                                            ))
+                                                        )
                                                     })
                                                     .typo(Type::Caption)
-                                                    .text_color(color::caution())
-                                                },
-                                            )),
-                                    )
-                                    .child(
-                                        view().items_end().gap_1().child(
-                                            text(move || task.with(|t| task_status(&t.status).0))
+                                                    .text_color(color::muted()),
+                                                )
+                                                .child(
+                                                    text(move || {
+                                                        task.with(|t| task_status(&t.status).0)
+                                                    })
+                                                    .typo(Type::Caption)
+                                                    .text_color(move || {
+                                                        task.with(|t| task_status(&t.status).1)
+                                                    }),
+                                                ),
+                                        )
+                                        .child(when(
+                                            move || task.with(|t| t.pending_count > 0),
+                                            move || {
+                                                text(move || {
+                                                    let count = task.get().pending_count;
+                                                    if crate::i18n::s().lang
+                                                        == navi_health::recognition::Lang::Zh
+                                                    {
+                                                        format!("{count} 条待处理")
+                                                    } else {
+                                                        format!("{count} pending")
+                                                    }
+                                                })
                                                 .typo(Type::Caption)
-                                                .text_color(move || {
-                                                    task.with(|t| task_status(&t.status).1)
-                                                }),
-                                        ),
-                                    )
-                                    .child(icon(Icon::ChevronRight, 16.0, color::muted())),
+                                                .text_color(color::caution())
+                                            },
+                                        )),
+                                )
+                                .child(icon(
+                                    Icon::ChevronRight,
+                                    16.0,
+                                    color::muted(),
+                                )),
                             )
                     },
                 )
