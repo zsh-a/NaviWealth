@@ -222,9 +222,9 @@ pub fn dock_face<E: Styled>(element: E) -> E {
 
 pub fn dock_action<E: Styled>(element: E) -> E {
     let face = if material::liquid() {
-        liquid(element, |p| p.action.opacity(0.94)).bg(|| theme::active().action.opacity(0.46))
+        liquid(element, |p| p.accent.opacity(0.94)).bg(|| theme::active().accent.opacity(0.46))
     } else {
-        element.bg(|| theme::active().action)
+        element.bg(|| theme::active().accent)
     };
     lift(face.border(px(0.5)).border_color(material::rim()))
 }

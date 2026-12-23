@@ -52,6 +52,10 @@ pub enum Icon {
     Scale,
     Moon,
     Bolt,
+    /// Compact outline for inline Personal Agent actions.
+    Assistant,
+    /// One solid ray cluster; the dock layers two at different scales.
+    AssistantStar,
     Heart,
     Pulse,
     Steps,
@@ -176,6 +180,12 @@ impl Icon {
             }
             Icon::Moon => {
                 r#"<path d="M19.5 14.6A7.6 7.6 0 0 1 9.4 4.5a7.6 7.6 0 1 0 10.1 10.1z"/>"#
+            }
+            Icon::Assistant => {
+                r#"<path d="M10.5 4.5C11.8 10.4 12.9 11.7 18.5 13.1C12.9 14.5 11.8 15.8 10.5 21.7C9.2 15.8 8.1 14.5 2.5 13.1C8.1 11.7 9.2 10.4 10.5 4.5Z"/><path fill="currentColor" stroke-width="1.2" d="M18.8 2C19.3 4.1 19.8 4.7 21.8 5.2C19.8 5.7 19.3 6.3 18.8 8.4C18.3 6.3 17.8 5.7 15.8 5.2C17.8 4.7 18.3 4.1 18.8 2Z"/>"#
+            }
+            Icon::AssistantStar => {
+                r#"<path fill="currentColor" stroke="none" d="M11.2 1.3Q12 -0.2 12.8 1.3C14.4 8.3 15.6 9.5 22 11.2Q23.6 12 22 12.8C15.6 14.5 14.4 15.7 12.8 22.7Q12 24.2 11.2 22.7C9.6 15.7 8.4 14.5 2 12.8Q0.4 12 2 11.2C8.4 9.5 9.6 8.3 11.2 1.3Z"/>"#
             }
             Icon::Bolt => r#"<path d="M13 3.5L6 13.5h5l-1 7 7-10h-5z"/>"#,
             Icon::Heart => {

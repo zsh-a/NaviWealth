@@ -768,7 +768,7 @@ fn model_row() -> impl IntoElement {
         None => s().not_set_up.to_owned(),
     };
     entry_list_row(
-        Icon::Server,
+        Icon::Assistant,
         || s().vision_model,
         summary,
         color::muted,

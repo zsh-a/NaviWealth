@@ -464,7 +464,7 @@ function Timeline(props: {
                   run: () =>
                     utility({ type: "quick-expense", day: (focus && shown().day) || current() }),
                 })}
-                {tool({ id: "new-entry", icon: "plus", label: addLabel(), run: add })}
+                {tool({ id: "new-entry", icon: "sparkle", label: addLabel(), run: add })}
                 {tool({
                   id: "statement-import",
                   icon: "import",

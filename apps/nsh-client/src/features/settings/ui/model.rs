@@ -153,7 +153,7 @@ fn profile_row(
             })
             .style_when(move || !stacked(), |s| s.flex_1())
             .min_w(px(0.0))
-            .child(compact::glyph(Icon::Server))
+            .child(compact::glyph(Icon::Assistant))
             .child(
                 view()
                     .flex_1()

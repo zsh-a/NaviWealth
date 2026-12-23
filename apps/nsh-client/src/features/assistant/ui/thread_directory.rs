@@ -110,7 +110,7 @@ fn model_row(panel: Signal<Panel>) -> impl IntoElement {
             Some(format!("{}, {}", copy("Switch model", "切换模型"), active_name()).into())
         })
         .min_h(px(48.0))
-        .child(icon(Icon::Server, 19.0, color::muted()))
+        .child(icon(Icon::Assistant, 19.0, color::muted()))
         .child(
             text(copy("Model", "模型"))
                 .typo(Type::Body)

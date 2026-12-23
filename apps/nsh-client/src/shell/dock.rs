@@ -1,4 +1,4 @@
-//! Four labeled tabs share a sliding selection and a separate writing action.
+//! Four labeled tabs share a sliding selection and a separate Personal Agent action.
 //! A drag previews its destination; ordinary taps and keyboard selection stay native.
 
 use nsh_base::{tab, tabs};
@@ -195,7 +195,7 @@ pub(crate) fn dock() -> impl IntoElement {
                     let has_drafts = || !crate::features::capture::workflow::all().is_empty();
                     view()
                         .relative()
-                        .child(capture_button())
+                        .child(assistant_button())
                         .child(when(has_drafts, || {
                             view()
                                 .absolute()
@@ -216,7 +216,7 @@ pub(crate) fn dock() -> impl IntoElement {
 
 /// One gesture, one destination. A long press can be followed by a native
 /// press on release; the photo route already owns the composer by then.
-fn capture_button() -> impl IntoElement {
+fn assistant_button() -> impl IntoElement {
     use crate::features::assistant::ui::{Opening, open_to, title};
     let scale = animated_value(1.0);
     let open = |opening| {
@@ -225,6 +225,7 @@ fn capture_button() -> impl IntoElement {
             open_to(opening);
         }
     };
+    let tint = || crate::ui::theme::active().on_accent();
     view()
         .test_id("floating-dock-agent")
         .role(AccessibilityRole::Button)
@@ -240,9 +241,33 @@ fn capture_button() -> impl IntoElement {
         .justify_center()
         .rounded_full()
         .style_with(material::dock_action)
-        .active(|s| s.bg(|| crate::ui::theme::active().action_pressed))
+        .active(|s| s.bg(color::accent_ink))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
-        .child(icon(Icon::Pencil, 24.0, color::on_action()))
+        .child(
+            view()
+                .size(px(26.0))
+                .child(view().absolute().left(px(0.0)).bottom(px(0.0)).child(icon(
+                    Icon::AssistantStar,
+                    23.0,
+                    tint,
+                )))
+                .child(
+                    view()
+                        .absolute()
+                        .right(px(0.0))
+                        .top(px(0.0))
+                        .transition_opacity()
+                        .duration(motion::REFLOW)
+                        .opacity(|| {
+                            if !reduce_motion() && crate::features::assistant::busy() {
+                                0.55_f32
+                            } else {
+                                1.0
+                            }
+                        })
+                        .child(icon(Icon::AssistantStar, 8.0, tint)),
+                ),
+        )
 }
 
 /// The selected tab follows a drag without scaling text or shifting its baseline.

@@ -66,6 +66,14 @@ impl ThemePalette {
         material::adaptive(self.surface, 0.53, 0.68)
     }
 
+    /// Unlike action fills, accent fills become light in dark mode.
+    pub fn on_accent(&self) -> AdaptiveColor {
+        AdaptiveColor {
+            light: self.on_action.light,
+            dark: self.canvas.dark,
+        }
+    }
+
     /// A light lens lifts off the track; at night the accent lights it from within.
     pub fn lens(&self) -> AdaptiveColor {
         AdaptiveColor {
@@ -875,13 +883,7 @@ mod tests {
             ("popover-foreground", iris::INK),
             // NSH also draws the primary token directly as dialog action text.
             ("primary", iris::ACCENT),
-            (
-                "primary-foreground",
-                AdaptiveColor {
-                    light: iris::ON_ACTION.light,
-                    dark: iris::CANVAS.dark,
-                },
-            ),
+            ("primary-foreground", super::IRIS_PALETTE.on_accent()),
             ("secondary", iris::SURFACE_2),
             ("secondary-foreground", iris::INK),
             ("muted", iris::SUNKEN),
@@ -953,6 +955,8 @@ mod tests {
             })
             .chain([
                 ("on_action", p.on_action, "action", p.action),
+                ("on_accent", p.on_accent(), "accent", p.accent),
+                ("on_accent", p.on_accent(), "accent_ink", p.accent_ink),
                 ("ink", p.ink, "accent_soft", p.accent_soft),
                 ("body", p.body, "accent_soft", p.accent_soft),
                 ("muted", p.muted, "accent_soft", p.accent_soft),

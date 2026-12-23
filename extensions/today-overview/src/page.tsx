@@ -71,7 +71,7 @@ function QuickActions(
         <Action
           id="new-entry"
           label={tr("记一笔")}
-          leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
+          leading={<DesignIcon icon="sparkle" size={15} tone="accent" />}
           variant="glass"
           size="compact"
           run={() => props.action("new-entry")}

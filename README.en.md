@@ -25,7 +25,7 @@ Since [1.0.6](https://github.com/zsh-a/NaviWealth/releases/tag/nsh-v1.0.6), you 
 ## Start with lunch
 
 - **[Capture a payment](docs/guides/recording.md).** With capture and automatic posting enabled, new payments can post when both the account and merchant category match confirmed rules. If a bank text arrives after you’ve logged a WeChat payment, review it and link it to the original transaction.
-- **[Tell the assistant](docs/guides/personal-agent.md).** “Lunch, ¥36, paid from my everyday wallet.” Check the editable card before saving it. Hold the dock pencil to choose photos and log a meal with an image-capable model.
+- **[Tell the assistant](docs/guides/personal-agent.md).** “Lunch, ¥36, paid from my everyday wallet.” Check the editable card before saving it. Hold the two-star assistant button beside the dock to choose photos and log a meal with an image-capable model.
 - **[Correct a record](docs/guides/recording.md#修改一条记录).** Swipe left or long-press an entry in Today or Records to see the available actions.
 - **[Check your assets](docs/guides/assets.md).** Compare balances, debts and holdings. See how cash flow and market prices contributed to the change in net worth. Tap the eye icon to hide amounts on the overview.
 - **[Review the week](docs/guides/review.md).** Tap the date to jump to a week or month, then open a day from the chart. Ask about a report: “Did I eat out more often or spend more per meal?”

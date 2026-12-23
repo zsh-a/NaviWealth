@@ -405,7 +405,7 @@ fn composer_survives_back_restart_and_new_conversation_keeps_old_draft() -> Resu
 }
 
 #[test]
-fn holding_the_dock_pencil_stages_a_photo_and_returns_to_the_same_tab() -> Result<(), String> {
+fn holding_the_dock_assistant_stages_a_photo_and_returns_to_the_same_tab() -> Result<(), String> {
     let network = Arc::new(StubNetwork::new(Vec::<(String, StubResponse)>::new()));
     let (mut app, _) = start(Vec::new(), Some(network.clone()));
     picks_a_photo(&mut app);

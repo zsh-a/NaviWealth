@@ -51,7 +51,7 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(icon(Icon::Conversation, 20.0, color::accent_ink()))
+                .child(icon(Icon::Assistant, 20.0, color::accent_ink()))
                 .child(
                     view()
                         .flex_1()

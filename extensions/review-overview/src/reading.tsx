@@ -394,7 +394,7 @@ export function ReadingOverview(
         )}
         <Action
           label={tr("问问这一期")}
-          leading={<DesignIcon icon="send" size={14} tone="accent" />}
+          leading={<DesignIcon icon="sparkle" size={15} tone="accent" />}
           variant="quiet"
           size="compact"
           id="ask-period"
