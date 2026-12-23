@@ -62,7 +62,8 @@ test("the NSH updater drives automatic and manual checks and keeps the last succ
 
   answer = null;
   await reopened.press("Check for updates");
-  await reopened.waitFor("text:/^Up to date · v/");
+  await reopened.waitFor("text:Up to date");
+  await reopened.waitFor("text:/^v[0-9]+[.][0-9]+[.][0-9]+$/");
   await reopened.waitFor("text:Open the release page", { state: "gone" });
   expect(requests).toBe(4);
 });
