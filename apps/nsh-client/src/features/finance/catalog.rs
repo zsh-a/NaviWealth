@@ -162,7 +162,7 @@ async fn get(url: &str, limit: usize) -> Result<Vec<u8>, String> {
     }
     Ok(response.body)
 }
-pub async fn refresh() {
+pub async fn refresh(force: bool) {
     if status() == Status::Updating {
         return;
     }
@@ -170,11 +170,12 @@ pub async fn refresh() {
     let checked = Storage::get_item(CHECKED)
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(0);
-    if (0..86_400_000).contains(&now.saturating_sub(checked))
-        || state().with_untracked(|s| {
-            s.attempted
-                .is_some_and(|at| (0..300_000).contains(&(now - at)))
-        })
+    if !force
+        && ((0..86_400_000).contains(&now.saturating_sub(checked))
+            || state().with_untracked(|s| {
+                s.attempted
+                    .is_some_and(|at| (0..300_000).contains(&(now - at)))
+            }))
     {
         return;
     }
@@ -256,9 +257,13 @@ mod tests {
             .child(text("refresh").on_press(move || {
                 settled.set(false);
                 spawn(async move {
-                    refresh().await;
+                    refresh(false).await;
                     settled.set(true);
                 });
+            }))
+            .child(text("manual").on_press(move || {
+                Storage::set_item(CHECKED, clock::now_ms().to_string()).unwrap();
+                spawn(refresh(true));
             }))
             .child(text("reload").on_press(move || {
                 let before = version();
@@ -323,11 +328,12 @@ mod tests {
         ])));
         let mut app = Headless::start(config).unwrap();
         app.wait_for("text:/catalog Idle/").unwrap();
-        for attempt in 0..2 {
+        for attempt in 0..3 {
             if attempt == 1 {
                 app.set_system_time(now + Duration::from_secs(301)).unwrap();
             }
-            app.press("refresh").unwrap();
+            app.press(if attempt == 2 { "manual" } else { "refresh" })
+                .unwrap();
             app.wait_for("text:/catalog Updating/").unwrap();
             app.wait_for("text:/catalog Failed/").unwrap();
         }

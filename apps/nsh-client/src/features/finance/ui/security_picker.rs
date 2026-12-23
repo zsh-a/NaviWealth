@@ -15,6 +15,24 @@ use navi_finance::catalog::Entry;
 use nsh_core::prelude::*;
 use std::time::Duration;
 
+fn catalog_status() -> &'static str {
+    use catalog::Status;
+    if !network().online() {
+        return copy::copy("Offline · Connect to update", "当前离线，联网后可更新");
+    }
+    match catalog::status() {
+        Status::Idle => copy::copy("Securities catalog", "证券目录"),
+        Status::Updating => copy::copy("Checking catalog…", "正在检查证券目录…"),
+        Status::Current => copy::copy("Catalog is up to date", "证券目录已是最新"),
+        Status::Updated => copy::copy("Catalog updated", "证券目录已更新"),
+        Status::Failed if catalog::available() => copy::copy(
+            "Update failed · Using saved catalog",
+            "更新失败，仍可搜索本地目录",
+        ),
+        Status::Failed => copy::copy("Catalog unavailable", "证券目录暂不可用"),
+    }
+}
+
 fn currency_badge(currency: String) -> impl IntoElement {
     view()
         .flex_shrink_0()
@@ -76,18 +94,45 @@ impl Search {
             if lifecycle() != nsh_core::platform::Lifecycle::Active || !network().online() {
                 return;
             }
-            crate::infrastructure::tasks::spawn_app(catalog::refresh());
+            crate::infrastructure::tasks::spawn_app(catalog::refresh(false));
             let interval = set_interval(Duration::from_secs(300), || {
-                crate::infrastructure::tasks::spawn_app(catalog::refresh());
+                crate::infrastructure::tasks::spawn_app(catalog::refresh(false));
             });
             cleanup(move || interval.cancel());
         });
         let focus = initial_focus();
-        text_input(self.query)
-            .test_id("security-search")
-            .label(copy::search)
-            .placeholder(copy::search)
-            .element_ref(&focus)
+        view()
+            .child(
+                text_input(self.query)
+                    .test_id("security-search")
+                    .label(copy::search)
+                    .placeholder(copy::search)
+                    .element_ref(&focus),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(catalog_status)
+                            .flex_1()
+                            .typo(Type::Caption)
+                            .text_color(color::muted()),
+                    )
+                    .child(
+                        Btn::ghost()
+                            .size(crate::ui::Size::Small)
+                            .icon(Icon::Refresh)
+                            .label(|| crate::i18n::s().update_check.into())
+                            .busy(|| catalog::status() == catalog::Status::Updating)
+                            .disabled(|| !network().online())
+                            .on_press(|| {
+                                crate::infrastructure::tasks::spawn_app(catalog::refresh(true));
+                            })
+                            .test_id("security-catalog-refresh"),
+                    ),
+            )
     }
     pub(super) fn is_empty(self) -> bool {
         self.query.get().trim().is_empty()
@@ -127,20 +172,16 @@ impl Search {
                 },
             ))
             .child(when(
-                move || !self.settled.get().trim().is_empty() && entries.get().is_empty(),
+                move || {
+                    catalog::available()
+                        && !self.settled.get().trim().is_empty()
+                        && entries.get().is_empty()
+                },
                 || {
                     view().pt_1().child(
-                        text(|| {
-                            if catalog::available() {
-                                copy::empty()
-                            } else if catalog::status() == catalog::Status::Failed {
-                                copy::copy("Catalog unavailable", "证券目录暂不可用")
-                            } else {
-                                copy::copy("Loading listings…", "正在载入证券目录…")
-                            }
-                        })
-                        .typo(Type::Body)
-                        .text_color(color::muted()),
+                        text(copy::empty)
+                            .typo(Type::Body)
+                            .text_color(color::muted()),
                     )
                 },
             ))

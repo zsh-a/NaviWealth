@@ -46,6 +46,10 @@ test("一句话选好提醒，触发一次，暂停和删除都能撤回", async
   await app.screenshot(".nsh/watch-empty.png");
   await tap("id:extension-action-watchlist");
   await app.waitFor("id:security-search");
+  await app.waitFor("text:证券目录暂不可用");
+  await tap("id:security-catalog-refresh");
+  await app.waitFor("text:证券目录暂不可用");
+  await app.screenshot(".nsh/security-catalog.png");
 }, 120000);
 
 test("从持仓加入自选并记录投资笔记", async () => {
