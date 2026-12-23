@@ -363,7 +363,6 @@ pub enum EntryPointKind {
     SnapshotDetail,
     AssetHistory,
     AssetHistoryAt,
-    AssetChanges,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -536,11 +535,6 @@ impl Manifest {
             && crate::asset_history::asset_history_route_params(params).is_none()
         {
             return Err("invalid asset history route parameters".into());
-        }
-        if self.entry_point(EntryPointKind::AssetChanges) == Some(route)
-            && !matches!(crate::asset_history::asset_history_route_params(params), Some(Some((from, to))) if from < to)
-        {
-            return Err("asset changes require two distinct ordered dates".into());
         }
         if self.entry_point(EntryPointKind::SnapshotDetail) == Some(route) {
             let Some(RouteParam::Text(id)) = params.get("id") else {
@@ -957,20 +951,11 @@ impl Manifest {
                         return Err(ManifestError::Invalid("Garmin day entry requires the Garmin health series and exact day route".into()));
                     }
                 }
-                EntryPointKind::AssetHistoryAt
-                | EntryPointKind::AssetChanges
-                | EntryPointKind::SnapshotDetail => {
+                EntryPointKind::AssetHistoryAt | EntryPointKind::SnapshotDetail => {
                     let (permission, params) = match entry.kind {
                         EntryPointKind::AssetHistoryAt => (
                             Permission::ReadAssetHistory,
                             BTreeMap::from([("day".into(), RouteParamKind::Day)]),
-                        ),
-                        EntryPointKind::AssetChanges => (
-                            Permission::ReadAssetHistory,
-                            BTreeMap::from([
-                                ("from".into(), RouteParamKind::Day),
-                                ("to".into(), RouteParamKind::Day),
-                            ]),
                         ),
                         _ => (
                             Permission::ReadValuationSnapshots,

@@ -8,9 +8,7 @@ use crate::{
         catalog, ledger as finance, market,
         market::{PriceSource, PriceSources, QuoteRefresh},
         portfolio::{
-            allocation::{
-                Allocation, AllocationItem, AllocationSlice, AssetIdentity, SliceKey, TypeBucket,
-            },
+            allocation::{Allocation, AllocationSlice, SliceKey, TypeBucket},
             current, holding,
             window::Window,
         },
@@ -20,8 +18,7 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     HoldingBinding, MAX_PORTFOLIO_WATCHLIST, Page, PageRequest, PortfolioAccount,
-    PortfolioAllocationMember, PortfolioAllocationResult, PortfolioAllocationSlice,
-    PortfolioAllocationSummary, PortfolioClose, PortfolioComparison, PortfolioDimension,
+    PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioClose, PortfolioComparison,
     PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding,
     PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
 };
@@ -492,7 +489,10 @@ fn project_current(
     let holdings = page(
         holdings_request,
         overview.positions.open.iter().collect(),
-        |(security, position)| holding_row(security, position, &sources, rates, day),
+        |(security, position)| PortfolioHolding {
+            recent: recent_prices(&data.book, security, day),
+            ..holding_row(security, position, &sources, rates, day)
+        },
     )?;
     let watchlist = catalog::watched()
         .iter()
@@ -556,7 +556,7 @@ fn project_slices(slices: &[AllocationSlice]) -> Result<Vec<PortfolioAllocationS
                 key: slice_key(slice.key).into(),
                 minor: slice.cny_amount.to_string(),
                 share_tenths: slice.share_tenths,
-                member_count: count(slice.items.len())?,
+                member_count: count(slice.members)?,
             })
         })
         .collect()
@@ -579,98 +579,6 @@ fn project_allocation(allocation: &Allocation) -> Result<PortfolioAllocationSumm
             .collect(),
         by_type: project_slices(&allocation.by_type)?,
         by_currency: project_slices(&allocation.by_currency)?,
-    })
-}
-
-fn project_member(item: &AllocationItem) -> Result<PortfolioAllocationMember, String> {
-    let (id, kind, name) = match &item.identity {
-        AssetIdentity::Account(account) => (account.as_str(), "account", account.name().to_owned()),
-        AssetIdentity::Holding(id) => (id.as_str(), "holding", item.label.clone()),
-    };
-    Ok(PortfolioAllocationMember {
-        id: id.to_owned(),
-        kind: kind.into(),
-        name,
-        currency: item.currency.to_string(),
-        native_minor: item.native_amount.to_string(),
-        cny_minor: item.cny_amount.to_string(),
-        at_cost: item.at_cost,
-    })
-}
-
-#[cfg(test)]
-pub(super) fn allocation(
-    dimension: PortfolioDimension,
-    key: Option<&str>,
-    request: &PageRequest,
-) -> Result<PortfolioAllocationResult, String> {
-    let day = clock::today().0;
-    let allocation = Allocation::compute()?;
-    project_allocation_page(day, allocation, dimension, key, request)
-}
-
-pub(super) async fn native_allocation(
-    dimension: PortfolioDimension,
-    key: Option<&str>,
-    request: &PageRequest,
-) -> Result<PortfolioAllocationResult, String> {
-    let data = CurrentInputs::capture();
-    let key = key.map(str::to_owned);
-    let request = *request;
-    nsh_core::prelude::blocking(move || {
-        let balances = journal::own_balances_checked(
-            data.entries
-                .iter()
-                .filter(|entry| entry.at.date() <= data.day),
-        )
-        .map_err(|_| "allocation account balance exceeds native money range")?;
-        let positions = current::ranked_holdings(&data.book, &data.rates, data.day)?;
-        let allocation = Allocation::from_values(
-            &balances,
-            &positions.open,
-            &data.rates,
-            &data.purposes,
-            data.day,
-        )?;
-        project_allocation_page(data.day, allocation, dimension, key.as_deref(), &request)
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-fn project_allocation_page(
-    day: Date,
-    allocation: Allocation,
-    dimension: PortfolioDimension,
-    key: Option<&str>,
-    request: &PageRequest,
-) -> Result<PortfolioAllocationResult, String> {
-    let members = if let Some(key) = key {
-        let slices = match dimension {
-            PortfolioDimension::Type => &allocation.by_type,
-            PortfolioDimension::Currency => &allocation.by_currency,
-        };
-        let rows = slices
-            .iter()
-            .find(|slice| slice_key(slice.key) == key)
-            .map(|slice| slice.items.iter().collect())
-            .unwrap_or_default();
-        let page = page(request, rows, project_member)?;
-        Some(Page {
-            offset: page.offset,
-            limit: page.limit,
-            total: page.total,
-            items: page.items.into_iter().collect::<Result<Vec<_>, _>>()?,
-        })
-    } else {
-        None
-    };
-    Ok(PortfolioAllocationResult {
-        day: day.to_string(),
-        allocation: project_allocation(&allocation)?,
-        dimension,
-        key: key.map(str::to_owned),
-        members,
     })
 }
 
@@ -1053,39 +961,14 @@ mod tests {
         assert_eq!(manual.watchlist[0].quote_source.as_deref(), Some("manual"));
         assert_eq!(manual.watchlist[0].previous_close, None);
 
-        let one = PageRequest {
-            offset: 0,
-            limit: 1,
-        };
-        let distribution = allocation(PortfolioDimension::Type, Some("holdings"), &one).unwrap();
-        distribution.check(&today.to_string()).unwrap();
-        assert_eq!(distribution.allocation, all.allocation);
-        let member_page = distribution.members.unwrap();
-        assert_eq!(member_page.total, 2);
-        assert_eq!(member_page.items[0].id, quoted.id);
-        assert!(!member_page.items[0].at_cost);
-        assert_eq!(member_page.items[0].cny_minor, "4000");
-        let second = allocation(
-            PortfolioDimension::Type,
-            Some("holdings"),
-            &PageRequest {
-                offset: 1,
-                limit: 1,
-            },
-        )
-        .unwrap();
-        let fallback = &second.members.unwrap().items[0];
-        assert_eq!(fallback.id, cost.id);
-        assert!(fallback.at_cost);
-        let empty = allocation(PortfolioDimension::Type, Some("bank"), &one).unwrap();
-        empty.check(&today.to_string()).unwrap();
-        assert_eq!(empty.members.unwrap().total, 0);
-        assert!(
-            allocation(PortfolioDimension::Currency, None, &one)
-                .unwrap()
-                .members
-                .is_none()
-        );
+        // Both positions count once, the unquoted one at its cost.
+        let held = all
+            .allocation
+            .by_type
+            .iter()
+            .find(|slice| slice.key == "holdings")
+            .unwrap();
+        assert_eq!(held.member_count, 2);
 
         let expected = finance::holdings_snapshot()
             .overview_with_rates(

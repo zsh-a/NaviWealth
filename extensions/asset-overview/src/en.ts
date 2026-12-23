@@ -32,28 +32,12 @@ export const en: Readonly<Record<string, string>> = {
   "1kfcl43": "Current balance",
   // 未设置起始余额
   p9dshh: "No opening balance set",
-  // 较 30 天前
-  "1vq45yd": "vs 30 days ago",
   // 尚未核对
   x44at6: "Not checked yet",
-  // 设置起始余额
-  "139j8vh": "Set opening balance",
-  // 核对余额
-  hu2orw: "Check balance",
-  // 还款
-  "1fltw4b": "Repay",
-  // 记一笔
-  fop1or: "Record",
   // 起始余额
   axwnvp: "Opening balance",
-  // 余额核对历史
-  yd7bk: "Balance check history",
-  // %{v}%{v1} · %{total} 次核对
-  "1piyzjy": "%{v}%{v1} · checks: %{total}",
   //  · 相符
   s9nnz6: " · Matched",
-  // 尚未保存余额核对。
-  "9mwunp": "No balance checks saved yet.",
   // 补录起始余额
   "1xi00av": "Backfill opening balance",
   // 金额超出图形精确范围，以下保留每日完整金额。
@@ -66,16 +50,8 @@ export const en: Readonly<Record<string, string>> = {
   "1clfzbh": "Holdings",
   // 资金账户
   "19wmvh1": "Cash accounts",
-  // 缺少 %{v} 汇率，相关资产未计入分布。
-  opbrpk: "Missing %{v} rates; affected assets are left out of the allocation.",
   // 、
   "15f43w": ", ",
-  // 负债另计 %{v}
-  onieuy: "Liabilities counted separately: %{v}",
-  // 按类型
-  s2fcs2: "By type",
-  // 按币种
-  "1c6uody": "By currency",
   // 资产分布
   "13w2u6v": "Allocation",
   // 成本估值
@@ -128,8 +104,6 @@ export const en: Readonly<Record<string, string>> = {
   "1m68u6y": " · %{v} units",
   // 交易记录
   sqejzz: "Transactions",
-  // 留存快照
-  "5mf7bi": "Saved snapshots",
   // 缺少汇率：%{v}
   "1x379uh": "Missing rates: %{v}",
   // 无法估值
@@ -141,18 +115,12 @@ export const en: Readonly<Record<string, string>> = {
   ufueeh: "No ledger history in this range.",
   // 期初或期末估值不完整，无法计算变化。
   "1ok1x8b": "The start or end valuation is incomplete, so the change can't be calculated.",
-  // 较 %{day}：%{v}
-  "13sxzvi": "vs %{day}: %{v}",
   // 资产估算趋势
   "1g34qd7": "Estimated asset trend",
   // 期间
   "1ho0uni": "Period",
-  // 每日估值
-  "5gn9xp": "Daily valuation",
   // 本区间没有每日估值。
   "9y5rpf": "No daily valuations in this range.",
-  // 查看 %{day} 变化来源 · %{v}
-  ok4j55: "Where %{day}'s change came from · %{v}",
   // 估值缺失区间
   "1g4qh0m": "Ranges missing a valuation",
   // 缺少 %{currency} 汇率
@@ -169,8 +137,6 @@ export const en: Readonly<Record<string, string>> = {
   hy8z8k: "Balance adjustments",
   // 汇率
   thcb1v: "Exchange rates",
-  // 净资产变化
-  "962u48": "Net worth change",
   // 区间估值不完整
   zjuxna: "Incomplete valuation in this range",
   // 需要读取完整资产估算历史权限
@@ -220,12 +186,6 @@ export const en: Readonly<Record<string, string>> = {
   "1uvdvcn": "Allow reading the asset overview to see accounts and holdings.",
   // 此资产页面不可用。
   f6it8b: "This asset page is unavailable.",
-  // 行情
-  "16sv1uy": "Market",
-  // 收支
-  "1r7kcb6": "Income & spending",
-  // 其他
-  dcd4ul: "Other",
   // 今日
   u2by7c: "Today",
   // 查看净资产历史
@@ -238,14 +198,6 @@ export const en: Readonly<Record<string, string>> = {
   "1bo88p7": "No convertible asset or liability amounts yet.",
   // 查看 %{currency} 汇率
   "1qww6yj": "View %{currency} rate",
-  // 可折算资产合计
-  "1r3ya4d": "Convertible assets",
-  // 资产合计
-  "81i42v": "Assets",
-  // 可折算负债合计
-  o1bfpl: "Convertible liabilities",
-  // 负债合计
-  "52q96v": "Liabilities",
   // 已知未实现盈亏
   hycr91: "Known unrealized P&L",
   // %{unavailable} 个持仓缺少可用报价或汇率，未计入盈亏。
@@ -258,8 +210,6 @@ export const en: Readonly<Record<string, string>> = {
   eimndw: "Refreshing prices…",
   // 重试刷新价格
   s8vz6j: "Retry price refresh",
-  // 今日 · %{source}
-  "1hy5vrx": "Today · %{source}",
   // 从账户余额开始
   ur9vnl: "Start with an account balance",
   // 添加账户并确认余额，或导入账单。净资产会随记录更新。
@@ -294,10 +244,6 @@ export const en: Readonly<Record<string, string>> = {
   nl7dwv: "Price history",
   // 加载更多明细
   qz1ufc: "Load more details",
-  // 补全历史行情
-  "1y0fxa3": "Fetch missing prices",
-  // 手动 ·
-  "1wyp6kt": "Manual · ",
   // %{total} 笔
   wob4lk: "%{total}",
   // 账面变动
@@ -333,10 +279,6 @@ export const en: Readonly<Record<string, string>> = {
   "17j2beo": "Portfolio vs. price change",
   // 余额走势
   "1xfqe3e": "Balance trend",
-  // 起始余额 · %{day}
-  gzxf6h: "Opening balance · %{day}",
-  // 最近核对
-  "9bpu71": "Last checked",
   // 历史
   m67vtd: "History",
   // %{n}/%{total} 天
@@ -349,18 +291,10 @@ export const en: Readonly<Record<string, string>> = {
   "16gl2ki": "More asset tools",
   // 暂无报价
   "13fkcm3": "No quote",
-  // 现价 %{price}
-  qhs9mc: "Price %{price}",
   // 自选
   "10moboc": "Watchlist",
-  // 全部
-  q6w6ul: "All",
   // 投资
   syns64: "Investments",
-  // 资产分类
-  "1f1ha33": "Asset group",
-  // 更多操作
-  "1c605a2": "More actions",
   // 已清仓
   "1o3q3mh": "Closed",
   // 当日
@@ -377,14 +311,8 @@ export const en: Readonly<Record<string, string>> = {
   z73cnn: "previous close",
   // 较早报价
   "11khwch": "earlier quote",
-  // 更新价格
-  "1i4fvg2": "Update price",
   // 价格来源
   "16yw5c3": "Price sources",
-  // 投资笔记
-  oedu7s: "Investment notes",
-  // 编辑标的
-  "9uhxq3": "Edit holding",
   // 自动获取每日价格
   ycm1g5: "Fetch daily prices automatically",
   // 正在刷新…
@@ -400,22 +328,6 @@ export const en: Readonly<Record<string, string>> = {
   "1hznezw": "Prices exceed the chart's precision. Original values are kept by date.",
   // K 线
   "2oq22b": "Candles",
-  // 已保存行情始于
-  "1vygx3m": "Saved prices start",
-  // 区间最高
-  pidfmj: "Range high",
-  // 区间最低
-  "1m5tcf1": "Range low",
-  // 开盘
-  "6059hh": "Open",
-  // 最高
-  "187aoud": "High",
-  // 最低
-  bjd37n: "Low",
-  // 收盘
-  "13nav7n": "Close",
-  // 成交量
-  "11fztlm": "Volume",
   // 多个行情源
   "1b9jd0u": "Several sources",
   // 原绑定
@@ -432,14 +344,6 @@ export const en: Readonly<Record<string, string>> = {
   "15p5j8w": "Versions of this close",
   // 修改记录
   "1j8wqmv": "Change log",
-  // 7天
-  "1b0f6z1": "7D",
-  // 30天
-  q1kx3h: "30D",
-  // 90天
-  "1j86z5r": "90D",
-  // 1年
-  oj8ud4: "1Y",
   // 日 K
   "1kpw34h": "Day",
   // 周 K
@@ -454,16 +358,8 @@ export const en: Readonly<Record<string, string>> = {
   pk6gtj: "H",
   // 低
   "1kffmxd": "L",
-  // 收
-  ebia2x: "C",
   // 本期报价不足两天，请选择更长的时间范围。
   "1hq6dmg": "Fewer than two days of quotes here. Choose a longer range.",
-  // 价格期间
-  "10jeo05": "Price range",
-  // K 线周期
-  "1l014ca": "Candle interval",
-  // 折线
-  zelfs: "Line",
   // 回到最新
   "1uan0qz": "Back to latest",
   // 置顶
@@ -476,4 +372,42 @@ export const en: Readonly<Record<string, string>> = {
   "1m7zmtb": "Follow a security",
   // 没有更多记录。
   "1oa0jg0": "No other records.",
+  // 余额核对
+  "41nxv4": "Balance checks",
+  // %{total} 次
+  "12h3ehj": "%{total} checks",
+  // 重试
+  lswd2v: "Retry",
+  // 每日记录
+  "1gvhnnm": "Daily records",
+  // 快照 %{v}
+  "1hrcwco": "Snapshot %{v}",
+  // 买
+  "1w315nz": "B",
+  // 卖
+  "1mn3m21": "S",
+  // 息
+  "1t3qefy": "D",
+  // 成本 %{price}
+  stvhjn: "Cost %{price}",
+  // 前一个
+  co5sxy: "Previous",
+  // 后一个
+  "8z1qh7": "Next",
+  // 成交量 %{v}
+  "6jwa4f": "Volume %{v}",
+  // 走势
+  "1e3yu40": "Line",
+  // 量
+  kap2ny: "Vol",
+  // %{date} 报价
+  f8ys8o: "Quote of %{date}",
+  // 图表
+  "1c2w2i3": "Chart",
+  // 手动
+  vhrxja: "Manual",
+  // 行情不足两根 K 线。
+  viijw5: "Fewer than two candles so far.",
+  // K 线截至 %{date}
+  vx7o07: "Candles to %{date}",
 };

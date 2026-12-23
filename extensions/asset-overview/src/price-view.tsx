@@ -1,257 +1,251 @@
-import { displayPrice, priceChange } from "naviwealth-sdk/assets/money";
-import { Caption, Stack } from "naviwealth-sdk/assets/ui";
+import { displayPrice, formatMillionths, priceChange } from "naviwealth-sdk/assets/money";
+import { ASSET_PERIODS, Caption, Choice, Stack } from "naviwealth-sdk/assets/ui";
+import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import type { QueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, Metric, seriesSelection, Tabs } from "naviwealth-sdk/ui";
+import { Action, DesignText, Metric, seriesSelection } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, type Signal, signal, View } from "nsh";
+import { computed, fontScale, locale, type Signal, View } from "nsh";
+import { periodStart } from "./history";
 import { tr } from "./i18n";
-import { PLOT_HEIGHT, type PriceMark, PricePlot } from "./price-plot";
+import type { PriceMark } from "./price-canvas";
+import { PricePlot, plotHeight } from "./price-plot";
 
 type Series = NaviExtension.ValuationSeriesResult;
 export type Sample = NaviExtension.ValuationSample;
 type Mode = NaviExtension.PriceMode;
 export type PriceWindow = {
   period: NaviExtension.HoldingPeriod;
+  /** Where the loaded bars are centered; the newest ones without a day. */
   cursor: string | null;
-  span: number;
   /** The remembered choice until one is made here. */
   mode?: Mode;
 };
-const RANGES: { value: NaviExtension.HoldingPeriod; label: string }[] = [
-  { value: "week", label: tr("7天") },
-  { value: "month", label: tr("30天") },
-  { value: "quarter", label: tr("90天") },
-  { value: "year", label: tr("1年") },
-  { value: "all", label: tr("全部") },
-];
-const INTERVALS: { value: Exclude<Mode, "line">; label: string }[] = [
+const MODES: { value: Mode; label: string }[] = [
+  { value: "line", label: tr("走势") },
   { value: "day", label: tr("日 K") },
   { value: "week", label: tr("周 K") },
   { value: "month", label: tr("月 K") },
 ];
 
-/** The cursor belongs to one series. Leaving it returns to the latest price. */
-export function usePriceCursor(series: QueryResource<Series>, focus: Signal<PriceWindow>) {
+/** The day being read belongs to one series, however its bars are loaded. */
+export function usePriceCursor(series: QueryResource<Series>) {
   const key = computed<string | undefined>((last?: string) => {
-    const current = series.data();
-    return current
-      ? JSON.stringify([current.period, current.mode, focus().cursor, focus().span])
-      : series.display()
-        ? last
-        : undefined;
+    const data = series.display();
+    return data ? `${data.mode}:${data.period}` : last;
   });
   const day = seriesSelection<string | null>(key, null);
-  const point = computed(() => {
-    const data = series.display();
-    const target = day() ?? data?.selected;
-    return data?.points.find((p) => p.day === target) ?? data?.points.at(-1);
-  });
-  /** A past observation, or one the owner is holding. */
   const inspected = computed(() => {
-    const p = point();
-    return p && (p.next || p.day === day()) ? p : undefined;
+    const target = day();
+    return target ? series.display()?.points.find((p) => p.day === target) : undefined;
   });
+  const point = computed(() => inspected() ?? series.display()?.points.at(-1));
   return { day, point, inspected };
 }
 export type PriceCursor = ReturnType<typeof usePriceCursor>;
 
 function dayLabel(p: Sample): string {
   const full = (d: string) => civilDate(d, undefined, false, true);
-  if (!p.bucket || p.bucket.first === p.day) {
-    return full(p.day);
-  }
-  return `${full(p.bucket.first)} – ${civilDate(p.day)}`;
+  return !p.bucket || p.bucket.first === p.day
+    ? full(p.day)
+    : `${full(p.bucket.first)} – ${civilDate(p.day)}`;
 }
 
-/** One price and one change: today's, or the chosen range's once there is one. */
-function Readout(props: {
+/** Shares traded, short enough for one column. Price sources keep the count. */
+function shortVolume(volume: string | null | undefined): string {
+  if (volume == null) {
+    return "—";
+  }
+  const amount = Number(volume);
+  const units: [number, string][] = locale().startsWith("zh")
+    ? [
+        [1e8, "亿"],
+        [1e4, "万"],
+      ]
+    : [
+        [1e9, "B"],
+        [1e6, "M"],
+        [1e3, "K"],
+      ];
+  const unit = units.find(([size]) => amount >= size);
+  return unit ? (amount / unit[0]).toFixed(2) + unit[1] : volume;
+}
+
+/** The price and its one change lead; the bar's figures stand beside them. */
+function Quote(props: {
   holding: NaviExtension.PortfolioHolding;
   today: string;
   data: Series | undefined;
   inspected: Sample | undefined;
-  chosen: boolean;
 }) {
-  return () => {
-    const { holding, data, inspected } = props;
-    const last = data?.points.at(-1);
-    const price = inspected?.price_scaled ?? holding.price_scaled ?? last?.price_scaled;
-    if (price === undefined) {
-      return <DesignText variant="title">{tr("尚无报价")}</DesignText>;
+  const change = () => {
+    const { holding, data, inspected, today } = props;
+    const points = data?.points ?? [];
+    const end = inspected ?? points.at(-1);
+    if (data?.mode === "line") {
+      const start = points[0];
+      if (!start || !end || start.day === end.day) {
+        return null;
+      }
+      const expected = periodStart(data.period, today);
+      const named = expected !== null && start.day <= shiftDay(expected, 5);
+      return {
+        ...priceChange(start.price_scaled, end.price_scaled),
+        label:
+          named && !inspected
+            ? (ASSET_PERIODS.find((item) => item.value === data.period)?.label ?? "")
+            : tr("较 %{date}", { date: civilDate(start.day, undefined, false, true) }),
+      };
     }
-    const start = data?.points[0];
-    const ranged = (inspected || props.chosen) && start && start.day !== (inspected ?? last)?.day;
-    const previous = holding.previous_close;
-    const change = ranged
+    if (inspected) {
+      const before = points[points.indexOf(inspected) - 1];
+      return before && { ...priceChange(before.price_scaled, inspected.price_scaled), label: "" };
+    }
+    const { previous_close: previous, price_scaled: price, quote_day: day } = holding;
+    return previous && price
       ? {
-          ...priceChange(start.price_scaled, price),
-          label: tr("较 %{date}", { date: civilDate(start.day, undefined, false, true) }),
+          ...priceChange(previous.price_scaled, price),
+          label: day === today ? tr("今日") : civilDate(day ?? ""),
         }
-      : !inspected && previous
-        ? {
-            ...priceChange(previous.price_scaled, price),
-            label:
-              holding.quote_day === props.today ? tr("今日") : civilDate(holding.quote_day ?? ""),
-          }
-        : null;
-    return (
-      <Stack gap={2}>
-        <Metric
-          scale="display"
-          testID="price-value"
-          value={displayPrice(price, holding.currency)}
-        />
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "baseline",
-            columnGap: 8,
-            minHeight: 22,
-          }}
-        >
-          {inspected && (
-            <DesignText
-              variant="subhead"
-              tone="accent"
-              testID="price-day"
-              accessibilityLabel={inspected.day}
-            >
-              {dayLabel(inspected)}
-            </DesignText>
-          )}
-          {change ? (
-            <>
-              <DesignText variant="subhead" numeric tone={change.tone} testID="price-change">
-                {change.amount} · {change.percent}
-              </DesignText>
-              <Caption text={change.label} />
-            </>
-          ) : (
-            !inspected && holding.quote_day && <Caption text={civilDate(holding.quote_day)} />
-          )}
-        </View>
-      </Stack>
-    );
+      : null;
   };
-}
-
-/** The four prices of a bar sit above the plot, so holding never moves it. */
-function BarPrices(props: { point: Sample | undefined; currency: string }) {
-  return () => {
-    const bar = props.point?.bar;
-    const cells = [
-      [tr("开"), bar?.open_scaled],
-      [tr("高"), bar?.high_scaled],
-      [tr("低"), bar?.low_scaled],
-      [tr("收"), bar?.close_scaled],
-    ] as const;
-    return (
+  const price = () =>
+    props.inspected?.price_scaled ??
+    props.holding.price_scaled ??
+    props.data?.points.at(-1)?.price_scaled;
+  const bar = () => (props.inspected ?? props.data?.points.at(-1))?.bar;
+  const wide = () => fontScale() <= 1.2;
+  return (
+    <If
+      when={price() !== undefined}
+      else={<DesignText variant="title">{tr("尚无报价")}</DesignText>}
+    >
       <View
-        testID="price-bar"
-        style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 14, rowGap: 2 }}
+        style={{
+          flexDirection: wide() ? "row" : "column",
+          alignItems: wide() ? "center" : "stretch",
+          gap: 12,
+        }}
       >
-        {cells.map(([label, value]) => (
-          <View style={{ flexDirection: "row", gap: 4, alignItems: "baseline" }}>
-            <Caption text={label} />
-            <DesignText variant="caption" numeric>
-              {value ? displayPrice(value, props.currency) : "—"}
-            </DesignText>
+        <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 2 }}>
+          <Metric
+            scale="display"
+            testID="price-value"
+            tone={change()?.tone === "muted" ? undefined : change()?.tone}
+            value={displayPrice(price() ?? "0", props.holding.currency)}
+          />
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8, minHeight: 22 }}>
+            {() => {
+              const value = change();
+              return (
+                value && (
+                  <DesignText variant="subhead" numeric tone={value.tone} testID="price-change">
+                    {value.amount} {value.percent}
+                  </DesignText>
+                )
+              );
+            }}
+            {() => {
+              const { inspected, holding } = props;
+              return inspected ? (
+                <DesignText
+                  variant="subhead"
+                  tone="muted"
+                  testID="price-day"
+                  accessibilityLabel={inspected.day}
+                >
+                  {dayLabel(inspected)}
+                </DesignText>
+              ) : (
+                <DesignText variant="subhead" tone="muted">
+                  {change()?.label ?? (holding.quote_day ? civilDate(holding.quote_day) : "")}
+                </DesignText>
+              );
+            }}
           </View>
-        ))}
+        </View>
+        <If when={bar()}>
+          {(shown) => (
+            <View
+              testID="price-bar"
+              style={
+                wide()
+                  ? { width: 116, gap: 1 }
+                  : { flexDirection: "row", flexWrap: "wrap", columnGap: 16 }
+              }
+            >
+              {[
+                [tr("开"), formatMillionths(shown().open_scaled, true)],
+                [tr("高"), formatMillionths(shown().high_scaled, true)],
+                [tr("低"), formatMillionths(shown().low_scaled, true)],
+                [tr("量"), shortVolume(shown().volume)],
+              ].map(([label, value]) => (
+                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 6 }}>
+                  <Caption text={label} />
+                  <DesignText variant="caption" numeric>
+                    {value}
+                  </DesignText>
+                </View>
+              ))}
+            </View>
+          )}
+        </If>
       </View>
-    );
-  };
+    </If>
+  );
 }
 
 export function PriceView(props: {
   holding: NaviExtension.PortfolioHolding;
+  caption: string;
   today: string;
   series: QueryResource<Series>;
   focus: Signal<PriceWindow>;
   cursor: PriceCursor;
   marks: readonly PriceMark[];
-  costs: ReadonlyMap<string, string>;
+  cost: string | null;
   /** Remember the chart style for every security. */
   remember: (mode: Mode) => void;
-  /** Position caption and menu, on the line above the price. */
-  children?: JSX.Element;
 }): JSX.Element {
-  const chosen = signal(false);
-  const interval = signal<Exclude<Mode, "line">>("day");
   const data = () => props.series.display();
-  const pending = () => props.series.previous();
-  const point = props.cursor.point;
-  const candles = () => {
-    const mode = data()?.mode;
-    return mode !== undefined && mode !== "line";
+  const line = () => (props.focus().mode ?? data()?.mode ?? "line") === "line";
+  const newest = () => {
+    const last = data()?.points.at(-1);
+    return last?.next ? undefined : last;
   };
+  const quoted = () => props.holding.quote_day;
   function request(changes: Partial<PriceWindow>) {
     props.focus.set({ ...props.focus(), mode: data()?.mode, ...changes });
   }
-  function reset() {
-    // No replacement series arrives when the window itself did not move.
-    props.cursor.day.set(null);
-    if (props.focus().cursor !== null || props.focus().span !== 0) {
-      request({ cursor: null, span: 0 });
-    }
-  }
-  function choose(mode: Mode) {
-    const shown = data()?.mode;
-    if (pending() || shown === mode) {
-      return;
-    }
-    if (shown && shown !== "line") {
-      interval.set(shown);
-    }
-    request({ mode, cursor: props.cursor.inspected()?.day ?? null, span: 0 });
-    props.remember(mode);
-  }
-  function zoom(factor: number) {
-    const s = data();
-    if (!s || pending() || !Number.isFinite(factor) || factor <= 0) {
-      return;
-    }
-    const width = Math.max(2, Math.round(s.count / factor));
-    const limit = s.mode === "line" ? s.total : 60;
-    if (width > limit && s.total > limit && (s.mode === "day" || s.mode === "week")) {
-      choose(s.mode === "day" ? "week" : "month");
-      return;
-    }
-    request({
-      cursor: point()?.day ?? null,
-      span: width >= s.total ? 0 : Math.min(width, limit),
-    });
-  }
-  function pan(earlier: boolean, fraction: number) {
-    const s = data();
-    const edge = earlier ? s?.points[0]?.previous : s?.points.at(-1)?.next;
-    if (!s || !edge || pending()) {
-      return;
-    }
-    // Follow the finger, keeping enough of the window for continuity.
-    const n = s.points.length;
-    const shift = Math.max(1, Math.round(n * fraction));
-    request({ cursor: s.points[Math.floor(n / 2) + (earlier ? -shift : shift)]?.day ?? edge });
-  }
-  const moved = () =>
-    !!props.cursor.inspected() || props.focus().span > 0 || !!data()?.points.at(-1)?.next;
   return (
-    <Stack gap={8} testID="price-explorer">
-      <Stack gap={0}>
-        {props.children}
-        <Readout
+    <Stack gap={12} testID="price-explorer">
+      <Stack gap={2}>
+        <Caption
+          text={[
+            props.caption,
+            // A range's change does not say how old its last price is.
+            line() && quoted() && quoted() !== props.today
+              ? tr("%{date} 报价", { date: civilDate(quoted() ?? "") })
+              : "",
+            // The figures beside a newer price are still those of the last bar.
+            !line() &&
+            !props.cursor.inspected() &&
+            newest() &&
+            (newest()?.day ?? "") < (quoted() ?? "")
+              ? tr("K 线截至 %{date}", { date: civilDate(newest()?.day ?? "") })
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+        <Quote
           holding={props.holding}
           today={props.today}
           data={data()}
           inspected={props.cursor.inspected()}
-          chosen={chosen()}
         />
       </Stack>
-      <If when={candles()}>
-        <BarPrices point={point()} currency={props.holding.currency} />
-      </If>
       <If
         when={(data()?.points.length ?? 0) > 1}
         else={
@@ -259,7 +253,7 @@ export function PriceView(props: {
             <View
               style={{
                 // The plot takes over this space, so the page below never jumps.
-                minHeight: data() || props.series.error() ? 96 : PLOT_HEIGHT + 24 * fontScale(),
+                minHeight: data() || props.series.error() ? 96 : plotHeight(),
                 justifyContent: "center",
                 alignItems: "center",
                 gap: 4,
@@ -268,7 +262,11 @@ export function PriceView(props: {
               <Caption
                 text={
                   props.series.error() ??
-                  (data() ? tr("本期报价不足两天，请选择更长的时间范围。") : "")
+                  (!data()
+                    ? ""
+                    : line()
+                      ? tr("本期报价不足两天，请选择更长的时间范围。")
+                      : tr("行情不足两根 K 线。"))
                 }
               />
               {props.series.error() && (
@@ -280,66 +278,45 @@ export function PriceView(props: {
       >
         <PricePlot
           data={data() as Series}
-          selected={point() as Sample}
-          inspect={!!props.cursor.inspected()}
+          selected={props.cursor.inspected()?.day ?? null}
+          pending={props.series.previous()}
           marks={props.marks}
-          costs={props.costs}
-          pick={(p) => {
-            if (!pending()) {
-              props.cursor.day.set(p.day);
+          cost={props.cost}
+          price={(quoted() ?? "") >= (newest()?.day ?? "") ? props.holding.price_scaled : null}
+          pick={props.cursor.day.set}
+          load={(cursor) => {
+            if (cursor !== props.focus().cursor) {
+              request({ cursor });
             }
           }}
-          zoom={zoom}
-          pan={pan}
-          reset={reset}
         />
       </If>
       <If when={props.holding.price_scaled !== null || (data()?.total ?? 0) > 0}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <If
-              when={candles()}
-              else={
-                <Tabs
-                  label={tr("价格期间")}
-                  selected={props.focus().period}
-                  options={RANGES.map((p) => ({ ...p, id: `price-period-${p.value}` }))}
-                  onChange={(period) => {
-                    chosen.set(true);
-                    request({ period, cursor: null, span: 0, mode: "line" });
-                  }}
-                />
-              }
-            >
-              <Tabs
-                label={tr("K 线周期")}
-                selected={data()?.mode === "line" ? "day" : (data()?.mode ?? "day")}
-                options={INTERVALS.map((p) => ({ ...p, id: `price-interval-${p.value}` }))}
-                onChange={choose}
-              />
-            </If>
-          </View>
+        <Stack gap={0}>
           <If when={!!data()?.has_bars}>
-            <Action
-              id={candles() ? "price-mode-line" : "price-mode-candles"}
-              label={candles() ? tr("折线") : tr("K 线")}
-              variant="quiet"
-              size="compact"
-              run={() => choose(candles() ? "line" : interval())}
+            <Choice
+              quiet
+              controlKey="price-mode"
+              label={tr("图表")}
+              value={props.focus().mode ?? data()?.mode ?? "day"}
+              options={MODES}
+              onChange={(mode) => {
+                request({ mode, cursor: null });
+                props.remember(mode);
+              }}
             />
           </If>
-        </View>
-      </If>
-      <If when={moved()}>
-        <View style={{ alignItems: "center" }}>
-          <Action
-            id="price-reset"
-            label={tr("回到最新")}
-            variant="quiet"
-            size="compact"
-            run={reset}
-          />
-        </View>
+          <If when={line()}>
+            <Choice
+              quiet
+              controlKey="price-period"
+              label={tr("期间")}
+              value={props.focus().period}
+              options={ASSET_PERIODS}
+              onChange={(period) => request({ period, cursor: null })}
+            />
+          </If>
+        </Stack>
       </If>
     </Stack>
   );

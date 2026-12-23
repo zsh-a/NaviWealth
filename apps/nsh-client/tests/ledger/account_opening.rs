@@ -55,7 +55,7 @@ fn editing_a_debt_account_keeps_its_purpose_family_and_requires_a_name() -> Resu
         .layout("id:extension-action-account-record")?
         .unwrap()
         .bounds;
-    assert!(check.origin.y.0 + check.size.height.0 <= record.origin.y.0);
+    assert!(check.origin.x.0 + check.size.width.0 <= record.origin.x.0);
     assert!(check.size.height.0 >= 44.0 && record.size.height.0 >= 44.0);
     app.set_environment("default text", |e| e.font_scale = 1.0)?;
     app.wait_for("id:extension-action-account-edit-account")?;
@@ -101,6 +101,7 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     app.wait_for("text:Checking")?;
     common::tab::press(&mut app, "pane-assets", "id:extension-action-account-0")?;
     app.wait_for("id:extension-action-account-check-balance")?;
+    app.press_ready("id:extension-action-account-checks-toggle")?;
     app.press_ready("id:extension-action-account-backfill-opening")?;
     app.wait_for("label:Actual balance")?;
     app.press_ready("label:/^Date, /")?;

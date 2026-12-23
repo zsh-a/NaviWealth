@@ -270,24 +270,25 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     app.wait_for("task-sheet >> label:Price")?;
     app.press_ready("task-sheet >> label:Cancel")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    action(&mut app, "price-mode-candles")?;
-    app.wait_for("id:price-bar >> text:¥12")?;
+    // Saved bars open as daily candles.
+    app.wait_for("id:price-bar >> text:12")?;
+    app.wait_for("id:price-bar >> text:124")?;
     action(&mut app, "price-sources")?;
-    app.wait_for("id:price-sources >> text:124")?;
+    app.wait_for("id:price-sources >> text:/Volume 124$/")?;
     action(&mut app, "price-versions")?;
-    app.wait_for("id:close-version-0 >> text:124")?;
+    app.wait_for("id:close-version-0 >> text:/Volume 124$/")?;
     action(&mut app, "close-versions-more")?;
     scroll_to(&mut app, "close-versions", "id:close-version-7")?;
-    app.wait_for("id:close-version-7 >> text:123")?;
-    action(&mut app, "price-interval-week")?;
+    app.wait_for("id:close-version-7 >> text:/Volume 123$/")?;
+    app.press_ready("id:extension-control-price-mode-week")?;
     app.wait_for("text:/^From \\d+ trading days/")?;
     assert!(!app.shows("id:extension-action-price-versions"));
-    action(&mut app, "price-interval-month")?;
+    app.press_ready("id:extension-control-price-mode-month")?;
     // Only the newest daily revision contributes to the monthly volume.
     let sessions = i32::from(today().plus_days(-2).0.day()).min(11);
-    app.wait_for(&format!("text:{}", 123 * sessions + 1))?;
-    action(&mut app, "price-interval-day")?;
-    app.wait_for("id:price-sources >> text:124")?;
+    app.wait_for(&format!("text:/Volume {}$/", 123 * sessions + 1))?;
+    app.press_ready("id:extension-control-price-mode-day")?;
+    app.wait_for("id:price-sources >> text:/Volume 124$/")?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;

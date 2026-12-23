@@ -35,13 +35,13 @@ test("V5 native record and asset details", async () => {
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:Assets");
-    await app.waitFor("text:Holdings");
+    await app.waitFor("text:Investments");
     await app.scroll("text:Net worth", 360);
     await app.press("text:Wallet");
     await app.waitFor("id:native-assets-account");
     await app.screenshot(`.nsh/v5-account-${colorScheme}.png`);
     await app.press("label:Back");
-    await app.waitFor("text:Holdings");
+    await app.waitFor("text:Investments");
     const holding = "id:extension-action-holding-0";
     await app.waitFor(holding + " >> text:CSI 300 ETF");
     const row = app.layout(holding)!;

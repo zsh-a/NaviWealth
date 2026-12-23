@@ -809,6 +809,7 @@ pub fn proposal_page(session_id: String, proposal_id: String) -> NavPage {
     )
 }
 mod content;
+mod object_actions;
 pub(crate) use content::*;
 pub fn detail_page(id: String) -> NavPage {
     let ui = ReviewUi::new();

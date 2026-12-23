@@ -77,22 +77,14 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   };
   await historyDay("2026-12-04", "CNY 100.00");
   expect(app.accessibility("id:extension-control-history-period-all")?.selected).toBe(true);
-  expect(app.shows("id:extension-action-history-breakdown")).toBe(false);
   await app.press("id:extension-action-trend-reset");
   await historyDay("2026-12-05", "CNY 200.00");
   const week = "id:extension-control-history-period-week";
   await app.press(week);
   await app.waitFor("text:2 of 2 days");
-  for (const back of [() => app.press("label:Back"), () => app.back()]) {
-    await app.waitFor("id:extension-action-history-breakdown");
-    await app.press("id:extension-action-history-breakdown");
-    await app.waitFor("text:Sources of change");
-    await app.waitFor("label:CNY +100.00");
-    await back();
-    await app.waitFor("id:native-asset-history");
-    await historyDay("2026-12-05", "CNY 200.00");
-    expect(app.accessibility(week)?.selected).toBe(true);
-  }
+  await app.waitFor("text:Sources of change");
+  await app.waitFor("text:+¥100.00");
+  expect(app.accessibility(week)?.selected).toBe(true);
   await app.back();
   await app.waitUntil(() => app.accessibility("id:asset-net-worth")?.label === "CNY 100.00");
   await app.press("id:extension-action-trend-reset");
@@ -108,7 +100,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.waitFor("id:native-assets-account");
   await app.waitFor("text:Native test wallet");
   await app.waitFor("id:extension-action-account-check-balance");
-  expect(app.shows("id:extension-action-account-checks-toggle")).toBe(false);
+  await app.waitFor("text:Not checked yet");
   await app.back();
   await app.waitFor("label:CNY 200.00");
   await app.press("label:Today");
@@ -124,8 +116,8 @@ test("Assets history, single-account navigation and exchange rates", async () =>
     await app.waitUntil(() => app.accessibility(control)?.selected === true);
     await app.waitFor("id:trend-inspector");
   }
-  await app.press("id:extension-action-history-snapshots");
-  await app.waitFor("id:extension-action-snapshot-0");
+  await app.press("id:extension-action-history-daily");
+  await app.waitFor("id:extension-action-history-day-0");
   await app.back();
   const rates = "id:extension-action-tool-exchange-rates";
   await app.waitFor("id:extension-action-asset-tools");

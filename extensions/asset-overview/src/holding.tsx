@@ -8,7 +8,6 @@ import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import { type AssetPageProps, actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import {
   ActionRow,
-  Caption,
   Contributions,
   assetDate as dated,
   formatObservedTime,
@@ -19,9 +18,9 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, FocusBand, Hairline, IconMenu, QueryContent } from "naviwealth-sdk/ui";
-import type { JSX, ViewRef } from "nsh";
-import { computed, signal, View } from "nsh";
+import { ContinuousList, FocusBand, Hairline, QueryContent } from "naviwealth-sdk/ui";
+import type { JSX } from "nsh";
+import { signal } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
 import { tr } from "./i18n";
@@ -88,7 +87,7 @@ function Position(props: { data: Detail }): JSX.Element {
             ? "—"
             : nativePrice(data.average_price_scaled, currency),
         // The same color as the cost line in the chart.
-        tone: data.overlay.some((point) => point[0]) ? ("caution" as const) : undefined,
+        tone: holding.basis === "quote" ? ("caution" as const) : undefined,
       },
       ...(BigInt(data.realized_minor) === 0n
         ? []
@@ -140,35 +139,12 @@ function HoldingPage(props: {
   const data = () => props.data;
   const holding = () => data().holding;
   const sources = signal(false);
-  let sourceView: ViewRef | undefined;
   const caption = () => {
     const { binding, currency } = holding();
     return [binding?.symbol, binding && (MARKETS[binding.market] ?? binding.market), currency]
       .filter(Boolean)
       .join(" · ");
   };
-  const marks = computed(() =>
-    data().overlay.flatMap(([, trade], i) =>
-      trade ? [{ id: trade[0], kind: trade[1], day: data().trend[i].day }] : [],
-    ),
-  );
-  const costs = computed(
-    () =>
-      new Map(
-        data().overlay.flatMap(([cost], i) =>
-          cost ? [[data().trend[i].day, cost] as [string, string]] : [],
-        ),
-      ),
-  );
-  /** Trades of the day being looked at, one press from their receipt. */
-  const inspectedTrades = computed(() => {
-    const p = props.cursor.inspected();
-    if (!p) {
-      return [];
-    }
-    const from = p.bucket?.first ?? p.day;
-    return marks().filter((mark) => mark.day >= from && mark.day <= p.day);
-  });
   const quote = () => {
     const p = props.cursor.inspected();
     if (p) {
@@ -189,88 +165,19 @@ function HoldingPage(props: {
       .join(" · ");
   };
   const refresh = () => props.series.display()?.refresh;
-  const menu = () => [
-    {
-      icon: "chart" as const,
-      label: tr("更新价格"),
-      id: "holding-update-price",
-      run: () =>
-        props.run({ type: "update-price", day: props.cursor.inspected()?.day ?? data().day }),
-    },
-    {
-      icon: "info" as const,
-      label: tr("价格来源"),
-      id: "holding-price-sources",
-      run: () => {
-        sources.set(true);
-        sourceView?.reveal({ vertical: "center" });
-      },
-    },
-    {
-      icon: "pencil" as const,
-      label: tr("投资笔记"),
-      id: "investment-journal",
-      run: () => props.run({ type: "journal" }),
-    },
-    {
-      icon: "settings" as const,
-      label: tr("编辑标的"),
-      id: "holding-edit",
-      run: () => props.run({ type: "edit-holding" }),
-    },
-    ...(holding().binding
-      ? [
-          {
-            icon: "clock" as const,
-            label: tr("补全历史行情"),
-            id: "price-refresh",
-            disabled: refresh()?.state === "loading",
-            run: () => props.run({ type: "refresh-prices", period: props.focus().period }),
-          },
-        ]
-      : []),
-  ];
   return (
     <Stack testID="native-assets-holding" gap={20}>
       <PriceView
         holding={holding()}
+        caption={caption()}
         today={data().day}
         series={props.series}
         focus={props.focus}
         cursor={props.cursor}
-        marks={marks()}
-        costs={costs()}
+        marks={data().marks}
+        cost={data().average_price_scaled}
         remember={(mode) => props.run({ type: "chart-mode", mode })}
-      >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 8,
-            marginTop: -8,
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Caption text={caption()} />
-          </View>
-          <View style={{ marginRight: -12 }}>
-            <IconMenu icon="more" id="holding-more" label={tr("更多操作")} items={menu()} />
-          </View>
-        </View>
-      </PriceView>
-      <If when={inspectedTrades().length > 0}>
-        <Stack gap={0}>
-          {inspectedTrades().map((trade, index) => (
-            <ActionRow
-              label={KINDS[trade.kind]}
-              subtitle={dated(trade.day)}
-              id={`marker-${index}`}
-              run={() => props.run({ type: "open-trade", id: trade.id, day: trade.day })}
-            />
-          ))}
-        </Stack>
-      </If>
+      />
       <If when={data().trades.total > 0}>
         <Position data={data()} />
       </If>
@@ -307,30 +214,24 @@ function HoldingPage(props: {
           </ContinuousList>
         </Section>
       </If>
-      <View
-        ref={(node) => {
-          sourceView = node;
-        }}
-      >
-        <PriceSources
-          scope={props.scope}
-          active={props.active}
-          security={holding().id}
-          instrument={props.series.display()?.instrument}
-          point={props.cursor.point()}
-          summary={[
-            quote(),
-            refresh()?.state === "loading"
-              ? tr("正在刷新…")
-              : refresh()?.state === "failed"
-                ? tr("刷新失败")
-                : "",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-          open={sources}
-        />
-      </View>
+      <PriceSources
+        scope={props.scope}
+        active={props.active}
+        security={holding().id}
+        instrument={props.series.display()?.instrument}
+        point={props.cursor.point()}
+        summary={[
+          quote(),
+          refresh()?.state === "loading"
+            ? tr("正在刷新…")
+            : refresh()?.state === "failed"
+              ? tr("刷新失败")
+              : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        open={sources}
+      />
     </Stack>
   );
 }
@@ -338,7 +239,7 @@ function HoldingPage(props: {
 export function HoldingScreen(props: AssetPageProps & { id: string }): JSX.Element {
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
-  const focus = signal<PriceWindow>({ period: "month", cursor: null, span: 0 });
+  const focus = signal<PriceWindow>({ period: "month", cursor: null });
   const series = useQuery<NaviExtension.ValuationSeriesResult>(
     EXT,
     () => props.scope,
@@ -346,16 +247,13 @@ export function HoldingScreen(props: AssetPageProps & { id: string }): JSX.Eleme
     active,
     () => props.id,
   );
-  // Candles always reach across every saved day; so do their trade marks.
-  const period = () =>
-    (series.display()?.mode ?? "line") === "line" ? focus().period : ("all" as const);
   const trades = useInfiniteQuery(
     EXT,
     () => props.scope,
     (page) => ({
       type: "holding-detail",
       id: props.id,
-      period: period(),
+      period: "month",
       trades: page,
       prices: { offset: 0, limit: 1 },
     }),
@@ -364,7 +262,7 @@ export function HoldingScreen(props: AssetPageProps & { id: string }): JSX.Eleme
     (data: Detail) => data.trades,
     () => "holding",
   );
-  const cursor = usePriceCursor(series, focus);
+  const cursor = usePriceCursor(series);
   return actionOwner(props, native, () => (
     <QueryContent
       query={trades}

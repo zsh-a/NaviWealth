@@ -102,21 +102,6 @@ pub fn asset_history_cursor(params: &BTreeMap<String, RouteParam>, today: Date) 
     civil(day).filter(|day| params.len() == 1 && *day <= today)
 }
 
-/// The changes frame may explain only its own two endpoints.
-pub(crate) fn changes_scope(
-    manifest: &Manifest,
-    scope: &Scope,
-    today: Date,
-) -> Option<(Date, Date)> {
-    let Scope::Feature { route, params } = scope else {
-        return None;
-    };
-    if manifest.entry_point(EntryPointKind::AssetChanges) != Some(route.as_str()) {
-        return None;
-    }
-    asset_history_params(params, today)?.filter(|(from, to)| from < to)
-}
-
 pub(crate) fn asset_history_scope(
     manifest: &Manifest,
     scope: &Scope,
@@ -793,16 +778,18 @@ mod tests {
     }
 
     fn manifest() -> Manifest {
-        Manifest::parse(r#"{
+        Manifest::parse(
+            r#"{
             "id":"asset-test","name":"Asset Test","version":"1.0.0","api":"4",
             "slots":["extension-page"],"page_tab":"assets",
             "permissions":["read-asset-history","read-portfolio"],
             "entry_points":[{"kind":"asset-history","route":"history"},
-                {"kind":"asset-history-at","route":"history-at"},{"kind":"asset-changes","route":"changes"}],
+                {"kind":"asset-history-at","route":"history-at"}],
             "routes":[{"id":"history","title":"History","params":{"from":"text","to":"text"}},
-                {"id":"history-at","title":"History","params":{"day":"day"}},
-                {"id":"changes","title":"Sources","params":{"from":"day","to":"day"}}]
-        }"#).unwrap()
+                {"id":"history-at","title":"History","params":{"day":"day"}}]
+        }"#,
+        )
+        .unwrap()
     }
     fn history_scope(from: &str, to: &str) -> Scope {
         Scope::Feature {
@@ -857,7 +844,7 @@ mod tests {
             .retain(|p| *p != Permission::ReadAssetHistory);
         assert!(manifest.check().is_err());
         let mut manifest = self::manifest();
-        manifest.entry_points[2].route = manifest.entry_points[1].route.clone();
+        manifest.entry_points[1].route = manifest.entry_points[0].route.clone();
         assert!(manifest.check().is_err());
     }
 
@@ -914,7 +901,7 @@ mod tests {
     }
 
     #[test]
-    fn cursor_opens_full_history_but_a_changes_frame_only_explains_its_pair() {
+    fn cursor_opens_full_history_and_explains_the_range_it_shows() {
         let manifest = manifest();
         let grant = [Permission::ReadAssetHistory];
         let full = effect(Query::AssetHistory {
@@ -937,14 +924,7 @@ mod tests {
                     .is_err()
             );
         }
-        let pair = inputs(Scope::Feature {
-            route: "changes".into(),
-            params: BTreeMap::from([
-                ("from".into(), RouteParam::Text("2026-12-02".into())),
-                ("to".into(), RouteParam::Text("2026-12-04".into())),
-            ]),
-        });
-        assert!(full.check_context(&manifest, &grant, &pair, None).is_err());
+        // The same frame explains the range it shows, and nothing outside it.
         let details = |period, end: &str| {
             effect(Query::AssetHistoryBreakdown {
                 period,
@@ -952,32 +932,18 @@ mod tests {
                 page: page(),
             })
         };
-        let exact = details(AssetHistoryPeriod::Comparison, "2026-12-04");
-        exact.check_context(&manifest, &grant, &pair, None).unwrap();
-        assert!(exact.check_context(&manifest, &grant, &day, None).is_err());
-        assert!(exact.check_context(&manifest, &[], &pair, None).is_err());
+        details(AssetHistoryPeriod::All, "2026-12-04")
+            .check_context(&manifest, &grant, &day, None)
+            .unwrap();
+        assert!(
+            details(AssetHistoryPeriod::Comparison, "2026-12-04")
+                .check_context(&manifest, &grant, &day, None)
+                .is_err()
+        );
         assert!(
             details(AssetHistoryPeriod::All, "2026-12-04")
-                .check_context(&manifest, &grant, &pair, None)
+                .check_context(&manifest, &[], &day, None)
                 .is_err()
-        );
-        assert!(
-            details(AssetHistoryPeriod::Comparison, "2026-12-03")
-                .check_context(&manifest, &grant, &pair, None)
-                .is_err()
-        );
-        assert!(
-            owner_action(
-                Command::AssetHistoryAction {
-                    target: AssetHistoryAction::Refresh {
-                        period: AssetHistoryPeriod::All
-                    }
-                },
-                &manifest,
-                &grant,
-                &pair
-            )
-            .is_err()
         );
     }
 

@@ -51,17 +51,22 @@ export type HeroHistory = {
   trend: NaviExtension.PortfolioHistoryPoint[];
 };
 
+/** The day a range is measured from; the complete history has none. */
+export function periodStart(period: HeroPeriod, today: string): string | null {
+  return period === "all"
+    ? null
+    : period === "year-to-date"
+      ? shiftDay(`${today.slice(0, 4)}-01-01`, -1)
+      : shiftDay(today, -SPAN[period]);
+}
+
 /** A year or less is read daily; the complete history arrives sampled. */
 export function heroQuery(period: HeroPeriod, today: string): NaviExtension.Query {
   const one = { offset: 0, limit: 1 };
-  if (period === "all") {
-    return { type: "asset-history", period, page: one, gaps: one };
-  }
-  const from =
-    period === "year-to-date"
-      ? shiftDay(`${today.slice(0, 4)}-01-01`, -1)
-      : shiftDay(today, -SPAN[period]);
-  return { type: "portfolio-history", from, to: today };
+  const from = periodStart(period, today);
+  return from === null
+    ? { type: "asset-history", period: "all", page: one, gaps: one }
+    : { type: "portfolio-history", from, to: today };
 }
 
 export function heroHistory(
@@ -188,7 +193,6 @@ export function HistoryOverview(props: {
       <If when={props.available}>
         {safe() ? (
           <InteractiveTrend
-            formatDifference={(v) => displayAmount(v, "CNY", true)}
             label={tr("净资产走势")}
             height={104}
             points={chart()}
@@ -304,6 +308,14 @@ export function HistoryPage(props: {
       historical() && before?.day === shiftDay(end.day, -1) && before.exact
         ? { day: before.day, minor: before.exact, label: tr("当日") }
         : { day: start.day, minor: start.net_minor, label: undefined };
+    const { period, to } = data();
+    const whole =
+      !historical() &&
+      period !== "comparison" &&
+      period !== "day" &&
+      start.day === periodStart(period, to)
+        ? ASSET_PERIODS.find((item) => item.value === period)?.label
+        : undefined;
     const delta =
       from.label || historical()
         ? (BigInt(end.net_minor) - BigInt(from.minor)).toString()
@@ -317,7 +329,7 @@ export function HistoryPage(props: {
         baseline={from.minor}
         day={end.day}
         currency="CNY"
-        label={from.label}
+        label={from.label ?? whole}
       />
     );
   };
@@ -354,7 +366,6 @@ export function HistoryPage(props: {
         <>
           <If when={drawable()}>
             <InteractiveTrend
-              formatDifference={(v) => displayAmount(v, "CNY", true)}
               label={tr("资产估算趋势")}
               height={200}
               points={points()}

@@ -14,11 +14,9 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignIcon,
   DesignText,
-  DisclosureChevron,
   FocusBand,
   Hairline,
   pressed,
-  Reveal,
   reflowOnChange,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
@@ -32,6 +30,7 @@ import {
   HistoryOverview,
   observedHistory,
   type PeriodComparison,
+  periodStart,
 } from "./history";
 import { tr } from "./i18n";
 
@@ -39,8 +38,6 @@ type Portfolio = NaviExtension.PortfolioSummary;
 
 export type HeroProps = {
   data: Portfolio;
-  scope: NaviExtension.Scope;
-  active: boolean;
   /** The displayed range, which trails `period` while a new one is read. */
   history: HeroHistory | undefined;
   period: HeroPeriod;
@@ -53,6 +50,14 @@ export type HeroProps = {
   todayChange: NaviExtension.AssetHistoryBreakdownResult | null;
 };
 
+/** The full history opens on the range being read here. */
+function historyRange(period: HeroPeriod, today: string): NaviExtension.Command {
+  const from = periodStart(period, today);
+  return from === null
+    ? { type: "open-asset-tool", tool: "asset-history-all" }
+    : { type: "open-page", route: "history", params: { from, to: today } };
+}
+
 function knownBalance(data: Portfolio): boolean {
   return (
     data.has_values &&
@@ -62,91 +67,37 @@ function knownBalance(data: Portfolio): boolean {
   );
 }
 
-/** One change stands under the total: the selected range's. Today's own change
- * and its sources open beneath it, and lead only while no range is known. */
-function TodayChange(props: {
-  result: NaviExtension.AssetHistoryBreakdownResult | null;
+/** The range's change, and today's own beside it, on one line. */
+function Changes(props: {
+  today: NaviExtension.AssetHistoryBreakdownResult | null;
   period: JSX.Element;
 }) {
-  const expanded = signal(false);
-  return () => {
-    const result = props.result;
-    const c = result?.contributions;
-    if (result?.status !== "complete" || result.change_minor === null || !c) {
-      return props.period;
-    }
-    const sum = (...values: string[]) => values.reduce((total, v) => total + BigInt(v), 0n);
-    const change = BigInt(result.change_minor);
-    const parts = [
-      [tr("行情"), sum(c.investment_minor, c.exchange_minor)],
-      [tr("收支"), sum(c.income_minor, c.spending_minor)],
-      [tr("其他"), sum(c.openings_minor, c.adjustments_minor)],
-    ].filter(([, value]) => value !== 0n) as [string, bigint][];
-    if (change === 0n && !parts.length) {
-      return props.period;
-    }
-    const tone = (value: bigint) => (value > 0n ? "gain" : value < 0n ? "loss" : "muted");
-    const today = parts.length === 1 ? tr("今日 · %{source}", { source: parts[0][0] }) : tr("今日");
-    const rows: [string, bigint][] = [
-      ...(props.period ? ([[today, change]] as [string, bigint][]) : []),
-      ...(parts.length > 1 ? parts : []),
-    ];
-    const lead = props.period ?? (
-      <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
-        <DesignText variant="subhead" tone="muted">
-          {today}
-        </DesignText>
-        <DesignText numeric variant="subhead" tone={tone(change)}>
-          {displayAmount(change.toString(), "CNY", true)}
-        </DesignText>
-      </View>
-    );
-    return (
-      <View testID="asset-today-change">
-        <Reveal
-          open={rows.length > 0 && expanded()}
-          gap={4}
-          content={
-            <Stack gap={6}>
-              {rows.map(([label, value]) => (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    justifyContent: "space-between",
-                    flexWrap: "wrap",
-                    gap: 6,
-                  }}
-                >
-                  <Caption text={label} />
-                  <DesignText numeric variant="subhead" tone={tone(value)}>
-                    {displayAmount(value.toString(), "CNY", true)}
-                  </DesignText>
-                </View>
-              ))}
-            </Stack>
-          }
-        >
-          <Button
-            testID="extension-action-today-change"
-            accessibilityState={{ expanded: rows.length > 0 && expanded() }}
-            disabled={!rows.length}
-            onPress={() => expanded.set(!expanded())}
-            activeStyle={pressed("row")}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              minHeight: rows.length ? 40 : 0,
-              backgroundColor: "transparent",
-            }}
-          >
-            <View style={{ flexShrink: 1 }}>{lead}</View>
-            {rows.length > 0 && <DisclosureChevron expanded={expanded()} size={13} />}
-          </Button>
-        </Reveal>
-      </View>
-    );
+  const today = () => {
+    const result = props.today;
+    return result?.status === "complete" && result.change_minor && result.change_minor !== "0"
+      ? result.change_minor
+      : null;
   };
+  return (
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 12 }}>
+      {props.period}
+      <If when={today()}>
+        {(value) => (
+          <View
+            testID="asset-today-change"
+            style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}
+          >
+            <DesignText variant="subhead" tone="muted">
+              {tr("今日")}
+            </DesignText>
+            <DesignText numeric variant="subhead" tone={value().startsWith("-") ? "loss" : "gain"}>
+              {displayAmount(value(), "CNY", true)}
+            </DesignText>
+          </View>
+        )}
+      </If>
+    </View>
+  );
 }
 
 export function PortfolioTotals(props: HeroProps): JSX.Element {
@@ -240,7 +191,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                             route: "history-at",
                             params: { day: past()?.day ?? "" },
                           }
-                        : { type: "open-asset-tool", tool: "asset-history" },
+                        : historyRange(props.period, data().day),
                     )
                   }
                   activeStyle={pressed("row")}
@@ -299,7 +250,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                   </View>
                 ) : (
                   <View onLayout={(event) => changeHeight.set(event.bounds.size.height)}>
-                    <TodayChange result={props.todayChange} period={change()} />
+                    <Changes today={props.todayChange} period={change()} />
                   </View>
                 )}
               </View>
@@ -330,7 +281,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
               sharedTitle="asset:history"
               label={tr("查看净资产历史")}
               id="hero-full-history"
-              run={{ type: "open-asset-tool", tool: "asset-history" }}
+              run={historyRange(props.period, data().day)}
             />
           )}
           {past() && (
@@ -378,53 +329,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
           )}
         </FocusBand>
       </View>
-      <View style={{ gap: 4, paddingTop: 6 }}>
-        {known() && data().debts.total > 0 && <PortfolioBalance data={data()} />}
-        <AllocationOverview
-          scope={props.scope}
-          active={props.active}
-          allocation={data().allocation}
-        />
-      </View>
+      <AllocationOverview allocation={data().allocation} />
     </Section>
   );
-}
-
-/** Both sides of the total on one quiet line, above how the assets are split. */
-function PortfolioBalance(props: { data: Portfolio }): JSX.Element {
-  return () => {
-    const { data } = props;
-    const partial = data.missing_currencies.length > 0;
-    const assetsKnown =
-      data.cash_subtotal.minor !== null ||
-      data.holdings_subtotal.minor !== null ||
-      (data.cash_subtotal.missing_currencies.length === 0 &&
-        data.holdings_subtotal.missing_currencies.length === 0);
-    const debtKnown =
-      data.debt_subtotal.minor !== null || data.debt_subtotal.missing_currencies.length === 0;
-    const balances = [
-      {
-        label: partial ? tr("可折算资产合计") : tr("资产合计"),
-        amount: assetsKnown ? displayAmount(data.assets_minor, data.currency) : "—",
-      },
-      {
-        label: partial ? tr("可折算负债合计") : tr("负债合计"),
-        amount: debtKnown ? displayAmount(data.debt_minor, data.currency) : "—",
-      },
-    ];
-    return (
-      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 20, rowGap: 4 }}>
-        {balances.map((row) => (
-          <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
-            <DesignText variant="caption" tone="muted">
-              {row.label}
-            </DesignText>
-            <DesignText numeric variant="callout">
-              {row.amount}
-            </DesignText>
-          </View>
-        ))}
-      </View>
-    );
-  };
 }

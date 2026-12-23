@@ -236,25 +236,8 @@ impl Command {
             }
             Command::AssetHistoryAction { target } => {
                 let today = civil(&inputs.today).ok_or("invalid history day")?;
-                let comparison = if let Some(range) = changes_scope(manifest, &inputs.scope, today)
-                {
-                    match target {
-                        AssetHistoryAction::OpenHolding {
-                            period: AssetHistoryPeriod::Comparison,
-                            end,
-                            ..
-                        }
-                        | AssetHistoryAction::OpenTransaction {
-                            period: AssetHistoryPeriod::Comparison,
-                            end,
-                            ..
-                        } if civil(end) == Some(range.1) => Some(range),
-                        _ => return Err("action outside selected breakdown".into()),
-                    }
-                } else {
-                    asset_history_scope(manifest, &inputs.scope, today)
-                        .ok_or("asset history action requires exact feature scope")?
-                };
+                let comparison = asset_history_scope(manifest, &inputs.scope, today)
+                    .ok_or("asset history action requires exact feature scope")?;
                 target.check_scope(today, comparison)?;
             }
             Command::ValuationAction { target } => {

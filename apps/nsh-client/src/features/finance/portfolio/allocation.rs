@@ -1,10 +1,6 @@
 //! Exact positive asset allocation for the portfolio host capability.
 //! Missing rates and non-positive balances never distort percentage shares.
 
-#[cfg(test)]
-use crate::{features::finance::ledger as finance, infrastructure::clock};
-#[cfg(test)]
-use navi_finance::journal;
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
     currency::{self, Currency, FxRate},
@@ -40,20 +36,18 @@ pub(crate) enum SliceKey {
     Currency(Currency),
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum AssetIdentity {
-    Account(Account),
-    Holding(String),
+/// How many assets share a bucket, and their exact sum.
+#[derive(Default)]
+struct Bucket {
+    members: usize,
+    cny: i128,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct AllocationItem {
-    pub label: String,
-    pub native_amount: i64,
-    pub currency: Currency,
-    pub cny_amount: i64,
-    pub identity: AssetIdentity,
-    pub at_cost: bool,
+impl Bucket {
+    fn add(&mut self, cny: i64) {
+        self.members += 1;
+        self.cny += i128::from(cny);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,7 +55,7 @@ pub(crate) struct AllocationSlice {
     pub key: SliceKey,
     pub cny_amount: i64,
     pub share_tenths: u16,
-    pub items: Vec<AllocationItem>,
+    pub members: usize,
 }
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Allocation {
@@ -75,20 +69,6 @@ pub(crate) struct Allocation {
 }
 
 impl Allocation {
-    #[cfg(test)]
-    pub(crate) fn compute() -> Result<Self, String> {
-        let entries = finance::transactions_snapshot();
-        let book = finance::holdings_snapshot();
-        let rates = finance::rates_snapshot();
-        let purposes = finance::purposes_snapshot();
-        let day = clock::today().0;
-        let balances =
-            journal::own_balances_checked(entries.iter().filter(|entry| entry.at.date() <= day))
-                .map_err(|_| "allocation account balance exceeds native money range")?;
-        let positions = super::current::ranked_holdings(&book, &rates, day)?;
-        Self::from_values(&balances, &positions.open, &rates, &purposes, day)
-    }
-
     /// Positive asset allocation from the exact same current balances and
     /// positions used by the native valuation. Missing rates are explicit;
     /// arithmetic failures never turn into fabricated empty allocations.
@@ -106,8 +86,8 @@ impl Allocation {
             }
         };
 
-        let mut type_buckets: BTreeMap<TypeBucket, Vec<AllocationItem>> = BTreeMap::new();
-        let mut currency_buckets: BTreeMap<Currency, Vec<AllocationItem>> = BTreeMap::new();
+        let mut type_buckets: BTreeMap<TypeBucket, Bucket> = BTreeMap::new();
+        let mut currency_buckets: BTreeMap<Currency, Bucket> = BTreeMap::new();
         let mut negative_asset_accounts = 0usize;
         let mut negative_balances = BTreeMap::new();
         let mut debt_by_currency: BTreeMap<Currency, i128> = BTreeMap::new();
@@ -140,19 +120,11 @@ impl Allocation {
                         continue;
                     }
                     let purpose = purposes.get(account).copied();
-                    let item = AllocationItem {
-                        label: crate::i18n::money_format::account_label(account),
-                        native_amount: value,
-                        currency: cur,
-                        cny_amount,
-                        identity: AssetIdentity::Account(account.clone()),
-                        at_cost: false,
-                    };
                     type_buckets
                         .entry(TypeBucket::from_purpose(purpose))
                         .or_default()
-                        .push(item.clone());
-                    currency_buckets.entry(cur).or_default().push(item);
+                        .add(cny_amount);
+                    currency_buckets.entry(cur).or_default().add(cny_amount);
                 }
                 AccountKind::Liabilities if value != 0 => {
                     *debt_by_currency.entry(account.currency()).or_default() -= i128::from(value);
@@ -179,19 +151,11 @@ impl Allocation {
             if cny_amount <= 0 {
                 continue;
             }
-            let item = AllocationItem {
-                label: security.name.clone(),
-                native_amount: native,
-                currency: cur,
-                cny_amount,
-                identity: AssetIdentity::Holding(security.id.clone()),
-                at_cost: position.value.is_none(),
-            };
             type_buckets
                 .entry(TypeBucket::Holdings)
                 .or_default()
-                .push(item.clone());
-            currency_buckets.entry(cur).or_default().push(item);
+                .add(cny_amount);
+            currency_buckets.entry(cur).or_default().add(cny_amount);
         }
 
         let mut debt_cny = 0_i128;
@@ -208,43 +172,32 @@ impl Allocation {
                 );
             }
         }
-        let build_slices =
-            |map: Vec<(SliceKey, Vec<AllocationItem>)>| -> Result<Vec<AllocationSlice>, String> {
-                let mut slices = map
-                    .into_iter()
-                    .map(|(key, mut items)| {
-                        items.sort_by(|a, b| {
-                            b.cny_amount
-                                .cmp(&a.cny_amount)
-                                .then_with(|| a.label.cmp(&b.label))
-                        });
-                        let sum = items
-                            .iter()
-                            .map(|item| i128::from(item.cny_amount))
-                            .sum::<i128>();
-                        let cny_amount = i64::try_from(sum)
-                            .map_err(|_| "allocation slice exceeds native money range")?;
-                        Ok(AllocationSlice {
-                            key,
-                            cny_amount,
-                            share_tenths: 0,
-                            items,
-                        })
+        let build_slices = |map: Vec<(SliceKey, Bucket)>| -> Result<Vec<AllocationSlice>, String> {
+            let mut slices = map
+                .into_iter()
+                .map(|(key, bucket)| {
+                    Ok(AllocationSlice {
+                        key,
+                        cny_amount: i64::try_from(bucket.cny)
+                            .map_err(|_| "allocation slice exceeds native money range")?,
+                        share_tenths: 0,
+                        members: bucket.members,
                     })
-                    .collect::<Result<Vec<_>, String>>()?;
-                slices.sort_by_key(|slice| std::cmp::Reverse(slice.cny_amount));
-                Ok(slices)
-            };
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            slices.sort_by_key(|slice| std::cmp::Reverse(slice.cny_amount));
+            Ok(slices)
+        };
         let mut by_type = build_slices(
             type_buckets
                 .into_iter()
-                .map(|(key, items)| (SliceKey::Type(key), items))
+                .map(|(key, bucket)| (SliceKey::Type(key), bucket))
                 .collect(),
         )?;
         let mut by_currency = build_slices(
             currency_buckets
                 .into_iter()
-                .map(|(key, items)| (SliceKey::Currency(key), items))
+                .map(|(key, bucket)| (SliceKey::Currency(key), bucket))
                 .collect(),
         )?;
         let total = i64::try_from(

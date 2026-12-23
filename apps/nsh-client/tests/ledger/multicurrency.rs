@@ -333,10 +333,8 @@ fn short_history_names_the_first_convertible_day_in_its_change() -> Result<(), S
         "id:extension-action-hero-full-history",
     )?;
     app.wait_for(&comparison)?;
-    action(&mut app, "history-breakdown")?;
     app.wait_for("text:Opening entries")?;
     app.wait_for("text:+¥7,000.00")?;
-    app.press_ready("label:Back")?;
     assert!(!app.shows("text:/^缺少 USD 汇率/"));
     app.wait_for("label:Period: Last 30 days")?;
     app.press_ready("label:Period: Last 30 days")?;

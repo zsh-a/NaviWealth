@@ -15,10 +15,16 @@ use crate::{
     record_query::{exact_time, own_account},
 };
 
-pub type HoldingOverlay = (Option<String>, Option<(String, String)>);
+/// One day's trade of one kind, for the marks on a price chart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingMark {
+    pub day: String,
+    pub kind: String,
+}
+pub const MAX_HOLDING_MARKS: usize = 240;
 
-/// Prices and pages use up to 93,424 bytes, plus a monthly overlay (at most
-/// 30 observed days with a trade identity and the closing unit cost):
+/// Prices and pages use up to 93,424 bytes, plus 240 trade marks of 40 bytes:
 /// up to 106 price observations (trend90 + page16, 711 bytes each),
 /// 16 trades (955 each), binding, valuation and provenance.
 pub const MAX_HOLDING_DETAIL_RESULT_BYTES: usize = 112 * 1024;
@@ -54,8 +60,8 @@ pub struct HoldingDetailResult {
     pub to: String,
     pub prices: Page<HoldingPricePoint>,
     pub trend: Vec<HoldingPricePoint>,
-    /// Monthly trend only. Aligned closing cost and last trade on each observed day.
-    pub overlay: Vec<HoldingOverlay>,
+    /// The newest trade days, latest first, whatever the period.
+    pub marks: Vec<HoldingMark>,
     pub trades: Page<HoldingTrade>,
 }
 
@@ -102,10 +108,17 @@ pub struct HoldingTrade {
     pub cash_account: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordTrade {
+    Buy,
+    Sell,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HoldingAction {
-    Record {},
+    Record { kind: RecordTrade },
     Alert {},
     Journal {},
     EditHolding {},
@@ -162,18 +175,15 @@ impl HoldingPeriod {
         *self == Self::Month
     }
 
-    pub(crate) fn expected_start(self, today: Date) -> Option<Date> {
+    /// The day a range is measured from: N days ago, so every page and the
+    /// overview compare against the same valuation.
+    pub fn expected_start(self, today: Date) -> Option<Date> {
         match self {
-            Self::Week => Some(today.saturating_sub(Span::new().days(6))),
-            Self::Month => Some(today.saturating_sub(Span::new().days(29))),
-            Self::Quarter => Some(today.saturating_sub(Span::new().days(89))),
+            Self::Week => Some(today.saturating_sub(Span::new().days(7))),
+            Self::Month => Some(today.saturating_sub(Span::new().days(30))),
+            Self::Quarter => Some(today.saturating_sub(Span::new().days(90))),
             Self::YearToDate => Some(today.first_of_year().yesterday().unwrap_or(Date::MIN)),
-            Self::Year => Some(
-                today
-                    .checked_sub(Span::new().years(1))
-                    .and_then(Date::tomorrow)
-                    .unwrap_or(Date::MIN),
-            ),
+            Self::Year => Some(today.checked_sub(Span::new().years(1)).unwrap_or(Date::MIN)),
             Self::All => None,
         }
     }
@@ -400,24 +410,14 @@ impl HoldingDetailResult {
         if self.trend.len() != self.prices.total.min(90) as usize {
             return Err("holding trend must contain bounded actual observations".into());
         }
-        if !self.overlay.is_empty()
-            && (self.period != HoldingPeriod::Month
-                || self.overlay.len() != self.trend.len()
-                || self.overlay.len() > 30)
+        if self.marks.len() > MAX_HOLDING_MARKS
+            || self.marks.iter().any(|mark| {
+                civil(&mark.day).is_none_or(|date| date > day)
+                    || !matches!(mark.kind.as_str(), "opening" | "buy" | "sell" | "dividend")
+            })
+            || self.marks.windows(2).any(|pair| pair[0].day < pair[1].day)
         {
-            return Err("invalid holding overlay length".into());
-        }
-        for (cost, trade) in &self.overlay {
-            if cost
-                .as_ref()
-                .is_some_and(|v| !amount(v).is_ok_and(|n| n >= 0))
-                || trade.as_ref().is_some_and(|(id, kind)| {
-                    !trade_id(id)
-                        || !matches!(kind.as_str(), "opening" | "buy" | "sell" | "dividend")
-                })
-            {
-                return Err("invalid holding overlay".into());
-            }
+            return Err("invalid holding marks".into());
         }
         let mut trend_days = BTreeMap::new();
         let mut prior = None;
@@ -560,9 +560,9 @@ pub(crate) mod tests {
             "day":"2026-12-06","holding":{"id":"stock-1","name":"Stock","currency":"USD","quantity_scaled":"2000000","cost_minor":"2500","value_minor":"3000","unrealized_minor":"500","unrealized_tenths":"200","binding":{"market":"us_stock","symbol":"ABC","currency":"USD"},"quote_day":"2026-12-05","price_scaled":"15000000","quote_source":"tencent","previous_close":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"manual"},
             "average_price_scaled":"12500000","realized_minor":"-100","dividends_minor":"200","closed_at":null,"realized_total_minor":"100",
             "quote_observation":{"observed_at":"2026-12-05T13:30:00Z","previous_close":false,"earlier":true},
-            "period":"month","from":"2026-11-07","to":"2026-12-06",
+            "period":"month","from":"2026-11-06","to":"2026-12-06",
             "prices":{"offset":0,"limit":16,"total":3,"items":points.iter().rev().collect::<Vec<_>>()},
-            "trend":points,"overlay":[],
+            "trend":points,"marks":[],
             "trades":{"offset":0,"limit":16,"total":2,"items":[
                 {"id":"div-1","day":"2026-12-04","time":"08:30:00","kind":"dividend","quantity_scaled":"0","price_scaled":"0","amount_minor":"200","fee_minor":"0","settlement_minor":"200","cash_account":"资产/USD:Bank"},
                 {"id":"buy-1","day":"2026-11-08","time":"09:30:00","kind":"buy","quantity_scaled":"2000000","price_scaled":"12000000","amount_minor":"0","fee_minor":"100","settlement_minor":"-2500","cash_account":"资产/USD:Bank"}
@@ -591,7 +591,7 @@ pub(crate) mod tests {
                 json!("2026-12-05T13:30:00"),
             ),
             ("/period", json!("week")),
-            ("/from", json!("2026-11-06")),
+            ("/from", json!("2026-11-07")),
             ("/trend/0/day", json!("2026-12-06")),
             ("/trend/2/price_scaled", json!("15000001")),
             ("/trend/2/source", json!("manual")),
@@ -761,7 +761,8 @@ pub(crate) mod tests {
             );
         }
         assert!(
-            serde_json::from_value::<HoldingAction>(json!({"type":"record","id":"other"})).is_err()
+            serde_json::from_value::<HoldingAction>(json!({"type":"record","kind":"dividend"}))
+                .is_err()
         );
         let invalid = Effect::Command {
             command: Command::HoldingAction {
@@ -789,7 +790,7 @@ pub(crate) mod tests {
         let today = civil(&result.day).unwrap();
         let first = today.checked_sub(Span::new().days(89)).unwrap();
         result.period = HoldingPeriod::Quarter;
-        result.from = first.to_string();
+        result.from = first.yesterday().unwrap().to_string();
         result.trend = (0..90)
             .map(|offset| HoldingPricePoint {
                 day: first

@@ -121,7 +121,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
                 | SNAPSHOTS
         }
         Query::Portfolio { .. } => FINANCIAL | PRICES | ARCHIVE,
-        Query::PortfolioAllocation { .. } | Query::AssetArchive { .. } => FINANCIAL,
+        Query::AssetArchive { .. } => FINANCIAL,
         Query::PortfolioHistory { .. }
         | Query::AssetHistory { .. }
         | Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES,

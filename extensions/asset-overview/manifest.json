@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "api": "4",
   "slots": [
     "extension-page"
@@ -63,15 +63,6 @@
       }
     },
     {
-      "id": "changes",
-      "title": "资产变化来源",
-      "title_en": "Sources of change",
-      "params": {
-        "from": "day",
-        "to": "day"
-      }
-    },
-    {
       "id": "snapshot",
       "title": "快照明细",
       "title_en": "Snapshot details",
@@ -96,10 +87,6 @@
     {
       "kind": "asset-history-at",
       "route": "history-at"
-    },
-    {
-      "kind": "asset-changes",
-      "route": "changes"
     },
     {
       "kind": "snapshot-detail",

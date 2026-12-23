@@ -10,17 +10,20 @@ import {
   assetDate as dated,
   Facts,
   HistoryDisclosure,
+  InfoRow,
   InteractiveTrend,
   MoneyMetric,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { shiftDay } from "naviwealth-sdk/dates";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline, seriesSelection } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
+import { Comparison, type PeriodComparison } from "./history";
 import { tr } from "./i18n";
 
 type Detail = NaviExtension.AccountDetailResult;
@@ -43,19 +46,43 @@ const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
 function AccountSummary(props: { data: Detail; inspection: Inspection | null }): JSX.Element {
   return () => {
     const { account, trend, change_30d_minor } = props.data;
-    const month = (props.data.period ?? "month") === "month";
+    const period = props.data.period ?? "month";
     const selected = trend.find(
       (row) =>
         row.day === props.inspection?.day && row.day !== trend.at(-1)?.day && row.minor !== null,
     );
     const first = trend.find((row) => row.minor !== null);
-    const shown = selected ?? (month ? undefined : trend.at(-1));
-    const change =
-      shown && shown.minor !== null && first?.minor != null
-        ? shown === first
-          ? null
-          : (BigInt(shown.minor) - BigInt(first.minor)).toString()
-        : change_30d_minor;
+    const end = selected ?? trend.at(-1);
+    /** The whole range by name, or the days it was really observed on. */
+    const change = (): PeriodComparison | null => {
+      if (!end?.minor) {
+        return null;
+      }
+      const against = (day: string, minor: string, label?: string) => ({
+        value: (BigInt(end.minor ?? "0") - BigInt(minor)).toString(),
+        from: day,
+        baseline: minor,
+        day: end.day,
+        currency: account.currency,
+        label,
+      });
+      const named = ASSET_PERIODS.find((item) => item.value === period)?.label;
+      if (!selected && period === "month" && change_30d_minor !== null) {
+        return against(
+          shiftDay(end.day, -30),
+          (BigInt(end.minor) - BigInt(change_30d_minor)).toString(),
+          named,
+        );
+      }
+      return !first?.minor || first.day === end.day
+        ? null
+        : against(
+            first.day,
+            first.minor,
+            !selected && period !== "all" && first === trend[0] ? named : undefined,
+          );
+    };
+    const compared = change();
     const { purpose } = account;
     const currency = account.currency;
     return (
@@ -98,22 +125,8 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
           </DesignText>
         ) : (
           <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
-            {!shown && change !== null && <Caption text={tr("较 30 天前")} />}
-            {change !== null && (
-              <DesignText
-                variant="callout"
-                numeric
-                tone={BigInt(change) > 0n ? "gain" : BigInt(change) < 0n ? "loss" : "muted"}
-              >
-                {shown && first
-                  ? tr("较 %{day}：%{v}", {
-                      day: dated(first.day),
-                      v: displayAmount(change, currency, true),
-                    })
-                  : displayAmount(change, currency, true)}
-              </DesignText>
-            )}
-            {selected && change === null && <Caption text={tr("区间起点")} />}
+            {compared && <Comparison {...compared} />}
+            {selected && !compared && <Caption text={tr("区间起点")} />}
             {!selected && (
               <Caption
                 text={
@@ -135,13 +148,41 @@ function AccountRecords(props: {
   checks: AssetPages<NaviExtension.AccountCheckRow>;
 }) {
   return () => {
-    const { opening, account } = props.data;
-    const latest = props.data.checks.offset === 0 ? props.data.checks.items[0] : undefined;
+    const { opening, account, checks } = props.data;
+    const latest = checks.offset === 0 ? checks.items[0] : undefined;
     const backfill = !opening && !account.archived && props.data.can_backfill;
     return (
-      <If when={backfill || props.data.checks.total > 0}>
+      <HistoryDisclosure
+        title={tr("余额核对")}
+        subtitle={
+          account.checked_day
+            ? `${dated(account.checked_day)}${latest?.status === "matched" ? tr(" · 相符") : ""}`
+            : tr("尚未核对")
+        }
+        value={checks.total > 0 ? tr("%{total} 次", { total: checks.total }) : undefined}
+        id="account-checks-toggle"
+        expanded={props.checksOpen()}
+        toggle={() => props.checksOpen.set(!props.checksOpen())}
+      >
         <Stack gap={0}>
-          <If when={backfill}>
+          <If when={checks.total > 0}>
+            <ContinuousList
+              items={props.checks.items()}
+              keyExtractor={(row) => row.id}
+              resource={props.checks}
+              autoLoad={false}
+              testID="account-checks"
+            >
+              {(row, index) => (
+                <Stack gap={0}>
+                  {index() > 0 && <Hairline />}
+                  <CheckRow row={row()} account={props.data.account} index={index()} />
+                </Stack>
+              )}
+            </ContinuousList>
+            <Hairline />
+          </If>
+          {backfill ? (
             <ActionRow
               label={tr("补录起始余额")}
               id="account-backfill-opening"
@@ -151,40 +192,15 @@ function AccountRecords(props: {
                 target: { type: "backfill-opening" },
               }}
             />
-          </If>
-          <If when={props.data.checks.total > 0}>
-            {backfill && <Hairline />}
-            <HistoryDisclosure
-              title={tr("余额核对历史")}
-              subtitle={tr("%{v}%{v1} · %{total} 次核对", {
-                v: account.checked_day ? dated(account.checked_day) : tr("尚未核对"),
-                v1: latest?.status === "matched" ? tr(" · 相符") : "",
-                total: props.data.checks.total,
-              })}
-              id="account-checks-toggle"
-              expanded={props.checksOpen()}
-              toggle={() => props.checksOpen.set(!props.checksOpen())}
-            >
-              <Hairline />
-              <ContinuousList
-                items={props.checks.items()}
-                keyExtractor={(row) => row.id}
-                resource={props.checks}
-                autoLoad={false}
-                testID="account-checks"
-                empty={<Caption text={tr("尚未保存余额核对。")} />}
-              >
-                {(row, index) => (
-                  <Stack gap={0}>
-                    {index() > 0 && <Hairline />}
-                    <CheckRow row={row()} account={props.data.account} index={index()} />
-                  </Stack>
-                )}
-              </ContinuousList>
-            </HistoryDisclosure>
-          </If>
+          ) : (
+            <InfoRow
+              label={tr("起始余额")}
+              subtitle={opening ? dated(opening.day) : undefined}
+              value={opening ? formatNativeAmount(opening.minor, account.currency) : "—"}
+            />
+          )}
         </Stack>
-      </If>
+      </HistoryDisclosure>
     );
   };
 }
@@ -206,7 +222,6 @@ function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): 
               {
                 day,
                 value: chartAmount(minor),
-                exact: minor,
                 amount: formatNativeAmount(minor, props.data.account.currency),
               },
             ],
@@ -229,8 +244,7 @@ function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): 
       }
     >
       <InteractiveTrend
-        formatDifference={(v) => displayAmount(v, props.data.account.currency, true)}
-        height={104}
+        height={200}
         label={tr("余额走势")}
         points={points()}
         compact
@@ -316,24 +330,6 @@ export function AccountPage(props: {
   // The host supplies consecutive observations ending today. A first
   // balance (including zero) is dated above; a curve needs a second day.
   const hasTrend = () => data().trend.at(-2)?.minor != null;
-  const act = (target: NaviExtension.AccountActionTarget) => ({
-    type: "account-action" as const,
-    id: data().account.id,
-    target,
-  });
-  const facts = () => {
-    const { account, opening } = data();
-    return [
-      {
-        label: opening ? tr("起始余额 · %{day}", { day: dated(opening.day) }) : tr("起始余额"),
-        value: opening ? formatNativeAmount(opening.minor, account.currency) : "—",
-      },
-      {
-        label: tr("最近核对"),
-        value: account.checked_day ? dated(account.checked_day) : tr("尚未核对"),
-      },
-    ];
-  };
   return (
     <DetailPage
       testID="native-assets-account"
@@ -351,29 +347,11 @@ export function AccountPage(props: {
             }
           : null
       }
-      facts={hasBalance() ? facts() : []}
-      primary={
-        data().account.archived
-          ? null
-          : {
-              icon: "check",
-              label: hasBalance() ? tr("核对余额") : tr("设置起始余额"),
-              id: "account-check-balance",
-              run: act({ type: "check-balance" }),
-            }
-      }
-      secondary={{
-        icon: "pencil",
-        label: data().account.kind === "liability" ? tr("还款") : tr("记一笔"),
-        id: "account-record",
-        run: act({ type: "record" }),
-      }}
     >
       {hasBalance() && (
         <AccountRecords data={data()} checksOpen={props.checksOpen} checks={props.checks} />
       )}
       <Contributions />
-      <Hairline />
       <Section>
         <TransactionsHeading count={data().transactions.total} />
         <ContinuousList

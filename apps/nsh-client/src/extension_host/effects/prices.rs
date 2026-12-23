@@ -8,7 +8,7 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    PriceBucket, PriceMode, PricePeriod, ValuationInstrument, ValuationSample,
+    HoldingPeriod, PriceBucket, PriceMode, ValuationInstrument, ValuationSample,
     ValuationSeriesResult,
 };
 use navi_finance::{
@@ -60,9 +60,8 @@ pub(super) fn indices(values: &[(Date, i64)], selected: usize) -> Vec<usize> {
 
 pub(super) async fn series(
     id: &str,
-    period: PricePeriod,
+    period: HoldingPeriod,
     cursor: Option<&str>,
-    span: u32,
     mode: Option<PriceMode>,
 ) -> Result<ValuationSeriesResult, String> {
     let book = ledger::holdings_snapshot();
@@ -70,7 +69,7 @@ pub(super) async fn series(
     let refresh = super::valuation::status(crate::features::finance::history::price_status(id))?;
     let requested = mode
         .or_else(|| preferences::with(|s| s.price_mode))
-        .unwrap_or(PriceMode::Line);
+        .unwrap_or(PriceMode::Day);
     let id = id.to_owned();
     let cursor = cursor
         .map(str::parse::<Date>)
@@ -88,7 +87,7 @@ pub(super) async fn series(
             .find(|b| b.security == id);
         let instrument = instrument(security, binding.as_ref());
         let prices = book.dated_prices(security, today);
-        let from = period.start(today).unwrap_or(Date::MIN);
+        let from = period.expected_start(today).unwrap_or(Date::MIN);
         let raw = if let Some(b) = binding.as_ref() {
             history::chart_closes(c, b, Date::MIN, today).map_err(|e| e.to_string())?
         } else {
@@ -100,7 +99,7 @@ pub(super) async fn series(
             requested
         };
         let candles = mode != PriceMode::Line;
-        let period = if candles { PricePeriod::All } else { period };
+        let period = if candles { HoldingPeriod::All } else { period };
         use history::chart::Interval;
         let interval = match mode {
             PriceMode::Week => Interval::Week,
@@ -132,29 +131,19 @@ pub(super) async fn series(
                 })
                 .map_or(0, |(i, _)| i)
         });
-        let width = if span == 0 {
-            total
-        } else {
-            (span as usize).min(total)
-        };
         let width = if candles {
-            let max = if span == 0 {
-                match mode {
-                    PriceMode::Week => 52,
-                    PriceMode::Day => 55,
-                    _ => 60,
-                }
-            } else {
-                60
-            };
-            width.min(max)
+            total.min(navi_extensions::MAX_PRICE_BARS as usize)
         } else {
-            width
+            total
         };
         let start = focus.saturating_sub(width / 2).min(total - width);
         let visible = &values[start..start + width];
         let mut points = vec![];
-        let indices = indices(visible, focus - start);
+        let indices = if candles {
+            (0..width).collect()
+        } else {
+            indices(visible, focus - start)
+        };
         let mut sources = if candles || visible.is_empty() {
             BTreeMap::new()
         } else {
@@ -203,7 +192,6 @@ pub(super) async fn series(
             has_bars: !bars.is_empty(),
             count: count(width)?,
             total: count(total)?,
-            selected: values.get(focus).map(|v| v.0.to_string()),
             points,
         };
         result.check(&today.to_string())?;

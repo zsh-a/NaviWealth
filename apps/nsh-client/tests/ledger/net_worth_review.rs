@@ -170,11 +170,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
         "text:vs {}: −¥12.50",
         comparison_date(start_day, today().0)
     ))?;
-    action(&mut app, "history-breakdown")?;
-    app.wait_for("label:CNY −12.50")?;
-    app.wait_for("text:−¥12.50")?;
-    app.wait_for("text:Net worth change")?;
-    app.wait_for("text:¥100.00 → ¥87.50")?;
+    app.wait_for("text:Sources of change")?;
     app.wait_for("text:−¥2.50")?;
     app.wait_for("text:−¥10.00")?;
     assert!(!app.shows("id:extension-action-breakdown-row-0"));
@@ -191,18 +187,14 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for(&format!("{correction} >> text:Correction"))?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:Daily valuation")?;
-    action(&mut app, "history-daily")?;
+    // The sources follow the inspected day without leaving the page.
+    // Three days are plotted; a tap in the middle reads yesterday.
+    app.press_ready("id:trend-inspector")?;
     let day = today().plus_days(-1).0;
-    app.wait_for(&format!(
-        "id:extension-action-history-day-1 >> text:{}",
-        day.strftime("%b %-d, %Y")
-    ))?;
-    action(&mut app, "history-day-1")?;
-    app.wait_for("text:¥100.00 → ¥97.50")?;
+    app.wait_for(&format!("label:{day}"))?;
+    app.wait_for(&format!("text:{}", history_interval(start_day, day)))?;
+    app.wait_for_gone("text:Correction", GONE)?;
     app.wait_for("text:−¥2.50")?;
-    assert!(!app.shows("text:Correction"));
     Ok(())
 }
 
@@ -233,8 +225,7 @@ fn assets_does_not_shift_the_baseline_past_a_missing_dated_rate() -> Result<(), 
         .unwrap();
     });
     history(&mut app)?;
-    action(&mut app, "history-breakdown")?;
-    app.wait_for("text:Missing rates: USD")?;
+    app.wait_for("text:Missing USD rate")?;
     assert!(!app.shows("text:Rates"));
     Ok(())
 }

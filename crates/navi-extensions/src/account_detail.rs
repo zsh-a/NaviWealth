@@ -373,7 +373,7 @@ pub(crate) mod tests {
         }
         let mut year = good.clone();
         year.period = HoldingPeriod::Year;
-        year.trend = [("2025-12-07", "5"), ("2026-06-01", "7")]
+        year.trend = [("2025-12-06", "5"), ("2026-06-01", "7")]
             .map(|(day, minor)| AccountBalancePoint {
                 day: day.into(),
                 minor: Some(minor.into()),

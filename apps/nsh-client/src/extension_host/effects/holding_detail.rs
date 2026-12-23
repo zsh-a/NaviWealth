@@ -15,8 +15,8 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    HoldingAction, HoldingDetailResult, HoldingOverlay, HoldingPeriod, HoldingPricePoint,
-    HoldingQuoteObservation, HoldingTrade, Page, PageRequest,
+    HoldingAction, HoldingDetailResult, HoldingMark, HoldingPeriod, HoldingPricePoint,
+    HoldingQuoteObservation, HoldingTrade, MAX_HOLDING_MARKS, Page, PageRequest, RecordTrade,
 };
 use navi_finance::{
     currency::FxRate,
@@ -35,6 +35,15 @@ fn price_point(quote: &Quote, source: Option<&PriceSource>) -> HoldingPricePoint
         day: quote.day.to_string(),
         price_scaled: quote.price.to_string(),
         source: source.map(super::portfolio::quote_source),
+    }
+}
+
+fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Opening => "opening",
+        Kind::Buy => "buy",
+        Kind::Sell => "sell",
+        Kind::Dividend => "dividend",
     }
 }
 
@@ -57,13 +66,7 @@ fn trade_row(trade: &navi_finance::holdings::Trade) -> Result<HoldingTrade, Stri
             trade.at.minute(),
             trade.at.second()
         ),
-        kind: match trade.kind {
-            Kind::Opening => "opening",
-            Kind::Buy => "buy",
-            Kind::Sell => "sell",
-            Kind::Dividend => "dividend",
-        }
-        .into(),
+        kind: kind_name(trade.kind).into(),
         quantity_scaled: trade.quantity.to_string(),
         price_scaled: trade.price.to_string(),
         amount_minor: trade.amount.to_string(),
@@ -95,7 +98,7 @@ struct PreparedHolding {
     security: Security,
     position: Position,
     from: Date,
-    overlay: Vec<HoldingOverlay>,
+    marks: Vec<HoldingMark>,
     trend: Vec<Quote>,
     prices: Page<Quote>,
     trades: Page<HoldingTrade>,
@@ -133,24 +136,24 @@ fn prepare(
         .map(|index| points[index].clone())
         .collect();
     let ordered = detail_data::trades(&book, id, day);
-    let mut overlay = Vec::new();
-    if period == HoldingPeriod::Month {
-        for point in &trend {
-            let marker = ordered
-                .iter()
-                .find(|t| t.at.date() == point.day)
-                .map(|t| trade_row(t).map(|row| (row.id, row.kind)))
-                .transpose()?;
-            let cost = if point.day == day {
-                position.average()
-            } else {
-                navi_finance::holdings::replay(security, &book.trades, point.day)
-                    .map_err(|e| e.to_string())?
-                    .0
-                    .average()
-            };
-            overlay.push((cost.map(|v| v.to_string()), marker));
+    let mut marks: Vec<HoldingMark> = Vec::new();
+    for trade in &ordered {
+        let mark = HoldingMark {
+            day: trade.at.date().to_string(),
+            kind: kind_name(trade.kind).into(),
+        };
+        if marks
+            .iter()
+            .rev()
+            .take_while(|m| m.day == mark.day)
+            .any(|m| *m == mark)
+        {
+            continue;
         }
+        if marks.len() == MAX_HOLDING_MARKS {
+            break;
+        }
+        marks.push(mark);
     }
     let trades = super::portfolio::page(trade_page, ordered, trade_row)?;
     let trades = Page {
@@ -166,7 +169,7 @@ fn prepare(
         position,
         from,
         trend,
-        overlay,
+        marks,
         prices,
         trades,
     })
@@ -211,7 +214,7 @@ fn project(
         position,
         from,
         trend,
-        overlay,
+        marks,
         prices,
         trades,
     } = prepared;
@@ -261,7 +264,7 @@ fn project(
         from: from.to_string(),
         to: day.to_string(),
         prices,
-        overlay,
+        marks,
         trend,
         trades,
     })
@@ -278,9 +281,14 @@ pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
         })
     };
     match action {
-        HoldingAction::Record {} => {
-            crate::shell::actions::Open::Trade(security.id.clone()).present()
-        }
+        HoldingAction::Record { kind } => crate::shell::actions::Open::Trade(
+            security.id.clone(),
+            match kind {
+                RecordTrade::Buy => Kind::Buy,
+                RecordTrade::Sell => Kind::Sell,
+            },
+        )
+        .present(),
         HoldingAction::Alert {} => crate::features::reminders::ui::ask_holding(security)?,
         HoldingAction::Journal {} => crate::features::finance::ui::investments::journal(id),
         HoldingAction::EditHolding {} => task(HoldingTask::EditHolding),
@@ -438,6 +446,14 @@ mod tests {
         assert_eq!(detail.trend.last().unwrap(), &detail.prices.items[0]);
         assert_eq!(detail.trades.total, 3);
         assert_eq!(detail.trades.items[0].kind, "dividend");
+        assert_eq!(
+            detail
+                .marks
+                .iter()
+                .map(|mark| mark.kind.as_str())
+                .collect::<Vec<_>>(),
+            ["dividend", "sell", "opening"]
+        );
         assert_eq!(detail.trades.items[0].amount_minor, "400");
         assert_eq!(detail.trades.items[0].settlement_minor, "390");
         assert_eq!(detail.trades.items[1].settlement_minor, "1100");
@@ -460,8 +476,8 @@ mod tests {
         )
         .unwrap();
         subset.check(&day.to_string()).unwrap();
-        assert_eq!(subset.prices.total, 7);
-        assert_eq!(subset.trend.len(), 7);
+        assert_eq!(subset.prices.total, 8);
+        assert_eq!(subset.trend.len(), 8);
         assert_eq!(subset.trades.total, 3);
         assert_eq!(subset.trades.items[0].kind, "opening");
         assert_eq!(subset.trades.items[0].settlement_minor, "2000");

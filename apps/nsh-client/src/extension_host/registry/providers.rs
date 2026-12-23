@@ -126,7 +126,7 @@ fn entry(kind: EntryPointKind) -> (ProviderKey, &'static [Permission]) {
             (ProviderKey::ValuationMaintenance, &[ReadValuationRecords])
         }
         SnapshotDetail => (ProviderKey::Assets, &[ReadValuationSnapshots]),
-        AssetHistory | AssetHistoryAt | AssetChanges => (ProviderKey::Assets, &[ReadAssetHistory]),
+        AssetHistory | AssetHistoryAt => (ProviderKey::Assets, &[ReadAssetHistory]),
         GarminDay => (ProviderKey::GarminHealth, &[ReadHealthSeries]),
     }
 }

@@ -12,7 +12,7 @@ pub(crate) enum Open {
     Event(Box<EventRecord>),
     NewAsset,
     NewAccount,
-    Trade(String),
+    Trade(String, navi_finance::holdings::Kind),
     BodyProfile,
 }
 
@@ -24,7 +24,7 @@ impl Open {
             }
             Self::NewAsset => assets::ask_to_add(),
             Self::NewAccount => assets::open_create_account(),
-            Self::Trade(id) => holdings::open_add_trade(id),
+            Self::Trade(id, kind) => holdings::open_add_trade(id, kind),
             Self::BodyProfile => crate::features::settings::ui::body::open_body_profile(),
         }
     }

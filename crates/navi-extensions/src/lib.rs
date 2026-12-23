@@ -59,8 +59,9 @@ pub use health::{
     MealFoodInput, NutritionDay, RecordInput, WearableDayInput, WeightDay,
 };
 pub use holding_detail::{
-    HoldingAction, HoldingBinding, HoldingDetailResult, HoldingOverlay, HoldingPeriod,
+    HoldingAction, HoldingBinding, HoldingDetailResult, HoldingMark, HoldingPeriod,
     HoldingPricePoint, HoldingQuoteObservation, HoldingTrade, MAX_HOLDING_DETAIL_RESULT_BYTES,
+    MAX_HOLDING_MARKS, RecordTrade,
 };
 pub use importer::{
     ImportFile, ImportIssue, ImportIssueCode, ImportKind, ImportReport, ImportRow, ImportSource,
@@ -90,8 +91,7 @@ pub use package::{
 };
 pub use portfolio::{
     MAX_PORTFOLIO_RESULT_BYTES, MAX_PORTFOLIO_WATCHLIST, Page, PageRequest, PortfolioAccount,
-    PortfolioAllocationMember, PortfolioAllocationResult, PortfolioAllocationSlice,
-    PortfolioAllocationSummary, PortfolioClose, PortfolioComparison, PortfolioDimension,
+    PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioClose, PortfolioComparison,
     PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding,
     PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
 };
@@ -143,9 +143,10 @@ pub use today::{
     TodayAction, TodayBody, TodayBudget, TodayMeal, TodayNutrition, TodaySummary, TodayWearable,
 };
 pub use valuation::{
-    HistoricalRateGap, HistoricalRatesResult, MAX_VALUATION_RATES_RESULT_BYTES, PriceBucket,
-    PriceMode, PricePeriod, ValuationAction, ValuationAffected, ValuationBar, ValuationChange,
-    ValuationChangesResult, ValuationCloseKey, ValuationCloseVersionsResult, ValuationInstrument,
-    ValuationRateCurrent, ValuationRatePoint, ValuationRateStatus, ValuationRatesResult,
-    ValuationSample, ValuationSeriesResult, historical_rate_params, historical_rate_scope,
+    HistoricalRateGap, HistoricalRatesResult, MAX_PRICE_BARS, MAX_VALUATION_RATES_RESULT_BYTES,
+    MAX_VALUATION_SERIES_RESULT_BYTES, PriceBucket, PriceMode, ValuationAction, ValuationAffected,
+    ValuationBar, ValuationChange, ValuationChangesResult, ValuationCloseKey,
+    ValuationCloseVersionsResult, ValuationInstrument, ValuationRateCurrent, ValuationRatePoint,
+    ValuationRateStatus, ValuationRatesResult, ValuationSample, ValuationSeriesResult,
+    historical_rate_params, historical_rate_scope,
 };

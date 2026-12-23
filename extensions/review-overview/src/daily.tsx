@@ -1,4 +1,4 @@
-import { InspectionLayer, RangeAction } from "naviwealth-sdk/assets/trend";
+import { InspectionLayer } from "naviwealth-sdk/assets/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import {
   Action,
@@ -8,7 +8,6 @@ import {
   duration,
   palette,
   pressed,
-  seriesSelection,
 } from "naviwealth-sdk/ui";
 import { computed, createAnimatedValue, effect, reduceMotion, View } from "nsh";
 import { Button } from "nsh/base";
@@ -128,11 +127,6 @@ export function DailyPlot(props: {
   const fallback = computed(() => dayIndex(points(), undefined, props.marks));
   const active = computed(() => byDay().get(props.day ?? "") ?? fallback());
   const selected = () => points()[active()];
-  const anchor = seriesSelection<string | null>(
-    () => `${points()[0]?.day}:${points().at(-1)?.day}`,
-    null,
-  );
-  const start = () => points().find((point) => point.day === anchor());
   const indexAt = (x: number) => Math.min(points().length - 1, Math.floor(x * points().length));
   const tick = dragHaptic();
   const choose = (index: number) => {
@@ -238,8 +232,7 @@ export function DailyPlot(props: {
                       alignItems: "center",
                       maxWidth: 36,
                       borderRadius: 6,
-                      backgroundColor:
-                        focused() || anchor() === point()?.day ? p().accentSoft : "transparent",
+                      backgroundColor: focused() ? p().accentSoft : "transparent",
                       transitionProperty: "backgroundColor",
                       transitionDuration: duration("control"),
                     }}
@@ -300,16 +293,7 @@ export function DailyPlot(props: {
               </Plot>
             </View>
           )}
-          <InspectionLayer
-            testID="review-day-inspector"
-            onInspect={(x) => choose(indexAt(x))}
-            onAnchor={(x) => {
-              const row = points()[indexAt(x)];
-              if (row?.value != null) {
-                anchor.set(row.day);
-              }
-            }}
-          />
+          <InspectionLayer testID="review-day-inspector" onInspect={(x) => choose(indexAt(x))} />
         </View>
         {count() > 7 && (
           <View
@@ -342,21 +326,10 @@ export function DailyPlot(props: {
               variant="quiet"
               size="compact"
               label={tr("回到本期")}
-              run={() => {
-                anchor.set(null);
-                props.reset?.();
-              }}
+              run={() => props.reset?.()}
             />
           )}
         </View>
-        {(!!start() || !!props.day) && (
-          <RangeAction
-            anchor={anchor}
-            start={start()}
-            current={selected()?.day}
-            disabled={selected()?.value == null}
-          />
-        )}
         {props.intake && props.goal != null && (
           <DesignText variant="caption" tone="muted">
             {tr("目标 %{v} kcal", { v: props.goal })}

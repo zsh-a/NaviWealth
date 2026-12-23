@@ -20,40 +20,6 @@ pub enum PriceMode {
     Month,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PricePeriod {
-    Week,
-    Month,
-    Quarter,
-    HalfYear,
-    Year,
-    YearToDate,
-    All,
-}
-
-impl PricePeriod {
-    pub fn start(self, today: Date) -> Option<Date> {
-        let period = match self {
-            Self::Week => HoldingPeriod::Week,
-            Self::Month => HoldingPeriod::Month,
-            Self::Quarter => HoldingPeriod::Quarter,
-            Self::HalfYear => {
-                return Some(
-                    today
-                        .checked_sub(jiff::Span::new().months(6))
-                        .and_then(Date::tomorrow)
-                        .unwrap_or(Date::MIN),
-                );
-            }
-            Self::Year => HoldingPeriod::Year,
-            Self::YearToDate => HoldingPeriod::YearToDate,
-            Self::All => HoldingPeriod::All,
-        };
-        period.expected_start(today)
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PriceBucket {
@@ -95,14 +61,12 @@ pub struct ValuationSample {
 #[serde(deny_unknown_fields)]
 pub struct ValuationSeriesResult {
     pub instrument: ValuationInstrument,
-    pub period: PricePeriod,
+    pub period: HoldingPeriod,
     pub mode: PriceMode,
     pub has_bars: bool,
     pub refresh: Option<ValuationRateStatus>,
     pub count: u32,
     pub total: u32,
-    #[serde(deserialize_with = "required_nullable")]
-    pub selected: Option<String>,
     pub points: Vec<ValuationSample>,
 }
 
@@ -134,17 +98,12 @@ impl ValuationSeriesResult {
             status.check()?;
         }
         let today = civil(today).ok_or("invalid valuation date")?;
-        let from = self.period.start(today).unwrap_or(Date::MIN);
+        let from = self.period.expected_start(today).unwrap_or(Date::MIN);
         let grouped = matches!(self.mode, PriceMode::Week | PriceMode::Month);
         let candles = self.mode != PriceMode::Line;
         if self.count > self.total
-            || self.points.len() != self.count.min(90) as usize
-            || (candles && self.count > 60)
-            || (self.selected.is_none() != self.points.is_empty())
-            || self
-                .selected
-                .as_ref()
-                .is_some_and(|d| !self.points.iter().any(|p| &p.day == d))
+            || self.points.len() != self.count.min(if candles { u32::MAX } else { 90 }) as usize
+            || (candles && self.count > MAX_PRICE_BARS)
         {
             return Err("invalid valuation series window".into());
         }
@@ -199,6 +158,11 @@ impl ValuationSeriesResult {
         Ok(())
     }
 }
+
+/// Bars loaded at once: enough to pan and zoom without another read.
+pub const MAX_PRICE_BARS: u32 = 240;
+/// 240 bars of up to 430 bytes, each with its neighbours and bucket.
+pub const MAX_VALUATION_SERIES_RESULT_BYTES: usize = 128 * 1024;
 
 /// The maximum page+trend includes 108 observed rates (2 current, 16 page,
 /// 90 trend) with at most 640 UTF-8 bytes of source each, 16 affected rows
@@ -1339,9 +1303,8 @@ pub(crate) mod tests {
         };
         let series = |security: &str| Query::ValuationSeries {
             security: security.into(),
-            period: PricePeriod::All,
+            period: HoldingPeriod::All,
             cursor: Some("2026-01-01".into()),
-            span: 0,
             mode: Some(PriceMode::Line),
         };
         let versions = |security: &str| Query::ValuationCloseVersions {
@@ -1587,7 +1550,7 @@ pub(crate) mod tests {
             day: today.to_string(),
             currency: "USD".into(),
             period: HoldingPeriod::Quarter,
-            from: points[0].day.clone(),
+            from: today.saturating_sub(jiff::Span::new().days(90)).to_string(),
             to: today.to_string(),
             current: vec![
                 ValuationRateCurrent {

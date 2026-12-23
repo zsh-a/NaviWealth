@@ -11,12 +11,12 @@ use serde_json::{Map, Value};
 
 use crate::{
     AccountAction, AssetArchiveKind, AssetHistoryAction, AssetHistoryPeriod, DraftKind,
-    HoldingAction, HoldingPeriod, Inputs, Manifest, PageRequest, Permission, PortfolioDimension,
-    PrivateOperation, RecordAction, RecordRef, RecordType, RecordUtility, ReviewBodyTarget,
-    ReviewEventQuery, ReviewEventRef, ReviewFinanceDetailKind, ReviewFinanceTarget,
-    ReviewReadingTarget, ReviewSection, ReviewSelection, Scope, ServiceCall, TodayAction,
-    ValuationAction, ValuationCloseKey,
-    asset_history::{asset_history_scope, changes_scope},
+    HoldingAction, HoldingPeriod, Inputs, Manifest, PageRequest, Permission, PrivateOperation,
+    RecordAction, RecordRef, RecordType, RecordUtility, ReviewBodyTarget, ReviewEventQuery,
+    ReviewEventRef, ReviewFinanceDetailKind, ReviewFinanceTarget, ReviewReadingTarget,
+    ReviewSection, ReviewSelection, Scope, ServiceCall, TodayAction, ValuationAction,
+    ValuationCloseKey,
+    asset_history::asset_history_scope,
     io::{civil, recent_range},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
@@ -32,11 +32,11 @@ use crate::{
 use crate::{
     AccountDetailResult, AssetArchiveResult, AssetHistoryBreakdownResult, AssetHistoryResult,
     HealthInput, HistoricalRatesResult, HoldingDetailResult, PendingDraftsResult,
-    PortfolioAllocationResult, PortfolioHistoryResult, PortfolioResult, PrivateRowsResult,
-    RecordDaysResult, RecordRow, RecordsResult, ReviewBodyDetail, ReviewEventDetail,
-    ReviewFinanceDetail, ReviewReadingDetail, ReviewSummary, ServiceCallResult,
-    SnapshotDetailResult, SnapshotHistoryResult, SourceInput, SourceResult, TextFile, TodaySummary,
-    ValuationChangesResult, ValuationCloseVersionsResult, ValuationRatesResult, valid_extension_id,
+    PortfolioHistoryResult, PortfolioResult, PrivateRowsResult, RecordDaysResult, RecordRow,
+    RecordsResult, ReviewBodyDetail, ReviewEventDetail, ReviewFinanceDetail, ReviewReadingDetail,
+    ReviewSummary, ServiceCallResult, SnapshotDetailResult, SnapshotHistoryResult, SourceInput,
+    SourceResult, TextFile, TodaySummary, ValuationChangesResult, ValuationCloseVersionsResult,
+    ValuationRatesResult, valid_extension_id,
 };
 
 /// The host supplies an event only for a current owner action or a response
@@ -133,6 +133,7 @@ impl Interaction {
                             QueryKind::Portfolio => crate::MAX_PORTFOLIO_RESULT_BYTES,
                             QueryKind::HoldingDetail => crate::MAX_HOLDING_DETAIL_RESULT_BYTES,
                             QueryKind::ValuationRates => crate::MAX_VALUATION_RATES_RESULT_BYTES,
+                            QueryKind::ValuationSeries => crate::MAX_VALUATION_SERIES_RESULT_BYTES,
                             _ => 64 * 1024,
                         };
                         json.len() <= limit
@@ -268,12 +269,6 @@ impl Interaction {
                         }
                         Ok(())
                     }
-                    QueryKind::PortfolioAllocation => {
-                        let result: PortfolioAllocationResult =
-                            serde_json::from_value(value.clone())
-                                .map_err(|error| error.to_string())?;
-                        result.check(&inputs.today)
-                    }
                     QueryKind::Portfolio => {
                         let result: PortfolioResult = serde_json::from_value(value.clone())
                             .map_err(|error| error.to_string())?;
@@ -301,13 +296,6 @@ impl Interaction {
                             serde_json::from_value(value.clone())
                                 .map_err(|error| error.to_string())?;
                         let today = civil(&inputs.today).ok_or("invalid history day")?;
-                        if changes_scope(manifest, &inputs.scope, today).is_some_and(
-                            |(from, to)| {
-                                civil(&result.from) != Some(from) || civil(&result.to) != Some(to)
-                            },
-                        ) {
-                            return Err("breakdown differs from selected interval".into());
-                        }
                         result.check(today)
                     }
                     QueryKind::AssetArchive => {
@@ -474,10 +462,9 @@ pub enum Query {
     },
     ValuationSeries {
         security: String,
-        period: crate::PricePeriod,
+        period: HoldingPeriod,
         #[serde(deserialize_with = "crate::io::required_nullable")]
         cursor: Option<String>,
-        span: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<crate::PriceMode>,
     },
@@ -535,12 +522,6 @@ pub enum Query {
         accounts: PageRequest,
         holdings: PageRequest,
         debts: PageRequest,
-    },
-    PortfolioAllocation {
-        dimension: PortfolioDimension,
-        #[serde(deserialize_with = "crate::io::required_nullable")]
-        key: Option<String>,
-        page: PageRequest,
     },
     AssetHistory {
         period: AssetHistoryPeriod,
@@ -622,7 +603,6 @@ pub enum QueryKind {
     ReviewEventDetail,
     ReviewReading,
     Portfolio,
-    PortfolioAllocation,
     PortfolioHistory,
     AssetHistory,
     AssetHistoryBreakdown,

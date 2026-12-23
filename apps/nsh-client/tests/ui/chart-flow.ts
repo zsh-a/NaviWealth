@@ -21,16 +21,8 @@ export async function verifyCharts(capture: boolean) {
     position: { x: chart.width * 0.03, y: chart.height * 0.5 },
   });
   await read("CNY 100.23", "2026-12-01");
-  await app.press("id:extension-action-chart-range");
-  await app.waitFor("id:chart-anchor");
-  await app.press("id:extension-action-chart-next");
-  await read("CNY 125.41", "2026-12-02");
-  await app.waitFor("text:相隔 1 天 · +¥25.18");
-  expect(app.accessibility("id:chart-anchor")?.label).toBe("2026-12-01");
-  await app.press("id:extension-action-chart-prev");
-  await read("CNY 100.23", "2026-12-01");
   // From the middle to the right hand sample. Exact values, not coordinates,
-  // survive release; diagonal/vertical movements belong to the page instead.
+  // survive release; vertical movements belong to the page instead.
   await app.drag("id:trend-inspector", { x: chart.width * 0.23, y: 0 });
   await read("CNY 180.12", "2026-12-04");
   if (capture) await app.screenshot(".nsh/chart-native-selected.png");
@@ -52,7 +44,6 @@ export async function verifyCharts(capture: boolean) {
   await read("—", "2026-12-03");
   await app.press("id:extension-action-trend-reset");
   await read("CNY 200.97", "2026-12-05");
-  await app.waitFor("id:chart-anchor", { state: "gone" });
   const flow = app.layout("id:allocation-flow-canvas");
   if (!flow) throw new Error("allocation chart missing");
   await app.press("id:allocation-flow-canvas", {

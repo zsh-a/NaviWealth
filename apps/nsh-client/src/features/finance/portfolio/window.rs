@@ -16,15 +16,15 @@ pub enum Window {
 }
 
 impl Window {
+    /// The day the range is measured from: N days ago, not N days shown.
     pub(crate) fn start(self, today: Date, earliest: Date) -> Date {
         match self {
-            Self::Week => today.saturating_sub(jiff::Span::new().days(6)),
-            Self::Month => today.saturating_sub(jiff::Span::new().days(29)),
-            Self::Quarter => today.saturating_sub(jiff::Span::new().days(89)),
+            Self::Week => today.saturating_sub(jiff::Span::new().days(7)),
+            Self::Month => today.saturating_sub(jiff::Span::new().days(30)),
+            Self::Quarter => today.saturating_sub(jiff::Span::new().days(90)),
             Self::YearToDate => today.first_of_year().yesterday().unwrap_or(Date::MIN),
             Self::Year => today
                 .checked_sub(jiff::Span::new().years(1))
-                .and_then(Date::tomorrow)
                 .unwrap_or(Date::MIN),
             Self::All => earliest,
         }
@@ -90,12 +90,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn short_periods_include_today_and_all_uses_first_observation() {
+    fn short_periods_start_that_many_days_ago_and_all_uses_first_observation() {
         use jiff::civil::date;
         let today = date(2026, 3, 1);
         let oldest = date(2025, 12, 20);
-        assert_eq!(Window::Week.start(today, oldest), date(2026, 2, 23));
-        assert_eq!(Window::Month.start(today, oldest), date(2026, 1, 31));
+        assert_eq!(Window::Week.start(today, oldest), date(2026, 2, 22));
+        assert_eq!(Window::Month.start(today, oldest), date(2026, 1, 30));
         assert_eq!(Window::All.start(today, oldest), oldest);
     }
 
@@ -104,19 +104,19 @@ mod tests {
         use jiff::civil::date;
         let leap = date(2024, 2, 29);
         let old = date(2020, 7, 1);
-        assert_eq!(Window::Year.start(leap, old), date(2023, 3, 1));
+        assert_eq!(Window::Year.start(leap, old), date(2023, 2, 28));
         assert_eq!(
             Window::Year.start(date(2025, 2, 28), old),
-            date(2024, 2, 29)
+            date(2024, 2, 28)
         );
         assert_eq!(
             Window::YearToDate.start(date(2025, 1, 1), old),
             date(2024, 12, 31)
         );
-        assert_eq!(Window::Quarter.start(leap, old), date(2023, 12, 2));
+        assert_eq!(Window::Quarter.start(leap, old), date(2023, 12, 1));
         assert_eq!(
             Window::Quarter.backfill_start(leap, leap),
-            Some(date(2023, 12, 2))
+            Some(date(2023, 12, 1))
         );
         assert_eq!(
             Window::YearToDate.backfill_start(leap, old),
@@ -124,11 +124,11 @@ mod tests {
         );
         assert_eq!(
             Window::Year.backfill_start(leap, leap),
-            Some(date(2023, 3, 1))
+            Some(date(2023, 2, 28))
         );
         assert_eq!(
             Window::All.backfill_start(leap, leap),
-            Some(date(2023, 3, 1))
+            Some(date(2023, 2, 28))
         );
         assert_eq!(Window::All.backfill_start(leap, old), Some(old));
         assert_eq!(Window::Month.backfill_start(leap, old), None);

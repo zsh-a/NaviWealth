@@ -158,7 +158,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     action(&mut app, "hero-full-history")?;
     app.wait_for("text:Net worth history")?;
     ready(&mut app, "label:Period: Last 7 days")?;
-    app.wait_for("text:7 of 7 days")?;
+    app.wait_for("text:8 of 8 days")?;
     app.wait_for("label:CNY 840.00")?;
     ready(&mut app, "label:Period: All")?;
     app.wait_for("text:/ of 1070 days/")?;
@@ -178,11 +178,9 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     action(&mut app, "open-trend")?;
     app.wait_for("text:Net worth history")?;
     app.wait_for("text:7 of 7 days")?;
-    action(&mut app, "history-breakdown")?;
     app.wait_for("text:/.*40[.]00.*/")?;
     action(&mut app, "source-adjustment")?;
     app.wait_for("text:/.*Correction.*/")?;
-    app.press_ready("label:Back")?;
     app.wait_for("id:trend-inspector")?;
     let before = visible_chart(&mut app, "native-asset-history")?;
     ready(&mut app, "label:Period: All")?;
@@ -195,15 +193,14 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     );
     assert_eq!(after_period.bounds.size, before.bounds.size);
     action(&mut app, "history-daily")?;
-    app.wait_for("id:history-points")?;
-    for _ in 0..10 {
-        if app.screen().matches("id:extension-action-history-day-8")? {
-            break;
-        }
-        app.scroll("id:history-points", nsh_core::geometry::Points(450.0))?;
-    }
-    app.wait_for("id:extension-action-history-day-8")?;
-    app.wait_for("id:extension-action-history-day-0")?;
+    // The ninth day is on the second page.
+    common::tab::scroll_until(
+        &mut app,
+        "id:history-days",
+        "id:history-days >> text:Nov 27, 2026",
+        nsh_core::geometry::Points(450.0),
+        10,
+    )?;
     let after_page = visible_chart(&mut app, "native-asset-history")?;
     assert_eq!(after_page.id, before.id, "pagination remounted the chart");
     assert_eq!(after_page.bounds.size, before.bounds.size);

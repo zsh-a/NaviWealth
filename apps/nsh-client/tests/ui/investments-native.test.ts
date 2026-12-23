@@ -43,7 +43,6 @@ test("一句话选好提醒，触发一次，暂停和删除都能撤回", async
   await tap("task-sheet >> text:保存账目");
   await app.waitFor("text:已记下支出");
   await tap("label:资产");
-  await tap("id:extension-control-asset-group-investments");
   await app.screenshot(".nsh/watch-empty.png");
   await tap("id:extension-action-watchlist");
   await app.waitFor("id:security-search");
@@ -84,7 +83,6 @@ test("从持仓加入自选并记录投资笔记", async () => {
   await tap("label:返回");
   await tap("id:extension-action-hero-full-history");
   await tap("id:extension-control-history-period-week");
-  await tap("id:extension-action-history-breakdown");
   await tap("id:extension-action-performance");
   await app.waitFor("text:时间加权收益率");
   await app.screenshot(".nsh/investment-performance.png");

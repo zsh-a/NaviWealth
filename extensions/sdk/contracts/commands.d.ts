@@ -11,12 +11,9 @@ import type {
   HoldingActionTarget,
   HoldingDetailResult,
   HoldingPeriod,
-  PortfolioAllocationDimension,
-  PortfolioAllocationResult,
   PortfolioHistory,
   PortfolioSummary,
   PriceMode,
-  PricePeriod,
   SnapshotDetailResult,
   SnapshotHistoryResult,
   SpendingSummary,
@@ -71,7 +68,6 @@ export type QueryResults = {
   spending: SpendingSummary;
   "today-summary": TodaySummary;
   portfolio: PortfolioSummary;
-  "portfolio-allocation": PortfolioAllocationResult;
   "account-detail": AccountDetailResult;
   "holding-detail": HoldingDetailResult;
   "valuation-rates": ValuationRatesResult;
@@ -113,9 +109,8 @@ export type Query =
   | {
       type: "valuation-series";
       security: string;
-      period: PricePeriod;
+      period: HoldingPeriod;
       cursor: string | null;
-      span: number;
       mode?: PriceMode;
     }
   | {
@@ -130,12 +125,6 @@ export type Query =
   | { type: "today-summary" }
   | { type: "spending"; from: string; to: string }
   | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest; debts: PageRequest }
-  | {
-      type: "portfolio-allocation";
-      dimension: PortfolioAllocationDimension;
-      key: string | null;
-      page: PageRequest;
-    }
   | { type: "portfolio-history"; from: string; to: string }
   | { type: "asset-history"; period: AssetHistoryPeriod; page: PageRequest; gaps: PageRequest }
   | {

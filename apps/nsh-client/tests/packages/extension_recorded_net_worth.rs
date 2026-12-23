@@ -145,20 +145,17 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     app.wait_for("text:Net worth history")?;
-    action(&mut app, "history-snapshots")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 1,622.70")?;
-    // The partial capture is older than the first page.
-    action(&mut app, "snapshots-more")?;
-    app.wait_for("text:/.*Missing rates.*USD.*/")?;
-    app.press_ready("label:Period: Last 7 days")?;
-    app.wait_for("text:7 of 7 days")?;
-    app.wait_for_gone("text:/.*Missing rates.*USD.*/", GONE)?;
-    app.press_ready("label:Period: All")?;
-    action(&mut app, "snapshots-more")?;
-    app.wait_for("text:/.*Missing rates.*USD.*/")?;
+    action(&mut app, "history-daily")?;
     let original = format!("label:/^Saved {}T12:00/", today().plus_days(-1));
-    app.wait_for(&original)?;
+    common::tab::scroll_until(
+        &mut app,
+        "id:history-days",
+        &original,
+        nsh_core::geometry::Points(300.0),
+        4,
+    )?;
     app.press_ready(&format!("{original} >> nth=0"))?;
     app.wait_for("text:Snapshot details")?;
     action(&mut app, "balances-more")?;
@@ -176,24 +173,11 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     app.wait_for("text:/.*2[.]345678.*/")?;
     app.wait_for("text:/.*7[.]123456.*/")?;
     app.press_ready("label:Back")?;
-    app.wait_for("id:snapshots")?;
-    for _ in 0..8 {
-        if app.screen().matches("id:extension-action-snapshot-8")? {
-            break;
-        }
-        if let Err(error) = app.scroll("id:snapshots", nsh_core::geometry::Points(380.0)) {
-            if !error.contains("cannot scroll by") {
-                return Err(error);
-            }
-            break;
-        }
-    }
-    app.wait_for("id:extension-action-snapshot-8")?;
     // The older rows remain in the same accumulated list; scroll until the
     // partial capture is in its native rendering window.
     common::tab::scroll_until(
         &mut app,
-        "id:snapshots",
+        "id:history-days",
         "label:/.*Known amount CNY 910[.]35.*/",
         nsh_core::geometry::Points(380.0),
         8,
@@ -214,7 +198,7 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     assert!(!app.shows("label:/^Permissions, /"));
     back_to_assets(&mut app)?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("id:extension-action-history-snapshots")?;
+    app.wait_for("id:extension-action-history-daily")?;
     app.wait_for("id:extension-sparkline")?;
     Ok(())
 }

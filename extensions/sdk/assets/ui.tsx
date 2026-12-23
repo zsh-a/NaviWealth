@@ -385,7 +385,8 @@ export function DistributionBar(props: {
   label: string;
   id: string;
   run: AssetIntent;
-  expanded: boolean;
+  /** Absent when there is nothing to open. */
+  expanded?: boolean;
   items: { label: string; value: number; share: string }[];
 }) {
   const p = palette();
@@ -397,6 +398,7 @@ export function DistributionBar(props: {
         " · ",
       )}
       accessibilityState={{ expanded: props.expanded }}
+      disabled={props.expanded === undefined}
       onPress={() => action(props.run)}
       activeStyle={pressed("row")}
       style={{ minHeight: p().touch, paddingVertical: 6, gap: 8, backgroundColor: "transparent" }}
@@ -433,7 +435,9 @@ export function DistributionBar(props: {
             </View>
           ))}
         </View>
-        <DisclosureChevron expanded={props.expanded} size={15} />
+        <If when={props.expanded !== undefined}>
+          <DisclosureChevron expanded={props.expanded} size={15} />
+        </If>
       </View>
     </Button>
   );

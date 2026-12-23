@@ -47,7 +47,6 @@ export interface Manifest {
       | "historical-rate"
       | "asset-history"
       | "asset-history-at"
-      | "asset-changes"
       | "snapshot-detail";
     route: string;
   }[];

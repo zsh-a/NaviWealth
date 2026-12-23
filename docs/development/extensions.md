@@ -42,9 +42,9 @@ For an interactive month, pass `Heatmap` a continuous series of `{ day, value }`
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
 
-Use `selectionKey` for the displayed series, not the pending request. Tap or drag to inspect; hold a point to pin it as a baseline. To show a monetary difference, add `exact: minor` to each point and pass `formatDifference={(delta) => displayAmount(delta, "CNY", true)}`. The SDK subtracts integer strings, never plot coordinates. A null observation keeps its date without inventing a difference.
+Use `selectionKey` for the displayed series, not the pending request. Tap or drag to inspect. Pass `headline` when the page’s own figure follows the selection; the chart then only offers the way back to the latest value. A null observation keeps its date without inventing a value.
 
-Custom daily bars and price plots share `InspectionLayer` and `RangeAction`. Map its horizontal fraction to a slot or call `nearestRow(rows, domain, fraction)` for a sorted numeric axis. Only pass `onPan` for a movable window. A drag then pans, while a long press followed by a drag inspects. Static `Sparkline` previews leave touches to their parent.
+Custom daily bars use `InspectionLayer`. Map its horizontal fraction to a slot or call `nearestRow(rows, domain, fraction)` for a sorted numeric axis. Static `Sparkline` previews leave touches to their parent.
 
 ### Track an activity
 

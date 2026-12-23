@@ -99,7 +99,7 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
-    app.wait_for("text:vs Dec 31, 2025: +¥3.00")?;
+    app.wait_for("text:Year to date +¥3.00")?;
     app.wait_for("text:2 of 2 days")?;
     drop(app);
 
@@ -107,22 +107,34 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
-    app.wait_for("text:vs Dec 31, 2025: +¥10.00")?;
+    app.wait_for("text:Year to date +¥10.00")?;
     app.wait_for("text:76 of 76 days")?;
     let chart = visible_chart(&mut app, "native-asset-history")?;
     // No snapshot was taken on December 31. The list keeps to the range and
     // excludes the actual Dec 30 capture.
-    action(&mut app, "history-snapshots")?;
-    app.wait_for("label:/^Saved 2026-01-01/")?;
-    assert!(!app.shows("label:/^Saved 2025-12-3/"));
+    action(&mut app, "history-daily")?;
+    tab::scroll_until(
+        &mut app,
+        "id:history-days",
+        "label:/^Saved 2026-01-01/",
+        nsh_core::geometry::Points(600.0),
+        16,
+    )?;
+    assert!(!app.screen().matches("label:/^Saved 2025-12-3/")?);
     period(&mut app, "Last year")?;
-    app.wait_for("label:/^Saved 2025-12-30/")?;
-    assert!(!app.shows("label:/^Saved 2024/"));
+    tab::scroll_until(
+        &mut app,
+        "id:history-days",
+        "label:/^Saved 2025-12-30/",
+        nsh_core::geometry::Points(600.0),
+        16,
+    )?;
+    assert!(!app.screen().matches("label:/^Saved 2024/")?);
     let year_chart = visible_chart(&mut app, "native-asset-history")?;
     assert_eq!(year_chart.id, chart.id);
     assert_eq!(year_chart.bounds.size, chart.bounds.size);
     period(&mut app, "All")?;
-    app.wait_for("label:/^Saved 2024-12-15/")?;
+    app.wait_for("text:/ of 457 days/")?;
     Ok(())
 }
 
@@ -139,10 +151,7 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
     app.wait_for("text:vs Mar 12: ¥0.00")?;
-    action(&mut app, "history-breakdown")?;
     app.wait_for("text:Mar 12 – Mar 16, 2026")?;
-    app.wait_for("text:¥100.00 → ¥100.00")?;
-    app.wait_for("label:CNY 0.00")?;
     Ok(())
 }
 
@@ -183,18 +192,13 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.press_ready("label:Back")?;
     app.wait_for("text:vs Mar 12: +¥14.00")?;
     // Missing days before the first complete valuation remain visible.
-    // Neither the start itself nor an earlier gap can have a change from it.
     action(&mut app, "history-daily")?;
-    app.wait_for("id:history-points >> text:Mar 11, 2026")?;
-    app.wait_for("id:history-points >> text:Missing rates: USD")?;
+    app.wait_for("id:history-days >> text:Mar 11, 2026")?;
+    app.wait_for("id:history-days >> text:Missing rates: USD")?;
+    // Only days with a saved snapshot open anything.
     assert!(!app.shows("id:extension-action-history-day-4"));
-    assert!(!app.shows("id:extension-action-history-day-5"));
-    action(&mut app, "history-breakdown")?;
     app.wait_for("text:Mar 12 – Mar 16, 2026")?;
-    app.wait_for("text:¥700.00 → ¥714.00")?;
-    app.wait_for("label:CNY +14.00")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("text:vs Mar 12: +¥14.00")?;
+    app.wait_for("text:+¥14.00")?;
     Ok(())
 }
 
@@ -215,8 +219,7 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     app.wait_for("id:extension-action-account-check-balance")?;
     app.press_ready("label:Back")?;
     action(&mut app, "hero-full-history")?;
-    action(&mut app, "history-snapshots")?;
-    action(&mut app, "snapshot-0")?;
+    action(&mut app, "snapshot-current")?;
     app.wait_for("text:Snapshot details")?;
     app.press_ready("label:Back")?;
     assert!(!app.shows("Record current valuation"));
@@ -233,19 +236,16 @@ fn first_balance_creates_one_daily_snapshot_and_history_pages_older_revisions() 
     );
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    action(&mut app, "history-snapshots")?;
-    for loaded in (8..=24).step_by(8) {
-        app.wait_for(&format!("id:extension-action-snapshot-{}", loaded - 1))?;
-        action(&mut app, "snapshots-more")?;
-    }
+    action(&mut app, "history-daily")?;
+    // Every revision of the one day keeps its own row.
     common::tab::scroll_until(
         &mut app,
-        "id:snapshots",
-        "id:extension-action-snapshot-30",
+        "id:history-days",
+        "id:extension-action-history-day-30",
         nsh_core::geometry::Points(300.0),
         8,
     )?;
-    action(&mut app, "snapshot-30")?;
+    action(&mut app, "history-day-30")?;
     app.wait_for("text:Snapshot details")?;
     app.wait_for("text:¥100.00")?;
     app.wait_for("text:¥0.00")?;
@@ -354,7 +354,6 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     action(&mut app, "price-versions")?;
     for (index, close) in ["¥6", "¥5"].into_iter().enumerate() {
         app.wait_for(&format!("id:close-version-{index} >> text:{close}"))?;
-        app.wait_for(&format!("id:close-version-{index} >> text:¥4"))?;
     }
     app.press_ready("label:Back")?;
     action(&mut app, "asset-tools")?;
@@ -468,16 +467,15 @@ fn missing_historical_fx_keeps_known_values_and_cost_details_accessible() -> Res
     app.wait_for_gone(&range, GONE)?;
     app.wait_for("id:native-asset-history >> label:CNY 7.00")?;
     period(&mut app, "All")?;
-    action(&mut app, "history-snapshots")?;
-    app.wait_for("text:/^Known amount · Missing rates: USD$/")?;
+    action(&mut app, "history-daily")?;
+    app.wait_for("text:/Known amount · Missing rates: USD$/")?;
     period(&mut app, "Last 7 days")?;
-    app.wait_for_gone("text:/^Known amount/", GONE)?;
+    app.wait_for_gone("text:/Known amount/", GONE)?;
     Ok(())
 }
 
 #[test]
-fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -> Result<(), String>
-{
+fn history_opens_on_the_range_read_in_the_overview() -> Result<(), String> {
     use navi_finance::{
         account::Account,
         journal::{self, Entry, Source},
@@ -521,16 +519,13 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
         "text:vs {}: +¥95.00",
         comparison_date(baseline.0, today().0)
     );
+    let whole_range = "id:native-asset-history >> text:Last 30 days +¥95.00";
     let overview_comparison = format!("label:vs {baseline}: CNY +95.00");
     app.wait_for(&overview_comparison)?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for(&comparison)?;
+    app.wait_for(whole_range)?;
     app.wait_for("id:native-asset-history >> label:CNY 195.00")?;
-    action(&mut app, "history-breakdown")?;
-    app.wait_for("text:¥100.00 → ¥195.00")?;
-    app.press_ready("label:Back")?;
-    period(&mut app, "Last 30 days")?;
-    app.wait_for_gone(&comparison, GONE)?;
+    app.wait_for("text:Opening entries")?;
     period(&mut app, "All")?;
     app.wait_for(&comparison)?;
 
@@ -540,11 +535,9 @@ fn overview_opens_the_exact_comparison_and_calendar_windows_remain_available() -
     app.press_ready("label:Assets")?;
     app.wait_for(&overview_comparison)?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for(&comparison)?;
-    action(&mut app, "history-breakdown")?;
-    app.wait_for("text:¥105.00 → ¥200.00")?;
-    app.press_ready("label:Back")?;
+    app.wait_for(whole_range)?;
+    app.wait_for("text:Opening entries")?;
     period(&mut app, "Last 7 days")?;
-    app.wait_for_gone(&comparison, GONE)?;
+    app.wait_for_gone(whole_range, GONE)?;
     Ok(())
 }

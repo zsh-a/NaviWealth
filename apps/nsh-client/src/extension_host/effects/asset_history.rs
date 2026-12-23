@@ -215,10 +215,15 @@ fn project(
             },
         })
         .collect();
-    let baseline = if period == AssetHistoryPeriod::YearToDate {
-        observations.iter().position(|point| point.net.is_some())
-    } else {
+    // An exact comparison keeps its start. A preset is measured from its first
+    // complete day, as the overview does; earlier gaps stay listed.
+    let baseline = if matches!(
+        period,
+        AssetHistoryPeriod::Comparison | AssetHistoryPeriod::Day
+    ) {
         (!observations.is_empty()).then_some(0)
+    } else {
+        observations.iter().position(|point| point.net.is_some())
     };
     // A full history keeps its complete span and bounded sample. Look up the
     // cursor separately instead of rounding it to a nearby representative day.
@@ -695,8 +700,11 @@ mod tests {
         assert_eq!(all.trend.len(), 90);
         assert_eq!(all.trend[0].day, first_complete.to_string());
         assert_eq!(all.trend.last().unwrap().day, today.to_string());
-        assert_eq!(all.baseline.as_ref().unwrap().status, "missing-fx");
-        assert!(all.change_minor.is_none());
+        assert_eq!(
+            all.baseline.as_ref().unwrap().day,
+            first_complete.to_string()
+        );
+        assert_eq!(all.change_minor.as_deref(), Some("2000"));
         assert_eq!(all.gaps.total, 1);
         assert_eq!(all.gaps.items[0].from, first.to_string());
         assert_eq!(all.gaps.items[0].to, first.to_string());

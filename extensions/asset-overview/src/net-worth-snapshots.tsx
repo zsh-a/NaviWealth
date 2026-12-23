@@ -24,52 +24,37 @@ function missingLabel(currencies: string[]): string {
 }
 
 /** What was recorded on a day, untouched by later corrections. */
-export function SnapshotList(props: {
-  list: AssetPages<NaviExtension.SnapshotSummary>;
-}): JSX.Element {
-  return (
-    <ContinuousList
-      items={props.list.items()}
-      keyExtractor={(row) => row.id}
-      resource={props.list}
-      autoLoad={false}
-      testID="snapshots"
-    >
-      {(row, index) => (
-        <Stack gap={0}>
-          <If when={index() > 0}>
-            <Hairline />
-          </If>
-          <SnapshotRow row={row()} id={`snapshot-${index()}`} disabled={props.list.previous()} />
-        </Stack>
-      )}
-    </ContinuousList>
-  );
-}
-
 export function SnapshotRow(props: {
   row: NaviExtension.SnapshotSummary;
   id: string;
-  label?: string;
+  label: string;
+  /** The day's estimate, which leads when the list compares days. */
+  value?: string;
   disabled?: boolean;
 }): JSX.Element {
   return () => {
     const { row } = props;
     const partial = row.missing_currencies.length > 0;
+    const amount = formatNativeAmount(row.net_minor, "CNY");
     return (
       <ActionRow
-        label={props.label ?? civilDate(row.day, undefined, false, true)}
+        label={props.label}
         subtitle={
-          partial ? `${tr("已知金额")} · ${missingLabel(row.missing_currencies)}` : undefined
+          [
+            props.value === undefined ? "" : tr("快照 %{v}", { v: amount }),
+            partial ? `${tr("已知金额")} · ${missingLabel(row.missing_currencies)}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ") || undefined
         }
-        value={formatNativeAmount(row.net_minor, "CNY")}
+        value={props.value ?? amount}
         id={props.id}
         run={{ type: "open-page", route: "snapshot", params: { id: row.id } }}
         disabled={props.disabled}
         accessibilityLabel={tr("留存于 %{captured_at} · %{v} %{v1}", {
           captured_at: row.captured_at,
           v: partial ? tr("已知金额") : tr("净值"),
-          v1: formatNativeAmount(row.net_minor, "CNY"),
+          v1: amount,
         })}
       />
     );

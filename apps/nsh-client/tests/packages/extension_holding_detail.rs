@@ -221,14 +221,15 @@ export function Contribution(props){
     common::tab::scroll_until(
         &mut app,
         "id:holding-trades",
-        "id:extension-action-price-period-year",
+        "id:extension-control-price-period-year",
         nsh_core::geometry::Points(-450.0),
         8,
     )?;
-    action(&mut app, "price-period-year")?;
+    app.press_ready("id:extension-control-price-period-year")?;
     app.wait_for("text:/^since /")?;
     app.wait_for("id:price-change")?;
-    assert!(!app.shows("id:extension-action-price-mode-candles"));
+    // Manual prices alone have no candles to offer.
+    assert!(!app.shows("id:extension-control-price-mode-day"));
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Edit trade")?;
     app.press_ready("id:record-edit")?;
@@ -316,6 +317,13 @@ export function Contribution(props){
     );
     app.press_ready("label:Back")?;
     app.wait_for("id:native-assets-holding")?;
+    // Its neighbour opens the same editor already set to a sale.
+    action(&mut app, "holding-record-sell")?;
+    app.type_ready("label:Quantity", "1")?;
+    app.type_ready("label:Unit price", "12")?;
+    app.press_ready("text:Save trade")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("id:extension-action-holding-trade-0 >> text:Sell")?;
     app.press_ready("label:Back")?;
     app.wait_for("Long-term index")?;
     action(&mut app, "closed-holdings")?;
@@ -324,6 +332,9 @@ export function Contribution(props){
     app.wait_for("id:native-assets-holding")?;
     app.wait_for("text:Total realized gain")?;
     app.wait_for("text:+¥10.00")?;
+    // Nothing is left to sell or to value.
+    app.wait_for("id:extension-action-holding-record")?;
+    assert!(!app.shows("id:extension-action-holding-record-sell"));
     action(&mut app, "holding-more")?;
     app.wait_for("id:extension-action-investment-journal")?;
     assert!(!app.shows("id:extension-action-holding-update-price"));
@@ -363,6 +374,7 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     );
     app.back()?;
     app.wait_for_gone("task-sheet", GONE)?;
+    action(&mut app, "holding-more")?;
     action(&mut app, "price-alert")?;
     app.press_ready("text:5% below cost")?;
     app.wait_for("text:/^As soon as .*versus cost at most -5%$/")?;

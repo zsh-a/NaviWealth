@@ -160,9 +160,9 @@ export function Contribution(props){
     }));
     app.wait_for("label:CNY 993.00")?;
     app.wait_for("id:trend-inspector")?;
-    app.wait_for("text:vs 30 days ago")?;
+    app.wait_for("text:Last 30 days −¥7.00")?;
     app.wait_for("text:Account contribution 资产:Checking")?;
-    app.wait_for("text:Balance check history")?;
+    app.wait_for("text:Balance checks")?;
     assert!(!app.shows("unrelated private note"));
     // Scroll the real feature-page list; older transactions append without
     // replacing the first rows. The collapsed checks list stays independent.

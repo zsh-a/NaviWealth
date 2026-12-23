@@ -374,7 +374,7 @@ mod tests {
         assert_eq!(older.page.items[1].net_minor, "10000");
         assert!(older.gaps.items.is_empty());
         let week = history(HoldingPeriod::Week, &first_page, &first_page).unwrap();
-        assert_eq!(week.days, 7);
+        assert_eq!(week.days, 8);
         assert_eq!(week.gaps.total, 0);
 
         observations::read(|c| {

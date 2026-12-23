@@ -85,7 +85,7 @@ export type PortfolioHolding = {
   basis: "quote" | "cost";
   fx_day: string | null;
   fx_source: string | null;
-  /** The last 30 days of saved prices, for followed listings without a position. */
+  /** The last 30 days of saved prices. */
   recent?: { day: string; price_scaled: string }[];
 };
 export type HoldingPeriod = "week" | "month" | "quarter" | "year-to-date" | "year" | "all";
@@ -122,12 +122,15 @@ export type HoldingDetailResult = {
   from: string;
   to: string;
   prices: Page<HoldingPrice>;
-  overlay: [string | null, [string, HoldingTradeKind] | null][];
+  /** Days and kinds of the newest trades, for the whole price chart. */
+  marks: HoldingMark[];
   trend: HoldingPrice[];
   trades: Page<HoldingTrade>;
 };
+export type HoldingMark = { day: string; kind: HoldingTradeKind };
 export type HoldingActionTarget =
-  | { type: "record" | "alert" | "journal" | "edit-holding" | "bind-listing" }
+  | { type: "record"; kind: "buy" | "sell" }
+  | { type: "alert" | "journal" | "edit-holding" | "bind-listing" }
   | { type: "update-price"; day: string }
   | { type: "chart-mode"; mode: PriceMode }
   | { type: "open-trade"; id: string; day: string }
@@ -189,7 +192,6 @@ export type ValuationInstrument = {
   market: string | null;
 };
 export type PriceMode = "line" | "day" | "week" | "month";
-export type PricePeriod = HoldingPeriod | "half-year";
 export type ValuationSample = HoldingPrice & {
   bucket: { first: string; sessions: number; partial: boolean } | null;
   previous: string | null;
@@ -197,17 +199,16 @@ export type ValuationSample = HoldingPrice & {
   bar: ValuationBar | null;
   versions: number;
 };
-/** span=0 fits the line period. Candles use up to 60 consecutive calendar buckets; day is the last observed session.
- * Neighbours refer to the unsampled period, even outside a zoomed viewport. */
+/** A line fits its period. Candles hold up to 240 consecutive calendar buckets around the cursor; day is the last observed session.
+ * Neighbours refer to the unsampled period, even outside the loaded bars. */
 export type ValuationSeriesResult = {
   instrument: ValuationInstrument;
-  period: PricePeriod;
+  period: HoldingPeriod;
   mode: PriceMode;
   refresh: ValuationRateStatus | null;
   has_bars: boolean;
   count: number;
   total: number;
-  selected: string | null;
   points: ValuationSample[];
 };
 export type ValuationCloseVersionsResult = {
@@ -326,7 +327,6 @@ export type PortfolioSummary = {
   } | null;
 };
 export type PortfolioSubtotal = { minor: string | null; missing_currencies: string[] };
-export type PortfolioAllocationDimension = "type" | "currency";
 export type PortfolioAllocationType =
   | "holdings"
   | "bank"
@@ -350,22 +350,6 @@ export type PortfolioAllocationSummary = {
   negative_balances: Record<string, string>;
   by_type: PortfolioAllocationSlice[];
   by_currency: PortfolioAllocationSlice[];
-};
-export type PortfolioAllocationMember = {
-  id: string;
-  kind: "account" | "holding";
-  name: string;
-  currency: CurrencyCode;
-  native_minor: string;
-  cny_minor: string;
-  at_cost: boolean;
-};
-export type PortfolioAllocationResult = {
-  day: string;
-  allocation: PortfolioAllocationSummary;
-  dimension: PortfolioAllocationDimension;
-  key: string | null;
-  members: Page<PortfolioAllocationMember> | null;
 };
 export type PortfolioHistoryPoint = {
   day: string;

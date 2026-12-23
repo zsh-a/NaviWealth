@@ -172,14 +172,4 @@ export const en: Readonly<Record<string, string>> = {
   "1egfq7c": "Above goal",
   // 颜色越深偏差越大
   "13dgv5k": "Darker shades indicate a larger difference",
-  // 重置区间
-  "1hk5q8k": "Reset range",
-  // 从这天开始测量
-  zh9q7s: "Measure from here",
-  // 上一个数据点
-  n2pspk: "Previous point",
-  // 下一个数据点
-  w1pakl: "Next point",
-  // 相隔 %{n} 天
-  "81mall": "%{n} d apart",
 };

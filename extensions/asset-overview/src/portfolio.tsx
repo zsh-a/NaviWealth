@@ -1,27 +1,31 @@
-import {
-  displayAmount,
-  displayPrice,
-  formatNativeAmount,
-  priceChange,
-} from "naviwealth-sdk/assets/money";
+import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
   ActionButton,
   ActionRow,
   Caption,
-  Choice,
   Stack,
   type ToolbarItem,
 } from "naviwealth-sdk/assets/ui";
-import { civilDate } from "naviwealth-sdk/format";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, FocusBand, Hairline, reflowOnChange } from "naviwealth-sdk/ui";
+import {
+  ContinuousList,
+  DesignText,
+  DisclosureChevron,
+  FocusBand,
+  Hairline,
+  pressed,
+  Reveal,
+  reflowOnChange,
+} from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { signal, View } from "nsh";
+import { Button } from "nsh/base";
+import { shareLabel } from "./allocation";
 import { ArchiveTail } from "./archive";
 import type { AssetPages } from "./continuous";
 import { type HeroProps, PortfolioTotals } from "./hero";
 import { tr } from "./i18n";
-import { Watchlist } from "./watchlist";
+import { HoldingRow, Watchlist } from "./watchlist";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -87,33 +91,56 @@ function GettingStarted() {
   );
 }
 
-function GroupHeader(props: { title: string; value: NaviExtension.PortfolioSubtotal | null }) {
-  return () => {
-    const { title, value } = props;
-    return (
-      <Stack gap={6}>
-        <View
+/** A group's share of all assets and its subtotal; a tap folds its rows. */
+function Group(props: {
+  id: string;
+  title: string;
+  share?: string;
+  value: NaviExtension.PortfolioSubtotal | null;
+  children: JSX.Element;
+}) {
+  const open = signal(true);
+  const amount = () =>
+    props.value && props.value.minor !== null ? displayAmount(props.value.minor, "CNY") : "";
+  return (
+    <Reveal open={open()} gap={0} content={props.children}>
+      <Stack gap={2}>
+        <Button
+          testID={`extension-action-group-${props.id}`}
+          accessibilityLabel={[props.title, props.share, amount()].filter(Boolean).join(" ")}
+          accessibilityState={{ expanded: open() }}
+          onPress={() => open.set(!open())}
+          activeStyle={pressed("row")}
           style={{
+            minHeight: 48,
             flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "baseline",
+            alignItems: "center",
             flexWrap: "wrap",
             gap: 8,
+            backgroundColor: "transparent",
           }}
         >
-          <DesignText variant="headline">{title}</DesignText>
-          {value && value.minor !== null && (
+          <View style={{ flexGrow: 1, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+            <DesignText variant="headline">{props.title}</DesignText>
+            <If when={props.share}>
+              <DesignText variant="caption" numeric tone="muted">
+                {props.share}
+              </DesignText>
+            </If>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <DesignText variant="body" numeric>
-              {displayAmount(value.minor, "CNY")}
+              {amount()}
             </DesignText>
-          )}
-        </View>
-        {value && value.minor !== null && value.missing_currencies.length > 0 && (
+            <DisclosureChevron expanded={open()} size={15} />
+          </View>
+        </Button>
+        <If when={amount() !== "" && (props.value?.missing_currencies.length ?? 0) > 0}>
           <Caption text={tr("合计仅含可折算部分")} />
-        )}
+        </If>
       </Stack>
-    );
-  };
+    </Reveal>
+  );
 }
 
 function Unrealized(props: { data: Portfolio }): JSX.Element {
@@ -194,56 +221,6 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
   };
 }
 
-/** The current session's move, or the dated evidence when there is none. */
-function dayMove(row: Holding, today: string) {
-  if (row.price_scaled === null || row.quote_day === null) {
-    return { text: tr("暂无报价"), tone: "muted" as const };
-  }
-  if (!row.previous_close) {
-    const manual = row.quote_source === "manual" ? tr("手动 · ") : "";
-    return { text: manual + civilDate(row.quote_day), tone: "muted" as const };
-  }
-  const move = priceChange(row.previous_close.price_scaled, row.price_scaled);
-  const day = row.quote_day === today ? tr("今日") : civilDate(row.quote_day);
-  return { text: `${day} ${move.percent}`, tone: move.tone };
-}
-
-function SecurityRow(props: {
-  row: Holding;
-  today: string;
-  id: string;
-  hidden?: boolean;
-}): JSX.Element {
-  return () => {
-    const { row } = props;
-    const move = dayMove(row, props.today);
-    const price = row.price_scaled === null ? null : displayPrice(row.price_scaled, row.currency);
-    return (
-      <ActionRow
-        label={row.name}
-        subtitle={
-          [
-            row.binding?.symbol,
-            price ? tr("现价 %{price}", { price }) : tr("成本估值"),
-            row.currency !== "CNY" && !row.fx_day && tr("缺少汇率"),
-          ]
-            .filter(Boolean)
-            .join(" · ") || undefined
-        }
-        value={props.hidden ? "••••" : formatNativeAmount(row.value_minor, row.currency)}
-        valueDetail={move.text}
-        valueDetailTone={move.tone}
-        icon="chart"
-        sharedTitle={`asset:holding:${row.id}`}
-        id={props.id}
-        run={{ type: "open-holding", id: row.id }}
-      />
-    );
-  };
-}
-
-type Group = "all" | "accounts" | "investments" | "debts";
-
 function RowRule() {
   return (
     <View style={{ marginLeft: 42 }}>
@@ -254,6 +231,8 @@ function RowRule() {
 
 export function PortfolioPage(
   props: HeroProps & {
+    scope: NaviExtension.Scope;
+    active: boolean;
     hidden: boolean;
     accounts: AssetPages<Account>;
     holdings: AssetPages<Holding>;
@@ -264,18 +243,14 @@ export function PortfolioPage(
   const hidden = () => props.hidden;
   const archived = () => data().archived_account_count ?? 0;
   const closed = () => data().closed_holding_count ?? 0;
-  const chosen = signal<Group>("all");
-  const groups = () => [
-    { value: "all" as const, label: tr("全部") },
-    ...(data().accounts.total + archived() > 0
-      ? [{ value: "accounts" as const, label: tr("账户") }]
-      : []),
-    { value: "investments" as const, label: tr("投资") },
-    ...(data().debts.total > 0 ? [{ value: "debts" as const, label: tr("负债") }] : []),
-  ];
-  // Archiving the last row of a group returns to the whole list.
-  const group = () => (groups().some((item) => item.value === chosen()) ? chosen() : "all");
-  const shows = (value: Group) => group() === "all" || group() === value;
+  /** Each side of the assets, once there are two to compare. */
+  const share = (held: boolean) => {
+    const slices = data().allocation.by_type;
+    const tenths = slices
+      .filter((slice) => (slice.key === "holdings") === held)
+      .reduce((total, slice) => total + slice.share_tenths, 0);
+    return hidden() || tenths === 0 || tenths === 1000 ? undefined : shareLabel(tenths);
+  };
   const settle = reflowOnChange(() => `${hidden()}:${data().quote_refresh}`);
   return (
     <View ref={settle} testID="native-assets-overview" style={{ gap: 16 }}>
@@ -296,8 +271,6 @@ export function PortfolioPage(
         >
           <PortfolioTotals
             data={data()}
-            scope={props.scope}
-            active={props.active}
             history={props.history}
             period={props.period}
             changePeriod={props.changePeriod}
@@ -332,20 +305,14 @@ export function PortfolioPage(
           </If>
         </View>
       </If>
-      <If when={!emptyPortfolio(data())}>
-        <Choice
-          controlKey="asset-group"
-          label={tr("资产分类")}
-          value={group()}
-          options={groups()}
-          onChange={chosen.set}
-        />
-      </If>
-      <View style={{ gap: 28 }}>
-        <If when={shows("accounts") && data().accounts.total + archived() > 0}>
-          <Stack gap={6}>
-            <GroupHeader title={tr("账户")} value={hidden() ? null : data().cash_subtotal} />
-
+      <View style={{ gap: 20 }}>
+        <If when={data().accounts.total + archived() > 0}>
+          <Group
+            id="accounts"
+            title={tr("账户")}
+            share={share(false)}
+            value={hidden() ? null : data().cash_subtotal}
+          >
             <ContinuousList
               items={props.accounts.items()}
               keyExtractor={(item) => item.id}
@@ -367,12 +334,15 @@ export function PortfolioPage(
               count={archived()}
               hidden={hidden()}
             />
-          </Stack>
+          </Group>
         </If>
-        <If when={shows("investments") && data().holdings.total + closed() > 0}>
-          <Stack gap={6}>
-            <GroupHeader title={tr("持仓")} value={hidden() ? null : data().holdings_subtotal} />
-
+        <If when={data().holdings.total + closed() > 0}>
+          <Group
+            id="holdings"
+            title={tr("投资")}
+            share={share(true)}
+            value={hidden() ? null : data().holdings_subtotal}
+          >
             {!hidden() &&
               (data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
                 <Unrealized data={data()} />
@@ -386,13 +356,8 @@ export function PortfolioPage(
             >
               {(item, index) => (
                 <Stack gap={0}>
-                  {index() > 0 && <RowRule />}
-                  <SecurityRow
-                    row={item()}
-                    today={data().day}
-                    id={`holding-${index()}`}
-                    hidden={hidden()}
-                  />
+                  {index() > 0 && <Hairline />}
+                  <HoldingRow row={item()} index={index()} today={data().day} hidden={hidden()} />
                 </Stack>
               )}
             </ContinuousList>
@@ -403,20 +368,13 @@ export function PortfolioPage(
               count={closed()}
               hidden={hidden()}
             />
-          </Stack>
+          </Group>
         </If>
-        <If
-          when={
-            group() === "investments" ||
-            (emptyPortfolio(data()) && (data().watchlist?.length ?? 0) > 0)
-          }
-        >
+        <If when={!emptyPortfolio(data()) || (data().watchlist?.length ?? 0) > 0}>
           <Watchlist data={data()} />
         </If>
-        <If when={shows("debts") && data().debts.total > 0}>
-          <Stack gap={6}>
-            <GroupHeader title={tr("负债")} value={hidden() ? null : data().debt_subtotal} />
-
+        <If when={data().debts.total > 0}>
+          <Group id="debts" title={tr("负债")} value={hidden() ? null : data().debt_subtotal}>
             <ContinuousList
               items={props.debts.items()}
               keyExtractor={(item) => item.id}
@@ -431,7 +389,7 @@ export function PortfolioPage(
                 </Stack>
               )}
             </ContinuousList>
-          </Stack>
+          </Group>
         </If>
       </View>
     </View>

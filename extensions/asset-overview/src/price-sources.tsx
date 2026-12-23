@@ -6,7 +6,6 @@ import {
   formatValuationSource,
   HistoryDisclosure,
   InfoRow,
-  KeyValueGrid,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
@@ -22,27 +21,21 @@ const PAGE = 6;
 type Bar = NaviExtension.ValuationBar;
 type Change = NaviExtension.ValuationChange;
 
-function BarFacts(props: { bar: Bar; currency: string }): JSX.Element {
+/** One saved bar's source. Its open, high, low and close stand by the chart. */
+function BarSource(props: { bar: Bar; close?: string }): JSX.Element {
   return () => {
-    const { bar, currency } = props;
+    const { bar, close } = props;
     return (
-      <Stack gap={6}>
-        <KeyValueGrid
-          items={[
-            { label: tr("开盘"), value: displayPrice(bar.open_scaled, currency) },
-            { label: tr("最高"), value: displayPrice(bar.high_scaled, currency) },
-            { label: tr("最低"), value: displayPrice(bar.low_scaled, currency) },
-            { label: tr("收盘"), value: displayPrice(bar.close_scaled, currency) },
-            ...(bar.volume === null ? [] : [{ label: tr("成交量"), value: bar.volume }]),
-          ]}
-        />
-        <Caption
-          text={[
-            bar.provider === "mixed" ? tr("多个行情源") : formatValuationSource(bar.provider),
-            formatObservedTime(bar.fetched_at),
-          ].join(" · ")}
-        />
-      </Stack>
+      <InfoRow
+        label={bar.provider === "mixed" ? tr("多个行情源") : formatValuationSource(bar.provider)}
+        subtitle={[
+          formatObservedTime(bar.fetched_at),
+          close && bar.volume !== null ? tr("成交量 %{v}", { v: bar.volume }) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+        value={close ?? (bar.volume === null ? undefined : tr("成交量 %{v}", { v: bar.volume }))}
+      />
     );
   };
 }
@@ -123,7 +116,7 @@ export function PriceSources(props: {
           const p = props.point;
           return p?.bar ? (
             <Stack gap={8}>
-              <BarFacts bar={p.bar} currency={currency()} />
+              <BarSource bar={p.bar} />
               {p.bucket && (
                 <Caption
                   text={[
@@ -156,9 +149,9 @@ export function PriceSources(props: {
               testID="close-versions"
             >
               {(bar, index) => (
-                <View testID={`close-version-${index()}`} style={{ gap: 10, paddingBottom: 10 }}>
+                <View testID={`close-version-${index()}`}>
                   {index() > 0 && <Hairline />}
-                  <BarFacts bar={bar()} currency={currency()} />
+                  <BarSource bar={bar()} close={displayPrice(bar().close_scaled, currency())} />
                 </View>
               )}
             </ContinuousList>

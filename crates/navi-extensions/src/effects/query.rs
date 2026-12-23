@@ -19,7 +19,6 @@ impl Query {
             Self::ReviewEventDetail { .. } => QueryKind::ReviewEventDetail,
             Self::ReviewReading { .. } => QueryKind::ReviewReading,
             Self::Portfolio { .. } => QueryKind::Portfolio,
-            Self::PortfolioAllocation { .. } => QueryKind::PortfolioAllocation,
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::AssetHistory { .. } => QueryKind::AssetHistory,
             Self::AssetHistoryBreakdown { .. } => QueryKind::AssetHistoryBreakdown,
@@ -90,13 +89,10 @@ impl Query {
             }
             Self::HistoricalRates { page } => page.check()?,
             Self::ValuationSeries {
-                security,
-                cursor,
-                span,
-                ..
+                security, cursor, ..
             } => {
                 check_security(Some(security))?;
-                if *span == 1 || cursor.as_ref().is_some_and(|day| civil(day).is_none()) {
+                if cursor.as_ref().is_some_and(|day| civil(day).is_none()) {
                     return Err("invalid price window".into());
                 }
             }
@@ -195,16 +191,6 @@ impl Query {
                 accounts.check()?;
                 holdings.check()?;
                 debts.check()?;
-            }
-            Self::PortfolioAllocation {
-                dimension,
-                key,
-                page,
-            } => {
-                page.check()?;
-                if key.as_ref().is_some_and(|key| !dimension.accepts_key(key)) {
-                    return Err("invalid allocation dimension key".into());
-                }
             }
             Self::Records {
                 from,
@@ -317,16 +303,6 @@ impl Query {
             }
             Self::AssetHistory { period, .. } | Self::AssetHistoryBreakdown { period, .. } => {
                 let today = civil(&inputs.today).ok_or("invalid history day")?;
-                if let Some((_, to)) = changes_scope(manifest, &inputs.scope, today) {
-                    return match self {
-                        Self::AssetHistoryBreakdown {
-                            period: AssetHistoryPeriod::Comparison,
-                            end,
-                            ..
-                        } if civil(end) == Some(to) => Ok(()),
-                        _ => Err("breakdown differs from selected interval".into()),
-                    };
-                }
                 let comparison = asset_history_scope(manifest, &inputs.scope, today)
                     .ok_or("asset history needs exact feature scope")?;
                 if period.bounds(today, None, comparison).is_none() {
@@ -485,11 +461,7 @@ impl QueryKind {
             {
                 Ok(())
             }
-            Self::Portfolio | Self::PortfolioAllocation
-                if has(manifest, granted, Permission::ReadPortfolio) =>
-            {
-                Ok(())
-            }
+            Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
             Self::ReviewReading => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
                 manifest
@@ -587,9 +559,7 @@ impl QueryKind {
             Self::Spending => {
                 Err("spending query needs finance grant and transactions_days".into())
             }
-            Self::Portfolio | Self::PortfolioAllocation => {
-                Err("portfolio query needs the read-portfolio grant".into())
-            }
+            Self::Portfolio => Err("portfolio query needs the read-portfolio grant".into()),
             Self::PortfolioHistory => Err(
                 "portfolio history needs read-portfolio-history and portfolio_history_days".into(),
             ),
@@ -612,8 +582,6 @@ impl QueryKind {
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
         match self {
-            Self::AssetHistoryBreakdown if civil(&inputs.today)
-                .is_some_and(|today| changes_scope(manifest, &inputs.scope, today).is_some()) => Ok(()),
             Self::AssetHistory | Self::AssetHistoryBreakdown if civil(&inputs.today)
                 .is_some_and(|today|asset_history_scope(manifest,&inputs.scope,today).is_some()) => Ok(()),
             // The Assets overview's day change; the query narrows it to `day` ending today.
@@ -693,13 +661,13 @@ impl QueryKind {
             // mount; the host already validated Slot and Scope together.
             Self::PrivateRows | Self::ServiceCall => Ok(()),
             Self::PortfolioHistory => portfolio_history_range(manifest, inputs).map(|_| ()),
-            Self::Portfolio | Self::PortfolioAllocation
+            Self::Portfolio
                 if general_scope(&inputs.scope)
                     && !matches!(inputs.scope, Scope::Review { .. }) =>
             {
                 Ok(())
             }
-            Self::Portfolio | Self::PortfolioAllocation => {
+            Self::Portfolio => {
                 Err("today's portfolio is unavailable in this scope".into())
             }
         }

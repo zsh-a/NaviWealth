@@ -594,22 +594,12 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.press_ready("label:Assets")?;
     app.wait_for("text:Brokerage cash 40.0%")?;
     action(&mut app, "open-allocation")?;
-    app.wait_for("text:Missing HKD rates; affected assets are left out of the allocation.")?;
-    app.wait_for("text:Liabilities counted separately: ¥1,500.00")?;
-    app.wait_for("id:extension-action-allocation-slice-0 >> text:¥4,000.00")?;
-    action(&mut app, "allocation-slice-0")?;
-    app.wait_for("IBKR")?;
-    app.wait_for("id:extension-action-allocation-account-0 >> label:CNY 4,000.00")?;
-    app.wait_for("id:extension-action-allocation-account-0 >> text:USD 500.00")?;
-    action(&mut app, "allocation-account-0")?;
-    app.wait_for("id:native-assets-account")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("id:extension-action-allocation-account-0 >> text:IBKR")?;
-    action(&mut app, "allocation-currency")?;
-    app.wait_for("id:extension-action-allocation-slice-0 >> text:¥6,000.00")?;
-    action(&mut app, "allocation-slice-0")?;
-    app.wait_for("id:allocation >> text:CSI 300 ETF")?;
-    app.press_ready("id:allocation >> text:CSI 300 ETF")?;
-    app.wait_for("id:extension-action-holding-record")?;
+    app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
+    app.wait_for("id:native-assets-allocation >> text:40.0%")?;
+    // The excluded rate is named with the total, and each group its share.
+    app.wait_for("text:/^Missing HKD rates[.]/")?;
+    app.wait_for("id:extension-action-group-accounts >> text:70.0%")?;
+    app.wait_for("id:extension-action-group-holdings >> text:30.0%")?;
+    app.wait_for("id:extension-action-group-debts >> text:¥1,500.00")?;
     Ok(())
 }

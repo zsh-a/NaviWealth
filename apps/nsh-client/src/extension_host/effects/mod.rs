@@ -155,12 +155,11 @@ pub(super) async fn query(
             security,
             period,
             cursor,
-            span,
             mode,
-        } => serde_json::to_value(
-            prices::series(security, *period, cursor.as_deref(), *span, *mode).await?,
-        )
-        .map_err(|e| e.to_string()),
+        } => {
+            serde_json::to_value(prices::series(security, *period, cursor.as_deref(), *mode).await?)
+                .map_err(|e| e.to_string())
+        }
         Query::ValuationCloseVersions {
             security,
             group,
@@ -318,14 +317,6 @@ pub(super) async fn query(
                 .ok_or("record snapshot not available")?;
             records::native_query(snapshot, request.clone(), cancellation).await
         }
-        Query::PortfolioAllocation {
-            dimension,
-            key,
-            page,
-        } => serde_json::to_value(
-            portfolio::native_allocation(*dimension, key.as_deref(), page).await?,
-        )
-        .map_err(|error| error.to_string()),
         Query::AssetHistory { period, page, gaps } => serde_json::to_value(
             asset_history::native_history(&inputs.scope, *period, page, gaps, cancellation).await?,
         )

@@ -84,7 +84,7 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     })?;
     app.fast_forward(Duration::from_secs(30))?;
     app.press_ready("label:Assets")?;
-    app.wait_for("text:US$75.98")?;
+    app.wait_for("id:extension-action-holding-0 >> text:US$75.98")?;
     holding(&mut app, "Ultra QQQ")?;
     app.wait_for("text:Tencent quote · Nov 17")?;
     assert!(!app.shows("text:/较早报价/"));
@@ -154,7 +154,13 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
                     let selector = format!("id:extension-action-{action}");
                     app.wait_for(&selector)?;
                     let layout = app.screen().layout(&selector)?.unwrap();
-                    assert!(layout.bounds.size.height.0 >= 44.0);
+                    assert!(
+                        // Title-bar buttons are 40 with a hit slop around them.
+                        layout.bounds.size.height.0
+                            >= if action == "holding-more" { 40.0 } else { 44.0 },
+                        "{action} at {scale}: {:?}",
+                        layout.bounds
+                    );
                     assert!(
                         layout.bounds.origin.x.0 >= 0.0
                             && layout.bounds.origin.x.0 + layout.bounds.size.width.0 <= width + 0.5

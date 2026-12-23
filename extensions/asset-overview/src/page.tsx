@@ -12,7 +12,7 @@ import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { type HeroPeriod, heroHistory, heroQuery } from "./history";
 import { HoldingScreen } from "./holding";
 import { tr } from "./i18n";
-import { ChangesScreen, NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
+import { NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
 import { assetTools, createAccount, emptyPortfolio, PortfolioPage } from "./portfolio";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
@@ -185,9 +185,6 @@ function Account(props: AssetPageProps) {
 export function Page(props: NativePageProps): JSX.Element {
   // The shell keys instances by immutable scope; only active can change here.
   const scope = untracked(() => props.scope);
-  if (scope.type === "feature" && scope.route === "changes") {
-    return <ChangesScreen scope={scope} active={props.active} end={String(scope.params.to)} />;
-  }
   if (scope.type === "feature" && scope.route === "snapshot") {
     return <SnapshotScreen scope={scope} active={props.active} id={scopeId(scope)} />;
   }

@@ -1126,26 +1126,27 @@ pub(super) fn trade_edit_editor_after_close(
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct AddTradeTarget(Option<String>);
+struct AddTradeTarget(Option<(String, Kind)>);
 
-pub(crate) fn open_add_trade(security_id: String) {
-    global::<AddTradeTarget>().set(AddTradeTarget(Some(security_id)));
+pub(crate) fn open_add_trade(security_id: String, kind: Kind) {
+    global::<AddTradeTarget>().set(AddTradeTarget(Some((security_id, kind))));
 }
 
 pub(crate) fn add_trade_host() -> AnyElement {
     let target = global::<AddTradeTarget>();
     retained_after_close(
         move || {
-            let id = target.get().0?;
+            let (id, kind) = target.get().0?;
             let book = finance::holdings_snapshot();
-            book.securities.iter().find(|s| s.id == id).cloned()
+            let security = book.securities.iter().find(|s| s.id == id)?;
+            Some((security.clone(), kind))
         },
-        move |security| {
+        move |(security, chosen)| {
             crate::ui::toast::clear_notice();
             untracked(move || {
                 let currency = security.currency();
                 let accounts = settlement_accounts(currency);
-                let kind = signal(Kind::Buy);
+                let kind = signal(chosen);
                 let quantity = signal(String::new());
                 let price = signal(String::new());
                 let dividend = signal(String::new());

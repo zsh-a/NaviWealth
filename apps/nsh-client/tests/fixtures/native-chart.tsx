@@ -1,6 +1,5 @@
 import { mount, platform, Scroll, signal, View } from "nsh";
 import { FlowChart } from "naviwealth-sdk/assets/flow";
-import { displayAmount } from "naviwealth-sdk/assets/money";
 import { InteractiveTrend } from "naviwealth-sdk/assets/trend";
 import { DesignText, palette } from "naviwealth-sdk/ui";
 
@@ -10,11 +9,11 @@ function Charts() {
   const p = palette();
   const focus = signal<string | null>(null);
   const points = [
-    { day: "2026-12-01", exact: "10023", value: 100.23, amount: "CNY 100.23" },
-    { day: "2026-12-02", exact: "12541", value: 125.41, amount: "CNY 125.41" },
+    { day: "2026-12-01", value: 100.23, amount: "CNY 100.23" },
+    { day: "2026-12-02", value: 125.41, amount: "CNY 125.41" },
     { day: "2026-12-03", value: null, amount: null },
-    { day: "2026-12-04", exact: "18012", value: 180.12, amount: "CNY 180.12" },
-    { day: "2026-12-05", exact: "20097", value: 200.97, amount: "CNY 200.97" },
+    { day: "2026-12-04", value: 180.12, amount: "CNY 180.12" },
+    { day: "2026-12-05", value: 200.97, amount: "CNY 200.97" },
   ];
   return (
     <Scroll
@@ -24,12 +23,7 @@ function Charts() {
     >
       <View style={{ padding: 20, gap: 16 }}>
         <DesignText variant="largeTitle">资产趋势</DesignText>
-        <InteractiveTrend
-          formatDifference={(v) => displayAmount(v, "CNY", true)}
-          label="净资产走势"
-          points={points}
-          selectionKey="month"
-        />
+        <InteractiveTrend label="净资产走势" points={points} selectionKey="month" />
         <DesignText variant="headline">资产构成</DesignText>
         <FlowChart
           label="资产分布"

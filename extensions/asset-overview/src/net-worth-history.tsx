@@ -1,15 +1,13 @@
-import { percentTenths } from "naviwealth-sdk/assets/format";
-import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
+import { formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
+  ASSET_PERIODS,
   Caption,
   HistoryDisclosure,
   InfoRow,
-  InteractiveTrend,
-  MoneyMetric,
   Section,
   Stack,
   StatusBanner,
@@ -18,33 +16,24 @@ import { civilDate } from "naviwealth-sdk/format";
 import { useInfiniteQuery, usePageGroup } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
-  Action,
   ContinuousList,
   DesignText,
-  FocusBand,
   Hairline,
   QueryContent,
   seriesSelection,
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, signal, untracked, View } from "nsh";
+import { computed, effect, signal, untracked, View } from "nsh";
 import type { AssetPages } from "./continuous";
-import { HistoryPage, interval, selectedDay } from "./history";
+import { HistoryPage, interval, periodStart, selectedDay } from "./history";
 import { tr } from "./i18n";
-import { SnapshotDetailView, SnapshotList, SnapshotRow } from "./net-worth-snapshots";
+import { ChangeSources } from "./net-worth-changes";
+import { SnapshotDetailView, SnapshotRow } from "./net-worth-snapshots";
 
 const EXT = "asset-overview";
 const PAGE_SIZE = 8;
 
 type HistoryPeriod = NaviExtension.AssetHistoryPeriod;
-function money(minor: string | null): string {
-  return minor === null ? "—" : displayAmount(minor, "CNY");
-}
-
-function change(minor: string): string {
-  return formatNativeAmount(minor, "CNY", true);
-}
-
 function pointStatus(point: NaviExtension.PortfolioHistoryPoint): string {
   if (point.net_minor !== null) {
     return formatNativeAmount(point.net_minor, "CNY");
@@ -54,49 +43,90 @@ function pointStatus(point: NaviExtension.PortfolioHistoryPoint): string {
     : tr("无法估值");
 }
 
-function EstimatedDaily(props: {
-  list: AssetPages<NaviExtension.PortfolioHistoryPoint>;
-  baseline: string;
-  pending: boolean;
+function loadable(pages: AssetPages<unknown>): boolean {
+  return pages.hasMore() && !pages.loading() && !pages.previous() && !pages.error();
+}
+
+type DayRecord = {
+  key: string;
+  day: string;
+  point?: NaviExtension.PortfolioHistoryPoint;
+  snapshot?: NaviExtension.SnapshotSummary;
+};
+
+/** Newest first: each day's estimate with what was saved that day. A later
+ * save of the same day keeps its own row. Snapshots wait until the estimates
+ * reach their day, so scrolling never inserts rows above the reader. */
+function dayRecords(
+  points: readonly NaviExtension.PortfolioHistoryPoint[],
+  snapshots: readonly NaviExtension.SnapshotSummary[],
+  complete: boolean,
+): DayRecord[] {
+  const rows: DayRecord[] = [];
+  const reached = complete ? "" : (points.at(-1)?.day ?? "");
+  const waiting = snapshots.filter((row) => row.day >= reached);
+  const seen = new Set(points.map((point) => point.day));
+  for (const point of points) {
+    const saved = waiting.filter((row) => row.day === point.day);
+    rows.push({ key: point.day, day: point.day, point, snapshot: saved[0] });
+    rows.push(
+      ...saved.slice(1).map((snapshot) => ({ key: snapshot.id, day: point.day, snapshot })),
+    );
+  }
+  const older = waiting
+    .filter((row) => !seen.has(row.day))
+    .map((snapshot) => ({ key: snapshot.id, day: snapshot.day, snapshot }));
+  return older.length ? [...rows, ...older].sort((a, b) => (a.day < b.day ? 1 : -1)) : rows;
+}
+
+function DayRecords(props: {
+  points: AssetPages<NaviExtension.PortfolioHistoryPoint>;
+  snapshots: AssetPages<NaviExtension.SnapshotSummary>;
 }): JSX.Element {
+  const rows = computed(() =>
+    dayRecords(props.points.items(), props.snapshots.items(), !props.points.hasMore()),
+  );
+  // Read as many snapshots as the estimates already shown have days for.
+  effect(() => {
+    const { snapshots } = props;
+    const oldest = props.points.items().at(-1)?.day;
+    const saved = snapshots.items().at(-1)?.day;
+    if (loadable(snapshots) && saved && (!props.points.hasMore() || (oldest && saved >= oldest))) {
+      snapshots.loadMore();
+    }
+  });
   return (
-    <ContinuousList
-      items={props.list.items()}
-      keyExtractor={(row) => row.day}
-      resource={props.list}
-      testID="history-points"
-      empty={<Caption text={tr("本区间没有每日估值。")} />}
-    >
-      {(row, index) => (
-        <Stack gap={0}>
-          {index() > 0 && <Hairline />}
-          {row().day <= props.baseline ? (
-            <InfoRow
-              label={civilDate(row().day, undefined, false, true)}
-              subtitle={row().day === props.baseline ? tr("区间起点") : undefined}
-              value={pointStatus(row())}
-            />
-          ) : (
-            <ActionRow
-              label={civilDate(row().day, undefined, false, true)}
-              value={row().net_minor === null ? undefined : pointStatus(row())}
-              subtitle={row().net_minor === null ? pointStatus(row()) : undefined}
-              id={`history-day-${index()}`}
-              accessibilityLabel={tr("查看 %{day} 变化来源 · %{v}", {
-                day: row().day,
-                v: pointStatus(row()),
-              })}
-              run={{
-                type: "open-page",
-                route: "changes",
-                params: { from: props.baseline, to: row().day },
-              }}
-              disabled={props.pending}
-            />
-          )}
-        </Stack>
-      )}
-    </ContinuousList>
+    <Stack gap={4}>
+      <Caption text={tr("按当时的持仓、价格和汇率逐日估算；无行情时按成本。")} />
+      <ContinuousList
+        items={rows()}
+        keyExtractor={(row) => row.key}
+        resource={props.points}
+        testID="history-days"
+        empty={<Caption text={tr("本区间没有每日估值。")} />}
+      >
+        {(row, index) => (
+          <Stack gap={0}>
+            {index() > 0 && <Hairline />}
+            {() => {
+              const { day, point, snapshot } = row();
+              const label = civilDate(day, undefined, false, true);
+              return snapshot ? (
+                <SnapshotRow
+                  row={snapshot}
+                  id={`history-day-${index()}`}
+                  label={label}
+                  value={point ? pointStatus(point) : undefined}
+                  disabled={props.points.previous()}
+                />
+              ) : (
+                <InfoRow label={label} value={point ? pointStatus(point) : undefined} />
+              );
+            }}
+          </Stack>
+        )}
+      </ContinuousList>
+    </Stack>
   );
 }
 
@@ -173,17 +203,20 @@ function EstimatedHistoryView(props: {
   snapshots: AssetPages<NaviExtension.SnapshotSummary>;
   /** Every complete snapshot day in the range, beyond the listed rows. */
   saved: ReadonlySet<string>;
+  scope: NaviExtension.Scope;
+  active: boolean;
 }): JSX.Element {
-  type Section = "daily" | "snapshots";
-  const open = signal<Section | null>(null);
-  const toggle = (section: Section) => open.set(open() === section ? null : section);
-  const refreshable = () =>
-    props.data.first_record !== null &&
-    props.data.period !== "week" &&
-    props.data.period !== "month";
+  const daily = signal(false);
   const start = () => props.data.baseline?.day ?? props.data.from;
   const end = () => selectedDay(props.data, props.inspection())?.day;
   const kept = () => props.snapshots.items().find((row) => row.day === end());
+  // The chart marks every saved day; read on until the chosen one is listed.
+  effect(() => {
+    const { snapshots, saved } = props;
+    if (saved.has(end() ?? "") && !kept() && loadable(snapshots)) {
+      snapshots.loadMore();
+    }
+  });
   return (
     <HistoryPage
       changePeriod={props.changePeriod}
@@ -193,283 +226,38 @@ function EstimatedHistoryView(props: {
       resource={props.points}
       saved={props.saved}
     >
+      <ChangeSources
+        scope={props.scope}
+        active={props.active}
+        period={props.data.period}
+        start={start()}
+        end={end() ?? ""}
+      />
+      <EstimatedGaps data={props.data} pending={props.points.previous()} list={props.gaps} />
       <Stack gap={0}>
-        <If when={(end() ?? "") > start()}>
-          <ActionRow
-            label={tr("变化来源")}
-            subtitle={interval(start(), end() ?? start())}
-            id="history-breakdown"
-            run={{
-              type: "open-page",
-              route: "changes",
-              params: { from: start(), to: end() ?? start() },
-            }}
-            disabled={props.points.previous()}
-          />
-        </If>
         <If when={kept()}>
           {(row) => (
             <>
-              <Hairline />
               <SnapshotRow row={row()} id="snapshot-current" label={tr("当日留存快照")} />
+              <Hairline />
             </>
           )}
         </If>
-      </Stack>
-      <EstimatedGaps data={props.data} pending={props.points.previous()} list={props.gaps} />
-      <Stack gap={0}>
-        <If when={(props.snapshots.total() ?? 0) > 0}>
-          <HistoryDisclosure
-            title={tr("留存快照")}
-            value={String(props.snapshots.total() ?? 0)}
-            id="history-snapshots"
-            expanded={open() === "snapshots"}
-            toggle={() => toggle("snapshots")}
-          >
-            <SnapshotList list={props.snapshots} />
-          </HistoryDisclosure>
-          <Hairline />
-        </If>
         <HistoryDisclosure
-          title={tr("每日估值")}
+          title={tr("每日记录")}
           value={tr("%{n}/%{total} 天", {
             n: props.data.complete_days,
             total: props.data.points.total,
           })}
           id="history-daily"
-          expanded={open() === "daily"}
-          toggle={() => toggle("daily")}
+          expanded={daily()}
+          toggle={() => daily.set(!daily())}
         >
-          <EstimatedDaily
-            list={props.points}
-            pending={props.points.previous()}
-            baseline={start()}
-          />
+          <DayRecords points={props.points} snapshots={props.snapshots} />
         </HistoryDisclosure>
-        <If when={refreshable()}>
-          <Hairline />
-          <ActionRow
-            label={tr("补全历史行情")}
-            subtitle={tr("按当时的持仓、价格和汇率逐日估算；无行情时按成本。")}
-            id="history-refresh"
-            run={{
-              type: "asset-history-action",
-              target: { type: "refresh", period: props.data.period },
-            }}
-            disabled={props.points.previous()}
-          />
-        </If>
       </Stack>
     </HistoryPage>
   );
-}
-
-function ComparisonPlot(props: {
-  data: NonNullable<NaviExtension.AssetHistoryBreakdownResult["performance"]>;
-}) {
-  const selected = signal(0);
-  const benchmark = () => props.data.comparisons[selected()];
-  return (
-    <Stack gap={6}>
-      <DesignText variant="subhead" tone="accent">
-        {tr("组合")} · {percentTenths(props.data.twr_tenths)}
-      </DesignText>
-      {benchmark() && (
-        <DesignText variant="subhead" tone="caution">
-          {benchmark()[0]} · {percentTenths(benchmark()[1])}
-        </DesignText>
-      )}
-      <InteractiveTrend
-        label={tr("组合与同期单价涨跌")}
-        sparse
-        compact
-        height={132}
-        connect_observed
-        selectionKey={String(selected())}
-        points={props.data.series.map(([day, row]) => ({
-          day,
-          value: Number(row[0]),
-          comparison: benchmark() ? Number(row[selected() + 1]) : undefined,
-          amount:
-            percentTenths(row[0]) + (benchmark() ? ` / ${percentTenths(row[selected() + 1])}` : ""),
-        }))}
-      />
-      {props.data.comparisons.length > 0 && (
-        <Caption text={tr("同期单价涨跌 · 折合人民币，未复权")} />
-      )}
-      {props.data.comparisons.map(([name, change], i) => (
-        <ActionRow
-          label={name}
-          value={percentTenths(change)}
-          id={`compare-${i}`}
-          run={() => selected.set(i)}
-        />
-      ))}
-    </Stack>
-  );
-}
-
-function BreakdownView(props: {
-  data: NaviExtension.AssetHistoryBreakdownResult;
-  details: AssetPages<NaviExtension.AssetHistoryDetail>;
-}): JSX.Element {
-  type Kind = NaviExtension.AssetHistoryDetail["kind"];
-  const open = signal<Kind | null>(null);
-  const performance = signal(false);
-  function sources() {
-    const value = props.data.contributions;
-    const details = props.details.items().map((row, index) => ({ row, index }));
-    const totals: [string, string | undefined, Kind?][] = [
-      [tr("收入"), value?.income_minor],
-      [tr("支出"), value?.spending_minor],
-      [tr("投资收益"), value?.investment_minor, "holding"],
-      [tr("期初录入"), value?.openings_minor, "opening"],
-      [tr("余额调整"), value?.adjustments_minor, "adjustment"],
-      [tr("汇率"), value?.exchange_minor],
-    ];
-    return totals.map(([title, minor, kind]) => {
-      const rows = details.filter(({ row }) => row.kind === kind);
-      const amount = minor === undefined ? undefined : displayAmount(minor, "CNY", true);
-      if (!kind || rows.length === 0) {
-        return minor && minor !== "0" ? <InfoRow label={title} value={amount} /> : null;
-      }
-      return (
-        <Stack gap={0}>
-          <HistoryDisclosure
-            title={title}
-            value={amount}
-            id={`source-${kind}`}
-            expanded={open() === kind}
-            toggle={() => open.set(open() === kind ? null : kind)}
-          >
-            <View style={{ paddingLeft: 16 }}>
-              {rows.map(({ row, index }) => {
-                const subtitle = row.day ? civilDate(row.day, undefined, false, true) : undefined;
-                return row.id === null || (row.kind !== "holding" && !row.day) ? (
-                  <InfoRow label={row.name} subtitle={subtitle} value={change(row.minor)} />
-                ) : (
-                  <ActionRow
-                    label={row.name}
-                    subtitle={subtitle}
-                    value={change(row.minor)}
-                    id={`breakdown-row-${index}`}
-                    run={{
-                      type: "asset-history-action",
-                      target:
-                        row.kind === "holding"
-                          ? {
-                              type: "open-holding",
-                              period: "comparison",
-                              end: props.data.to,
-                              id: row.id,
-                            }
-                          : {
-                              type: "open-transaction",
-                              period: "comparison",
-                              end: props.data.to,
-                              id: row.id,
-                              day: row.day ?? "",
-                            },
-                    }}
-                  />
-                );
-              })}
-            </View>
-          </HistoryDisclosure>
-        </Stack>
-      );
-    });
-  }
-  return (
-    <Stack gap={16}>
-      <FocusBand>
-        <Caption text={interval(props.data.from, props.data.to)} />
-        <If when={props.data.change_minor !== null}>
-          <MoneyMetric
-            minor={props.data.change_minor}
-            currency="CNY"
-            scale="display"
-            signed={true}
-            label={tr("净资产变化")}
-            caption={`${money(props.data.start_minor)} → ${money(props.data.end_minor)}`}
-          />
-        </If>
-        <If when={props.data.change_minor === null}>
-          <Caption text={`${money(props.data.start_minor)} → ${money(props.data.end_minor)}`} />
-        </If>
-        <If when={props.data.status === "missing-fx"}>
-          <StatusBanner
-            tone="caution"
-            title={tr("缺少汇率：%{v}", { v: props.data.missing_currencies.join(tr("、")) })}
-          />
-        </If>
-        <If when={props.data.status === "unavailable"}>
-          <StatusBanner tone="muted" title={tr("区间估值不完整")} />
-        </If>
-      </FocusBand>
-      <Stack gap={0}>
-        {sources}
-        <If when={props.details.hasMore() && !props.details.error()}>
-          <Action
-            id="breakdown-more"
-            label={tr("加载更多明细")}
-            disabled={props.details.loading()}
-            run={props.details.loadMore}
-          />
-        </If>
-      </Stack>
-      {() => {
-        const result = props.data.performance;
-        if (!result) {
-          return null;
-        }
-        return (
-          <HistoryDisclosure
-            title={tr("证券组合表现")}
-            value={percentTenths(result.twr_tenths)}
-            id="performance"
-            expanded={performance()}
-            toggle={() => performance.set(!performance())}
-          >
-            <InfoRow
-              label={tr("区间盈亏（含汇率）")}
-              value={displayAmount(result.profit_minor, "CNY", true)}
-            />
-            <InfoRow
-              label={tr("净投入")}
-              value={displayAmount(result.net_flow_minor, "CNY", true)}
-            />
-            <InfoRow label={tr("时间加权收益率")} value={percentTenths(result.twr_tenths)} />
-            <InfoRow
-              label={tr("资金加权年化收益率")}
-              value={result.xirr_tenths === null ? "—" : percentTenths(result.xirr_tenths)}
-            />
-            <InfoRow label={tr("最大回撤")} value={percentTenths(result.drawdown_tenths)} />
-            <ComparisonPlot data={result} />
-          </HistoryDisclosure>
-        );
-      }}
-    </Stack>
-  );
-}
-
-export function ChangesScreen(props: AssetPageProps & { end: string }) {
-  const native = useCommand(EXT, props);
-  const end = props.end;
-  const details = useInfiniteQuery(
-    EXT,
-    () => props.scope,
-    (page) => ({ type: "asset-history-breakdown", period: "comparison", end, page }),
-    () => props.active !== false,
-    PAGE_SIZE,
-    (value: NaviExtension.AssetHistoryBreakdownResult) => value.details,
-  );
-  return actionOwner(props, native, () => (
-    <QueryContent
-      query={details}
-      render={(data) => <BreakdownView data={data()} details={details} />}
-    />
-  ));
 }
 
 export function SnapshotScreen(props: AssetPageProps & { id: string }) {
@@ -509,13 +297,27 @@ export function SnapshotScreen(props: AssetPageProps & { id: string }) {
   );
 }
 
+/** A range ending today is one of the named ones when it starts like one. */
+function openedRange(from: unknown, to: unknown): HistoryPeriod {
+  // Opened without a range, both are present but empty.
+  if (typeof from !== "string" || typeof to !== "string" || !from || !to) {
+    return "all";
+  }
+  const now = new Date();
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+  const named = ASSET_PERIODS.find((item) => periodStart(item.value, to) === from);
+  return (to === today && named?.value) || "comparison";
+}
+
 export function NetWorthHistoryScreen(
   props: AssetPageProps & { canEstimated: boolean; canSnapshots: boolean },
 ): JSX.Element {
   const scope = untracked(() => props.scope);
   const params = scope.type === "feature" ? scope.params : {};
   const native = useCommand(EXT, props);
-  const period = signal<HistoryPeriod>(params.from && params.to ? "comparison" : "all");
+  const period = signal<HistoryPeriod>(openedRange(params.from, params.to));
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
   // The first envelope owns the chart, period and main list. Secondary
@@ -591,6 +393,8 @@ export function NetWorthHistoryScreen(
             gaps={gaps}
             snapshots={snapshots}
             saved={saved()}
+            scope={props.scope}
+            active={active()}
             inspection={inspection}
           />
         )}

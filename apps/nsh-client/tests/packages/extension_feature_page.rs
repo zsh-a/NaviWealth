@@ -183,7 +183,7 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
     app.wait_for("id:extension-action-holding-0 >> text:/^Valued at cost/")?;
-    app.wait_for("id:extension-action-holding-0 >> label:CNY 200.00")?;
+    app.wait_for("id:extension-action-holding-0 >> text:¥200.00")?;
     press_asset_action(&mut app, "id:extension-action-holding-0")?;
     app.wait_for("id:native-assets-holding")?;
     app.wait_for("id:extension-action-holding-record")?;
@@ -193,24 +193,15 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     press_asset_action(&mut app, "id:extension-action-debts-more")?;
     app.wait_for("Debt 09")?;
     app.wait_for("label:CNY 4,200.00")?;
-    press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.wait_for("id:native-assets-allocation")?;
-    app.press_ready("id:extension-action-allocation-slice-0")?;
-    app.wait_for("id:allocation >> text:储蓄卡")?;
-    app.press_ready("id:extension-action-allocation-account-0")?;
-    app.wait_for("id:extension-action-account-check-balance")?;
-    app.press_ready("label:Back")?;
-    app.wait_for("id:allocation >> text:储蓄卡")?;
-    app.press_ready("id:extension-action-allocation-currency")?;
-    app.wait_until("id:extension-action-allocation-currency", GONE, |screen| {
-        screen
-            .accessibility(Some("id:extension-action-allocation-currency"))
-            .ok()
-            .flatten()
-            .is_some_and(|node| node.selected)
-    })?;
-    assert!(!app.shows("id:native-assets-allocation >> text:美元储蓄"));
-    // The panel is near the top; the last loaded liability can be outside
+    // One convertible currency: the bar has nothing to open into.
+    app.wait_for("label:/^Allocation /")?;
+    assert!(!app.shows("id:native-assets-allocation"));
+    // A group folds to its heading and back.
+    press_asset_action(&mut app, "id:extension-action-group-accounts")?;
+    app.wait_for_gone("id:extension-action-account-0", GONE)?;
+    press_asset_action(&mut app, "id:extension-action-group-accounts")?;
+    app.wait_for("id:extension-action-account-0")?;
+    // The last loaded liability can be outside
     // the virtual list's mounted window.
     common::tab::scroll_until(
         &mut app,
@@ -359,11 +350,9 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         12,
     )?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.press_ready("id:extension-action-allocation-slice-0")?;
-    app.wait_for("id:allocation")?;
-    press_asset_action(&mut app, "id:extension-action-allocation-more")?;
+    app.wait_for("id:native-assets-allocation >> text:¥3,740.00")?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.wait_for_gone("id:allocation", GONE)?;
+    app.wait_for_gone("id:native-assets-allocation", GONE)?;
     app.wait_for("label:CNY 4,440.00")?;
     common::tab::scroll_until(
         &mut app,

@@ -20,20 +20,16 @@ test("asset history and snapshot visual hierarchy", async () => {
     await app.waitFor("id:extension-sparkline");
     await snap("history");
     await app.press("id:extension-control-history-period-month");
-    await app.waitFor("id:extension-action-history-breakdown");
-    await app.press("id:extension-action-history-breakdown");
-    await app.waitFor("text:资产变化来源");
+    await app.waitFor("text:变化来源");
     await app.waitFor("id:extension-action-source-holding");
-    await snap("breakdown");
     await app.press("id:extension-action-source-holding");
     await app.waitFor("text:沪深300ETF");
     await snap("holding-source");
-    await app.press("label:返回");
-    await app.waitFor("id:native-asset-history");
-    await app.press("id:extension-action-history-snapshots");
-    await app.waitFor("id:extension-action-snapshot-0");
-    await snap("snapshots");
-    await app.press("id:extension-action-snapshot-0");
+    await app.press("id:extension-action-source-holding");
+    await app.press("id:extension-action-history-daily");
+    await app.waitFor("id:extension-action-history-day-0");
+    await snap("daily");
+    await app.press("id:extension-action-history-day-0");
     await app.waitFor("text:快照明细");
     await snap("snapshot-detail");
   }

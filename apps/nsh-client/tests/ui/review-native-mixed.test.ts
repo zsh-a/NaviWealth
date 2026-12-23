@@ -84,15 +84,8 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await inspect(app, 5);
   await app.waitFor("id:review-daily-plot >> label:2026-12-04");
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
-  await app.press("id:review-daily-plot >> id:extension-action-chart-range");
-  await app.waitFor("id:review-daily-plot >> id:chart-anchor");
-  await app.waitFor("id:review-metric-intake >> text:Average logged intake · 400 kcal");
   await inspect(app, 4);
   await app.waitFor("id:review-daily-plot >> label:2026-12-03");
-  await app.waitFor("id:review-daily-plot >> text:1 d apart");
-  expect(app.accessibility("id:chart-anchor")?.label).toBe("2026-12-04");
-  await app.press("id:review-daily-plot >> id:extension-action-chart-range");
-  await app.waitFor("id:chart-anchor", { state: "gone" });
   // The day readout opens that exact day. The period headline opens the
   // full detail with the same cursor, not the latest recorded meal.
   await app.press("id:extension-action-open-plot-day");
