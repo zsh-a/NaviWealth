@@ -370,9 +370,11 @@ pub(crate) fn find(args: &Value) -> Result<Value, String> {
     for (name, en, zh, target) in CATALOG {
         let item = json!({"name":name,"mode":"open","label":format!("{en} / {zh}"),"fields":target.fields()});
         let keywords = format!("{name} {en} {zh}").to_lowercase();
-        if query.split_whitespace().all(|term| keywords.contains(term))
-            || (*name == "account.rename" && query.contains("改名"))
+        if *name == "account.rename" && matches!(query.as_str(), "改名" | "账户改名" | "账号改名")
         {
+            // Keep the established first result for the unqualified shortcut.
+            matches.insert(0, item);
+        } else if query.split_whitespace().all(|term| keywords.contains(term)) {
             matches.push(item);
         } else {
             others.push(item);
@@ -659,6 +661,10 @@ mod tests {
         assert!(plan::read_settings(&json!({"keys":["api_key"]})).is_err());
         let found = find(&json!({"query":"改名"})).unwrap();
         assert_eq!(found[0]["name"], "account.rename");
+        assert_eq!(found[1]["name"], "favorite.rename");
+        let favorites = find(&json!({"query":"常用餐改名"})).unwrap();
+        assert_eq!(favorites.as_array().unwrap().len(), 1);
+        assert_eq!(favorites[0]["name"], "favorite.rename");
         for bad in [
             json!({"name":"settings.set","args":{"key":"appearance","value":"dark"},"approved":true}),
             json!({"name":"record.update","args":{"kind":"setting","key":"appearance","value":"dark"}}),

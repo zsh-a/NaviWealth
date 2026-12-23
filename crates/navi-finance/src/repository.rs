@@ -123,7 +123,18 @@ pub fn set_account_archived(
     archived: bool,
 ) -> Result<Option<crate::import::store::Draft>, Error> {
     let tx = connection.unchecked_transaction()?;
-    if !own.is_cash() || !accounts(&tx)?.contains(own) {
+    let changed_review = set_account_archived_in(&tx, own, archived)?;
+    tx.commit()?;
+    Ok(changed_review)
+}
+
+/// Archive and update the pending import in the caller's receipt transaction.
+pub fn set_account_archived_in(
+    tx: &sqlite::Transaction<'_>,
+    own: &Account,
+    archived: bool,
+) -> Result<Option<crate::import::store::Draft>, Error> {
+    if !own.is_cash() || !accounts(tx)?.contains(own) {
         return Err(Error::Invalid("expected an existing own account"));
     }
     let changed_review = if archived {
@@ -132,7 +143,7 @@ pub fn set_account_archived(
             "DELETE FROM finance_mapping_rules WHERE account=?1",
             [own.as_str()],
         )?;
-        crate::import::store::archive_account(&tx, own)?
+        crate::import::store::archive_account(tx, own)?
     } else {
         tx.execute(
             "DELETE FROM finance_archived_accounts WHERE account=?1",
@@ -140,7 +151,7 @@ pub fn set_account_archived(
         )?;
         None
     };
-    tx.commit()?;
+
     Ok(changed_review)
 }
 

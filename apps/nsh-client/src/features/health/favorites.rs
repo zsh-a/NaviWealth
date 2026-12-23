@@ -80,13 +80,19 @@ pub fn get(id: &str) -> Option<Favorite> {
 /// Share the files, not the order: later changes to either record are independent.
 pub fn save_from(meal: &Meal) -> Result<Favorite, String> {
     let favorite = Favorite::from_meal(meal, format!("f{}", meals::new_meal_id()), clock::now_ms());
-    write(|tx| {
-        store::save_favorite(tx, &favorite)?;
-        attachments::copy_links(tx, ("meal", &meal.id), ("favorite", &favorite.id))?;
-        Ok(())
-    })?;
+    write(|tx| save_from_in(tx, &meal.id, &favorite))?;
     reflect(favorite.clone());
     Ok(favorite)
+}
+
+pub(crate) fn save_from_in(
+    tx: &rusqlite::Transaction<'_>,
+    meal_id: &str,
+    favorite: &Favorite,
+) -> Result<(), store::Error> {
+    store::save_favorite(tx, favorite)?;
+    attachments::copy_links(tx, ("meal", meal_id), ("favorite", &favorite.id))?;
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -126,14 +132,20 @@ pub fn log(id: &str, day: Day) -> Result<Option<Meal>, String> {
         meals::new_food_id,
     );
     favorite.used_at_ms = now;
-    write(|tx| {
-        store::log_favorite_in(tx, &favorite, &meal)?;
-        attachments::copy_links(tx, ("favorite", id), ("meal", &meal.id))?;
-        Ok(())
-    })?;
+    write(|tx| log_in(tx, &favorite, &meal))?;
     batch(|| {
         meals::reflect(meal.clone());
         reflect(favorite);
     });
     Ok(Some(meal))
+}
+
+pub(crate) fn log_in(
+    tx: &rusqlite::Transaction<'_>,
+    favorite: &Favorite,
+    meal: &Meal,
+) -> Result<(), store::Error> {
+    store::log_favorite_in(tx, favorite, meal)?;
+    attachments::copy_links(tx, ("favorite", &favorite.id), ("meal", &meal.id))?;
+    Ok(())
 }

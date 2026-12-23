@@ -5,7 +5,9 @@ use crate::{
         assistant::copy,
         dining,
         finance::ledger as finance,
-        health::{meals, weights},
+        health::{favorites, meals, weights},
+        import::statement_import,
+        records::attachments,
         reminders,
         review::notes,
         settings::preferences,
@@ -17,7 +19,10 @@ use navi_finance::{
     journal::{self, Source, Transaction},
     money, repository,
 };
-use navi_health::meal::Day;
+use navi_health::{favorite::Favorite, meal::Day};
+mod accounts;
+mod favorite;
+use accounts::Archive;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod registry;
@@ -104,11 +109,28 @@ impl Selection {
             self.reminder_data.as_ref(),
         )?;
         let structural = self.updates.iter().any(|(a, b)| {
-            matches!(a, Snapshot::Absent(_) | Snapshot::NewAccount(_))
-                || matches!(b, Snapshot::Absent(_))
+            matches!(
+                a,
+                Snapshot::Absent(_)
+                    | Snapshot::NewAccount(_)
+                    | Snapshot::Archive(_)
+                    | Snapshot::Purpose(..)
+            ) || matches!(b, Snapshot::Absent(_))
         });
         let ledger = structural
             .then(|| finance::project_ledger(&tx))
+            .transpose()?;
+        let imports = self
+            .updates
+            .iter()
+            .any(|(a, _)| matches!(a,Snapshot::Archive(old) if old.clears_rules()))
+            .then(|| statement_import::read_snapshot(&tx))
+            .transpose()?;
+        let saved_meals = self
+            .updates
+            .iter()
+            .any(|(before, _)| before.is_favorite())
+            .then(|| favorites::read_snapshot(&tx))
             .transpose()?;
         receipt(&tx)?;
         tx.commit().map_err(|_| "assistant_storage")?;
@@ -116,14 +138,22 @@ impl Selection {
             if let Some(publish_ledger) = ledger {
                 publish_ledger();
             }
+            if let Some(refresh) = imports {
+                refresh();
+            }
+            if let Some(refresh) = saved_meals {
+                refresh();
+            }
             publish(self.updates, structural);
         }))
     }
 }
 impl Edit {
-    pub fn creates_account(&self, selected: &[String]) -> bool {
+    pub fn prevents_undo(&self, selected: &[String]) -> bool {
         self.rows.iter().any(|row| {
-            matches!(row.patch, Patch::CreateAccount { .. }) && selected.contains(&row.key())
+            selected.contains(&row.key())
+                && (matches!(row.patch, Patch::CreateAccount { .. })
+                    || matches!(&row.before,Snapshot::Archive(old) if old.clears_rules()))
         })
     }
     pub fn same_request(&self, other: &Self) -> bool {
@@ -323,9 +353,16 @@ fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> 
 
 fn prepare(rows: Vec<Change>, follow_up: Vec<super::Shortcut>) -> Result<Edit, String> {
     let mut accounts = finance::accounts();
-    let archived = finance::archived_accounts();
+    let mut archived = finance::archived_accounts().as_ref().clone();
     for row in &rows {
         match row.pair()? {
+            (_, Snapshot::Archive(next)) => {
+                if next.archived {
+                    archived.push(next.account);
+                } else {
+                    archived.retain(|a| a != &next.account);
+                }
+            }
             (_, Snapshot::Account(account, _)) => {
                 if accounts.contains(&account) {
                     return Err("account_exists".into());
@@ -417,8 +454,43 @@ fn save_updates(
     };
     let storage = |_| copy("Could not update records.", "记录修改失败。");
     let mut ledger = None;
+    let mut saved_meals = None;
     for (before, after) in updates {
         match (before, after) {
+            (Snapshot::Archive(old), Snapshot::Archive(next)) => {
+                if Archive::read(tx, &old.account)? != **old {
+                    return Err(copy(
+                        "The account or import choices changed. Review again.",
+                        "账户或导入选项已变化，请重新核对。",
+                    ));
+                }
+                repository::set_account_archived_in(tx, &old.account, next.archived)
+                    .map_err(storage)?;
+            }
+            (Snapshot::Purpose(account, original), Snapshot::Purpose(_, purpose)) => {
+                if !repository::accounts(tx).map_err(storage)?.contains(account)
+                    || repository::account_purposes(tx)
+                        .map_err(storage)?
+                        .get(account)
+                        .copied()
+                        != *original
+                {
+                    return Err(conflict());
+                }
+                repository::set_account_purpose(tx, account, *purpose).map_err(storage)?;
+            }
+            (row, _) if row.is_favorite() => {
+                if saved_meals.is_none() {
+                    saved_meals =
+                        Some(navi_health::store::favorites(tx).map_err(|_| "assistant_storage")?);
+                }
+                favorite::apply(
+                    tx,
+                    saved_meals.as_mut().ok_or("assistant_storage")?,
+                    row,
+                    after,
+                )?;
+            }
             (Snapshot::NewAccount(_), Snapshot::Account(account, purpose)) => {
                 if !repository::create_if_new_with_purpose(tx, account, *purpose)
                     .map_err(storage)?
@@ -431,7 +503,7 @@ fn save_updates(
                 if dining::for_payment(tx, &t.id)
                     .map_err(|_| "assistant_storage")?
                     .is_some()
-                    || !crate::features::records::attachments::read(tx, "transaction", &t.id)
+                    || !attachments::read(tx, "transaction", &t.id)
                         .map_err(|_| "assistant_storage")?
                         .is_empty()
                 {
@@ -520,6 +592,8 @@ fn publish(updates: Vec<(Snapshot, Snapshot)>, structural: bool) {
     let mut changes = crate::app::changes::ChangeSet::default();
     for (original, next) in updates {
         match next {
+            Snapshot::Logged(_, meal) => meals::reflect(*meal),
+            Snapshot::LogSource { meal_id, .. } => meals::forget(&meal_id),
             Snapshot::Reminder(_) => refresh = true,
             Snapshot::Setting {
                 key: Setting::Budget,
@@ -528,6 +602,11 @@ fn publish(updates: Vec<(Snapshot, Snapshot)>, structural: bool) {
             Snapshot::Setting { key, value } => settings.push((key, value)),
             Snapshot::Transaction(t) if !structural => changes.finance.entries.push(t),
             Snapshot::Transaction(_)
+            | Snapshot::Archive(_)
+            | Snapshot::Purpose(..)
+            | Snapshot::FavoriteSource { .. }
+            | Snapshot::Favorite(_)
+            | Snapshot::RemovedFavorite(_)
             | Snapshot::NewAccount(_)
             | Snapshot::Account(..)
             | Snapshot::Absent(_) => {}

@@ -97,6 +97,25 @@ fn allocation(
         .child(view().flex_1().min_w(px(0.)).child(amount))
 }
 
+fn slot_picker(active: MealSlot, patch: Signal<Patch>) -> impl IntoElement {
+    let current = signal(active);
+    segmented(
+        MealSlot::ALL
+            .into_iter()
+            .map(|v| Segment::new(v, move || slot_name(s(), v).into()))
+            .collect(),
+        move || current.get(),
+        move |v| {
+            current.set(v);
+            patch.update(|p| match p {
+                Patch::Meal { slot, .. } => *slot = Some(v),
+                Patch::LogFavorite { slot, .. } => *slot = v,
+                _ => {}
+            });
+        },
+    )
+}
+
 fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
     let mut fields = view().gap_2();
     if let Patch::Transaction { day, time, .. }
@@ -139,7 +158,39 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
         }
     }
     match patch.get_untracked() {
-        Patch::CreateAccount { account, purpose } => {
+        Patch::LogFavorite { slot, .. } => {
+            fields = fields.child(slot_picker(slot, patch));
+        }
+        Patch::Archive { .. } | Patch::RemoveFavorite { .. } => {}
+        Patch::SaveFavorite { title, .. } => {
+            fields = fields.child(input(
+                patch,
+                index,
+                "title",
+                copy("Favorite name (optional)", "常用餐名称（选填）"),
+                title.unwrap_or_default(),
+                |p, v| {
+                    if let Patch::SaveFavorite { title, .. } = p {
+                        *title = (!v.is_empty()).then(|| v.into());
+                    }
+                },
+            ));
+        }
+        Patch::RenameFavorite { title, .. } => {
+            fields = fields.child(input(
+                patch,
+                index,
+                "title",
+                copy("Favorite name", "常用餐名称"),
+                title,
+                |p, v| {
+                    if let Patch::RenameFavorite { title, .. } = p {
+                        *title = v.into();
+                    }
+                },
+            ));
+        }
+        Patch::Purpose { account, purpose } | Patch::CreateAccount { account, purpose } => {
             use crate::features::records::record_labels::purpose_label;
             use navi_finance::account::AccountPurpose;
             let current = signal(purpose);
@@ -161,7 +212,9 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
                         {
                             current.set(value);
                             patch.update(|p| {
-                                if let Patch::CreateAccount { purpose, .. } = p {
+                                if let Patch::Purpose { purpose, .. }
+                                | Patch::CreateAccount { purpose, .. } = p
+                                {
                                     *purpose = value;
                                 }
                             });
@@ -390,22 +443,7 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
                 ));
             }
             if let Some(active) = slot {
-                let current = signal(active);
-                fields = fields.child(segmented(
-                    MealSlot::ALL
-                        .into_iter()
-                        .map(|v| Segment::new(v, move || slot_name(s(), v).into()))
-                        .collect(),
-                    move || current.get(),
-                    move |v| {
-                        current.set(v);
-                        patch.update(|p| {
-                            if let Patch::Meal { slot, .. } = p {
-                                *slot = Some(v);
-                            }
-                        });
-                    },
-                ));
+                fields = fields.child(slot_picker(active, patch));
             }
         }
         Patch::Note { text, .. } => {
@@ -493,11 +531,11 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
         .child(pending.then(|| {
             let plan = e.clone();
             when(
-                move || selected.with(|ids| plan.creates_account(ids)),
+                move || selected.with(|ids| plan.prevents_undo(ids)),
                 || {
                     text(copy(
-                        "Creating an account disables undo for this selection.",
-                        "包含新建账户，本次确认后无法整组撤销。",
+                        "This selection cannot be undone as a group.",
+                        "本次确认后无法整组撤销。",
                     ))
                     .typo(Type::Body)
                     .text_color(color::ink())

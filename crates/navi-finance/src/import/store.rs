@@ -59,7 +59,48 @@ pub struct Draft {
     pub baseline_rules: Rules,
 }
 
+/// Only the decisions that archiving would clear. Do not copy the statement
+/// or its unrelated transactions into a confirmation receipt.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArchiveImpact {
+    source_key: i64,
+    pub methods: Vec<(String, String)>,
+    baseline: Vec<(String, String)>,
+    pub corrections: Vec<usize>,
+    pub deselected: Vec<usize>,
+    purposes: BTreeMap<Account, AccountPurpose>,
+}
+
 impl Draft {
+    pub fn archive_impact(&self, account: &Account) -> Option<ArchiveImpact> {
+        let mut next = self.clone();
+        if !next.forget_archived(std::slice::from_ref(account)) {
+            return None;
+        }
+        Some(ArchiveImpact {
+            source_key: self.source_key,
+            methods: self.rules.methods_for_account(account),
+            baseline: self.baseline_rules.methods_for_account(account),
+            corrections: self
+                .corrections
+                .iter()
+                .filter_map(|(i, c)| (c.other.as_ref() == Some(account)).then_some(*i))
+                .collect(),
+            deselected: self
+                .selected
+                .keys()
+                .filter(|i| !next.selected.contains_key(i))
+                .copied()
+                .collect(),
+            purposes: self
+                .pending_purposes
+                .iter()
+                .filter(|(a, _)| !next.pending_purposes.contains_key(a))
+                .map(|(a, p)| (a.clone(), *p))
+                .collect(),
+        })
+    }
+
     // Receipt line numbers are local to the open review. Reindex the owner's
     // choices with the retained evidence, never with a newly arrived batch.
     fn keep_receipts(&mut self, keep: &[usize]) {
@@ -1521,6 +1562,11 @@ mod tests {
             },
         );
         save(&db, &live).unwrap();
+        let impact = live.archive_impact(&bank).unwrap();
+        assert_eq!(impact.methods, live.rules.methods_for_account(&bank));
+        assert_eq!(impact.corrections, [1]);
+        assert_eq!(impact.deselected, [0]);
+        assert_eq!(live, active(&db).unwrap().unwrap());
         repository::set_account_archived(&db, &bank, true).unwrap();
         assert!(repository::rules(&db).unwrap().methods.is_empty());
         let retained = active(&db).unwrap().unwrap();

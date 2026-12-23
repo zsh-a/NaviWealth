@@ -121,7 +121,7 @@ const BUILTINS: &[Definition] = &[
         "Read requested non-secret values before changing them. Budget in CNY, calories in kcal/day, weight_goal in kg, height in cm. Empty means not set.",
         || object(json!({"keys":{"type":"array","minItems":1,"maxItems":crate::app::actions::plan::Setting::ALL.len(),"items":{"type":"string","enum":crate::app::actions::plan::Setting::ALL}}}),&["keys"])),
     tool("prepare_actions", ("Preparing actions", "准备操作方案"), Handler::Local(studio::prepare_actions),
-        "Build one editable plan from find_actions. For review items use {name,args}; combine settings, budget, reminders, account creation, transfer records, updates and deletions. This only records transfers, never moves funds. Only the owner can confirm selected changes together. Up to six open items use {name,...fields} without args; in mixed plans these appear after confirmation. Resolve identities with read_records or inspect_extensions first. Only pass declared routing values, never secrets or unrelated personal data. Buttons open native screens or confirmations only when tapped. Never claim completion.",
+        "Build one editable plan from find_actions. For review items use {name,args}; combine settings, budget, reminders, account creation, archiving, purposes, meal favorites, transfer records, updates and deletions. This only records transfers, never moves funds. Only the owner can confirm selected changes together. Up to six open items use {name,...fields} without args; in mixed plans these appear after confirmation. Resolve identities with read_records or inspect_extensions first. Only pass declared routing values, never secrets or unrelated personal data. Buttons open native screens or confirmations only when tapped. Never claim completion.",
         || object(json!({"actions":{"type":"array","minItems":1,"maxItems":studio::MAX_EDITS,"items":object(json!({
             "args":{"type":"object"},"name":{"type":"string"},"id":{"type":"string"},"new_name":{"type":"string"},
             "route":{"type":"string"},"params":{"type":"object","maxProperties":8,"additionalProperties":{"oneOf":[{"type":"string","maxLength":256},{"type":"integer"},{"type":"boolean"}]}},
@@ -463,7 +463,7 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
             .map(|t|json!({"id":t.id,"day":Day(t.at.date()),"purchase":t.purchase().is_some(),"at":(!t.time_unknown).then(||t.at.to_string()),"payee":t.payee,"note":t.note,
                 "postings":t.postings.iter().map(|p|json!({"account":p.account.to_string(),"minor_units":p.amount.to_string(),"currency":p.account.currency().code()})).collect::<Vec<_>>()})).collect(),
         "favorites"=>favorites::all().into_iter()
-            .map(|f|json!({"id":f.id,"title":f.name(),"foods":f.foods})).collect(),
+            .map(|f|json!({"id":f.id,"title":f.name(),"source_meal":f.source_meal,"foods":f.foods})).collect(),
         "meals"=>meals::all().into_iter().rev().filter(|m|between(m.day))
             .map(|m|json!({"id":m.id,"day":m.day,"time":m.occurrence.time(||clock::zoned(m.logged_at_ms).time()),"slot":m.slot,"title":m.title,"foods":m.foods})).collect(),
         "weights"=>weights::all().into_iter().rev().filter(|w|between(w.day))
@@ -504,7 +504,7 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
             finance::accounts().into_iter().map(|account|{
                 let basis=dates.get(&account);
                 let book=balances.get(&account).copied();
-                json!({"account":account.to_string(),"archived":archived.contains(&account),
+                json!({"account":account.to_string(),"archived":archived.contains(&account),"purpose":finance::account_purpose(&account),
                     "balance_minor_units":basis.map(|_|book.unwrap_or_default().to_string()),
                     "unverified_movement_minor_units":book.filter(|_|basis.is_none()).map(|n|n.to_string()),
                     "balance_basis_day":basis.map(ToString::to_string),

@@ -1749,3 +1749,193 @@ fn app_actions_delete_manual_transaction_only_after_explicit_confirmation() -> R
     assert_eq!(repository::transactions(&db).unwrap(), [entry]);
     Ok(())
 }
+
+#[test]
+fn app_actions_archive_checks_mappings_and_commits_with_favorite() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind},
+        import::Rules,
+        repository, statement,
+    };
+    use navi_health::{nutrition::Nutrients, store};
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let account = Account::new(AccountKind::Assets, "Travel").unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(statement::Provider::Alipay, "Travel card", account.clone());
+    repository::save_rules(&db, &rules).unwrap();
+    let meal = food_meal("Rice", 150., Nutrients::new(130., 2.7, 28., 0.3));
+    store::save_meal(&db, &meal).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "archive",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"favorite.save","args":{"meal_id":meal.id,"title":"Rice bowl"}},
+                {"name":"account.archive","args":{"account":account.as_str(),"archived":true}}
+            ]}),
+        ),
+        Reply::Text("Review the changes."),
+        Reply::Tool(
+            "restore",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"account.archive","args":{"account":account.as_str(),"archived":false}},
+                {"name":"account.purpose","args":{"account":account.as_str(),"purpose":"bank"}}
+            ]}),
+        ),
+        Reply::Text("Review account changes."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Save this meal and archive Travel.")?;
+    app.wait_for("text:Confirm changes (2)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:/Travel card/")?;
+    app.clear_ready("id:change-0-title")?;
+    app.type_ready("id:change-0-title", "Lunch bowl")?;
+    repository::save_rules(&db, &Rules::default()).unwrap();
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:The account or import choices changed. Review again.")?;
+    assert!(store::favorites(&db).unwrap().is_empty());
+    assert!(repository::archived_accounts(&db).unwrap().is_empty());
+    repository::save_rules(&db, &rules).unwrap();
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Changes saved")?;
+    assert!(!app.shows("text:Undo changes"));
+    assert_eq!(store::favorites(&db).unwrap()[0].name(), "Lunch bowl");
+    assert!(
+        repository::rules(&db)
+            .unwrap()
+            .methods_for_account(&account)
+            .is_empty()
+    );
+    assert_eq!(
+        repository::archived_accounts(&db).unwrap(),
+        std::slice::from_ref(&account)
+    );
+    send(&mut app, "Restore Travel as a bank account.")?;
+    app.wait_for("text:Confirm changes (2)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Undo changes")?;
+    assert!(repository::archived_accounts(&db).unwrap().is_empty());
+    assert_eq!(
+        repository::account_purposes(&db).unwrap()[&account],
+        navi_finance::account::AccountPurpose::Bank
+    );
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(repository::archived_accounts(&db).unwrap(), [account]);
+    assert!(repository::account_purposes(&db).unwrap().is_empty());
+    Ok(())
+}
+
+#[test]
+fn app_actions_rename_remove_and_restore_favorite_without_changing_meal() -> Result<(), String> {
+    use navi_health::{favorite::Favorite, nutrition::Nutrients, store};
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let meal = food_meal("Rice", 150., Nutrients::new(130., 2.7, 28., 0.3));
+    store::save_meal(&db, &meal).unwrap();
+    let mut favorite = Favorite::from_meal(&meal, "saved".into(), 1000);
+    store::save_favorite(&db, &favorite).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "rename",
+            "prepare_actions",
+            json!({"actions":[{"name":"favorite.rename","args":{"id":"saved","title":"Rice bowl"}}]}),
+        ),
+        Reply::Text("Review the name."),
+        Reply::Tool(
+            "remove",
+            "prepare_actions",
+            json!({"actions":[{"name":"favorite.remove","args":{"id":"saved"}}]}),
+        ),
+        Reply::Text("Review removal."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Rename my favorite.")?;
+    app.wait_for("text:Confirm changes (1)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Confirm changes (1)")?;
+    app.wait_for("text:Changes saved")?;
+    favorite.title = Some("Rice bowl".into());
+    assert_eq!(
+        store::favorites(&db).unwrap(),
+        std::slice::from_ref(&favorite)
+    );
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Remove this favorite.")?;
+    app.wait_for("text:Confirm changes (1)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Confirm changes (1)")?;
+    app.wait_for("text:/Removed favorite/")?;
+    assert!(store::favorites(&db).unwrap().is_empty());
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(store::favorites(&db).unwrap(), [favorite]);
+    assert_eq!(store::meal(&db, &meal.id).unwrap(), Some(meal));
+    Ok(())
+}
+
+#[test]
+fn app_actions_log_favorite_and_restore_last_use_on_undo() -> Result<(), String> {
+    use navi_health::{
+        favorite::Favorite,
+        meal::{MealSlot, Occurrence},
+        nutrition::Nutrients,
+        store,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let meal = food_meal("Rice", 150., Nutrients::new(130., 2.7, 28., 0.3));
+    let favorite = Favorite::from_meal(&meal, "bowl".into(), 1000);
+    store::save_favorite(&db, &favorite).unwrap();
+    let request = json!({"actions":[{"name":"favorite.log","args":{"id":"bowl","day":today(),"slot":"lunch"}}]});
+    let provider = Provider::new(vec![
+        Reply::Tool("meal", "prepare_actions", request.clone()),
+        Reply::Tool("retry", "prepare_actions", request),
+        Reply::Text("Review the meal."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Log Rice for lunch.")?;
+    app.wait_for("text:Review the meal.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(store::meals(&db).unwrap().is_empty());
+    app.press_ready("text:Confirm changes (1)")?;
+    app.wait_for("text:Changes saved")?;
+    let logged = store::meals(&db).unwrap();
+    assert_eq!(logged.len(), 1);
+    assert_eq!(logged[0].day, today());
+    assert_eq!(logged[0].slot, MealSlot::Lunch);
+    assert_eq!(logged[0].occurrence, Occurrence::Unknown);
+    assert_eq!(logged[0].foods[0].grams, 150.);
+    assert_ne!(logged[0].id, meal.id);
+    assert_eq!(
+        store::favorites(&db).unwrap()[0].used_at_ms,
+        logged[0].logged_at_ms
+    );
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert!(store::meals(&db).unwrap().is_empty());
+    assert_eq!(store::favorites(&db).unwrap(), [favorite]);
+    Ok(())
+}

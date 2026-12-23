@@ -74,6 +74,30 @@ pub struct Part {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Patch {
+    LogFavorite {
+        id: String,
+        day: Day,
+        slot: MealSlot,
+    },
+    Archive {
+        account: Account,
+        archived: bool,
+    },
+    Purpose {
+        account: Account,
+        purpose: AccountPurpose,
+    },
+    SaveFavorite {
+        meal_id: String,
+        title: Option<String>,
+    },
+    RenameFavorite {
+        id: String,
+        title: String,
+    },
+    RemoveFavorite {
+        id: String,
+    },
     CreateAccount {
         account: Account,
         purpose: AccountPurpose,
@@ -140,15 +164,37 @@ pub enum Patch {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Snapshot {
+    LogSource {
+        favorite: Box<Favorite>,
+        meal_id: String,
+        food_ids: Vec<u64>,
+        at: i64,
+    },
+    Logged(Box<Favorite>, Box<Meal>),
+    Archive(Box<Archive>),
+    Purpose(Account, Option<AccountPurpose>),
+    FavoriteSource {
+        meal: Box<Meal>,
+        id: String,
+        at: i64,
+    },
+    Favorite(Box<Favorite>),
+    RemovedFavorite(String),
     NewAccount(Account),
     Account(Account, AccountPurpose),
     Absent(String),
-    Setting { key: Setting, value: String },
+    Setting {
+        key: Setting,
+        value: String,
+    },
     Reminder(Box<Option<reminders::Reminder>>),
     Transaction(Transaction),
     Meal(Meal),
     Weight(Weight),
-    Note { day: Day, text: String },
+    Note {
+        day: Day,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -187,6 +233,49 @@ impl Patch {
     }
     pub(super) fn resolve(self) -> Result<Change, String> {
         let before = match &self {
+            Self::LogFavorite { id, .. } => {
+                let favorite = favorites::get(id).ok_or("favorite_missing")?;
+                let food_ids = favorite
+                    .foods
+                    .iter()
+                    .map(|_| meals::new_food_id())
+                    .collect();
+                Snapshot::LogSource {
+                    favorite: Box::new(favorite),
+                    meal_id: meals::new_meal_id(),
+                    food_ids,
+                    at: clock::now_ms(),
+                }
+            }
+            Self::Archive { account, .. } => Snapshot::Archive(Box::new(
+                crate::infrastructure::database::with(|c| Archive::read(c, account))
+                    .ok_or("assistant_storage")??,
+            )),
+            Self::Purpose { account, .. } => {
+                if !finance::accounts_snapshot().contains(account) {
+                    return Err("account_missing".into());
+                }
+                Snapshot::Purpose(account.clone(), finance::account_purpose(account))
+            }
+            Self::SaveFavorite { meal_id, .. } => {
+                if favorites::of_meal(meal_id).is_some() {
+                    return Err("already_favorite".into());
+                }
+                let meal = meals::get(meal_id).ok_or("meal_missing")?;
+                Snapshot::FavoriteSource {
+                    meal: Box::new(meal),
+                    id: format!("f{}", meals::new_meal_id()),
+                    at: clock::now_ms(),
+                }
+            }
+            Self::RenameFavorite { id, .. } | Self::RemoveFavorite { id } => {
+                if matches!(self, Self::RemoveFavorite { .. })
+                    && !attachments::current("favorite", id).is_empty()
+                {
+                    return Err("use_health_favorites_for_photos".into());
+                }
+                Snapshot::Favorite(Box::new(favorites::get(id).ok_or("favorite_missing")?))
+            }
             Self::CreateAccount { account, .. } => Snapshot::NewAccount(account.clone()),
             Self::Transfer { .. } => Snapshot::Absent(crate::features::assistant::new_id()),
             Self::Setting { key, .. } => Snapshot::Setting {
@@ -218,6 +307,65 @@ impl Patch {
 
     fn update(&self, before: &Snapshot) -> Result<Snapshot, String> {
         let next = match (self, before) {
+            (
+                Self::LogFavorite { id, day, slot },
+                Snapshot::LogSource {
+                    favorite,
+                    meal_id,
+                    food_ids,
+                    at,
+                },
+            ) if *id == favorite.id
+                && favorite.is_valid()
+                && !meal_id.is_empty()
+                && *at >= 0
+                && food_ids.len() == favorite.foods.len() =>
+            {
+                let mut ids = food_ids.iter().copied();
+                let mut meal = favorite.to_meal(meal_id.clone(), *day, *slot, *at, || {
+                    ids.next().expect("one ID per food")
+                });
+                meal.occurrence = Occurrence::Unknown;
+                let mut next = favorite.clone();
+                next.used_at_ms = *at;
+                Snapshot::Logged(next, Box::new(meal))
+            }
+            (Self::Archive { account, archived }, Snapshot::Archive(old))
+                if account == &old.account && account.is_cash() && old.archived != *archived =>
+            {
+                Snapshot::Archive(Box::new(old.target(*archived)))
+            }
+            (Self::Purpose { account, purpose }, Snapshot::Purpose(a, _))
+                if a == account && a.is_cash() && purpose.kind() == a.kind() =>
+            {
+                Snapshot::Purpose(a.clone(), Some(*purpose))
+            }
+            (Self::SaveFavorite { meal_id, title }, Snapshot::FavoriteSource { meal, id, at })
+                if meal_id == &meal.id
+                    && *at >= 0
+                    && title.as_ref().is_none_or(|v| line(v, 80, false)) =>
+            {
+                let mut favorite = Favorite::from_meal(meal, id.clone(), *at);
+                if title.is_some() {
+                    favorite.title = title.clone();
+                }
+                if !favorite.is_valid() {
+                    return Err("invalid_favorite".into());
+                }
+                Snapshot::Favorite(Box::new(favorite))
+            }
+            (Self::RenameFavorite { id, title }, Snapshot::Favorite(old))
+                if id == &old.id && old.is_valid() && line(title, 80, false) =>
+            {
+                let mut next = old.clone();
+                next.title = Some(title.clone());
+                Snapshot::Favorite(next)
+            }
+            (Self::RemoveFavorite { id }, Snapshot::Favorite(old))
+                if id == &old.id && old.is_valid() =>
+            {
+                Snapshot::RemovedFavorite(id.clone())
+            }
             (Self::CreateAccount { account, purpose }, Snapshot::NewAccount(name))
                 if name == account && account.is_cash() && purpose.kind() == account.kind() =>
             {
@@ -472,11 +620,30 @@ impl Patch {
     }
 }
 
+fn purpose_name(p: Option<AccountPurpose>) -> String {
+    p.map_or_else(
+        || copy("Unclassified", "未分类"),
+        |p| crate::features::records::record_labels::purpose_label(p).into(),
+    )
+}
+
 impl Change {
     // Generated IDs differ even for identical creates. Compare the actual
     // request as well, including any edits made during review.
     pub(super) fn duplicates_create(&self, other: &Self) -> bool {
         match (&self.before, &other.before, &self.patch, &other.patch) {
+            (
+                Snapshot::FavoriteSource { meal: x, .. },
+                Snapshot::FavoriteSource { meal: y, .. },
+                a,
+                b,
+            ) => x == y && a == b,
+            (
+                Snapshot::LogSource { favorite: x, .. },
+                Snapshot::LogSource { favorite: y, .. },
+                a,
+                b,
+            ) => x == y && a == b,
             (Snapshot::Absent(_), Snapshot::Absent(_), a, b) => a == b,
             (
                 Snapshot::Reminder(x),
@@ -492,6 +659,44 @@ impl Change {
 
     pub fn original_label(&self) -> String {
         match &self.before {
+            Snapshot::LogSource { favorite, .. } => {
+                let day = match &self.patch {
+                    Patch::LogFavorite { day, .. } => day.to_string(),
+                    _ => String::new(),
+                };
+                let foods = favorite
+                    .foods
+                    .iter()
+                    .map(|f| format!("{} · {} g", f.name, f.grams))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                format!(
+                    "{} · {day} · {}\n{foods}",
+                    copy("Log favorite", "记录常用餐"),
+                    favorite.name()
+                )
+            }
+            Snapshot::Logged(..) => String::new(),
+            Snapshot::Archive(old) => old.label(!old.archived),
+            Snapshot::Purpose(account, purpose) => {
+                format!("{account} · {}", purpose_name(*purpose))
+            }
+            Snapshot::FavoriteSource { meal, .. } => format!(
+                "{} · {} · {}",
+                copy("Save favorite", "收藏常用餐"),
+                meal_date(meal),
+                meal_title(meal)
+            ),
+            Snapshot::Favorite(f) => format!(
+                "{} · {}",
+                if matches!(self.patch, Patch::RemoveFavorite { .. }) {
+                    copy("Remove favorite", "取消收藏")
+                } else {
+                    copy("Rename favorite", "常用餐改名")
+                },
+                f.name()
+            ),
+            Snapshot::RemovedFavorite(_) => String::new(),
             Snapshot::NewAccount(account) => {
                 format!("{} · {account}", copy("Create account", "创建账户"))
             }
@@ -565,6 +770,13 @@ impl Change {
 
     pub fn key(&self) -> String {
         match &self.before {
+            Snapshot::Archive(old) => format!("archive:{}", old.account),
+            Snapshot::Purpose(account, _) => format!("purpose:{account}"),
+            Snapshot::FavoriteSource { meal, .. } => format!("meal:{}", meal.id),
+            Snapshot::LogSource { favorite: f, .. }
+            | Snapshot::Logged(f, _)
+            | Snapshot::Favorite(f) => format!("favorite:{}", f.id),
+            Snapshot::RemovedFavorite(id) => format!("favorite:{id}"),
             Snapshot::NewAccount(account) | Snapshot::Account(account, _) => {
                 format!("account:{account}")
             }
@@ -645,6 +857,31 @@ impl Edit {
             std::mem::swap(&mut before, &mut after);
         }
         match (before, after) {
+            (Snapshot::Archive(old), Snapshot::Archive(next)) => old.label(next.archived),
+            (Snapshot::Purpose(a, old), Snapshot::Purpose(_, new)) => {
+                format!("{a} · {} → {}", purpose_name(old), purpose_name(new))
+            }
+            (_, Snapshot::Logged(f, m)) => format!(
+                "{} · {} · {}",
+                m.day,
+                slot_name(crate::i18n::s(), m.slot),
+                f.name()
+            ),
+            (Snapshot::Logged(f, m), _) => format!(
+                "{} · {} · {}",
+                copy("Meal removed", "已移除饮食记录"),
+                m.day,
+                f.name()
+            ),
+            (Snapshot::Favorite(a), Snapshot::Favorite(b)) => {
+                format!("{} → {}", a.name(), b.name())
+            }
+            (_, Snapshot::Favorite(f)) => {
+                format!("{} · {}", copy("Saved favorite", "已收藏常用餐"), f.name())
+            }
+            (Snapshot::Favorite(f), _) => {
+                format!("{} · {}", copy("Removed favorite", "已取消收藏"), f.name())
+            }
             (Snapshot::NewAccount(_), Snapshot::Account(account, purpose)) => format!(
                 "{account} · {}",
                 crate::features::records::record_labels::purpose_label(purpose)

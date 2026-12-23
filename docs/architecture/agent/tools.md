@@ -30,11 +30,34 @@ Send one `prepare_actions` request with up to 50 items. Review items take `args`
 ]}
 ```
 
-Create the account before referencing its exact name. Review the values, edit fields or deselect rows, then confirm once. Deselecting a required account blocks confirmation. If any selected source changed, the phone rolls back all writes, including the receipt. The last item becomes a button after confirmation, never an automatic navigation. Undo checks the saved results and restores the group in reverse order while the live receipt is available. A selection that creates an account has no group undo.
+Create the account before referencing its exact name. Review the values, edit fields or deselect rows, then confirm once. Deselecting a required account blocks confirmation. If any selected source changed, the phone rolls back all writes, including the receipt. The last item becomes a button after confirmation, never an automatic navigation. Undo checks the saved results and restores the group in reverse order while the live receipt is available. A selection that creates an account or clears payment mappings or pending import choices has no group undo. The card warns before confirmation.
 
 - `record.update` takes one `propose_record_changes` item. `transaction.delete` takes an `id` for an unlinked manual transaction. Use the native `record.delete` workflow for transactions with attachments or linked evidence.
 - `reminder.change` takes the same arguments as `propose_reminder`. The phone validates the schedule and refreshes reminders only after commit.
 - `settings.set` takes one key and a string value. Use `budget` (CNY), `calories` (kcal/day), `height` (cm) or `weight_goal` (kg); an empty string clears these. Use the returned choices for `appearance`, `theme`, `effects` and `photo_detail`. The registry never exposes profiles or credentials.
+
+### Archive or restore an account
+
+Read `{"kind":"accounts"}` with `read_records` for the full account name, purpose and archive state. To restore an account and classify it, use:
+
+```json
+{"actions":[
+  {"name":"account.archive","args":{"account":"资产:Payroll","archived":false}},
+  {"name":"account.purpose","args":{"account":"资产:Payroll","purpose":"bank"}}
+]}
+```
+
+Set `archived` to `true` to archive. The review shows affected payment mappings and the impact on a pending statement. The host rechecks these before writing. Restoring an account makes it available for new transactions; it does not recreate old mappings.
+
+### Save and reuse a meal
+
+Use `favorite.save` with a saved `meal_id` and optional `title`. The favorite keeps a copy of the foods and shares the photo files. To log it later, read `{"kind":"favorites"}` for its own ID, then send:
+
+```json
+{"actions":[{"name":"favorite.log","args":{"id":"bowl","day":"2026-12-22","slot":"lunch"}}]}
+```
+
+The card shows the foods and portions. Choose the meal slot before confirming. Undo removes the unchanged meal and restores the favorite’s previous last-use time. Use `favorite.rename` with `id` and `title`, or `favorite.remove` with `id`. Neither changes previously logged meals. For removal with photos, open `health.favorites`.
 
 ## Open an app workflow from chat
 

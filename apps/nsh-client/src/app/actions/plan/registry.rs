@@ -23,7 +23,7 @@ struct Definition {
     input: Input,
 }
 
-fn catalog() -> [Definition; 6] {
+fn catalog() -> [Definition; 12] {
     [
         Definition {
             name: "record.update",
@@ -48,6 +48,42 @@ fn catalog() -> [Definition; 6] {
             label: "Create account / 新建账户",
             args: json!({"account":"full name e.g. 资产:Bank; later items may use this exact account","purpose":AccountPurpose::ALL}),
             input: Input::Patch("create_account"),
+        },
+        Definition {
+            name: "account.archive",
+            label: "Archive or restore account / 归档或恢复账户",
+            args: json!({"account":"full existing account","archived":"boolean; false restores. Archiving clears related payment mappings and pending import choices."}),
+            input: Input::Patch("archive"),
+        },
+        Definition {
+            name: "account.purpose",
+            label: "Change account purpose / 修改账户用途",
+            args: json!({"account":"full existing account","purpose":AccountPurpose::ALL}),
+            input: Input::Patch("purpose"),
+        },
+        Definition {
+            name: "favorite.save",
+            label: "Save meal as favorite / 收藏常用餐",
+            args: json!({"meal_id":"saved meal id","title":"optional name"}),
+            input: Input::Patch("save_favorite"),
+        },
+        Definition {
+            name: "favorite.log",
+            label: "Log a meal from favorites / 记录常用餐",
+            args: json!({"id":"favorite id","day":"YYYY-MM-DD","slot":navi_health::meal::MealSlot::ALL}),
+            input: Input::Patch("log_favorite"),
+        },
+        Definition {
+            name: "favorite.rename",
+            label: "Rename favorite meal / 常用餐改名",
+            args: json!({"id":"favorite id","title":"new name"}),
+            input: Input::Patch("rename_favorite"),
+        },
+        Definition {
+            name: "favorite.remove",
+            label: "Remove favorite meal / 取消收藏常用餐",
+            args: json!({"id":"favorite id; for photos use health.favorites"}),
+            input: Input::Patch("remove_favorite"),
         },
         Definition {
             name: "money.transfer",
