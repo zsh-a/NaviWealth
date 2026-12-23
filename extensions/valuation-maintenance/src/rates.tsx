@@ -1,17 +1,17 @@
 import { DetailPage } from "naviwealth-sdk/assets/detail";
-import { chartMillionths, formatMillionths, priceChange } from "naviwealth-sdk/assets/money";
 import {
   ActionRow,
   assetDate,
   Caption,
   Facts,
   HistoryDisclosure,
-  InteractiveTrend,
   Section,
   SelectableTile,
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
+import { InteractiveTrend } from "naviwealth-sdk/charts/trend";
+import { chartMillionths, formatMillionths, priceChange } from "naviwealth-sdk/money";
 import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, Hairline, useSwitchHint } from "naviwealth-sdk/ui";

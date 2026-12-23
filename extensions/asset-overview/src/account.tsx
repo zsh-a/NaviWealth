@@ -1,7 +1,4 @@
 import { DetailPage } from "naviwealth-sdk/assets/detail";
-import { signedNativeAmount } from "naviwealth-sdk/assets/format";
-import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
-import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
   ASSET_PERIODS,
@@ -11,12 +8,13 @@ import {
   Facts,
   HistoryDisclosure,
   InfoRow,
-  InteractiveTrend,
   MoneyMetric,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
+import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline, seriesSelection } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
@@ -274,7 +272,7 @@ function TransactionRow(props: {
           target: { type: "open-transaction", id: row.id, day: row.day },
         }}
         subtitle={`${dated(row.day)} · ${row.time.slice(0, 5)}`}
-        value={signedNativeAmount(row.minor, account.currency)}
+        value={formatNativeAmount(row.minor, account.currency, true)}
       />
     );
   };

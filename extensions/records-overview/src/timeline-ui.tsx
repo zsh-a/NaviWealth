@@ -1,6 +1,6 @@
-import { displayAmount } from "naviwealth-sdk/assets/money";
 import { draftStatus, recordValue } from "naviwealth-sdk/format";
 import { PendingWork } from "naviwealth-sdk/journal";
+import { displayAmount } from "naviwealth-sdk/money";
 import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {

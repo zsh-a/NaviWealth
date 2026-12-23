@@ -1,6 +1,6 @@
 import { mount, platform, Scroll, signal, View } from "nsh";
-import { FlowChart } from "naviwealth-sdk/assets/flow";
-import { InteractiveTrend } from "naviwealth-sdk/assets/trend";
+import { FlowChart } from "naviwealth-sdk/charts/flow";
+import { InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { DesignText, palette } from "naviwealth-sdk/ui";
 
 // Native device fixture: the production SDK with synthetic exact dated inputs.

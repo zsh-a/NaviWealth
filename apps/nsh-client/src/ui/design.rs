@@ -5,12 +5,12 @@
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use crate::features::settings::preferences::{self as settings, VisualEffects};
+use crate::appearance::{self, Appearance, Look};
 
 use super::{Icon, Type, Typo, icon, material, radius, theme};
 
-fn style_key(theme: settings::Theme, effects: VisualEffects) -> String {
-    format!("{}:{effects:?}", theme.id())
+fn style_key(look: Look) -> String {
+    format!("{}:{:?}", look.theme.id(), look.effects)
 }
 
 /// Theme roles shared by every native and extension surface.
@@ -22,23 +22,21 @@ impl Design {
     /// Saved app appearance, including changes made from Rust Settings. The
     /// mixed root applies it to NSH's script environment as well as the host.
     pub fn appearance(_cx: &mut ModuleCx) -> Memo<String> {
-        computed(
-            || match crate::features::settings::preferences::appearance() {
-                crate::features::settings::preferences::Appearance::System => "system".into(),
-                crate::features::settings::preferences::Appearance::Light => "light".into(),
-                crate::features::settings::preferences::Appearance::Dark => "dark".into(),
-            },
-        )
+        computed(|| match appearance::look().mode {
+            Appearance::System => "system".into(),
+            Appearance::Light => "light".into(),
+            Appearance::Dark => "dark".into(),
+        })
     }
 
     /// Saved built-in color theme ID (tracked across Rust Settings changes).
     pub fn theme(_cx: &mut ModuleCx) -> Memo<String> {
-        computed(|| crate::features::settings::preferences::theme().id().into())
+        computed(|| appearance::look().theme.id().into())
     }
 
     /// The SDK caches both colors and material styles, not just the theme ID.
     pub fn palette_key(_cx: &mut ModuleCx) -> Memo<String> {
-        computed(|| settings::with(|s| style_key(s.theme, s.visual_effects)))
+        computed(|| style_key(appearance::look()))
     }
 
     /// Whether content has scrolled under a main tab's pinned header.
@@ -70,15 +68,16 @@ impl Design {
 
     /// Resolve adaptive colors once for the active theme and appearance.
     pub fn palette(dark: bool) -> Value {
-        let (active, effects, api) = settings::style_snapshot();
-        let p = theme::palette_for(active);
+        let look = appearance::snapshot();
+        let api = appearance::android_api();
+        let p = theme::palette_for(look.theme);
         let hex = |role: AdaptiveColor| {
             let color = if dark { role.dark } else { role.light };
             format!("#{:08X}", u32::from(color.to_rgb()))
         };
         json!({
-            "theme": active.id(),
-            "paletteKey": style_key(active, effects),
+            "theme": look.theme.id(),
+            "paletteKey": style_key(look),
             "canvas": hex(p.canvas),
             "surface": hex(p.surface),
             "surface2": hex(p.surface_2),
@@ -108,8 +107,8 @@ impl Design {
             "eventMark": hex(theme::journal::EVENT),
             "loss": hex(theme::market::LOSS),
             "scrim": hex(p.scrim),
-            "group": hex(p.panel(effects)),
-            "glass": material::styles(p, effects, api, hex),
+            "group": hex(p.panel(look.effects)),
+            "glass": material::styles(p, look.effects, api, hex),
             "lens": hex(p.lens()),
             "positiveSoft": hex(p.positive_soft),
             "track": hex(p.track),

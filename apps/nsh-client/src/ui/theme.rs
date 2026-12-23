@@ -10,10 +10,7 @@ use nsh_core::{
     geometry::px,
 };
 
-use crate::features::settings::{
-    preferences as settings,
-    preferences::{Theme, VisualEffects},
-};
+use crate::appearance::{Theme, VisualEffects, android_api, look};
 
 /// Complete semantic color palette for a built-in theme (light & dark).
 #[derive(Clone, Copy)]
@@ -301,9 +298,9 @@ pub const fn palette_for(theme: Theme) -> &'static ThemePalette {
     }
 }
 
-/// Active theme palette (tracked reactive read of `settings::theme()`).
+/// Active theme palette (tracked).
 pub fn active() -> &'static ThemePalette {
-    palette_for(settings::theme())
+    palette_for(look().theme)
 }
 
 /// Market changes are not errors or successes, regardless of theme.
@@ -425,7 +422,7 @@ pub mod color {
     use super::{AdaptiveColor, ThemePalette, palette_for};
 
     fn p() -> &'static ThemePalette {
-        palette_for(crate::features::settings::preferences::theme_snapshot())
+        palette_for(crate::appearance::snapshot().theme)
     }
 
     pub fn canvas() -> AdaptiveColor {
@@ -560,7 +557,7 @@ pub mod size {
 
 /// Optical material values; form fields remain matte.
 pub mod material {
-    use super::{AdaptiveColor, VisualEffects, rgb, settings};
+    use super::{AdaptiveColor, VisualEffects, android_api, look, rgb};
     pub const HIGHLIGHT: AdaptiveColor = rgb(0xffffff, 0xffffff);
     const EDGE: AdaptiveColor = rgb(0x18263a, 0xffffff);
 
@@ -593,11 +590,11 @@ pub mod material {
     }
 
     pub fn enhanced() -> bool {
-        settings::visual_effects() != VisualEffects::Simple
+        look().effects != VisualEffects::Simple
     }
 
     pub fn rich() -> bool {
-        settings::visual_effects() == VisualEffects::Liquid
+        look().effects == VisualEffects::Liquid
     }
 
     pub fn supports_blur(effects: VisualEffects, api: Option<u16>) -> bool {
@@ -609,11 +606,11 @@ pub mod material {
     }
 
     pub fn live() -> bool {
-        supports_blur(settings::visual_effects(), settings::android_api())
+        supports_blur(look().effects, android_api())
     }
 
     pub fn liquid() -> bool {
-        refracts(settings::visual_effects(), settings::android_api())
+        refracts(look().effects, android_api())
     }
 
     pub const DATE_BLUR: f32 = 12.0;
@@ -818,7 +815,7 @@ mod tests {
 
     #[test]
     fn dock_labels_remain_readable_on_extreme_backdrops() {
-        for theme in crate::features::settings::preferences::Theme::ALL {
+        for theme in crate::appearance::Theme::ALL {
             let p = super::palette_for(theme);
             for dark in [false, true] {
                 for behind in [0x000000ff, 0xffffffff] {
@@ -844,7 +841,7 @@ mod tests {
 
     #[test]
     fn macro_shares_stand_out_on_a_dark_sheet() {
-        for theme in crate::features::settings::preferences::Theme::ALL {
+        for theme in crate::appearance::Theme::ALL {
             let p = super::palette_for(theme);
             for (name, part) in [("protein", p.protein), ("carbs", p.carbs), ("fat", p.fat)] {
                 let ratio = contrast(packed(part, true), packed(p.surface, true));
@@ -855,7 +852,7 @@ mod tests {
 
     #[test]
     fn segmented_labels_are_legible_on_the_moving_lens() {
-        for theme in crate::features::settings::preferences::Theme::ALL {
+        for theme in crate::appearance::Theme::ALL {
             let p = super::palette_for(theme);
             for dark in [false, true] {
                 let lens = composite(packed(p.lens(), dark), packed(p.sunken, dark));
@@ -911,7 +908,7 @@ mod tests {
 
     #[test]
     fn glass_keeps_reading_contrast_across_the_page_wash() {
-        for theme in crate::features::settings::preferences::Theme::ALL {
+        for theme in crate::appearance::Theme::ALL {
             let p = super::palette_for(theme);
             for dark in [false, true] {
                 for paper in [p.canvas, p.accent_soft, p.dawn, p.dusk] {
@@ -930,7 +927,7 @@ mod tests {
 
     #[test]
     fn shared_reading_and_action_colors_have_text_contrast() {
-        for theme in crate::features::settings::preferences::Theme::ALL {
+        for theme in crate::appearance::Theme::ALL {
             let p = super::palette_for(theme);
             let pairs = [
                 ("ink", p.ink),

@@ -3,6 +3,7 @@
 //! device adapters, reactive UI and explicitly confirmed cross-domain writes.
 
 mod app;
+mod appearance;
 mod extension_host;
 pub mod features;
 mod i18n;
@@ -15,7 +16,6 @@ use nsh_core::prelude::*;
 
 use crate::{
     app::{ready_content, start_data},
-    features::settings::preferences as settings,
     i18n::s,
     infrastructure::tasks,
     platform::updates,
@@ -131,8 +131,8 @@ pub fn App(props: AppProps) -> impl IntoElement {
         use_host_public_search_transport();
     }
     tasks::mark_root();
-    let appearance = computed(settings::appearance);
-    effect(move || set_color_scheme(appearance.get().scheme()));
+    let mode = computed(|| crate::appearance::look().mode);
+    effect(move || set_color_scheme(mode.get().scheme()));
     let reading = signal(false);
     let loaded = signal(None::<Result<(), String>>);
     spawn(async move {

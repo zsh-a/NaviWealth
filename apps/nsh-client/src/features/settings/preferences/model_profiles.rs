@@ -364,7 +364,7 @@ pub fn remove_model(id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Theme, current, edit, theme_snapshot};
+    use super::super::{Theme, current, edit};
     use super::*;
     use crate::features::models::profile::Provider;
     use crate::infrastructure::database as db;
@@ -525,7 +525,7 @@ mod tests {
         super::super::edit_or_notify(|s| s.theme = Theme::Jade);
         assert!(super::super::take_save_failure().is_some());
         assert!(super::super::take_save_failure().is_none());
-        assert_eq!(theme_snapshot(), before.theme);
+        assert_eq!(crate::appearance::snapshot().theme, before.theme);
         assert_eq!(current(), before);
         let candidate = account(
             "https://changed.example.test/v1",

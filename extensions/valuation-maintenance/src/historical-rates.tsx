@@ -1,4 +1,3 @@
-import { formatMillionths } from "naviwealth-sdk/assets/money";
 import {
   ActionPair,
   ActionRow,
@@ -8,6 +7,7 @@ import {
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
+import { formatMillionths } from "naviwealth-sdk/money";
 import type { InfiniteQueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline } from "naviwealth-sdk/ui";

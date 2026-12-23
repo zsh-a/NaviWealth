@@ -35,6 +35,10 @@ ignored benchmark groups and rejects missing or duplicate cases. Use
 `--ci rust-extensions` for the separate package flows.
 The docs CI phase also checks group registration and dependency boundaries
 (`python3 -m unittest tool.tests.test_architecture`).
+The [contract check](../../tool/tests/test_contracts.py) compares the Rust wire
+types with the SDK declarations: fields, enum values, and what may be absent or
+null in each direction. After changing either side, run
+`python3 -m unittest tool.tests.test_contracts`.
 The share-backed flows and signed Store checks retain separate processes.
 From `apps/nsh-client/`, run a single flow module with
 `cargo test --locked --test headless capture::` or

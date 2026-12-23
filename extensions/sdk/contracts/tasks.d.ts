@@ -68,7 +68,7 @@ export interface StorageChange {
   expected?: Scalar | null;
   value: Scalar;
 }
-export interface HookSuggestion extends Omit<Suggestion, "route"> {
+export interface HookSuggestion extends Omit<Suggestion, "route" | "covers"> {
   patch?: StorageChange[];
 }
 export interface HookOutput {
@@ -117,5 +117,7 @@ export type ForegroundPayload =
 export type ForegroundEventKind = ForegroundPayload["type"];
 export type ForegroundEvent = { id: string; day: string; payload: ForegroundPayload };
 /** Inert proposal, applied by an owner action only while the event receipt is current. */
-export type ForegroundSuggestion = Suggestion & { operations?: PrivateOperation[] };
+export type ForegroundSuggestion = Omit<Suggestion, "route" | "covers"> & {
+  operations?: PrivateOperation[];
+};
 export type ForegroundEventOutput = { suggestions: ForegroundSuggestion[] };

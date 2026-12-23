@@ -57,6 +57,8 @@ class PlanTests(unittest.TestCase):
 
     def test_workflow_inputs_and_tools(self):
         self.assertEqual(PLAN.classify(["tool/assistant-eval.py"]).client, {"agent-replay"})
+        for path in ("crates/navi-extensions/src/slot.rs", "extensions/sdk/contracts/scope.d.ts"):
+            self.assertIn("tooling", PLAN.classify([path]).quick)
         self.assertEqual(PLAN.classify(["tool/tests/extension-i18n.test.mjs"]).client, {"mixed"})
         self.assertEqual(PLAN.classify(["tool/build-native-test-app.mjs"]).client, set(PLAN.CLIENT))
         self.assertTrue(PLAN.classify(["apps/nsh-client/nsh.json"]).android_host)

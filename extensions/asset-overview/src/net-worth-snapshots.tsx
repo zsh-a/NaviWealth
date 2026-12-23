@@ -1,4 +1,3 @@
-import { formatMillionths, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import {
   ActionRow,
   Caption,
@@ -13,6 +12,7 @@ import {
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
+import { formatMillionths, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, FocusBand, Hairline } from "naviwealth-sdk/ui";
 import { type JSX, View } from "nsh";

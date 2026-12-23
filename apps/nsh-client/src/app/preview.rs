@@ -198,9 +198,9 @@ pub fn apply() {
     // Through the appearance setting: the root re-applies it on every
     // change, which would undo a bare engine override.
     if has("dark") {
-        settings::edit(|s| s.appearance = settings::Appearance::Dark).unwrap();
+        settings::edit(|s| s.appearance = crate::appearance::Appearance::Dark).unwrap();
     } else if has("light") {
-        settings::edit(|s| s.appearance = settings::Appearance::Light).unwrap();
+        settings::edit(|s| s.appearance = crate::appearance::Appearance::Light).unwrap();
     }
     if has("account") {
         let mut account = ModelAccount::new(if has("responses") {

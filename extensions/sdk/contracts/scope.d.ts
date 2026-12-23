@@ -5,7 +5,14 @@ export type Storage = Record<string, Json>;
 /** Bounded transient state, owned by the current view mount. */
 export type RouteParams = Record<string, string | number | boolean>;
 export type RouteParamKind = "text" | "integer" | "boolean" | "day";
-export type FeatureRoute = { id: string; title: string; params: Record<string, RouteParamKind> };
+export type FeatureRoute = {
+  id: string;
+  title: string;
+  title_en?: string;
+  /** Host buttons beside the page title, at most two. */
+  toolbar?: ("search" | "more")[];
+  params: Record<string, RouteParamKind>;
+};
 // Permissions and view mounts.
 export type Permission =
   | "read-finance"

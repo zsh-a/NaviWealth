@@ -1,5 +1,3 @@
-import { displayAmount } from "naviwealth-sdk/assets/money";
-import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
   ASSET_PERIODS,
@@ -9,7 +7,9 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
+import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignIcon,

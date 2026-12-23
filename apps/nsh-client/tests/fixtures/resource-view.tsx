@@ -1,6 +1,6 @@
 import { mount, signal, Text, View, type Accessor } from "nsh";
 import { Button } from "nsh/base";
-import { InteractiveTrend, type ChartPoint } from "naviwealth-sdk/assets/trend";
+import { InteractiveTrend, type ChartPoint } from "naviwealth-sdk/charts/trend";
 import { type QueryResource } from "naviwealth-sdk/queries";
 import { QueryContent, useSwitchHint } from "naviwealth-sdk/ui";
 

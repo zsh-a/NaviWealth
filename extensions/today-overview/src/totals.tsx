@@ -1,4 +1,4 @@
-import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/assets/money";
+import { formatNativeAmount as amount, displayAmount } from "naviwealth-sdk/money";
 import {
   DesignText,
   DisclosureChevron,

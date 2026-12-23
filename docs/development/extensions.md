@@ -40,7 +40,7 @@ import { TaskStatus } from "naviwealth-sdk/ui";
 
 For an interactive month, pass `Heatmap` a continuous series of `{ day, value }` points in ascending order. Use `null` for an empty day and `0` for a measured zero. For money, provide the exact formatted `label` and use `value` only for color intensity. Use `MonthTile` for a one-button month overview, then show the daily grid on selection. The [annual record view](../../extensions/records-overview/src/year.tsx) uses `record-days` with `day_index`: up to 366 inclusive days within the manifest window, confirmed kinds only.
 
-For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/assets/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
+For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/charts/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
 
 Use `selectionKey` for the displayed series, not the pending request. Tap or drag to inspect. Pass `headline` when the page’s own figure follows the selection; the chart then only offers the way back to the latest value. A null observation keeps its date without inventing a value.
 

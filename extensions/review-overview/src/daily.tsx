@@ -1,4 +1,4 @@
-import { InspectionLayer } from "naviwealth-sdk/assets/trend";
+import { InspectionLayer } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import {
   Action,

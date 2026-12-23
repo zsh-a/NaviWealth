@@ -1,11 +1,7 @@
-import {
-  chartMillionths,
-  displayAmount,
-  displayPrice,
-  priceChange,
-} from "naviwealth-sdk/assets/money";
-import { ActionRow, AssetActions, Sparkline, Stack } from "naviwealth-sdk/assets/ui";
+import { ActionRow, AssetActions, Stack } from "naviwealth-sdk/assets/ui";
+import { Sparkline } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
+import { chartMillionths, displayAmount, displayPrice, priceChange } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignText,

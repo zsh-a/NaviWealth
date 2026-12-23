@@ -1,10 +1,3 @@
-import {
-  nativePrice,
-  percentTenths,
-  scaledUnits,
-  signedNativeAmount,
-} from "naviwealth-sdk/assets/format";
-import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
 import { type AssetPageProps, actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import {
   ActionRow,
@@ -16,6 +9,13 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import {
+  displayAmount,
+  formatMillionths,
+  formatNativeAmount,
+  nativePrice,
+  percentTenths,
+} from "naviwealth-sdk/money";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, FocusBand, Hairline, QueryContent } from "naviwealth-sdk/ui";
@@ -79,7 +79,7 @@ function Position(props: { data: Detail }): JSX.Element {
         value: formatNativeAmount(holding.value_minor, currency),
       },
       ...(gain === null ? [] : [signed(tr("未实现盈亏"), gain, tenths)]),
-      { label: tr("数量"), value: scaledUnits(holding.quantity_scaled, true) },
+      { label: tr("数量"), value: formatMillionths(holding.quantity_scaled, true) },
       {
         label: tr("单位成本"),
         value:
@@ -115,11 +115,11 @@ function TradeRow(props: {
         label={KINDS[row.kind]}
         id={`holding-trade-${index}`}
         run={() => props.run({ type: "open-trade", id: row.id, day: row.day })}
-        subtitle={`${dated(row.day)} ${row.time.slice(0, 5)}${row.kind === "dividend" ? "" : tr(" · %{v} 份", { v: scaledUnits(row.quantity_scaled, true) })}`}
+        subtitle={`${dated(row.day)} ${row.time.slice(0, 5)}${row.kind === "dividend" ? "" : tr(" · %{v} 份", { v: formatMillionths(row.quantity_scaled, true) })}`}
         value={
           row.kind === "opening"
             ? formatNativeAmount(row.settlement_minor, currency)
-            : signedNativeAmount(row.settlement_minor, currency)
+            : formatNativeAmount(row.settlement_minor, currency, true)
         }
       />
     );

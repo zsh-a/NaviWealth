@@ -3,11 +3,11 @@ import { Button } from "nsh/base";
 import { Area, Grid, Line, Plot } from "nsh/base/plot";
 import { tr } from "../copy";
 import { civilDate } from "../format";
+import { displayMoneyLabel } from "../money";
 import { Action, DesignIcon, DesignText, palette } from "../ui";
 import { dragHaptic } from "../ui/haptics";
 import { duration, pressed } from "../ui/motion";
 import { seriesSelection } from "../ui/selection";
-import { displayMoneyLabel } from "./money";
 import {
   type Model,
   nearestRow,

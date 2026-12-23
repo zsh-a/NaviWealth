@@ -1,4 +1,4 @@
-import { chartMillionths, formatMillionths } from "naviwealth-sdk/assets/money";
+import { chartMillionths, formatMillionths } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { palette } from "naviwealth-sdk/ui";
 import type { CanvasRenderingContext2D } from "nsh";

@@ -1,7 +1,5 @@
-import { formatNativeAmount } from "naviwealth-sdk/assets/money";
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
-import type { Inspection } from "naviwealth-sdk/assets/trend";
 import {
   ActionRow,
   ASSET_PERIODS,
@@ -12,7 +10,9 @@ import {
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
+import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
+import { formatNativeAmount } from "naviwealth-sdk/money";
 import { useInfiniteQuery, usePageGroup } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {

@@ -1,16 +1,15 @@
-import { percentTenths } from "naviwealth-sdk/assets/format";
-import { displayAmount } from "naviwealth-sdk/assets/money";
 import {
   ActionRow,
   Caption,
   HistoryDisclosure,
   InfoRow,
-  InteractiveTrend,
   Section,
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
+import { InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
+import { displayAmount, percentTenths } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, DesignText } from "naviwealth-sdk/ui";

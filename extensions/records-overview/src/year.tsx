@@ -1,4 +1,4 @@
-import { Sparkline } from "naviwealth-sdk/assets/trend";
+import { Sparkline } from "naviwealth-sdk/charts/trend";
 import { useQuery } from "naviwealth-sdk/queries";
 import type { PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";

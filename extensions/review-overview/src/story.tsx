@@ -1,4 +1,4 @@
-import { displayAmount } from "naviwealth-sdk/assets/money";
+import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignText,

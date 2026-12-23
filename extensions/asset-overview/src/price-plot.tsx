@@ -1,6 +1,6 @@
-import { formatMillionths } from "naviwealth-sdk/assets/money";
-import { nearestRow } from "naviwealth-sdk/assets/trend";
 import { Caption } from "naviwealth-sdk/assets/ui";
+import { nearestRow } from "naviwealth-sdk/charts/trend";
+import { formatMillionths } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Action, dragHaptic, palette, seriesSelection } from "naviwealth-sdk/ui";
 import {

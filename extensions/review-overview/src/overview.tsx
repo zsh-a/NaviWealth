@@ -1,5 +1,5 @@
-import { displayAmount } from "naviwealth-sdk/assets/money";
 import { civilDate } from "naviwealth-sdk/format";
+import { displayAmount } from "naviwealth-sdk/money";
 import { useQuery } from "naviwealth-sdk/queries";
 import { section } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";

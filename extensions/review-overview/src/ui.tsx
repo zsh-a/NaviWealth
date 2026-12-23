@@ -1,4 +1,4 @@
-import { type Inspection, InteractiveTrend } from "naviwealth-sdk/assets/trend";
+import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import {
   Action,
   ActionGroup,

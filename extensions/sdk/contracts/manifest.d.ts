@@ -31,6 +31,11 @@ export interface Manifest {
   name: string;
   version: string;
   api: "4";
+  /** Icon and search terms in Settings. A Store listing takes precedence. */
+  display?: {
+    icon?: "calendar" | "watch" | "scale" | "wallet" | "heart" | "receipt" | "chart" | "chip";
+    keywords?: string[];
+  };
   slots: Slot[];
   /** Optional full tab page provider. The owner selects it explicitly. */
   page_tab?: PageTab;

@@ -1,5 +1,5 @@
-import type { Inspection } from "naviwealth-sdk/assets/trend";
 import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
+import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {

@@ -6,6 +6,7 @@ pub(crate) use crate::features::settings::ui::kit::{
     entry_list_row, row_divider, setting_details_row,
 };
 use crate::{
+    appearance::{Appearance, Theme, VisualEffects, look},
     features::settings::{
         preferences as settings,
         ui::kit::{page, section},
@@ -467,12 +468,12 @@ fn settings_results(
 }
 
 fn appearance_summary() -> String {
-    let mode = match settings::appearance() {
-        settings::Appearance::System => s().appearance_system,
-        settings::Appearance::Light => s().appearance_light,
-        settings::Appearance::Dark => s().appearance_dark,
+    let mode = match look().mode {
+        Appearance::System => s().appearance_system,
+        Appearance::Light => s().appearance_light,
+        Appearance::Dark => s().appearance_dark,
     };
-    format!("{mode} · {}", settings::theme().label())
+    format!("{mode} · {}", look().theme.label())
 }
 
 fn budget_row() -> impl IntoElement {
@@ -496,7 +497,6 @@ fn budget_row() -> impl IntoElement {
 
 /// Mode, effects and color theme apply independently.
 pub(crate) fn appearance_page() -> NavPage {
-    use settings::VisualEffects;
     page(
         || s().appearance,
         crate::features::settings::ui::kit::groups()
@@ -514,15 +514,11 @@ pub(crate) fn appearance_page() -> NavPage {
                     )
                     .child(segmented(
                         vec![
-                            Segment::new(settings::Appearance::System, || {
-                                s().appearance_system.into()
-                            }),
-                            Segment::new(settings::Appearance::Light, || {
-                                s().appearance_light.into()
-                            }),
-                            Segment::new(settings::Appearance::Dark, || s().appearance_dark.into()),
+                            Segment::new(Appearance::System, || s().appearance_system.into()),
+                            Segment::new(Appearance::Light, || s().appearance_light.into()),
+                            Segment::new(Appearance::Dark, || s().appearance_dark.into()),
                         ],
-                        settings::appearance,
+                        || look().mode,
                         |choice| settings::edit_or_notify(|s| s.appearance = choice),
                     )),
             ))
@@ -547,22 +543,19 @@ pub(crate) fn appearance_page() -> NavPage {
                             Segment::new(VisualEffects::Frosted, || copy("Frosted", "磨砂").into()),
                             Segment::new(VisualEffects::Liquid, || copy("Liquid", "通透").into()),
                         ],
-                        settings::visual_effects,
+                        || look().effects,
                         |choice| settings::edit_or_notify(|s| s.visual_effects = choice),
                     )),
             ))
             .child(section(
                 || copy("Color theme", "主题配色"),
-                view().overflow_hidden().children(
-                    settings::Theme::ALL
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, theme)| {
-                            view()
-                                .children((i > 0).then(row_divider))
-                                .child(theme_row(theme))
-                        }),
-                ),
+                view()
+                    .overflow_hidden()
+                    .children(Theme::ALL.into_iter().enumerate().map(|(i, theme)| {
+                        view()
+                            .children((i > 0).then(row_divider))
+                            .child(theme_row(theme))
+                    })),
             )),
     )
 }
@@ -580,11 +573,11 @@ fn appearance_sample(dark: bool) -> impl IntoElement {
         fixed_color(role(crate::ui::theme::active()), dark)
     };
     let choice = if dark {
-        settings::Appearance::Dark
+        Appearance::Dark
     } else {
-        settings::Appearance::Light
+        Appearance::Light
     };
-    let chosen = move || settings::appearance() == choice;
+    let chosen = move || look().mode == choice;
     sample_tile(
         if dark {
             "appearance-sample-dark"
@@ -669,9 +662,8 @@ fn sample_tile(
 
 /// One bar over the same still shapes. It is drawn, not sampled, so all three
 /// looks stay visible whichever effect is on.
-fn effect_sample(effect: settings::VisualEffects) -> impl IntoElement {
+fn effect_sample(effect: VisualEffects) -> impl IntoElement {
     use crate::ui::{material, theme::active};
-    use settings::VisualEffects;
     let shape = |left: f32, size: f32, tint: fn() -> AdaptiveColor| {
         view()
             .absolute()
@@ -687,7 +679,7 @@ fn effect_sample(effect: settings::VisualEffects) -> impl IntoElement {
             VisualEffects::Frosted => "effect-sample-frosted",
             VisualEffects::Liquid => "effect-sample-liquid",
         },
-        move || settings::visual_effects() == effect,
+        move || look().effects == effect,
         move || settings::edit_or_notify(|s| s.visual_effects = effect),
     )
     .h(px(64.0))
@@ -707,9 +699,9 @@ fn effect_sample(effect: settings::VisualEffects) -> impl IntoElement {
     ))
 }
 
-fn theme_row(choice: settings::Theme) -> impl IntoElement {
+fn theme_row(choice: Theme) -> impl IntoElement {
     let preview = crate::ui::theme::palette_for(choice);
-    let selected = move || settings::theme() == choice;
+    let selected = move || look().theme == choice;
     compact::row(move || {
         if !selected() {
             crate::ui::haptics::selection();

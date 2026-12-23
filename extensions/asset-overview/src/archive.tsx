@@ -1,5 +1,5 @@
-import { formatNativeAmount } from "naviwealth-sdk/assets/money";
 import { ActionRow, assetDate, Caption, HistoryDisclosure, Stack } from "naviwealth-sdk/assets/ui";
+import { formatNativeAmount } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, Hairline } from "naviwealth-sdk/ui";

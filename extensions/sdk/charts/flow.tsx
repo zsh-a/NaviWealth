@@ -1,9 +1,9 @@
 import { Canvas, type CanvasRenderingContext2D, computed, fontScale, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import type { NaviExtension } from "../index";
+import { displayAmount, formatNativeAmount } from "../money";
 import { DesignText, palette } from "../ui";
 import { pressed } from "../ui/motion";
-import { displayAmount, formatNativeAmount } from "./money";
 
 type Node = NaviExtension.FlowNode & { color?: number; dimmed?: boolean };
 type Link = NaviExtension.FlowLink;

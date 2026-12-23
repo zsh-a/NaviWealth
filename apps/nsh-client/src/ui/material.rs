@@ -2,7 +2,7 @@
 use nsh_core::{GlassEffect, prelude::*};
 
 use super::theme::{self, material, shadow};
-use crate::features::settings::preferences::{self as settings, VisualEffects};
+use crate::appearance::{self, VisualEffects};
 
 pub use super::theme::material::edge;
 
@@ -117,7 +117,7 @@ fn frost<E: Styled>(element: E, blur: f32, tint: fn() -> AdaptiveColor) -> E {
 }
 
 pub fn panel_tint() -> AdaptiveColor {
-    theme::active().panel(settings::visual_effects())
+    theme::active().panel(appearance::look().effects)
 }
 
 pub fn card_face<E: Styled>(element: E) -> E {
@@ -253,8 +253,7 @@ pub fn dock_lens_lifted<E: Styled>(element: E) -> E {
 
 /// A still likeness of each effect for its setting. The blur runs only on
 /// that page and over shapes that never move.
-pub fn effect_bar<E: Styled>(element: E, effect: settings::VisualEffects) -> E {
-    use settings::VisualEffects;
+pub fn effect_bar<E: Styled>(element: E, effect: VisualEffects) -> E {
     let surface = || theme::active().surface;
     match effect {
         VisualEffects::Simple => element
@@ -288,7 +287,7 @@ mod tests {
 
     #[test]
     fn extension_surfaces_sample_only_the_selected_effects() {
-        let p = theme::palette_for(settings::Theme::Iris);
+        let p = theme::palette_for(appearance::Theme::Iris);
         let hex = |color: AdaptiveColor| format!("#{:08X}", u32::from(color.light.to_rgb()));
         let simple = styles(p, VisualEffects::Simple, Some(33), hex);
         let frosted = styles(p, VisualEffects::Frosted, Some(33), hex);

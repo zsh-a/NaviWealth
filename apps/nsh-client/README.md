@@ -16,7 +16,10 @@ apps/nsh-client/
     extension_host/   registry, runtime, queries, effects, capabilities and NSH bridge
     infrastructure/   SQLite lifecycle, backup formats, photos, TLS, diagnostics and tasks
     platform/         incoming shares, capture services, keyboard and system updates
-    ui/               shared components, materials, typography, motion and tokens
+    ui/               shared components, materials, typography, motion and tokens;
+                      it never imports a feature
+    appearance.rs     the theme, light/dark mode and effects that Settings saves
+                      and ui/ draws
     i18n/             English and Chinese copy, failure messages and formatting
   App.tsx       mixed entry mounting the Rust shell, extension pages & BLE bridge
   tsx/

@@ -52,6 +52,18 @@ export function displayPrice(scaled: string, currency: string): string {
   return currencySymbol(currency) + formatMillionths(scaled, true);
 }
 
+/** A stored cost or price with its currency code. */
+export function nativePrice(scaled: string, currency: string): string {
+  return `${currency} ${formatMillionths(scaled, true)}`;
+}
+
+/** Tenths of a percent, always signed. */
+export function percentTenths(tenths: string): string {
+  const amount = BigInt(tenths);
+  const magnitude = amount < 0n ? -amount : amount;
+  return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${magnitude / 10n}.${magnitude % 10n}%`;
+}
+
 /** The exact move between two observed prices; percentages keep two decimals. */
 export function priceChange(start: string, end: string) {
   const base = BigInt(start);

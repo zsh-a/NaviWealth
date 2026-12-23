@@ -1,7 +1,7 @@
 {
   "id": "valuation-maintenance",
   "name": "汇率",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "api": "4",
   "slots": [
     "extension-page"

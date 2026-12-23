@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 // `en.ts`; a missing entry would silently show Chinese in an English locale.
 const root = fileURLToPath(new URL("../../extensions/", import.meta.url));
 const packages = [
-  ["sdk", ["sdk", "sdk/assets", "sdk/ui"], "sdk/en.ts"],
+  ["sdk", ["sdk", "sdk/assets", "sdk/charts", "sdk/ui"], "sdk/en.ts"],
   ["journal", ["sdk/journal"], "sdk/journal/en.ts"],
   ...["today-overview", "records-overview", "asset-overview", "review-overview"]
     .concat(["valuation-maintenance", "subs", "garmin-health", "events"])

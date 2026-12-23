@@ -30,6 +30,11 @@ class ArchitectureTests(unittest.TestCase):
                 with self.subTest(source=path.relative_to(APP)):
                     self.assertNotRegex(code, r"\b(?:shell|ui)::|::(?:shell|ui)\b")
 
+    def test_shared_interface_does_not_know_features(self):
+        for path in [*(APP / "src/ui").rglob("*.rs"), APP / "src/appearance.rs"]:
+            with self.subTest(source=path.relative_to(APP)):
+                self.assertNotRegex(path.read_text(), r"\bfeatures::")
+
     def test_flow_groups_are_linked(self):
         tests = APP / "tests"
         for group in tests.glob("*/mod.rs"):

@@ -1,5 +1,5 @@
-import { displayAmount } from "naviwealth-sdk/assets/money";
 import { Caption, DistributionBar, InfoRow, Stack } from "naviwealth-sdk/assets/ui";
+import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { Hairline, Reveal } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";

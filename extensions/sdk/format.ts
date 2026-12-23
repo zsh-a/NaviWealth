@@ -1,7 +1,7 @@
-import { displayAmount, formatNativeAmount } from "./assets/money";
 import { tr } from "./copy";
 import { chinese } from "./i18n";
 import type { NaviExtension } from "./index";
+import { displayAmount, formatNativeAmount } from "./money";
 
 /** Civil-day labels are deterministic on native engines without a complete Intl locale table. */
 export function civilDate(

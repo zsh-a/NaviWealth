@@ -1,6 +1,7 @@
 //! Portable preferences and the selected owner-model profile. Credentials live
 //! in separate device-local secret slots (see `model_profiles`).
 
+use crate::appearance::{self, Appearance, Look, Theme, VisualEffects};
 use crate::extension_host::registry::providers::ProviderKey;
 use crate::infrastructure::database as db;
 use nsh_core::prelude::*;
@@ -23,98 +24,6 @@ pub use model_profiles::{
 
 /// The lowest and highest daily goal accepted, in kcal.
 pub const GOAL_RANGE: std::ops::RangeInclusive<f64> = 500.0..=10_000.0;
-
-/// Built-in curated color themes. Every theme ships a WCAG AA-verified
-/// light and dark palette, including chart ramps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Theme {
-    /// Porcelain & Ink with an indigo accent.
-    #[default]
-    Iris,
-    /// Celadon mist & deep emerald-jade.
-    Jade,
-    /// Warm parchment paper & burnished amber.
-    Parchment,
-    /// Warm mineral alabaster & restrained terracotta.
-    Terracotta,
-    /// Neutral paper gray & monochrome graphite.
-    Graphite,
-}
-
-impl Theme {
-    pub const ALL: [Self; 5] = [
-        Self::Iris,
-        Self::Jade,
-        Self::Parchment,
-        Self::Terracotta,
-        Self::Graphite,
-    ];
-
-    pub const fn id(self) -> &'static str {
-        match self {
-            Self::Iris => "iris",
-            Self::Jade => "jade",
-            Self::Parchment => "parchment",
-            Self::Terracotta => "terracotta",
-            Self::Graphite => "graphite",
-        }
-    }
-
-    pub const fn test_id(self) -> &'static str {
-        match self {
-            Self::Iris => "theme-option-iris",
-            Self::Jade => "theme-option-jade",
-            Self::Parchment => "theme-option-parchment",
-            Self::Terracotta => "theme-option-terracotta",
-            Self::Graphite => "theme-option-graphite",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        use crate::i18n::catalog::copy;
-        match self {
-            Self::Iris => copy("Mineral Ink", "矿物墨蓝"),
-            Self::Jade => copy("Jade", "松石青"),
-            Self::Parchment => copy("Parchment", "暖纸琥珀"),
-            Self::Terracotta => copy("Terracotta", "赤陶霞红"),
-            Self::Graphite => copy("Graphite", "石墨极简"),
-        }
-    }
-}
-
-/// The appearance the app asks for, whatever the device is set to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum Appearance {
-    /// Follow the device (default).
-    #[default]
-    System,
-    /// Always light.
-    Light,
-    /// Always dark.
-    Dark,
-}
-
-impl Appearance {
-    /// The engine override this choice asks for.
-    pub fn scheme(self) -> nsh_core::platform::Appearance {
-        match self {
-            Self::System => nsh_core::platform::Appearance::System,
-            Self::Light => nsh_core::platform::Appearance::Light,
-            Self::Dark => nsh_core::platform::Appearance::Dark,
-        }
-    }
-}
-
-/// Independent of the color theme and light/dark appearance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum VisualEffects {
-    Simple,
-    Frosted,
-    #[default]
-    Liquid,
-}
 
 /// The plausible height range, in centimetres (the scale profiles agree).
 pub const HEIGHT_RANGE: std::ops::RangeInclusive<u16> = 80..=230;
@@ -180,27 +89,16 @@ fn settings() -> Signal<Settings> {
     global::<Settings>()
 }
 
-thread_local! {
-    static ACTIVE_STYLE: std::cell::Cell<(Theme, VisualEffects, Option<u16>)> =
-        const { std::cell::Cell::new((Theme::Iris, VisualEffects::Liquid, None)) };
-}
-
-pub fn android_api() -> Option<u16> {
-    cfg!(target_os = "android").then(|| nsh_core::prelude::os_version().0)
-}
-
-/// The synchronous palette bridge runs outside the reactive runtime.
-pub fn style_snapshot() -> (Theme, VisualEffects, Option<u16>) {
-    ACTIVE_STYLE.with(|cell| cell.get())
-}
-
-pub fn theme_snapshot() -> Theme {
-    style_snapshot().0
-}
-
 fn publish(value: Settings) {
-    ACTIVE_STYLE.with(|cell| cell.set((value.theme, value.visual_effects, android_api())));
-    settings().set(value);
+    let look = Look {
+        mode: value.appearance,
+        theme: value.theme,
+        effects: value.visual_effects,
+    };
+    batch(|| {
+        appearance::show(look);
+        settings().set(value);
+    });
 }
 
 /// Publish only after SQLite is available, both on startup and after replacement.
@@ -351,21 +249,6 @@ pub fn sex() -> Option<Sex> {
 /// The goal weight in kilograms, when set (tracked).
 pub fn goal_kg() -> Option<f64> {
     settings().with(|s| s.goal_kg)
-}
-
-/// The appearance the app asks for (tracked); the root hands each change to
-/// the engine.
-pub fn appearance() -> Appearance {
-    settings().with(|s| s.appearance)
-}
-
-/// The active built-in color theme (tracked).
-pub fn theme() -> Theme {
-    settings().with(|s| s.theme)
-}
-
-pub fn visual_effects() -> VisualEffects {
-    settings().with(|s| s.visual_effects)
 }
 
 /// Last confirmed choices are preferences, not ledger truth. Accounts are

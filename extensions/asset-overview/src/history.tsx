@@ -1,17 +1,9 @@
 import { DetailPage } from "naviwealth-sdk/assets/detail";
-import { signedNativeAmount } from "naviwealth-sdk/assets/format";
-import { displayAmount, formatNativeAmount } from "naviwealth-sdk/assets/money";
-import type { Inspection } from "naviwealth-sdk/assets/trend";
-import {
-  ASSET_PERIODS,
-  Caption,
-  Choice,
-  InteractiveTrend,
-  MoneyMetric,
-  Stack,
-} from "naviwealth-sdk/assets/ui";
+import { ASSET_PERIODS, Caption, Choice, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
+import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
+import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -135,7 +127,7 @@ export function Comparison(props: PeriodComparison) {
         tone="muted"
         accessibilityLabel={tr("较 %{from}：%{v}", {
           from: props.from,
-          v: signedNativeAmount(props.value, props.currency),
+          v: formatNativeAmount(props.value, props.currency, true),
         })}
       >
         {/* Color the signed change, not the date it is measured from. */}

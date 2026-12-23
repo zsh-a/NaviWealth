@@ -131,6 +131,8 @@ class Plan:
                 self.domain.update(CRATES)
             if parts and parts[0] == "tests" and path.endswith(".rs"):
                 return
+            if name == "navi-extensions":
+                self.quick.add("tooling")  # Compares the wire types with the SDK.
             if name == "navi-storage":
                 self.domain.update(("navi-finance", "navi-health"))
             self.app()
@@ -158,6 +160,8 @@ class Plan:
         elif path.startswith("extensions/") or path in EXTENSION_TOOLS:
             self.domain.add("navi-extensions")
             self.app("extensions", "fixture")
+            if path.startswith("extensions/sdk/contracts/"):
+                self.quick.add("tooling")
         elif path.startswith("tool/tests/") and path.endswith(".test.mjs") and not path.startswith("tool/tests/check-"):
             self.client.add("mixed")
             self.quick.add("extensions")

@@ -3,6 +3,7 @@ mod fixtures;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod preview;
 use crate::{
+    appearance::look,
     features::{
         backup::workflow as backup,
         capture::workflow as capture,
@@ -181,11 +182,15 @@ pub(crate) fn ready_content(native_slots: crate::shell::native_slots::NativeSlot
     crate::app::preview::apply();
     // Screens capture theme colors while they are built; a new theme
     // rebuilds the shell. Navigation lives in globals, so the open route stays.
-    let theme = computed(settings::theme);
+    let theme = computed(|| look().theme);
     let tint = animated_value(1.0);
-    let previous = stored(untracked(|| (settings::theme(), settings::appearance())));
+    let drawn = || {
+        let look = look();
+        (look.theme, look.mode)
+    };
+    let previous = stored(untracked(drawn));
     effect(move || {
-        let current = (theme.get(), settings::appearance());
+        let current = drawn();
         let changed = previous.replace(current) != current;
         if changed && !reduce_motion() {
             tint.set(0.88);

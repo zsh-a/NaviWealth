@@ -1,6 +1,6 @@
-import { displayAmount } from "naviwealth-sdk/assets/money";
 import { civilDate } from "naviwealth-sdk/format";
 import { chinese } from "naviwealth-sdk/i18n";
+import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 
 export function money(minor: string, currency: NaviExtension.CurrencyCode): string {
