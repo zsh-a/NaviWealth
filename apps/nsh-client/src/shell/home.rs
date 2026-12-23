@@ -114,24 +114,31 @@ impl Sheets {
     }
 }
 
-/// Shared navigation waits for an open native modal to close. A statement may
-/// then open its review above a pushed page. Capture drafts and notices wait
+/// Shared navigation waits for an open native modal to close. Document reviews may
+/// open above another page, but never replace an existing review. Capture drafts and notices wait
 /// for Home, so unsaved input is never closed and every notice is seen.
 fn open_shared(sheets: Sheets) {
     effect(move || {
         let Some(opened) = incoming::request() else {
             return;
         };
-        if sheets.any_open()
-            || crate::shell::record_actions::overlay_open()
-            || (opened != Opened::Statement && !nav::open().is_empty())
-        {
+        let blocked = match &opened {
+            Opened::Statement => false,
+            Opened::Backup(_) => nav::open().contains(&nav::Route::BackupSettings),
+            Opened::Extension(_) => nav::open().contains(&nav::Route::Extensions),
+            _ => !nav::open().is_empty(),
+        };
+        if blocked || sheets.any_open() || crate::shell::record_actions::overlay_open() {
             return;
         }
         untracked(|| {
             incoming::clear();
             match opened {
                 Opened::Statement => nav::push(Route::StatementImport),
+                Opened::Backup(file) => crate::features::backup::ui::overview::open_backup(file),
+                Opened::Extension(bytes) => {
+                    crate::features::extensions::ui::manager::open_package(bytes)
+                }
                 Opened::ReceiptQueued => show_toast(
                     crate::i18n::statement_import::copy(
                         "Receipt received. Not saved yet.",
@@ -419,6 +426,7 @@ fn extension_tab(tab: Tab, page_tab: navi_extensions::PageTab, id: Option<String
         .element_ref(&list)
         .child(
             view()
+                .shared_scope((tab == Tab::Assets).then(|| "assets".into()))
                 // Reserve clearance at the end of the scroll content, not at
                 // the edge of the viewport. The dock samples the moving page.
                 .pb(move || px(dock_top_inset() + dock::CONTENT_CLEARANCE))

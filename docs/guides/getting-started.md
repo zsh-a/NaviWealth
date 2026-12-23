@@ -2,6 +2,8 @@
 
 从 [GitHub Releases](https://github.com/zsh-a/NaviWealth/releases/latest) 下载 `NaviWealth.apk`，在 Android 8.0 及以上的 ARM64 手机上安装。无需注册。如果在换机，先[恢复备份](backup-restore.md)，以免覆盖新记录。
 
+在 Android 文件管理器中，选择文件并用 NaviWealth 打开：CSV、XLSX 进入账单核对，NWBK 进入备份恢复，NSHPKG 进入扩展安装审核。确认前不会写入账单、覆盖数据或安装扩展。
+
 **从 0.31.72 升级？** 安装前请先[导出并转换旧备份](backup-restore.md#从-03172-升级到-10)。
 
 ## 只记一笔，不用设置模型

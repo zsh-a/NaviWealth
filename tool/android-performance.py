@@ -49,15 +49,43 @@ def frame_stages(stats):
     return result
 
 
+def nsh_frames(lines):
+    """Keep only numeric NSH samples; logs may include private application text."""
+    samples = []
+    for line in lines:
+        match = re.search(r"\bfps (\d+)/(\d+) frame ", line)
+        if not match:
+            continue
+        sample = {"fps": int(match[1]), "refresh_hz": int(match[2])}
+        for phase, values in re.findall(
+            r"\b(frame|gap|tick|drain|scroll|js|core) (\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?){3})", line
+        ):
+            sample[phase + "_p95_ms"] = float(values.split("/")[2])
+        if "frame_p95_ms" in sample:
+            samples.append(sample)
+    if not samples:
+        raise SystemExit("No NSH frame samples. Run nsh test --target android --fps -v.")
+    return {"nsh_samples": samples}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serial", required=True)
-    parser.add_argument("--package", required=True)
+    parser.add_argument("--nsh-log", type=argparse.FileType("r"),
+                        help="Read NSH --fps output instead of driving the device")
+    parser.add_argument("--serial")
+    parser.add_argument("--package")
     parser.add_argument("--cold-start", action="store_true",
                         help="Force-stop this test install before launching")
     parser.add_argument("--sample-pss", action="store_true",
                         help="Sample memory during navigation in a separate run; adds overhead")
     args = parser.parse_args()
+    if args.nsh_log:
+        if args.serial or args.package or args.sample_pss or args.cold_start:
+            parser.error("--nsh-log is a separate measurement from device sampling")
+        print(json.dumps(nsh_frames(args.nsh_log)))
+        return
+    if not args.serial or not args.package:
+        parser.error("Device sampling requires --serial and --package")
     package = args.package
     if package == "com.longbridge.nsh.host":
         if args.cold_start:

@@ -666,7 +666,7 @@ fn thread_search_opens_exact_archived_message_and_returns_to_latest_without_a_mo
     app.wait_for("text:Earlier messages")?;
     // The newest prior SQL page is in the same scrollable conversation;
     // the oldest rows are not yet mounted and the composer remains active.
-    app.wait_for("id:conversation-message-ui-history-20")?;
+    app.wait_for("id:conversation-message-ui-history-59")?;
     assert!(
         !app.screen()
             .matches("id:conversation-message-ui-history-0")?
@@ -697,7 +697,9 @@ fn thread_search_opens_exact_archived_message_and_returns_to_latest_without_a_mo
             y: nsh_core::geometry::Points(-10_000.0),
         },
     )?;
-    app.wait_for("id:conversation-message-ui-history-0")?;
+    // The start control disappears once the previous SQL page is exhausted.
+    // Rows before the anchor need not be mounted until we scroll to them.
+    app.wait_for_gone("text:Earlier messages", GONE)?;
     app.wait_until(
         "prior top row remains visible after prepend",
         GONE,
@@ -713,8 +715,30 @@ fn thread_search_opens_exact_archived_message_and_returns_to_latest_without_a_mo
                 })
         },
     )?;
+    app.wheel(
+        "id:assistant-thread-scroll",
+        nsh_core::geometry::Point {
+            x: nsh_core::Points(0.0),
+            y: nsh_core::Points(-10_000.0),
+        },
+    )?;
+    app.wait_for("id:conversation-message-ui-history-0")?;
     assert!(!app.shows("text:Viewing an earlier item"));
     app.wait_for("label:Message")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:New topic")?;
+    app.wait_for("label:Message")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Personal Agent")?;
+    app.wait_until("restore reading position across topics", GONE, |screen| {
+        screen
+            .layout("id:conversation-message-ui-history-0")
+            .is_ok_and(|layout| {
+                layout.is_some_and(|row| {
+                    !row.clipped && (0.0..844.0).contains(&row.bounds.origin.y.0)
+                })
+            })
+    })?;
     app.press_ready("label:Threads")?;
     app.type_ready("label:Search messages", "Archived needle")?;
     app.press_ready("label:Search")?;

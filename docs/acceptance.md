@@ -9,6 +9,7 @@ All four checks are open. Start by exporting the data before the signed upgrade.
 - Before replacing 0.31.72, [export and convert a backup with photos](guides/backup-restore.md). Upgrade the signed `com.naviwealth.app` in place. Check that the new database starts empty, the original files survive startup, and the converted backup restores records, photos and pending receipts without executing anything. Reinstall optional extensions, review access and verify retained data.
 - Prepare a verified encrypted backup with photos before testing a clean install. Exercise both WebDAV and the Files picker/share sheet. Compare balances, holdings, prices, snapshots, conversations, memories and extensions with the source.
 - Check HTTPS and TLS for each configured model protocol, quotes, FX, catalog, Garmin, WebDAV, updates and Store downloads. Obtain permission before any live model request.
+- From Files, open CSV, XLSX, NWBK and NSHPKG on cold start and warm resume. Cancel each review and check that data and installed extensions are unchanged. Check a denied URI and a corrupt backup.
 - Exercise keyboard placement, Back across retained pages, and shares from WeChat, Alipay, Gallery and Files on cold start and warm resume. Interrupt tasks and verify that restart never replays tools.
 
 ### Payment capture

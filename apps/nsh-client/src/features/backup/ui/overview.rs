@@ -257,6 +257,14 @@ pub(crate) fn open(action: Shortcut) {
     nav::push(Route::BackupSettings);
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct IncomingBackup(Option<backup::LocalFile>);
+
+pub(crate) fn open_backup(file: backup::LocalFile) {
+    global::<IncomingBackup>().set(IncomingBackup(Some(file)));
+    nav::push(Route::BackupSettings);
+}
+
 /// Back up or restore using either local files or the optional WebDAV account.
 /// The saved restore flow belongs to this page and stays mounted through its
 /// native sheet's closing animation.
@@ -267,6 +275,10 @@ pub fn backup_page() -> NavPage {
     // A restored theme may remount the shell before the sheet has closed.
     let message = global::<Option<Note>>();
     let restore = RestoreFlow::new(message);
+    if let Some(file) = global::<IncomingBackup>().get_untracked().0 {
+        global::<IncomingBackup>().set(IncomingBackup(None));
+        restore.local(file);
+    }
     // Wait for the native sheet to release input before revealing the result.
     let result = computed(move || {
         if restore.is_open() {

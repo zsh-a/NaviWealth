@@ -41,7 +41,7 @@ class MainActivity : Activity() {
         paymentNotices = PaymentNotificationBridge(this, nsh) { accessibility.drainPending() }
         setContentView(nsh)
         nsh.handleNotificationIntent(intent)
-        if (state == null) nsh.handleUrlSchemeIntent(intent)
+        if (state == null && intent.scheme != "content") nsh.handleUrlSchemeIntent(intent)
         // Handlers exist before evaluating the TSX bundle.
         Diagnostics.record(this, "app", "app.engine_load_requested", "started", engineId = engineId)
         nsh.loadAssetBundle("nsh")
@@ -101,7 +101,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         nsh.handleNotificationIntent(intent)
-        nsh.handleUrlSchemeIntent(intent)
+        if (intent.scheme != "content") nsh.handleUrlSchemeIntent(intent)
         shares.receive(intent)
         accessibility.handleIntent(intent)
         Reminders.open(nsh, intent)

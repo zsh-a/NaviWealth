@@ -159,7 +159,7 @@ class Plan:
             self.app("typescript", "fixture")
         elif path.startswith("extensions/") or path in EXTENSION_TOOLS:
             self.domain.add("navi-extensions")
-            self.app("extensions", "fixture")
+            self.app("extensions", "fixture", "typescript")
             if path.startswith("extensions/sdk/contracts/"):
                 self.quick.add("tooling")
         elif path.startswith("tool/tests/") and path.endswith(".test.mjs") and not path.startswith("tool/tests/check-"):

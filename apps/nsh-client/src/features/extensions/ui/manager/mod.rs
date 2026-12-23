@@ -52,6 +52,7 @@ fn page_with_action(
         .status_bar(status_bar)
         .child(
             crate::ui::surface::viewport()
+                .shared_scope(shared_title.as_ref().map(|_| "assets".into()))
                 .child(reading_bar(title, back, trailing, None, shared_title))
                 .child(
                     crate::ui::surface::form_scroll()
@@ -451,51 +452,52 @@ impl ReviewUi {
                 .into()));
                 return;
             }
-            let package = match extensions::parse_import(file.data.bytes()) {
-                Ok(package) => Ok(package),
-                Err(error) if file.data.bytes().starts_with(b"NSHP") => {
-                    let request = nsh_core::picker::FilePickRequest::default()
-                        .max_size(256)
-                        .filter(nsh_core::file_dialog::FileFilter::new(
-                            copy("Publisher verification key", "发布者验证密钥"),
-                            ["pub"],
-                        ));
-                    match pick_files(request).await.into_iter().next() {
-                        Some(root) if root.status == nsh_core::picker::PickedStatus::Read => {
-                            std::str::from_utf8(root.data.bytes())
-                                .map_err(|_| "Invalid publisher verification key".into())
-                                .and_then(|root| {
-                                    navi_extensions::Package::parse_with_root(
-                                        file.data.bytes(),
-                                        root.trim(),
-                                    )
-                                })
-                        }
-                        _ => Err(error),
-                    }
-                }
-                Err(error) => Err(error),
-            };
-            let result = match package {
-                Ok(package) => extensions::prepare_package(package).await,
-                Err(error) => Err(error),
-            }
-            .and_then(|p| {
-                if expected
-                    .as_ref()
-                    .is_some_and(|id| *id != p.package().manifest.id)
-                {
-                    Err(copy(
-                        "Choose a package for this extension",
-                        "请选择此扩展的版本包",
-                    )
-                    .into())
-                } else {
-                    Ok(p)
-                }
-            });
-            self.checked(result);
+            self.review_file(file.data.bytes(), expected).await;
         });
+    }
+
+    async fn review_file(self, bytes: &[u8], expected: Option<String>) {
+        let package = match extensions::parse_import(bytes) {
+            Ok(package) => Ok(package),
+            Err(error) if bytes.starts_with(b"NSHP") => {
+                let request = nsh_core::picker::FilePickRequest::default()
+                    .max_size(256)
+                    .filter(nsh_core::file_dialog::FileFilter::new(
+                        copy("Publisher verification key", "发布者验证密钥"),
+                        ["pub"],
+                    ));
+                match pick_files(request).await.into_iter().next() {
+                    Some(root) if root.status == nsh_core::picker::PickedStatus::Read => {
+                        std::str::from_utf8(root.data.bytes())
+                            .map_err(|_| "Invalid publisher verification key".into())
+                            .and_then(|root| {
+                                navi_extensions::Package::parse_with_root(bytes, root.trim())
+                            })
+                    }
+                    _ => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        };
+        let result = match package {
+            Ok(package) => extensions::prepare_package(package).await,
+            Err(error) => Err(error),
+        }
+        .and_then(|p| {
+            if expected
+                .as_ref()
+                .is_some_and(|id| *id != p.package().manifest.id)
+            {
+                Err(copy(
+                    "Choose a package for this extension",
+                    "请选择此扩展的版本包",
+                )
+                .into())
+            } else {
+                Ok(p)
+            }
+        });
+        self.checked(result);
     }
     fn refresh_store(self) {
         if !self.begin() {
@@ -670,8 +672,21 @@ enum ManagementTab {
 
 mod catalog;
 use catalog::*;
+#[derive(Clone, Default, PartialEq)]
+struct IncomingPackage(Option<std::sync::Arc<Vec<u8>>>);
+
+pub(crate) fn open_package(bytes: std::sync::Arc<Vec<u8>>) {
+    global::<IncomingPackage>().set(IncomingPackage(Some(bytes)));
+    nav::push(nav::Route::Extensions);
+}
+
 pub fn management_page() -> NavPage {
     let ui = ReviewUi::new();
+    if let Some(bytes) = global::<IncomingPackage>().get_untracked().0 {
+        global::<IncomingPackage>().set(IncomingPackage(None));
+        ui.begin();
+        spawn(async move { ui.review_file(&bytes, None).await });
+    }
     let tab = signal(ManagementTab::Installed);
     let query = signal(String::new());
     page(

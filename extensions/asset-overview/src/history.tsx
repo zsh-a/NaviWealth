@@ -197,15 +197,17 @@ export function HistoryOverview(props: {
     <Stack testID="asset-hero-history" gap={0}>
       <If when={props.available}>
         {safe() ? (
-          <InteractiveTrend
-            label={tr("净资产走势")}
-            height={164}
-            points={chart()}
-            compact
-            sparse
-            headline={props.inspection}
-            selectionKey={props.period}
-          />
+          <View sharedBounds="asset:trend" sharedResize="scale">
+            <InteractiveTrend
+              label={tr("净资产走势")}
+              height={164}
+              points={chart()}
+              compact
+              sparse
+              headline={props.inspection}
+              selectionKey={props.period}
+            />
+          </View>
         ) : (
           <Caption text={tr("金额超出图表的安全精度；资产历史保留完整金额。")} />
         )}
@@ -357,14 +359,16 @@ export function HistoryPage(props: {
               {civilDate(point.day, undefined, false, true)}
               {point.net_minor === null ? tr(" · 当日缺少估值") : ""}
             </DesignText>
-            <ReadoutSlot variant="display">
-              <MoneyMetric
-                minor={point.net_minor}
-                currency="CNY"
-                scale="display"
-                testID="extension-trend-readout"
-              />
-            </ReadoutSlot>
+            <View sharedBounds="asset:net-worth">
+              <ReadoutSlot variant="display">
+                <MoneyMetric
+                  minor={point.net_minor}
+                  currency="CNY"
+                  scale="display"
+                  testID="extension-trend-readout"
+                />
+              </ReadoutSlot>
+            </View>
             <ReadoutSlot variant="subhead">{change()}</ReadoutSlot>
           </Stack>
         );
@@ -372,15 +376,17 @@ export function HistoryPage(props: {
       chart={
         <>
           <If when={drawable()}>
-            <InteractiveTrend
-              label={tr("资产估算趋势")}
-              height={200}
-              points={points()}
-              selectionKey={data().period}
-              headline={props.inspection}
-              compact
-              sparse
-            />
+            <View sharedBounds="asset:trend" sharedResize="scale">
+              <InteractiveTrend
+                label={tr("资产估算趋势")}
+                height={200}
+                points={points()}
+                selectionKey={data().period}
+                headline={props.inspection}
+                compact
+                sparse
+              />
+            </View>
           </If>
           {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
           <ChartRange

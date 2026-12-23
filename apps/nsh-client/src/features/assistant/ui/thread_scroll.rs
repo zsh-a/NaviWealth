@@ -3,6 +3,13 @@ use crate::features::assistant;
 use nsh_core::{element::ScrollEvent, prelude::*};
 use std::time::Duration;
 
+#[derive(Clone)]
+struct ReadingPosition {
+    first: String,
+    shown: usize,
+    earlier: usize,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ThreadScroll {
     pub(super) owner: Owner,
@@ -11,11 +18,9 @@ pub(super) struct ThreadScroll {
     pub following: Signal<bool>,
     pub unread: Signal<bool>,
     pub highlighted: Signal<Option<String>>,
-    follow_scheduled: Stored<bool>,
-    content_height: Stored<Option<f32>>,
-    prepend_anchor: Stored<Option<(f32, f32)>>,
+    first_visible: Stored<Option<String>>,
     anchor_generation: Stored<u64>,
-    positions: Stored<std::collections::HashMap<String, (f32, usize)>>,
+    positions: Stored<std::collections::HashMap<String, ReadingPosition>>,
 }
 
 // The OS may clamp the offset when content shrinks. Growth in the same
@@ -33,9 +38,7 @@ impl ThreadScroll {
             following: signal(true),
             unread: signal(false),
             highlighted: signal(None),
-            follow_scheduled: stored(false),
-            content_height: stored(None),
-            prepend_anchor: stored(None),
+            first_visible: stored(None),
             anchor_generation: stored(0),
             positions: stored(Default::default()),
         }
@@ -44,15 +47,13 @@ impl ThreadScroll {
     /// A growing or shrinking draft can change the scroll extent without a
     /// user gesture. Preserve following in that case, but never follow a
     /// reader who has moved away from the latest message.
-    pub fn observe_scroll(self, event: &ScrollEvent) -> bool {
+    pub fn observe_scroll(self, event: &ScrollEvent) {
         let offset = event.offset.y.0;
         let prior_offset = self.offset.get_untracked();
         self.offset.set(offset);
         let extent = (event.content_size.height.0 - event.size.height.0).max(0.0);
         let remaining = extent - offset;
-        if self.prepend_anchor.with(|anchor| anchor.is_some()) {
-            return false;
-        }
+
         // A short upward gesture is still a request to read. A resizing
         // keyboard or streaming bubble is not a gesture. Resume at the end.
         let moved_up = moved_toward_history(prior_offset, offset.max(0.0), extent);
@@ -62,124 +63,119 @@ impl ThreadScroll {
         } else if moved_up {
             self.following.set(false);
         }
-        moved_up && offset <= 96.0
     }
 
-    /// The newly inserted rows are above the old viewport; keep its distance
-    /// from the bottom unchanged after the real content layout arrives.
-    pub fn begin_prepend(self) {
-        if let Some(height) = self.content_height.with(|height| *height) {
-            self.prepend_anchor
-                .replace(Some((height, self.offset.get_untracked())));
-            self.following.set(false);
-        }
+    pub fn visible(self, id: Option<String>) {
+        self.first_visible.replace(id);
     }
 
-    pub fn remember(self, id: &str, count: usize) {
+    pub fn remember(self, id: &str, shown: usize, earlier: usize) {
         self.positions.with(|m| {
-            if self.following.get_untracked() {
-                m.remove(id);
+            if !self.following.get_untracked()
+                && let Some(first) = self.first_visible.get()
+            {
+                m.insert(
+                    id.to_owned(),
+                    ReadingPosition {
+                        first,
+                        shown,
+                        earlier,
+                    },
+                );
             } else {
-                m.insert(id.to_owned(), (self.offset.get_untracked(), count));
+                m.remove(id);
             }
         });
     }
-    pub fn restore(self, id: Option<&str>, shown: Signal<usize>) {
+
+    // A virtual list cannot restore an absolute pixel offset until it has
+    // remeasured every preceding bubble. Restore by message identity instead.
+    pub fn restore(
+        self,
+        id: Option<&str>,
+        shown: Signal<usize>,
+        messages: super::ThreadView,
+        error: Signal<Option<String>>,
+    ) {
         let saved = self
             .positions
-            .with(|m| id.and_then(|id| m.get(id).copied()));
+            .with(|m| id.and_then(|id| m.get(id).cloned()));
+        shown.set(saved.as_ref().map_or(40, |position| position.shown));
         self.following.set(saved.is_none());
-        shown.set(saved.map_or(40, |(_, count)| count));
-        if let Some((offset, _)) = saved {
-            let ticket = self.anchor_generation.with(|g| *g);
-            spawn(async move {
-                next_frame().await;
-                next_frame().await;
-                if self.anchor_generation.try_with(|g| *g) == Some(ticket) {
-                    self.following.try_set(false);
-                    self.offset.try_set(offset);
-                    self.list.scroll_to(
-                        Point {
-                            x: px(0.),
-                            y: px(offset),
-                        },
-                        false,
-                    );
-                }
-            });
-        }
-    }
-    pub fn reset(self) {
-        self.anchor_generation
-            .with(|generation| *generation = generation.wrapping_add(1));
-        self.prepend_anchor.replace(None);
-        self.content_height.replace(None);
-        self.offset.set(0.0);
-        self.unread.set(false);
-    }
-
-    /// Follow the actual content layout as well as streamed text. A draft
-    /// correction or receipt can resize the thread without changing messages.
-    pub fn content_layout(self, height: f32) {
-        let prior = self.content_height.replace(Some(height));
-        if let Some((old_height, old_offset)) = self.prepend_anchor.replace(None) {
-            let ticket = self.anchor_generation.with(|generation| {
-                *generation = generation.wrapping_add(1);
-                *generation
-            });
-            let target = (old_offset + height - old_height).max(0.0);
-            self.owner.run(|| {
-                spawn(async move {
-                    next_frame().await;
-                    if self.anchor_generation.try_with(|generation| *generation) == Some(ticket) {
-                        self.following.try_set(false);
-                        self.offset.try_set(target);
-                        self.list.scroll_to(
-                            Point {
-                                x: px(0.0),
-                                y: px(target),
-                            },
-                            false,
-                        );
-                    }
-                })
-            });
-            return;
-        }
-        if prior.is_none_or(|prior| (prior - height).abs() > 0.5) {
-            self.follow_after_layout();
-        }
-    }
-
-    /// Stream bursts can update the reply several times before the next
-    /// layout; issue at most one scroll-to-end per display frame.
-    pub fn follow_after_layout(self) {
-        if !self.following.get_untracked()
-            || assistant::capture_focus().is_some()
-            || assistant::history_focus().is_some()
-            || self.follow_scheduled.replace(true)
-        {
-            return;
-        }
-        // The effect may rerun before the frame. The page owns this task.
+        let initial = if messages.count() < 40 { 40 } else { 0 };
+        let target = saved.as_ref().map_or(initial, |p| p.earlier.max(initial));
+        let ticket = self.anchor_generation.with(|g| *g);
         self.owner.run(|| {
             spawn(async move {
+                // Only retain identifiers between topics. Rehydrate the previous
+                // window in bounded pages, aborting immediately on a switch.
+                while self.anchor_generation.try_with(|g| *g) == Some(ticket)
+                    && messages.earlier_count() < target
+                    && messages.load_page(error).await
+                {}
                 next_frame().await;
-                if self
-                    .follow_scheduled
-                    .try_with(|scheduled| *scheduled = false)
-                    .is_some()
-                    && self.following.try_get() == Some(true)
-                    && assistant::capture_focus().is_none()
-                    && assistant::history_focus().is_none()
+                if self.anchor_generation.try_with(|g| *g) != Some(ticket) {
+                    return;
+                }
+                if let Some(position) = saved
+                    && let Some(index) = messages
+                        .rows
+                        .with(|rows| rows.iter().position(|r| r.message.id == position.first))
                 {
+                    self.scroll_to_row(index);
+                } else {
+                    self.following.set(true);
                     self.list.scroll_to_end(false);
                 }
             })
         });
     }
 
+    // The list still has the previous segment's keys during the switch.
+    // Wait until the expanded window has been laid out before seeking.
+    pub fn focus_row(self, messages: super::ThreadView, history: usize) {
+        let ticket = self.anchor_generation.with(|g| *g);
+        self.owner.run(|| {
+            spawn(async move {
+                next_frame().await;
+                if self.anchor_generation.try_with(|g| *g) == Some(ticket)
+                    && (assistant::history_focus().is_some()
+                        || assistant::capture_focus().is_some())
+                {
+                    self.scroll_to_row(
+                        messages
+                            .rows
+                            .with(|rows| rows.len().saturating_sub(history)),
+                    );
+                }
+            })
+        });
+    }
+
+    fn scroll_to_row(self, index: usize) {
+        self.following.set(false);
+        self.list.scroll_to_index(
+            index as u32,
+            nsh_core::geometry::Percentage(0.0),
+            px(0.0),
+            false,
+        );
+    }
+
+    pub fn reset(self) {
+        self.anchor_generation
+            .with(|generation| *generation = generation.wrapping_add(1));
+        self.first_visible.replace(None);
+        self.offset.set(0.0);
+        self.unread.set(false);
+    }
+
     pub fn latest(self) {
+        // Returning from a search hit explicitly supersedes the saved reader
+        // position of the active segment, even before the switch effect runs.
+        if let Some(id) = assistant::selected_segment() {
+            self.positions.with(|positions| positions.remove(&id));
+        }
         if let Some(id) = assistant::capture_focus() {
             assistant::clear_capture_focus(&id);
         }
@@ -188,7 +184,7 @@ impl ThreadScroll {
         }
         self.anchor_generation
             .with(|generation| *generation = generation.wrapping_add(1));
-        self.prepend_anchor.replace(None);
+
         self.highlighted.set(None);
         self.following.set(true);
         self.unread.set(false);

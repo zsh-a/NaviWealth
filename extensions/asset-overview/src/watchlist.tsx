@@ -130,10 +130,12 @@ function SecurityFigures(props: {
   const p = palette();
   return (
     <>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }} sharedBounds={`asset:holding:${props.row.id}`}>
-        <Text style={{ ...textStyle("callout"), color: p().ink, numberOfLines: 2 }}>
-          {title(props.row)}
-        </Text>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View sharedBounds={`asset:holding:${props.row.id}`}>
+          <Text style={{ ...textStyle("callout"), color: p().ink, numberOfLines: 2 }}>
+            {title(props.row)}
+          </Text>
+        </View>
         <If when={subtitle(props.row, props.held, props.hidden)}>
           {(text) => (
             <DesignText variant="caption" tone="muted">

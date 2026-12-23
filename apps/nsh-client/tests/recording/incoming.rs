@@ -23,6 +23,10 @@ fn share(text: &str, files: Vec<(&Path, &str, &str)>) -> (tempfile::TempDir, Hea
 
 /// Starts the app keeping its data under `dir`, with one share queued.
 fn share_in(dir: &Path, text: &str, files: Vec<(&Path, &str, &str)>) -> Headless {
+    deliver(dir, text, files, false)
+}
+
+fn deliver(dir: &Path, text: &str, files: Vec<(&Path, &str, &str)>, opening: bool) -> Headless {
     let files: Vec<_> = files
         .into_iter()
         .map(|(path, name, mime)| json!({"path": path, "name": name, "mime": mime}))
@@ -36,7 +40,10 @@ fn share_in(dir: &Path, text: &str, files: Vec<(&Path, &str, &str)>) -> Headless
     config.network = Some(network.clone());
     config
         .host
-        .send("share.received", json!({"text": text, "files": files}))
+        .send(
+            "share.received",
+            json!({"text": text, "files": files, "opening": opening}),
+        )
         .unwrap();
     let app = Headless::start(config).unwrap();
     assert!(
@@ -1502,5 +1509,36 @@ fn suggested_rules_require_selection_and_do_not_rewrite_history() -> Result<(), 
     app.press_ready("text:Coffee")?;
     app.wait_for("text:/^Matches in 30 days 2 .*36.*Different from current rule 0/")?;
     assert_eq!(repository::transactions(&db).unwrap(), before);
+    Ok(())
+}
+
+#[test]
+fn open_with_routes_to_restore_or_package_review_without_committing() -> Result<(), String> {
+    let source = tempfile::tempdir().unwrap();
+    let backup = copy(source.path(), "incoming", b"not a real backup");
+    let mut app = deliver(
+        source.path(),
+        "",
+        vec![(&backup, "snapshot.NWBK", "application/octet-stream")],
+        true,
+    );
+    app.wait_for("label:Restore passphrase")?;
+    eventually_gone(&backup);
+    drop(app);
+    let package = copy(
+        source.path(),
+        "signed",
+        include_bytes!("../../../../crates/navi-extensions/examples/afu-wl-scale.nshpkg"),
+    );
+    let mut app = deliver(
+        source.path(),
+        "",
+        vec![(&package, "scale.nshpkg", "application/octet-stream")],
+        true,
+    );
+    app.wait_for("text:Review extension")?;
+    eventually_gone(&package);
+    app.back()?;
+    assert!(!app.shows("id:extension-afu-wl-scale"));
     Ok(())
 }

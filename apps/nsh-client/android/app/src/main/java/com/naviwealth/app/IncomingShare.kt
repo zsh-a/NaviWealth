@@ -14,7 +14,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Content another app shares to NaviWealth (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`). Shared text and
+ * Files opened with NaviWealth and content shared from another app. Shared text and
  * up to four `content:` streams are copied off the main thread into the app's cache [DIR] and announced
  * once as `share.received`; NSH keeps the event until the Rust app subscribes. Rust validates, reads and
  * removes each copy. Only a complete owner-shared bank transaction notice is normalized locally;
@@ -44,6 +44,22 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
     }
 
     fun receive(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data ?: return
+            if (!acceptable(uri) || intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) return
+            worker.execute {
+                if (destroyed) return@execute
+                val file = copy(uri, opening = true)
+                main.post {
+                    if (destroyed) {
+                        file?.let { File(it.getValue("path")).delete() }
+                    } else {
+                        nsh.send("share.received", mapOf("opening" to true, "files" to listOfNotNull(file)))
+                    }
+                }
+            }
+            return
+        }
         val action = intent?.action
         if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
         val original = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
@@ -52,7 +68,7 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
         val uris = sharedUris.filter(::acceptable).take(MAX_FILES)
         worker.execute {
             if (destroyed) return@execute
-            val files = uris.mapNotNull(::copy)
+            val files = uris.mapNotNull { copy(it) }
             val sharedText = if (sharedUris.isEmpty() && original.length <= MAX_TEXT) {
                 BankSmsParser.fromShare(text) ?: text
             } else text
@@ -102,11 +118,21 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
     private fun acceptable(uri: Uri): Boolean =
         uri.scheme == ContentResolver.SCHEME_CONTENT && uri.authority?.startsWith(activity.packageName) != true
 
-    private fun copy(uri: Uri): Map<String, String>? {
+    private fun copy(uri: Uri, opening: Boolean = false): Map<String, String>? {
         val target = File(folder, UUID.randomUUID().toString())
         return try {
             folder.mkdirs()
             val resolver = activity.contentResolver
+            val name = displayName(uri).takeLast(120)
+            val mime = resolver.getType(uri).orEmpty()
+            val info = mapOf("path" to target.absolutePath, "name" to name, "mime" to mime)
+            val extension = name.substringAfterLast('.', "").lowercase()
+            if (opening && extension == "nwbk") {
+                copyBackup(activity, uri, target)
+                return info
+            }
+            if (opening && extension !in setOf("csv", "xlsx", "nshpkg")) return null
+            val limit = if (opening && extension == "nshpkg") 256L * 1024 else MAX_BYTES
             val input = resolver.openInputStream(uri) ?: return null
             input.use { source ->
                 target.outputStream().use { sink ->
@@ -116,12 +142,12 @@ internal class IncomingShare(private val activity: Activity, private val nsh: Ns
                         val read = source.read(buffer)
                         if (read < 0) break
                         total += read
-                        if (total > MAX_BYTES) throw IllegalStateException("share_too_large")
+                        if (total > limit) throw IllegalStateException("share_too_large")
                         sink.write(buffer, 0, read)
                     }
                 }
             }
-            mapOf("path" to target.absolutePath, "name" to displayName(uri).take(120), "mime" to (resolver.getType(uri) ?: ""))
+            info
         } catch (_: Exception) {
             target.delete()
             null

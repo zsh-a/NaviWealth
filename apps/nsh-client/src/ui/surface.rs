@@ -49,7 +49,7 @@ pub fn viewport() -> View {
 pub fn form_scroll() -> Scroll {
     scroll()
         .keyboard_taps(KeyboardTaps::Handled)
-        .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
+        .keyboard_dismiss_mode(KeyboardDismissMode::Interactive)
 }
 
 /// A hairline's thickness.

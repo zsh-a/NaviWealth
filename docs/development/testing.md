@@ -44,6 +44,11 @@ From `apps/nsh-client/`, run a single flow module with
 `cargo test --locked --test headless capture::` or
 `cargo test --locked --test extension_flows extension_review_overview::`.
 
+For a local mixed UI pass, run `./tool/check.sh --changed-ui` for local changes against the default base or
+`./tool/check.sh --changed-ui main` to select against a revision. Edits to mixed tests run just those files.
+Shared UI and application changes select the full mixed set, one file per NSH process. Keep the full mixed job for release coverage. The client TypeScript check
+includes every extension source tree and SDK declarations.
+
 ## Android interaction checks
 
 Follow [setup](setup.md#nsh-android-debugging-from-wsl2-emulator-on-windows) and run a single mixed file from `apps/nsh-client/`. Check state after the interaction as well as the visual result.
@@ -80,6 +85,17 @@ For each scenario, `stages` reports p50 and p95 milliseconds for input handling 
 A cold run requires the bundled Today page with **Quick expense** visible. `android_launch_ms` is Activity Manager’s TotalTime. `dock_observed_ms` and `today_action_observed_ms` are upper bounds on observing the dock and the enabled action after the Today query resolves. They include UI Automator idle waits and ADB latency, not just drawing time.
 
 Keep timings and memory measurements separate. `pss_kib` is final process memory. Run again with `--sample-pss` to collect navigation samples at one-second intervals plus collection time. `navigation_pss_kib.max_observed` is the highest sample, not an instantaneous peak. Sampling itself can affect frame pacing. For a phone baseline, keep the APK, dataset and device fixed, record the appearance and repeat each cold run at least three times. Compare median launch time and the same scenario’s frame p95 and jank rate. Never mix emulator or test-host numbers into phone results.
+
+To inspect NSH frame costs during a mixed scenario, run from the repository root:
+
+```sh
+set -o pipefail
+(cd apps/nsh-client && nsh test --target android --fps -v tests/ui/assets-native-mixed.test.ts 2>&1) | python3 tool/android-performance.py --nsh-log -
+```
+
+The parser retains only numeric samples from the verbose stream. Each sample reports FPS,
+refresh rate and p95 stage times in milliseconds. Idle periods can reduce FPS. Compare like
+interactions; these samples are separate from Android’s frame counters above.
 
 ### Navigation reference on the Android emulator
 

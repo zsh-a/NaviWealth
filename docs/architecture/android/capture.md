@@ -4,6 +4,14 @@ A payment screen, notification and SMS can all describe the same purchase. The h
 
 [Set up capture](../../guides/recording.md) · [Android host](../../../apps/nsh-client/android/README.md) · [Device checks](../../acceptance.md#payment-capture)
 
+## Opening a file
+
+Android Files can send one read-granted `content:` URI via `ACTION_VIEW`. Route CSV and XLSX
+to statement review. Stream NWBK into a private temporary file for the existing passphrase
+and restore flow. Pass NSHPKG to the same signature and permission review as the picker.
+Opening a document never confirms an import, restore or installation. Keep the backup
+file alive until the restore flow releases it.
+
 ## Sharing into the app
 
 `MainActivity` receives cold and warm shares through a single activity. `IncomingShare` copies bounded text and up to four `content:` streams into the private incoming cache off the main thread. Reject `file:` URIs and this app's own provider. NSH holds the event until the Rust subscriber is ready.

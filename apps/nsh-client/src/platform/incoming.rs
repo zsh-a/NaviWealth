@@ -1,4 +1,4 @@
-//! Content another app shares to NaviWealth through Android's share sheet.
+//! Content sent through Android Share and Open with.
 //! The Kotlin host copies each item into the app-private
 //! `naviwealth-incoming` folder and sends one host event.
 //! An explicitly shared structured payment receipt joins the local pending
@@ -53,6 +53,8 @@ fn receipt_text(text: &str) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 struct Shared {
     #[serde(default)]
+    opening: bool,
+    #[serde(default)]
     text: String,
     #[serde(default)]
     files: Vec<SharedFile>,
@@ -69,8 +71,10 @@ struct SharedFile {
 }
 
 /// What the home shows for a share.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Opened {
+    Backup(crate::features::backup::workflow::LocalFile),
+    Extension(Arc<Vec<u8>>),
     /// The unsent capture draft holding the shared images and text.
     Capture(String),
     /// The statement review, with the shared file open in it.
@@ -179,7 +183,56 @@ pub fn listen() {
     });
 }
 
-async fn open(shared: Shared) -> Opened {
+// Only an explicit Open with request can initiate restore or installation
+// review. Ordinary shares remain receipt/statement inputs.
+fn open_document(file: SharedFile) -> Opened {
+    if !inside_folder(&file.path) {
+        return Opened::Unsupported;
+    }
+    let suffix = Path::new(&file.name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if suffix.eq_ignore_ascii_case("nshpkg") {
+        return take(&file.path)
+            .filter(|bytes| bytes.len() <= navi_extensions::MAX_PACKAGE_BYTES)
+            .map_or(Opened::Unsupported, |bytes| {
+                Opened::Extension(Arc::new(bytes))
+            });
+    }
+    if suffix.eq_ignore_ascii_case("nwbk") {
+        use crate::features::backup::workflow::LocalFile;
+        #[cfg(target_os = "android")]
+        if std::fs::symlink_metadata(&file.path).is_ok_and(|m| m.is_file())
+            && let Ok(path) = tempfile::TempPath::try_from_path(&file.path)
+        {
+            return Opened::Backup(LocalFile {
+                name: file.name,
+                path: path.into(),
+            });
+        }
+        #[cfg(not(target_os = "android"))]
+        if let Some(bytes) = take(&file.path) {
+            return Opened::Backup(LocalFile::new(
+                file.name,
+                file.mime,
+                nsh_core::ImageData::new(bytes),
+            ));
+        }
+    }
+    drop(take(&file.path));
+    Opened::Unsupported
+}
+
+async fn open(mut shared: Shared) -> Opened {
+    if shared.opening && shared.files.len() == 1 {
+        let file = shared.files.pop().unwrap();
+        return if kind(&file) == Kind::Statement {
+            open_statement(vec![file]).await
+        } else {
+            open_document(file)
+        };
+    }
     let receipt_untruncated = shared.text.chars().count() < MAX_TEXT;
     let text: String = shared.text.trim().chars().take(MAX_TEXT).collect();
     let one_shared_file = shared.files.len() == 1;

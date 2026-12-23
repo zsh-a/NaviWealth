@@ -365,27 +365,31 @@ impl ThreadView {
             || assistant::selected_segment().is_some() && !self.exhausted.get()
     }
 
-    pub(super) fn load_earlier(
-        self,
-        thread: super::ThreadScroll,
-        error: Signal<Option<String>>,
-        preserve_anchor: bool,
-    ) {
+    pub(super) fn load_earlier(self, thread: super::ThreadScroll, error: Signal<Option<String>>) {
         if self.loading.get_untracked() {
             return;
         }
         if self.count() > self.current.get_untracked() {
-            if preserve_anchor {
-                thread.begin_prepend();
-            }
             self.current.update(|count| *count += 40);
             return;
         }
-        if self.exhausted.get_untracked() {
-            return;
+        thread.owner.run(|| {
+            spawn(async move {
+                self.load_page(error).await;
+            })
+        });
+    }
+
+    pub(super) fn earlier_count(self) -> usize {
+        self.earlier.with_untracked(Vec::len)
+    }
+
+    pub(super) async fn load_page(self, error: Signal<Option<String>>) -> bool {
+        if self.loading.get_untracked() || self.exhausted.get_untracked() {
+            return false;
         }
         let Some(selected) = assistant::selected_segment() else {
-            return;
+            return false;
         };
         let cursor = self
             .earlier
@@ -399,46 +403,37 @@ impl ThreadView {
             *generation
         });
         self.loading.set(true);
-        thread.owner.run(|| {
-            spawn(async move {
-                let result = assistant::earlier_messages(cursor.0, cursor.1, 40).await;
-                if self.generation.try_with(|generation| *generation) != Some(ticket)
-                    || assistant::selected_segment().as_deref() != Some(selected.as_str())
-                {
-                    return;
-                }
-                match result {
-                    Ok(rows) => {
-                        if preserve_anchor && !rows.is_empty() && !thread.following.get_untracked()
-                        {
-                            thread.begin_prepend();
-                        }
-                        let exhausted = rows.len() < 40;
-                        batch(|| {
-                            self.loading.set(false);
-                            self.exhausted.set(exhausted);
-                            if !rows.is_empty() {
-                                self.earlier.update(|existing| {
-                                    let new = rows.into_iter().map(|row| EarlierRow {
-                                        segment_id: row.segment_id,
-                                        position: row.position,
-                                        message: Rc::new(row.message),
-                                    });
-                                    drop(existing.splice(0..0, new));
-                                });
-                            }
+        let result = assistant::earlier_messages(cursor.0, cursor.1, 40).await;
+        if self.generation.try_with(|generation| *generation) != Some(ticket)
+            || assistant::selected_segment().as_deref() != Some(selected.as_str())
+        {
+            return false;
+        }
+        match result {
+            Ok(rows) => {
+                let exhausted = rows.len() < 40;
+                batch(|| {
+                    self.loading.set(false);
+                    self.exhausted.set(exhausted);
+                    if !rows.is_empty() {
+                        self.earlier.update(|existing| {
+                            let new = rows.into_iter().map(|row| EarlierRow {
+                                segment_id: row.segment_id,
+                                position: row.position,
+                                message: Rc::new(row.message),
+                            });
+                            drop(existing.splice(0..0, new));
                         });
-                        if !preserve_anchor {
-                            thread.follow_after_layout();
-                        }
                     }
-                    Err(problem) => {
-                        self.loading.set(false);
-                        error.try_set(Some(problem));
-                    }
-                }
-            })
-        });
+                });
+            }
+            Err(problem) => {
+                self.loading.set(false);
+                error.try_set(Some(problem));
+                return false;
+            }
+        }
+        true
     }
 
     /// Number of visible rows needed to reveal an exact historical search hit.

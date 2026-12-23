@@ -525,13 +525,21 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
     let protocol = field(
         || s().provider,
         select_input(move || provider_label(provider.get()))
+            .searchable(true)
+            .search_placeholder(Some(copy("Search protocols", "搜索协议").into()))
             .accessibility_label(move || Some(s().provider.into()))
             .items(move || {
                 Provider::ALL
                     .into_iter()
                     .enumerate()
                     .map(|(index, choice)| {
-                        SelectItem::new(index.to_string(), provider_label(choice))
+                        SelectItem::new(index.to_string(), provider_label(choice)).keywords([
+                            provider_path(choice),
+                            match choice {
+                                Provider::Anthropic => "Claude",
+                                Provider::OpenAiCompatible | Provider::OpenAiResponses => "ChatGPT",
+                            },
+                        ])
                     })
                     .collect::<Vec<_>>()
             })

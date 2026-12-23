@@ -264,24 +264,6 @@ pub(crate) fn page() -> NavPage {
     provide_context(thread);
     let list = thread.list;
     let following = thread.following;
-    effect(move || {
-        if let Some(id) = assistant::capture_focus() {
-            if let Some(history) = messages.history_for_capture(&id) {
-                following.set(false);
-                shown.update(|n| *n = (*n).max(history));
-            } else {
-                assistant::clear_capture_focus(&id);
-            }
-        }
-        if let Some(id) = assistant::history_focus() {
-            if let Some(history) = messages.history_for_message(&id) {
-                following.set(false);
-                shown.update(|n| *n = (*n).max(history));
-            } else {
-                assistant::clear_history_focus(&id);
-            }
-        }
-    });
     let scroll_signature = computed(move || {
         assistant::with_current(|session| {
             (
@@ -300,20 +282,17 @@ pub(crate) fn page() -> NavPage {
         let switched = prior.as_ref().map(|s| &s.0) != Some(&signature.0);
         if switched {
             if let Some((Some(id), _, _)) = &prior {
-                thread.remember(id, shown.get_untracked());
+                thread.remember(id, shown.get_untracked(), messages.earlier_count());
             }
             thread.reset();
             messages.reset_earlier();
             if assistant::capture_focus().is_none() && assistant::history_focus().is_none() {
-                thread.restore(signature.0.as_deref(), shown);
-            }
-            if messages.count() < 40 {
-                messages.load_earlier(thread, error, false);
+                thread.restore(signature.0.as_deref(), shown, messages, error);
+            } else if messages.count() < 40 {
+                messages.load_earlier(thread, error);
             }
         }
-        if switched {
-            thread.follow_after_layout();
-        } else if let Some((_, count, bytes)) = prior {
+        if !switched && let Some((_, count, bytes)) = prior {
             let appended = signature.1.saturating_sub(count);
             if !following.get_untracked() {
                 // The 40-row window slides at the live edge only. Don't evict
@@ -326,11 +305,30 @@ pub(crate) fn page() -> NavPage {
                 {
                     thread.unread.set(true);
                 }
-            } else if appended > 0 {
-                thread.follow_after_layout();
             }
         }
     });
+    effect(move || {
+        if let Some(id) = assistant::capture_focus() {
+            if let Some(history) = messages.history_for_capture(&id) {
+                following.set(false);
+                shown.update(|n| *n = (*n).max(history));
+                thread.focus_row(messages, history);
+            } else {
+                assistant::clear_capture_focus(&id);
+            }
+        }
+        if let Some(id) = assistant::history_focus() {
+            if let Some(history) = messages.history_for_message(&id) {
+                following.set(false);
+                shown.update(|n| *n = (*n).max(history));
+                thread.focus_row(messages, history);
+            } else {
+                assistant::clear_history_focus(&id);
+            }
+        }
+    });
+
     let conversation_title = computed(thread_directory::selected_title);
     let selected_task = signal(None::<assistant::TaskSummary>);
     let retry_target = computed(|| {
@@ -550,19 +548,41 @@ pub(crate) fn page() -> NavPage {
                                     let height = bounds.size.height.0;
                                     if (thread_height.get_untracked() - height).abs() > 0.5 {
                                         thread_height.set(height);
-                                        thread.follow_after_layout();
                                     }
                                 })
                                 .child(
-                                    crate::ui::surface::form_scroll()
+                                    nsh_core::element::list(
+                                        move || messages.rows.with(Vec::len),
+                                        move |at| {
+                                            // The cell is recycled, but local editors and expansion
+                                            // belong to one message, not a reusable cell position.
+                                            each(
+                                                move || messages.rows.with(|rows| rows.get(at.index()).cloned().into_iter().collect::<Vec<_>>()),
+                                                |row: &DisplayRow| (row.segment_id.clone(), row.message.id.clone()),
+                                                move |message, _| message_row(message, messages, tools, error),
+                                            )
+                                        },
+                                    )
+                                        .keys(move || messages.rows.with(|rows| rows.iter().map(|r| (r.segment_id.clone(), r.message.id.clone())).collect::<Vec<_>>()))
+                                        .alignment(nsh_core::ListAlignment::Bottom)
+                                        .estimated_item_size(px(108.0))
+                                        .follow_end(move || following.get().then(|| px(2.0)))
+                                        .keyboard_taps(KeyboardTaps::Handled)
+                                        .keyboard_dismiss_mode(KeyboardDismissMode::Interactive)
+                                        .content_padding_x(px(space::GUTTER))
+                                        .content_padding_top(px(12.0))
+                                        .content_padding_bottom(px(28.0))
+                                        .row_gap(px(16.0))
                                         .test_id("assistant-thread-scroll")
                                         .element_ref(&list)
-                                        .on_scroll(move |event: &nsh_core::element::ScrollEvent| {
-                                            if thread.observe_scroll(event)
-                                                && messages.can_load_earlier()
-                                                && !messages.loading.get_untracked()
-                                            {
-                                                messages.load_earlier(thread, error, true);
+                                        .on_scroll(move |event: &nsh_core::element::ScrollEvent| thread.observe_scroll(event))
+                                        .on_viewable_items_change(move |items: &nsh_core::element::ViewableItems| {
+                                            thread.visible(items.viewable.and_then(|(first, _)| messages.rows.with_untracked(|rows| rows.get(first).map(|r| r.message.id.clone()))));
+                                        })
+                                        .load_more_at_start_threshold(0.2)
+                                        .on_load_more_at_start(move || {
+                                            if !following.get_untracked() && messages.can_load_earlier() {
+                                                messages.load_earlier(thread, error);
                                             }
                                         })
                                         .flex_1()
@@ -582,15 +602,7 @@ pub(crate) fn page() -> NavPage {
                                                 ]
                                             },
                                         )
-                                        .child(
-                                            view()
-                                                .on_layout(move |bounds: &Bounds<Points>| {
-                                                    thread.content_layout(bounds.size.height.0);
-                                                })
-                                                .px(px(space::GUTTER))
-                                                .pt_3()
-                                                .pb(px(28.0))
-                                                .gap_4()
+                                        .header(view().gap_4()
                                                 .child(when(
                                                     move || {
                                                         messages.rows.with(Vec::is_empty)
@@ -611,16 +623,13 @@ pub(crate) fn page() -> NavPage {
                                                             }).otherwise(move || {
                                                                 Btn::ghost().size(Size::Small)
                                                                     .label(|| copy("Earlier messages", "更早的消息").into())
-                                                                    .on_press(move || messages.load_earlier(thread, error, true))
+                                                                    .on_press(move || messages.load_earlier(thread, error))
                                                             })
                                                         )
                                                     },
                                                 ))
-                                                .child(each(
-                                                    move || messages.rows.get(),
-                                                    |row: &DisplayRow| (row.segment_id.clone(), row.message.id.clone()),
-                                                    move |message, _| message_row(message,messages,tools,error),
-                                                ))
+                                        )
+                                        .footer(view().gap_4()
                                                 .child(pending(error))
                                                 .child(crate::features::reminders::ui::offers(error)),
                                         ),

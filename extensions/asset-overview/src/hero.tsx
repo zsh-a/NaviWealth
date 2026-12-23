@@ -305,14 +305,18 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                   </Button>
                 </View>
               </View>
-              <ReadoutSlot variant="display">
-                <MoneyMetric
-                  minor={past() ? (past()?.minor ?? null) : amount()}
-                  currency={past() || !rate() ? data().currency : unit()}
-                  scale="display"
-                  testID="asset-net-worth"
-                />
-              </ReadoutSlot>
+              <View
+                sharedBounds={past() || !rate() || unit() === "CNY" ? "asset:net-worth" : undefined}
+              >
+                <ReadoutSlot variant="display">
+                  <MoneyMetric
+                    minor={past() ? (past()?.minor ?? null) : amount()}
+                    currency={past() || !rate() ? data().currency : unit()}
+                    scale="display"
+                    testID="asset-net-worth"
+                  />
+                </ReadoutSlot>
+              </View>
               <If when={rate()}>
                 {(quote) => (
                   <ReadoutSlot variant="subhead" lines={narrowReadout() ? 2 : 1}>

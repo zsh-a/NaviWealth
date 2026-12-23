@@ -69,6 +69,23 @@ class Checks:
         else:
             self.app("nsh", "test", "--target", "linux", path)
 
+    def mixed(self):
+        # A mixed file needs its own runner and, for the scale, its own preview.
+        for path in sorted(Path(APP, "tests/ui").glob("*-mixed.test.ts")):
+            self.ui(path.relative_to(APP).as_posix())
+
+    def changed_ui(self, base):
+        # NSH --changed accepts directories only. Mixed files have different
+        # preview environments, so select with the repository's Git change map.
+        paths = changes(base, local=True)
+        tests = {p for p in paths if p.startswith(f"{APP}/tests/ui/") and p.endswith(".test.ts")}
+        if "mixed" in classify(paths - tests).outputs()["client"]:
+            self.mixed()
+            return
+        for path in sorted(classify(tests).ui):
+            if path.endswith("-mixed.test.ts"):
+                self.ui(path)
+
     def phase(self, name):
         match name:
             case "static":
@@ -111,8 +128,7 @@ class Checks:
                 self.run("node", "tool/build-native-test-app.mjs", "--check")
             case "mixed":
                 self.app("nsh", "check")
-                for path in sorted(Path(APP, "tests/ui").glob("*-mixed.test.ts")):
-                    self.ui(path.relative_to(APP).as_posix())
+                self.mixed()
                 for path in NATIVE_FLOWS:
                     self.ui(path)
             case "store":
@@ -188,6 +204,8 @@ def main():
     parser.add_argument("--plan", action="store_true", help="only print commands")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--base", help="compare local changes against REF instead of origin/main")
+    mode.add_argument("--changed-ui", nargs="?", const="", metavar="BASE",
+                      help="run affected mixed UI tests from the Git change map")
     mode.add_argument("--full", action="store_true", help="all local checks except packaging")
     mode.add_argument("--rust", nargs="+", metavar="WORKSPACE", help="workspace and optional test filter")
     mode.add_argument("--ci", metavar="PHASE", help=(
@@ -199,6 +217,8 @@ def main():
     checks = Checks(args.plan)
     if args.full:
         checks.full()
+    elif args.changed_ui is not None:
+        checks.changed_ui(args.changed_ui)
     elif args.rust:
         name = args.rust[0].removeprefix("crates/")
         if len(args.rust) > 2 or name not in (*CRATES, APP, "nsh-client", "naviwealth-app"):

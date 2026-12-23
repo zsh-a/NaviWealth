@@ -163,3 +163,17 @@ test("batch changed modules once per binary and let a root edit select all flows
   assert.doesNotMatch(result, /responses::|trade::/);
   assert.match(result, /assistant-eval\.py replay/);
 });
+
+test("incremental mixed UI checks keep one file per runner and the scale preview", (t) => {
+  const { write, plan } = repository(t);
+  write("apps/nsh-client/tests/ui/scale-mixed.test.ts", "scale");
+  write("apps/nsh-client/tests/ui/assets-native-mixed.test.ts", "assets");
+  const output = plan("--changed-ui", "HEAD");
+  assert.match(output, /NW_PREVIEW=afu-wl-scale nsh test tests\/ui\/scale-mixed.test.ts\)/);
+  assert.match(output, /nsh test tests\/ui\/assets-native-mixed.test.ts\)/);
+  assert.doesNotMatch(output, /cargo test|--changed/);
+  write("apps/nsh-client/tests/ui/scale-mixed.test.ts", "old");
+  assert.doesNotMatch(plan("--changed-ui", "HEAD"), /scale-mixed/);
+  write("apps/nsh-client/tests/ui/chart-frame.ts", "shared");
+  assert.match(plan("--changed-ui", "HEAD"), /scale-mixed/);
+});

@@ -67,10 +67,11 @@ fn filter(
     changed: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
     select_input(move || label(choices, selected.get()))
+        .searchable(choices.len() > 6)
         .items(move || {
             choices
                 .iter()
-                .map(|(id, en, zh)| SelectItem::new(*id, copy(en, zh)))
+                .map(|(id, en, zh)| SelectItem::new(*id, copy(en, zh)).keywords([*id, *en, *zh]))
                 .collect::<Vec<_>>()
         })
         .value(move || Some(SharedString::from(selected.get())))
