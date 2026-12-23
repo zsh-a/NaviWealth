@@ -1,12 +1,22 @@
-import { ASSET_PERIODS, Caption, Choice, Stack } from "naviwealth-sdk/assets/ui";
+import { ASSET_PERIODS, Caption, Stack } from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import { displayPrice, formatMillionths, priceChange } from "naviwealth-sdk/money";
 import type { QueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, Metric, seriesSelection } from "naviwealth-sdk/ui";
+import {
+  Action,
+  DesignText,
+  Metric,
+  palette,
+  pressed,
+  selectionHaptic,
+  seriesSelection,
+} from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, locale, type Signal, View } from "nsh";
+import { Canvas, computed, fontScale, locale, type Signal, signal, View } from "nsh";
+import { Button } from "nsh/base";
+import { ChartRange } from "./chart-range";
 import { periodStart } from "./history";
 import { tr } from "./i18n";
 import type { PriceMark } from "./price-canvas";
@@ -22,12 +32,69 @@ export type PriceWindow = {
   /** The remembered choice until one is made here. */
   mode?: Mode;
 };
-const MODES: { value: Mode; label: string }[] = [
-  { value: "line", label: tr("走势") },
+type CandleMode = Exclude<Mode, "line">;
+const CANDLES: { value: CandleMode; label: string }[] = [
   { value: "day", label: tr("日 K") },
   { value: "week", label: tr("周 K") },
   { value: "month", label: tr("月 K") },
 ];
+
+/** The glyph shows what a tap will open, not the current chart. */
+function ChartToggle(props: { line: boolean; toggle: () => void }) {
+  const p = palette();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <View style={{ width: 1, height: 16, backgroundColor: p().line }} />
+      <Button
+        testID="extension-action-price-toggle"
+        accessibilityLabel={`${tr("图表")}: ${props.line ? tr("K 线") : tr("走势")}`}
+        onPress={() => {
+          selectionHaptic();
+          props.toggle();
+        }}
+        activeStyle={pressed("icon")}
+        style={{
+          width: 46,
+          height: 48,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: "transparent",
+        }}
+      >
+        <Canvas
+          accessibilityElementsHidden
+          style={{ width: 20, height: 20 }}
+          draw={(cx) => {
+            cx.strokeStyle = p().ink;
+            cx.lineWidth = 1.6;
+            cx.lineJoin = "round";
+            cx.lineCap = "round";
+            cx.beginPath();
+            if (props.line) {
+              for (const [x, y] of [
+                [4, 8],
+                [10, 4],
+                [16, 7],
+              ]) {
+                cx.moveTo(x, y - 2.5);
+                cx.lineTo(x, y);
+                cx.rect(x - 1.7, y, 3.4, 7);
+                cx.moveTo(x, y + 7);
+                cx.lineTo(x, y + 9.5);
+              }
+            } else {
+              cx.moveTo(2, 15);
+              cx.lineTo(8, 8);
+              cx.lineTo(12, 12);
+              cx.lineTo(18, 4);
+            }
+            cx.stroke();
+          }}
+        />
+      </Button>
+    </View>
+  );
+}
 
 /** The day being read belongs to one series, however its bars are loaded. */
 export function usePriceCursor(series: QueryResource<Series>) {
@@ -209,14 +276,24 @@ export function PriceView(props: {
   remember: (mode: Mode) => void;
 }): JSX.Element {
   const data = () => props.series.display();
-  const line = () => (props.focus().mode ?? data()?.mode ?? "line") === "line";
+  const mode = () => props.focus().mode ?? data()?.mode ?? "line";
+  const line = () => mode() === "line";
+  const lastCandle = signal<CandleMode>("day");
+  function changeMode(next: Mode) {
+    const current = mode();
+    if (current !== "line") {
+      lastCandle.set(current);
+    }
+    request({ mode: next, cursor: null });
+    props.remember(next);
+  }
   const newest = () => {
     const last = data()?.points.at(-1);
     return last?.next ? undefined : last;
   };
   const quoted = () => props.holding.quote_day;
   function request(changes: Partial<PriceWindow>) {
-    props.focus.set({ ...props.focus(), mode: data()?.mode, ...changes });
+    props.focus.set({ ...props.focus(), mode: mode(), ...changes });
   }
   return (
     <Stack gap={12} testID="price-explorer">
@@ -253,7 +330,7 @@ export function PriceView(props: {
             <View
               style={{
                 // The plot takes over this space, so the page below never jumps.
-                minHeight: data() || props.series.error() ? 96 : plotHeight(),
+                minHeight: data()?.has_bars || !data() ? plotHeight() : 96,
                 justifyContent: "center",
                 alignItems: "center",
                 gap: 4,
@@ -292,31 +369,36 @@ export function PriceView(props: {
         />
       </If>
       <If when={props.holding.price_scaled !== null || (data()?.total ?? 0) > 0}>
-        <Stack gap={0}>
+        <View
+          testID="price-toolbar"
+          style={{ flexDirection: "row", alignItems: "center", marginTop: -6 }}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <If
+              when={line()}
+              else={
+                <ChartRange
+                  controlKey="price-mode"
+                  label={tr("图表")}
+                  value={mode()}
+                  options={CANDLES}
+                  onChange={changeMode}
+                />
+              }
+            >
+              <ChartRange
+                controlKey="price-period"
+                label={tr("期间")}
+                value={props.focus().period}
+                options={ASSET_PERIODS}
+                onChange={(period) => request({ period, cursor: null })}
+              />
+            </If>
+          </View>
           <If when={!!data()?.has_bars}>
-            <Choice
-              quiet
-              controlKey="price-mode"
-              label={tr("图表")}
-              value={props.focus().mode ?? data()?.mode ?? "day"}
-              options={MODES}
-              onChange={(mode) => {
-                request({ mode, cursor: null });
-                props.remember(mode);
-              }}
-            />
+            <ChartToggle line={line()} toggle={() => changeMode(line() ? lastCandle() : "line")} />
           </If>
-          <If when={line()}>
-            <Choice
-              quiet
-              controlKey="price-period"
-              label={tr("期间")}
-              value={props.focus().period}
-              options={ASSET_PERIODS}
-              onChange={(period) => request({ period, cursor: null })}
-            />
-          </If>
-        </Stack>
+        </View>
       </If>
     </Stack>
   );

@@ -502,11 +502,24 @@ fn project_current(
                     .ok()
                     .map(i128::from)
             };
-            std::cmp::Reverse(match order {
-                HoldingOrder::Value => cny(position.value.unwrap_or(position.cost)),
-                HoldingOrder::Gain => position.unrealized().and_then(cny),
-                HoldingOrder::Return => holding::unrealized_tenths(position),
-            })
+            let metric = match order {
+                HoldingOrder::Value | HoldingOrder::ValueAsc => {
+                    cny(position.value.unwrap_or(position.cost))
+                }
+                HoldingOrder::Gain | HoldingOrder::GainAsc => position.unrealized().and_then(cny),
+                HoldingOrder::Return | HoldingOrder::ReturnAsc => {
+                    holding::unrealized_tenths(position)
+                }
+            };
+            // Reverse only known values so missing metrics stay last in both directions.
+            let ascending = matches!(
+                order,
+                HoldingOrder::ValueAsc | HoldingOrder::GainAsc | HoldingOrder::ReturnAsc
+            );
+            (
+                metric.is_none(),
+                metric.map(|value| if ascending { value } else { -value }),
+            )
         });
     }
     let holdings = page(holdings_request, positions, |(security, position)| {

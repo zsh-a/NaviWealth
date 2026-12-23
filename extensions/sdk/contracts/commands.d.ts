@@ -126,7 +126,7 @@ export type Query =
   | { type: "spending"; from: string; to: string }
   | {
       type: "portfolio";
-      order?: "value" | "gain" | "return";
+      order?: "value" | "value-asc" | "gain" | "gain-asc" | "return" | "return-asc";
       accounts: PageRequest;
       holdings: PageRequest;
       debts: PageRequest;

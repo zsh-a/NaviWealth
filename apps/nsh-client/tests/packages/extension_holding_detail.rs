@@ -229,7 +229,7 @@ export function Contribution(props){
     app.wait_for("text:/^since /")?;
     app.wait_for("id:price-change")?;
     // Manual prices alone have no candles to offer.
-    assert!(!app.shows("id:extension-control-price-mode-day"));
+    assert!(!app.shows("id:extension-action-price-toggle"));
     action(&mut app, "holding-trade-0")?;
     app.wait_for("Edit trade")?;
     app.press_ready("id:record-edit")?;

@@ -107,7 +107,7 @@ pub(super) fn seed_rules() {
     }
 }
 
-pub(super) fn seed_investments() {
+pub(super) fn seed_investments(with_bars: bool) {
     use navi_finance::holdings::{Kind, Quote, Security, Trade};
     if !finance::holdings().securities.is_empty() {
         return;
@@ -138,5 +138,62 @@ pub(super) fn seed_investments() {
             price: price * 1000,
         })
         .unwrap();
+    }
+    if with_bars {
+        use navi_finance::{catalog, history};
+        let bond = Security::new("demo-bond", "国债ETF").unwrap();
+        let day = clock::today();
+        finance::add_trade(
+            Some(&bond),
+            &Trade {
+                id: "demo-bond-entry".into(),
+                security: bond.id.clone(),
+                at: day.plus_days(-12).0.at(12, 0, 0, 0),
+                kind: Kind::Opening,
+                quantity: 10 * navi_finance::holdings::SCALE,
+                price: 103 * navi_finance::holdings::SCALE,
+                amount: 0,
+                fee: 0,
+                cash: None,
+            },
+        )
+        .unwrap();
+        finance::set_quote(&Quote {
+            security: bond.id,
+            day: day.0,
+            price: 102 * navi_finance::holdings::SCALE,
+        })
+        .unwrap();
+
+        let binding = catalog::SecurityBinding {
+            security: security.id,
+            market: "cn_a".into(),
+            symbol: "510300".into(),
+            currency: "CNY".into(),
+        };
+        let now = jiff::Timestamp::from_millisecond(clock::now_ms()).unwrap();
+        let bars = prices
+            .windows(2)
+            .enumerate()
+            .map(|(i, pair)| history::DailyBar {
+                market: binding.market.clone(),
+                symbol: "510300.SH".into(),
+                currency: binding.currency.clone(),
+                provider: "tencent:raw".into(),
+                day: clock::today().plus_days(i as i32 - 13).0,
+                open: pair[0] * 1000,
+                close: pair[1] * 1000,
+                high: (pair[0].max(pair[1]) + 20) * 1000,
+                low: (pair[0].min(pair[1]) - 20) * 1000,
+                volume: Some(1000 + i as i64 * 200),
+                fetched_at: now,
+            })
+            .collect::<Vec<_>>();
+        crate::infrastructure::database::with(|c| {
+            catalog::bind(c, &binding).unwrap();
+            history::save_bars(c, &binding, &bars, now).unwrap();
+        })
+        .unwrap();
+        crate::features::finance::market::reload_prices().unwrap();
     }
 }

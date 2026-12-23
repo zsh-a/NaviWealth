@@ -86,8 +86,10 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     app.press_ready("label:Assets")?;
     app.wait_for("id:extension-action-holding-0 >> text:US$75.98")?;
     holding(&mut app, "Ultra QQQ")?;
+    action(&mut app, "holding-more")?;
+    app.press_ready("id:extension-action-price-sources")?;
     app.wait_for("text:Tencent quote · Nov 17")?;
-    assert!(!app.shows("text:/较早报价/"));
+    assert!(!app.shows("text:/earlier quote/"));
 
     // Beijing is still on November 18 when the New York market date advances.
     // Advance elapsed time across midnight, rather than changing only the wall
@@ -145,12 +147,7 @@ fn detail_prioritizes_trade_and_keeps_price_and_listing_actions_readable() -> Re
             app.set_viewport(Size::new(Points(width), Points(640.0)))?;
             for scale in [1.0, 1.3, 1.8] {
                 app.set_environment("font scale", |e| e.font_scale = scale)?;
-                for action in [
-                    "holding-record",
-                    "holding-more",
-                    "holding-bind-listing",
-                    "price-sources",
-                ] {
+                for action in ["holding-record", "holding-more", "holding-bind-listing"] {
                     let selector = format!("id:extension-action-{action}");
                     app.wait_for(&selector)?;
                     let layout = app.screen().layout(&selector)?.unwrap();

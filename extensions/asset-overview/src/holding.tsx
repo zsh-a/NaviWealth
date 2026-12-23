@@ -17,8 +17,9 @@ import {
   percentTenths,
 } from "naviwealth-sdk/money";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
+import type { FeatureInput } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, FocusBand, Hairline, QueryContent } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, FocusBand, Hairline, QueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { signal } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -127,6 +128,7 @@ function TradeRow(props: {
 }
 
 function HoldingPage(props: {
+  input?: FeatureInput;
   scope: NaviExtension.Scope;
   active: boolean;
   data: Detail;
@@ -138,10 +140,22 @@ function HoldingPage(props: {
 }): JSX.Element {
   const data = () => props.data;
   const holding = () => data().holding;
-  const sources = signal(false);
+
   const caption = () => {
     const { binding, currency } = holding();
-    return [binding?.symbol, binding && (MARKETS[binding.market] ?? binding.market), currency]
+    const point = props.cursor.inspected();
+    const source = point ? point.source : holding().quote_source;
+    return [
+      binding?.symbol,
+      binding && (MARKETS[binding.market] ?? binding.market),
+      currency,
+      source === "manual" ? tr("手动") : "",
+      refresh()?.state === "loading"
+        ? tr("正在刷新…")
+        : refresh()?.state === "failed"
+          ? tr("刷新失败")
+          : "",
+    ]
       .filter(Boolean)
       .join(" · ");
   };
@@ -166,77 +180,80 @@ function HoldingPage(props: {
   };
   const refresh = () => props.series.display()?.refresh;
   return (
-    <Stack testID="native-assets-holding" gap={20}>
-      <PriceView
-        holding={holding()}
-        caption={caption()}
-        today={data().day}
-        series={props.series}
-        focus={props.focus}
-        cursor={props.cursor}
-        marks={data().marks}
-        cost={data().average_price_scaled}
-        remember={(mode) => props.run({ type: "chart-mode", mode })}
-      />
-      <If when={data().trades.total > 0}>
-        <Position data={data()} />
-      </If>
-      <If when={!holding().binding}>
-        <ActionRow
-          label={tr("关联市场标的")}
-          subtitle={tr("自动获取每日价格")}
-          id="holding-bind-listing"
-          run={() => props.run({ type: "bind-listing" })}
+    <>
+      <Stack testID="native-assets-holding" gap={20}>
+        <PriceView
+          holding={holding()}
+          caption={caption()}
+          today={data().day}
+          series={props.series}
+          focus={props.focus}
+          cursor={props.cursor}
+          marks={data().marks}
+          cost={data().average_price_scaled}
+          remember={(mode) => props.run({ type: "chart-mode", mode })}
         />
-      </If>
-      <Contributions />
-      <If when={data().trades.total > 0}>
-        <Section>
-          <TransactionsHeading count={data().trades.total} />
-          <ContinuousList
-            items={props.trades.items()}
-            keyExtractor={(row) => row.id}
-            resource={props.trades}
-            autoLoad={false}
-            testID="holding-trades"
-          >
-            {(row, index) => (
-              <Stack gap={0}>
-                {index() > 0 && <Hairline />}
-                <TradeRow
-                  row={row()}
-                  currency={holding().currency}
-                  index={index()}
-                  run={props.run}
-                />
-              </Stack>
-            )}
-          </ContinuousList>
-        </Section>
-      </If>
+        <If when={holding().binding && refresh()?.state === "failed"}>
+          <Action
+            label={tr("重试刷新价格")}
+            variant="ghost"
+            size="compact"
+            run={() => props.run({ type: "refresh-prices", period: "all" })}
+          />
+        </If>
+        <If when={data().trades.total > 0}>
+          <Position data={data()} />
+        </If>
+        <If when={!holding().binding}>
+          <ActionRow
+            label={tr("关联市场标的")}
+            subtitle={tr("自动获取每日价格")}
+            id="holding-bind-listing"
+            run={() => props.run({ type: "bind-listing" })}
+          />
+        </If>
+        <Contributions />
+        <If when={data().trades.total > 0}>
+          <Section>
+            <TransactionsHeading count={data().trades.total} />
+            <ContinuousList
+              items={props.trades.items()}
+              keyExtractor={(row) => row.id}
+              resource={props.trades}
+              autoLoad={false}
+              testID="holding-trades"
+            >
+              {(row, index) => (
+                <Stack gap={0}>
+                  {index() > 0 && <Hairline />}
+                  <TradeRow
+                    row={row()}
+                    currency={holding().currency}
+                    index={index()}
+                    run={props.run}
+                  />
+                </Stack>
+              )}
+            </ContinuousList>
+          </Section>
+        </If>
+      </Stack>
       <PriceSources
+        input={props.input}
         scope={props.scope}
         active={props.active}
         security={holding().id}
         instrument={props.series.display()?.instrument}
         point={props.cursor.point()}
-        summary={[
-          quote(),
-          refresh()?.state === "loading"
-            ? tr("正在刷新…")
-            : refresh()?.state === "failed"
-              ? tr("刷新失败")
-              : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-        open={sources}
+        summary={quote()}
       />
-    </Stack>
+    </>
   );
 }
 
-export function HoldingScreen(props: AssetPageProps & { id: string }): JSX.Element {
+export function HoldingScreen(
+  props: AssetPageProps & { id: string; input?: FeatureInput },
+): JSX.Element {
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const focus = signal<PriceWindow>({ period: "month", cursor: null });
@@ -268,6 +285,7 @@ export function HoldingScreen(props: AssetPageProps & { id: string }): JSX.Eleme
       query={trades}
       render={(data) => (
         <HoldingPage
+          input={props.input}
           scope={props.scope}
           active={active()}
           data={data()}

@@ -349,12 +349,15 @@ fn price_history_exposes_daily_revisions_and_fx_audit() -> Result<(), String> {
     tab::press(&mut app, "pane-assets", "text:Index")?;
     app.wait_for("text:¥6")?;
     app.wait_for("id:price-explorer")?;
-    action(&mut app, "price-sources")?;
+    action(&mut app, "holding-more")?;
+    app.press_ready("id:extension-action-price-sources")?;
     app.wait_for("text:/^Tencent quote · /")?;
-    action(&mut app, "price-versions")?;
+    app.press_ready("id:extension-action-price-versions")?;
     for (index, close) in ["¥6", "¥5"].into_iter().enumerate() {
         app.wait_for(&format!("id:close-version-{index} >> text:{close}"))?;
     }
+    app.press_ready("id:extension-action-close-price-sources")?;
+    app.wait_for_gone("id:price-sources", GONE)?;
     app.press_ready("label:Back")?;
     action(&mut app, "asset-tools")?;
     action(&mut app, "tool-exchange-rates")?;

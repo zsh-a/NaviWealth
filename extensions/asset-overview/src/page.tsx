@@ -14,7 +14,7 @@ import { HoldingScreen } from "./holding";
 import { tr } from "./i18n";
 import { type Convention, ConventionContext } from "./movement";
 import { NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
-import { assetTools, createAccount, emptyPortfolio, PortfolioPage } from "./portfolio";
+import { assetTools, createAccount, emptyPortfolio, type Order, PortfolioPage } from "./portfolio";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
 const EXT = "asset-overview";
@@ -29,7 +29,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
-  const order = signal<"value" | "gain" | "return">("value");
+  const order = signal<Order>("value");
   const request = (
     kind: "accounts" | "holdings" | "debts",
     page: NaviExtension.PageRequest,
@@ -234,7 +234,7 @@ function Account(props: AssetPageProps) {
   ));
 }
 export function Page(props: NativePageProps): JSX.Element {
-  // The shell keys instances by immutable scope; only active can change here.
+  // Toolbar inputs do not change the mounted scope.
   const scope = untracked(() => props.scope);
   if (scope.type === "feature" && scope.route === "snapshot") {
     return <SnapshotScreen scope={scope} active={props.active} id={scopeId(scope)} />;
@@ -281,6 +281,7 @@ export function Page(props: NativePageProps): JSX.Element {
     case "holding":
       return (
         <HoldingScreen
+          input={props.input}
           id={scopeId(feature)}
           scope={props.scope}
           active={props.active}

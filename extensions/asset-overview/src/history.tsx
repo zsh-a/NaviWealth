@@ -1,5 +1,5 @@
 import { DetailPage } from "naviwealth-sdk/assets/detail";
-import { ASSET_PERIODS, Caption, Choice, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
+import { ASSET_PERIODS, Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
@@ -15,6 +15,7 @@ import {
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, Text, View } from "nsh";
+import { ChartRange } from "./chart-range";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
@@ -221,8 +222,7 @@ export function HistoryOverview(props: {
         </>
       )}
       <If when={props.available || props.requested !== "month"}>
-        <Choice
-          quiet
+        <ChartRange
           controlKey="hero-period"
           label={tr("期间")}
           value={props.requested}
@@ -374,15 +374,15 @@ export function HistoryPage(props: {
             />
           </If>
           {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
+          <ChartRange
+            controlKey="history-period"
+            label={tr("期间")}
+            value={props.requested}
+            options={ASSET_PERIODS}
+            onChange={props.changePeriod}
+          />
         </>
       }
-      range={{
-        controlKey: "history-period",
-        label: tr("期间"),
-        value: props.requested,
-        options: ASSET_PERIODS,
-        onChange: props.changePeriod,
-      }}
       notes={
         <If when={hint()}>
           <Caption text={tr("正在更新 · 显示上次结果")} />

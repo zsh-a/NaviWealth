@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "1.0.27",
+  "version": "1.0.31",
   "api": "4",
   "slots": [
     "extension-page"
@@ -41,6 +41,7 @@
       "id": "holding",
       "title": "持仓详情",
       "title_en": "Holding",
+      "toolbar": ["more"],
       "params": {
         "id": "text"
       }

@@ -128,11 +128,18 @@ or less through `portfolio-history`. Shorter periods and gaps of
 
 For the [Assets overview](../../extensions/asset-overview/src/page.tsx), use
 `portfolio.order` to sort all positions **before** paging: `value` (also the
-order by portfolio weight), `gain` or `return`, descending. Amounts compare
-in CNY; missing observations sort last. Omit the field for native order.
+order by portfolio weight), `gain` or `return` for descending order. Append
+`-asc` for ascending order, e.g. `gain-asc`. Amounts compare in CNY;
+missing metrics sort last in either direction. Omit the field for native order.
 `display_rates` gives the latest available USD/HKD rates in millionths of CNY
 with dates and sources. Switching units changes only the current headline.
 Historical observations, changes, and allocation remain in CNY.
+
+In a security detail, the chart toolbar shows either line ranges or daily,
+weekly and monthly candles. The right-hand icon switches charts only when
+bars are available. Switching back restores the last choice for that chart
+in the open detail. A candle query covers all dates; keep its response
+period separate from the owner's selected line range.
 In the overview, tap Total assets or the distribution bar to toggle the same
 breakdown, even for one asset. Switching between type and currency updates the
 bar and its rows together. Analysis has its own grouping; closing it restores

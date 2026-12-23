@@ -311,8 +311,10 @@ export const en: Readonly<Record<string, string>> = {
   z73cnn: "previous close",
   // 较早报价
   "11khwch": "earlier quote",
-  // 价格来源
-  "16yw5c3": "Price sources",
+  // 价格来源与历史
+  ahn5tv: "Price sources and history",
+  // 关闭
+  g0fanx: "Close",
   // 自动获取每日价格
   ycm1g5: "Fetch daily prices automatically",
   // 正在刷新…
@@ -414,12 +416,8 @@ export const en: Readonly<Record<string, string>> = {
   bjfl4n: "Switch net worth currency",
   // 按 %{day} 汇率折算 · 走势与变动以人民币计
   "16ql7o0": "FX on %{day} · Trend and changes in CNY",
-  // 新增
-  "159s6ub": "Add",
   // 转账
   "1dtxcd3": "Transfer",
-  // 导入
-  "1m1mu7u": "Import",
   // 分析
   "1dcyb7v": "Analyze",
   // 全部
@@ -428,12 +426,16 @@ export const en: Readonly<Record<string, string>> = {
   "1gkgb5n": "Asset list",
   // 持仓排序
   "14uql7q": "Position order",
-  // 市值 ↓
-  o1kuja: "Value ↓",
-  // 浮盈 ↓
-  s7beae: "P&L ↓",
-  // 盈亏率 ↓
-  "88p13w": "P&L % ↓",
+  // 市值
+  "1uksbcr": "Value",
+  // 浮盈
+  "1k7oi63": "P&L",
+  // 盈亏率
+  "1g2w20t": "P&L %",
+  // 升序
+  "7n6iyz": "Ascending",
+  // 降序
+  "6tei7p": "Descending",
   // %{v} 份
   nfpywf: "%{v} units",
   // 总资产

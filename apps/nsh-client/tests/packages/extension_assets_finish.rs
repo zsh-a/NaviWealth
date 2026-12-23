@@ -366,7 +366,7 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
     app.wait_for("id:asset-display-unit")?;
-    action(&mut app, "quick-analysis")?;
+    action(&mut app, "asset-analysis")?;
     app.wait_for("id:asset-attribution")?;
     app.wait_for("id:extension-action-event-2026-12-02")?;
     common::tab::press(
@@ -386,12 +386,21 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
         "id:extension-control-asset-section-holdings",
     )?;
     app.wait_for("id:extension-action-holding-0 >> text:沪深 300")?;
-    common::tab::press(
-        &mut app,
-        "pane-assets",
-        "id:extension-control-holding-order-gain",
-    )?;
-    app.wait_for("id:extension-action-holding-0 >> text:黄金 ETF")?;
+    for (metric, first) in [
+        ("value", "黄金 ETF"),
+        ("value", "沪深 300"),
+        ("gain", "黄金 ETF"),
+        ("gain", "沪深 300"),
+        ("return", "黄金 ETF"),
+        ("return", "沪深 300"),
+    ] {
+        common::tab::press(
+            &mut app,
+            "pane-assets",
+            &format!("id:extension-control-holding-order-{metric}"),
+        )?;
+        app.wait_for(&format!("id:extension-action-holding-0 >> text:{first}"))?;
+    }
     common::tab::press(
         &mut app,
         "pane-assets",

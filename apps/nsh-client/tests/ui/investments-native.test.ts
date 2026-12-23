@@ -91,3 +91,124 @@ test("从持仓加入自选并记录投资笔记", async () => {
   await app.waitFor("text:时间加权收益率");
   await app.screenshot(".nsh/investment-performance.png");
 }, 120000);
+
+test("资产分布原地展开分析，转账和导入收进更多菜单", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: false,
+    clock: { time: Date.parse("2026-12-05T12:00:00Z") },
+    storage: { "fixture.finance": "investment-bars" },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const tap = async (id: string) => {
+    await app.waitFor(id);
+    await app.press(id);
+  };
+  const analysis = "id:extension-action-asset-analysis";
+  const byType = "id:extension-control-allocation-mode-type";
+  await tap("label:资产");
+  await app.waitFor(analysis);
+  await app.waitFor("id:asset-balance-sheet");
+  await app.wait(350);
+  await app.screenshot(".nsh/portfolio-summary.png");
+  await tap(analysis);
+  await app.waitFor(byType);
+  await app.wait(350);
+  await app.screenshot(".nsh/portfolio-analysis.png");
+  await tap(analysis);
+  await app.waitFor(byType, { state: "gone" });
+  await tap("id:extension-action-hide-amounts");
+  await app.waitFor(analysis, { state: "gone" });
+  await tap("id:extension-action-show-amounts");
+  await app.waitFor(analysis);
+  await tap("id:extension-action-asset-tools");
+  await app.waitFor("id:extension-action-tool-transfer");
+  await app.waitFor("id:extension-action-tool-statement-import");
+  await app.wait(350);
+  await app.screenshot(".nsh/portfolio-tools.png");
+}, 120000);
+
+test("持仓排序再次点击切换升降序", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: false,
+    clock: { time: Date.parse("2026-12-05T12:00:00Z") },
+    storage: { "fixture.finance": "investment-bars" },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const tap = async (id: string) => {
+    await app.waitFor(id);
+    await app.press(id);
+  };
+  await tap("label:资产");
+  const value = "id:extension-control-holding-order-value";
+  const gain = "id:extension-control-holding-order-gain";
+  const first = "id:extension-action-holding-0";
+  await app.waitFor(first + " >> text:沪深300ETF");
+  await app.scroll("id:pane-assets", 240);
+  await app.wait(400);
+  await tap(value);
+  await app.waitFor(first + " >> text:国债ETF");
+  await app.waitFor("label:持仓排序: 市值 · 升序");
+  await app.wait(350);
+  await app.screenshot(".nsh/holding-value-ascending.png");
+  await tap(gain);
+  await app.waitFor(first + " >> text:沪深300ETF");
+  await app.waitFor("label:持仓排序: 浮盈 · 降序");
+  await app.wait(350);
+  await app.screenshot(".nsh/holding-gain-descending.png");
+}, 120000);
+
+test("标的图表切换保留走势区间和 K 线粒度", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: false,
+    clock: { time: Date.parse("2026-12-05T12:00:00Z") },
+    storage: { "fixture.finance": "investment-bars" },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const tap = async (id: string) => {
+    await app.waitFor(id);
+    await app.press(id);
+  };
+  const toggle = "id:extension-action-price-toggle";
+  const weekly = "id:extension-control-price-mode-week";
+  const seven = "id:extension-control-price-period-week";
+  await tap("label:资产");
+  await tap("id:extension-action-holding-0");
+  await app.waitFor("id:price-bar");
+  await app.waitFor(toggle);
+  const height = app.layout("id:price-toolbar")?.height;
+  await app.screenshot(".nsh/price-daily.png");
+  await tap(weekly);
+  await app.waitUntil(() => app.accessibility(weekly)?.selected === true);
+  await tap(toggle);
+  await tap(seven);
+  await app.waitUntil(() => app.accessibility(seven)?.selected === true);
+  expect(app.shows(weekly)).toBe(false);
+  expect(app.layout("id:price-toolbar")?.height).toBe(height);
+  await app.wait(350);
+  await app.screenshot(".nsh/price-line-week.png");
+  await tap(toggle);
+  await app.waitUntil(() => app.accessibility(weekly)?.selected === true);
+  expect(app.shows(seven)).toBe(false);
+  await app.wait(350);
+  await app.screenshot(".nsh/price-weekly.png");
+  await tap(toggle);
+  await app.waitUntil(() => app.accessibility(seven)?.selected === true);
+  expect(app.shows("id:extension-action-price-sources")).toBe(false);
+  await tap("id:extension-action-holding-more");
+  await tap("id:extension-action-price-sources");
+  await app.waitFor("id:price-sources");
+  await app.wait(450);
+  await app.screenshot(".nsh/price-sources-sheet.png");
+  await tap("id:extension-action-close-price-sources");
+  await app.waitFor("id:price-sources", { state: "gone" });
+  expect(app.accessibility(seven)?.selected).toBe(true);
+}, 120000);

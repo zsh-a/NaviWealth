@@ -2,7 +2,6 @@ import {
   ActionButton,
   type ActionProps,
   ActionRow,
-  AssetActions,
   Caption,
   Choice,
   Stack,
@@ -12,7 +11,6 @@ import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ContinuousList,
-  DesignIcon,
   DesignText,
   DisclosureChevron,
   FocusBand,
@@ -64,9 +62,19 @@ export function assetTools(data: Portfolio | undefined, convention?: ActionProps
     label: tr("更多资产工具"),
     id: "asset-tools",
     menu: [
-      ...(convention ? [convention] : []),
       // The empty page already offers its two starting points.
-      ...(data && !emptyPortfolio(data) ? [entryTools[1]] : []),
+      ...(data && !emptyPortfolio(data)
+        ? [
+            {
+              label: tr("转账"),
+              id: "tool-transfer",
+              icon: "send" as const,
+              run: { type: "open-asset-tool" as const, tool: "transfer" as const },
+            },
+            entryTools[1],
+          ]
+        : []),
+      ...(convention ? [convention] : []),
       {
         label: tr("汇率"),
         icon: "chart",
@@ -242,59 +250,46 @@ function RowRule() {
   );
 }
 
-type Order = "value" | "gain" | "return";
+export type Order = NonNullable<Extract<NaviExtension.Query, { type: "portfolio" }>["order"]>;
 
-function Shortcuts(props: { open: boolean; toggle: () => void; hidden: boolean }) {
-  const action = AssetActions();
+function HoldingOrder(props: { order: Order; changeOrder: (order: Order) => void }) {
   const p = palette();
-  const shortcuts = [
-    { id: "add", label: tr("新增"), icon: "plus", tool: "new-entry" },
-    { id: "transfer", label: tr("转账"), icon: "send", tool: "transfer" },
-    { id: "import", label: tr("导入"), icon: "import", tool: "statement-import" },
-    { id: "analysis", label: tr("分析"), icon: "chart", tool: null },
+  const metrics = [
+    { key: "value", label: tr("市值") },
+    { key: "gain", label: tr("浮盈") },
+    { key: "return", label: tr("盈亏率") },
   ] as const;
   return (
-    <View style={{ flexDirection: "row", gap: 6 }}>
-      {shortcuts.map((item) => (
-        <If when={item.tool !== null || !props.hidden}>
+    <View
+      testID="extension-control-holding-order"
+      style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap" }}
+    >
+      {metrics.map(({ key, label }) => {
+        const ascending = `${key}-asc` as const;
+        const selected = () => props.order === key || props.order === ascending;
+        const direction = () => (props.order === ascending ? tr("升序") : tr("降序"));
+        return (
           <Button
-            testID={`extension-action-quick-${item.id}`}
-            accessibilityLabel={item.label}
-            accessibilityState={item.tool ? {} : { expanded: props.open }}
-            onPress={() =>
-              item.tool ? action({ type: "open-asset-tool", tool: item.tool }) : props.toggle()
-            }
+            testID={`extension-control-holding-order-${key}`}
+            accessibilityLabel={`${tr("持仓排序")}: ${label}${selected() ? ` · ${direction()}` : ""}`}
+            accessibilityState={{ selected: selected() }}
+            onPress={() => props.changeOrder(props.order === key ? ascending : key)}
             activeStyle={pressed("row")}
             style={{
+              minHeight: p().touch,
               flex: 1,
-              gap: 5,
-              paddingVertical: 4,
               alignItems: "center",
+              justifyContent: "center",
               backgroundColor: "transparent",
             }}
           >
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 20,
-                backgroundColor: !item.tool && props.open ? p().accentSoft : p().well,
-              }}
-            >
-              <DesignIcon
-                icon={item.icon}
-                size={21}
-                tone={!item.tool && props.open ? "accent" : "ink"}
-              />
-            </View>
-            <DesignText variant="label" fit>
-              {item.label}
+            <DesignText variant="label" tone={selected() ? "accent" : "muted"}>
+              {label}
+              {selected() ? (props.order === ascending ? " ↑" : " ↓") : ""}
             </DesignText>
           </Button>
-        </If>
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -400,29 +395,53 @@ export function PortfolioPage(
           </If>
         </View>
       </If>
-      <If when={!emptyPortfolio(data())}>
-        <Shortcuts open={props.analysis} toggle={props.toggleAnalysis} hidden={hidden()} />
-        <If when={!hidden() && data().has_values}>
-          <If when={props.analysis && props.canComplete && props.canHistory}>
-            <If
-              when={props.breakdown}
-              else={
-                props.breakdownError ? (
-                  <ActionButton
-                    label={tr("重新分析")}
-                    id="retry-analysis"
-                    run={props.retryBreakdown}
-                  />
-                ) : (
-                  <Caption text={tr("正在读取变动…")} />
-                )
-              }
+      <If when={!hidden() && data().has_values}>
+        <Stack gap={4}>
+          <View
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+          >
+            <DesignText variant="headline">{tr("资产分布")}</DesignText>
+            <Button
+              testID="extension-action-asset-analysis"
+              accessibilityLabel={tr("分析")}
+              accessibilityState={{ expanded: props.analysis }}
+              onPress={props.toggleAnalysis}
+              activeStyle={pressed("row")}
+              style={{
+                minHeight: 44,
+                minWidth: 44,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                gap: 4,
+                backgroundColor: "transparent",
+              }}
             >
-              {(result) => <Attribution result={result()} />}
-            </If>
-            <Hairline />
-          </If>
+              <DesignText variant="subhead" tone="accent">
+                {tr("分析")}
+              </DesignText>
+              <DisclosureChevron expanded={props.analysis} size={15} />
+            </Button>
+          </View>
           <AllocationOverview data={data()} expanded={props.analysis} />
+        </Stack>
+        <If when={props.analysis && props.canComplete && props.canHistory}>
+          <If
+            when={props.breakdown}
+            else={
+              props.breakdownError ? (
+                <ActionButton
+                  label={tr("重新分析")}
+                  id="retry-analysis"
+                  run={props.retryBreakdown}
+                />
+              ) : (
+                <Caption text={tr("正在读取变动…")} />
+              )
+            }
+          >
+            {(result) => <Attribution result={result()} />}
+          </If>
         </If>
       </If>
       <View style={{ gap: 12 }}>
@@ -489,22 +508,7 @@ export function PortfolioPage(
                 <Unrealized data={data()} />
               )}
             <If when={!hidden() && data().holdings.total > 1}>
-              <View style={{ paddingVertical: 10 }}>
-                <Choice
-                  quiet
-                  label={tr("持仓排序")}
-                  controlKey="holding-order"
-                  options={
-                    [
-                      { value: "value", label: tr("市值 ↓") },
-                      { value: "gain", label: tr("浮盈 ↓") },
-                      { value: "return", label: tr("盈亏率 ↓") },
-                    ] as const
-                  }
-                  value={props.order}
-                  onChange={props.changeOrder}
-                />
-              </View>
+              <HoldingOrder order={props.order} changeOrder={props.changeOrder} />
             </If>
             <ContinuousList
               items={props.holdings.items()}

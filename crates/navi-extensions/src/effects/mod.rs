@@ -742,8 +742,11 @@ pub enum AssetTool {
 #[serde(rename_all = "kebab-case")]
 pub enum HoldingOrder {
     Value,
+    ValueAsc,
     Gain,
+    GainAsc,
     Return,
+    ReturnAsc,
 }
 
 #[cfg(test)]

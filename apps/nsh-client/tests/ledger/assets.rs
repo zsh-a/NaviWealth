@@ -611,18 +611,26 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.wait_for("text:CNY 60.0%")?;
     action(&mut app, "open-allocation")?;
     app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
-    action(&mut app, "quick-analysis")?;
+    action(&mut app, "asset-analysis")?;
     common::tab::press(
         &mut app,
         "pane-assets",
         "id:extension-control-allocation-mode-market",
     )?;
-    action(&mut app, "quick-analysis")?;
+    action(&mut app, "asset-analysis")?;
     app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
     // The excluded rate is named with the total, and each group its share.
     app.wait_for("text:/^Missing HKD rates[.]/")?;
     app.wait_for("id:extension-action-group-accounts >> text:70.0%")?;
     app.wait_for("id:extension-action-group-holdings >> text:30.0%")?;
     app.wait_for("id:extension-action-group-debts >> text:¥1,500.00")?;
+    action(&mut app, "asset-tools")?;
+    app.wait_for("id:extension-action-tool-statement-import")?;
+    app.press_ready("id:extension-action-tool-transfer")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Record a transfer from ")
+    );
     Ok(())
 }

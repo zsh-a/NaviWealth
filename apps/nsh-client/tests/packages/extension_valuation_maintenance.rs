@@ -32,6 +32,18 @@ fn action(app: &mut Headless, id: &str) -> Result<(), String> {
     tab::press(app, "pane-assets", &selector)
 }
 
+fn open_sources(app: &mut Headless) -> Result<(), String> {
+    assert!(!app.shows("id:extension-action-price-sources"));
+    action(app, "holding-more")?;
+    app.press_ready("id:extension-action-price-sources")?;
+    app.wait_for("id:price-sources")
+}
+
+fn close_sources(app: &mut Headless) -> Result<(), String> {
+    app.press_ready("id:extension-action-close-price-sources")?;
+    app.wait_for_gone("id:price-sources", GONE)
+}
+
 /// Reach a later virtualized row by scrolling the feature's sole viewport.
 fn scroll_to(app: &mut Headless, list: &str, row: &str) -> Result<(), String> {
     let list = format!("id:{list}");
@@ -273,22 +285,50 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     // Saved bars open as daily candles.
     app.wait_for("id:price-bar >> text:12")?;
     app.wait_for("id:price-bar >> text:124")?;
-    action(&mut app, "price-sources")?;
+    open_sources(&mut app)?;
     app.wait_for("id:price-sources >> text:/Volume 124$/")?;
-    action(&mut app, "price-versions")?;
+    app.press_ready("id:extension-action-price-versions")?;
     app.wait_for("id:close-version-0 >> text:/Volume 124$/")?;
-    action(&mut app, "close-versions-more")?;
-    scroll_to(&mut app, "close-versions", "id:close-version-7")?;
+    scroll_to(
+        &mut app,
+        "price-sources",
+        "id:extension-action-close-versions-more",
+    )?;
+    app.press_ready("id:extension-action-close-versions-more")?;
+    scroll_to(&mut app, "price-sources", "id:close-version-7")?;
     app.wait_for("id:close-version-7 >> text:/Volume 123$/")?;
+    close_sources(&mut app)?;
     app.press_ready("id:extension-control-price-mode-week")?;
+    open_sources(&mut app)?;
     app.wait_for("text:/^From \\d+ trading days/")?;
     assert!(!app.shows("id:extension-action-price-versions"));
+    close_sources(&mut app)?;
+    let weekly = "id:extension-control-price-mode-week";
+    let year = "id:extension-control-price-period-year";
+    app.press_ready("id:extension-action-price-toggle")?;
+    app.wait_for(year)?;
+    assert!(!app.shows(weekly));
+    app.press_ready(year)?;
+    for selected in [weekly, year, weekly] {
+        app.press_ready("id:extension-action-price-toggle")?;
+        app.wait_until(selected, GONE, |screen| {
+            screen
+                .accessibility(Some(selected))
+                .ok()
+                .flatten()
+                .is_some_and(|node| node.selected)
+        })?;
+    }
     app.press_ready("id:extension-control-price-mode-month")?;
+    open_sources(&mut app)?;
     // Only the newest daily revision contributes to the monthly volume.
     let sessions = i32::from(today().plus_days(-2).0.day()).min(11);
     app.wait_for(&format!("text:/Volume {}$/", 123 * sessions + 1))?;
+    close_sources(&mut app)?;
     app.press_ready("id:extension-control-price-mode-day")?;
+    open_sources(&mut app)?;
     app.wait_for("id:price-sources >> text:/Volume 124$/")?;
+    close_sources(&mut app)?;
     app.press_ready("label:Back")?;
     manager(&mut app)?;
     provider(&mut app)?;

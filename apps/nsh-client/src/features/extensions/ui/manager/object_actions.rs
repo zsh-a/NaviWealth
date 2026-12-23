@@ -110,7 +110,7 @@ pub(super) fn holding_menu(owner: String, scope: Scope, id: String) -> AnyElemen
     // A sold-out position has nothing left to value.
     let (units, traded) = held(&id);
     let today = clock::today().to_string();
-    let run = holding_runner(owner, scope, id);
+    let run = holding_runner(owner.clone(), scope.clone(), id);
     let act = move |target: HoldingAction| -> Rc<dyn Fn()> {
         let run = run.clone();
         Rc::new(move || run(target.clone()))
@@ -127,6 +127,27 @@ pub(super) fn holding_menu(owner: String, scope: Scope, id: String) -> AnyElemen
             copy("Update price", "更新价格"),
             "extension-action-holding-update-price",
             act(HoldingAction::UpdatePrice { day: today }),
+        ));
+    }
+    // The mounted provider owns the selected day and its source history.
+    if let Scope::Feature { route, params } = &scope
+        && extensions::get(&owner).is_some_and(|ext| {
+            ext.manifest()
+                .route(route, params)
+                .is_ok_and(|page| page.toolbar.contains(&navi_extensions::ToolbarAction::More))
+        })
+    {
+        rows.push((
+            Icon::List,
+            copy("Price sources and history", "价格来源与历史"),
+            "extension-action-price-sources",
+            Rc::new(move || {
+                extensions::bridge::native_pages::feature_input(
+                    &owner,
+                    &scope,
+                    navi_extensions::ToolbarAction::More,
+                )
+            }),
         ));
     }
     if bound {
