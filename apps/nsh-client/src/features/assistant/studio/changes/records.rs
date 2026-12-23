@@ -58,6 +58,14 @@ fn transaction_date(t: &Transaction) -> String {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Portion {
+    pub index: usize,
+    pub name: String,
+    pub grams: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Part {
     pub category: Account,
     pub amount: String,
@@ -72,6 +80,12 @@ pub enum Patch {
         day: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        amount: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<Account>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        other_account: Option<Account>,
         payee: Option<String>,
         note: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -86,9 +100,13 @@ pub enum Patch {
         time: Option<String>,
         title: Option<String>,
         slot: Option<MealSlot>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        portions: Vec<Portion>,
     },
     Weight {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kg: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         day: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +171,9 @@ impl Patch {
                     id,
                     day,
                     time,
+                    amount,
+                    account,
+                    other_account,
                     payee,
                     note,
                     category,
@@ -167,7 +188,24 @@ impl Patch {
                 && payee.as_ref().is_none_or(|v| line(v, 200, false))
                 && note.as_ref().is_none_or(|v| line(v, 500, true)) =>
             {
-                let mut changed = t.clone();
+                let mut changed =
+                    if amount.is_some() || account.is_some() || other_account.is_some() {
+                        if parts.is_some() {
+                            return Err("invalid_allocation".into());
+                        }
+                        let value = amount
+                            .as_deref()
+                            .map(|v| {
+                                money::parse(v, false)
+                                    .filter(|n| *n > 0)
+                                    .ok_or("invalid_amount")
+                            })
+                            .transpose()?;
+                        t.correct_payment(value, account.as_ref(), other_account.as_ref())
+                            .map_err(|_| "invalid_payment")?
+                    } else {
+                        t.clone()
+                    };
                 if let Some(category) = category {
                     let old = expense(t).ok_or("invalid_category")?;
                     if parts.is_some()
@@ -229,6 +267,7 @@ impl Patch {
                     id,
                     title,
                     slot,
+                    portions,
                     day,
                     time,
                 },
@@ -238,6 +277,28 @@ impl Patch {
                 && title.as_ref().is_none_or(|v| line(v, 200, false)) =>
             {
                 let mut changed = m.clone();
+                for (i, portion) in portions.iter().enumerate() {
+                    let food = portion
+                        .index
+                        .checked_sub(1)
+                        .and_then(|index| changed.foods.get_mut(index))
+                        .filter(|food| {
+                            food.name == portion.name
+                                && !portions[..i].iter().any(|p| p.index == portion.index)
+                        })
+                        .ok_or("invalid_portion")?;
+                    let grams = portion
+                        .grams
+                        .trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| navi_health::nutrition::valid_grams(*v))
+                        .ok_or("invalid_portion")?;
+                    if food.grams != grams {
+                        food.grams = grams;
+                        food.confidence = None;
+                    }
+                }
                 if let Some(v) = title {
                     changed.title = Some(v.trim().to_owned());
                 }
@@ -251,12 +312,24 @@ impl Patch {
                 }
                 Snapshot::Meal(changed)
             }
-            (Self::Weight { id, day, time }, Snapshot::Weight(w))
+            (Self::Weight { id, day, time, kg }, Snapshot::Weight(w))
                 if id == &w.day.to_string() && navi_health::weight::records::valid_kg(w.kg) =>
             {
                 let (day, time) = corrected(day, time, w.day)?;
+                let kg = if let Some(value) = kg {
+                    use navi_health::weight::records::{rounded, valid_kg};
+                    value
+                        .trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| valid_kg(*v) && rounded(*v) == *v)
+                        .ok_or("invalid_weight")?
+                } else {
+                    w.kg
+                };
                 Snapshot::Weight(Weight {
                     day,
+                    kg,
                     occurrence: time.map(Occurrence::At).unwrap_or(w.occurrence),
                     ..*w
                 })
@@ -287,11 +360,17 @@ impl Change {
                 let mut label = transaction_label(t);
                 if let Patch::Transaction {
                     parts,
+                    account,
+                    other_account,
+                    amount,
                     note,
                     category,
                     ..
                 } = &self.patch
                 {
+                    if account.is_some() || other_account.is_some() || amount.is_some() {
+                        label.push_str(&format!("\n{}", payment_label(t)));
+                    }
                     if note.is_some() && !t.note.is_empty() {
                         label.push_str(&format!("\n{}", t.note));
                     }
@@ -301,12 +380,22 @@ impl Change {
                 }
                 label
             }
-            Snapshot::Meal(m) => format!(
-                "{} · {} · {}",
-                meal_date(m),
-                slot_name(crate::i18n::s(), m.slot),
-                meal_title(m)
-            ),
+            Snapshot::Meal(m) => {
+                let mut label = format!(
+                    "{} · {} · {}",
+                    meal_date(m),
+                    slot_name(crate::i18n::s(), m.slot),
+                    meal_title(m)
+                );
+                if let Patch::Meal { portions, .. } = &self.patch {
+                    for p in portions {
+                        if let Some(food) = m.foods.get(p.index.saturating_sub(1)) {
+                            label.push_str(&format!("\n{} · {} g", food.name, food.grams));
+                        }
+                    }
+                }
+                label
+            }
             Snapshot::Weight(w) => weight_label(w),
             Snapshot::Note { day, text } => format!("{day} · {text}"),
         }
@@ -337,6 +426,13 @@ fn transaction_label(entry: &Transaction) -> String {
     };
     let amount = crate::i18n::money_format::format(payment.amount, payment.account.currency());
     format!("{} · {title} · {amount}", transaction_date(entry))
+}
+
+fn payment_label(t: &Transaction) -> String {
+    t.own_postings()
+        .map(|p| format!("{} {}", p.account, money::format(p.amount)))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 fn distribution(t: &Transaction) -> String {
@@ -374,14 +470,17 @@ impl Edit {
                 if a.note != b.note {
                     lines.push(format!("{} → {}", blank(&a.note), blank(&b.note)));
                 }
-                if a.postings != b.postings {
+                if a.own_postings().ne(b.own_postings()) {
+                    lines.push(format!("{} → {}", payment_label(&a), payment_label(&b)));
+                }
+                if distribution(&a) != distribution(&b) {
                     lines.push(format!("{} → {}", distribution(&a), distribution(&b)));
                 }
                 lines.join("\n")
             }
             (Snapshot::Meal(a), Snapshot::Meal(b)) => {
                 let s = crate::i18n::s();
-                format!(
+                let mut label = format!(
                     "{} · {} · {}\n→ {} · {} · {}",
                     meal_date(&a),
                     slot_name(s, a.slot),
@@ -389,7 +488,16 @@ impl Edit {
                     meal_date(&b),
                     slot_name(s, b.slot),
                     meal_title(&b)
-                )
+                );
+                for (old, new) in a.foods.iter().zip(&b.foods) {
+                    if old.grams != new.grams {
+                        label.push_str(&format!(
+                            "\n{} · {} g → {} g",
+                            old.name, old.grams, new.grams
+                        ));
+                    }
+                }
+                label
             }
             (Snapshot::Weight(a), Snapshot::Weight(b)) => {
                 format!("{}\n→ {}", weight_label(&a), weight_label(&b))

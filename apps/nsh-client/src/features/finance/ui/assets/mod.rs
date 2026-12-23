@@ -43,8 +43,8 @@ pub(crate) fn account_task(
     let open = signal(true);
     let finish = move || closed(own.get_untracked().as_str());
     match task {
-        AccountTask::EditAccount => {
-            editor::account_editor_after_close(open, own, finish).into_element()
+        AccountTask::EditAccount { proposed_name } => {
+            editor::account_editor_after_close(open, own, proposed_name, finish).into_element()
         }
         AccountTask::CheckBalance | AccountTask::BackfillOpening => {
             let account = own.get_untracked();

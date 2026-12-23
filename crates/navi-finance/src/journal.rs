@@ -133,6 +133,67 @@ impl Transaction {
         (expense.amount > 0).then_some((own.account.currency(), expense.amount))
     }
 
+    /// Correct a simple payment, refund, income or same-currency transfer.
+    /// The signs belong to the original entry, never the caller.
+    pub fn correct_payment(
+        &self,
+        amount: Option<Minor>,
+        account: Option<&Account>,
+        destination: Option<&Account>,
+    ) -> Result<Self, JournalError> {
+        self.validate()?;
+        if self.postings.len() != 2
+            || matches!(
+                self.source,
+                Source::BalanceCheck | Source::Investment { .. }
+            )
+        {
+            return Err(JournalError::WrongKind);
+        }
+        let transfer = self.own_postings().count() == 2;
+        if !transfer && destination.is_some() {
+            return Err(JournalError::WrongKind);
+        }
+        if amount.is_some_and(|n| n <= 0) {
+            return Err(JournalError::NotPositive);
+        }
+        let mut next = self.clone();
+        for p in &mut next.postings {
+            if p.account.is_cash() {
+                let replacement = if transfer && p.amount > 0 {
+                    destination
+                } else {
+                    account
+                };
+                if let Some(a) = replacement {
+                    if !a.is_cash() {
+                        return Err(JournalError::WrongKind);
+                    }
+                    if a.currency() != p.account.currency() {
+                        return Err(JournalError::CurrencyMismatch);
+                    }
+                    p.account = a.clone();
+                }
+            } else if !matches!(
+                p.account.kind(),
+                AccountKind::Expenses | AccountKind::Income
+            ) {
+                return Err(JournalError::WrongKind);
+            }
+            if let Some(value) = amount {
+                p.amount = p.amount.signum() * value;
+            }
+        }
+        if next.own_postings().next().is_none() {
+            return Err(JournalError::WrongKind);
+        }
+        if next.postings[0].account == next.postings[1].account {
+            return Err(JournalError::SameAccount);
+        }
+        next.validate()?;
+        Ok(next)
+    }
+
     /// Split or recombine the expense side of one purchase. Keep its payment
     /// posting, identity, dates and provenance, and never round a remainder.
     pub fn allocate_expense(&self, parts: Vec<Posting>) -> Result<Self, JournalError> {
@@ -533,6 +594,49 @@ mod tests {
         let second = opening(entry("second", day), &b, i64::MAX).unwrap();
         let own = own_balances_checked([&first, &second]).unwrap();
         assert_eq!(own, BTreeMap::from([(a, i64::MAX), (b, i64::MAX)]));
+    }
+
+    #[test]
+    fn payment_corrections_preserve_direction_and_currency() {
+        let day = date(2026, 7, 10);
+        let cash = acct("资产:Cash");
+        let bank = acct("资产:Bank");
+        let card = acct("负债:Card");
+        let mut refund = spend(
+            entry("refund", day),
+            &cash,
+            &defaults::expense("餐饮"),
+            1200,
+        )
+        .unwrap();
+        for p in &mut refund.postings {
+            p.amount = -p.amount;
+        }
+        let corrected = refund
+            .correct_payment(Some(1501), Some(&card), None)
+            .unwrap();
+        assert_eq!(corrected.amount_in(&card), 1501);
+        assert_eq!(corrected.amount_in(&defaults::expense("餐饮")), -1501);
+        assert!(refund.correct_payment(Some(0), None, None).is_err());
+        assert!(refund.correct_payment(None, None, Some(&bank)).is_err());
+        assert!(
+            refund
+                .correct_payment(None, Some(&bank.in_currency(Currency::USD)), None)
+                .is_err()
+        );
+        let moved = transfer(entry("transfer", day), &cash, &bank, 5000).unwrap();
+        assert!(moved.correct_payment(None, Some(&bank), None).is_err());
+        let corrected = moved
+            .correct_payment(Some(2333), Some(&card), Some(&cash))
+            .unwrap();
+        assert_eq!(corrected.amount_in(&card), -2333);
+        assert_eq!(corrected.amount_in(&cash), 2333);
+        assert!(
+            opening(entry("opening", day), &cash, 5000)
+                .unwrap()
+                .correct_payment(Some(2000), None, None)
+                .is_err()
+        );
     }
 
     #[test]

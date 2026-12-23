@@ -27,7 +27,7 @@ use crate::infrastructure::{clock, database as db, tasks};
 use crate::extension_host::storage::publications::{clear, forget_inputs};
 pub(crate) use crate::extension_host::{
     bridge::event_review::busy as event_review_busy,
-    effects::record_photos,
+    effects::{account_action, holding_action, record_photos},
     runtime::hooks::{after_commit, cancel_undo},
     storage::{
         events::{has_visible_events, selected_event, writable_kind},

@@ -289,7 +289,7 @@ fn restore_in(c: &Connection, removed: &Removed) -> rusqlite::Result<bool> {
     Ok(true)
 }
 
-pub(crate) fn correct_time(
+pub(crate) fn correct_manual(
     tx: &rusqlite::Transaction<'_>,
     original: &Weight,
     next: &Weight,
@@ -309,8 +309,8 @@ pub(crate) fn correct_time(
     };
     if saved.reading.measured() {
         return Err(copy(
-            "Keep the original scale measurement time.",
-            "关联体成分或体重秤的测量须保留原始时间。",
+            "Keep the original scale measurement.",
+            "关联体成分或体重秤的测量须保留原始读数和时间。",
         )
         .into());
     }
@@ -416,7 +416,7 @@ mod tests {
             day: "2026-11-17".parse().unwrap(),
             ..original
         };
-        correct_time(&tx, &original, &next).unwrap();
+        correct_manual(&tx, &original, &next).unwrap();
         assert!(
             attachments::read(&tx, "weight", &day.to_string())
                 .unwrap()

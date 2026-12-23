@@ -270,7 +270,7 @@ fn project(
     })
 }
 
-pub(super) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
+pub(crate) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
     let day = clock::today().0;
     let book = finance::holdings_snapshot();
     let security = resolve(&book, id)?;

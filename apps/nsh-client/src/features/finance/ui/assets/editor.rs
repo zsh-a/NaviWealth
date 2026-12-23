@@ -212,20 +212,25 @@ fn guarded(
 pub(super) fn account_editor_after_close(
     open: Signal<bool>,
     own: Signal<Account>,
+    proposed_name: Option<String>,
     after_close: impl Fn() + 'static,
 ) -> impl IntoElement {
     retained_after_close(
         move || open.get().then_some(()),
         move |_| {
             crate::ui::toast::clear_notice();
-            untracked(move || {
+            untracked(|| {
                 let initial = own.get();
-                let name = signal(initial.name().to_owned());
+                let name = signal(
+                    proposed_name
+                        .clone()
+                        .unwrap_or_else(|| initial.name().to_owned()),
+                );
                 let kind = initial.kind();
                 let currency = initial.currency();
                 let original_purpose = finance::account_purpose(&initial);
                 let purpose = signal(original_purpose);
-                let original_name = stored(name.get());
+                let original_name = stored(initial.name().to_owned());
                 let purpose_label = move || account_purpose::description(&own.get(), purpose.get());
                 let focus = initial_focus();
                 let choosing_purpose = signal(false);

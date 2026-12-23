@@ -273,6 +273,7 @@ pub struct Evidence {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Exhibit {
+    Actions(Vec<crate::app::actions::Shortcut>),
     Portfolio(Box<Portfolio>),
     Skill(skills::Skill),
     SkillChange(Box<skills::Change>),
@@ -312,6 +313,7 @@ impl Exhibit {
             Self::SkillChange(c) => c.valid(),
             Self::View(v) => v.valid(),
             Self::Skill(skill) => skill.valid(),
+            Self::Actions(items) => crate::app::actions::valid(items),
             Self::Edit(edit) => edit.valid(),
             Self::Reminder(card) => card.valid(),
         }

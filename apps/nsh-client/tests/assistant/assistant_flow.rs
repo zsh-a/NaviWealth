@@ -1421,3 +1421,157 @@ fn review_steps_only_advance_on_request_across_restart() -> Result<(), String> {
     assert_eq!(provider.requests().len(), 2);
     Ok(())
 }
+
+#[test]
+fn app_actions_review_exact_payments_and_open_prefilled_account() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    let bank = Account::new(AccountKind::Assets, "Bank").unwrap();
+    repository::create_account(&db, &bank).unwrap();
+    let entry = journal::spend(
+        Entry {
+            id: "lunch".into(),
+            at: today().0.at(12, 0, 0, 0),
+            payee: "Cafe".into(),
+            note: String::new(),
+            source: Source::Manual,
+        },
+        &cash,
+        &defaults::expense("餐饮"),
+        2500,
+    )
+    .unwrap();
+    repository::save(&db, &entry).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool("find", "find_actions", json!({"query":"改名"})),
+        Reply::Tool(
+            "open",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"account.rename","id":bank.as_str(),"new_name":"Payroll"},
+                {"name":"record.open","kind":"transaction","id":"lunch","day":today()}
+            ]}),
+        ),
+        Reply::Text("Review the account name."),
+        Reply::Tool(
+            "correct",
+            "propose_record_changes",
+            json!({"changes":[
+                {"kind":"transaction","id":"lunch","account":bank.as_str(),"amount":"35.25"}
+            ]}),
+        ),
+        Reply::Text("Review the lunch correction."),
+        Reply::Tool(
+            "batch",
+            "propose_expense_batch",
+            json!({
+                "from":today(),"to":today(),"payees":["Cafe"],"from_account":cash.as_str(),"category":defaults::expense("购物").as_str()
+            }),
+        ),
+        Reply::Text("Review the category."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Rename Bank to Payroll and show lunch.")?;
+    app.wait_for("text:Review the account name.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let button = format!("text:Rename account · {bank} → Payroll");
+    app.wait_for(&button)?;
+    assert!(!app.shows("label:Account name"));
+    send(&mut app, "Lunch was 35.25 on Bank.")?;
+    app.wait_for("id:change-0-amount")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert_eq!(
+        repository::transactions(&db).unwrap(),
+        std::slice::from_ref(&entry)
+    );
+    app.press_ready("text:Confirm changes (1)")?;
+    app.wait_for("text:Records updated")?;
+    let updated = repository::transactions(&db).unwrap().remove(0);
+    assert_eq!(updated.amount_in(&bank), -3525);
+    assert_eq!(updated.amount_in(&cash), 0);
+    assert_eq!(updated.amount_in(&defaults::expense("餐饮")), 3525);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(repository::transactions(&db).unwrap(), [entry]);
+    send(&mut app, "Move Cafe purchases to shopping.")?;
+    app.wait_for("text:Confirm changes (1)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Confirm changes (1)")?;
+    app.wait_for("text:Records updated")?;
+    assert_eq!(
+        repository::transactions(&db).unwrap()[0].amount_in(&defaults::expense("购物")),
+        2500
+    );
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready(&button)?;
+    app.wait_for("label:Account name")?;
+    assert_eq!(
+        app.screen().input_text("label:Account name")?,
+        Some("Payroll")
+    );
+    assert!(repository::accounts(&db).unwrap().contains(&bank));
+    app.press_ready("Save changes")?;
+    app.wait_for_gone("label:Account name", GONE)?;
+    assert!(!repository::accounts(&db).unwrap().contains(&bank));
+    assert_eq!(provider.requests().len(), 7);
+    Ok(())
+}
+
+#[test]
+fn app_actions_edit_meal_portion_and_manual_weight_together() -> Result<(), String> {
+    use navi_health::{nutrition::Nutrients, store};
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    seed_weight(dir.path(), 72.5);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let meal = food_meal("Rice", 150., Nutrients::new(130., 2.7, 28., 0.3));
+    store::save_meal(&db, &meal).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "health",
+            "propose_record_changes",
+            json!({"changes":[
+                {"kind":"meal","id":meal.id,"portions":[{"index":1,"name":"Rice","grams":"100"}]},
+                {"kind":"weight","id":today(),"kg":"72.3"}
+            ]}),
+        ),
+        Reply::Text("Review the portions and weight."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Correct rice to 100 g and weight to 72.3 kg.")?;
+    app.wait_for("id:change-0-grams-0")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.clear_ready("id:change-1-kg")?;
+    app.type_ready("id:change-1-kg", "72.2")?;
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Records updated")?;
+    assert_eq!(
+        store::meal(&db, &meal.id).unwrap().unwrap().foods[0].grams,
+        100.
+    );
+    assert_eq!(stored_weights(dir.path())[0].1, 72.2);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(store::meal(&db, &meal.id).unwrap().unwrap(), meal);
+    assert_eq!(stored_weights(dir.path())[0].1, 72.5);
+    Ok(())
+}

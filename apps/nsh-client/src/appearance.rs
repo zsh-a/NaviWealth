@@ -107,10 +107,14 @@ pub struct Look {
 
 thread_local! {
     static SHOWN: Cell<Look> = Cell::default();
+    static ANDROID_API: Cell<Option<u16>> = const { Cell::new(None) };
 }
 
 /// Settings publishes each saved change here.
 pub fn show(look: Look) {
+    // Synchronous extension palette calls run outside the reactive runtime.
+    // Capture the platform alongside the look while os_version is available.
+    ANDROID_API.set(cfg!(target_os = "android").then(|| os_version().0));
     SHOWN.set(look);
     global::<Look>().set(look);
 }
@@ -126,5 +130,5 @@ pub fn snapshot() -> Look {
 }
 
 pub fn android_api() -> Option<u16> {
-    cfg!(target_os = "android").then(|| os_version().0)
+    ANDROID_API.get()
 }

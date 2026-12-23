@@ -35,7 +35,8 @@ pub(super) fn overview(
 }
 mod changes;
 pub use changes::{
-    Edit, EditState, Patch, apply, can_undo_edit, duplicate, propose_changes, undo_edit,
+    Edit, EditState, MAX_EDITS, Patch, apply, can_undo_edit, duplicate, propose_changes,
+    propose_expense_batch, undo_edit,
 };
 mod reminders;
 pub use reminders::{
@@ -442,6 +443,14 @@ fn select_report(s: &mut Session, exhibit: &Exhibit) {
     }
 }
 
+pub(super) fn prepare_actions(session: &str, args: &Value) -> Result<Value, String> {
+    let items = crate::app::actions::prepare(args)?;
+    let mut s = running(session)?;
+    append(&mut s, Exhibit::Actions(items))?;
+    publish(s);
+    Ok(json!({"status":"shortcuts displayed; nothing opened or changed. Owner taps to continue."}))
+}
+
 fn append(s: &mut Session, exhibit: Exhibit) -> Result<(), String> {
     local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
@@ -462,6 +471,7 @@ fn append_in(
         Exhibit::Skill(skill) => skill.name.title.clone(),
         Exhibit::SkillChange(_) => copy("Review skill update", "核对技能修改"),
         Exhibit::View(board) => board.layout.title.clone(),
+        Exhibit::Actions(_) => copy("Open in app", "在应用中打开"),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
         Exhibit::Reminder(card) => card.label(),
     };

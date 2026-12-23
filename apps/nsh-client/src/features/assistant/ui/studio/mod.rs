@@ -1304,6 +1304,30 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
         let (id, lens, recalled, shared, exhibit, history) = meta.get();
         if let Some(item) = exhibit {
             return Some(match *item {
+                Exhibit::Actions(items) => crate::ui::surface::card()
+                    .children(items.into_iter().enumerate().map(|(index, item)| {
+                        let label = item.label();
+                        view().child((index > 0).then(|| hairline(0.0))).child(
+                            row_button(move || {
+                                dismiss_keyboard();
+                                show(item.open());
+                            })
+                            .test_id(&format!("assistant-action-{index}"))
+                            .child(
+                                text(label)
+                                    .typo(Type::Body)
+                                    .text_color(color::accent_ink())
+                                    .flex_1()
+                                    .min_w(px(0.)),
+                            )
+                            .child(icon(
+                                Icon::ChevronRight,
+                                16.,
+                                color::muted(),
+                            )),
+                        )
+                    }))
+                    .into_element(),
                 Exhibit::Skill(skill) => skills::preview(id, skill, None, history).into_element(),
                 Exhibit::SkillChange(change) => {
                     skills::preview(id, change.next.clone(), Some(*change), history).into_element()

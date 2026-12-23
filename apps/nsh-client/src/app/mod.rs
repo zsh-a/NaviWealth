@@ -1,3 +1,4 @@
+pub(crate) mod actions;
 pub(crate) mod changes;
 #[cfg(any(debug_assertions, not(any(target_os = "android", target_os = "ios"))))]
 mod fixtures;

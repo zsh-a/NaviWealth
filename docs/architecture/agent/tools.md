@@ -9,11 +9,29 @@ The host builds a tool list for each [run](overview.md). A result supplies evide
 | Ask for missing details | `ask_user` stages one to three questions with stable IDs and no preselection. Persist choices, reject stale options. |
 | Create records | `propose_record` stages one batch of 1–10 records. Group foods in a meal. Link `capture_drafts` to the message atomically. Reject model-supplied approval and treat inferred accounts as unconfirmed. |
 | Revise a draft | `revise_record` targets the exact offered snapshot. Reject concurrent edits. Repeating a relative correction returns its prior outcome. |
-| Correct saved records | `propose_record_changes` stages up to ten distinct transactions, meals, weights and daily notes together. Review the originals, edit fields inline and select which rows to apply. |
+| Correct saved records | `propose_record_changes` stages up to 50 distinct transactions, meals, weights and daily notes together. Review the originals, edit fields inline and select which rows to apply. |
 | Remember a preference | `propose_memory` requires separate [approval](memory.md). |
 | Generate an extension | Validate inert manifest and script, sign locally and present for [installation review](../extensions.md). Never run code for the preview. |
 
 Confirmation consumes a draft and writes a durable reviewed receipt with the domain changes. Any failure rolls back the batch. Discard changes no business record. A matching signed amount and account within one day can prompt a duplicate check; the owner decides.
+
+## Open an app workflow from chat
+
+Ask “Rename my Bank account to Payroll” or “Open the backup settings”. The Agent uses `find_actions` to search the [local catalog](../../../apps/nsh-client/src/app/actions.rs) by English or Chinese keyword. Omit the query to list the catalog. A miss shows the full list. Use `read_records` for exact record, account and holding identifiers, or `inspect_extensions` for installed packages.
+
+`prepare_actions` shows one to six independent buttons, for example:
+
+```json
+{"actions":[
+  {"name":"account.rename","id":"资产:Bank","new_name":"Payroll"},
+  {"name":"record.open","kind":"transaction","day":"2026-12-22","id":"lunch"},
+  {"name":"backup"}
+]}
+```
+
+For an enabled extension use `extension.open` for its root, or `extension.route` with an installed `id`, declared `route` and exact `params` from its manifest. The host checks the declaration and dependencies before offering the link and again on tap. `extension.connection` opens the authorized integration’s native credential editor. Never put credentials in chat or route parameters.
+
+Tap a button to open the native screen. The account editor starts with the proposed name and waits for Save. A deletion opens the same confirmation as Records. Extension access, file selection, credentials and restore stay in their existing workflows. A button is not a receipt: nothing runs when the message appears, on restart or on restore. The host checks the target again on tap. There is no separate permission switch per action.
 
 ## Skills use the same tools as chat
 
@@ -67,6 +85,18 @@ For a matching meal, send `{"changes":[{"kind":"meal","id":"lunch-42","slot":"di
 Resolve relative dates against the local timestamp of the owner message. For new records and draft revisions use `day` with optional `time` (meal or weight) or `money.time` (transaction). Do not infer a clock time from a meal slot.
 
 To correct a saved transaction, meal or manual weight, use `day` (YYYY-MM-DD) and/or `time` (local HH:MM). Omitted fields stay unchanged. For example, `{"changes":[{"kind":"weight","id":"2026-12-21","day":"2026-12-20","time":"07:30"}]}` identifies the weight by its original day. A scale or composition link or an occupied destination blocks the entire selection. Linked meals and payments keep independent times.
+
+For a manual weight, add `"kg":"72.3"` (20–400 kg, at most one decimal). For a meal, use `"portions":[{"index":1,"name":"Rice","grams":"150"}]`. The one-based position and exact food name must both match. The app keeps the per-100 g values and recalculates the meal.
+
+For a two-posting expense, refund, income or same-currency transfer, set `amount` to the positive major-unit decimal string and/or `account` to an existing account in that currency. For transfers, `account` is the source and `other_account` the destination. These fields cannot accompany `parts`. The original direction and source stay intact.
+
+To reclassify many purchases, use `propose_expense_batch` with exact payee names, inclusive dates and a destination category and/or payment account:
+
+```json
+{"from":"2026-10-01","to":"2026-12-22","payees":["Cafe","Roasters"],"from_account":"资产:Cash","category":"支出:餐饮"}
+```
+
+The phone selects simple expenses and refunds, excluding splits, transfers and unchanged rows. More than 50 changes requires a narrower selection. The review freezes the matched records. Later purchases do not join the batch.
 
 For a transaction, change `payee`, `note` or its expense allocation in the same row. Use `"category":"支出:餐饮"` to recategorize a two-posting expense or refund without changing the signed amounts. Use `parts` **instead of** `category` to split or recombine a purchase. For example, to divide a ¥36 payment between lunch and a mug:
 

@@ -19,6 +19,8 @@ use navi_health::{meal::Day, recognition::Lang};
 use serde_json::{Value, json};
 
 mod account_detail;
+pub(crate) use account_detail::action as account_action;
+pub(crate) use holding_detail::action as holding_action;
 mod asset_archive;
 mod asset_history;
 mod holding_detail;

@@ -53,7 +53,7 @@ fn expense(t: &Transaction) -> Option<&Account> {
 }
 impl Edit {
     pub fn valid(&self) -> bool {
-        (1..=10).contains(&self.rows.len())
+        (1..=MAX_EDITS).contains(&self.rows.len())
             && self.rows.iter().enumerate().all(|(i, row)| {
                 row.pair().is_ok() && self.rows[..i].iter().all(|a| a.key() != row.key())
             })
@@ -104,27 +104,103 @@ impl Edit {
     }
 }
 
+pub const MAX_EDITS: usize = 50;
+
+/// Freeze exact local matches instead of asking the model to enumerate pages.
+pub fn propose_expense_batch(session: &str, args: &Value) -> Result<Value, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Selection {
+        from: Day,
+        to: Day,
+        payees: Vec<String>,
+        from_account: Option<Account>,
+        category: Option<Account>,
+        account: Option<Account>,
+    }
+    let query: Selection = serde_json::from_value(args.clone()).map_err(|_| "invalid_selection")?;
+    if query.from > query.to
+        || !(1..=20).contains(&query.payees.len())
+        || query.payees.iter().any(|p| p.trim().is_empty())
+        || (query.category.is_none() && query.account.is_none())
+    {
+        return Err("invalid_selection".into());
+    }
+    let mut changes = Vec::new();
+    let mut unchanged = 0;
+    for entry in finance::transactions_snapshot().iter() {
+        if !(query.from..=query.to).contains(&Day(entry.at.date()))
+            || !query.payees.contains(&entry.payee)
+        {
+            continue;
+        }
+        let Some(category) = expense(entry) else {
+            continue;
+        };
+        let own = &entry
+            .own_postings()
+            .next()
+            .ok_or("invalid_payment")?
+            .account;
+        if query.from_account.as_ref().is_some_and(|a| a != own) {
+            continue;
+        }
+        if query.category.as_ref().is_none_or(|a| a == category)
+            && query.account.as_ref().is_none_or(|a| a == own)
+        {
+            unchanged += 1;
+            continue;
+        }
+        if changes.len() == MAX_EDITS {
+            return Err("too_many_matches_narrow_dates".into());
+        }
+        changes.push(Change {
+            before: Snapshot::Transaction(entry.clone()),
+            patch: Patch::Transaction {
+                id: entry.id.clone(),
+                category: query.category.clone(),
+                account: query.account.clone(),
+                other_account: None,
+                amount: None,
+                day: None,
+                time: None,
+                payee: None,
+                note: None,
+                parts: None,
+            },
+        });
+    }
+    if changes.is_empty() {
+        return Ok(json!({"proposed":0,"unchanged":unchanged}));
+    }
+    let count = changes.len();
+    let mut result = propose(session, changes)?;
+    result["proposed"] = json!(count);
+    result["unchanged"] = json!(unchanged);
+    Ok(result)
+}
+
 pub fn propose_changes(session: &str, args: &Value) -> Result<Value, String> {
     let changes = args["changes"]
         .as_array()
-        .filter(|rows| (1..=10).contains(&rows.len()))
+        .filter(|rows| (1..=MAX_EDITS).contains(&rows.len()))
         .ok_or("invalid_selection")?;
     let entries = finance::transactions_snapshot();
-    let accounts = finance::accounts_snapshot();
-    let mut rows = Vec::new();
-    for input in changes {
-        let patch: Patch =
-            serde_json::from_value(input.clone()).map_err(|_| "invalid_tool_arguments")?;
-        let row = patch.resolve(&entries)?;
-        if let (_, Snapshot::Transaction(next)) = row.pair()? {
-            check_allocation(&next, &accounts, dining::is_linked(&next.id))?;
-        }
-        rows.push(row);
-    }
+    let rows = changes
+        .iter()
+        .map(|input| {
+            let patch: Patch =
+                serde_json::from_value(input.clone()).map_err(|_| "invalid_tool_arguments")?;
+            patch.resolve(&entries)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     propose(session, rows)
 }
 
 fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> Result<(), String> {
+    if entry.own_postings().any(|p| !accounts.contains(&p.account)) {
+        return Err("invalid_payment".into());
+    }
     if linked && entry.purchase().is_none() {
         return Err("linked_payment_split".into());
     }
@@ -139,6 +215,21 @@ fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> 
 }
 
 fn propose(session: &str, rows: Vec<Change>) -> Result<Value, String> {
+    let accounts = finance::accounts_snapshot();
+    let archived = finance::archived_accounts();
+    for row in &rows {
+        if let (Snapshot::Transaction(old), Snapshot::Transaction(next)) = row.pair()? {
+            if next.own_postings().any(|p| {
+                archived.contains(&p.account)
+                    && !old
+                        .own_postings()
+                        .any(|previous| previous.account == p.account)
+            }) {
+                return Err("archived_account".into());
+            }
+            check_allocation(&next, &accounts, dining::is_linked(&next.id))?;
+        }
+    }
     let edit = Edit {
         rows,
         receipt: EditState::Pending,
@@ -183,6 +274,19 @@ enum Decision {
 
 fn change_error(code: &str) -> String {
     match code {
+        "invalid_payment" => copy(
+            "Choose distinct, existing accounts in the original currency.",
+            "请选择原币种下不同的已有账户。",
+        ),
+        "invalid_portion" => copy("Check the food and portion in grams.", "请核对食物与克数。"),
+        "invalid_weight" => copy(
+            "Enter 20–400 kg with up to one decimal.",
+            "体重应为 20–400 千克，最多一位小数。",
+        ),
+        "invalid_amount" => copy(
+            "Enter a positive amount with up to two decimals.",
+            "请输入正数金额，最多两位小数。",
+        ),
         "invalid_day" => copy("Use YYYY-MM-DD for the date.", "请按 YYYY-MM-DD 填写日期。"),
         "invalid_time" => copy("Use HH:MM for the time.", "请按 HH:MM 填写时间。"),
         "unknown_category" | "invalid_category" => copy(
@@ -341,7 +445,7 @@ fn save_updates(
                 repository::save_in_transaction(tx, next).map_err(storage)?;
             }
             (Snapshot::Weight(original), Snapshot::Weight(next)) => {
-                weights::correct_time(tx, original, next)?;
+                weights::correct_manual(tx, original, next)?;
             }
             (Snapshot::Meal(original), Snapshot::Meal(next)) => {
                 if navi_health::store::meal(tx, &original.id)

@@ -240,7 +240,7 @@ fn project(
     })
 }
 
-pub(super) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
+pub(crate) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
     let account = resolve(id)?;
     let day = clock::today().0;
     let archived = finance::archived_accounts().contains(&account);
@@ -274,7 +274,9 @@ pub(super) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
             }
             task(AccountTask::BackfillOpening);
         }
-        AccountAction::EditAccount {} => task(AccountTask::EditAccount),
+        AccountAction::EditAccount {} => task(AccountTask::EditAccount {
+            proposed_name: None,
+        }),
         AccountAction::Record {} => {
             active()?;
             crate::shell::actions::record_for_account(account)?;

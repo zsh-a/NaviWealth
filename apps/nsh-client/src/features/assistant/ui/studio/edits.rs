@@ -26,15 +26,30 @@ fn input(
     )
 }
 
-fn category_picker(category: Account, update: impl Fn(Account) + 'static) -> impl IntoElement {
+fn account_picker(category: Account, update: impl Fn(Account) + 'static) -> impl IntoElement {
+    let cash = category.is_cash();
     let currency = category.currency();
+    let label = move |a: &Account| {
+        if cash {
+            a.to_string()
+        } else {
+            category_label(a)
+        }
+    };
     let current = signal(category);
-    select_input(move || current.with(category_label))
+    select_input(move || current.with(label))
         .items(move || {
-            ledger::accounts()
+            ledger::active_accounts()
                 .into_iter()
-                .filter(|a| a.kind() == AccountKind::Expenses && a.currency() == currency)
-                .map(|a| SelectItem::new(a.to_string(), category_label(&a)))
+                .filter(|a| {
+                    a.currency() == currency
+                        && if cash {
+                            a.is_cash()
+                        } else {
+                            a.kind() == AccountKind::Expenses
+                        }
+                })
+                .map(|a| SelectItem::new(a.to_string(), label(&a)))
                 .collect::<Vec<_>>()
         })
         .value(move || Some(SharedString::from(current.with(ToString::to_string))))
@@ -53,7 +68,7 @@ fn allocation(
     category: Account,
     amount: String,
 ) -> impl IntoElement {
-    let picker = category_picker(category, move |category| {
+    let picker = account_picker(category, move |category| {
         patch.update(|p| {
             if let Patch::Transaction {
                 parts: Some(parts), ..
@@ -124,14 +139,74 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
         }
     }
     match patch.get_untracked() {
-        Patch::Weight { .. } => {}
+        Patch::Weight { kg, .. } => {
+            if let Some(value) = kg {
+                fields = fields.child(field(
+                    copy("Weight · kg", "体重 · 千克"),
+                    editing_input(signal(value), move |v| {
+                        patch.update(|p| {
+                            if let Patch::Weight { kg, .. } = p {
+                                *kg = Some(v.into());
+                            }
+                        })
+                    })
+                    .keyboard_type(KeyboardType::Decimal)
+                    .test_id(&format!("change-{index}-kg")),
+                ));
+            }
+        }
         Patch::Transaction {
+            amount,
+            account,
+            other_account,
             payee,
             note,
             category,
             parts,
             ..
         } => {
+            if let Some(value) = amount {
+                fields = fields.child(field(
+                    copy("Amount", "金额"),
+                    editing_input(signal(value), move |v| {
+                        patch.update(|p| {
+                            if let Patch::Transaction { amount, .. } = p {
+                                *amount = Some(v.into());
+                            }
+                        })
+                    })
+                    .keyboard_type(KeyboardType::Decimal)
+                    .test_id(&format!("change-{index}-amount")),
+                ));
+            }
+            for (value, destination) in [(account, false), (other_account, true)] {
+                if let Some(value) = value {
+                    let title = if destination {
+                        copy("Transfer to", "转入账户")
+                    } else {
+                        copy("Account", "账户")
+                    };
+                    fields = fields.child(field(
+                        title,
+                        account_picker(value, move |v| {
+                            patch.update(|p| {
+                                if let Patch::Transaction {
+                                    account,
+                                    other_account,
+                                    ..
+                                } = p
+                                {
+                                    if destination {
+                                        *other_account = Some(v);
+                                    } else {
+                                        *account = Some(v);
+                                    }
+                                }
+                            })
+                        }),
+                    ));
+                }
+            }
             if let Some(value) = payee {
                 fields = fields.child(input(
                     patch,
@@ -163,7 +238,7 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
             if let Some(category) = category {
                 fields = fields.child(field(
                     copy("Category", "分类"),
-                    category_picker(category, move |v| {
+                    account_picker(category, move |v| {
                         patch.update(|p| {
                             if let Patch::Transaction { category, .. } = p {
                                 *category = Some(v);
@@ -185,7 +260,26 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
                 ));
             }
         }
-        Patch::Meal { title, slot, .. } => {
+        Patch::Meal {
+            title,
+            slot,
+            portions,
+            ..
+        } => {
+            for (i, portion) in portions.into_iter().enumerate() {
+                fields = fields.child(field(
+                    format!("{} · g", portion.name),
+                    editing_input(signal(portion.grams), move |value| {
+                        patch.update(|p| {
+                            if let Patch::Meal { portions, .. } = p {
+                                portions[i].grams = value.into();
+                            }
+                        })
+                    })
+                    .keyboard_type(KeyboardType::Decimal)
+                    .test_id(&format!("change-{index}-grams-{i}")),
+                ));
+            }
             if let Some(value) = title {
                 fields = fields.child(input(
                     patch,

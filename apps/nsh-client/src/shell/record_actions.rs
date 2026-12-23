@@ -89,6 +89,19 @@ impl Target {
     }
 }
 
+pub(crate) fn title(record: &RecordRef) -> Option<String> {
+    use crate::features::{
+        health::meal_labels::meal_title, records::record_labels::transaction_title,
+    };
+    match resolve(record)? {
+        Target::Transaction(entry) => Some(transaction_title(&entry)),
+        Target::Meal(meal) => Some(meal_title(&meal)),
+        Target::Weight(weight) => Some(format!("{:.1} kg", weight.kg)),
+        Target::Garmin(_) => Some("Garmin".into()),
+        Target::Event(_) | Target::Draft(_) => None,
+    }
+}
+
 pub(crate) fn available(record: &RecordRef) -> Vec<RecordAction> {
     resolve(record).map_or_else(Vec::new, |target| target.actions())
 }

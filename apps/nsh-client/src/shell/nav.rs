@@ -110,11 +110,11 @@ pub enum Route {
 }
 
 /// Native editor workflow opened from a selected account detail provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountTask {
     CheckBalance,
     BackfillOpening,
-    EditAccount,
+    EditAccount { proposed_name: Option<String> },
 }
 
 /// Native holding task; the security identity belongs to the outer route.
@@ -307,7 +307,7 @@ fn push_native(route: Route) {
 
 const MAX_EXTENSION_PAGE_FRAMES: usize = 8;
 
-fn ready_extension(id: &str) -> Result<crate::extension_host::Extension, String> {
+pub(crate) fn ready_extension(id: &str) -> Result<crate::extension_host::Extension, String> {
     use crate::{extension_host as extensions, i18n::catalog::copy};
     extensions::get(id)
         .filter(|ext| {
