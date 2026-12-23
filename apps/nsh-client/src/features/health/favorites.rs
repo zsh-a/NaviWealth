@@ -23,12 +23,6 @@ fn favorites() -> Signal<Favorites> {
     global::<Favorites>()
 }
 
-pub fn load() -> Result<(), String> {
-    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
-    publish();
-    Ok(())
-}
-
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
     let rows = store::favorites(c).map_err(|e| e.to_string())?;
     Ok(move || {

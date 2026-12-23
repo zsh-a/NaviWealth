@@ -267,12 +267,12 @@ fn reflect(saved: navi_finance::holdings::store::Saved) {
     observe_slow("database.finance_reflect_slow", started);
 }
 
-/// The committed receipt identifies exactly which finance slices changed.
+/// Capture and import receipts identify exactly which finance slices changed.
 /// Plain spending and balance checks update their rows without re-reading the
 /// journal. Trade replay can rewrite historic postings and quotes; read only
 /// those authoritative slices (never the unrelated health or FX stores).
 #[derive(Default)]
-pub(crate) struct CaptureChanges {
+pub(crate) struct LedgerChanges {
     pub entries: Vec<Transaction>,
     pub checks: Vec<repository::BalanceCheck>,
     pub accounts: Vec<Account>,
@@ -280,7 +280,7 @@ pub(crate) struct CaptureChanges {
     pub quotes: bool,
 }
 
-impl CaptureChanges {
+impl LedgerChanges {
     pub fn reflect(self, adding: bool) -> bool {
         if self.entries.is_empty()
             && self.checks.is_empty()
@@ -376,7 +376,7 @@ pub(crate) fn reflect_import(entries: &[Transaction], adding: bool) -> bool {
     } else {
         Vec::new()
     };
-    CaptureChanges {
+    LedgerChanges {
         entries: entries.to_vec(),
         accounts,
         ..Default::default()
@@ -568,11 +568,9 @@ pub fn record_transfer(
         Ok(())
     })
     .ok_or(repository::Error::Invalid("database unavailable"))??;
-    CaptureChanges {
-        entries: vec![entry.clone()],
-        ..Default::default()
-    }
-    .reflect(true);
+    let mut changes = crate::app::changes::ChangeSet::default();
+    changes.finance.entries.push(entry.clone());
+    changes.publish(crate::app::changes::Operation::Add);
     {
         let expected_id = entry.id.clone();
         crate::extension_host::runtime::emissions::record(

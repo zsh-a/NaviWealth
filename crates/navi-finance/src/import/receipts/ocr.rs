@@ -76,20 +76,20 @@ pub(in crate::import) fn check_reviewed(c: &Connection, report: &Report) -> Resu
     Ok(())
 }
 
-pub fn photo_names(c: &Connection) -> Result<Vec<String>, Error> {
-    let mut query = c.prepare("SELECT image FROM finance_receipt_queue WHERE image IS NOT NULL")?;
+fn photo_links(c: &Connection) -> Result<Vec<(i64, String)>, Error> {
+    let mut query =
+        c.prepare("SELECT ordinal,image FROM finance_receipt_queue WHERE image IS NOT NULL")?;
     Ok(query
-        .query_map([], |r| r.get(0))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?)
 }
 
+pub fn photo_names(c: &Connection) -> Result<Vec<String>, Error> {
+    Ok(photo_links(c)?.into_iter().map(|(_, name)| name).collect())
+}
+
 pub fn remap_photos(c: &Connection, mapping: &HashMap<String, String>) -> Result<(), Error> {
-    let mut query =
-        c.prepare("SELECT ordinal,image FROM finance_receipt_queue WHERE image IS NOT NULL")?;
-    let photos = query
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-        .collect::<Result<Vec<_>, _>>()?;
-    for (ordinal, name) in photos {
+    for (ordinal, name) in photo_links(c)? {
         if let Some(replacement) = mapping.get(&name) {
             if !valid_name(replacement) {
                 return Err(Error::Invalid("invalid receipt image"));

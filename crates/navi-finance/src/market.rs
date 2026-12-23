@@ -11,7 +11,6 @@ use navi_storage::sqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-pub const TABLES: &[&str] = &["finance_market_quotes"];
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid or mismatched market quote")]

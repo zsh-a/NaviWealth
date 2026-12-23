@@ -1,5 +1,6 @@
 //! Durable multimodal drafts. Recognition never writes records; confirmation
 //! commits the entire batch and consumes its draft in one SQLite transaction.
+use navi_storage::TableSpec;
 mod batch;
 use crate::{
     features::{
@@ -28,7 +29,10 @@ use std::{
 
 /// Conversations own the drafts a backup keeps: they drop unlinked ones,
 /// check the rest and hold their photo references.
-pub(crate) const STORE: Store = Store::new(&[("capture_drafts", "id, created_at_ms, body")]);
+pub(crate) const STORE: Store = Store::new(&[TableSpec::portable(
+    "capture_drafts",
+    "id, created_at_ms, body",
+)]);
 
 #[derive(Clone, Default, PartialEq)]
 struct Drafts(Vec<Draft>);

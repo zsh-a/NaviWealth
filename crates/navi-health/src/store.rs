@@ -2,6 +2,7 @@
 //! succeed, and may pass their own SQLite transaction to the single-row writes.
 //! Migration ordering and transactions spanning other domains stay with the host.
 
+use navi_storage::{TablePolicy, TableSpec};
 pub mod body;
 pub mod scale;
 pub mod wearable;
@@ -21,18 +22,22 @@ pub enum Error {
 }
 
 /// Backup tables and their columns.
-pub const TABLES: &[(&str, &str)] = &[
-    ("meals", "id, day, logged_at_ms, body"),
-    ("weights", "day, kg, logged_at_ms, occurrence"),
-    ("wearable_days", "source, day, body, fetched_at_ms"),
-    ("saved_meals", "id, saved_at_ms, used_at_ms, body"),
-    ("body_metrics", "day, body, fetched_at_ms"),
-    ("scale_measurements", "day, session_id, body"),
-    ("scale_drafts", "session_id, body"),
+pub const TABLES: &[TableSpec] = &[
+    TableSpec::portable("meals", "id, day, logged_at_ms, body"),
+    TableSpec::portable("weights", "day, kg, logged_at_ms, occurrence"),
+    TableSpec::portable("wearable_days", "source, day, body, fetched_at_ms"),
+    TableSpec::portable("saved_meals", "id, saved_at_ms, used_at_ms, body"),
+    TableSpec::portable("body_metrics", "day, body, fetched_at_ms"),
+    TableSpec::portable("scale_measurements", "day, session_id, body"),
+    TableSpec {
+        name: "scale_drafts",
+        policy: TablePolicy::ClearDevice("session_id, body"),
+    },
+    TableSpec {
+        name: "weight_revisions",
+        policy: TablePolicy::KeepDevice,
+    },
 ];
-
-/// Unconfirmed reviews and edit guards never leave the phone.
-pub const DEVICE_ONLY: &[&str] = &["scale_drafts", "weight_revisions"];
 
 /// Whether `id` can name a measuring extension.
 pub fn valid_source(id: &str) -> bool {

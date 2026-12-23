@@ -12,9 +12,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
-// Timestamps are stored in canonical UTC. Removing Z makes a whole second
-// sort before a fractional instant in the same second.
-pub const TABLES: &[&str] = &["finance_valuation_snapshots"];
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid valuation snapshot")]
@@ -387,6 +384,8 @@ pub struct Cursor {
 impl Summary {
     pub fn cursor(&self) -> Cursor {
         Cursor {
+            // Timestamps are stored in canonical UTC. Removing Z makes a whole second
+            // sort before a fractional instant in the same second.
             time: self.captured_at.to_string().trim_end_matches('Z').into(),
             id: self.id,
         }

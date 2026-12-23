@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    features::health::{body_metrics, meals, measurements, wearable, weights},
+    features::health::{meals, measurements, wearable, weights},
     infrastructure::database as db,
 };
 use navi_extensions::Scope;
@@ -116,7 +116,6 @@ fn HealthProjectionProbe() -> impl IntoElement {
         }
     }).unwrap();
     weights::load().unwrap();
-    body_metrics::load().unwrap();
     wearable::load().unwrap();
     assert!(db::with(|c| navi_health::store::validate(c).is_ok()).unwrap());
 
@@ -350,7 +349,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     })
     .unwrap()
     .unwrap();
-    weights::reflect_day(first); // Reload the explicitly tampered persisted evidence.
+    crate::app::changes::ChangeSet::weight(first); // Reload the explicitly tampered persisted evidence.
     let rejected = build(&manifest, grants, body_scope);
     assert!(matches!(
         rejected.record,

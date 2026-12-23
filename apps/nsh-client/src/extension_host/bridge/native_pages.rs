@@ -701,7 +701,11 @@ async fn execute_query_for(
     Ok((*result).clone())
 }
 
-fn data_revision(extension: String, scope: Scope, sources: u32) -> Memo<String> {
+fn data_revision(
+    extension: String,
+    scope: Scope,
+    sources: query_sources::SourceSet,
+) -> Memo<String> {
     let domain = query_sources::revision(sources);
     computed(move || {
         // Keep the four numeric wire fields. Only the data field changes,

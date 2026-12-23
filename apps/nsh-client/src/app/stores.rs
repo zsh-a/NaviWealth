@@ -36,10 +36,8 @@ mod tests {
             .unwrap();
         let mut owned = HashSet::new();
         for store in STORES {
-            let mut mine: HashSet<&str> = store.tables.iter().map(|(table, _)| *table).collect();
-            assert_eq!(mine.len(), store.tables.len(), "a table is listed twice");
-            mine.extend(store.device_only.iter().chain(store.caches));
-            for table in mine {
+            for spec in store.tables {
+                let table = spec.name;
                 assert!(owned.insert(table.to_owned()), "{table} has two owners");
             }
         }

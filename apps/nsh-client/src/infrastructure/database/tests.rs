@@ -64,6 +64,57 @@ fn payment_report() -> navi_finance::statement::Report {
 }
 
 #[test]
+fn committed_import_keeps_its_receipt_when_review_refresh_fails() {
+    use crate::features::{finance::ledger, import::statement_import as review};
+    use navi_finance::import::{Rules, store};
+    use nsh_engine::{EngineConfig, Root};
+    use nsh_testing::Headless;
+
+    #[component]
+    fn ImportProbe() -> impl IntoElement {
+        open().unwrap();
+        ledger::load().unwrap();
+        let report = payment_report();
+        let mut file = store::read_parsed("payment.csv", report, Rules::default(), vec![]).unwrap();
+        with(|c| {
+            store::keep_prepared(c, &mut file).unwrap();
+            file.draft.rules.remember_method(
+                file.draft.parsed.provider.clone(),
+                "零钱",
+                navi_finance::account::Account::parse("资产:Wallet").unwrap(),
+            );
+            store::save(c, &file.draft).unwrap();
+            // Simulate a subsequent unreadable review after the valid one is consumed.
+            c.execute_batch(
+                "CREATE TEMP TRIGGER break_read AFTER DELETE ON finance_import_drafts
+                BEGIN INSERT INTO finance_import_drafts(singleton, body) VALUES(1, '{}'); END;",
+            )
+            .unwrap();
+        })
+        .unwrap();
+        review::load().unwrap();
+        let receipt = review::confirm(&file.draft).unwrap().unwrap();
+        assert!(!review::has_draft());
+        assert!(review::load().is_err());
+        assert_eq!(
+            ledger::transactions_snapshot().as_slice(),
+            receipt.entries()
+        );
+        with(|c| {
+            c.execute_batch("DROP TRIGGER break_read; DELETE FROM finance_import_drafts;")
+                .unwrap()
+        })
+        .unwrap();
+        review::undo(&receipt).unwrap();
+        assert!(ledger::transactions_snapshot().is_empty());
+        text("Receipt preserved")
+    }
+
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ImportProbe>())).unwrap();
+    app.wait_for("Receipt preserved").unwrap();
+}
+
+#[test]
 fn saved_reconciliation_and_open_edits_restore_together_or_not_at_all() {
     use navi_finance::import::{Rules, audit::history, store};
     let source = navi_storage::memory(MIGRATIONS).unwrap();
@@ -283,6 +334,28 @@ fn budget_follows_the_ledger_but_auto_record_permission_never_transfers() {
     restore_file(&target, &path).unwrap();
     assert_eq!(monthly_budget(&target).unwrap(), Some(12345));
     assert!(!enabled(&target));
+}
+
+#[test]
+fn restore_keeps_the_destination_clock_and_ignores_incoming_local_rows() {
+    let source = navi_storage::memory(MIGRATIONS).unwrap();
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    let set = |c: &Connection, day: &str| {
+        c.execute("INSERT INTO ext_event_clock VALUES(1,?1)", [day])
+            .unwrap();
+    };
+    set(&source, "2026-01-01");
+    set(&target, "2026-02-01");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clock.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    // A valid export has no clock; even an inserted one must not transfer.
+    set(&Connection::open(&path).unwrap(), "2026-03-01");
+    restore_file(&target, &path).unwrap();
+    let day: String = target
+        .query_row("SELECT day FROM ext_event_clock", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(day, "2026-02-01");
 }
 
 #[test]

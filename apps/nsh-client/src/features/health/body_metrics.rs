@@ -27,12 +27,6 @@ pub(crate) fn observe_changes() {
     crate::features::health::measurements::observe_changes();
 }
 
-pub fn load() -> Result<(), String> {
-    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
-    publish();
-    Ok(())
-}
-
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
     let rows = body::metrics(c).map_err(|e| e.to_string())?;
     Ok(move || {
@@ -111,7 +105,7 @@ pub fn set(day: Day, value: BodyMetrics) -> bool {
         log::error!("body_metrics: {day} was not kept");
         return false;
     }
-    crate::features::health::weights::reflect_day(day);
+    crate::app::changes::ChangeSet::weight(day);
     true
 }
 

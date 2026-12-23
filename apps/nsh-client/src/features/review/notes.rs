@@ -2,6 +2,7 @@
 //! `review_notes` table (in backups), mirrored in a private signal. The
 //! Review tab shows the notes of its period; an empty line removes one.
 
+use navi_storage::TableSpec;
 use nsh_core::prelude::*;
 use rusqlite::{Connection, params};
 
@@ -23,12 +24,6 @@ fn notes() -> Signal<Notes> {
 /// Subscribe to committed state changes without copying its rows.
 pub(crate) fn observe_changes() {
     notes().with(|_| ());
-}
-
-pub fn load() -> Result<(), String> {
-    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
-    publish();
-    Ok(())
 }
 
 fn read_all(connection: &rusqlite::Connection) -> rusqlite::Result<Vec<(Day, String)>> {
@@ -117,7 +112,10 @@ pub(crate) const STORE: Store = Store {
         }
         Ok(())
     },
-    ..Store::new(&[("review_notes", "day, text, updated_at_ms")])
+    ..Store::new(&[TableSpec::portable(
+        "review_notes",
+        "day, text, updated_at_ms",
+    )])
 };
 
 /// The notes of the days from `first` to `last`, in day order (tracked).

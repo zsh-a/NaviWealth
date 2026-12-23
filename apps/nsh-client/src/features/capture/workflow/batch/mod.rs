@@ -448,31 +448,29 @@ impl CaptureUndo {
         if let Some((before, after)) = self.budget {
             finance::publish_budget(if adding { after } else { before });
         }
-        use crate::features::{health::meals, review::notes};
-        use nsh_core::prelude::batch;
-        let mut finance = finance::CaptureChanges {
-            accounts: self.created_accounts.clone(),
-            ..Default::default()
-        };
-        batch(|| {
-            for written in &self.written {
-                match written {
-                    Written::Money(entry) => finance.entries.push(entry.clone()),
-                    Written::Balance(check, entry) => {
-                        finance.checks.push(check.clone());
-                        finance.entries.extend(entry.clone());
-                    }
-                    Written::Trade(_) => finance.trades = true,
-                    Written::Price(..) => finance.quotes = true,
-                    Written::Meal(meal, _) if adding => meals::reflect(meal.clone()),
-                    Written::Meal(meal, _) => meals::forget(&meal.id),
-                    Written::Weight { day, .. } => weights::reflect_day(*day),
-                    Written::Note { day, text, .. } => {
-                        notes::reflect(*day, adding.then(|| text.clone()));
-                    }
+        use crate::app::changes::{ChangeSet, Operation};
+        let mut changes = ChangeSet::default();
+        changes.finance.accounts = self.created_accounts.clone();
+        for written in &self.written {
+            match written {
+                Written::Money(entry) => changes.finance.entries.push(entry.clone()),
+                Written::Balance(check, entry) => {
+                    changes.finance.checks.push(check.clone());
+                    changes.finance.entries.extend(entry.clone());
                 }
+                Written::Trade(_) => changes.finance.trades = true,
+                Written::Price(..) => changes.finance.quotes = true,
+                Written::Meal(meal, _) => changes.meals.push(meal.clone()),
+                Written::Weight { day, .. } => {
+                    changes.weight_days.insert(*day);
+                }
+                Written::Note { day, text, .. } => changes.notes.push((*day, text.clone())),
             }
-            finance.reflect(adding);
+        }
+        changes.publish(if adding {
+            Operation::Add
+        } else {
+            Operation::Remove
         });
     }
 

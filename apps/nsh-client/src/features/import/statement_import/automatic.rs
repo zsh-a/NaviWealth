@@ -174,7 +174,7 @@ async fn record(
     };
     // The write is final even if refreshing a view fails.
     let saved = receipt.entries().len();
-    let _ = super::reflect_commit(&receipt, ready.baseline(), true, true);
+    super::reflect_commit(&receipt, ready.baseline(), true, true);
     global::<Permission>().update(|p| p.last = Some(Rc::new(receipt)));
     Ok(saved)
 }

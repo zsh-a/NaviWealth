@@ -47,7 +47,9 @@ pub(super) fn snapshot_copy(
     let copy = Connection::open(path).map_err(|_| SnapshotError::Storage)?;
     let dropped = STORES
         .iter()
-        .flat_map(|s| s.caches.iter().chain(s.device_only));
+        .flat_map(|s| s.tables)
+        .filter(|table| table.omit_from_export())
+        .map(|table| table.name);
     for table in dropped {
         copy.execute(&format!("DELETE FROM {table}"), [])
             .map_err(|_| SnapshotError::Storage)?;

@@ -1,6 +1,7 @@
 //! Listings the owner follows and dated notes about them. Following a listing
 //! never creates a holding.
 
+use navi_storage::TableSpec;
 use std::collections::HashMap;
 
 use navi_storage::sqlite::{self, Connection, OptionalExtension, params};
@@ -12,9 +13,9 @@ use crate::{
 };
 
 /// Backup tables and their columns.
-pub const TABLES: &[(&str, &str)] = &[
-    ("watchlist", "security, rank"),
-    ("investment_notes", "id, security, day, price, body"),
+pub const TABLES: &[TableSpec] = &[
+    TableSpec::portable("watchlist", "security, rank"),
+    TableSpec::portable("investment_notes", "id, security, day, price, body"),
 ];
 
 #[derive(Debug, thiserror::Error)]

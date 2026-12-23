@@ -3,6 +3,7 @@ use crate::infrastructure::{
     backup::bundle::is_photo_name,
     database::{self as db, Store},
 };
+use navi_storage::TableSpec;
 use nsh_core::prelude::*;
 use rusqlite::{Connection, params};
 use std::collections::{HashMap, HashSet};
@@ -52,11 +53,13 @@ fn rename(c: &Connection, names: &HashMap<String, String>) -> rusqlite::Result<(
 
 pub(crate) const STORE: Store = Store {
     validate,
-    photos: names,
-    rename_photos: |c, names| rename(c, names).map_err(|e| e.to_string()),
+    photos: Some(crate::infrastructure::database::PhotoLinks {
+        names,
+        rename: |c, names| rename(c, names).map_err(|e| e.to_string()),
+    }),
     ..Store::new(&[
-        ("attachments", "id, storage_key, media_type"),
-        (
+        TableSpec::portable("attachments", "id, storage_key, media_type"),
+        TableSpec::portable(
             "record_attachments",
             "kind, record_id, position, attachment_id",
         ),

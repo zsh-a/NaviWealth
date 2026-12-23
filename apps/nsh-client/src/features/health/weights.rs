@@ -37,62 +37,62 @@ pub fn load() -> Result<(), String> {
 }
 
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
-    let (rows, evidence) = read_with_evidence(c).map_err(|e| e.to_string())?;
-    Ok(move || {
-        publish(rows, evidence);
-    })
-}
-
-fn publish(rows: Vec<Weight>, evidence: measurements::EvidenceSnapshot) {
-    batch(|| {
-        weights().set(Weights(rows.into()));
-        measurements::publish_snapshot(evidence);
-    });
-}
-
-fn read_with_evidence(
-    c: &Connection,
-) -> rusqlite::Result<(Vec<Weight>, measurements::EvidenceSnapshot)> {
-    let rows = body::weights(c)?;
+    let rows = body::weights(c).map_err(|e| e.to_string())?;
+    let metrics = body_metrics::read_snapshot(c)?;
     let evidence = measurements::read_snapshot(c).unwrap_or_else(|error| {
         log::error!("measurement provenance unavailable: {error}");
         measurements::EvidenceSnapshot::default()
     });
-    Ok((rows, evidence))
+    Ok(move || {
+        batch(|| {
+            weights().set(Weights(rows.into()));
+            measurements::publish_snapshot(evidence);
+            metrics();
+        })
+    })
 }
 
-/// Publish only the civil day affected by an already committed measurement
-/// transaction. Weight and its derived composition become visible together.
-pub(crate) fn reflect_day(day: Day) {
+/// Read all moved days in one snapshot before publishing either end of a move.
+pub(crate) fn refresh_days(days: std::collections::BTreeSet<Day>) {
     let read = db::with(|c| -> rusqlite::Result<_> {
         let tx = c.unchecked_transaction()?;
-        let weight = body::weight(&tx, day)?;
-        let metric = body::metric(&tx, day)?;
-        let evidence = measurements::read_day_update(&tx, day).unwrap_or_else(|error| {
-            log::error!("measurement provenance refresh failed for {day}: {error}");
-            measurements::EvidenceUpdate::Replace(measurements::EvidenceSnapshot::default())
-        });
+        let mut updates = Vec::with_capacity(days.len());
+        for day in days {
+            updates.push((
+                day,
+                body::weight(&tx, day)?,
+                body::metric(&tx, day)?,
+                measurements::read_day_update(&tx, day)?,
+            ));
+        }
         tx.commit()?;
-        Ok((weight, metric, evidence))
+        Ok(updates)
     });
     match read {
-        Some(Ok((weight, metric, evidence))) => batch(|| {
-            if untracked(|| on(day)) != weight {
-                weights().update(|state| {
-                    let rows = Arc::make_mut(&mut state.0);
-                    let at = rows.partition_point(|w| w.day < day);
-                    if rows.get(at).is_some_and(|row| row.day == day) {
-                        rows.remove(at);
-                    }
-                    if let Some(weight) = weight {
-                        rows.insert(at, weight);
-                    }
-                });
+        Some(Ok(updates)) => {
+            for (day, weight, metric, evidence) in updates {
+                if untracked(|| on(day)) != weight {
+                    weights().update(|state| {
+                        let rows = Arc::make_mut(&mut state.0);
+                        let at = rows.partition_point(|w| w.day < day);
+                        if rows.get(at).is_some_and(|row| row.day == day) {
+                            rows.remove(at);
+                        }
+                        if let Some(weight) = weight {
+                            rows.insert(at, weight);
+                        }
+                    });
+                }
+                body_metrics::reflect_day(day, metric);
+                measurements::publish_update(evidence);
             }
-            body_metrics::reflect_day(day, metric);
-            measurements::publish_update(evidence);
-        }),
-        Some(Err(error)) => log::error!("weights: committed day {day} could not refresh: {error}"),
+        }
+        Some(Err(error)) => {
+            log::warn!("weights: incremental refresh failed: {error}");
+            if let Err(error) = load() {
+                log::error!("weights: committed measurements could not reload: {error}");
+            }
+        }
         None => log::error!("weights: database unavailable after commit"),
     }
 }
@@ -174,7 +174,7 @@ pub fn set(day: Day, kg: f64) -> bool {
         log::error!("weights: could not keep {day}");
         return false;
     }
-    reflect_day(day);
+    crate::app::changes::ChangeSet::weight(day);
     crate::extension_host::runtime::emissions::record(
         navi_extensions::ConfirmedRecordKind::Weight,
         move || on(day) == Some(entry),
@@ -223,7 +223,7 @@ fn publish_removal(removed: Removed) -> Weight {
             r.0.remove(0);
         }
     });
-    reflect_day(day);
+    crate::app::changes::ChangeSet::weight(day);
     weight
 }
 
@@ -275,7 +275,7 @@ pub fn restore_removed(weight: Weight) -> Result<bool, String> {
         return Ok(false);
     }
     removals().update(|r| r.0.retain(|r| r.reading.weight != weight));
-    reflect_day(weight.day);
+    crate::app::changes::ChangeSet::weight(weight.day);
     Ok(true)
 }
 fn restore_in(c: &Connection, removed: &Removed) -> rusqlite::Result<bool> {

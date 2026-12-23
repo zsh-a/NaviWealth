@@ -99,12 +99,6 @@ pub(crate) fn observe_changes() {
     meals().with(|_| ());
 }
 
-pub fn load() -> Result<(), String> {
-    let publish = db::with(read_snapshot).ok_or("database unavailable")??;
-    publish();
-    Ok(())
-}
-
 /// Load confirmed records on the storage reader.
 pub(crate) fn read_snapshot(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
     let state = Meals::from_rows(store::meals(c).map_err(|e| e.to_string())?);

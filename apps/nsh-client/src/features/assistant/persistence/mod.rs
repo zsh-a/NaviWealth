@@ -583,8 +583,10 @@ pub(crate) const STORE: Store = Store {
         validate_conversation_drafts(c)
     },
     restore: |restored, _, _| recover(restored),
-    photos: photo_names,
-    rename_photos: remap_photos,
+    photos: Some(crate::infrastructure::database::PhotoLinks {
+        names: photo_names,
+        rename: remap_photos,
+    }),
     ..Store::new(TABLES)
 };
 

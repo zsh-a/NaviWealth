@@ -22,6 +22,7 @@ fn observations() -> Signal<Observations> {
     global::<Observations>()
 }
 
+#[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn load() -> Result<(), String> {
     let publish = db::with(read_snapshot).ok_or("database unavailable")??;
     publish();

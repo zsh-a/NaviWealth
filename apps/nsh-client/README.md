@@ -45,6 +45,8 @@ queries produce data, while `effects/commands.rs` handles owner actions.
 The host coordinates ordered migrations and atomic restore under
 `infrastructure/database/`. Each module describes its own tables, checks and
 photo references in a `Store`; `app/stores.rs` lists them once.
+Use `app/changes.rs` for committed record updates and `app/projections.rs` for
+the journal and body snapshots shared by startup and restore.
 
 ## Desktop Previews
 

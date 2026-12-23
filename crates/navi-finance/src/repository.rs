@@ -1,6 +1,7 @@
 //! Confirmed ledger writes. All postings, metadata and newly used accounts
 //! commit together; reads reject malformed journals instead of dropping rows.
 
+use navi_storage::{TablePolicy, TableSpec};
 use std::collections::{BTreeMap, HashSet};
 
 pub mod opening;
@@ -15,84 +16,83 @@ use crate::{
     journal::{Posting, Source, Transaction},
 };
 
-/// Provider quotes, daily bars and the public catalog can be fetched again.
-/// Manual prices, valuations, FX rates and the owner's security bindings
-/// travel with the backup.
-pub const CACHES: &[&str] = &[
-    "finance_market_quotes",
-    "finance_daily_bars",
-    "securities_catalog",
-];
-
-/// Which captured payment became which record is known to one phone only.
-pub const DEVICE_ONLY: &[&str] = &["device_receipt_routes"];
-
 /// Parents before children, for atomic backup replacement.
-pub const TABLES: &[(&str, &str)] = &[
-    (
-        "finance_daily_bars",
-        "revision,market,symbol,currency,provider,day,open,high,low,close,volume,fetched_at,received_at",
-    ),
-    (
+pub const TABLES: &[TableSpec] = &[
+    TableSpec {
+        name: "finance_daily_bars",
+        policy: TablePolicy::ReplaceCache(
+            "revision,market,symbol,currency,provider,day,open,high,low,close,volume,fetched_at,received_at",
+        ),
+    },
+    TableSpec::portable(
         "finance_price_audit",
         "id,kind,item_key,day,body,received_at",
     ),
-    ("finance_valuation_snapshots", "id,day,captured_at,body"),
-    ("finance_fx_rates", "currency,day,rate,source"),
-    ("finance_budget", "id,monthly_minor"),
-    ("finance_accounts", "name,purpose"),
-    ("finance_archived_accounts", "account"),
-    (
+    TableSpec::portable("finance_valuation_snapshots", "id,day,captured_at,body"),
+    TableSpec::portable("finance_fx_rates", "currency,day,rate,source"),
+    TableSpec::portable("finance_budget", "id,monthly_minor"),
+    TableSpec::portable("finance_accounts", "name,purpose"),
+    TableSpec::portable("finance_archived_accounts", "account"),
+    TableSpec::portable(
         "finance_transactions",
         "id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected, original_at, time_unknown",
     ),
-    (
+    TableSpec::portable(
         "finance_postings",
         "transaction_id, position, account, amount",
     ),
-    (
+    TableSpec::portable(
         "finance_receipt_links",
         "transaction_id,provider,reference,body",
     ),
-    (
+    TableSpec::portable(
         "finance_payment_proofs",
         "transaction_id,channel,mode,method,posted",
     ),
-    ("finance_receipt_duplicates", "day,hits"),
-    ("finance_refunds", "refund_id,purchase_id"),
-    ("finance_mapping_rules", "kind, provider, pattern, account"),
-    (
+    TableSpec::portable("finance_receipt_duplicates", "day,hits"),
+    TableSpec::portable("finance_refunds", "refund_id,purchase_id"),
+    TableSpec::portable("finance_mapping_rules", "kind, provider, pattern, account"),
+    TableSpec::portable(
         "finance_import_drafts",
         "singleton, body, needs_review, source_key",
     ),
-    ("finance_import_edits", "singleton,decisions"),
-    (
+    TableSpec::portable("finance_import_edits", "singleton,decisions"),
+    TableSpec::portable(
         "finance_reconciliations",
         "id,provider,account,first_day,last_day,checked,body",
     ),
-    (
+    TableSpec::portable(
         "finance_receipt_queue",
         "ordinal,provider,reference,body,trace_id,origin,image,ocr_flags",
     ),
-    (
+    TableSpec::portable(
         "finance_balance_checks",
         "id, account, day, actual, checked_at",
     ),
-    ("finance_securities", "id,name,name_key,account"),
-    (
+    TableSpec::portable("finance_securities", "id,name,name_key,account"),
+    TableSpec::portable(
         "finance_trades",
         "id,security,at,kind,quantity,price,amount,fee,cash",
     ),
-    ("finance_quotes", "security,day,price"),
-    (
+    TableSpec::portable("finance_quotes", "security,day,price"),
+    TableSpec::portable(
         "finance_security_bindings",
         "security,market,symbol,currency",
     ),
-    (
-        "finance_market_quotes",
-        "security,symbol,currency,provider,price,observed_at,fetched_at,previous_close_only,day",
-    ),
-    ("device_receipt_routes", "trace_id, transaction_id"),
+    TableSpec {
+        name: "finance_market_quotes",
+        policy: TablePolicy::ReplaceCache(
+            "security,symbol,currency,provider,price,observed_at,fetched_at,previous_close_only,day",
+        ),
+    },
+    TableSpec {
+        name: "device_receipt_routes",
+        policy: TablePolicy::ClearDevice("trace_id, transaction_id"),
+    },
+    TableSpec {
+        name: "securities_catalog",
+        policy: TablePolicy::KeepCache,
+    },
 ];
 
 /// Archive membership only affects future selection. The account and all of

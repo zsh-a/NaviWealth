@@ -282,7 +282,7 @@ pub(crate) fn scratch_dir() -> PathBuf {
 }
 
 mod store;
-pub(crate) use store::{Store, photo_names};
+pub(crate) use store::{PhotoLinks, Store, photo_names};
 
 mod snapshot;
 pub(crate) use snapshot::*;

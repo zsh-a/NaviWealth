@@ -11,14 +11,14 @@ use navi_finance::{import::receipts::ocr, repository, research};
 
 /// The ledger, holdings, prices and unfinished statement imports.
 pub(crate) const STORE: Store = Store {
-    device_only: repository::DEVICE_ONLY,
-    caches: repository::CACHES,
     validate: |c| repository::validate(c).map_err(|e| e.to_string()),
-    photos: |c| {
-        let names = ocr::photo_names(c).map_err(|e| e.to_string())?;
-        Ok(names.into_iter().collect())
-    },
-    rename_photos: |c, names| ocr::remap_photos(c, names).map_err(|e| e.to_string()),
+    photos: Some(crate::infrastructure::database::PhotoLinks {
+        names: |c| {
+            let names = ocr::photo_names(c).map_err(|e| e.to_string())?;
+            Ok(names.into_iter().collect())
+        },
+        rename: |c, names| ocr::remap_photos(c, names).map_err(|e| e.to_string()),
+    }),
     ..Store::new(repository::TABLES)
 };
 

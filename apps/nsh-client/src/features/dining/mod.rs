@@ -2,6 +2,7 @@
 
 use crate::infrastructure::database::{self as db, Store};
 use navi_finance::{journal::Transaction, money::shared_cost};
+use navi_storage::TableSpec;
 use nsh_core::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -268,9 +269,9 @@ pub(crate) fn validate(c: &Connection) -> Result<(), String> {
 pub(crate) const STORE: Store = Store {
     validate,
     ..Store::new(&[
-        ("meal_confirmation_history", "day"),
-        ("dining_bills", "transaction_id, diners, delivery"),
-        ("meal_payments", "meal_id, transaction_id"),
+        TableSpec::portable("meal_confirmation_history", "day"),
+        TableSpec::portable("dining_bills", "transaction_id, diners, delivery"),
+        TableSpec::portable("meal_payments", "meal_id, transaction_id"),
     ])
 };
 

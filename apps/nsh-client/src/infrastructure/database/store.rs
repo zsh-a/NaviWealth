@@ -13,14 +13,8 @@ pub(crate) type Check = fn(&Connection) -> Result<(), String>;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Store {
-    /// Tables a backup carries and a restore replaces, with their columns.
-    /// Parents come before children, here and between stores.
-    pub tables: &'static [(&'static str, &'static str)],
-    /// Rows that belong to this phone. Backups leave them out and a restore
-    /// clears those listed in `tables`.
-    pub device_only: &'static [&'static str],
-    /// Rows a provider can send again. Backups leave them out.
-    pub caches: &'static [&'static str],
+    /// Parents precede children within and between stores.
+    pub tables: &'static [navi_storage::TableSpec],
     /// Drops unfinished rows from a copy, both before sealing and on restore.
     pub trim: Check,
     /// Refuses a copy holding rows the module could not have written.
@@ -29,31 +23,40 @@ pub(crate) struct Store {
     pub export: Check,
     /// Adapts a validated backup to this phone's database before it replaces it.
     pub restore: fn(&Connection, &Connection, RestoreSettings) -> Result<(), String>,
-    /// File names of the photos these rows refer to.
-    pub photos: fn(&Connection) -> Result<HashSet<String>, String>,
-    /// Points those rows at renamed files.
-    pub rename_photos: fn(&Connection, &HashMap<String, String>) -> Result<(), String>,
+    pub photos: Option<PhotoLinks>,
+}
+
+/// A photo owner must support both inventory and collision-safe rewriting.
+#[derive(Clone, Copy)]
+pub(crate) struct PhotoLinks {
+    pub names: fn(&Connection) -> Result<HashSet<String>, String>,
+    pub rename: fn(&Connection, &HashMap<String, String>) -> Result<(), String>,
+}
+
+fn photo_owners() -> impl Iterator<Item = PhotoLinks> {
+    STORES.iter().filter_map(|store| store.photos)
 }
 
 impl Store {
-    pub const fn new(tables: &'static [(&'static str, &'static str)]) -> Self {
+    pub const fn new(tables: &'static [navi_storage::TableSpec]) -> Self {
         Self {
             tables,
-            device_only: &[],
-            caches: &[],
             trim: |_| Ok(()),
             validate: |_| Ok(()),
             export: |_| Ok(()),
             restore: |_, _, _| Ok(()),
-            photos: |_| Ok(HashSet::new()),
-            rename_photos: |_, _| Ok(()),
+            photos: None,
         }
     }
 }
 
 /// Every replaced table in dependency order.
 pub(super) fn tables() -> Vec<(&'static str, &'static str)> {
-    STORES.iter().flat_map(|s| s.tables).copied().collect()
+    STORES
+        .iter()
+        .flat_map(|s| s.tables)
+        .filter_map(|table| table.replacement())
+        .collect()
 }
 
 pub(super) fn each(connection: &Connection, step: fn(&Store) -> Check) -> Result<(), String> {
@@ -64,8 +67,8 @@ pub(super) fn each(connection: &Connection, step: fn(&Store) -> Check) -> Result
 /// its file is never mistaken for an orphan.
 pub(crate) fn photo_names(connection: &Connection) -> Result<HashSet<String>, String> {
     let mut names = HashSet::new();
-    for store in STORES {
-        names.extend((store.photos)(connection)?);
+    for owner in photo_owners() {
+        names.extend((owner.names)(connection)?);
     }
     Ok(names)
 }
@@ -80,23 +83,39 @@ pub(super) fn remap_photos(
     // file already on this device. Keep its slot but use a fresh unavailable ref.
     let mut mapping = HashMap::new();
     let mut missing = 0;
-    for name in photo_names(connection)? {
-        if let Some(replacement) = names.get(&name) {
-            if &name != replacement {
-                mapping.insert(name, replacement.clone());
+    let mut inventories = Vec::new();
+    for owner in photo_owners() {
+        let inventory = (owner.names)(connection)?;
+        for name in &inventory {
+            if mapping.contains_key(name) {
+                continue;
             }
-        } else {
-            use base64::Engine as _;
-            let mut random = [0u8; 16];
-            getrandom::fill(&mut random).map_err(|e| e.to_string())?;
-            let id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random);
-            mapping.insert(name, format!("unavailable-{id}.jpg"));
-            missing += 1;
+            if let Some(replacement) = names.get(name) {
+                if name != replacement {
+                    mapping.insert(name.clone(), replacement.clone());
+                }
+            } else {
+                use base64::Engine as _;
+                let mut random = [0u8; 16];
+                getrandom::fill(&mut random).map_err(|e| e.to_string())?;
+                let id = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random);
+                mapping.insert(name.clone(), format!("unavailable-{id}.jpg"));
+                missing += 1;
+            }
         }
+        inventories.push((owner, inventory));
     }
-    if !mapping.is_empty() {
-        for store in STORES {
-            (store.rename_photos)(connection, &mapping)?;
+    if mapping.is_empty() {
+        return Ok(0);
+    }
+    for (owner, inventory) in inventories {
+        (owner.rename)(connection, &mapping)?;
+        let expected: HashSet<_> = inventory
+            .into_iter()
+            .map(|name| mapping.get(&name).cloned().unwrap_or(name))
+            .collect();
+        if (owner.names)(connection)? != expected {
+            return Err("incomplete photo remapping".into());
         }
     }
     Ok(missing)

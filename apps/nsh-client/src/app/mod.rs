@@ -1,16 +1,14 @@
+pub(crate) mod changes;
 #[cfg(any(debug_assertions, not(any(target_os = "android", target_os = "ios"))))]
 mod fixtures;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod preview;
+pub(crate) mod projections;
 pub(crate) mod stores;
 use crate::{
     appearance::look,
     features::{
-        backup::workflow as backup,
-        capture::workflow as capture,
-        finance::ledger as finance,
-        health::{body_metrics, favorites, meals, wearable, weights},
-        review::notes,
+        backup::workflow as backup, capture::workflow as capture, finance::ledger as finance,
         settings::preferences as settings,
     },
     infrastructure::{clock, database as db, photos, tasks},
@@ -85,30 +83,8 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     // One WAL snapshot per reader, rather than reopening SQLite for each table.
     // The returned closures only publish on the engine, after all reads succeed.
     let (journal, body, conversations) = futures::try_join!(
-        db::read(|c| {
-            let drafts = capture::read_snapshot(c)?;
-            let review = crate::features::import::statement_import::read_snapshot(c)?;
-            let food = meals::read_snapshot(c)?;
-            let saved = favorites::read_snapshot(c)?;
-            Ok(move || {
-                drafts();
-                review();
-                food();
-                saved();
-            })
-        }),
-        db::read(|c| {
-            let weight = weights::read_snapshot(c)?;
-            let metrics = body_metrics::read_snapshot(c)?;
-            let observations = wearable::read_snapshot(c)?;
-            let annotations = notes::read_snapshot(c)?;
-            Ok(move || {
-                weight();
-                metrics();
-                observations();
-                annotations();
-            })
-        }),
+        db::read(projections::journal),
+        db::read(projections::body),
         crate::features::assistant::read_snapshot(),
     )?;
     batch(|| {

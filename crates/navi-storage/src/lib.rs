@@ -6,6 +6,53 @@ use std::path::Path;
 pub use rusqlite as sqlite;
 use sqlite::Connection;
 
+/// Only portable rows are exported. Restore also accepts full database
+/// snapshots, which can carry validated cache rows but never device grants.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TablePolicy {
+    Portable(&'static str),
+    KeepDevice,
+    ClearDevice(&'static str),
+    KeepCache,
+    ReplaceCache(&'static str),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TableSpec {
+    pub name: &'static str,
+    pub policy: TablePolicy,
+}
+
+impl TableSpec {
+    pub const fn portable(name: &'static str, columns: &'static str) -> Self {
+        Self {
+            name,
+            policy: TablePolicy::Portable(columns),
+        }
+    }
+
+    pub fn replacement(self) -> Option<(&'static str, &'static str)> {
+        use TablePolicy::*;
+        match self.policy {
+            Portable(columns) | ClearDevice(columns) | ReplaceCache(columns) => {
+                Some((self.name, columns))
+            }
+            KeepDevice | KeepCache => None,
+        }
+    }
+
+    pub fn omit_from_export(self) -> bool {
+        !matches!(self.policy, TablePolicy::Portable(_))
+    }
+
+    pub fn device_only(self) -> bool {
+        matches!(
+            self.policy,
+            TablePolicy::KeepDevice | TablePolicy::ClearDevice(_)
+        )
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]

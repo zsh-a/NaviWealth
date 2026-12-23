@@ -11,9 +11,6 @@ use serde::{Deserialize, Serialize};
 use crate::{
     features::{
         backup::webdav::{DavError, Folder},
-        finance::ledger as finance,
-        health::{body_metrics, favorites, meals, wearable, weights},
-        review::notes,
         settings::preferences,
     },
     infrastructure::{
@@ -789,16 +786,9 @@ async fn apply(
 
 fn reload_restored() -> Result<(), String> {
     preferences::load()?;
-    crate::features::capture::workflow::load()?;
     crate::features::assistant::load()?;
-    meals::load()?;
-    favorites::load()?;
-    notes::load()?;
-    weights::load()?;
-    body_metrics::load()?;
-    wearable::load()?;
-    finance::load()?;
-    crate::features::import::statement_import::load()?;
+    crate::features::finance::ledger::load()?;
+    crate::app::projections::reload_records()?;
     crate::features::finance::catalog::load()?;
     crate::extension_host::resume_after_restore()?;
     crate::features::finance::history::clear_attempts();

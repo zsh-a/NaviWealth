@@ -155,7 +155,8 @@ fn prepare_source(
     for store in STORES {
         // Clearing the source first lets the normal table replacement reset
         // this phone's grants, links and drafts in the same transaction.
-        for table in store.device_only {
+        for spec in store.tables.iter().filter(|spec| spec.device_only()) {
+            let table = spec.name;
             restored
                 .execute(&format!("DELETE FROM {table}"), [])
                 .map_err(|_| RestoreError::Unreadable)?;

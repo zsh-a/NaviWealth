@@ -15,8 +15,6 @@ use nsh_core::{prelude::*, storage::Storage};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-#[cfg(test)]
-use crate::features::health::body_metrics;
 use crate::{
     features::{health::weights, settings::preferences as settings},
     infrastructure::{clock, database as db},
@@ -469,7 +467,7 @@ pub fn confirm(
     {
         live().set(Live::default());
     }
-    weights::reflect_day(result.day);
+    crate::app::changes::ChangeSet::weight(result.day);
     if !result.already_saved
         && let Some(entry) = weights::on(result.day)
     {
@@ -541,7 +539,6 @@ mod tests {
         db::open().unwrap();
         settings::load().unwrap();
         weights::load().unwrap();
-        body_metrics::load().unwrap();
         let first = pending(&test_source()).unwrap();
         let id = signal(
             first

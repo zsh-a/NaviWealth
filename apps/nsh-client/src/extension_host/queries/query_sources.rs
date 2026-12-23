@@ -18,62 +18,159 @@ use crate::{
     infrastructure::clock,
 };
 
-const JOURNAL: u32 = 1 << 0;
-const ACCOUNTS: u32 = 1 << 1;
-const HOLDINGS: u32 = 1 << 2;
-const RATES: u32 = 1 << 3;
-const PRICES: u32 = 1 << 4;
-const ARCHIVE: u32 = 1 << 5;
-const SNAPSHOTS: u32 = 1 << 6;
-const MEALS: u32 = 1 << 7;
-const WEIGHTS: u32 = 1 << 8;
-const WEARABLE_DATA: u32 = 1 << 9;
-const BODY: u32 = 1 << 10;
-const GOAL: u32 = 1 << 11;
-const BUDGET: u32 = 1 << 12;
-const DRAFTS: u32 = 1 << 13;
-const EVENTS: u32 = 1 << 14;
-const NOTES: u32 = 1 << 15;
-const READING: u32 = 1 << 16;
-const MODEL: u32 = 1 << 17;
-const PRICE_JOBS: u32 = 1 << 18;
-const PRIVATE: u32 = 1 << 19;
-const WEARABLE_STATUS: u32 = 1 << 20;
-const INTEGRATION_STATUS: u32 = 1 << 21;
-const WEARABLE_OWN_DATA: u32 = 1 << 22;
-const WEARABLE_COVERAGE: u32 = 1 << 23;
-const WEIGHT_GOAL: u32 = 1 << 24;
-const FAVORITES: u32 = 1 << 25;
-const TODAY_STATE: u32 = 1 << 26;
-const EVENT_KINDS: u32 = 1 << 27;
-const EVENT_FACTS: u32 = 1 << 28;
-const HEIGHT: u32 = 1 << 29;
-const WEEK_START: u32 = 1 << 30;
-const RESERVE: u32 = 1 << 31;
-const WEARABLE: u32 = WEARABLE_DATA | WEARABLE_STATUS | WEARABLE_COVERAGE;
+/// Internal only: bit positions are never persisted or exposed to extensions.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+pub(in crate::extension_host) struct SourceSet(u64);
 
-const FINANCIAL: u32 = JOURNAL | ACCOUNTS | HOLDINGS | RATES;
-const HEALTH_OBSERVATIONS: u32 = MEALS | WEIGHTS | WEARABLE_DATA | GOAL;
-const HEALTH: u32 = HEALTH_OBSERVATIONS | WEARABLE_STATUS | WEARABLE_COVERAGE | BODY | WEIGHT_GOAL;
+impl SourceSet {
+    fn contains(self, source: Self) -> bool {
+        self.0 & source.0 == source.0
+    }
+}
 
-fn record(kind: RecordType) -> u32 {
+impl std::ops::BitOr for SourceSet {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
+    }
+}
+
+impl std::ops::BitOrAssign for SourceSet {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = *self | rhs;
+    }
+}
+
+type Observer = Box<dyn Fn()>;
+
+/// Allocate bits and bind their observers together. A new source cannot be
+/// selected by a query without also defining what invalidates it.
+macro_rules! source_observers {
+    ($($name:ident => $observer:expr),+ $(,)?) => {
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms,
+            reason = "each discriminant reuses its source constant's name")]
+        enum Source { $($name),+ }
+        $(const $name: SourceSet = SourceSet(1 << Source::$name as u8);)+
+
+        fn observers(set: SourceSet) -> Vec<Observer> {
+            let mut subscriptions: Vec<Observer> = Vec::new();
+            $(if set.contains($name) {
+                subscriptions.push(Box::new($observer));
+            })+
+            subscriptions
+        }
+    };
+}
+
+// Subscribe to the selected value rather than every change to its parent.
+macro_rules! selected {
+    ($read:expr) => {{
+        let value = computed($read);
+        move || {
+            value.get();
+        }
+    }};
+}
+
+source_observers! {
+    JOURNAL => || { finance::transactions_snapshot(); },
+    ACCOUNTS => || {
+        finance::accounts_snapshot();
+        finance::archived_accounts();
+        finance::checks_snapshot();
+        finance::purposes_snapshot();
+    },
+    HOLDINGS => || { finance::holdings_snapshot(); },
+    RATES => || { finance::rates_snapshot(); },
+    PRICES => {
+        let watched = computed(catalog::watched);
+        move || {
+            watched.get();
+            clock::market_days();
+            market::price_provenance_revision();
+            market::rate_requests_snapshot();
+            crate::extension_host::effects::portfolio_quote_refresh();
+        }
+    },
+    ARCHIVE => || { history::revision(); },
+    SNAPSHOTS => || { valuation::revision(); },
+    MEALS => || {
+        meals::observe_changes();
+        crate::features::dining::observe_changes();
+    },
+    WEIGHTS => weights::observe_changes,
+    WEARABLE_DATA => selected!(wearable::snapshot),
+    BODY => body_metrics::observe_changes,
+    GOAL => selected!(settings::goal),
+    BUDGET => selected!(finance::monthly_budget),
+    DRAFTS => || {
+        capture::observe_changes();
+        statement_import::generation();
+    },
+    EVENTS => events::observe_records,
+    NOTES => notes::observe_changes,
+    READING => review_reading::observe_changes,
+    MODEL => selected!(|| settings::ready_account().is_some()),
+    PRICE_JOBS => history::observe_price_jobs,
+    // Namespace clocks are read by stamp(), outside the shared domain memo.
+    PRIVATE => || {},
+    WEARABLE_STATUS => selected!(|| (
+        wearable::sync_state(), wearable::connected(),
+        wearable::last_sync_ms(), wearable::progress(),
+    )),
+    INTEGRATION_STATUS => crate::extension_host::capabilities::integrations::observe_status,
+    WEARABLE_OWN_DATA => wearable::observe_sources,
+    WEARABLE_COVERAGE => selected!(|| (wearable::connected(), wearable::review_coverage())),
+    WEIGHT_GOAL => selected!(settings::goal_kg),
+    FAVORITES => selected!(crate::features::health::favorites::any),
+    TODAY_STATE => selected!(crate::features::review::today_projection::first_use),
+    EVENT_KINDS => || { events::enabled_kinds().with(|_| ()); },
+    EVENT_FACTS => {
+        let facts = computed(crate::extension_host::reading_fact_state);
+        move || {
+            events::fact_kinds().with(|_| ());
+            facts.get();
+        }
+    },
+    HEIGHT => selected!(settings::height_cm),
+    WEEK_START => selected!(|| crate::i18n::s().week_start()),
+    RESERVE => selected!(crate::extension_host::storage::publications::budget_reserve),
+}
+
+fn wearable() -> SourceSet {
+    WEARABLE_DATA | WEARABLE_STATUS | WEARABLE_COVERAGE
+}
+
+fn financial() -> SourceSet {
+    JOURNAL | ACCOUNTS | HOLDINGS | RATES
+}
+
+fn health_observations() -> SourceSet {
+    MEALS | WEIGHTS | WEARABLE_DATA | GOAL
+}
+
+fn health() -> SourceSet {
+    health_observations() | WEARABLE_STATUS | WEARABLE_COVERAGE | BODY | WEIGHT_GOAL
+}
+
+fn record(kind: RecordType) -> SourceSet {
     match kind {
         RecordType::Transaction => JOURNAL | HOLDINGS,
         RecordType::Meal => MEALS,
         RecordType::Weight => WEIGHTS,
-        RecordType::Garmin => WEARABLE,
+        RecordType::Garmin => wearable(),
         RecordType::Event => EVENTS,
         RecordType::Draft => DRAFTS,
     }
 }
 
-pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
+pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
     match query {
         Query::TodaySummary {} => {
             JOURNAL
                 | HEIGHT
                 | WEEK_START
-                | HEALTH_OBSERVATIONS
+                | health_observations()
                 | BODY
                 | WEARABLE_STATUS
                 | DRAFTS
@@ -85,51 +182,51 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
                 | RESERVE
         }
         Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
-        Query::ValuationRates { .. } => FINANCIAL | PRICES,
+        Query::ValuationRates { .. } => financial() | PRICES,
         Query::HistoricalRates { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
         Query::ValuationSeries { .. } => HOLDINGS | ARCHIVE | PRICES | PRICE_JOBS,
         Query::ValuationCloseVersions { .. } | Query::ValuationChanges { .. } => HOLDINGS | ARCHIVE,
         Query::HoldingDetail { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
-        Query::AccountDetail { .. } => FINANCIAL,
+        Query::AccountDetail { .. } => financial(),
         Query::Spending { .. } => JOURNAL,
         // The period summary includes measured values, connection and range
         // coverage, not in-flight progress or the body trend's target.
         Query::ReviewSummary { .. } => {
             WEEK_START
-                | FINANCIAL
+                | financial()
                 | BUDGET
-                | HEALTH_OBSERVATIONS
+                | health_observations()
                 | WEARABLE_COVERAGE
                 | EVENTS
                 | EVENT_KINDS
                 | NOTES
         }
-        Query::ReviewFinanceDetail { .. } => WEEK_START | FINANCIAL | BUDGET,
-        Query::ReviewBodyDetail { .. } => WEEK_START | HEALTH,
+        Query::ReviewFinanceDetail { .. } => WEEK_START | financial() | BUDGET,
+        Query::ReviewBodyDetail { .. } => WEEK_START | health(),
         Query::ReviewEventDetail { .. } => WEEK_START | EVENTS | EVENT_KINDS | WEARABLE_DATA,
         Query::ReviewReading { .. } => {
             WEEK_START
                 | READING
                 | MODEL
-                | FINANCIAL
+                | financial()
                 | MEALS
                 | WEIGHTS
-                | WEARABLE
+                | wearable()
                 | EVENTS
                 | EVENT_FACTS
                 | NOTES
                 | SNAPSHOTS
         }
-        Query::Portfolio { .. } => FINANCIAL | PRICES | ARCHIVE,
-        Query::AssetArchive { .. } => FINANCIAL,
+        Query::Portfolio { .. } => financial() | PRICES | ARCHIVE,
+        Query::AssetArchive { .. } => financial(),
         Query::PortfolioHistory { .. }
         | Query::AssetHistory { .. }
         | Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES,
-        Query::Health { .. } => HEALTH,
+        Query::Health { .. } => health(),
         Query::IntegrationStatus {} => INTEGRATION_STATUS,
-        Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => {
-            kinds.iter().fold(0, |set, kind| set | record(*kind))
-        }
+        Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => kinds
+            .iter()
+            .fold(SourceSet::default(), |set, kind| set | record(*kind)),
         Query::Record { record: reference } => match reference.kind {
             RecordType::Garmin => WEARABLE_DATA,
             _ => record(reference.kind),
@@ -139,23 +236,29 @@ pub(in crate::extension_host) fn sources(query: &Query) -> u32 {
     }
 }
 
-fn health_sources(manifest: &Manifest) -> u32 {
-    manifest.inputs.health.as_ref().map_or(0, |spec| {
-        spec.series.iter().fold(0, |set, kind| {
-            set | match kind {
-                HealthSeriesKind::Nutrition => MEALS,
-                HealthSeriesKind::Weight => WEIGHTS,
-                HealthSeriesKind::Body => WEIGHTS | BODY,
-                HealthSeriesKind::Garmin if wearable::integration_source(manifest).is_some() => {
-                    WEARABLE_OWN_DATA
+fn health_sources(manifest: &Manifest) -> SourceSet {
+    manifest
+        .inputs
+        .health
+        .as_ref()
+        .map_or(SourceSet::default(), |spec| {
+            spec.series.iter().fold(SourceSet::default(), |set, kind| {
+                set | match kind {
+                    HealthSeriesKind::Nutrition => MEALS,
+                    HealthSeriesKind::Weight => WEIGHTS,
+                    HealthSeriesKind::Body => WEIGHTS | BODY,
+                    HealthSeriesKind::Garmin
+                        if wearable::integration_source(manifest).is_some() =>
+                    {
+                        WEARABLE_OWN_DATA
+                    }
+                    HealthSeriesKind::Garmin => WEARABLE_DATA,
                 }
-                HealthSeriesKind::Garmin => WEARABLE_DATA,
-            }
+            })
         })
-    })
 }
 
-pub(in crate::extension_host) fn sources_for(query: &Query, manifest: &Manifest) -> u32 {
+pub(in crate::extension_host) fn sources_for(query: &Query, manifest: &Manifest) -> SourceSet {
     if matches!(query, Query::Health { .. }) {
         health_sources(manifest)
     } else {
@@ -165,10 +268,12 @@ pub(in crate::extension_host) fn sources_for(query: &Query, manifest: &Manifest)
 
 /// A package-wide observation is useful for custom compositions that read
 /// several independently granted resources. It uses the same source clocks.
-pub(in crate::extension_host) fn package_sources(owner: &crate::extension_host::Extension) -> u32 {
+pub(in crate::extension_host) fn package_sources(
+    owner: &crate::extension_host::Extension,
+) -> SourceSet {
     let granted = &owner.granted;
     let can = |permission| granted.contains(&permission);
-    let mut set = 0;
+    let mut set = SourceSet::default();
     if can(Permission::ReadFinance) {
         set |= JOURNAL;
     }
@@ -179,7 +284,7 @@ pub(in crate::extension_host) fn package_sources(owner: &crate::extension_host::
         || can(Permission::ReadAssetHistory)
         || can(Permission::ReadValuationRecords)
     {
-        set |= FINANCIAL | PRICES | ARCHIVE;
+        set |= financial() | PRICES | ARCHIVE;
     }
     if can(Permission::ReadValuationSnapshots) {
         set |= SNAPSHOTS;
@@ -188,12 +293,12 @@ pub(in crate::extension_host) fn package_sources(owner: &crate::extension_host::
         set |= sources(&Query::TodaySummary {});
     }
     if can(Permission::ReadRecords) {
-        set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | WEARABLE | EVENTS | DRAFTS;
+        set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | wearable() | EVENTS | DRAFTS;
     }
     if can(Permission::ReadReview) {
         set |= WEEK_START
-            | FINANCIAL
-            | HEALTH
+            | financial()
+            | health()
             | BUDGET
             | EVENTS
             | EVENT_KINDS
@@ -204,7 +309,7 @@ pub(in crate::extension_host) fn package_sources(owner: &crate::extension_host::
     }
     if can(Permission::ReadHealthSeries) {
         set |= health_sources(owner.manifest());
-        if set & WEARABLE_DATA != 0 {
+        if set.contains(WEARABLE_DATA) {
             set |= WEARABLE_STATUS | WEARABLE_COVERAGE;
         }
     }
@@ -265,11 +370,11 @@ pub(in crate::extension_host) fn changed(id: &str) {
 
 pub(in crate::extension_host) fn stamp(
     manifest: &Manifest,
-    sources: u32,
+    sources: SourceSet,
     domain: Memo<u64>,
 ) -> (u64, u64) {
     let data = domain.get();
-    let private = sources & PRIVATE != 0;
+    let private = sources.contains(PRIVATE);
     if !private && manifest.dependencies.is_empty() {
         return (data, 0);
     }
@@ -279,9 +384,9 @@ pub(in crate::extension_host) fn stamp(
 }
 
 #[derive(Clone, Default)]
-struct Revisions(HashMap<u32, Memo<u64>>);
+struct Revisions(HashMap<SourceSet, Memo<u64>>);
 
-pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
+pub(in crate::extension_host) fn revision(set: SourceSet) -> Memo<u64> {
     let revisions = global::<Revisions>();
     if let Some(revision) = revisions.with_untracked(|cache| cache.0.get(&set).copied()) {
         return revision;
@@ -289,145 +394,12 @@ pub(in crate::extension_host) fn revision(set: u32) -> Memo<u64> {
     let revision = Owner::detached().run(|| {
         let day = computed(clock::today);
         let lang = computed(|| crate::i18n::s().lang);
-        let height = (set & HEIGHT != 0).then(|| computed(settings::height_cm));
-        let week_start =
-            (set & WEEK_START != 0).then(|| computed(|| crate::i18n::s().week_start()));
-        let goal = (set & GOAL != 0).then(|| computed(settings::goal));
-        let weight_goal = (set & WEIGHT_GOAL != 0).then(|| computed(settings::goal_kg));
-        let reserve = (set & RESERVE != 0)
-            .then(|| computed(crate::extension_host::storage::publications::budget_reserve));
-        let budget = (set & BUDGET != 0).then(|| computed(finance::monthly_budget));
-        let favorites =
-            (set & FAVORITES != 0).then(|| computed(crate::features::health::favorites::any));
-        let model = (set & MODEL != 0).then(|| computed(|| settings::ready_account().is_some()));
-        let facts =
-            (set & EVENT_FACTS != 0).then(|| computed(crate::extension_host::reading_fact_state));
-        let garmin_data = (set & WEARABLE_DATA != 0).then(|| computed(wearable::snapshot));
-        let garmin_status = (set & WEARABLE_STATUS != 0).then(|| {
-            computed(|| {
-                (
-                    wearable::sync_state(),
-                    wearable::connected(),
-                    wearable::last_sync_ms(),
-                    wearable::progress(),
-                )
-            })
-        });
-        let wearable_coverage = (set & WEARABLE_COVERAGE != 0)
-            .then(|| computed(|| (wearable::connected(), wearable::review_coverage())));
-        let watched = (set & PRICES != 0).then(|| computed(catalog::watched));
-        let first_use = (set & TODAY_STATE != 0)
-            .then(|| computed(crate::features::review::today_projection::first_use));
+        let subscriptions = observers(set);
         computed(move || {
             day.get();
             lang.get();
-            let has = |source| set & source != 0;
-            if has(JOURNAL) {
-                finance::transactions_snapshot();
-            }
-            if has(ACCOUNTS) {
-                finance::accounts_snapshot();
-                finance::archived_accounts();
-                finance::checks_snapshot();
-                finance::purposes_snapshot();
-            }
-            if has(HOLDINGS) {
-                finance::holdings_snapshot();
-            }
-            if has(RATES) {
-                finance::rates_snapshot();
-            }
-            if let Some(watched) = watched {
-                watched.get();
-            }
-            if has(PRICES) {
-                clock::market_days();
-                market::price_provenance_revision();
-                market::rate_requests_snapshot();
-                crate::extension_host::effects::portfolio_quote_refresh();
-            }
-            if has(PRICE_JOBS) {
-                history::observe_price_jobs();
-            }
-            if has(ARCHIVE) {
-                history::revision();
-            }
-            if has(SNAPSHOTS) {
-                valuation::revision();
-            }
-            if has(MEALS) {
-                meals::observe_changes();
-                crate::features::dining::observe_changes();
-            }
-            if has(WEIGHTS) {
-                weights::observe_changes();
-            }
-            if let Some(source) = garmin_data {
-                source.get();
-            }
-            if let Some(source) = garmin_status {
-                source.get();
-            }
-            if let Some(source) = wearable_coverage {
-                source.get();
-            }
-            if has(WEARABLE_OWN_DATA) {
-                wearable::observe_sources();
-            }
-            if has(INTEGRATION_STATUS) {
-                crate::extension_host::capabilities::integrations::observe_status();
-            }
-            if has(BODY) {
-                body_metrics::observe_changes();
-            }
-            if let Some(height) = height {
-                height.get();
-            }
-            if let Some(week_start) = week_start {
-                week_start.get();
-            }
-            if let Some(goal) = goal {
-                goal.get();
-            }
-            if let Some(goal) = weight_goal {
-                goal.get();
-            }
-            if let Some(reserve) = reserve {
-                reserve.get();
-            }
-            if let Some(budget) = budget {
-                budget.get();
-            }
-            if let Some(model) = model {
-                model.get();
-            }
-            if let Some(favorites) = favorites {
-                favorites.get();
-            }
-            if has(DRAFTS) {
-                capture::observe_changes();
-                statement_import::generation();
-            }
-            if let Some(first_use) = first_use {
-                first_use.get();
-            }
-            if has(EVENTS) {
-                events::observe_records();
-            }
-            if has(EVENT_KINDS) {
-                events::enabled_kinds().with(|_| ());
-            }
-            if has(EVENT_FACTS) {
-                events::fact_kinds().with(|_| ());
-            }
-            if has(NOTES) {
-                notes::observe_changes();
-            }
-            if has(READING) {
-                review_reading::observe_changes();
-            }
-            if let Some(facts) = facts {
-                facts.get();
+            for observe in &subscriptions {
+                observe();
             }
             tick()
         })

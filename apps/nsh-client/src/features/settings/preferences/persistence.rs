@@ -5,6 +5,7 @@ use crate::{
     infrastructure::database::{RestoreSettings, Store},
 };
 use navi_finance::account::AccountKind;
+use navi_storage::TableSpec;
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 
@@ -146,5 +147,5 @@ pub(crate) fn prepare_restore(
 pub(crate) const STORE: Store = Store {
     export: prepare_export,
     restore: prepare_restore,
-    ..Store::new(&[("app_preferences", "id, body")])
+    ..Store::new(&[TableSpec::portable("app_preferences", "id, body")])
 };

@@ -285,25 +285,23 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
                     st.edit_undos.insert(key);
                 }
             });
-            let mut entries = Vec::new();
+            let mut changes = crate::app::changes::ChangeSet::default();
             for (original, next) in updates {
                 match next {
-                    Snapshot::Transaction(t) => entries.push(t),
-                    Snapshot::Meal(meal) => meals::publish_saved(meal),
+                    Snapshot::Transaction(t) => changes.finance.entries.push(t),
+                    Snapshot::Meal(meal) => changes.meals.push(meal),
                     Snapshot::Weight(w) => {
                         if let Snapshot::Weight(old) = original
                             && old.day != w.day
                         {
-                            weights::reflect_day(old.day);
+                            changes.weight_days.insert(old.day);
                         }
-                        weights::reflect_day(w.day);
+                        changes.weight_days.insert(w.day);
                     }
-                    Snapshot::Note { day, text } => notes::publish_saved(day, text),
+                    Snapshot::Note { day, text } => changes.notes.push((day, text)),
                 }
             }
-            if !entries.is_empty() {
-                finance::publish_edits(entries);
-            }
+            changes.publish(crate::app::changes::Operation::Edit);
         }
         publish(s);
     });

@@ -1,5 +1,6 @@
 //! Reminders: owner-confirmed rules checked on the phone, with no model call.
 //! The app plans the coming notices; Android only shows what was planned.
+use navi_storage::TableSpec;
 mod data;
 mod rule;
 mod schedule;
@@ -250,11 +251,11 @@ pub(crate) fn validate(c: &Connection) -> Result<(), String> {
 pub(crate) const STORE: Store = Store {
     validate,
     ..Store::new(&[
-        (
+        TableSpec::portable(
             "reminders",
             "id, rule, state, resume_on, muted_on, matched, created_at_ms",
         ),
-        ("reminder_events", "reminder, at, state, text"),
+        TableSpec::portable("reminder_events", "reminder, at, state, text"),
     ])
 };
 
