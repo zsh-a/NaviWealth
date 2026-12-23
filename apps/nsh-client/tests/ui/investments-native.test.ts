@@ -117,6 +117,9 @@ test("资产分布原地展开分析，转账和导入收进更多菜单", async
   await app.waitFor(byType);
   await app.wait(350);
   await app.screenshot(".nsh/portfolio-analysis.png");
+  await tap("id:extension-control-allocation-mode-member");
+  await app.waitFor("text:/^QQQ · USD/");
+  await app.screenshot(".nsh/portfolio-member.png");
   await tap(analysis);
   await app.waitFor(byType, { state: "gone" });
   await tap("id:extension-action-hide-amounts");
@@ -152,7 +155,9 @@ test("持仓排序再次点击切换升降序", async () => {
   await app.scroll("id:pane-assets", 240);
   await app.wait(400);
   await tap(value);
-  await app.waitFor(first + " >> text:国债ETF");
+  await app.waitFor(first + " >> text:QQQ");
+  await app.waitFor(first + " >> text:1 股");
+  expect(app.shows(first + " >> text:/Invesco/")).toBe(false);
   await app.waitFor("label:持仓排序: 市值 · 升序");
   await app.wait(350);
   await app.screenshot(".nsh/holding-value-ascending.png");
@@ -161,6 +166,10 @@ test("持仓排序再次点击切换升降序", async () => {
   await app.waitFor("label:持仓排序: 浮盈 · 降序");
   await app.wait(350);
   await app.screenshot(".nsh/holding-gain-descending.png");
+  await tap("id:extension-action-holding-1");
+  await app.waitFor("text:Invesco QQQ Trust, Series 1");
+  await app.wait(350);
+  await app.screenshot(".nsh/holding-us-detail.png");
 }, 120000);
 
 test("标的图表切换保留走势区间和 K 线粒度", async () => {

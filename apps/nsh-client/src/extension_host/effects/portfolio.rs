@@ -465,7 +465,7 @@ fn project_current(
         rates,
         &data.purposes,
         day,
-        |id| sources.binding(id).map(|b| b.market.clone()),
+        |id| sources.binding(id),
     )?)?;
     let checked_days = current::balance_dates(&data.entries, checks, day);
     let account_row = |account: &Account| {

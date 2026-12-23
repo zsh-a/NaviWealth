@@ -3,6 +3,7 @@
 
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
+    catalog::SecurityBinding,
     currency::{self, Currency, FxRate},
     holdings::{Position, Security},
 };
@@ -75,13 +76,13 @@ impl Allocation {
     /// Positive asset allocation from the exact same current balances and
     /// positions used by the native valuation. Missing rates are explicit;
     /// arithmetic failures never turn into fabricated empty allocations.
-    pub(crate) fn from_values(
+    pub(crate) fn from_values<'a>(
         balances: &BTreeMap<Account, i64>,
         positions: &[(Security, Position)],
         rates: &[FxRate],
         purposes: &BTreeMap<Account, AccountPurpose>,
         day: jiff::civil::Date,
-        market: impl Fn(&str) -> Option<String>,
+        binding: impl Fn(&str) -> Option<&'a SecurityBinding>,
     ) -> Result<Self, String> {
         let mut excluded: Vec<Currency> = Vec::new();
         let mut mark_excluded = |c: Currency| {
@@ -172,9 +173,13 @@ impl Allocation {
             if cny_amount <= 0 {
                 continue;
             }
+            let listing = binding(&security.id);
+            let name = listing
+                .filter(|b| b.market == "us_stock")
+                .map_or(&security.name, |b| &b.symbol);
             member(
-                format!("{} · {}", security.name, cur.code()),
-                market(&security.id).unwrap_or_else(|| "unbound".into()),
+                format!("{name} · {}", cur.code()),
+                listing.map_or_else(|| "unbound".into(), |b| b.market.clone()),
                 cny_amount,
             );
             type_buckets

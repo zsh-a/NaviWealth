@@ -96,12 +96,23 @@ function figure(row: Holding, held: boolean): string {
       : displayPrice(row.price_scaled, row.currency);
 }
 
+function title(row: Holding): string {
+  return row.binding?.market === "us_stock" ? row.binding.symbol : row.name;
+}
+
 function subtitle(row: Holding, held: boolean, hidden = false): string {
+  const binding = row.binding;
+  const quantity = () => {
+    const v = formatMillionths(row.quantity_scaled, true);
+    return binding?.market === "us_stock" || binding?.market === "hk_stock"
+      ? tr("%{v} 股", { v })
+      : tr("%{v} 份", { v });
+  };
   return [
-    row.binding?.symbol,
+    binding?.symbol !== title(row) ? binding?.symbol : "",
     held && row.basis === "cost" ? tr("成本估值") : "",
     row.currency !== "CNY" && !row.fx_day && held ? tr("缺少汇率") : "",
-    held && !hidden ? tr("%{v} 份", { v: formatMillionths(row.quantity_scaled, true) }) : "",
+    held && !hidden ? quantity() : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -120,8 +131,8 @@ function SecurityFigures(props: {
   return (
     <>
       <View style={{ flex: 1, minWidth: 0, gap: 2 }} sharedBounds={`asset:holding:${props.row.id}`}>
-        <Text style={{ ...textStyle("body"), color: p().ink, numberOfLines: 1 }}>
-          {props.row.name}
+        <Text style={{ ...textStyle("callout"), color: p().ink, numberOfLines: 2 }}>
+          {title(props.row)}
         </Text>
         <If when={subtitle(props.row, props.held, props.hidden)}>
           {(text) => (
@@ -168,7 +179,7 @@ export function HoldingRow(props: { row: Holding; index: number; today: string; 
   return (
     <Button
       testID={`extension-action-holding-${props.index}`}
-      accessibilityLabel={[props.row.name, subtitle(props.row, true, props.hidden), value()]
+      accessibilityLabel={[title(props.row), subtitle(props.row, true, props.hidden), value()]
         .filter(Boolean)
         .join(" · ")}
       onPress={() => action({ type: "open-holding", id: props.row.id })}
@@ -218,7 +229,7 @@ function WatchRow(props: {
   return (
     <SwipeActions
       id={`extension-action-watched-${props.index}`}
-      label={[props.row.name, props.row.binding?.symbol, price()].filter(Boolean).join(" · ")}
+      label={[title(props.row), subtitle(props.row, false), price()].filter(Boolean).join(" · ")}
       hint={tr("左滑或长按显示操作")}
       actions={actions()}
       open={props.open}

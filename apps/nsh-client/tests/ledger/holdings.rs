@@ -85,7 +85,8 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     app.fast_forward(Duration::from_secs(30))?;
     app.press_ready("label:Assets")?;
     app.wait_for("id:extension-action-holding-0 >> text:US$75.98")?;
-    holding(&mut app, "Ultra QQQ")?;
+    holding(&mut app, "QLD")?;
+    app.wait_for("text:Ultra QQQ")?;
     action(&mut app, "holding-more")?;
     app.press_ready("id:extension-action-price-sources")?;
     app.wait_for("text:Tencent quote · Nov 17")?;
@@ -586,16 +587,21 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
         }
     }
 
+    navi_finance::research::watch(&db, "s-qld").unwrap();
     let (mut app, _) = start_in(
         Some(dir.path()),
         storage.entries().into_iter().collect(),
         None,
     );
-    // Holdings arrive through trade cards now; renaming still catches a shared name live.
+    // Compact list labels must not replace the saved name used for edits.
     app.press_ready("label:Assets")?;
-    app.wait_for("text:ProShares UltraPro QQQ")?;
+    app.wait_for("text:QQQ")?;
+    app.wait_for("text:TQQQ")?;
+    app.wait_for("id:watched-securities >> text:QLD")?;
+    assert!(!app.shows("text:Invesco QQQ Trust, Series 1"));
     app.scroll("id:pane-assets", Points(260.0))?;
-    holding(&mut app, "ProShares UltraPro QQQ")?;
+    holding(&mut app, "TQQQ")?;
+    app.wait_for("text:ProShares UltraPro QQQ")?;
     // 5. Rename sheet catches duplicate names live before Save.
     action(&mut app, "holding-more")?;
     action(&mut app, "holding-edit")?;

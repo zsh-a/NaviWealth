@@ -140,17 +140,22 @@ pub(super) fn seed_investments(with_bars: bool) {
         .unwrap();
     }
     if with_bars {
-        use navi_finance::{catalog, history};
-        let bond = Security::new("demo-bond", "国债ETF").unwrap();
+        use navi_finance::{
+            catalog,
+            currency::{self, Currency, FxRate},
+            history,
+        };
+        let fund =
+            Security::new_in("demo-qqq", "Invesco QQQ Trust, Series 1", Currency::USD).unwrap();
         let day = clock::today();
         finance::add_trade(
-            Some(&bond),
+            Some(&fund),
             &Trade {
-                id: "demo-bond-entry".into(),
-                security: bond.id.clone(),
+                id: "demo-qqq-entry".into(),
+                security: fund.id.clone(),
                 at: day.plus_days(-12).0.at(12, 0, 0, 0),
                 kind: Kind::Opening,
-                quantity: 10 * navi_finance::holdings::SCALE,
+                quantity: navi_finance::holdings::SCALE,
                 price: 103 * navi_finance::holdings::SCALE,
                 amount: 0,
                 fee: 0,
@@ -159,7 +164,7 @@ pub(super) fn seed_investments(with_bars: bool) {
         )
         .unwrap();
         finance::set_quote(&Quote {
-            security: bond.id,
+            security: fund.id.clone(),
             day: day.0,
             price: 102 * navi_finance::holdings::SCALE,
         })
@@ -191,6 +196,26 @@ pub(super) fn seed_investments(with_bars: bool) {
             .collect::<Vec<_>>();
         crate::infrastructure::database::with(|c| {
             catalog::bind(c, &binding).unwrap();
+            catalog::bind(
+                c,
+                &catalog::SecurityBinding {
+                    security: fund.id,
+                    market: "us_stock".into(),
+                    symbol: "QQQ".into(),
+                    currency: "USD".into(),
+                },
+            )
+            .unwrap();
+            currency::save_rate(
+                c,
+                &FxRate {
+                    currency: Currency::USD,
+                    day: day.plus_days(-12).0,
+                    rate: 7_000_000,
+                    source: "manual".into(),
+                },
+            )
+            .unwrap();
             history::save_bars(c, &binding, &bars, now).unwrap();
         })
         .unwrap();

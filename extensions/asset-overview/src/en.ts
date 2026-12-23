@@ -436,6 +436,8 @@ export const en: Readonly<Record<string, string>> = {
   "7n6iyz": "Ascending",
   // 降序
   "6tei7p": "Descending",
+  // %{v} 股
+  "126tfwr": "%{v} shares",
   // %{v} 份
   nfpywf: "%{v} units",
   // 总资产
