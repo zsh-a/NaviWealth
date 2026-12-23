@@ -31,7 +31,7 @@ use crate::{
         nav::Route,
     },
     ui::{
-        Btn, Icon, Size, Type, Typo, color, compact,
+        Btn, Icon, IconBtn, Size, Type, Typo, color, compact,
         field::{field, inline_field, note, select_input, text_input},
         icon,
     },
@@ -603,20 +603,16 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
         .child(protocol)
         .child(url)
         .child(model_field)
-        .child(key)
+        .child(view().gap_1().child(key).child(
+            text(|| s().key_note).typo(Type::Subhead).text_color(color::muted()),
+        ))
         .child(options)
-        .child(test_row(test, run_test))
         .child(crate::ui::surface::reveal(
             help,
             text(|| copy("One request checks the model ID and tool calling. No tools run and no records or photos are sent. Image support is not tested.", "发送一次请求，核对模型 ID 和工具调用。不会执行工具或发送个人记录、照片，也不测试图片识别。"))
                 .typo(Type::Subhead).text_color(color::muted()),
-            crate::ui::surface::disclosure(help, || copy("What the test checks", "模型测试说明").into()),
-        ))
-        .child(
-            text(|| s().key_note)
-                .typo(Type::Caption)
-                .text_color(color::muted()),
-        );
+            test_row(test, run_test, help),
+        ));
     let footer = task_footer(
         view()
             .gap_2()
@@ -758,16 +754,14 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
         back,
         settings_kit::groups()
             .child(when(
-                move || saved().is_some(),
+                move || !dirty() && saved().is_some_and(|p| !p.is_ready() || active()),
                 move || {
                     status(
                         move || {
                             if saved().is_some_and(|p| !p.is_ready()) {
                                 copy("Needs setup", "需完善").into()
-                            } else if active() {
-                                copy("Current default", "当前默认").into()
                             } else {
-                                copy("Saved model", "已保存模型").into()
+                                copy("Current default", "当前默认").into()
                             }
                         },
                         move || {
@@ -788,10 +782,7 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
                         .text_color(color::caution())
                 },
             ))
-            .child(settings_kit::form_section(
-                || copy("Connection", "连接配置"),
-                form,
-            ))
+            .child(settings_kit::form_group().child(form))
             .child(dynamic(move || {
                 saved()
                     .filter(|profile| profile.account.service_key() == draft().service_key())
@@ -854,23 +845,37 @@ fn connection_result(line: String, glyph: Icon, tint: AdaptiveColor) -> View {
         )
 }
 
-fn test_row(test: Signal<Test>, run: impl Fn() + 'static) -> impl IntoElement {
+fn test_row(test: Signal<Test>, run: impl Fn() + 'static, help: Signal<bool>) -> impl IntoElement {
     view()
         .gap_2()
         .child(
-            Btn::tonal()
-                .size(Size::Small)
-                .icon(Icon::Refresh)
-                .label(move || {
-                    if matches!(test.get(), Test::Failed(_)) {
-                        copy("Test again", "重新测试").into()
-                    } else {
-                        s().test_model.into()
-                    }
-                })
-                .busy(move || test.get() == Test::Testing)
-                .on_press(run)
-                .self_start(),
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    Btn::tonal()
+                        .size(Size::Small)
+                        .icon(Icon::Refresh)
+                        .label(move || {
+                            if matches!(test.get(), Test::Failed(_)) {
+                                copy("Test again", "重新测试").into()
+                            } else {
+                                s().test_model.into()
+                            }
+                        })
+                        .busy(move || test.get() == Test::Testing)
+                        .on_press(run)
+                        .flex_shrink(1.0),
+                )
+                .child(
+                    IconBtn::new(Icon::Info, || {
+                        copy("What the test checks", "模型测试说明").into()
+                    })
+                    .on_press(move || help.update(|open| *open = !*open))
+                    .expanded(move || Some(help.get()))
+                    .flex_shrink_0(),
+                ),
         )
         .child(dynamic(move || {
             let state = test.get();

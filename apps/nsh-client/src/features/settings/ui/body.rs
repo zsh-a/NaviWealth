@@ -86,7 +86,17 @@ pub(crate) fn body_profile_page() -> NavPage {
     page(
         title,
         crate::features::settings::ui::kit::groups()
-            .child(form_section(|| s().body_profile, profile_form()))
+            .child(
+                view()
+                    .gap_2()
+                    .child(form_section(|| s().body_profile, profile_form()))
+                    .child(
+                        text(|| s().body_profile_note)
+                            .typo(Type::Subhead)
+                            .text_color(color::muted())
+                            .px_2(),
+                    ),
+            )
             .child(section(
                 || copy("Goals", "目标"),
                 view()
@@ -154,12 +164,7 @@ fn profile_form() -> impl IntoElement {
     };
     let date_error = move || date_value().is_err();
     view()
-        .gap_4()
-        .child(
-            text(|| s().body_profile_note)
-                .typo(Type::Subhead)
-                .text_color(color::muted()),
-        )
+        .gap_2()
         .child(
             view()
                 .gap_1()

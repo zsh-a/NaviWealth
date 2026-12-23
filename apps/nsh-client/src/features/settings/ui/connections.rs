@@ -52,14 +52,6 @@ pub(crate) fn status(
         )
 }
 
-fn search_summary() -> String {
-    if assistant::search_configured() {
-        "Brave"
-    } else {
-        s().not_set_up
-    }
-    .into()
-}
 pub(crate) fn search_row() -> impl IntoElement {
     entry_list_row(
         Icon::Search,
@@ -157,19 +149,18 @@ fn search_form(open: Signal<bool>) -> impl IntoElement {
     task_sheet(move || open.get(), back, || SheetMode::Compact,
         sheet_header(|| copy("Web search", "网页搜索").into(), None, || s().close.into(), back),
         view().gap_3()
-            .child(status(search_summary, color::muted))
             .child(secure_field(|| copy("Brave Search API key", "Brave Search API key"), key, show,
-                || copy("Optional API key", "可选 API 密钥").to_owned(), move || error.get().is_some()))
+                || copy("Optional", "可选").to_owned(), move || error.get().is_some()))
             .child(note(move || Some(match error.get().as_deref() {
                 Some("invalid_search_key") => copy("The key contains unsupported characters or is too long.", "密钥包含不支持的字符或过长。"),
                 Some(_) => copy("Could not save the key. Check device storage and try again.", "未能保存密钥，请检查设备存储后重试。"),
-                None => copy("The key stays on this device and is excluded from backups.", "密钥仅保存在本机，不进入备份。"),
+                None => copy("The key is stored locally and excluded from backups.", "密钥仅保存在本机，不进入备份。"),
             }.into()), move || error.get().is_some()))
             .child(when(move || !key.with(String::is_empty), move || {
                 Btn::ghost().label(|| copy("Clear key", "清除密钥").into())
                     .on_press(move || { key.set(String::new()); show.set(false); }).self_start()
             }))
-            .child(text(|| copy("Search terms go to Brave; the assistant is instructed to exclude private records. Opening links needs no key.", "搜索时关键词会发送至 Brave，助手被要求排除私人记录。打开网页链接无需密钥。"))
+            .child(text(|| copy("Brave receives search terms. The assistant is instructed to omit private records. Links open without a key.", "搜索词会发送给 Brave。助手应排除私人记录。打开链接无需密钥。"))
                 .typo(Type::Subhead).text_color(color::muted())),
         Btn::primary().label(|| copy("Save", "保存").into()).disabled(move || !dirty()).on_save(save))
 }

@@ -27,6 +27,10 @@ test("V5 model and backup credential decisions", async () => {
     await snap("model");
     await reveal(app, "label:Base URL", 540);
     await snap("model-save");
+    await app.press("label:What the test checks");
+    await app.waitFor("text:/^One request checks/");
+    await app.press("label:What the test checks");
+    await app.waitFor("text:/^One request checks/", { state: "gone" });
     await app.press("label:Back");
     await reveal(app, "text:Personal Agent", 540);
     await app.press("label:/^Storage & backup, /");

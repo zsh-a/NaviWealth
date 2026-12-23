@@ -94,15 +94,6 @@ impl Strings {
         }
     }
 
-    /// Running the newest release.
-    pub fn update_uptodate(&self, version: &str) -> String {
-        if self.zh() {
-            format!("已是最新 v{version}")
-        } else {
-            format!("Up to date · v{version}")
-        }
-    }
-
     /// The signed distance from a weight to the goal weight; positive is
     /// above the goal, negative below.
     pub fn to_goal(&self, delta_kg: f64) -> String {

@@ -208,7 +208,7 @@ fn independent_settings_pages_reflow_and_return_to_index_with_large_text() -> Re
         (
             "label:/^Version & updates, /",
             "Version & updates",
-            "text:Update",
+            "text:NaviWealth",
         ),
     ] {
         app.press_ready(row)?;

@@ -25,31 +25,81 @@ pub(crate) fn updates_row() -> impl IntoElement {
 pub(crate) fn updates_page() -> nsh_core::element::NavPage {
     crate::features::settings::ui::kit::page(
         || copy("Version & updates", "版本与更新"),
-        crate::features::settings::ui::kit::groups()
+        view()
+            .gap_4()
             .child(
                 view()
+                    .px_2()
                     .gap_1()
+                    .child(
+                        text("NaviWealth")
+                            .typo(Type::Headline)
+                            .text_color(color::muted()),
+                    )
                     .child(
                         text(|| format!("v{}", updates::current()))
                             .typo(Type::LargeTitle)
+                            .tabular_nums()
                             .text_color(color::ink()),
-                    )
-                    .child(
-                        text("NaviWealth")
-                            .typo(Type::Subhead)
-                            .text_color(color::muted()),
                     ),
             )
-            .child(crate::features::settings::ui::kit::form_section(
-                || s().update,
-                update_controls(),
-            )),
+            .child(update_controls()),
     )
 }
 
 fn update_controls() -> impl IntoElement {
     view()
+        .px_2()
         .gap_3()
+        .child(dynamic(move || {
+            let Some(release) = updates::latest() else {
+                return (updates::status() == Check::Idle
+                    && updates::checked_at_ms().is_some()
+                    && updates::enabled())
+                .then(|| {
+                    text(|| copy("Up to date", "已是最新版本"))
+                        .typo(Type::Headline)
+                        .text_color(color::ink())
+                        .into_element()
+                });
+            };
+            let (version, notes, url) = (
+                release.version.clone(),
+                release
+                    .notes
+                    .clone()
+                    .filter(|notes| !notes.trim().is_empty()),
+                release.url.clone(),
+            );
+            Some(
+                view()
+                    .gap_1()
+                    .child(
+                        text(move || s().update_found(&version))
+                            .typo(Type::Headline)
+                            .text_color(color::caution()),
+                    )
+                    .child(notes.map(|notes| {
+                        text(notes)
+                            .typo(Type::Subhead)
+                            .text_color(color::muted())
+                            .number_of_lines(6)
+                    }))
+                    .child(
+                        link()
+                            .href(url.clone())
+                            .title(|| SharedString::from(s().update))
+                            .min_h(px(crate::ui::theme::size::TOUCH))
+                            .justify_center()
+                            .child(
+                                text(|| s().update_open)
+                                    .typo(Type::Headline)
+                                    .text_color(color::accent_ink()),
+                            ),
+                    )
+                    .into_element(),
+            )
+        }))
         .child(when(
             || updates::checked_at_ms().is_none() && updates::enabled(),
             || {
@@ -74,49 +124,6 @@ fn update_controls() -> impl IntoElement {
                 .text_color(color::muted())
             },
         ))
-        .child(dynamic(move || {
-            let Some(release) = updates::latest() else {
-                return updates::checked_at_ms().map(|_| {
-                    text(move || s().update_uptodate(updates::current()))
-                        .typo(Type::Headline)
-                        .text_color(color::muted())
-                        .into_element()
-                });
-            };
-            let (version, notes, url) = (
-                release.version.clone(),
-                release.notes.clone().unwrap_or_default(),
-                release.url.clone(),
-            );
-            Some(
-                view()
-                    .gap_1()
-                    .child(
-                        text(move || s().update_found(&version))
-                            .typo(Type::Headline)
-                            .text_color(color::caution()),
-                    )
-                    .child(
-                        text(move || notes.clone())
-                            .typo(Type::Caption)
-                            .text_color(color::muted())
-                            .number_of_lines(6),
-                    )
-                    .child(
-                        link()
-                            .href(url.clone())
-                            .title(|| SharedString::from(s().update))
-                            .min_h(px(crate::ui::theme::size::TOUCH))
-                            .justify_center()
-                            .child(
-                                text(|| s().update_open)
-                                    .typo(Type::Body)
-                                    .text_color(color::ink()),
-                            ),
-                    )
-                    .into_element(),
-            )
-        }))
         .child(when(updates::enabled, || {
             Btn::tonal()
                 .size(Size::Small)
