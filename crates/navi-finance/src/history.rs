@@ -145,19 +145,26 @@ pub fn save_bars(
     {
         return Err(Error::Invalid);
     }
+    let mut newest = std::collections::HashMap::new();
+    if let (Some(from), Some(to)) = (
+        rows.iter().map(|row| row.day).min(),
+        rows.iter().map(|row| row.day).max(),
+    ) {
+        for old in revisions(&tx, b, from, to)? {
+            newest.insert((old.day, old.provider.clone()), old);
+        }
+    }
     let mut changed = 0;
     for row in rows {
         row.validate(b, now)?;
-        let old = revisions(&tx, b, row.day, row.day)?
-            .into_iter()
-            .rfind(|v| v.provider == row.provider);
-        if old.as_ref().is_some_and(|v| v.fetched_at > row.fetched_at) {
+        let old = newest.get(&(row.day, row.provider.clone()));
+        if old.is_some_and(|v| v.fetched_at > row.fetched_at) {
             continue;
         }
         if let Some(old) = old {
             let mut comparable = row.clone();
             comparable.fetched_at = old.fetched_at;
-            if comparable == old {
+            if comparable == *old {
                 continue;
             }
             if old.fetched_at == row.fetched_at {
@@ -165,6 +172,7 @@ pub fn save_bars(
             }
         }
         tx.execute("INSERT INTO finance_daily_bars(market,symbol,currency,provider,day,open,high,low,close,volume,fetched_at,received_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",params![row.market,row.symbol,row.currency,row.provider,row.day.to_string(),row.open,row.high,row.low,row.close,row.volume,row.fetched_at.to_string(),now.to_string()])?;
+        newest.insert((row.day, row.provider.clone()), row.clone());
         changed += 1;
     }
     market::valued_book(

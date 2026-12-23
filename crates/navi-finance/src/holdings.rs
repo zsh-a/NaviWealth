@@ -11,7 +11,7 @@ use crate::{
 };
 use jiff::civil::{Date, DateTime};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const SCALE: i64 = 1_000_000;
 pub const ACCOUNT_PREFIX: &str = "持仓·";
@@ -298,94 +298,141 @@ pub fn replay(
         .iter()
         .filter(|t| t.security == security.id && t.at.date() <= day)
         .collect();
-    ordered.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
-    let mut p = Position::default();
+    ordered.sort_by(|a, b| replay_order(a, b));
+    let mut position = Position::default();
     let mut entries = Vec::new();
     for t in ordered {
-        if t.id.is_empty() {
-            return Err(Error::Invalid);
-        }
-        let settlement = t.kind.settlement(t.quantity, t.price, t.amount, t.fee)?;
-        let mut postings = Vec::new();
-        let mut post = |a: Account, amount: i64| {
-            if amount != 0 {
-                postings.push(Posting { account: a, amount });
-            }
-        };
-        match t.kind {
-            Kind::Opening | Kind::Buy => {
-                if t.kind == Kind::Opening
-                    && (p.quantity != 0 || !entries.is_empty() || t.cash.is_some())
-                {
-                    return Err(Error::Invalid);
-                }
-                let from = if t.kind == Kind::Opening {
-                    defaults::opening().in_currency(security.currency())
-                } else {
-                    cash(t, security.currency())?
-                };
-                post(security.account.clone(), settlement);
-                post(from, -settlement);
-                p.quantity = p.quantity.checked_add(t.quantity).ok_or(Error::Overflow)?;
-                p.closed_at = None;
-                p.cost = p.cost.checked_add(settlement).ok_or(Error::Overflow)?;
-            }
-            Kind::Sell => {
-                if t.quantity > p.quantity {
-                    return Err(Error::Oversell);
-                }
-                let released = if t.quantity == p.quantity {
-                    p.cost
-                } else {
-                    rounded(
-                        i128::from(p.cost) * i128::from(t.quantity),
-                        i128::from(p.quantity),
-                    )?
-                };
-                let gain = settlement.checked_sub(released).ok_or(Error::Overflow)?;
-                post(cash(t, security.currency())?, settlement);
-                post(security.account.clone(), -released);
-                post(
-                    defaults::other_income().in_currency(security.currency()),
-                    -gain,
-                );
-                p.quantity -= t.quantity;
-                if p.quantity == 0 {
-                    p.closed_at = Some(t.at);
-                }
-                p.cost -= released;
-                p.realized = p.realized.checked_add(gain).ok_or(Error::Overflow)?;
-            }
-            Kind::Dividend => {
-                if p.quantity == 0 {
-                    return Err(Error::Invalid);
-                }
-                post(cash(t, security.currency())?, settlement);
-                post(
-                    defaults::other_income().in_currency(security.currency()),
-                    -settlement,
-                );
-                p.dividends = p.dividends.checked_add(settlement).ok_or(Error::Overflow)?;
-            }
-        }
-        let entry = Transaction {
-            expense_type: Default::default(),
-            category_corrected: false,
-            original_at: None,
-            time_unknown: false,
-            id: format!("trade:{}", t.id),
-            at: t.at,
-            payee: security.name.clone(),
-            note: String::new(),
-            source: Source::Investment {
-                trade_id: t.id.clone(),
-            },
-            postings,
-        };
-        entry.validate().map_err(crate::repository::Error::from)?;
+        let (next, entry) = apply(security, &position, entries.is_empty(), t)?;
+        position = next;
         entries.push(entry);
     }
-    Ok((p, entries))
+    Ok((position, entries))
+}
+fn replay_order(a: &Trade, b: &Trade) -> std::cmp::Ordering {
+    a.at.cmp(&b.at).then(a.id.cmp(&b.id))
+}
+/// The position after one more trade, and the journal entry it generates.
+fn apply(
+    security: &Security,
+    position: &Position,
+    first: bool,
+    t: &Trade,
+) -> Result<(Position, Transaction), Error> {
+    let mut p = position.clone();
+    if t.id.is_empty() {
+        return Err(Error::Invalid);
+    }
+    let settlement = t.kind.settlement(t.quantity, t.price, t.amount, t.fee)?;
+    let mut postings = Vec::new();
+    let mut post = |a: Account, amount: i64| {
+        if amount != 0 {
+            postings.push(Posting { account: a, amount });
+        }
+    };
+    match t.kind {
+        Kind::Opening | Kind::Buy => {
+            if t.kind == Kind::Opening && (p.quantity != 0 || !first || t.cash.is_some()) {
+                return Err(Error::Invalid);
+            }
+            let from = if t.kind == Kind::Opening {
+                defaults::opening().in_currency(security.currency())
+            } else {
+                cash(t, security.currency())?
+            };
+            post(security.account.clone(), settlement);
+            post(from, -settlement);
+            p.quantity = p.quantity.checked_add(t.quantity).ok_or(Error::Overflow)?;
+            p.closed_at = None;
+            p.cost = p.cost.checked_add(settlement).ok_or(Error::Overflow)?;
+        }
+        Kind::Sell => {
+            if t.quantity > p.quantity {
+                return Err(Error::Oversell);
+            }
+            let released = if t.quantity == p.quantity {
+                p.cost
+            } else {
+                rounded(
+                    i128::from(p.cost) * i128::from(t.quantity),
+                    i128::from(p.quantity),
+                )?
+            };
+            let gain = settlement.checked_sub(released).ok_or(Error::Overflow)?;
+            post(cash(t, security.currency())?, settlement);
+            post(security.account.clone(), -released);
+            post(
+                defaults::other_income().in_currency(security.currency()),
+                -gain,
+            );
+            p.quantity -= t.quantity;
+            if p.quantity == 0 {
+                p.closed_at = Some(t.at);
+            }
+            p.cost -= released;
+            p.realized = p.realized.checked_add(gain).ok_or(Error::Overflow)?;
+        }
+        Kind::Dividend => {
+            if p.quantity == 0 {
+                return Err(Error::Invalid);
+            }
+            post(cash(t, security.currency())?, settlement);
+            post(
+                defaults::other_income().in_currency(security.currency()),
+                -settlement,
+            );
+            p.dividends = p.dividends.checked_add(settlement).ok_or(Error::Overflow)?;
+        }
+    }
+    let entry = Transaction {
+        expense_type: Default::default(),
+        category_corrected: false,
+        original_at: None,
+        time_unknown: false,
+        id: format!("trade:{}", t.id),
+        at: t.at,
+        payee: security.name.clone(),
+        note: String::new(),
+        source: Source::Investment {
+            trade_id: t.id.clone(),
+        },
+        postings,
+    };
+    entry.validate().map_err(crate::repository::Error::from)?;
+    Ok((p, entry))
+}
+/// Market value of a quantity, unknown until a held security has a price.
+fn worth(quantity: i64, price: Option<i64>) -> Result<Option<Minor>, Error> {
+    if quantity == 0 {
+        return Ok(Some(0));
+    }
+    price.map(|price| gross(quantity, price)).transpose()
+}
+
+/// One security moving forward in time. Each trade and price is read once, so
+/// a day costs only what changed since the previous one.
+struct Running<'a> {
+    security: &'a Security,
+    trades: Vec<&'a Trade>,
+    quotes: Vec<&'a Quote>,
+    applied: usize,
+    priced: usize,
+    position: Position,
+}
+impl Running<'_> {
+    /// Value and cost at the end of `day`. Days must not go backwards.
+    fn on(&mut self, day: Date) -> Result<(Option<Minor>, Minor), Error> {
+        while let Some(t) = self.trades.get(self.applied).filter(|t| t.at.date() <= day) {
+            // A rejected trade stays next, so every later day reports it too.
+            self.position = apply(self.security, &self.position, self.applied == 0, t)?.0;
+            self.applied += 1;
+        }
+        self.priced += self.quotes[self.priced..]
+            .iter()
+            .take_while(|q| q.day <= day)
+            .count();
+        let price = self.priced.checked_sub(1).map(|i| self.quotes[i].price);
+        Ok((worth(self.position.quantity, price)?, self.position.cost))
+    }
 }
 fn cash(t: &Trade, currency: Currency) -> Result<Account, Error> {
     t.cash
@@ -414,32 +461,51 @@ impl Book {
     }
 
     pub fn validate_values(&self) -> Result<(), Error> {
-        for security in &self.securities {
-            let dates: std::collections::BTreeSet<_> = self
+        for mut holding in self.running() {
+            let days: BTreeSet<_> = holding
                 .trades
                 .iter()
-                .filter(|t| t.security == security.id)
                 .map(|t| t.at.date())
-                .chain(
-                    self.quotes
-                        .iter()
-                        .filter(|q| q.security == security.id)
-                        .map(|q| q.day),
-                )
+                .chain(holding.quotes.iter().map(|q| q.day))
                 .collect();
-            for day in dates {
-                self.position(security, day)?;
+            for day in days {
+                holding.on(day)?;
             }
         }
         Ok(())
     }
+    /// Every security before its first trade, in the book's order.
+    fn running(&self) -> Vec<Running<'_>> {
+        let mut trades = HashMap::<&str, Vec<&Trade>>::new();
+        for trade in &self.trades {
+            trades.entry(&trade.security).or_default().push(trade);
+        }
+        let mut quotes = HashMap::<&str, Vec<&Quote>>::new();
+        for quote in &self.quotes {
+            quotes.entry(&quote.security).or_default().push(quote);
+        }
+        self.securities
+            .iter()
+            .map(|security| {
+                let mut trades = trades.remove(security.id.as_str()).unwrap_or_default();
+                trades.sort_by(|a, b| replay_order(a, b));
+                // A stable sort keeps the last quote on same-day ties, as in position().
+                let mut quotes = quotes.remove(security.id.as_str()).unwrap_or_default();
+                quotes.sort_by_key(|q| q.day);
+                Running {
+                    security,
+                    trades,
+                    quotes,
+                    applied: 0,
+                    priced: 0,
+                    position: Position::default(),
+                }
+            })
+            .collect()
+    }
     /// One observed price per date, with the same date-tie precedence as `position`.
-    pub fn dated_prices(
-        &self,
-        security: &Security,
-        through: Date,
-    ) -> std::collections::BTreeMap<Date, i64> {
-        let mut prices = std::collections::BTreeMap::new();
+    pub fn dated_prices(&self, security: &Security, through: Date) -> BTreeMap<Date, i64> {
+        let mut prices = BTreeMap::new();
         for quote in self
             .quotes
             .iter()
@@ -451,29 +517,14 @@ impl Book {
     }
 
     pub fn position(&self, security: &Security, day: Date) -> Result<Position, Error> {
-        self.position_at_quotes(security, day, &self.quotes)
-    }
-
-    fn position_at_quotes(
-        &self,
-        security: &Security,
-        day: Date,
-        quotes: &[Quote],
-    ) -> Result<Position, Error> {
         let (mut p, _) = replay(security, &self.trades, day)?;
-        p.quote = quotes
+        p.quote = self
+            .quotes
             .iter()
             .filter(|q| q.security == security.id && q.day <= day)
             .max_by_key(|q| q.day)
             .cloned();
-        p.value = if p.quantity == 0 {
-            Some(0)
-        } else {
-            p.quote
-                .as_ref()
-                .map(|q| gross(p.quantity, q.price))
-                .transpose()?
-        };
+        p.value = worth(p.quantity, p.quote.as_ref().map(|q| q.price))?;
         Ok(p)
     }
     /// Daily valuations start at the first journal entry, using only information
@@ -515,7 +566,6 @@ impl Book {
         #[derive(Default)]
         struct Changes<'a> {
             entries: Vec<&'a Transaction>,
-            quotes: Vec<&'a Quote>,
             rates: Vec<&'a FxRate>,
         }
         let mut changes = BTreeMap::<Date, Changes>::new();
@@ -543,11 +593,7 @@ impl Book {
             if cancelled() {
                 return None;
             }
-            changes
-                .entry(quote.day.max(start))
-                .or_default()
-                .quotes
-                .push(quote);
+            changes.entry(quote.day.max(start)).or_default();
         }
         for rate in rates.iter().filter(|r| r.day <= last && r.rate > 0) {
             if cancelled() {
@@ -560,12 +606,11 @@ impl Book {
                 .push(rate);
         }
         // Only the opening bucket spans multiple dates. A stable sort keeps the
-        // input's last quote/rate on same-day ties, as in position() and rate_in().
+        // input's last rate on same-day ties, as in rate_in().
         if let Some(opening) = changes.get_mut(&start) {
-            opening.quotes.sort_by_key(|q| q.day);
             opening.rates.sort_by_key(|r| r.day);
         }
-        let mut marks: Vec<Quote> = vec![];
+        let mut holdings = self.running();
         let mut fx: Vec<FxRate> = vec![];
         let mut previous: Option<ValuedOverview> = None;
         std::iter::successors(Some(start), |day| day.tomorrow().ok())
@@ -578,10 +623,6 @@ impl Book {
                     for entry in changes.entries {
                         balances.add(entry);
                     }
-                    for quote in changes.quotes {
-                        marks.retain(|old| old.security != quote.security);
-                        marks.push(quote.clone());
-                    }
                     for rate in changes.rates {
                         fx.retain(|old| old.currency != rate.currency);
                         fx.push(rate.clone());
@@ -590,8 +631,11 @@ impl Book {
                 }
                 let value = match &previous {
                     Some(value) => Ok(value.clone()),
-                    None => self
-                        .value_balances(balances.balances(), day, &fx, &marks)
+                    None => holdings
+                        .iter_mut()
+                        .map(|holding| Ok((holding.security, holding.on(day)?)))
+                        .collect::<Result<Vec<_>, _>>()
+                        .and_then(|marks| value_balances(balances.balances(), day, &fx, marks))
                         .inspect(|value| previous = Some(value.clone())),
                 };
                 Some((day, value))
@@ -608,61 +652,68 @@ impl Book {
         rates: &[crate::currency::FxRate],
     ) -> Result<ValuedOverview, Error> {
         let balances = crate::journal::balances(entries.iter().filter(|t| t.at.date() <= day));
-        self.value_balances(balances, day, rates, &self.quotes)
+        let marks = self
+            .securities
+            .iter()
+            .map(|security| {
+                let p = self.position(security, day)?;
+                Ok((security, (p.value, p.cost)))
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        value_balances(balances, day, rates, marks)
     }
+}
 
-    fn value_balances(
-        &self,
-        mut balances: BTreeMap<Account, Minor>,
-        day: Date,
-        rates: &[FxRate],
-        quotes: &[Quote],
-    ) -> Result<ValuedOverview, Error> {
-        for security in &self.securities {
-            let p = self.position_at_quotes(security, day, quotes)?;
-            if let Some(value) = p.value {
-                let balance = balances.entry(security.account.clone()).or_default();
-                *balance = balance
-                    .checked_add(value.checked_sub(p.cost).ok_or(Error::Overflow)?)
-                    .ok_or(Error::Overflow)?;
-            }
+/// Replace each security's cost with its value, then convert every currency.
+fn value_balances(
+    mut balances: BTreeMap<Account, Minor>,
+    day: Date,
+    rates: &[FxRate],
+    marks: Vec<(&Security, (Option<Minor>, Minor))>,
+) -> Result<ValuedOverview, Error> {
+    for (security, (value, cost)) in marks {
+        if let Some(value) = value {
+            let balance = balances.entry(security.account.clone()).or_default();
+            *balance = balance
+                .checked_add(value.checked_sub(cost).ok_or(Error::Overflow)?)
+                .ok_or(Error::Overflow)?;
         }
-        let mut totals = std::collections::BTreeMap::<Currency, (i128, i128)>::new();
-        for (account, value) in balances {
-            let total = totals.entry(account.currency()).or_default();
-            match account.kind() {
-                AccountKind::Assets => total.0 += i128::from(value),
-                AccountKind::Liabilities => total.1 -= i128::from(value),
-                _ => {}
-            }
-        }
-        let (mut assets, mut debt) = (0_i128, 0_i128);
-        let mut missing = Vec::new();
-        for (currency, (a, d)) in totals {
-            if a == 0 && d == 0 {
-                continue;
-            }
-            let Some(rate) = crate::currency::rate_in(rates, currency, day) else {
-                missing.push(currency);
-                continue;
-            };
-            let convert = |v| {
-                crate::currency::convert_to_cny(
-                    i64::try_from(v).map_err(|_| Error::Overflow)?,
-                    rate.rate,
-                )
-                .map_err(|_| Error::Overflow)
-            };
-            assets += i128::from(convert(a)?);
-            debt += i128::from(convert(d)?);
-        }
-        Ok(ValuedOverview {
-            snapshot: assets::Snapshot {
-                assets: i64::try_from(assets).map_err(|_| Error::Overflow)?,
-                debt: i64::try_from(debt).map_err(|_| Error::Overflow)?,
-                net: i64::try_from(assets - debt).map_err(|_| Error::Overflow)?,
-            },
-            missing,
-        })
     }
+    let mut totals = BTreeMap::<Currency, (i128, i128)>::new();
+    for (account, value) in balances {
+        let total = totals.entry(account.currency()).or_default();
+        match account.kind() {
+            AccountKind::Assets => total.0 += i128::from(value),
+            AccountKind::Liabilities => total.1 -= i128::from(value),
+            _ => {}
+        }
+    }
+    let (mut assets, mut debt) = (0_i128, 0_i128);
+    let mut missing = Vec::new();
+    for (currency, (a, d)) in totals {
+        if a == 0 && d == 0 {
+            continue;
+        }
+        let Some(rate) = crate::currency::rate_in(rates, currency, day) else {
+            missing.push(currency);
+            continue;
+        };
+        let convert = |v| {
+            crate::currency::convert_to_cny(
+                i64::try_from(v).map_err(|_| Error::Overflow)?,
+                rate.rate,
+            )
+            .map_err(|_| Error::Overflow)
+        };
+        assets += i128::from(convert(a)?);
+        debt += i128::from(convert(d)?);
+    }
+    Ok(ValuedOverview {
+        snapshot: assets::Snapshot {
+            assets: i64::try_from(assets).map_err(|_| Error::Overflow)?,
+            debt: i64::try_from(debt).map_err(|_| Error::Overflow)?,
+            net: i64::try_from(assets - debt).map_err(|_| Error::Overflow)?,
+        },
+        missing,
+    })
 }

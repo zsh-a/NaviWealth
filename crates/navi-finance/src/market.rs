@@ -9,6 +9,7 @@ use jiff::{
 };
 use navi_storage::sqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 pub const TABLES: &[&str] = &["finance_market_quotes"];
 #[derive(Debug, thiserror::Error)]
@@ -309,37 +310,68 @@ pub fn load(c: &Connection) -> Result<Vec<MarketQuote>, Error> {
 }
 /// False means an older asynchronous result was ignored, preserving the newer mark.
 pub fn save(c: &Connection, q: &MarketQuote, now: Timestamp) -> Result<bool, Error> {
+    save_together(c, std::slice::from_ref(q), now)?
+        .pop()
+        .ok_or(Error::Invalid)?
+}
+
+/// Commit one refresh and check its valuations once. Each quote keeps its own result.
+pub fn save_all(
+    c: &Connection,
+    quotes: &[MarketQuote],
+    now: Timestamp,
+) -> Vec<Result<bool, Error>> {
+    // One price outside the supported range must not reject the others.
+    save_together(c, quotes, now)
+        .unwrap_or_else(|_| quotes.iter().map(|q| save(c, q, now)).collect())
+}
+
+fn save_together(
+    c: &Connection,
+    quotes: &[MarketQuote],
+    now: Timestamp,
+) -> Result<Vec<Result<bool, Error>>, Error> {
     let tx = c.unchecked_transaction()?;
-    let binding = catalog::bindings(&tx)
-        .map_err(|_| Error::Invalid)?
-        .into_iter()
-        .find(|b| b.security == q.security)
-        .ok_or(Error::Invalid)?;
-    q.validate(&binding, now)?;
-    if load(&tx)?
-        .iter()
-        .filter(|old| old.security == q.security)
-        .any(|old| {
-            old.observed_at > q.observed_at
-                || (old.observed_at == q.observed_at && old.fetched_at >= q.fetched_at)
-        })
-    {
-        return Ok(false);
+    let bindings = catalog::bindings(&tx).map_err(|_| Error::Invalid)?;
+    let mut saved = load(&tx)?;
+    let mut results = Vec::with_capacity(quotes.len());
+    for q in quotes {
+        let checked = bindings
+            .iter()
+            .find(|b| b.security == q.security)
+            .ok_or(Error::Invalid)
+            .and_then(|binding| q.validate(binding, now));
+        if let Err(error) = checked {
+            results.push(Err(error));
+            continue;
+        }
+        let stale = saved.iter().any(|old| {
+            old.security == q.security
+                && (old.observed_at, old.fetched_at) >= (q.observed_at, q.fetched_at)
+        });
+        if !stale {
+            insert(&tx, q)?;
+            saved.push(q.clone());
+        }
+        results.push(Ok(!stale));
     }
+    if results.iter().any(|result| matches!(result, Ok(true))) {
+        validate(&tx)?;
+        tx.commit()?;
+    }
+    Ok(results)
+}
+
+fn insert(tx: &Connection, q: &MarketQuote) -> Result<(), Error> {
     tx.execute("INSERT INTO finance_market_quotes(security,symbol,currency,provider,price,observed_at,fetched_at,previous_close_only,day) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(security,day) DO UPDATE SET symbol=excluded.symbol,currency=excluded.currency,provider=excluded.provider,price=excluded.price,observed_at=excluded.observed_at,fetched_at=excluded.fetched_at,previous_close_only=excluded.previous_close_only", params![q.security,q.symbol,q.currency,q.provider,q.price,q.observed_at.to_string(),q.fetched_at.to_string(),q.previous_close_only,q.day().to_string()])?;
     crate::history::record(
-        &tx,
+        tx,
         "market_quote",
         &q.security,
         &q.day().to_string(),
         &serde_json::to_value(q).map_err(|_| Error::Invalid)?,
     )?;
-    let book = crate::holdings::store::load(&tx).map_err(|_| Error::Invalid)?;
-    valued_book(&tx, book)?
-        .validate_values()
-        .map_err(|_| Error::Invalid)?;
-    tx.commit()?;
-    Ok(true)
+    Ok(())
 }
 /// Keep all dated marks. Manual marks win a date tie; historical valuations
 /// can only see quotes whose trading day has already occurred.
@@ -352,30 +384,36 @@ pub fn valued_book_with_quotes(
     mut book: Book,
     market: &[MarketQuote],
 ) -> Result<Book, Error> {
-    let mut quotes = market
-        .iter()
-        .map(|q| {
-            let day = q.day();
-            Quote {
-                security: q.security.clone(),
-                day,
-                price: q.price,
-            }
-        })
-        .collect::<Vec<_>>();
     // Final raw daily closes supersede a sampled intraday mark on the same date.
+    let mut closed = HashMap::<String, HashSet<Date>>::new();
+    let mut closes = Vec::new();
     for binding in catalog::bindings(c).map_err(|_| Error::Invalid)? {
+        let days = closed.entry(binding.security.clone()).or_default();
         for bar in
             crate::history::bars(c, &binding, Date::MIN, Date::MAX).map_err(|_| Error::Invalid)?
         {
-            quotes.retain(|q| q.security != binding.security || q.day != bar.day);
-            quotes.push(Quote {
+            days.insert(bar.day);
+            closes.push(Quote {
                 security: binding.security.clone(),
                 day: bar.day,
                 price: bar.close,
             });
         }
     }
+    let mut quotes = market
+        .iter()
+        .map(|q| Quote {
+            security: q.security.clone(),
+            day: q.day(),
+            price: q.price,
+        })
+        .filter(|q| {
+            closed
+                .get(&q.security)
+                .is_none_or(|days| !days.contains(&q.day))
+        })
+        .collect::<Vec<_>>();
+    quotes.append(&mut closes);
     quotes.extend(book.quotes);
     book.quotes = quotes;
     Ok(book)

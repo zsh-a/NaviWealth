@@ -125,16 +125,18 @@ pub(crate) fn validate_loaded(
             return Err(Error::Cash);
         }
     }
+    // Entry ids are unique in both the journal and the replay.
+    let mut expected: HashMap<_, _> = generated.iter().map(|g| (g.id.as_str(), g)).collect();
     for entry in entries {
         if matches!(entry.source, Source::Investment { .. }) {
-            if !generated.contains(entry) {
+            if expected.remove(entry.id.as_str()) != Some(entry) {
                 return Err(Error::Invalid);
             }
         } else if entry.postings.iter().any(|p| p.account.is_holding()) {
             return Err(Error::Invalid);
         }
     }
-    if generated.iter().any(|g| !entries.contains(g)) {
+    if !expected.is_empty() {
         return Err(Error::Invalid);
     }
     Ok(())

@@ -410,21 +410,15 @@ async fn update(
         let requested = quotes.len();
         match blocking(move || fetch(quotes)).await {
             Ok(Ok(rows)) if generation() == epoch => {
-                let mut failed = rows.len() != requested;
-                for (_, result) in rows {
-                    match result.and_then(|q| {
-                        db::with(|c| market::save(c, &q, jiff::Timestamp::now()))
-                            .ok_or("database unavailable")?
-                            .map_err(|e| e.to_string())
-                    }) {
-                        Ok(saved) => changed |= saved,
-                        Err(_) => failed = true,
-                    }
-                }
-                quote_result = Some(if failed {
-                    QuoteRefresh::Failed
-                } else {
+                let received: Vec<_> = rows.into_iter().filter_map(|(_, q)| q.ok()).collect();
+                let saved = db::with(|c| market::save_all(c, &received, jiff::Timestamp::now()))
+                    .unwrap_or_default();
+                changed = saved.iter().any(|result| matches!(result, Ok(true)));
+                let accepted = saved.iter().filter(|result| result.is_ok()).count();
+                quote_result = Some(if accepted == requested {
                     QuoteRefresh::Ready
+                } else {
+                    QuoteRefresh::Failed
                 });
             }
             _ => {

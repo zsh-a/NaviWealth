@@ -462,6 +462,88 @@ fn daily_range_matches_individual_valuations_across_changes_gaps_and_overflow() 
     }
 }
 
+/// The range and the validation move forward once; `position` replays from the
+/// start. They must agree, including after a rejected or unrepresentable trade.
+#[test]
+fn moving_forward_matches_a_full_replay_for_random_books() {
+    let mut state = 7_u64;
+    let mut random = |bound: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % bound
+    };
+    let (mut valid, mut invalid) = (0, 0);
+    for round in 0..300 {
+        let mut book = Book::default();
+        let mut entries = vec![];
+        for id in ["a", "b", "c"] {
+            let security = Security::new(id, id).unwrap();
+            for index in 0..random(7) {
+                let kind = [Kind::Buy, Kind::Buy, Kind::Sell, Kind::Dividend][random(4) as usize];
+                let mut row = trade(
+                    &format!("{id}{index}"),
+                    kind,
+                    &(1 + random(4)).to_string(),
+                    "10",
+                    0,
+                    1 + random(20) as i8,
+                );
+                row.security = id.into();
+                row.cash = Some(cash());
+                if kind == Kind::Dividend {
+                    (row.quantity, row.price, row.amount) = (0, 0, 100);
+                }
+                book.trades.push(row);
+            }
+            for _ in 0..random(9) {
+                book.quotes.push(Quote {
+                    security: id.into(),
+                    day: date(2026, 11, 1 + random(20) as i8),
+                    price: if round % 5 == 0 && random(6) == 0 {
+                        i64::MAX
+                    } else {
+                        (1 + random(30) as i64) * holdings::SCALE
+                    },
+                });
+            }
+            if let Ok((_, generated)) =
+                holdings::replay(&security, &book.trades, date(2026, 11, 30))
+            {
+                entries.extend(generated);
+            }
+            book.securities.push(security);
+        }
+        for (day, actual) in
+            book.valuation_range(&entries, &[], date(2026, 11, 3), date(2026, 11, 22))
+        {
+            assert_eq!(
+                actual.map_err(|e| e.to_string()),
+                book.overview_with_rates(&entries, day, &[])
+                    .map_err(|e| e.to_string()),
+                "round {round}, {day}"
+            );
+        }
+        let expected = book.securities.iter().try_for_each(|security| {
+            (1..=20).try_for_each(|day| book.position(security, date(2026, 11, day)).map(|_| ()))
+        });
+        if expected.is_ok() {
+            valid += 1;
+        } else {
+            invalid += 1;
+        }
+        assert_eq!(
+            book.validate_values().map_err(|e| e.to_string()),
+            expected.map_err(|e| e.to_string()),
+            "round {round}"
+        );
+    }
+    assert!(
+        valid > 30 && invalid > 30,
+        "{valid} valid, {invalid} invalid"
+    );
+}
+
 #[test]
 fn trade_update_restore_rename_and_quote_withdrawal_preserve_invariants() {
     use navi_finance::holdings::SCALE;

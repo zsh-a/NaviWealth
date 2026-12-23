@@ -118,6 +118,82 @@ fn dated_network_marks_and_manual_ties_preserve_historical_values() {
 }
 
 #[test]
+fn one_refresh_keeps_good_quotes_when_another_is_stale_mismatched_or_overflowing() {
+    let (c, _) = fixture();
+    let other = Security::new("other", "Other").unwrap();
+    let tx = c.unchecked_transaction().unwrap();
+    store::insert_security(&tx, &other).unwrap();
+    catalog::bind(
+        &tx,
+        &SecurityBinding {
+            security: other.id.clone(),
+            market: "cn_a".into(),
+            symbol: "600519".into(),
+            currency: "CNY".into(),
+        },
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let now = ts("2026-11-15T10:00:00Z");
+    let watched = |day, price| MarketQuote {
+        security: other.id.clone(),
+        symbol: "600519.SH".into(),
+        ..quote(day, price)
+    };
+    let outcome = |quotes: &[MarketQuote]| {
+        market::save_all(&c, quotes, now)
+            .into_iter()
+            .map(Result::ok)
+            .collect::<Vec<_>>()
+    };
+    // Later rows see what the same refresh already saved.
+    assert_eq!(
+        outcome(&[
+            quote(12, 5_000_000),
+            quote(11, 4_000_000),
+            quote(13, 0),
+            watched(12, 9_000_000),
+        ]),
+        [Some(true), Some(false), None, Some(true)]
+    );
+    let cash = navi_finance::account::Account::parse("资产:Cash").unwrap();
+    repository::create_account(&c, &cash).unwrap();
+    let buy = Trade {
+        id: "more".into(),
+        security: "etf".into(),
+        at: date(2026, 11, 12).at(12, 0, 0, 0),
+        kind: Kind::Buy,
+        quantity: 20_000_000_000,
+        price: 4_000_000,
+        amount: 0,
+        fee: 0,
+        cash: Some(cash),
+    };
+    store::add_trade(&c, None, &buy, date(2026, 11, 15)).unwrap();
+    // The held price overflows its position; the watched one still commits.
+    assert_eq!(
+        outcome(&[quote(13, i64::MAX), watched(13, 9_100_000)]),
+        [None, Some(true)]
+    );
+    let saved: Vec<_> = market::load(&c)
+        .unwrap()
+        .into_iter()
+        .map(|q| (q.security, q.price))
+        .collect();
+    assert_eq!(
+        saved,
+        [
+            ("etf", 5_000_000),
+            ("other", 9_000_000),
+            ("other", 9_100_000)
+        ]
+        .map(|(id, price)| (id.to_owned(), price))
+    );
+    assert_eq!(market::save_all(&c, &[], now).len(), 0);
+    market::validate(&c).unwrap();
+}
+
+#[test]
 fn increasing_quantity_cannot_commit_an_overflowing_network_valuation() {
     let (c, _) = fixture();
     let now = ts("2026-11-15T10:00:00Z");

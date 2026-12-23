@@ -39,6 +39,8 @@ Migration 12 separates local occurrence time from capture time. Meals and weight
 
 [Migration 16](../../apps/nsh-client/src/infrastructure/database/schema/investments.sql) stores watch membership separately from trades, and dated investment notes with shared attachment links. An untraded listing reuses the same security and binding when a trade is later added. Only positions with a nonzero quantity enter current allocation.
 
+One price refresh commits as a batch and checks the resulting valuations once; a rejected quote does not hold back the others. Daily valuations and that check [move forward](../../crates/navi-finance/src/holdings.rs) through trades and prices, applying each one once. Never replay the whole history for every day.
+
 [Portfolio performance](../../crates/navi-finance/src/performance.rs) uses integer minor units and fixed-point daily returns. Day-start deposits and day-end withdrawals exclude settlement cash from the securities portfolio. Rates and prices use observations no later than the valuation date. XIRR uses actual days and a 365-day year for conventional cash flows. Only the chart is sampled.
 
 ### Reminders
