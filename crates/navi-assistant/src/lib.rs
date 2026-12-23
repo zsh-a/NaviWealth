@@ -160,10 +160,29 @@ impl Default for Limits {
 }
 
 /// What to do after a successful tool result. Failures always allow correction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Completion {
     Continue,
     EndTurn,
+    /// Resolve a nested call against these targets, inheriting their completion policy.
+    Dispatch(Arc<[ToolSpec]>),
+}
+
+impl Completion {
+    fn target(&self, args: &Value) -> Option<&ToolSpec> {
+        let Self::Dispatch(targets) = self else {
+            return None;
+        };
+        let name = args.get("name")?.as_str()?;
+        targets.iter().find(|t| t.name == name)
+    }
+
+    fn ends_turn(&self, args: &Value) -> bool {
+        matches!(self, Self::EndTurn)
+            || self
+                .target(args)
+                .is_some_and(|t| t.completion == Self::EndTurn)
+    }
 }
 
 /// Transport ceiling, large enough for the full extension registry plus
@@ -172,7 +191,7 @@ pub const MAX_TOOLS: usize = 128;
 /// Bound the result before counting a host call as successful.
 pub const MAX_TOOL_RESULT_BYTES: usize = 64_000;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolSpec {
     pub completion: Completion,
     pub name: String,

@@ -197,7 +197,7 @@ fn responses_choice_and_native_reasoning_survive_restart_and_image_followup() ->
             json!({"id":"fc_call_1","type":"function_call","call_id":"call_1","name":"ask_user","arguments":request.to_string(),"status":"completed"}),
         ]),
         Reply::Responses(vec![
-            json!({"id":"fc_call_2","type":"function_call","call_id":"call_2","name":"propose_record","arguments":proposal(vec![meal]).to_string(),"status":"completed"}),
+            json!({"id":"fc_call_2","type":"function_call","call_id":"call_2","name":"call_tool","arguments":json!({"name":"propose_record","arguments":proposal(vec![meal])}).to_string(),"status":"completed"}),
         ]),
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), model.account(), None);

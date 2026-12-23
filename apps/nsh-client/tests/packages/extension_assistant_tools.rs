@@ -50,11 +50,14 @@ fn ask(app: &mut Headless, question: &str, answer: &str) -> Result<(), String> {
     app.press_ready("label:Back")
 }
 fn advertised(request: &Value, name: &str) -> bool {
-    request["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|tool| tool["function"]["name"] == name)
+    request["tools"].as_array().unwrap().iter().any(|tool| {
+        tool["function"]["name"] == "call_tool"
+            && tool["function"]["parameters"]["properties"]["name"]["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == name)
+    })
 }
 fn result(request: &Value, id: &str) -> String {
     request["messages"]

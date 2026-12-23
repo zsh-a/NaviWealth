@@ -210,6 +210,50 @@ async fn cancellation_closes_pending_tool_and_never_reexecutes_it_on_resume() {
 }
 
 #[tokio::test]
+async fn dispatcher_checks_the_target_on_the_last_request() {
+    for target in ["lookup", "proposal"] {
+        let provider = FauxProvider::new(FauxScript::new().with_tool_call(
+            "call_tool",
+            json!({"name":target,"arguments":{"query":"test"}}),
+        ));
+        let spec = ToolSpec {
+            name: "call_tool".into(),
+            parameters: json!({"type":"object"}),
+            completion: crate::Completion::Dispatch(Arc::from([
+                tool(),
+                ToolSpec {
+                    name: "proposal".into(),
+                    completion: crate::Completion::EndTurn,
+                    ..tool()
+                },
+            ])),
+            description: "Invoke one tool".into(),
+        };
+        let result = execute(
+            provider.default_model().clone(),
+            provider,
+            "help".into(),
+            Limits {
+                max_turns: 1,
+                ..Limits::default()
+            },
+            vec![],
+            "Run".into(),
+            vec![spec],
+            handler(),
+            events().0,
+            CancellationToken::new(),
+        )
+        .await;
+        if target == "proposal" {
+            assert_eq!(result.unwrap().requests, 1);
+        } else {
+            assert_eq!(result.unwrap_err(), "assistant_step_limit");
+        }
+    }
+}
+
+#[tokio::test]
 async fn turn_budget_stops_loop_without_losing_completed_tool() {
     let provider = FauxProvider::new(
         FauxScript::new()

@@ -322,6 +322,17 @@ fn read_request(stream: &mut TcpStream, responses: bool) -> (Value, Option<Strin
     }
 }
 
+fn function(name: &str, args: Value) -> Value {
+    if matches!(
+        name,
+        "find_actions" | "prepare_actions" | "ask_user" | "check_connection"
+    ) {
+        json!({"name":name,"arguments":args.to_string()})
+    } else {
+        json!({"name":"call_tool","arguments":json!({"name":name,"arguments":args}).to_string()})
+    }
+}
+
 fn sse(reply: Reply) -> String {
     let mut thinking = None;
     let reply = match reply {
@@ -334,13 +345,13 @@ fn sse(reply: Reply) -> String {
     let (delta, finish) = match reply {
         Reply::Tool(id, name, args) => (
             json!({"role":"assistant","tool_calls":[{
-                "index":0,"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}
+                "index":0,"id":id,"type":"function","function":function(name,args)
             }]}),
             "tool_calls",
         ),
         Reply::Text(text) => (json!({"role":"assistant","content":text}), "stop"),
         Reply::Batch(calls) => (
-            json!({"role":"assistant","tool_calls":calls.into_iter().enumerate().map(|(index,(id,name,args))|json!({"index":index,"id":id,"type":"function","function":{"name":name,"arguments":args.to_string()}})).collect::<Vec<_>>()}),
+            json!({"role":"assistant","tool_calls":calls.into_iter().enumerate().map(|(index,(id,name,args))|json!({"index":index,"id":id,"type":"function","function":function(name,args)})).collect::<Vec<_>>()}),
             "tool_calls",
         ),
         Reply::Wait

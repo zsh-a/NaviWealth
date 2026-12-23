@@ -93,11 +93,13 @@ impl Progress {
             AgentEvent::ToolExecutionStart {
                 tool_call_id,
                 tool_name,
+                args,
                 ..
             } => {
                 diagnostics.stage("started", "assistant.tool");
                 self.new_reply = true;
-                let label = assistant_tools::label(&tool_name);
+                let (tool_name, _) = assistant_tools::target(&tool_name, &args);
+                let label = assistant_tools::label(tool_name);
                 state().update(|s| {
                     if let Some(session) = s.sessions.iter_mut().find(|v| v.id == session_id)
                         && let Some(attempt) = session
@@ -106,7 +108,7 @@ impl Progress {
                             .rev()
                             .find(|m| m.id == activity_message)
                     {
-                        store::mark_tool_running(&mut attempt.run_steps, &tool_call_id, &tool_name);
+                        store::mark_tool_running(&mut attempt.run_steps, &tool_call_id, tool_name);
                     }
                     s.activity = label;
                 });

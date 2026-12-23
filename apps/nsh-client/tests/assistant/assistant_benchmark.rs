@@ -165,17 +165,33 @@ fn run_case(
         .iter()
         .filter(|v| v["kind"] == "tool_result")
         .collect::<Vec<_>>();
-    let names = results
-        .iter()
-        .filter_map(|v| v["toolName"].as_str())
-        .collect::<Vec<_>>();
+    // Match the result to its own assistant round: call IDs may repeat across turns.
+    let mut names = Vec::new();
+    for batch in history.chunk_by(|_, next| next["kind"] == "tool_result") {
+        for result in &batch[1..] {
+            let name = result["toolName"].as_str().ok_or("missing_tool_name")?;
+            names.push(if name == "call_tool" {
+                batch[0]["content"]
+                    .as_array()
+                    .and_then(|blocks| {
+                        blocks
+                            .iter()
+                            .find(|b| b["name"] == name && b["id"] == result["toolCallId"])
+                    })
+                    .and_then(|b| b["arguments"]["name"].as_str())
+                    .ok_or("missing_tool_target")?
+            } else {
+                name
+            });
+        }
+    }
     let errors = results.iter().filter(|v| v["isError"] == true).count();
     let tools_ok = (!case.tools.is_empty() || names.is_empty())
         && case.tools.iter().all(|name| names.contains(name))
         && errors == 0
-        && !names
-            .iter()
-            .any(|name| !case.tools.contains(name) && *name != "plan_work");
+        && !names.iter().any(|name| {
+            !case.tools.contains(name) && !matches!(*name, "plan_work" | "find_actions")
+        });
     let recorded = messages
         .iter()
         .filter_map(|m| m.get("metrics"))

@@ -5,7 +5,7 @@ pub(super) struct Dispatch<'a> {
     pub segment: &'a str,
     pub generation: u64,
     pub cancel: &'a CancellationToken,
-    pub offer: assistant_tools::Offer,
+    pub tools: Arc<[navi_assistant::ToolSpec]>,
     pub extensions: crate::extension_host::RegisteredTools,
     pub model: &'a str,
     pub target: &'a str,
@@ -29,7 +29,7 @@ impl Dispatch<'_> {
             }
             Handler::ReadRecords => assistant_tools::read(args, self.cancel).await,
             Handler::History => search_thread_history(self.segment.into(), args).await,
-            Handler::FindActions => assistant_tools::discover(args, self.offer, &self.extensions),
+            Handler::FindActions => assistant_tools::discover(args, &self.tools),
             Handler::Local(run) => run(self.segment, args),
             Handler::Extension => {
                 let execution = self

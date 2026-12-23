@@ -26,10 +26,44 @@ use crate::{
     request::{self, RequestError, ResponseLimits},
 };
 
+impl crate::Completion {
+    /// Resolve a nested call with the same pi-rust validation as a direct call.
+    pub fn resolve(&self, mut params: Value) -> Result<(String, Value), String> {
+        let target = self.target(&params).ok_or("unknown_tool")?;
+        if !params["arguments"].is_object()
+            || params.as_object().map(|o| o.len()) != Some(2)
+            || matches!(target.completion, Self::Dispatch(_))
+        {
+            return Err("invalid_tool_arguments".into());
+        }
+        let tool = Tool {
+            name: target.name.clone(),
+            description: String::new(),
+            parameters: rpi_ai::types::Schema::new(target.parameters.clone()),
+            constrained_sampling: None,
+        };
+        let Content::ToolCall(call) =
+            Content::tool_call("", &target.name, params["arguments"].take())
+        else {
+            unreachable!()
+        };
+        let args = rpi_ai::validate_tool_arguments(&tool, &call).map_err(|error| {
+            // Report field errors without echoing the submitted payload.
+            let message = error.to_string();
+            message
+                .split("\n\nReceived arguments:")
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })?;
+        Ok((tool.name, args))
+    }
+}
+
 struct HostTool {
     schema: Tool,
     handler: ToolHandler,
-    terminal: bool,
+    completion: crate::Completion,
 }
 
 #[async_trait]
@@ -50,14 +84,20 @@ impl AgentTool for HostTool {
         signal: CancellationToken,
         _: Arc<dyn Fn(ToolResultPartial) + Send + Sync>,
     ) -> Result<AgentToolResult, AgentError> {
+        let terminal = self.completion.ends_turn(&params);
+        let (name, params) = if matches!(self.completion, crate::Completion::Dispatch(_)) {
+            self.completion.resolve(params).map_err(AgentError::tool)?
+        } else {
+            (self.schema.name.clone(), params)
+        };
         let result = tokio::select! {
             biased;
             _ = signal.cancelled() => return Err(AgentError::Abort),
-            result = (self.handler)(self.schema.name.clone(), params) => result,
+            result = (self.handler)(name, params) => result,
         };
         let result = result.map_err(|error| AgentError::tool(safe_tool_error(&error)))?;
         let mut result = AgentToolResult::text(result.0);
-        result.terminate = self.terminal;
+        result.terminate = terminal;
         Ok(result)
     }
 }
@@ -274,16 +314,15 @@ async fn execute_input(
     }
     let deadline_at = tokio::time::Instant::now() + limits.timeout;
     let transcript = history::decode(values)?;
-    let terminal: std::collections::HashSet<_> = tools
+    let policies: std::collections::HashMap<_, _> = tools
         .iter()
-        .filter(|spec| spec.completion == crate::Completion::EndTurn)
-        .map(|spec| spec.name.clone())
+        .map(|spec| (spec.name.clone(), spec.completion.clone()))
         .collect();
     let tool_impls: Vec<Arc<dyn AgentTool>> = tools
         .into_iter()
         .map(|spec| {
             Arc::new(HostTool {
-                terminal: terminal.contains(&spec.name),
+                completion: spec.completion,
                 schema: Tool {
                     name: spec.name,
                     description: spec.description,
@@ -390,7 +429,10 @@ async fn execute_input(
             let needs_next_request = turn
                 .tool_results
                 .iter()
-                .any(|result| result.is_error || !terminal.contains(&result.tool_name));
+                .any(|result| result.is_error || !turn.message.content.iter().any(|block| {
+                    matches!(block, Content::ToolCall(call) if call.id == result.tool_call_id
+                        && call.name == result.tool_name && policies.get(&call.name).is_some_and(|p| p.ends_turn(&call.arguments)))
+                }));
             if needs_next_request && control.calls.load(Ordering::Relaxed) >= control.max_calls {
                 control.fail("assistant_step_limit");
             }

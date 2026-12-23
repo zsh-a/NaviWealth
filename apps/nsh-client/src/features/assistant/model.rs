@@ -162,10 +162,14 @@ fn error_code(content: &[Content]) -> &'static str {
     if first.text == navi_assistant::INTERRUPTED_TOOL_RESULT {
         return "tool_interrupted";
     }
-    if first.text.starts_with("schema error:") {
+    let tool_error = first.text.strip_prefix("tool error: ");
+    if tool_error
+        .unwrap_or(&first.text)
+        .starts_with("schema error:")
+    {
         return "invalid_tool_arguments";
     }
-    match first.text.strip_prefix("tool error: ") {
+    match tool_error {
         Some("capture_invalid_fields") => "capture_invalid_fields",
         Some("capture_invalid_text") => "capture_invalid_text",
         Some("capture_invalid_meal_slot") => "capture_invalid_meal_slot",
@@ -268,15 +272,18 @@ fn native_steps(turn: &[Value]) -> Vec<RunStep> {
                     }
                     Some(_) => (ToolPhase::Completed, None),
                 };
-                if call.name == crate::features::assistant::orchestration::NAME
+                let (target, args) = crate::features::assistant::assistant_tools::target(
+                    &call.name,
+                    &call.arguments,
+                );
+                if target == crate::features::assistant::orchestration::NAME
                     && phase == ToolPhase::Completed
-                    && let Ok(items) =
-                        crate::features::assistant::orchestration::parse(&call.arguments)
+                    && let Ok(items) = crate::features::assistant::orchestration::parse(args)
                 {
                     push_step(&mut steps, RunStep::Outline(items));
                 }
-                let name = if valid_id(&call.name) {
-                    call.name.clone()
+                let name = if valid_id(target) {
+                    target.to_owned()
                 } else {
                     "unknown_tool".into()
                 };

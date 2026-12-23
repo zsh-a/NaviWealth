@@ -73,7 +73,16 @@ impl Itinerary {
 /// pi-rust executes host tools sequentially. The mutex only protects the
 /// synchronous transitions; no lock is held while waiting for a host result.
 pub fn bind(tools: &[ToolSpec], invoke: ToolHandler) -> ToolHandler {
-    let allowed = Arc::new(tools.iter().map(|t| t.name.clone()).collect::<HashSet<_>>());
+    let allowed = Arc::new(
+        tools
+            .iter()
+            .flat_map(|tool| match &tool.completion {
+                navi_assistant::Completion::Dispatch(targets) => targets.iter(),
+                _ => std::slice::from_ref(tool).iter(),
+            })
+            .map(|t| t.name.clone())
+            .collect::<HashSet<_>>(),
+    );
     let state = Arc::new(Mutex::new(Itinerary::default()));
     Arc::new(move |name, args| {
         let state = state.clone();

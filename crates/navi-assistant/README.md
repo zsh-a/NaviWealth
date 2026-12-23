@@ -19,7 +19,9 @@ reading uses a new key. Other services ignore this field.
 
 Set `ToolSpec.completion` to `Completion::Continue` for evidence the model needs
 to read, or `Completion::EndTurn` for a successful call that should wait for
-the owner. Errors allow correction within the remaining request budget.
+the owner. For a dispatcher, use `Completion::Dispatch` with the deferred targets
+from the current offer. The runtime validates nested arguments against the
+target schema and calls the handler with its real name and parameters. Errors allow correction within the remaining request budget.
 The runtime does not infer this behavior from a tool name.
 
 Use `run_interactive` to supply an optional `Steering` callback. The loop

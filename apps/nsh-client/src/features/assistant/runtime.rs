@@ -209,6 +209,7 @@ fn send_turn(
     };
     let mut tools = assistant_tools::specs_for(offer);
     tools.extend(extension_tools.specs());
+    let (wire, tools) = assistant_tools::wire_specs(tools);
     let rx = worker::spawn(
         runtime,
         worker::Request {
@@ -216,7 +217,7 @@ fn send_turn(
             history,
             prompt: attempt.prompt,
             images: image_inputs,
-            tools,
+            tools: wire,
         },
         cancel.clone(),
     );
@@ -226,7 +227,7 @@ fn send_turn(
         (generation, diagnostics),
         cancel,
         rx,
-        (offer, extension_tools),
+        (tools, extension_tools),
         model_identity,
     ));
     Ok(())
@@ -244,8 +245,8 @@ async fn drive(
     (generation, diagnostics): (u64, Operation),
     cancel: CancellationToken,
     mut rx: mpsc::UnboundedReceiver<WorkerEvent>,
-    (offer, extension_tools): (
-        assistant_tools::Offer,
+    (tools, extension_tools): (
+        Arc<[navi_assistant::ToolSpec]>,
         crate::extension_host::RegisteredTools,
     ),
     model_identity: (String, String),
@@ -255,7 +256,7 @@ async fn drive(
         segment: &session_id,
         generation,
         cancel: &cancel,
-        offer,
+        tools,
         extensions: extension_tools,
         model: &model_identity.0,
         target: &model_identity.1,

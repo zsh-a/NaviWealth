@@ -865,6 +865,11 @@ fn a_saved_skill_uses_the_same_tools_as_chat_after_restart() -> Result<(), Strin
         ),
         Reply::Text("Review the suggested skill."),
         Reply::Tool(
+            "lookup-health",
+            "find_actions",
+            json!({"scope":"tools","query":"summarize_health"}),
+        ),
+        Reply::Tool(
             "sleep",
             "summarize_health",
             json!({"period":"month","back":1}),
@@ -903,8 +908,30 @@ fn a_saved_skill_uses_the_same_tools_as_chat_after_restart() -> Result<(), Strin
     let requests = provider.requests();
     for request in &requests[2..] {
         assert_eq!(request["tools"], requests[0]["tools"]);
-        assert!(request["tools"].to_string().contains("dining_currency"));
+        assert_eq!(request["tools"].as_array().unwrap().len(), 4);
+        assert!(!request["tools"].to_string().contains("dining_currency"));
     }
+    let definition = requests[3]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["role"] == "tool" && v["tool_call_id"] == "lookup-health")
+        .unwrap();
+    let page: Value = serde_json::from_str(definition["content"].as_str().unwrap()).unwrap();
+    assert_eq!(page["invoke"], "call_tool");
+    assert_eq!(page["tools"][0]["name"], "summarize_health");
+    assert_eq!(
+        page["tools"][0]["parameters"]["properties"]["dining_currency"]["enum"],
+        json!(["CNY", "USD", "HKD"])
+    );
+    assert!(
+        requests[4]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["tool_calls"][0]["function"]["name"] == "call_tool"
+                && m["tool_calls"][0]["id"] == "sleep")
+    );
     assert!(!app.shows("id:active-skill"));
     send(&mut app, "Thanks")?;
     app.wait_for("text:Normal turn.")?;
@@ -988,9 +1015,9 @@ fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String
     assert!(stored_meals(dir.path()).is_empty());
     let req = provider.requests();
     let tools = req[2]["tools"].to_string();
-    assert!(tools.contains("existing_payment") && tools.contains("memory_search"));
+    assert!(!tools.contains("existing_payment") && tools.contains("memory_search"));
     assert!(tools.contains("propose_record_changes"));
-    assert!(tools.contains("web_search") && tools.contains("dining_currency"));
+    assert!(tools.contains("web_search") && tools.contains("summarize_health"));
     let last = |request: &Value| -> Value {
         let msg = request["messages"]
             .as_array()
