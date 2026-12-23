@@ -74,6 +74,26 @@ pub struct Part {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Patch {
+    CreateAccount {
+        account: Account,
+        purpose: AccountPurpose,
+    },
+    Transfer {
+        from: Account,
+        to: Account,
+        day: Day,
+        amount: String,
+    },
+    Delete {
+        id: String,
+    },
+    Setting {
+        key: Setting,
+        value: String,
+    },
+    Reminder {
+        after: Box<Option<reminders::Reminder>>,
+    },
     Transaction {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,6 +140,11 @@ pub enum Patch {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Snapshot {
+    NewAccount(Account),
+    Account(Account, AccountPurpose),
+    Absent(String),
+    Setting { key: Setting, value: String },
+    Reminder(Box<Option<reminders::Reminder>>),
     Transaction(Transaction),
     Meal(Meal),
     Weight(Weight),
@@ -139,11 +164,38 @@ fn line(text: &str, max: usize, optional: bool) -> bool {
         && !text.chars().any(char::is_control)
 }
 
+fn reminder_label(row: &Option<reminders::Reminder>) -> String {
+    let Some(row) = row else {
+        return copy("No reminder", "无提醒");
+    };
+    let state = match row.state {
+        reminders::State::On => copy("On", "已启用"),
+        reminders::State::Paused => row.resume_on.map_or_else(
+            || copy("Paused", "已暂停"),
+            |date| format!("{} {date}", copy("Resume on", "恢复日期")),
+        ),
+        reminders::State::Done => copy("Done", "已完成"),
+    };
+    format!("{} · {state}\n{}", row.rule.heading(), row.rule.sentence())
+}
 impl Patch {
-    pub(super) fn resolve(self, entries: &[Transaction]) -> Result<Change, String> {
+    pub(crate) fn is_record(&self) -> bool {
+        matches!(
+            self,
+            Self::Transaction { .. } | Self::Meal { .. } | Self::Weight { .. } | Self::Note { .. }
+        )
+    }
+    pub(super) fn resolve(self) -> Result<Change, String> {
         let before = match &self {
-            Self::Transaction { id, .. } => Snapshot::Transaction(
-                entries
+            Self::CreateAccount { account, .. } => Snapshot::NewAccount(account.clone()),
+            Self::Transfer { .. } => Snapshot::Absent(crate::features::assistant::new_id()),
+            Self::Setting { key, .. } => Snapshot::Setting {
+                key: *key,
+                value: key.current(),
+            },
+            Self::Reminder { .. } => return Err("missing_reminder_snapshot".into()),
+            Self::Delete { id } | Self::Transaction { id, .. } => Snapshot::Transaction(
+                finance::transactions_snapshot()
                     .iter()
                     .find(|t| t.id == *id)
                     .cloned()
@@ -166,6 +218,73 @@ impl Patch {
 
     fn update(&self, before: &Snapshot) -> Result<Snapshot, String> {
         let next = match (self, before) {
+            (Self::CreateAccount { account, purpose }, Snapshot::NewAccount(name))
+                if name == account && account.is_cash() && purpose.kind() == account.kind() =>
+            {
+                Snapshot::Account(account.clone(), *purpose)
+            }
+            (
+                Self::Transfer {
+                    from,
+                    to,
+                    day,
+                    amount,
+                },
+                Snapshot::Absent(id),
+            ) if !id.is_empty() && from.is_cash() && to.is_cash() && from != to => {
+                let entry = journal::Entry {
+                    id: id.clone(),
+                    at: day.0.at(12, 0, 0, 0),
+                    payee: String::new(),
+                    note: String::new(),
+                    source: Source::Manual,
+                };
+                let mut transfer = journal::transfer(
+                    entry,
+                    from,
+                    to,
+                    money::parse(amount, false)
+                        .filter(|n| *n > 0)
+                        .ok_or("invalid_amount")?,
+                )
+                .map_err(|_| "invalid_payment")?;
+                transfer.time_unknown = true;
+                Snapshot::Transaction(transfer)
+            }
+            (Self::Delete { id }, Snapshot::Transaction(t))
+                if *id == t.id
+                    && matches!(t.source, Source::Manual)
+                    && t.own_postings().next().is_some()
+                    && t.postings.iter().all(|p| {
+                        p.account.is_cash()
+                            || matches!(
+                                p.account.kind(),
+                                AccountKind::Expenses | AccountKind::Income
+                            )
+                    }) =>
+            {
+                Snapshot::Absent(id.clone())
+            }
+            (Self::Setting { key, value }, Snapshot::Setting { key: k, value: old })
+                if key == k && key.canonical(old)? == *old =>
+            {
+                Snapshot::Setting {
+                    key: *key,
+                    value: key.canonical(value)?,
+                }
+            }
+            (Self::Reminder { after }, Snapshot::Reminder(old))
+                if old
+                    .iter()
+                    .chain(after.iter())
+                    .all(reminders::Reminder::valid)
+                    && old
+                        .iter()
+                        .zip(after.iter())
+                        .all(|(a, b)| a.id == b.id && !a.same(b)) =>
+            {
+                Snapshot::Reminder(after.clone())
+            }
             (
                 Self::Transaction {
                     id,
@@ -354,8 +473,51 @@ impl Patch {
 }
 
 impl Change {
+    // Generated IDs differ even for identical creates. Compare the actual
+    // request as well, including any edits made during review.
+    pub(super) fn duplicates_create(&self, other: &Self) -> bool {
+        match (&self.before, &other.before, &self.patch, &other.patch) {
+            (Snapshot::Absent(_), Snapshot::Absent(_), a, b) => a == b,
+            (
+                Snapshot::Reminder(x),
+                Snapshot::Reminder(y),
+                Patch::Reminder { after: a },
+                Patch::Reminder { after: b },
+            ) if x.is_none() && y.is_none() => {
+                a.iter().zip(b.iter()).any(|(a, b)| a.rule == b.rule)
+            }
+            _ => false,
+        }
+    }
+
     pub fn original_label(&self) -> String {
         match &self.before {
+            Snapshot::NewAccount(account) => {
+                format!("{} · {account}", copy("Create account", "创建账户"))
+            }
+            Snapshot::Account(..) => String::new(),
+            Snapshot::Absent(_) => match &self.patch {
+                Patch::Transfer { from, to, day, .. } => format!(
+                    "{} · {day}\n{from} → {to}",
+                    copy("Record transfer", "记录转账")
+                ),
+                _ => String::new(),
+            },
+            Snapshot::Transaction(t) if matches!(self.patch, Patch::Delete { .. }) => {
+                delete_label(t)
+            }
+            Snapshot::Setting { key, value } => format!("{} · {}", key.title(), key.display(value)),
+            Snapshot::Reminder(row) => match &self.patch {
+                Patch::Reminder { after } if after.is_none() => format!(
+                    "{} · {}",
+                    copy("Remove reminder", "删除提醒"),
+                    reminder_label(row)
+                ),
+                Patch::Reminder { after } => {
+                    format!("{} → {}", reminder_label(row), reminder_label(after))
+                }
+                _ => String::new(),
+            },
             Snapshot::Transaction(t) => {
                 let mut label = transaction_label(t);
                 if let Patch::Transaction {
@@ -403,6 +565,21 @@ impl Change {
 
     pub fn key(&self) -> String {
         match &self.before {
+            Snapshot::NewAccount(account) | Snapshot::Account(account, _) => {
+                format!("account:{account}")
+            }
+            Snapshot::Absent(id) => format!("transaction:{id}"),
+            Snapshot::Setting { key, .. } => format!("setting:{key:?}"),
+            Snapshot::Reminder(row) => format!(
+                "reminder:{}",
+                row.as_ref()
+                    .as_ref()
+                    .or_else(|| match &self.patch {
+                        Patch::Reminder { after } => after.as_ref().as_ref(),
+                        _ => None,
+                    })
+                    .map_or("", |r| r.id.as_str())
+            ),
             Snapshot::Transaction(t) => format!("transaction:{}", t.id),
             Snapshot::Meal(m) => format!("meal:{}", m.id),
             Snapshot::Weight(w) => format!("weight:{}", w.day),
@@ -410,11 +587,20 @@ impl Change {
         }
     }
 
-    pub(super) fn pair(&self) -> Result<(Snapshot, Snapshot), String> {
+    pub(crate) fn pair(&self) -> Result<(Snapshot, Snapshot), String> {
         Ok((self.before.clone(), self.patch.update(&self.before)?))
     }
 }
 
+fn delete_label(t: &Transaction) -> String {
+    format!(
+        "{} · {}\n{}\n{}",
+        copy("Delete transaction", "删除交易"),
+        transaction_label(t),
+        payment_label(t),
+        t.note
+    )
+}
 fn transaction_label(entry: &Transaction) -> String {
     let Some(payment) = entry.own_postings().next() else {
         return String::new();
@@ -459,6 +645,23 @@ impl Edit {
             std::mem::swap(&mut before, &mut after);
         }
         match (before, after) {
+            (Snapshot::NewAccount(_), Snapshot::Account(account, purpose)) => format!(
+                "{account} · {}",
+                crate::features::records::record_labels::purpose_label(purpose)
+            ),
+            (Snapshot::Transaction(t), Snapshot::Absent(_)) => delete_label(&t),
+            (Snapshot::Absent(_), Snapshot::Transaction(t)) => {
+                format!("{}\n{}", transaction_label(&t), payment_label(&t))
+            }
+            (Snapshot::Setting { key, value: a }, Snapshot::Setting { value: b, .. }) => format!(
+                "{} · {} → {}",
+                key.title(),
+                key.display(&a),
+                key.display(&b)
+            ),
+            (Snapshot::Reminder(a), Snapshot::Reminder(b)) => {
+                format!("{} → {}", reminder_label(&a), reminder_label(&b))
+            }
             (Snapshot::Transaction(a), Snapshot::Transaction(b)) => {
                 let mut lines = vec![transaction_label(&a)];
                 if a.at != b.at || a.time_unknown != b.time_unknown {

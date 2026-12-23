@@ -136,38 +136,7 @@ pub fn decide_reminder(message: &str, next: ReminderReceipt) -> Result<(), Strin
             (ReminderReceipt::Completed, ReminderReceipt::Undone) => (&card.after, &card.before),
             _ => return Err("invalid_edit".into()),
         };
-        let saved = expected
-            .as_ref()
-            .or(target.as_ref())
-            .map(|r| reminders::find(tx, &r.id))
-            .transpose()
-            .map_err(|_| "assistant_storage")?
-            .flatten();
-        let unchanged = match (expected, &saved) {
-            (Some(a), Some(b)) => {
-                a.same(b) || (next == ReminderReceipt::Undone && a.rule == b.rule)
-            }
-            (None, None) => true,
-            _ => false,
-        };
-        if !unchanged {
-            return Err(copy(
-                "This reminder has changed since. Nothing was updated.",
-                "这条提醒之后又改过，本次没有修改。",
-            ));
-        }
-        match target {
-            Some(row) => {
-                if let reminders::When::Once { at } = row.rule.when
-                    && at <= data.now
-                {
-                    return Err(copy("That time has passed.", "这个时间已经过了。"));
-                }
-                reminders::put(tx, row, &data)
-            }
-            None => reminders::remove(tx, &saved.expect("checked above").id).map(|_| ()),
-        }
-        .map_err(|_| copy("The reminder was not saved.", "提醒没有保存成功。"))?;
+        reminders::apply_change(tx, expected, target, &data, next == ReminderReceipt::Undone)?;
         card.receipt = next;
         Ok(true)
     })

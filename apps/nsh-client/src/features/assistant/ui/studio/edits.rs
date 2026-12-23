@@ -139,6 +139,101 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
         }
     }
     match patch.get_untracked() {
+        Patch::CreateAccount { account, purpose } => {
+            use crate::features::records::record_labels::purpose_label;
+            use navi_finance::account::AccountPurpose;
+            let current = signal(purpose);
+            fields = fields.child(field(
+                copy("Account purpose", "账户用途"),
+                select_input(move || purpose_label(current.get()).to_owned())
+                    .items(move || {
+                        AccountPurpose::ALL
+                            .into_iter()
+                            .filter(|p| p.kind() == account.kind())
+                            .map(|p| SelectItem::new(purpose_label(p), purpose_label(p)))
+                            .collect::<Vec<_>>()
+                    })
+                    .value(move || Some(SharedString::from(purpose_label(current.get()))))
+                    .on_change(move |choice: &Option<SharedString>| {
+                        if let Some(value) = AccountPurpose::ALL
+                            .into_iter()
+                            .find(|p| Some(purpose_label(*p)) == choice.as_deref())
+                        {
+                            current.set(value);
+                            patch.update(|p| {
+                                if let Patch::CreateAccount { purpose, .. } = p {
+                                    *purpose = value;
+                                }
+                            });
+                        }
+                    }),
+            ));
+        }
+        Patch::Transfer { amount, .. } => {
+            fields = fields.child(input(
+                patch,
+                index,
+                "amount",
+                copy("Transfer amount", "转账金额"),
+                amount,
+                |p, v| {
+                    if let Patch::Transfer { amount, .. } = p {
+                        *amount = v.into();
+                    }
+                },
+            ));
+        }
+        Patch::Delete { .. } => {}
+        Patch::Setting { key, value } => {
+            if key.choices().is_empty() {
+                fields = fields.child(input(patch, index, "value", key.title(), value, |p, v| {
+                    if let Patch::Setting { value, .. } = p {
+                        *value = v.into();
+                    }
+                }));
+            } else {
+                let current = signal(value);
+                fields = fields.child(field(
+                    key.title(),
+                    select_input(move || current.with(|v| key.display(v)))
+                        .items(move || {
+                            key.choices()
+                                .iter()
+                                .map(|v| SelectItem::new(*v, key.display(v)))
+                                .collect::<Vec<_>>()
+                        })
+                        .value(move || Some(SharedString::from(current.get())))
+                        .on_change(move |choice: &Option<SharedString>| {
+                            if let Some(v) = choice {
+                                current.set(v.to_string());
+                                patch.update(|p| {
+                                    if let Patch::Setting { value, .. } = p {
+                                        *value = v.to_string();
+                                    }
+                                });
+                            }
+                        }),
+                ));
+            }
+        }
+        Patch::Reminder { after } => {
+            if let Some(row) = *after {
+                fields = fields.child(input(
+                    patch,
+                    index,
+                    "title",
+                    copy("Reminder title", "提醒标题"),
+                    row.rule.title,
+                    |p, v| {
+                        if let Patch::Reminder { after } = p
+                            && let Some(r) = after.as_mut()
+                        {
+                            r.rule.title = v.into();
+                        }
+                    },
+                ));
+            }
+        }
         Patch::Weight { kg, .. } => {
             if let Some(value) = kg {
                 fields = fields.child(field(
@@ -389,6 +484,26 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
                     .into_element()
                 }),
         )
+        .child(
+            (!historical
+                && matches!(e.receipt, work::EditState::Applied { .. })
+                && !e.follow_up.is_empty())
+            .then(|| super::shortcuts(e.follow_up.clone())),
+        )
+        .child(pending.then(|| {
+            let plan = e.clone();
+            when(
+                move || selected.with(|ids| plan.creates_account(ids)),
+                || {
+                    text(copy(
+                        "Creating an account disables undo for this selection.",
+                        "包含新建账户，本次确认后无法整组撤销。",
+                    ))
+                    .typo(Type::Body)
+                    .text_color(color::ink())
+                },
+            )
+        }))
         .child(allow_undo.then(|| {
             Btn::ghost()
                 .size(Size::Small)
@@ -398,11 +513,8 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
                     let id = undo_id.clone();
                     let count = selected.get_untracked().len();
                     let answer = alert_dialog()
-                        .title(copy("Restore original records?", "恢复原记录？"))
-                        .description(format!(
-                            "{} {count}",
-                            copy("Records affected:", "涉及记录数：")
-                        ))
+                        .title(copy("Undo selected changes?", "撤销已确认的修改？"))
+                        .description(format!("{} {count}", copy("Changes:", "修改项数：")))
                         .action("undo", copy("Restore", "恢复"))
                         .cancel("cancel", s().cancel)
                         .show();

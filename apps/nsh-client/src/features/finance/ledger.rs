@@ -150,10 +150,27 @@ pub fn load() -> Result<(), String> {
 /// Prepared on a storage worker during application boot. All repository
 /// validation occurs before the mirror is published.
 pub(crate) fn read_ledger(c: &rusqlite::Connection) -> Result<impl FnOnce() + use<>, String> {
+    read_snapshot(c, true)
+}
+
+/// A live database already has its defaults. Do not open another transaction
+/// while projecting a batch that is still subject to receipt validation.
+pub(crate) fn project_ledger(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<impl FnOnce() + use<>, String> {
+    read_snapshot(tx, false)
+}
+
+fn read_snapshot(
+    c: &rusqlite::Connection,
+    initialize: bool,
+) -> Result<impl FnOnce() + use<>, String> {
     let (loaded, quotes) = (|| -> Result<_, repository::Error> {
         // Validate first: opening a damaged journal must not mutate it.
         let (entries, book) = repository::validated_ledger(c)?;
-        repository::ensure_defaults(c)?;
+        if initialize {
+            repository::ensure_defaults(c)?;
+        }
         let quotes = navi_finance::market::load(c)
             .map_err(|_| repository::Error::Invalid("market quotes"))?;
         Ok((

@@ -12,7 +12,7 @@ pub(crate) mod ui;
 pub(crate) use data::Data;
 pub(crate) use rule::{Rule, When};
 pub(crate) use schedule::{Past, past};
-pub(crate) use tools::{propose, read, schema};
+pub(crate) use tools::{prepare, propose, read, schema};
 
 use crate::infrastructure::{
     clock,
@@ -71,6 +71,11 @@ impl Reminder {
             muted_on: None,
             matched: false,
         }
+    }
+    pub(crate) fn snapshot(mut self) -> Self {
+        self.muted_on = None;
+        self.matched = false;
+        self
     }
     pub fn valid(&self) -> bool {
         !self.id.is_empty() && self.id.len() <= 128 && self.rule.check().is_ok()
@@ -501,4 +506,56 @@ fn watch() {
             tasks::spawn_app(async { changed() });
         }
     });
+}
+
+pub(crate) fn apply_change(
+    tx: &Connection,
+    expected: &Option<Reminder>,
+    target: &Option<Reminder>,
+    data: &Data,
+    undo: bool,
+) -> Result<(), String> {
+    use crate::features::assistant::copy;
+    let saved = expected
+        .as_ref()
+        .or(target.as_ref())
+        .map(|r| find(tx, &r.id))
+        .transpose()
+        .map_err(|_| "assistant_storage")?
+        .flatten();
+    let unchanged = match (expected, &saved) {
+        (Some(a), Some(b)) => a.same(b) || (undo && a.rule == b.rule),
+        (None, None) => true,
+        _ => false,
+    };
+    if !unchanged {
+        return Err(copy(
+            "This reminder has changed since. Nothing was updated.",
+            "这条提醒之后又改过，本次没有修改。",
+        ));
+    }
+    match target {
+        Some(row) => {
+            if row.state != State::Done
+                && expected.as_ref().is_none_or(|old| old.state == State::Done)
+                && load(tx)
+                    .map_err(|_| "assistant_storage")?
+                    .iter()
+                    .filter(|r| r.state != State::Done)
+                    .count()
+                    >= MAX_ACTIVE
+            {
+                return Err(copy("Too many active reminders.", "启用的提醒过多。"));
+            }
+            if let When::Once { at } = row.rule.when
+                && at <= data.now
+            {
+                return Err(copy("That time has passed.", "这个时间已经过了。"));
+            }
+            put(tx, row, data)
+        }
+        None => remove(tx, &saved.expect("checked above").id).map(|_| ()),
+    }
+    .map_err(|_| copy("The reminder was not saved.", "提醒没有保存成功。"))?;
+    Ok(())
 }

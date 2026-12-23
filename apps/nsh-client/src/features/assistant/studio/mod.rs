@@ -444,7 +444,11 @@ fn select_report(s: &mut Session, exhibit: &Exhibit) {
 }
 
 pub(super) fn prepare_actions(session: &str, args: &Value) -> Result<Value, String> {
-    let items = crate::app::actions::prepare(args)?;
+    use crate::app::actions::{self, Prepared};
+    let items = match actions::prepare(args)? {
+        Prepared::Review(plan) => return changes::propose(session, plan),
+        Prepared::Open(items) => items,
+    };
     let mut s = running(session)?;
     append(&mut s, Exhibit::Actions(items))?;
     publish(s);

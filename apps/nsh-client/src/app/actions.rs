@@ -1,5 +1,6 @@
-//! Durable, inert links into the same native workflows used by pages.
+//! App action discovery, inert review plans and links into native workflows.
 //! Only a foreground tap may present a task. Resolution also runs on that tap.
+pub(crate) mod plan;
 use crate::{
     extension_host as extensions,
     features::{assistant::copy, finance::ledger},
@@ -358,8 +359,16 @@ pub(crate) fn find(args: &Value) -> Result<Value, String> {
         .to_lowercase();
     let mut matches = Vec::new();
     let mut others = Vec::new();
+    for item in plan::definitions() {
+        let keywords = item.to_string().to_lowercase();
+        if query.split_whitespace().all(|term| keywords.contains(term)) {
+            matches.push(item);
+        } else {
+            others.push(item);
+        }
+    }
     for (name, en, zh, target) in CATALOG {
-        let item = json!({"name":name,"label":format!("{en} / {zh}"),"fields":target.fields()});
+        let item = json!({"name":name,"mode":"open","label":format!("{en} / {zh}"),"fields":target.fields()});
         let keywords = format!("{name} {en} {zh}").to_lowercase();
         if query.split_whitespace().all(|term| keywords.contains(term))
             || (*name == "account.rename" && query.contains("改名"))
@@ -402,16 +411,37 @@ pub(crate) fn valid(items: &[Shortcut]) -> bool {
             .all(|(i, item)| !items[..i].contains(item) && item.resolve().is_ok())
 }
 
-pub(crate) fn prepare(args: &Value) -> Result<Vec<Shortcut>, String> {
+pub(crate) enum Prepared {
+    Review(plan::Edit),
+    Open(Vec<Shortcut>),
+}
+
+pub(crate) fn prepare(args: &Value) -> Result<Prepared, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Batch {
+        actions: Vec<Value>,
+    }
+    let Batch { actions } = serde_json::from_value(args.clone()).map_err(|_| "invalid_actions")?;
+    if !(1..=plan::MAX_EDITS).contains(&actions.len()) {
+        return Err("invalid_actions".into());
+    }
+    let (requests, links): (Vec<_>, Vec<_>) = actions
+        .into_iter()
+        .partition(|item| item.get("args").is_some());
     let items: Vec<Shortcut> =
-        serde_json::from_value(args["actions"].clone()).map_err(|_| "invalid_actions")?;
-    if !valid(&items) {
+        serde_json::from_value(Value::Array(links)).map_err(|_| "invalid_actions")?;
+    if !items.is_empty() && !valid(&items) {
         return Err("Use distinct names and exact fields from find_actions".into());
     }
     for item in &items {
         item.check_live()?;
     }
-    Ok(items)
+    if requests.is_empty() {
+        Ok(Prepared::Open(items))
+    } else {
+        plan::actions(&requests, items).map(Prepared::Review)
+    }
 }
 
 impl Shortcut {
@@ -619,9 +649,21 @@ mod tests {
         for (i, (name, _, _, _)) in CATALOG.iter().enumerate() {
             assert!(!CATALOG[..i].iter().any(|d| d.0 == *name));
         }
+        let mut names = CATALOG
+            .iter()
+            .map(|d| d.0.to_owned())
+            .collect::<std::collections::HashSet<_>>();
+        for item in plan::definitions() {
+            assert!(names.insert(item["name"].as_str().unwrap().to_owned()));
+        }
+        assert!(plan::read_settings(&json!({"keys":["api_key"]})).is_err());
         let found = find(&json!({"query":"改名"})).unwrap();
         assert_eq!(found[0]["name"], "account.rename");
         for bad in [
+            json!({"name":"settings.set","args":{"key":"appearance","value":"dark"},"approved":true}),
+            json!({"name":"record.update","args":{"kind":"setting","key":"appearance","value":"dark"}}),
+            json!({"name":"settings.set","args":{"key":"api_key","value":"example"}}),
+            json!({"name":"settings.set","args":{"kind":"delete","id":"coffee"}}),
             json!({"name":"install_extension"}),
             json!({"name":"backup","id":"file"}),
             json!({"name":"account.rename","id":"资产:Cash"}),

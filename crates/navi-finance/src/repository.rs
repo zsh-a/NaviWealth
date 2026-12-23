@@ -741,7 +741,36 @@ fn remove_matching(
     expected: Option<&Transaction>,
 ) -> Result<RemovedTransaction, Error> {
     let tx = connection.unchecked_transaction()?;
-    let entry = transactions(&tx)?
+    let removed = remove_in_transaction(&tx, id, expected)?;
+    tx.commit()?;
+    Ok(removed)
+}
+
+/// Join a host receipt transaction, but never discard associated evidence
+/// that the review and its inverse cannot represent.
+pub fn remove_plain_in_transaction(
+    tx: &sqlite::Transaction<'_>,
+    expected: &Transaction,
+) -> Result<(), Error> {
+    let id = &expected.id;
+    if !matches!(expected.source, Source::Manual)
+        || balance_checks(tx)?.iter().any(|c| &c.id == id)
+        || !crate::import::refunds::links(tx, id)?.is_empty()
+        || crate::import::receipts::proof::get(tx, id)?.is_some()
+        || !crate::import::receipts::linked(tx, id)?.is_empty()
+    {
+        return Err(Error::RecordChanged);
+    }
+    remove_in_transaction(tx, id, Some(expected))?;
+    Ok(())
+}
+
+fn remove_in_transaction(
+    tx: &sqlite::Transaction<'_>,
+    id: &str,
+    expected: Option<&Transaction>,
+) -> Result<RemovedTransaction, Error> {
+    let entry = transactions(tx)?
         .into_iter()
         .find(|t| t.id == id)
         .ok_or(Error::Missing)?;
@@ -749,18 +778,18 @@ fn remove_matching(
         return Err(Error::RecordChanged);
     }
     require_regular_entry(&entry)?;
-    let balance_check = balance_checks(&tx)?.into_iter().find(|c| c.id == id);
-    let refunds = crate::import::refunds::links(&tx, id)?;
+    let balance_check = balance_checks(tx)?.into_iter().find(|c| c.id == id);
+    let refunds = crate::import::refunds::links(tx, id)?;
     tx.execute(
         "DELETE FROM finance_refunds WHERE refund_id=?1 OR purchase_id=?1",
         [id],
     )?;
-    let proof = crate::import::receipts::proof::get(&tx, id)?;
+    let proof = crate::import::receipts::proof::get(tx, id)?;
     tx.execute(
         "DELETE FROM finance_payment_proofs WHERE transaction_id=?1",
         [id],
     )?;
-    let linked_receipts = crate::import::receipts::linked(&tx, id)?;
+    let linked_receipts = crate::import::receipts::linked(tx, id)?;
     if !linked_receipts.is_empty() {
         tx.execute(
             "DELETE FROM finance_receipt_links WHERE transaction_id=?1",
@@ -771,7 +800,7 @@ fn remove_matching(
     tx.execute("DELETE FROM finance_postings WHERE transaction_id=?1", [id])?;
     tx.execute("DELETE FROM finance_transactions WHERE id=?1", [id])?;
     tx.execute("DELETE FROM finance_balance_checks WHERE id=?1", [id])?;
-    tx.commit()?;
+
     Ok(RemovedTransaction {
         entry,
         balance_check,

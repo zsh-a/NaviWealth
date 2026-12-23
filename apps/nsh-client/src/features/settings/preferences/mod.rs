@@ -136,6 +136,24 @@ fn normalize(value: &mut Settings) {
         .map(weight::rounded);
 }
 
+pub(crate) fn publish_edits(change: impl FnOnce(&mut Settings)) {
+    let mut next = settings().get_untracked();
+    change(&mut next);
+    publish(next);
+}
+
+/// Edit only the durable metadata, leaving model secrets in their device slots.
+/// The transaction owner reloads the mirror once after commit.
+pub(crate) fn edit_in(
+    tx: &rusqlite::Transaction<'_>,
+    change: impl FnOnce(&mut Settings) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut next = read(tx)?.unwrap_or_default();
+    normalize(&mut next);
+    change(&mut next)?;
+    persistence::write(tx, &next)
+}
+
 fn write_metadata(value: &Settings) -> Result<(), String> {
     let error =
         || crate::i18n::catalog::copy("Could not save preferences", "偏好保存失败").to_owned();

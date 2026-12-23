@@ -63,6 +63,14 @@ pub(crate) fn read(_: &str, _: &Value) -> Result<Value, String> {
 }
 
 pub(crate) fn propose(session: &str, args: &Value) -> Result<Value, String> {
+    let data = Data::capture();
+    let (before, after) = prepare(args, &data)?;
+    detail(session, before, after, &data)
+}
+pub(crate) fn prepare(
+    args: &Value,
+    data: &Data,
+) -> Result<(Option<Reminder>, Option<Reminder>), String> {
     let request: Request =
         serde_json::from_value(args.clone()).map_err(|e| format!("invalid_tool_arguments: {e}"))?;
     let rows = all();
@@ -72,11 +80,10 @@ pub(crate) fn propose(session: &str, args: &Value) -> Result<Value, String> {
             .cloned()
             .ok_or_else(|| "reminder_not_found".to_owned())
     };
-    let data = Data::capture();
     let (before, after) = match request {
         Request::Set { id, rule } => {
             let before = id.as_deref().map(saved).transpose()?;
-            (before.clone(), Some(draft(rule, before, &data, &rows)?))
+            (before.clone(), Some(draft(rule, before, data, &rows)?))
         }
         Request::Pause { id, until } => {
             let row = saved(&id)?;
@@ -101,9 +108,17 @@ pub(crate) fn propose(session: &str, args: &Value) -> Result<Value, String> {
         }
         Request::Remove { id } => (Some(saved(&id)?), None),
     };
+    Ok((before, after))
+}
+fn detail(
+    session: &str,
+    before: Option<Reminder>,
+    after: Option<Reminder>,
+    data: &Data,
+) -> Result<Value, String> {
     let detail = after.as_ref().map(|next| {
-        json!({"reads_as":next.rule.sentence(),"now":state_now(&data,next.rule.condition.as_ref()),
-            "history":past(&next.rule,&data).as_ref().map(preview)})
+        json!({"reads_as":next.rule.sentence(),"now":state_now(data,next.rule.condition.as_ref()),
+            "history":past(&next.rule,data).as_ref().map(preview)})
     });
     studio::propose_reminder(session, before, after)?;
     Ok(

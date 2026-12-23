@@ -1575,3 +1575,177 @@ fn app_actions_edit_meal_portion_and_manual_weight_together() -> Result<(), Stri
     assert_eq!(stored_weights(dir.path())[0].1, 72.5);
     Ok(())
 }
+
+#[test]
+fn app_actions_confirm_cross_domain_plan_and_undo() -> Result<(), String> {
+    use navi_finance::repository;
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    seed_weight(dir.path(), 72.5);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool("find", "find_actions", json!({"query":"budget"})),
+        Reply::Tool(
+            "plan",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"settings.set","args":{"key":"budget","value":"3000"}},
+                {"name":"settings.set","args":{"key":"appearance","value":"dark"}},
+                {"name":"reminder.change","args":{"action":"set","rule":{"title":"Pay rent","when":{"kind":"monthly","day":8,"time":"09:00"}}}},
+                {"name":"record.update","args":{"kind":"weight","id":today(),"kg":"72.3"}},
+                {"name":"budget"}
+            ]}),
+        ),
+        Reply::Text("Review the plan."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(
+        &mut app,
+        "Set my budget, dark appearance, rent reminder and correct my weight.",
+    )?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:Confirm changes (4)")?;
+    assert!(!app.shows("id:assistant-action-0"));
+    let reminders = || {
+        db.query_row("SELECT count(*) FROM reminders", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(reminders(), 0);
+    assert_eq!(repository::monthly_budget(&db).unwrap(), None);
+    app.clear_ready("id:change-0-value")?;
+    app.type_ready("id:change-0-value", "3100")?;
+    app.press_ready("text:Confirm changes (4)")?;
+    app.wait_for("id:assistant-action-0")?;
+    assert_eq!(repository::monthly_budget(&db).unwrap(), Some(310000));
+    assert_eq!(saved_preferences(dir.path())["appearance"], "Dark");
+    assert_eq!(stored_weights(dir.path())[0].1, 72.3);
+    assert_eq!(reminders(), 1);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(repository::monthly_budget(&db).unwrap(), None);
+    assert_eq!(stored_weights(dir.path())[0].1, 72.5);
+    assert_eq!(reminders(), 0);
+    assert!(!app.shows("id:assistant-action-0"));
+    Ok(())
+}
+
+#[test]
+fn app_actions_dependencies_and_stale_setting_roll_back_whole_plan() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let bank = Account::new(AccountKind::Assets, "Payroll").unwrap();
+    repository::create_account(&db, &Account::new(AccountKind::Assets, "Cash").unwrap()).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool("read", "read_app_settings", json!({"keys":["budget"]})),
+        Reply::Tool(
+            "setup",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"account.add","args":{"account":bank.as_str(),"purpose":"bank"}},
+                {"name":"money.transfer","args":{"from":"资产:Cash","to":bank.as_str(),"day":today(),"amount":"25.25"}},
+                {"name":"settings.set","args":{"key":"budget","value":"3000"}}
+            ]}),
+        ),
+        Reply::Text("Review setup."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(
+        &mut app,
+        "Create Payroll, record the transfer and set my budget.",
+    )?;
+    app.wait_for("text:Confirm changes (3)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let creator = format!("text:Create account · {bank}");
+    app.press_ready(&creator)?;
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Select the new account this change uses.")?;
+    app.press_ready(&creator)?;
+    repository::set_monthly_budget(&db, Some(100000)).unwrap();
+    app.press_ready("text:Confirm changes (3)")?;
+    app.wait_for("text:This setting changed. Review it again.")?;
+    assert!(!repository::accounts(&db).unwrap().contains(&bank));
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    assert_eq!(repository::monthly_budget(&db).unwrap(), Some(100000));
+    repository::set_monthly_budget(&db, None).unwrap();
+    app.press_ready("text:Confirm changes (3)")?;
+    app.wait_for("text:Changes saved")?;
+    assert!(!app.shows("text:Undo changes"));
+    assert_eq!(
+        repository::transactions(&db).unwrap()[0].amount_in(&bank),
+        2525
+    );
+    assert_eq!(repository::monthly_budget(&db).unwrap(), Some(300000));
+    Ok(())
+}
+
+#[test]
+fn app_actions_delete_manual_transaction_only_after_explicit_confirmation() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let entry = journal::spend(
+        Entry {
+            id: "coffee".into(),
+            at: today().0.at(9, 0, 0, 0),
+            payee: "Cafe".into(),
+            note: String::new(),
+            source: Source::Manual,
+        },
+        &Account::new(AccountKind::Assets, "Cash").unwrap(),
+        &defaults::expense("餐饮"),
+        1250,
+    )
+    .unwrap();
+    repository::save(&db, &entry).unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "delete",
+            "prepare_actions",
+            json!({"actions":[{"name":"transaction.delete","args":{"id":"coffee"}}]}),
+        ),
+        Reply::Text("Review deletion."),
+    ]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Delete the coffee.")?;
+    app.wait_for("text:Confirm changes (1)")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Personal Agent")?;
+    app.wait_for("text:Confirm changes (1)")?;
+    assert_eq!(
+        repository::transactions(&db).unwrap(),
+        std::slice::from_ref(&entry)
+    );
+    app.press_ready("text:Confirm changes (1)")?;
+    app.wait_for("text:Changes saved")?;
+    assert!(repository::transactions(&db).unwrap().is_empty());
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(repository::transactions(&db).unwrap(), [entry]);
+    Ok(())
+}

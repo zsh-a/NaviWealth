@@ -15,11 +15,32 @@ The host builds a tool list for each [run](overview.md). A result supplies evide
 
 Confirmation consumes a draft and writes a durable reviewed receipt with the domain changes. Any failure rolls back the batch. Discard changes no business record. A matching signed amount and account within one day can prompt a duplicate check; the owner decides.
 
+## Combine changes in one review
+
+“Create a Payroll account, record a transfer to it and set my monthly budget.” Use `find_actions` to discover [review actions](../../../apps/nsh-client/src/app/actions/plan/registry.rs). Read exact identities with `read_records` and only the needed preferences with `read_app_settings`, e.g. `{"keys":["budget"]}`. A transfer records a journal entry; it cannot move funds.
+
+Send one `prepare_actions` request with up to 50 items. Review items take `args`. Open items use their listed fields directly.
+
+```json
+{"actions":[
+  {"name":"account.add","args":{"account":"资产:Payroll","purpose":"bank"}},
+  {"name":"money.transfer","args":{"from":"资产:Cash","to":"资产:Payroll","day":"2026-12-22","amount":"250.00"}},
+  {"name":"settings.set","args":{"key":"budget","value":"3200"}},
+  {"name":"budget"}
+]}
+```
+
+Create the account before referencing its exact name. Review the values, edit fields or deselect rows, then confirm once. Deselecting a required account blocks confirmation. If any selected source changed, the phone rolls back all writes, including the receipt. The last item becomes a button after confirmation, never an automatic navigation. Undo checks the saved results and restores the group in reverse order while the live receipt is available. A selection that creates an account has no group undo.
+
+- `record.update` takes one `propose_record_changes` item. `transaction.delete` takes an `id` for an unlinked manual transaction. Use the native `record.delete` workflow for transactions with attachments or linked evidence.
+- `reminder.change` takes the same arguments as `propose_reminder`. The phone validates the schedule and refreshes reminders only after commit.
+- `settings.set` takes one key and a string value. Use `budget` (CNY), `calories` (kcal/day), `height` (cm) or `weight_goal` (kg); an empty string clears these. Use the returned choices for `appearance`, `theme`, `effects` and `photo_detail`. The registry never exposes profiles or credentials.
+
 ## Open an app workflow from chat
 
 Ask “Rename my Bank account to Payroll” or “Open the backup settings”. The Agent uses `find_actions` to search the [local catalog](../../../apps/nsh-client/src/app/actions.rs) by English or Chinese keyword. Omit the query to list the catalog. A miss shows the full list. Use `read_records` for exact record, account and holding identifiers, or `inspect_extensions` for installed packages.
 
-`prepare_actions` shows one to six independent buttons, for example:
+With only open items, `prepare_actions` shows one to six independent buttons, for example:
 
 ```json
 {"actions":[
@@ -31,7 +52,7 @@ Ask “Rename my Bank account to Payroll” or “Open the backup settings”. T
 
 For an enabled extension use `extension.open` for its root, or `extension.route` with an installed `id`, declared `route` and exact `params` from its manifest. The host checks the declaration and dependencies before offering the link and again on tap. `extension.connection` opens the authorized integration’s native credential editor. Never put credentials in chat or route parameters.
 
-Tap a button to open the native screen. The account editor starts with the proposed name and waits for Save. A deletion opens the same confirmation as Records. Extension access, file selection, credentials and restore stay in their existing workflows. A button is not a receipt: nothing runs when the message appears, on restart or on restore. The host checks the target again on tap. There is no separate permission switch per action.
+Tap a button to open the native screen. The account editor starts with the proposed name and waits for Save. The `record.delete` button opens the same confirmation as Records. Extension access, file selection, credentials and restore stay in their existing workflows. A button is not a receipt: nothing runs when the message appears, on restart or on restore. The host checks the target again on tap. There is no separate permission switch per action.
 
 ## Skills use the same tools as chat
 
