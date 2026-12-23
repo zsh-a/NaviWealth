@@ -99,9 +99,9 @@ function figure(row: Holding, held: boolean): string {
 function subtitle(row: Holding, held: boolean, hidden = false): string {
   return [
     row.binding?.symbol,
-    held && !hidden ? tr("%{v} 份", { v: formatMillionths(row.quantity_scaled, true) }) : "",
     held && row.basis === "cost" ? tr("成本估值") : "",
     row.currency !== "CNY" && !row.fx_day && held ? tr("缺少汇率") : "",
+    held && !hidden ? tr("%{v} 份", { v: formatMillionths(row.quantity_scaled, true) }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
