@@ -7,7 +7,11 @@ const latest = {
   canInstall: true,
 };
 
-async function start(check: () => typeof latest | null, storage: Record<string, string> = {}, actions = {}) {
+async function start(
+  check: () => typeof latest | null,
+  storage: Record<string, string> = {},
+  actions = {},
+) {
   const app = await open("../..", {
     locale: "en-US",
     platform: "android",
@@ -17,7 +21,9 @@ async function start(check: () => typeof latest | null, storage: Record<string, 
     storage,
     network: {},
     host: { params: { testMode: true }, handlers: {} },
-    modules: { "nsh/updater": { shellInfo: { version: "1.0.0" }, checkForUpdate: check, ...actions } },
+    modules: {
+      "nsh/updater": { shellInfo: { version: "1.0.0" }, checkForUpdate: check, ...actions },
+    },
   });
   await app.waitFor("label:Settings");
   return app;
@@ -72,17 +78,21 @@ test("only the chosen APK can download and Android installation needs a separate
   let offer = latest;
   let downloads = 0;
   let installs = 0;
-  const app = await start(() => offer, {}, {
-    downloadUpdate: () => {
-      downloads++;
-      if (downloads === 1) throw new Error("verification failed");
-      return null;
+  const app = await start(
+    () => offer,
+    {},
+    {
+      downloadUpdate: () => {
+        downloads++;
+        if (downloads === 1) throw new Error("verification failed");
+        return null;
+      },
+      installAndRestart: () => {
+        installs++;
+        return null;
+      },
     },
-    installAndRestart: () => {
-      installs++;
-      return null;
-    },
-  });
+  );
   await app.press("label:Settings");
   await app.press("label:/^Version & updates, v.+ · Update available · v99.0.0$/");
   expect(downloads).toBe(0);
@@ -103,7 +113,9 @@ test("only the chosen APK can download and Android installation needs a separate
 
 test("cancel prevents a late download completion from enabling installation", async () => {
   let finish!: () => void;
-  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
   const app = await start(() => latest, {}, { downloadUpdate: () => pending });
   await app.press("label:Settings");
   await app.press("label:/^Version & updates, v.+ · Update available · v99.0.0$/");

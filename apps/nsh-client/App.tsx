@@ -23,14 +23,17 @@ async function connectUpdater() {
           transfer = controller;
           let percent = -1;
           try {
-            await downloadUpdate(({ received, total }) => {
-              if (!total || controller.signal.aborted) return;
-              const next = Math.min(100, Math.floor(100 * received / total));
-              if (next !== percent) {
-                percent = next;
-                void Updates.progress(next);
-              }
-            }, { signal: controller.signal });
+            await downloadUpdate(
+              ({ received, total }) => {
+                if (!total || controller.signal.aborted) return;
+                const next = Math.min(100, Math.floor((100 * received) / total));
+                if (next !== percent) {
+                  percent = next;
+                  void Updates.progress(next);
+                }
+              },
+              { signal: controller.signal },
+            );
             return controller.signal.aborted ? "cancelled" : "ready";
           } catch (error) {
             if (controller.signal.aborted) return "cancelled";
