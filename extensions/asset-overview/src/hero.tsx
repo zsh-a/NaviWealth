@@ -267,7 +267,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                 scale="display"
                 testID="asset-net-worth"
               />
-              <If when={!past() && rate()}>
+              <If when={past() ? undefined : rate()}>
                 {(quote) => (
                   <Caption
                     text={tr("按 %{day} 汇率折算 · 走势与变动以人民币计", { day: quote().day })}
