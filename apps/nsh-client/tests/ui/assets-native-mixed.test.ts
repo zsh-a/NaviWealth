@@ -95,7 +95,11 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.press("id:extension-action-trend-reset");
   await app.waitFor("label:CNY 200.00");
   expect(app.shows("id:extension-action-hero-week")).toBe(false);
-  expect(app.shows("id:extension-action-open-allocation")).toBe(false);
+  await app.scroll("id:pane-assets", 180);
+  await app.press("id:extension-action-total-assets");
+  await app.waitFor("id:native-assets-allocation >> text:100.0%");
+  await app.press("id:extension-action-open-allocation");
+  await app.waitUntil(() => !app.shows("id:native-assets-allocation"));
   await app.press("id:extension-action-account-0");
   await app.waitFor("id:native-assets-account");
   await app.waitFor("text:Native test wallet");

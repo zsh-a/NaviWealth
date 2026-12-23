@@ -1,9 +1,10 @@
 import { Caption, Choice, DistributionBar, InfoRow, Stack } from "naviwealth-sdk/assets/ui";
 import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, Hairline, palette, Reveal } from "naviwealth-sdk/ui";
+import { DesignText, Hairline, palette, pressed, Reveal } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { Canvas, signal, View } from "nsh";
+import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
 const LABELS: Partial<Record<string, string>> = {
@@ -24,8 +25,27 @@ export function shareLabel(tenths: number): string {
   return `${(tenths / 10).toFixed(1)}%`;
 }
 
+function Metric(props: { label: string; value: string }) {
+  return (
+    <Stack gap={3}>
+      <DesignText tone="muted" variant="caption">
+        {props.label}
+      </DesignText>
+      <DesignText numeric variant="callout">
+        {props.value}
+      </DesignText>
+    </Stack>
+  );
+}
+
 /** The debt ratio uses all assets, not the positive-only distribution below. */
-function BalanceSheet(props: { data: NaviExtension.PortfolioSummary }) {
+function BalanceSheet(props: {
+  data: NaviExtension.PortfolioSummary;
+  interactive: boolean;
+  open: boolean;
+  toggle: () => void;
+}) {
+  const total = () => displayAmount(props.data.assets_minor, "CNY");
   const ratio = () => {
     const assets = BigInt(props.data.assets_minor);
     if (assets <= 0n || props.data.missing_currencies.length) {
@@ -38,22 +58,28 @@ function BalanceSheet(props: { data: NaviExtension.PortfolioSummary }) {
   return (
     <View
       testID="asset-balance-sheet"
-      style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: 12,
+      }}
     >
-      {[
-        [tr("总资产"), displayAmount(props.data.assets_minor, "CNY")],
-        [tr("总负债"), displayAmount(props.data.debt_minor, "CNY")],
-        [tr("负债率"), ratio()],
-      ].map(([label, value]) => (
-        <Stack gap={3}>
-          <DesignText tone="muted" variant="caption">
-            {label}
-          </DesignText>
-          <DesignText numeric variant="callout">
-            {value}
-          </DesignText>
-        </Stack>
-      ))}
+      <If when={props.interactive} else={<Metric label={tr("总资产")} value={total()} />}>
+        <Button
+          testID="extension-action-total-assets"
+          accessibilityLabel={`${tr("总资产")} ${total()} · ${tr("资产分布")}`}
+          accessibilityState={{ expanded: props.open }}
+          onPress={props.toggle}
+          activeStyle={pressed("row")}
+          style={{ minHeight: 48, justifyContent: "center", backgroundColor: "transparent" }}
+        >
+          <Metric label={tr("总资产")} value={total()} />
+        </Button>
+      </If>
+      <Metric label={tr("总负债")} value={displayAmount(props.data.debt_minor, "CNY")} />
+      <Metric label={tr("负债率")} value={ratio()} />
     </View>
   );
 }
@@ -118,19 +144,28 @@ export function AllocationOverview(props: {
   expanded: boolean;
 }): JSX.Element {
   const open = signal(false);
-  const mode = signal<"type" | "currency" | "market" | "member">("type");
+  const toggle = () => open.set(!open());
+  const overviewMode = signal<"type" | "currency" | null>(null);
+  const analysisMode = signal<"type" | "currency" | "market" | "member">("type");
   const allocation = () => props.data.allocation;
-  const detailed = () => props.expanded || open();
+  const summaryMode = () =>
+    overviewMode() ??
+    (allocation().by_type.length < 2 && allocation().by_currency.length > 1 ? "currency" : "type");
   const slices = () => {
     const a = allocation();
-    if (props.expanded && mode() === "member" && a.by_member) {
+    const mode = props.expanded ? analysisMode() : summaryMode();
+    if (mode === "member" && a.by_member) {
       return a.by_member;
     }
-    if (props.expanded && mode() === "market" && a.by_market) {
+    if (mode === "market" && a.by_market) {
       return a.by_market;
     }
-    return (detailed() ? mode() === "currency" : a.by_type.length < 2) ? a.by_currency : a.by_type;
+    return mode === "currency" ? a.by_currency : a.by_type;
   };
+  const dimensions = [
+    { value: "type", label: tr("按类型") },
+    { value: "currency", label: tr("按币种") },
+  ] as const;
   const bar = () =>
     slices().map((slice) => ({
       label: LABELS[slice.key] ?? slice.key,
@@ -139,11 +174,14 @@ export function AllocationOverview(props: {
     }));
   return (
     <Stack gap={8}>
-      <If when={props.expanded || props.data.debts.total > 0}>
-        <BalanceSheet data={props.data} />
-        <If when={props.data.missing_currencies.length > 0}>
-          <Caption text={tr("合计仅含可折算部分")} />
-        </If>
+      <BalanceSheet
+        data={props.data}
+        interactive={!props.expanded && slices().length > 0}
+        open={open()}
+        toggle={toggle}
+      />
+      <If when={props.data.missing_currencies.length > 0}>
+        <Caption text={tr("合计仅含可折算部分")} />
       </If>
       <If when={props.expanded && bar().length > 0}>
         <Choice
@@ -151,8 +189,7 @@ export function AllocationOverview(props: {
           label={tr("资产分布")}
           options={
             [
-              { value: "type", label: tr("按类型") },
-              { value: "currency", label: tr("按币种") },
+              ...dimensions,
               ...(allocation().by_market
                 ? [{ value: "market" as const, label: tr("按市场") }]
                 : []),
@@ -161,19 +198,26 @@ export function AllocationOverview(props: {
                 : []),
             ] as const
           }
-          value={mode()}
-          onChange={mode.set}
+          value={analysisMode()}
+          onChange={analysisMode.set}
         />
       </If>
       <If when={props.expanded && bar().length > 0}>
         <AllocationRing slices={slices()} />
       </If>
-      <If when={!props.expanded && (bar().length > 1 || (open() && bar().length > 0))}>
+      <If when={!props.expanded && slices().length > 0}>
         <Reveal
-          open={detailed()}
+          open={open()}
           gap={4}
           content={
             <Stack gap={0} testID="native-assets-allocation">
+              <Choice
+                controlKey="allocation-summary-mode"
+                label={tr("资产分布")}
+                options={dimensions}
+                value={summaryMode()}
+                onChange={overviewMode.set}
+              />
               <Each of={slices()} key={(slice) => slice.key}>
                 {(slice, index) => (
                   <Stack gap={0}>
@@ -193,10 +237,7 @@ export function AllocationOverview(props: {
             label={tr("资产分布")}
             id="open-allocation"
             expanded={open()}
-            run={() => {
-              mode.set(!open() && allocation().by_currency.length > 1 ? "currency" : "type");
-              open.set(!open());
-            }}
+            run={toggle}
             items={bar()}
           />
         </Reveal>

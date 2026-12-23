@@ -133,6 +133,11 @@ in CNY; missing observations sort last. Omit the field for native order.
 `display_rates` gives the latest available USD/HKD rates in millionths of CNY
 with dates and sources. Switching units changes only the current headline.
 Historical observations, changes, and allocation remain in CNY.
+In the overview, tap Total assets or the distribution bar to toggle the same
+breakdown, even for one asset. Switching between type and currency updates the
+bar and its rows together. Analysis has its own grouping; closing it restores
+the overview's grouping and expansion state.
+
 Allocation covers positive convertible assets only. `by_market` separates
 cash, bound listings and positions without a known market. `by_member` shows
 accounts and positions, including names from later pages. Above six members

@@ -497,7 +497,11 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     );
     app.press_ready("label:Assets")?;
     app.wait_for("id:asset-net-worth >> text:¥3,000.00")?;
-    assert!(!app.shows("id:extension-action-open-allocation"));
+    action(&mut app, "total-assets")?;
+    app.wait_for("id:native-assets-allocation >> text:¥3,000.00")?;
+    app.wait_for("id:native-assets-allocation >> text:100.0%")?;
+    action(&mut app, "open-allocation")?;
+    app.wait_for_gone("id:native-assets-allocation", GONE)?;
     drop(app);
 
     // Bank ¥3,000 + Holding ¥3,000 + USD Brokerage $500 * 8 = ¥4,000 => Gross ¥10,000.00 (40% Brokerage, 30% Bank, 30% Holdings; 60% CNY, 40% USD)
@@ -594,8 +598,27 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.press_ready("label:Assets")?;
     app.wait_for("text:Brokerage cash 40.0%")?;
     action(&mut app, "open-allocation")?;
-    app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
+    app.wait_for("id:native-assets-allocation >> text:Brokerage cash")?;
     app.wait_for("id:native-assets-allocation >> text:40.0%")?;
+    common::tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-control-allocation-summary-mode-currency",
+    )?;
+    app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
+    action(&mut app, "total-assets")?;
+    app.wait_for_gone("id:native-assets-allocation", GONE)?;
+    app.wait_for("text:CNY 60.0%")?;
+    action(&mut app, "open-allocation")?;
+    app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
+    action(&mut app, "quick-analysis")?;
+    common::tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-control-allocation-mode-market",
+    )?;
+    action(&mut app, "quick-analysis")?;
+    app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
     // The excluded rate is named with the total, and each group its share.
     app.wait_for("text:/^Missing HKD rates[.]/")?;
     app.wait_for("id:extension-action-group-accounts >> text:70.0%")?;
