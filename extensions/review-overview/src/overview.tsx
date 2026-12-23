@@ -1,3 +1,4 @@
+import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { civilDate } from "naviwealth-sdk/format";
 import { displayAmount } from "naviwealth-sdk/money";
 import { useQuery } from "naviwealth-sdk/queries";
@@ -278,18 +279,26 @@ function Metrics(props: {
             }}
           >
             <View testID={`review-metric-${lead()?.id}`} style={{ flex: 1, minWidth: 0 }}>
-              <Metric
-                label={switches() ? undefined : lead()?.label}
-                value={inspected() ? (inspected()?.amount ?? "—") : (lead()?.value ?? "")}
-                scale="report"
-                caption={
-                  inspected()
+              {!switches() && (
+                <DesignText variant="caption" tone="muted">
+                  {lead()?.label}
+                </DesignText>
+              )}
+              <ReadoutSlot variant="report">
+                <Metric
+                  value={inspected() ? (inspected()?.amount ?? "—") : (lead()?.value ?? "")}
+                  scale="report"
+                />
+              </ReadoutSlot>
+              <ReadoutSlot variant="caption" lines={narrowReadout() ? 2 : 1}>
+                <DesignText fit={!narrowReadout()} variant="caption" tone="muted">
+                  {inspected()
                     ? `${lead()?.label} · ${lead()?.value}`
                     : switches() && lead()?.id === "intake"
                       ? [lead()?.label, lead()?.note].filter(Boolean).join(" · ")
-                      : lead()?.note || lead()?.coverage
-                }
-              />
+                      : lead()?.note || lead()?.coverage}
+                </DesignText>
+              </ReadoutSlot>
             </View>
             <DesignIcon icon="chevron" size={16} tone="muted" />
           </Button>

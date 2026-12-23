@@ -12,6 +12,7 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
@@ -87,10 +88,9 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
       <Stack gap={8}>
         <View
           style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
+            flexDirection: narrowReadout() ? "column" : "row",
             justifyContent: "space-between",
-            alignItems: "baseline",
+            alignItems: narrowReadout() ? "flex-start" : "baseline",
             gap: 4,
           }}
         >
@@ -110,31 +110,41 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
           />
         </View>
         {account.balance_minor !== null && (
-          <MoneyMetric
-            scale="display"
-            minor={selected?.minor ?? account.balance_minor}
-            currency={currency}
-            testID="asset-account-balance"
-          />
+          <ReadoutSlot variant="display">
+            <MoneyMetric
+              scale="display"
+              minor={selected?.minor ?? account.balance_minor}
+              currency={currency}
+              testID="asset-account-balance"
+            />
+          </ReadoutSlot>
         )}
         {account.balance_minor === null ? (
           <DesignText variant="title" testID="asset-account-balance">
             {tr("未设置起始余额")}
           </DesignText>
         ) : (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", gap: 6 }}>
-            {compared && <Comparison {...compared} />}
-            {selected && !compared && <Caption text={tr("区间起点")} />}
-            {!selected && (
-              <Caption
-                text={
-                  account.checked_day
-                    ? tr("余额依据 %{day}", { day: dated(account.checked_day) })
-                    : tr("未核对，不用于缺口预测")
-                }
-              />
-            )}
-          </View>
+          <ReadoutSlot variant="subhead" lines={narrowReadout() ? 2 : 1}>
+            <View
+              style={{
+                flexDirection: narrowReadout() ? "column" : "row",
+                alignItems: narrowReadout() ? "flex-start" : "baseline",
+                columnGap: 6,
+              }}
+            >
+              {compared && <Comparison {...compared} />}
+              {selected && !compared && <Caption text={tr("区间起点")} />}
+              {!selected && (
+                <Caption
+                  text={
+                    account.checked_day
+                      ? tr("余额依据 %{day}", { day: dated(account.checked_day) })
+                      : tr("未核对，不用于缺口预测")
+                  }
+                />
+              )}
+            </View>
+          </ReadoutSlot>
         )}
       </Stack>
     );

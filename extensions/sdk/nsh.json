@@ -8,6 +8,7 @@
     "naviwealth-sdk/assets/ui": "assets/ui.tsx",
     "naviwealth-sdk/ble": "ble.ts",
     "naviwealth-sdk/charts/flow": "charts/flow.tsx",
+    "naviwealth-sdk/charts/readout": "charts/readout.tsx",
     "naviwealth-sdk/charts/trend": "charts/trend.tsx",
     "naviwealth-sdk/commands": "commands.ts",
     "naviwealth-sdk/contributions": "contributions.tsx",

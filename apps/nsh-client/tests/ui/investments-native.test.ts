@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { chartFrame } from "./chart-frame";
 
 test("一句话选好提醒，触发一次，暂停和删除都能撤回", async () => {
   const app = await open("../..", {
@@ -70,10 +71,13 @@ test("从持仓加入自选并记录投资笔记", async () => {
   await tap("id:extension-action-holding-0");
   await app.waitFor("id:price-inspector");
   await app.screenshot(".nsh/investment-holding.png");
+  const stable = chartFrame(app, "id:price-inspector");
   await app.longPress("id:price-inspector");
   await app.waitFor("id:price-day");
+  stable();
   await tap("id:extension-action-price-reset");
   await app.waitFor("id:price-day", { state: "gone" });
+  stable();
   await tap("label:加入自选");
   await app.waitFor("label:移出自选");
   await tap("id:extension-action-holding-more");
@@ -203,8 +207,28 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
   await tap("id:extension-action-holding-0");
   await app.waitFor("id:price-bar");
   await app.waitFor(toggle);
+  const inspect = async (mode: string) => {
+    const plot = "id:price-inspector";
+    await app.waitFor(plot);
+    const stable = chartFrame(app, plot);
+    await app.longPress(plot);
+    await app.waitFor("id:price-day");
+    stable();
+    await app.screenshot(`.nsh/price-inspected-${mode}.png`);
+    if (mode === "line-week") {
+      const selected = app.accessibility("id:price-day")?.label;
+      await app.drag(plot, { x: -app.layout(plot)!.width * 0.47, y: 0 });
+      await app.waitUntil(() => app.accessibility("id:price-day")?.label !== selected);
+      await app.waitFor("id:price-explorer >> text:—");
+      stable();
+    }
+    await tap("id:extension-action-price-reset");
+    await app.waitFor("id:price-day", { state: "gone" });
+    stable();
+  };
   const height = app.layout("id:price-toolbar")?.height;
   await app.screenshot(".nsh/price-daily.png");
+  await inspect("daily");
   await tap(weekly);
   await app.waitUntil(() => app.accessibility(weekly)?.selected === true);
   await tap(toggle);
@@ -214,11 +238,18 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
   expect(app.layout("id:price-toolbar")?.height).toBe(height);
   await app.wait(350);
   await app.screenshot(".nsh/price-line-week.png");
+  await inspect("line-week");
   await tap(toggle);
   await app.waitUntil(() => app.accessibility(weekly)?.selected === true);
   expect(app.shows(seven)).toBe(false);
   await app.wait(350);
   await app.screenshot(".nsh/price-weekly.png");
+  await inspect("weekly");
+  const monthly = "id:extension-control-price-mode-month";
+  await tap(monthly);
+  await app.waitUntil(() => app.accessibility(monthly)?.selected === true);
+  await app.wait(350);
+  await inspect("monthly");
   await tap(toggle);
   await app.waitUntil(() => app.accessibility(seven)?.selected === true);
   expect(app.shows("id:extension-action-price-sources")).toBe(false);

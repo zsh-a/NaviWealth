@@ -1,5 +1,6 @@
 import { DetailPage } from "naviwealth-sdk/assets/detail";
 import { ASSET_PERIODS, Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
+import { ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
@@ -121,31 +122,36 @@ export function Comparison(props: PeriodComparison) {
   const tone = () => movement(props.value);
   const percent = computed(() => percentChange(props.value, props.baseline));
   return (
-    <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
-      <DesignText
-        variant="subhead"
-        tone="muted"
-        accessibilityLabel={tr("较 %{from}：%{v}", {
-          from: props.from,
-          v: formatNativeAmount(props.value, props.currency, true),
-        })}
-      >
-        {/* Color the signed change, not the date it is measured from. */}
-        {props.label
-          ? `${props.label} `
-          : tr("较 %{v}：%{v1}", {
-              v: civilDate(
-                props.from,
-                undefined,
-                false,
-                props.day.slice(0, 4) !== props.from.slice(0, 4),
-              ),
-              v1: "",
-            })}
-        <Text style={{ color: toneColor(p(), tone()) }}>
-          {displayAmount(props.value, props.currency, true)}
-        </Text>
-      </DesignText>
+    <View
+      style={{ flexDirection: "row", alignItems: "baseline", minWidth: 0, flexShrink: 1, gap: 6 }}
+    >
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
+        <DesignText
+          variant="subhead"
+          tone="muted"
+          fit
+          accessibilityLabel={tr("较 %{from}：%{v}", {
+            from: props.from,
+            v: formatNativeAmount(props.value, props.currency, true),
+          })}
+        >
+          {/* Color the signed change, not the date it is measured from. */}
+          {props.label
+            ? `${props.label} `
+            : tr("较 %{v}：%{v1}", {
+                v: civilDate(
+                  props.from,
+                  undefined,
+                  false,
+                  props.day.slice(0, 4) !== props.from.slice(0, 4),
+                ),
+                v1: "",
+              })}
+          <Text style={{ color: toneColor(p(), tone()) }}>
+            {displayAmount(props.value, props.currency, true)}
+          </Text>
+        </DesignText>
+      </View>
       {percent() && (
         <DesignText variant="caption" tone={tone()}>
           {percent()}
@@ -343,6 +349,7 @@ export function HistoryPage(props: {
           <Stack gap={4}>
             <DesignText
               variant="subhead"
+              fit
               testID="trend-date"
               accessibilityLabel={point.day}
               tone={historical() ? "accent" : "muted"}
@@ -350,13 +357,15 @@ export function HistoryPage(props: {
               {civilDate(point.day, undefined, false, true)}
               {point.net_minor === null ? tr(" · 当日缺少估值") : ""}
             </DesignText>
-            <MoneyMetric
-              minor={point.net_minor}
-              currency="CNY"
-              scale="display"
-              testID="extension-trend-readout"
-            />
-            {change()}
+            <ReadoutSlot variant="display">
+              <MoneyMetric
+                minor={point.net_minor}
+                currency="CNY"
+                scale="display"
+                testID="extension-trend-readout"
+              />
+            </ReadoutSlot>
+            <ReadoutSlot variant="subhead">{change()}</ReadoutSlot>
           </Stack>
         );
       }}

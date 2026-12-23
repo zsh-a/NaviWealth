@@ -1,4 +1,5 @@
 import { ASSET_PERIODS, Caption, Stack } from "naviwealth-sdk/assets/ui";
+import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import { displayPrice, formatMillionths, priceChange } from "naviwealth-sdk/money";
@@ -182,81 +183,111 @@ function Quote(props: {
     props.holding.price_scaled ??
     props.data?.points.at(-1)?.price_scaled;
   const bar = () => (props.inspected ?? props.data?.points.at(-1))?.bar;
-  const wide = () => fontScale() <= 1.2;
+  const candles = () => !!props.data && props.data.mode !== "line";
+  const sideBySide = () => !narrowReadout() && fontScale() <= 1.2;
+  const stacked = () => candles() || narrowReadout();
+  const stats = () => {
+    const b = bar();
+    return [
+      [tr("开"), b ? formatMillionths(b.open_scaled, true) : "—"],
+      [tr("高"), b ? formatMillionths(b.high_scaled, true) : "—"],
+      [tr("低"), b ? formatMillionths(b.low_scaled, true) : "—"],
+      [tr("量"), shortVolume(b?.volume)],
+    ];
+  };
   return (
     <If
       when={price() !== undefined}
       else={<DesignText variant="title">{tr("尚无报价")}</DesignText>}
     >
-      <View
-        style={{
-          flexDirection: wide() ? "row" : "column",
-          alignItems: wide() ? "center" : "stretch",
-          gap: 12,
-        }}
-      >
-        <View style={{ flex: wide() ? 1 : undefined, minWidth: 0, gap: 2 }}>
-          <Metric
-            scale="display"
-            testID="price-value"
-            tone={change()?.tone === "muted" ? undefined : change()?.tone}
-            value={displayPrice(price() ?? "0", props.holding.currency)}
-          />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 8, minHeight: 22 }}>
-            {() => {
-              const value = change();
-              return (
-                value && (
-                  <DesignText variant="subhead" numeric tone={value.tone} testID="price-change">
-                    {value.amount} {value.percent}
-                  </DesignText>
-                )
-              );
-            }}
-            {() => {
-              const { inspected, holding } = props;
-              return inspected ? (
-                <DesignText
-                  variant="subhead"
-                  tone="muted"
-                  testID="price-day"
-                  accessibilityLabel={inspected.day}
-                >
-                  {dayLabel(inspected)}
-                </DesignText>
-              ) : (
-                <DesignText variant="subhead" tone="muted">
-                  {change()?.label ?? (holding.quote_day ? civilDate(holding.quote_day) : "")}
-                </DesignText>
-              );
-            }}
-          </View>
-        </View>
-        <If when={bar()}>
-          {(shown) => (
+      <View style={{ flexDirection: sideBySide() ? "row" : "column", gap: 10 }}>
+        <View style={{ flex: sideBySide() ? 1 : undefined, minWidth: 0, gap: 2 }}>
+          <ReadoutSlot variant="display">
+            <Metric
+              scale="display"
+              testID="price-value"
+              tone={change()?.tone === "muted" ? undefined : change()?.tone}
+              value={displayPrice(price() ?? "0", props.holding.currency)}
+            />
+          </ReadoutSlot>
+          <ReadoutSlot variant="subhead" lines={stacked() ? 2 : 1}>
             <View
-              testID="price-bar"
-              style={
-                wide()
-                  ? { width: 116, gap: 1 }
-                  : { flexDirection: "row", flexWrap: "wrap", columnGap: 16 }
-              }
+              style={{
+                flexDirection: stacked() ? "column" : "row",
+                justifyContent: "space-between",
+                columnGap: 8,
+              }}
             >
-              {[
-                [tr("开"), formatMillionths(shown().open_scaled, true)],
-                [tr("高"), formatMillionths(shown().high_scaled, true)],
-                [tr("低"), formatMillionths(shown().low_scaled, true)],
-                [tr("量"), shortVolume(shown().volume)],
-              ].map(([label, value]) => (
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 6 }}>
-                  <Caption text={label} />
-                  <DesignText variant="caption" numeric>
-                    {value}
+              {() => {
+                const value = change();
+                return (
+                  <View style={{ minWidth: 0, flexShrink: 1 }}>
+                    <DesignText
+                      fit
+                      variant="subhead"
+                      numeric
+                      tone={value?.tone ?? "muted"}
+                      testID="price-change"
+                    >
+                      {value ? `${value.amount} ${value.percent}` : "—"}
+                    </DesignText>
+                  </View>
+                );
+              }}
+              {() => {
+                const { inspected, holding } = props;
+                return inspected ? (
+                  <DesignText
+                    fit
+                    variant="subhead"
+                    tone="muted"
+                    testID="price-day"
+                    accessibilityLabel={inspected.day}
+                  >
+                    {dayLabel(inspected)}
                   </DesignText>
-                </View>
-              ))}
+                ) : (
+                  <DesignText fit variant="subhead" tone="muted">
+                    {change()?.label || (holding.quote_day ? civilDate(holding.quote_day) : "")}
+                  </DesignText>
+                );
+              }}
             </View>
-          )}
+          </ReadoutSlot>
+        </View>
+        <If when={candles()}>
+          <View
+            testID="price-bar"
+            style={
+              sideBySide()
+                ? { width: 116, justifyContent: "space-between" }
+                : { flexDirection: "row", flexWrap: "wrap" }
+            }
+          >
+            {() =>
+              stats().map(([label, value]) => (
+                <View
+                  style={{
+                    width: sideBySide() ? "100%" : "50%",
+                    paddingRight: sideBySide() ? 0 : 10,
+                  }}
+                >
+                  <ReadoutSlot variant="caption">
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 6 }}>
+                      <DesignText variant="caption" tone="muted">
+                        {label}
+                      </DesignText>
+                      <View style={{ flexShrink: 1, minWidth: 0 }}>
+                        <DesignText fit variant="caption" numeric>
+                          {value}
+                        </DesignText>
+                      </View>
+                    </View>
+                  </ReadoutSlot>
+                </View>
+              ))
+            }
+          </View>
         </If>
       </View>
     </If>
@@ -308,7 +339,9 @@ export function PriceView(props: {
             {props.holding.name}
           </DesignText>
         </If>
-        <Caption text={props.caption} />
+        <DesignText fit variant="caption" tone="muted">
+          {props.caption}
+        </DesignText>
         <Quote
           holding={props.holding}
           today={props.today}
@@ -316,24 +349,11 @@ export function PriceView(props: {
           inspected={props.cursor.inspected()}
         />
         <If
-          when={
-            !props.cursor.inspected() &&
-            line() &&
-            quoted() &&
-            quoted() !== props.today &&
-            (data()?.points.length ?? 0) > 1
-          }
+          when={line() && quoted() && quoted() !== props.today && (data()?.points.length ?? 0) > 1}
         >
-          <Caption text={tr("%{date} 报价", { date: civilDate(quoted() ?? "") })} />
+          <Caption text={tr("最新报价 %{date}", { date: civilDate(quoted() ?? "") })} />
         </If>
-        <If
-          when={
-            !line() &&
-            !props.cursor.inspected() &&
-            newest() &&
-            (newest()?.day ?? "") < (quoted() ?? "")
-          }
-        >
+        <If when={!line() && newest() && (newest()?.day ?? "") < (quoted() ?? "")}>
           <Caption text={tr("K 线截至 %{date}", { date: civilDate(newest()?.day ?? "") })} />
         </If>
       </Stack>

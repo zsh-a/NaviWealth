@@ -7,6 +7,7 @@ import {
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
+import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import { displayAmount } from "naviwealth-sdk/money";
@@ -21,7 +22,7 @@ import {
   reflowOnChange,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { computed, fontScale, signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
 import {
   Comparison,
@@ -82,7 +83,13 @@ function Changes(props: {
       : null;
   };
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 12 }}>
+    <View
+      style={{
+        flexDirection: narrowReadout() ? "column" : "row",
+        alignItems: narrowReadout() ? "flex-start" : "baseline",
+        columnGap: 12,
+      }}
+    >
       {props.period}
       <If when={today()}>
         {(value) => (
@@ -117,9 +124,6 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
   );
   const points = computed(() => observedHistory(props.history));
   const hasTrend = () => points().filter((point) => point.minor !== null).length >= 2;
-  // Keep the gesture surface under the finger when a multi-line breakdown
-  // gives way to a single date. Never measure the replacement as the baseline.
-  const changeHeight = signal(0);
   const settle = reflowOnChange(() => String(hasTrend() || props.historyLoading));
   const inspection = signal<Inspection | null>(null);
   const past = computed(() => {
@@ -198,14 +202,19 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                   flexDirection: "row",
                   justifyContent: "space-between",
                   alignItems: "center",
-                  flexWrap: "wrap",
                   gap: 4,
                   marginTop: -8,
                 }}
               >
-                <DesignText variant="label" tone="muted">
-                  {past() ? tr("历史估算净资产") : partial() ? tr("可折算净资产") : tr("净资产")}
-                </DesignText>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <DesignText fit variant="label" tone="muted">
+                    {past() && !rate()
+                      ? tr("历史估算净资产")
+                      : partial()
+                        ? tr("可折算净资产")
+                        : tr("净资产")}
+                  </DesignText>
+                </View>
                 <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
                   <If when={!past() && Object.keys(data().display_rates ?? {}).length > 0}>
                     <Menu
@@ -295,34 +304,31 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                   </Button>
                 </View>
               </View>
-              <MoneyMetric
-                minor={past() ? (past()?.minor ?? null) : amount()}
-                currency={past() || !rate() ? data().currency : unit()}
-                scale="display"
-                testID="asset-net-worth"
-              />
-              <If when={past() ? undefined : rate()}>
+              <ReadoutSlot variant="display">
+                <MoneyMetric
+                  minor={past() ? (past()?.minor ?? null) : amount()}
+                  currency={past() || !rate() ? data().currency : unit()}
+                  scale="display"
+                  testID="asset-net-worth"
+                />
+              </ReadoutSlot>
+              <If when={rate()}>
                 {(quote) => (
-                  <Caption
-                    text={tr("按 %{day} 汇率折算 · 走势与变动以人民币计", { day: quote().day })}
-                  />
+                  <ReadoutSlot variant="subhead" lines={narrowReadout() ? 2 : 1}>
+                    <DesignText fit={!narrowReadout()} variant="subhead" tone="muted">
+                      {past()
+                        ? `${tr("历史估算净资产")} · ${data().currency}`
+                        : tr("按 %{day} 汇率折算 · 走势与变动以人民币计", { day: quote().day })}
+                    </DesignText>
+                  </ReadoutSlot>
                 )}
               </If>
-              <View
-                style={{
-                  minHeight:
-                    hasTrend() || props.historyLoading
-                      ? Math.max(20 * fontScale(), past() ? changeHeight() : 0)
-                      : 0,
-                  justifyContent: "center",
-                }}
-              >
+              <ReadoutSlot variant="subhead" lines={narrowReadout() && hasTrend() ? 2 : 1}>
                 {past() ? (
                   <View
                     style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      alignItems: "baseline",
+                      flexDirection: narrowReadout() ? "column" : "row",
+                      alignItems: narrowReadout() ? "flex-start" : "baseline",
                       columnGap: 12,
                     }}
                   >
@@ -340,11 +346,9 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                     )}
                   </View>
                 ) : (
-                  <View onLayout={(event) => changeHeight.set(event.bounds.size.height)}>
-                    <Changes today={props.todayChange} period={change()} />
-                  </View>
+                  <Changes today={props.todayChange} period={change()} />
                 )}
-              </View>
+              </ReadoutSlot>
             </Stack>
           ) : (
             <View testID="asset-net-worth">

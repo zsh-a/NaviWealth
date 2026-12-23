@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { chartFrame } from "./chart-frame";
 import type { App } from "nsh/test";
 import { shownPeriod } from "./review-flow";
 
@@ -78,12 +79,15 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.waitFor("id:review-metric-intake >> text:400 kcal");
   await app.waitFor("id:review-daily-plot >> label:2026-12-04");
   await app.waitFor("id:review-daily-plot >> text:300 kcal");
+  const stable = chartFrame(app, "id:review-day-inspector");
   await inspect(app, 6);
   await app.waitFor("id:review-daily-plot >> label:2026-12-05");
   await app.waitFor("id:review-daily-plot >> text:No entry");
+  stable();
   await inspect(app, 5);
   await app.waitFor("id:review-daily-plot >> label:2026-12-04");
   await app.waitFor("id:review-metric-intake >> text:300 kcal");
+  stable();
   await inspect(app, 4);
   await app.waitFor("id:review-daily-plot >> label:2026-12-03");
   // The day readout opens that exact day. The period headline opens the

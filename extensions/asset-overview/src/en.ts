@@ -398,8 +398,8 @@ export const en: Readonly<Record<string, string>> = {
   "1e3yu40": "Line",
   // 量
   kap2ny: "Vol",
-  // %{date} 报价
-  f8ys8o: "Quote of %{date}",
+  // 最新报价 %{date}
+  "1rdmuju": "Latest quote %{date}",
   // 图表
   "1c2w2i3": "Chart",
   // 手动

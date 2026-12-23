@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { chartFrame } from "./chart-frame";
 
 // Use the actual Alipay reader and confirmation flow to place two entries in
 // the local ledger, then exercise native TSX query results and route state.
@@ -57,6 +58,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   // Two distinct dates expose the interactive chart directly.
   await app.waitFor("id:extension-sparkline");
   await app.waitFor("id:trend-inspector");
+  const stable = chartFrame(app, "id:trend-inspector");
   const chart = app.layout("id:trend-inspector");
   expect(chart?.width).toBeGreaterThan(100);
   // The default point is the latest valuation. A horizontal scrub visits the
@@ -65,7 +67,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.drag("id:trend-inspector", { x: -(chart?.width ?? 0) * 0.42, y: 0 });
   await app.waitUntil(() => app.accessibility("id:asset-net-worth")?.label === "CNY 100.00");
   await app.waitUntil(() => app.accessibility("id:trend-date")?.label === "2026-12-04");
-  expect(app.layout("id:trend-inspector")?.y).toBe(chart?.y);
+  stable();
   await app.waitFor("text:Start of range");
   expect(!!app.layout("id:extension-action-hero-comparison")).toBe(false);
   await app.waitFor("id:asset-current >> text:Current assets");
@@ -76,9 +78,11 @@ test("Assets history, single-account navigation and exchange rates", async () =>
     await app.waitUntil(() => app.accessibility("id:extension-trend-readout")?.label === amount);
   };
   await historyDay("2026-12-04", "CNY 100.00");
+  const historyStable = chartFrame(app, "id:trend-inspector");
   expect(app.accessibility("id:extension-control-history-period-all")?.selected).toBe(true);
   await app.press("id:extension-action-trend-reset");
   await historyDay("2026-12-05", "CNY 200.00");
+  historyStable();
   const week = "id:extension-control-history-period-week";
   await app.press(week);
   await app.waitFor("text:2 of 2 days");
@@ -105,6 +109,13 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.waitFor("text:Native test wallet");
   await app.waitFor("id:extension-action-account-check-balance");
   await app.waitFor("text:Not checked yet");
+  const accountStable = chartFrame(app, "id:trend-inspector");
+  await app.drag("id:trend-inspector", { x: -125, y: 0 });
+  await app.waitUntil(() => app.accessibility("id:asset-account-balance")?.label === "CNY 100.00");
+  accountStable();
+  await app.press("id:extension-action-trend-reset");
+  await app.waitUntil(() => app.accessibility("id:asset-account-balance")?.label === "CNY 200.00");
+  accountStable();
   await app.back();
   await app.waitFor("label:CNY 200.00");
   await app.press("label:Today");
