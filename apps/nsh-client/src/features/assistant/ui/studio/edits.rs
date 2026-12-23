@@ -175,6 +175,22 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
                 ));
             }
         }
+        Patch::LogTracker(log) => {
+            if let Some(value) = log.amount {
+                fields = fields.child(input(
+                    patch,
+                    index,
+                    "amount",
+                    copy("Value", "数值"),
+                    value,
+                    |p, v| {
+                        if let Patch::LogTracker(log) = p {
+                            log.amount = Some(v.into());
+                        }
+                    },
+                ));
+            }
+        }
         Patch::Asset { mut intent } => {
             for (key, label, value) in intent.fields() {
                 fields = fields.child(input(

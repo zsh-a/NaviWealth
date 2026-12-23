@@ -23,8 +23,14 @@ struct Definition {
     input: Input,
 }
 
-fn catalog() -> [Definition; 15] {
+fn catalog() -> [Definition; 16] {
     [
+        Definition {
+            name: "tracker.log",
+            label: "Log a daily tracker / 记录日常追踪、打卡",
+            args: json!({"extension":"from find_actions scope trackers","tracker":"exact tracker id","amount":"integer string in declared units, duration minutes or scale 1–5; omit for occurrence","day":"YYYY-MM-DD, omit both day and time for now","time":"HH:MM local"}),
+            input: Input::Patch("log_tracker"),
+        },
         Definition {
             name: "mapping.set",
             label: "Map payment method or merchant category / 支付方式映射和商家分类规则",

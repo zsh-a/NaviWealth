@@ -2306,3 +2306,148 @@ fn app_actions_stale_rule_rolls_back_manual_fx_and_keeps_review_editable() -> Re
     assert!(currency::rates(&db).unwrap().is_empty());
     Ok(())
 }
+
+#[test]
+fn app_actions_log_declared_tracker_with_setting_and_undo() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Provider::new(vec![
+        Reply::Tool(
+            "available",
+            "find_actions",
+            json!({"scope":"trackers","query":"water"}),
+        ),
+        Reply::Tool(
+            "prepare",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"tracker.log","args":{"extension":"water","tracker":"glass","amount":"2"}},
+                {"name":"settings.set","args":{"key":"budget","value":"4200"}}
+            ]}),
+        ),
+        Reply::Text("Review water."),
+        Reply::Tool("events", "read_records", json!({"kind":"events"})),
+        Reply::Text("Checked water."),
+        Reply::Tool(
+            "again",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"settings.set","args":{"key":"budget","value":"6300"}},
+                {"name":"tracker.log","args":{"extension":"water","tracker":"glass","amount":"1"}}
+            ]}),
+        ),
+        Reply::Text("Review next glass."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    let package = json!({
+        "manifest":{"id":"water","name":"Water logging","version":"1.0.0","api":"4","slots":[],"permissions":["write-events"],
+            "record_kinds":[{"id":"glass","name":"Water glass","value":{"type":"quantity","unit":"glasses","step":2},"pinned":true}]},
+        "script":""
+    });
+    let signed =
+        navi_extensions::Package::from_source_json(package.to_string().as_bytes()).unwrap();
+    pick_signed_extension(&mut app, "water.nshpkg", signed.bytes(), signed.root());
+    app.open_extension_manager()?;
+    app.press_ready("Import from file")?;
+    app.wait_for("text:Review extension")?;
+    app.press_ready("Install and enable")?;
+    app.wait_for("text:Water logging")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("Water glass +2 glasses")?;
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let count = || {
+        db.query_row(
+            "SELECT count(*) FROM ext_events WHERE ext='water'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Log two glasses and set the budget.")?;
+    app.wait_for("text:Review water.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(
+        model.requests()[1]["messages"]
+            .to_string()
+            .contains("glasses")
+    );
+    assert_eq!(count(), 0);
+    app.clear_ready("id:change-0-amount")?;
+    app.type_ready("id:change-0-amount", "3")?;
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Changes saved")?;
+    assert_eq!(count(), 1);
+    assert_eq!(
+        navi_finance::repository::monthly_budget(&db).unwrap(),
+        Some(420000)
+    );
+    let body: String = db
+        .query_row("SELECT body FROM ext_events WHERE ext='water'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let event: navi_extensions::StoredEvent = serde_json::from_str(&body).unwrap();
+    assert_eq!(event.value, navi_extensions::EventValue::Quantity(3));
+    send(&mut app, "Check my tracker entries.")?;
+    app.wait_for("text:Checked water.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(
+        model.requests().last().unwrap()["messages"]
+            .to_string()
+            .contains(&event.id)
+    );
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(count(), 0);
+    assert_eq!(navi_finance::repository::monthly_budget(&db).unwrap(), None);
+    send(&mut app, "Log another glass with a new budget.")?;
+    app.wait_for("text:Review next glass.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("label:Back")?;
+    app.open_extension_manager()?;
+    app.press_ready("text:Water logging")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Uninstall and keep data".into()));
+    app.open_extension_section("Package")?;
+    app.press_ready("Uninstall extension")?;
+    app.wait_for_gone("text:Water logging", GONE)?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Personal Agent")?;
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Tracker or record changed. Review again.")?;
+    assert_eq!(count(), 0);
+    assert_eq!(navi_finance::repository::monthly_budget(&db).unwrap(), None);
+    Ok(())
+}
+
+#[test]
+fn app_actions_draft_links_use_the_offered_creation_day_and_require_confirmation()
+-> Result<(), String> {
+    let provider = Provider::new(vec![
+        propose(vec![meal_record()]),
+        Reply::DraftLinks,
+        Reply::Text("Choose a draft action."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Lunch noodles")?;
+    wait_card(&mut app)?;
+    send(&mut app, "Show review and discard options.")?;
+    app.wait_for("text:Choose a draft action.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("id:assistant-action-0")?;
+    app.answer_dialogs_myself();
+    let dialogs = app.screen().dialogs().len();
+    app.press_ready("id:assistant-action-1")?;
+    app.wait_until("discard confirmation", GONE, |screen| {
+        screen.dialogs().len() > dialogs
+    })?;
+    assert_eq!(records(dir.path(), "capture_drafts").len(), 1);
+    app.answer_dialog(nsh_testing::DialogAnswer::Press("Discard".into()))?;
+    app.wait_for_gone("Review before saving", GONE)?;
+    assert!(records(dir.path(), "capture_drafts").is_empty());
+    Ok(())
+}

@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod registry;
 mod removals;
+pub(crate) mod trackers;
 pub(crate) use registry::{actions, definitions};
 mod options;
 mod records;
@@ -104,7 +105,7 @@ impl Selection {
     ) -> Result<Box<dyn FnOnce()>, String> {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
         verify(&tx)?;
-        save_updates(
+        let logged = save_updates(
             &tx,
             &self.updates,
             now,
@@ -152,6 +153,9 @@ impl Selection {
                 refresh();
             }
             publish(self.updates, structural);
+            for record in logged {
+                crate::extension_host::storage::events::publish_log(&record, self.undo);
+            }
         }))
     }
 }
@@ -439,6 +443,10 @@ fn prepare(rows: Vec<Change>, follow_up: Vec<super::Shortcut>) -> Result<Edit, S
 }
 pub(crate) fn change_error(code: &str) -> String {
     match code {
+        "invalid_tracker_value" => copy(
+            "Enter a whole number: 1–5 for ratings, 1–1440 for minutes or 1–1000000 for quantities.",
+            "请输入整数：评分 1–5，分钟 1–1440，数量 1–1000000。",
+        ),
         "invalid_units" => copy(
             "Use a decimal with up to six places.",
             "请输入最多六位小数。",
@@ -489,7 +497,8 @@ fn save_updates(
     now: i64,
     undo: bool,
     data: Option<&reminders::Data>,
-) -> Result<(), String> {
+) -> Result<Vec<crate::extension_host::EventRecord>, String> {
+    let mut logged = Vec::new();
     let conflict = || {
         copy(
             "A record changed. Nothing was updated.",
@@ -503,6 +512,12 @@ fn save_updates(
         match (before, after) {
             (Snapshot::Original(old), Snapshot::Removed) => old.apply(tx, false)?,
             (Snapshot::Removed, Snapshot::Original(old)) => old.apply(tx, true)?,
+            (Snapshot::Tracker(_), Snapshot::Tracked(event))
+            | (Snapshot::Tracked(event), Snapshot::Tracker(_)) => {
+                logged.push(crate::extension_host::storage::events::apply_log(
+                    tx, event, undo,
+                )?);
+            }
             (Snapshot::Import(_), Snapshot::Import(_)) => {}
             (Snapshot::Asset(old), Snapshot::Asset(next)) => {
                 assets::apply(tx, old, next, undo)?;
@@ -640,7 +655,7 @@ fn save_updates(
     {
         imports::apply(tx, updates)?;
     }
-    Ok(())
+    Ok(logged)
 }
 
 fn publish(updates: Vec<(Snapshot, Snapshot)>, structural: bool) {
@@ -657,7 +672,7 @@ fn publish(updates: Vec<(Snapshot, Snapshot)>, structural: bool) {
                     old.publish(false);
                 }
             }
-            Snapshot::Import(_) => {}
+            Snapshot::Tracker(_) | Snapshot::Tracked(_) | Snapshot::Import(_) => {}
             Snapshot::Asset(next) => {
                 if let Snapshot::Asset(old) = original {
                     assets::publish(*old, *next);

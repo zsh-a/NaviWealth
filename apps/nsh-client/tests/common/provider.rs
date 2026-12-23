@@ -15,6 +15,7 @@ pub enum Reply {
     Tool(&'static str, &'static str, Value),
     Text(&'static str),
     ThinkingThenTool(&'static str, &'static str, &'static str, Value),
+    DraftLinks,
     Revise(Value),
     ReviseAndRead(Value),
     ReviseSkill(&'static str, Value),
@@ -129,15 +130,26 @@ impl Provider {
                     continue;
                 }
                 let batch = matches!(&reply, Reply::ReviseAndRead(_));
+                let pending_draft = || {
+                    let system = request["messages"][0]["content"].as_str().unwrap();
+                    let context = system
+                        .lines()
+                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                        .find(|value| value.get("pending_record_drafts").is_some())
+                        .unwrap();
+                    context["pending_record_drafts"][0].clone()
+                };
                 let reply = match reply {
+                    Reply::DraftLinks => {
+                        let draft = pending_draft();
+                        let actions=["draft.review","draft.discard"].map(|name|json!({
+                            "name":name,"kind":"draft","id":draft["capture_id"],"day":draft["created_day"]
+                        }));
+                        Reply::Tool("links", "prepare_actions", json!({"actions":actions}))
+                    }
                     Reply::Revise(proposal) | Reply::ReviseAndRead(proposal) => {
-                        let system = request["messages"][0]["content"].as_str().unwrap();
-                        let context = system
-                            .lines()
-                            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-                            .find(|value| value.get("pending_record_drafts").is_some())
-                            .unwrap();
-                        let args = json!({"capture_id":context["pending_record_drafts"][0]["capture_id"],"proposal":proposal});
+                        let args =
+                            json!({"capture_id":pending_draft()["capture_id"],"proposal":proposal});
                         if batch {
                             Reply::Batch(vec![
                                 ("call-revise", "revise_record", args),
@@ -338,6 +350,7 @@ fn sse(reply: Reply) -> String {
         | Reply::Delayed(..)
         | Reply::AfterSignal(..)
         | Reply::Responses(_)
+        | Reply::DraftLinks
         | Reply::Revise(_)
         | Reply::ReviseAndRead(_)
         | Reply::ReviseSkill(..)

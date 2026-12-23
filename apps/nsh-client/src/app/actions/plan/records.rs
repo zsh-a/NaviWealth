@@ -74,6 +74,7 @@ pub struct Part {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Patch {
+    LogTracker(trackers::Log),
     RemoveRecord {
         target: removals::Target,
     },
@@ -184,6 +185,8 @@ pub enum Patch {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Snapshot {
+    Tracker(Box<navi_extensions::StoredEvent>),
+    Tracked(Box<navi_extensions::StoredEvent>),
     Original(Box<removals::Original>),
     Removed,
     Import(Box<imports::State>),
@@ -257,6 +260,7 @@ impl Patch {
     }
     pub(super) fn resolve(self) -> Result<Change, String> {
         let before = match &self {
+            Self::LogTracker(log) => Snapshot::Tracker(Box::new(log.prepare()?)),
             Self::RemoveRecord { target } => Snapshot::Original(Box::new(target.resolve()?)),
             Self::Mapping { .. } | Self::ImportRow { .. } => {
                 Snapshot::Import(Box::new(imports::snapshot(&self)?))
@@ -336,6 +340,9 @@ impl Patch {
 
     fn update(&self, before: &Snapshot) -> Result<Snapshot, String> {
         let next = match (self, before) {
+            (Self::LogTracker(log), Snapshot::Tracker(old)) => {
+                Snapshot::Tracked(Box::new(log.reviewed(old)?))
+            }
             (Self::RemoveRecord { target }, Snapshot::Original(old)) if *target == old.target() => {
                 Snapshot::Removed
             }
@@ -668,6 +675,9 @@ impl Change {
     // request as well, including any edits made during review.
     pub(super) fn duplicates_create(&self, other: &Self) -> bool {
         match (&self.before, &other.before, &self.patch, &other.patch) {
+            (Snapshot::Tracker(x), Snapshot::Tracker(y), a, b) => {
+                a == b && x.kind == y.kind && x.day == y.day
+            }
             (
                 Snapshot::FavoriteSource { meal: x, .. },
                 Snapshot::FavoriteSource { meal: y, .. },
@@ -701,6 +711,7 @@ impl Change {
 
     pub fn original_label(&self) -> String {
         match &self.before {
+            Snapshot::Tracker(event) | Snapshot::Tracked(event) => trackers::label(event, false),
             Snapshot::Original(old) => old.label(false),
             Snapshot::Removed => String::new(),
             Snapshot::Import(old) => {
@@ -835,6 +846,7 @@ impl Change {
 
     pub fn key(&self) -> String {
         match &self.before {
+            Snapshot::Tracker(event) | Snapshot::Tracked(event) => format!("event:{}", event.id),
             Snapshot::Original(old) => old.key(),
             Snapshot::Removed => String::new(),
             Snapshot::Import(old) => old.key(),
@@ -926,6 +938,12 @@ impl Edit {
             std::mem::swap(&mut before, &mut after);
         }
         match (before, after) {
+            (_, Snapshot::Tracked(event)) => trackers::label(&event, true),
+            (Snapshot::Tracked(event), _) => format!(
+                "{} · {}",
+                copy("Removed", "已移除"),
+                trackers::label(&event, true)
+            ),
             (Snapshot::Original(old), Snapshot::Removed) => old.label(false),
             (Snapshot::Removed, Snapshot::Original(old)) => old.label(true),
             (Snapshot::Import(a), Snapshot::Import(b)) => format!("{} → {}", a.label(), b.label()),

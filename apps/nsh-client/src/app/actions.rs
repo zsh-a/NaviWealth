@@ -112,6 +112,24 @@ const CATALOG: &[Definition] = &[
         Today(TodayAction::Spending),
     ),
     ("today", "Today", "今天", Tab(nav::Tab::Today)),
+    (
+        "capture.new",
+        "Start a new entry",
+        "新建记录",
+        Today(TodayAction::NewEntry),
+    ),
+    (
+        "today.records",
+        "Today’s records",
+        "今日记录",
+        Today(TodayAction::DayRecords),
+    ),
+    (
+        "health.latest",
+        "Latest body measurement",
+        "最近身体测量",
+        Today(TodayAction::Body),
+    ),
     ("records", "Records", "记录", Today(TodayAction::Records)),
     ("assets", "Assets", "资产", Tab(nav::Tab::Assets)),
     ("review", "Review", "复盘", Today(TodayAction::Review)),
@@ -126,6 +144,12 @@ const CATALOG: &[Definition] = &[
         "Open new account form",
         "打开新建账户表单",
         CreateAccount,
+    ),
+    (
+        "today.expense",
+        "Quick expense today",
+        "今天快速记账",
+        Today(TodayAction::QuickExpense),
     ),
     ("expense.quick", "Quick expense", "快速记账", QuickExpense),
     (
@@ -171,6 +195,18 @@ const CATALOG: &[Definition] = &[
         "Record photos",
         "记录照片",
         Record(RecordAction::Photos),
+    ),
+    (
+        "draft.review",
+        "Review pending draft",
+        "核对指定草稿",
+        Record(RecordAction::Review),
+    ),
+    (
+        "draft.discard",
+        "Confirm draft discard",
+        "确认放弃指定草稿",
+        Record(RecordAction::Discard),
     ),
     ("account.open", "View account", "查看账户", Account(None)),
     ("account.rename", "Rename account", "重命名账户", Rename),
@@ -308,12 +344,12 @@ const CATALOG: &[Definition] = &[
         "管理记忆",
         Page(|| Route::SavedMemories),
     ),
-    ("settings", "Settings", "设置", Page(|| Route::Settings)),
+    ("settings", "Settings", "设置", Today(TodayAction::Settings)),
     (
         "settings.model",
         "Model settings",
         "模型设置",
-        Page(|| Route::ModelSettings),
+        Today(TodayAction::ModelSettings),
     ),
     (
         "settings.search",
@@ -415,6 +451,9 @@ impl Destination {
             }
             IntegrationCredentials | ExtensionSettings | ExtensionPage => {
                 "id = installed extension id"
+            }
+            Record(RecordAction::Review | RecordAction::Discard) => {
+                "kind = draft, id = pending_record_drafts.capture_id, day = created_day"
             }
             Record(_) => "kind, id, day (YYYY-MM-DD; weight/garmin id = day)",
             Day | Note | QuickExpense => "day (YYYY-MM-DD)",
@@ -586,7 +625,13 @@ impl Shortcut {
             return Err("invalid_id".into());
         }
         match (&def.3, fields) {
-            (Record(_), (true, true, true)) => self.record()?.check()?,
+            (Record(action), (true, true, true)) => {
+                let record = self.record()?;
+                record.check()?;
+                if !record.kind.allows_action(*action) {
+                    return Err("invalid_record_action".into());
+                }
+            }
             (Day | Note | QuickExpense, (false, false, true)) => {
                 self.date()?;
             }
@@ -794,6 +839,53 @@ impl Shortcut {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The exhaustive match makes a new SDK action a compile-time decision.
+    // The test also catches a link silently removed from the live catalog.
+    #[test]
+    fn native_record_and_today_actions_have_agent_links() {
+        macro_rules! covered {
+            ($kind:ident,$target:ident,$($case:ident),+)=>{{
+                let all=[$($kind::$case),+];
+                for action in all{
+                    match action { $($kind::$case=>(),)+ }
+                    assert!(CATALOG.iter().any(|def| matches!(&def.3,$target(v) if *v==action)),
+                        "Missing Agent link for {action:?}");
+                }
+            }}
+        }
+        covered!(
+            RecordAction,
+            Record,
+            Open,
+            Photos,
+            Edit,
+            Delete,
+            Review,
+            Discard
+        );
+        covered!(
+            TodayAction,
+            Today,
+            QuickExpense,
+            NewEntry,
+            ReviewDraft,
+            Records,
+            DayRecords,
+            Spending,
+            StatementImport,
+            StatementFile,
+            Alerts,
+            ModelSettings,
+            CalorieGoal,
+            Body,
+            LogWeight,
+            FavoriteMeals,
+            Review,
+            Settings,
+            NewPhoto
+        );
+    }
 
     #[test]
     fn catalog_names_are_unique_and_links_cannot_embed_commands() {

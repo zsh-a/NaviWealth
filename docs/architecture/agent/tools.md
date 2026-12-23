@@ -39,6 +39,21 @@ If confirmation fails, correct the values or change the selection and try again.
 - `settings.set` takes one key and a string value. Use `budget` (CNY), `calories` (kcal/day), `height` (cm) or `weight_goal` (kg); an empty string clears these. Use the returned choices for `appearance`, `theme`, `effects`, `photo_detail`, `sex` and `scale_algorithm`. Use `birth_date` (YYYY-MM-DD) and `sex` only when supplied by the owner. A new algorithm affects future measurements. Model credentials stay in Settings.
 - `record.remove` takes a `target` with `record: "meal"` and `id`, or `record: "weight"` or `"note"` and `day`. Use the native detail page for linked meals, photos or measured weights. Undo restores the original record only if its destination is still free.
 
+### Log a tracker alongside another change
+
+Ask “Log two glasses of water and change the monthly budget to 4,200.” Use `find_actions({"scope":"trackers","query":"water"})` to find exact extension and tracker IDs, labels and units. Only enabled, unarchived record kinds with a current `write-events` grant appear. An owner-defined tracker uses the same contract. For a tracker measured in glasses:
+
+```json
+{"actions":[
+  {"name":"tracker.log","args":{"extension":"water","tracker":"glass","amount":"2"}},
+  {"name":"settings.set","args":{"key":"budget","value":"4200"}}
+]}
+```
+
+Send an integer string in the declared unit for quantities (1–1,000,000), minutes for duration (1–1,440) or a rating (1–5). Omit `amount` for an occurrence. For a past event supply both `day` and local `time` (HH:MM). Omitting both captures the proposal time. Ask about ambiguous times or units.
+
+The host checks the tracker and grant again on confirmation. A missing tracker aborts the whole selection. Logging and undo share the native event store and audit. Undo refuses a changed record or one with photos. Use `read_records({"kind":"events"})` for visible saved events and their recorded units. Use `record.open` or `record.delete` with kind `event`, id and day for native review.
+
 ### Record an investment and follow it
 
 Use `read_records` with `holdings`, `trades`, `manual_quotes`, `fx_rates` or `investment_notes`. Use `search_listings` for an exact local market and symbol. The following plan records an existing purchase; it cannot place a market order.
@@ -101,6 +116,8 @@ The card shows the foods and portions. Choose the meal slot before confirming. U
 ## Open an app workflow from chat
 
 Ask “Rename my Bank account to Payroll” or “Open the backup settings”. The Agent uses `find_actions` to search the [local catalog](../../../apps/nsh-client/src/app/actions.rs) by English or Chinese keyword. Omit the query to list the catalog. A miss shows the full list. Use `read_records` for exact record, account and holding identifiers, or `inspect_extensions` for installed packages.
+
+For a pending capture, use `draft.review` or `draft.discard` with `kind: "draft"`, `id` from `pending_record_drafts.capture_id` and `day` from `created_day`. A draft’s creation day can differ from the date of the purchase or meal. Discard still requires the native confirmation.
 
 With only open items, `prepare_actions` shows one to six independent buttons, for example:
 

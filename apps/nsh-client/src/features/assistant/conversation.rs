@@ -706,7 +706,7 @@ pub(super) fn offered_drafts(session: &Session) -> impl Iterator<Item = Draft> +
 pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
     let drafts: Vec<_> = offered_drafts(session)
         .map(|draft| {
-            let mut value = json!({"capture_id":draft.id,"created_at_ms":draft.created_at_ms,
+            let mut value = json!({"capture_id":draft.id,"created_day":clock::day_of(draft.created_at_ms),"created_at_ms":draft.created_at_ms,
                 "age_minutes":(clock::now_ms().saturating_sub(draft.created_at_ms) / 60_000).max(0)});
             crate::features::models::vision::record_context(&mut value, &draft);
             let original = draft.sent_images();

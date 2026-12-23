@@ -4,7 +4,6 @@ use crate::ui::{
     date_picker,
     field::{integer_entry, time_input},
 };
-use navi_health::meal::Day;
 
 pub(super) fn log(kind: &MountedKind, value: EventValue) {
     match extensions::save_event(kind, value, clock::now_ms(), None) {
@@ -32,17 +31,6 @@ fn logged(record: EventRecord) {
             }),
         )),
     );
-}
-
-fn when_ms(day: Day, time: &str) -> Option<i64> {
-    let (h, m) = time.split_once(':')?;
-    let hour = h.parse::<i8>().ok().filter(|h| (0..24).contains(h))?;
-    let minute = m.parse::<i8>().ok().filter(|m| (0..60).contains(m))?;
-    let date = day.0.at(hour, minute, 0, 0);
-    let zoned = date.to_zoned_datetime(clock::zone()).ok()?;
-    // Reject skipped local times instead of silently shifting the observation.
-    let ms = zoned.timestamp().as_millisecond();
-    (zoned.datetime() == date && (0..=clock::now_ms()).contains(&ms)).then_some(ms)
 }
 
 pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> AnyElement {
@@ -82,7 +70,10 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
         let stamp = if day.get_untracked() == initial && time.get_untracked() == initial_time {
             Some(at)
         } else {
-            when_ms(day.get_untracked(), &time.get_untracked())
+            crate::extension_host::storage::events::when_ms(
+                day.get_untracked(),
+                &time.get_untracked(),
+            )
         };
         let Some(stamp) = stamp else {
             error.set(Some(

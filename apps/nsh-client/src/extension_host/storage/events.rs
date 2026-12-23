@@ -648,6 +648,35 @@ pub(in crate::extension_host) fn compatible(
     }
 }
 
+pub(crate) fn when_ms(day: Day, time: &str) -> Option<i64> {
+    let (h, m) = time.split_once(':')?;
+    let hour = h.parse::<i8>().ok().filter(|h| (0..24).contains(h))?;
+    let minute = m.parse::<i8>().ok().filter(|m| (0..60).contains(m))?;
+    let date = day.0.at(hour, minute, 0, 0);
+    let zoned = date.to_zoned_datetime(clock::zone()).ok()?;
+    // Reject skipped local times instead of silently shifting the observation.
+    let ms = zoned.timestamp().as_millisecond();
+    (zoned.datetime() == date && (0..=clock::now_ms()).contains(&ms)).then_some(ms)
+}
+
+pub(crate) fn new_event(
+    mounted: &MountedKind,
+    value: EventValue,
+    at_ms: i64,
+) -> Result<StoredEvent, String> {
+    let mut random = [0_u8; 16];
+    getrandom::fill(&mut random).map_err(|_| "could not identify event")?;
+    Ok(StoredEvent {
+        id: random.iter().map(|b| format!("{b:02x}")).collect(),
+        extension_id: mounted.extension_id.clone(),
+        extension_name: mounted.extension_name.clone(),
+        kind: mounted.kind.clone(),
+        day: clock::day_of(at_ms).to_string(),
+        at_ms,
+        value,
+    })
+}
+
 /// Insert a confirmed observation or replace exactly the revision shown by the editor.
 /// Only new rows use the current label: edits keep the original provenance.
 pub fn save_event(
@@ -672,65 +701,114 @@ pub fn save_event(
         }
         prior.stored()
     } else {
-        let mut random = [0_u8; 16];
-        getrandom::fill(&mut random).map_err(|_| "could not identify event")?;
-        StoredEvent {
-            id: random.iter().map(|b| format!("{b:02x}")).collect(),
-            extension_id: mounted.extension_id.clone(),
-            extension_name: mounted.extension_name.clone(),
-            kind: mounted.kind.clone(),
-            day: clock::day_of(at_ms).to_string(),
-            at_ms,
-            value,
-        }
+        new_event(mounted, value, at_ms)?
     };
     if stored.at_ms != at_ms {
         stored.day = clock::day_of(at_ms).to_string();
         stored.at_ms = at_ms;
     }
     stored.value = value;
-    let body = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
     let record = EventRecord::from_stored(stored)?;
     let saved = with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        if let Some(prior) = original {
-            if !matches_stored(&tx, prior)? {
-                return Ok(false);
-            }
-            tx.execute(
-                "UPDATE ext_events SET body=?3 WHERE id=?1 AND ext=?2",
-                params![record.id, record.extension_id, body],
-            )?;
-        } else {
-            tx.execute(
-                "INSERT INTO ext_events(id,ext,body) VALUES(?1,?2,?3)",
-                params![record.id, record.extension_id, body],
-            )?;
+        if !write_event(&tx, &record, original)? {
+            return Ok(false);
         }
-        append_audit(
-            &tx,
-            &record.extension_id,
-            if original.is_some() {
-                "event-updated"
-            } else {
-                "event-recorded"
-            },
-        )?;
         tx.commit()?;
         Ok(true)
     })?;
     if !saved {
         return Err("event has changed".into());
     }
-    publish_row(&record);
-    if original.is_none() {
+    publish_save(&record, original.is_none());
+    Ok(record)
+}
+
+fn write_event(
+    tx: &rusqlite::Transaction<'_>,
+    record: &EventRecord,
+    original: Option<&EventRecord>,
+) -> rusqlite::Result<bool> {
+    let body = serde_json::to_string(&record.stored())
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    if let Some(prior) = original {
+        if !matches_stored(tx, prior)? {
+            return Ok(false);
+        }
+        tx.execute(
+            "UPDATE ext_events SET body=?3 WHERE id=?1 AND ext=?2",
+            params![record.id, record.extension_id, body],
+        )?;
+    } else {
+        tx.execute(
+            "INSERT INTO ext_events(id,ext,body) VALUES(?1,?2,?3)",
+            params![record.id, record.extension_id, body],
+        )?;
+    }
+    append_audit(
+        tx,
+        &record.extension_id,
+        if original.is_some() {
+            "event-updated"
+        } else {
+            "event-recorded"
+        },
+    )?;
+    Ok(true)
+}
+
+fn publish_save(record: &EventRecord, created: bool) {
+    publish_row(record);
+    if created {
         let expected = record.clone();
         crate::extension_host::runtime::emissions::record(
             navi_extensions::ConfirmedRecordKind::Event,
             move || events_on(expected.day).contains(&expected),
         );
     }
+}
+
+/// Join an owner-confirmed plan. No extension code runs in the transaction.
+pub(crate) fn apply_log(
+    tx: &rusqlite::Transaction<'_>,
+    event: &StoredEvent,
+    undo: bool,
+) -> Result<EventRecord, String> {
+    let stale = || {
+        crate::features::assistant::copy(
+            "Tracker or record changed. Review again.",
+            "追踪项目或记录已变化，请重新核对。",
+        )
+    };
+    let record = EventRecord::from_stored(event.clone()).map_err(|_| stale())?;
+    if undo {
+        if !attachments::read(tx, "event", &record.id)
+            .map_err(|_| stale())?
+            .is_empty()
+            || !delete_event(tx, &record).map_err(|_| stale())?
+        {
+            return Err(stale());
+        }
+    } else {
+        let kind = writable_kind(&event.extension_id, &event.kind.id).ok_or_else(stale)?;
+        if kind.kind != event.kind
+            || kind.extension_name != event.extension_name
+            || event.at_ms > clock::now_ms()
+            || clock::day_of(event.at_ms) != record.day
+        {
+            return Err(stale());
+        }
+        write_event(tx, &record, None).map_err(|_| stale())?;
+    }
     Ok(record)
+}
+
+pub(crate) fn publish_log(record: &EventRecord, undo: bool) {
+    if undo {
+        publish_removal(record)
+    } else {
+        publish_save(record, true)
+    }
 }
 
 fn publish_row(record: &EventRecord) {
@@ -769,26 +847,36 @@ fn check_receipt(record: &EventRecord) -> Result<(), String> {
     Ok(())
 }
 
+fn delete_event(tx: &rusqlite::Transaction<'_>, record: &EventRecord) -> rusqlite::Result<bool> {
+    if !matches_stored(tx, record)? {
+        return Ok(false);
+    }
+    tx.execute(
+        "DELETE FROM ext_events WHERE id=?1 AND ext=?2",
+        params![record.id, record.extension_id],
+    )?;
+    append_audit(tx, &record.extension_id, "event-removed")?;
+    Ok(true)
+}
+fn publish_removal(record: &EventRecord) {
+    rows().update(|r| Arc::make_mut(&mut r.0).retain(|e| e.id != record.id));
+    crate::extension_host::queries::query_sources::changed(&record.extension_id);
+    audit_changed();
+}
+
 pub fn remove_event(record: &EventRecord) -> Result<DeletedEvent, String> {
     check_receipt(record)?;
     let removed = with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        if !matches_stored(&tx, record)? {
+        let files = attachments::read(&tx, "event", &record.id)?;
+        if !delete_event(&tx, record)? {
             return Ok(None);
         }
-        let files = attachments::read(&tx, "event", &record.id)?;
-        tx.execute(
-            "DELETE FROM ext_events WHERE id=?1 AND ext=?2",
-            params![record.id, record.extension_id],
-        )?;
-        append_audit(&tx, &record.extension_id, "event-removed")?;
         tx.commit()?;
         Ok(Some(files))
     })?
     .ok_or("event has changed")?;
-    rows().update(|r| Arc::make_mut(&mut r.0).retain(|e| e.id != record.id));
-    crate::extension_host::queries::query_sources::changed(&record.extension_id);
-    audit_changed();
+    publish_removal(record);
     Ok(DeletedEvent(record.clone(), removed))
 }
 

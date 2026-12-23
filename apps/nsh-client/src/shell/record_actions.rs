@@ -98,7 +98,26 @@ pub(crate) fn title(record: &RecordRef) -> Option<String> {
         Target::Meal(meal) => Some(meal_title(&meal)),
         Target::Weight(weight) => Some(format!("{:.1} kg", weight.kg)),
         Target::Garmin(_) => Some("Garmin".into()),
-        Target::Event(_) | Target::Draft(_) => None,
+        Target::Event(event) => Some(
+            format!(
+                "{} · {} {}",
+                event.name,
+                clock::time_label(event.at_ms),
+                event.value_label()
+            )
+            .trim_end()
+            .to_owned(),
+        ),
+        Target::Draft(id) => capture::get(&id).map(|draft| {
+            let text = draft.input.split_whitespace().collect::<Vec<_>>().join(" ");
+            format!(
+                "{} · {}",
+                clock::time_label(draft.created_at_ms),
+                text.chars().take(40).collect::<String>()
+            )
+            .trim_end_matches(" · ")
+            .to_owned()
+        }),
     }
 }
 
