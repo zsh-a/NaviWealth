@@ -305,6 +305,16 @@ impl RegisteredTools {
         })
     }
 
+    pub(crate) fn discover(&self, args: &Value) -> Result<Value, String> {
+        let mut page = self.list(args)?;
+        page["invoke"] = if self.catalog {
+            json!(CALL_TOOL)
+        } else {
+            json!("direct")
+        };
+        Ok(page)
+    }
+
     fn list(&self, args: &Value) -> Result<Value, String> {
         let offset = page_offset(args, &["query", "offset"])?;
         let query = match args.get("query") {

@@ -32,9 +32,48 @@ Send one `prepare_actions` request with up to 50 items. Review items take `args`
 
 Create the account before referencing its exact name. Review the values, edit fields or deselect rows, then confirm once. Deselecting a required account blocks confirmation. If any selected source changed, the phone rolls back all writes, including the receipt. The last item becomes a button after confirmation, never an automatic navigation. Undo checks the saved results and restores the group in reverse order while the live receipt is available. A selection that creates an account or clears payment mappings or pending import choices has no group undo. The card warns before confirmation.
 
+If confirmation fails, correct the values or change the selection and try again. **Ask for a revised plan** fills an empty composer with the failure reason. Review it before sending. This leaves the original card intact and does not call the model.
+
 - `record.update` takes one `propose_record_changes` item. `transaction.delete` takes an `id` for an unlinked manual transaction. Use the native `record.delete` workflow for transactions with attachments or linked evidence.
 - `reminder.change` takes the same arguments as `propose_reminder`. The phone validates the schedule and refreshes reminders only after commit.
-- `settings.set` takes one key and a string value. Use `budget` (CNY), `calories` (kcal/day), `height` (cm) or `weight_goal` (kg); an empty string clears these. Use the returned choices for `appearance`, `theme`, `effects` and `photo_detail`. The registry never exposes profiles or credentials.
+- `settings.set` takes one key and a string value. Use `budget` (CNY), `calories` (kcal/day), `height` (cm) or `weight_goal` (kg); an empty string clears these. Use the returned choices for `appearance`, `theme`, `effects`, `photo_detail`, `sex` and `scale_algorithm`. Use `birth_date` (YYYY-MM-DD) and `sex` only when supplied by the owner. A new algorithm affects future measurements. Model credentials stay in Settings.
+- `record.remove` takes a `target` with `record: "meal"` and `id`, or `record: "weight"` or `"note"` and `day`. Use the native detail page for linked meals, photos or measured weights. Undo restores the original record only if its destination is still free.
+
+### Record an investment and follow it
+
+Use `read_records` with `holdings`, `trades`, `manual_quotes`, `fx_rates` or `investment_notes`. Use `search_listings` for an exact local market and symbol. The following plan records an existing purchase; it cannot place a market order.
+
+```json
+{"actions":[
+  {"name":"account.add","args":{"account":"资产:Broker","purpose":"brokerage"}},
+  {"name":"account.set_opening","args":{"account":"资产:Broker","day":"2026-12-21","actual":"1000"}},
+  {"name":"holding.add","args":{"name":"Demo Fund","currency":"CNY","alias":"demo"}},
+  {"name":"trade.add","args":{"security":"$demo","order":{"side":"buy","day":"2026-12-22","time":"09:30","cash":"资产:Broker","quantity":"10","price":"12.345","fee":"0.65"}}},
+  {"name":"quote.set","args":{"security":"$demo","day":"2026-12-22","price":"14.123456"}},
+  {"name":"watch.set","args":{"security":"$demo","follow":true}}
+]}
+```
+
+An alias lasts for this plan only. Editing the name keeps dependent rows attached to the proposed holding. Deselecting a required creator blocks confirmation. The host replays the ledger in the same transaction as the receipt. An invalid settlement account or oversale rolls back the whole selection.
+
+| Task | Review or open |
+|---|---|
+| Reconcile an account | `account.check` records a signed balance. Use `account.set_opening` before the first entry. Debt is negative. |
+| Maintain a holding | `holding.rename`, `holding.link`, `holding.unlink`, `watch.set`. Changing a listing retires its provider prices. |
+| Correct a trade | `trade.update` takes a complete order. Opening positions omit cash; dividends use amount instead of quantity and price. For `trade.delete` with photos, use `trade.open` instead. |
+| Review prices | `quote.set` and `quote.remove` affect manual prices. `fx.set` records CNY per USD or HKD. Prices, quantities and rates take up to six decimal places. |
+| Keep investment notes | `journal.add`, `journal.update`, `journal.delete`. Editing preserves the recorded day and price. |
+| Open native forms | `asset.create`, `account.record`, `trade.buy`, `trade.sell`, `trade.opening`, `trade.dividend`, `quote.edit`, `fx.edit`, `holding.alert`. |
+
+Opening balances, balance checks, new holdings, listing changes, unfollowing, FX and statement draft edits disable group undo. The card shows this before confirmation.
+
+### Prepare an import without posting it
+
+Open `import.statement` for the system file picker. Read `read_import` with `kind: "rows"` or `"rules"` and follow `next_offset`. Copy the returned `scope` exactly. With no active file, `"saved"` identifies persistent rules. A file scope identifies that specific draft.
+
+- `mapping.set`: pass `scope`, exact `name` and `account`. Include `provider` for a payment method; omit it for a merchant category. To forget a rule, replace `account` with `remove: true`.
+- `import.row`: pass `scope`, the one-based `row`, and `category` or `selected`. A selected row must be ready after mapping. Review duplicates, conflicts and receipt batches in the native workflow.
+- Include `import.review` as a follow-up button. Confirming the proposed edits changes only the file draft. The owner posts the statement separately in Import.
 
 ### Archive or restore an account
 
@@ -72,6 +111,8 @@ With only open items, `prepare_actions` shows one to six independent buttons, fo
   {"name":"backup"}
 ]}
 ```
+
+Use `find_actions({"scope":"builtins"})` to find dedicated tools offered for this turn, including capture, skills, memory and analysis. Use `find_actions({"scope":"routes"})` to list available extension pages, IDs and parameter types without reading package code. With `scope: "tools"`, the same request lists tools from this run’s granted extension registry. Follow `next_offset` and use `invoke` to distinguish direct calls from `call_extension_tool`. These tools are not review actions.
 
 For an enabled extension use `extension.open` for its root, or `extension.route` with an installed `id`, declared `route` and exact `params` from its manifest. The host checks the declaration and dependencies before offering the link and again on tap. `extension.connection` opens the authorized integration’s native credential editor. Never put credentials in chat or route parameters.
 

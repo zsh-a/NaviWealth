@@ -1939,3 +1939,370 @@ fn app_actions_log_favorite_and_restore_last_use_on_undo() -> Result<(), String>
     assert_eq!(store::favorites(&db).unwrap(), [favorite]);
     Ok(())
 }
+
+#[test]
+fn app_actions_investment_plan_binds_local_references_and_replays_cost() -> Result<(), String> {
+    use navi_finance::{currency, holdings::store, repository};
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "builtin",
+            "find_actions",
+            json!({"scope":"builtins","query":"propose_record"}),
+        ),
+        Reply::Tool("routes", "find_actions", json!({"scope":"routes"})),
+        Reply::Tool("tools", "find_actions", json!({"scope":"tools"})),
+        Reply::Tool("discover", "find_actions", json!({"query":"trade"})),
+        Reply::Tool(
+            "plan",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"account.add","args":{"account":"资产:Broker","purpose":"brokerage"}},
+                {"name":"account.set_opening","args":{"account":"资产:Broker","actual":"1000","day":today().plus_days(-1)}},
+                {"name":"holding.add","args":{"alias":"demo","currency":"CNY","name":"Demo Fund"}},
+                {"name":"trade.add","args":{"security":"$demo","order":{"side":"buy","cash":"资产:Broker","day":today(),"time":"09:30","quantity":"10","price":"12.345","fee":"0.50"}}},
+                {"name":"quote.set","args":{"security":"$demo","day":today(),"price":"14.123456"}},
+                {"name":"watch.set","args":{"security":"$demo","follow":true}},
+                {"name":"fx.set","args":{"currency":"USD","day":today(),"rate":"7.012345"}}
+            ]}),
+        ),
+        Reply::Text("Review investments."),
+        Reply::Tool("read", "read_records", json!({"kind":"trades"})),
+        Reply::Text("Read the trades."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    app.press_ready("label:Personal Agent")?;
+    send(
+        &mut app,
+        "Add the broker account and record the investment.",
+    )?;
+    app.wait_for("text:Review investments.")?;
+    let requests = provider.requests();
+    let results = requests[5]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(" ");
+    for expected in ["propose_record", "routes", "invoke", "trade.add"] {
+        assert!(
+            results.contains(expected),
+            "{expected} missing from discovery"
+        );
+    }
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.wait_for("text:Confirm changes (7)")?;
+    assert!(store::load(&db).unwrap().trades.is_empty());
+    app.press_ready("text:Create holding · CNY")?;
+    app.press_ready("text:Confirm changes (6)")?;
+    app.wait_for("text:Select the new holding first.")?;
+    assert!(store::load(&db).unwrap().securities.is_empty());
+    app.press_ready("text:Create holding · CNY")?;
+    app.clear_ready("id:change-2-name")?;
+    app.type_ready("id:change-2-name", "Updated Fund")?;
+    app.clear_ready("id:change-3-fee")?;
+    app.type_ready("id:change-3-fee", "0.65")?;
+    app.press_ready("text:Confirm changes (7)")?;
+    app.wait_for("text:Changes saved")?;
+    let book = store::load(&db).unwrap();
+    assert_eq!(book.securities[0].name, "Updated Fund");
+    assert_eq!(book.trades.len(), 1);
+    assert_eq!(book.trades[0].fee, 65);
+    assert_eq!(
+        book.position(&book.securities[0], today().0).unwrap().cost,
+        12410
+    );
+    assert_eq!(book.quotes[0].price, 14123456);
+    assert_eq!(
+        navi_finance::research::watched(&db).unwrap(),
+        [book.securities[0].id.clone()]
+    );
+    assert_eq!(currency::rates(&db).unwrap()[0].rate, 7012345);
+    assert_eq!(repository::balance_checks(&db).unwrap()[0].actual, 100000);
+    repository::validated_ledger(&db).unwrap();
+    send(&mut app, "Read trades.")?;
+    app.wait_for("text:Read the trades.")?;
+    assert!(
+        provider
+            .requests()
+            .last()
+            .unwrap()
+            .to_string()
+            .contains("12.345")
+    );
+    Ok(())
+}
+
+#[test]
+fn app_actions_import_edits_stay_in_review_until_posted() -> Result<(), String> {
+    use navi_finance::{
+        account::Account,
+        import::{Rules, store},
+        repository,
+        statement::{ExtensionProvider, Kind, Provider as Source, Report, Row},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let provider = Source::Extension(
+        ExtensionProvider::new("payroll", "Payroll reader".into(), "1.0.0".into()).unwrap(),
+    );
+    let report = Report {
+        provider: provider.clone(),
+        candidates: 1,
+        issues: Vec::new(),
+        rows: vec![Row {
+            line: Some(2),
+            at: "2026-12-01T09:00:00".parse().unwrap(),
+            has_time: true,
+            description: "工资".into(),
+            payee: Some("工资".into()),
+            item: None,
+            provider_type: None,
+            payment_method: Some("Payroll account".into()),
+            amount: 1200000,
+            currency: "CNY".into(),
+            kind: Kind::Income,
+            category_hint: Some("salary".into()),
+            reference: Some("b1".into()),
+        }],
+    };
+
+    repository::create_account(&db, &Account::parse("资产:Payroll").unwrap()).unwrap();
+    let mut prepared = store::read_parsed("payroll.csv", report, Rules::default(), vec![]).unwrap();
+    store::keep_prepared(&db, &mut prepared).unwrap();
+    let scope = prepared.draft.source_key().to_string();
+    let method = prepared.draft.review()[0].method.clone();
+    let model = Provider::new(vec![
+        Reply::Tool("read", "read_import", json!({"kind":"rows"})),
+        Reply::Tool(
+            "edit",
+            "prepare_actions",
+            json!({"actions":[
+               {"name":"mapping.set","args":{"scope":scope,"provider":provider.key(),"name":method,"account":"资产:Payroll"}},
+               {"name":"import.row","args":{"scope":scope,"row":1,"selected":true,"category":"收入:其他"}}
+            ]}),
+        ),
+        Reply::Text("Review mappings."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Assign payroll to Payroll.")?;
+    app.wait_for("text:Review mappings.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(model.requests()[1].to_string().contains(&scope));
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Changes saved")?;
+    let draft = store::active(&db).unwrap().unwrap();
+    assert_eq!(
+        draft.review()[0].category,
+        Account::parse("收入:其他").unwrap()
+    );
+    assert!(repository::rules(&db).unwrap().methods.is_empty());
+    assert!(store::confirm(&db, &draft).unwrap().is_some());
+    assert_eq!(
+        repository::rules(&db).unwrap().methods[provider.key()][&method],
+        Account::parse("资产:Payroll").unwrap()
+    );
+    Ok(())
+}
+
+#[test]
+fn app_actions_remove_manual_records_and_restore_together() -> Result<(), String> {
+    use navi_health::{nutrition::Nutrients, store};
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    seed_weight(dir.path(), 72.5);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let meal = food_meal("Rice", 150., Nutrients::new(130., 2.7, 28., 0.3));
+    store::save_meal(&db, &meal).unwrap();
+    db.execute(
+        "INSERT INTO review_notes(day,text,updated_at_ms) VALUES(?1,'Good',1)",
+        [today().to_string()],
+    )
+    .unwrap();
+    let model = Provider::new(vec![
+        Reply::Tool(
+            "remove",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"record.remove","args":{"target":{"record":"meal","id":meal.id}}},
+                {"name":"record.remove","args":{"target":{"record":"weight","day":today()}}},
+                {"name":"record.remove","args":{"target":{"record":"note","day":today()}}},
+                {"name":"settings.set","args":{"key":"birth_date","value":"1992-05-08"}}
+            ]}),
+        ),
+        Reply::Text("Review deletions."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Remove today's records and set my birthday.")?;
+    app.wait_for("text:Review deletions.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Confirm changes (4)")?;
+    app.wait_for("text:Changes saved")?;
+    assert!(store::meals(&db).unwrap().is_empty());
+    assert!(store::body::weights(&db).unwrap().is_empty());
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(store::meals(&db).unwrap(), [meal]);
+    assert_eq!(store::body::weights(&db).unwrap()[0].kg, 72.5);
+    assert_eq!(
+        db.query_row(
+            "SELECT updated_at_ms FROM review_notes WHERE text='Good'",
+            [],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn app_actions_replay_sales_dividends_and_reverse_the_group() -> Result<(), String> {
+    use navi_finance::{
+        holdings::{Kind, Security, Trade, store},
+        repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let sec = Security::new("abc", "Book").unwrap();
+    let opening = Trade {
+        id: "opened".into(),
+        security: sec.id.clone(),
+        kind: Kind::Opening,
+        at: today().plus_days(-1).0.at(9, 0, 0, 0),
+        cash: None,
+        quantity: 10000000,
+        price: 2000000,
+        fee: 0,
+        amount: 0,
+    };
+    store::add_trade(&db, Some(&sec), &opening, today().0).unwrap();
+    let model = Provider::new(vec![
+        Reply::Tool(
+            "plan",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"holding.rename","args":{"security":"abc","name":"Renamed"}},
+                {"name":"trade.update","args":{"id":"opened","order":{"side":"opening","day":today().plus_days(-1),"time":"09:00","quantity":"12","price":"2"}}},
+                {"name":"trade.add","args":{"security":"abc","order":{"side":"sell","day":today(),"time":"10:00","quantity":"3","price":"3","cash":"资产:Cash"}}},
+                {"name":"trade.add","args":{"security":"abc","order":{"side":"dividend","day":today(),"time":"11:00","amount":"1.25","cash":"资产:Cash"}}},
+                {"name":"quote.set","args":{"security":"abc","day":today(),"price":"3.1"}},
+                {"name":"journal.add","args":{"security":"abc","day":today(),"text":"Distribution received"}}
+            ]}),
+        ),
+        Reply::Text("Review sale."),
+        Reply::Tool(
+            "remove",
+            "prepare_actions",
+            json!({"actions":[{"name":"trade.delete","args":{"id":"opened"}}]}),
+        ),
+        Reply::Text("Review removal."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), model.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Correct opening and record sale and dividend.")?;
+    app.wait_for("text:Review sale.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Confirm changes (6)")?;
+    app.wait_for("text:Choose a settlement account in this currency.")?;
+    assert_eq!(
+        store::load(&db).unwrap().trades,
+        std::slice::from_ref(&opening)
+    );
+    repository::create_account(
+        &db,
+        &navi_finance::account::Account::parse("资产:Cash").unwrap(),
+    )
+    .unwrap();
+    app.press_ready("text:Confirm changes (6)")?;
+    app.wait_for("text:Changes saved")?;
+    assert_eq!(
+        navi_finance::research::notes(&db, "abc").unwrap()[0].body,
+        "Distribution received"
+    );
+    let book = store::load(&db).unwrap();
+    assert_eq!(book.securities[0].name, "Renamed");
+    assert_eq!(book.trades.len(), 3);
+    assert_eq!(book.position(&sec, today().0).unwrap().cost, 1800);
+    assert!(
+        book.trades
+            .iter()
+            .any(|t| t.kind == Kind::Dividend && t.amount == 125)
+    );
+    repository::validated_ledger(&db).unwrap();
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Restore".into()));
+    app.press_ready("text:Undo changes")?;
+    app.wait_for("text:Changes undone")?;
+    assert_eq!(
+        store::load(&db).unwrap().trades,
+        std::slice::from_ref(&opening)
+    );
+    assert!(
+        navi_finance::research::notes(&db, "abc")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(store::load(&db).unwrap().quotes.is_empty());
+    assert_eq!(store::load(&db).unwrap().securities, [sec]);
+    send(&mut app, "Remove the opening position.")?;
+    app.wait_for("text:Review removal.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Confirm changes (1)")?;
+    app.wait_for("text:Changes saved")?;
+    assert!(store::load(&db).unwrap().trades.is_empty());
+    app.press_ready("text:Undo changes")?;
+    app.wait_for_gone("text:Undo changes", GONE)?;
+    assert_eq!(store::load(&db).unwrap().trades, [opening]);
+    repository::validated_ledger(&db).unwrap();
+    Ok(())
+}
+
+#[test]
+fn app_actions_stale_rule_rolls_back_manual_fx_and_keeps_review_editable() -> Result<(), String> {
+    use navi_finance::{account::defaults, currency, import::Rules, repository};
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool("mapping", "read_import", json!({"kind":"rules"})),
+        Reply::Tool(
+            "plan",
+            "prepare_actions",
+            json!({"actions":[
+                {"name":"fx.set","args":{"currency":"HKD","rate":"0.91","day":today()}},
+                {"name":"mapping.set","args":{"scope":"saved","name":"Cafe","account":"支出:餐饮"}}
+            ]}),
+        ),
+        Reply::Text("Review rules."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Record the rate and map Cafe.")?;
+    app.wait_for("text:Review rules.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let mut rules = Rules::default();
+    rules.remember_payee("Cafe", defaults::other_expense());
+    repository::save_rules(&db, &rules).unwrap();
+    app.press_ready("text:Confirm changes (2)")?;
+    app.wait_for("text:Statement or rules changed. Review again.")?;
+    assert!(currency::rates(&db).unwrap().is_empty());
+    assert_eq!(
+        repository::rules(&db).unwrap().payees["Cafe"],
+        defaults::other_expense()
+    );
+    app.press_ready("text:Ask for a revised plan")?;
+    app.wait_for("text:/Check the latest records/")?;
+    assert_eq!(provider.requests().len(), 3);
+    assert!(currency::rates(&db).unwrap().is_empty());
+    Ok(())
+}

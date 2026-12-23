@@ -91,6 +91,7 @@ fn change(message: &str, decision: Decision) -> Result<(), String> {
         },
         Decision::Undo => return Err(copy("Undo is no longer available.", "这次修改已无法撤销。")),
     };
+    edit.refresh_references()?;
     let irreversible = edit.prevents_undo(&selected);
     let updates = edit.replacements(&selected, undo)?;
     s.updated_at_ms = clock::now_ms().max(s.updated_at_ms);

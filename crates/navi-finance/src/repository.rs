@@ -944,10 +944,7 @@ pub fn save_rules(connection: &Connection, rules: &Rules) -> Result<(), Error> {
     Ok(())
 }
 
-pub(crate) fn save_rules_in_transaction(
-    tx: &sqlite::Transaction<'_>,
-    rules: &Rules,
-) -> Result<(), Error> {
+pub fn save_rules_in_transaction(tx: &sqlite::Transaction<'_>, rules: &Rules) -> Result<(), Error> {
     let archived = archived_accounts(tx)?;
     tx.execute("DELETE FROM finance_mapping_rules", [])?;
     for (provider, methods) in &rules.methods {

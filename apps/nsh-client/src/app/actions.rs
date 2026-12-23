@@ -14,6 +14,7 @@ use crate::{
 use navi_extensions::{
     AccountAction, HoldingAction, RecordAction, RecordRef, RecordType, TodayAction,
 };
+use navi_finance::{currency::Currency, holdings::Kind as TradeKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -33,6 +34,11 @@ enum Destination {
     IntegrationCredentials,
     TrackerLibrary,
     CreateAccount,
+    NewAsset,
+    TradeForm(TradeKind),
+    TradeDetail,
+    Price,
+    Rate,
     QuickExpense,
     Day,
     Note,
@@ -42,6 +48,69 @@ use Destination::*;
 type Definition = (&'static str, &'static str, &'static str, Destination);
 
 const CATALOG: &[Definition] = &[
+    ("asset.create", "Add asset", "新增资产", NewAsset),
+    (
+        "account.record",
+        "Record or repay",
+        "记账或还款",
+        Account(Some(AccountAction::Record {})),
+    ),
+    (
+        "holding.alert",
+        "Price alert",
+        "价格提醒",
+        Holding(Some(HoldingAction::Alert {})),
+    ),
+    (
+        "trade.buy",
+        "Open buy form",
+        "打开买入表单",
+        TradeForm(TradeKind::Buy),
+    ),
+    (
+        "trade.sell",
+        "Open sell form",
+        "打开卖出表单",
+        TradeForm(TradeKind::Sell),
+    ),
+    (
+        "trade.dividend",
+        "Open dividend form",
+        "打开分红表单",
+        TradeForm(TradeKind::Dividend),
+    ),
+    (
+        "trade.opening",
+        "Open initial position form",
+        "打开期初持仓表单",
+        TradeForm(TradeKind::Opening),
+    ),
+    (
+        "trade.open",
+        "Open trade details",
+        "投资交易详情",
+        TradeDetail,
+    ),
+    ("quote.edit", "Open price editor", "编辑价格", Price),
+    ("fx.edit", "Open FX editor", "编辑汇率", Rate),
+    (
+        "capture.review",
+        "Review pending capture",
+        "核对待确认记录",
+        Today(TodayAction::ReviewDraft),
+    ),
+    (
+        "capture.photo",
+        "Add a photo",
+        "添加照片",
+        Today(TodayAction::NewPhoto),
+    ),
+    (
+        "today.spending",
+        "Today's spending",
+        "今日支出",
+        Today(TodayAction::Spending),
+    ),
     ("today", "Today", "今天", Tab(nav::Tab::Today)),
     ("records", "Records", "记录", Today(TodayAction::Records)),
     ("assets", "Assets", "资产", Tab(nav::Tab::Assets)),
@@ -337,7 +406,10 @@ impl Destination {
         match self {
             Rename => "id = accounts.account, new_name = display name only",
             Account(_) => "id = accounts.account",
-            Holding(_) => "id = holdings.security",
+            Holding(_) | TradeForm(_) => "id = holdings.security",
+            TradeDetail => "id = trades.id",
+            Price => "id = holdings.security, day (YYYY-MM-DD)",
+            Rate => "id = USD or HKD, day (YYYY-MM-DD)",
             ExtensionRoute => {
                 "id = enabled extension id, route and params exactly as declared by inspect_extensions"
             }
@@ -351,12 +423,45 @@ impl Destination {
     }
 }
 
-pub(crate) fn find(args: &Value) -> Result<Value, String> {
-    let query = args
+pub(crate) fn routes(args: &Value, offset: usize) -> Result<Value, String> {
+    let query = keyword(args)?;
+    let mut installed = extensions::installed();
+    installed.sort_by(|a, b| a.manifest().id.cmp(&b.manifest().id));
+    let mut matches = Vec::new();
+    for ext in installed {
+        let m = ext.manifest();
+        if nav::ready_extension(&m.id).is_err() {
+            continue;
+        }
+        for route in &m.routes {
+            let item = json!({"name":"extension.route","mode":"open","id":m.id,"extension":m.name,
+                "route":route.id,"title":route.title,"title_en":route.title_en,"params":route.params});
+            let keywords = item.to_string().to_lowercase();
+            if query.split_whitespace().all(|term| keywords.contains(term)) {
+                matches.push(item);
+            }
+        }
+    }
+    let count = matches.len();
+    let routes = matches
+        .into_iter()
+        .skip(offset)
+        .take(16)
+        .collect::<Vec<_>>();
+    let next = offset + routes.len();
+    Ok(json!({"routes":routes,"next_offset":(next<count).then_some(next)}))
+}
+
+fn keyword(args: &Value) -> Result<String, String> {
+    Ok(args
         .get("query")
         .map_or(Ok(""), |q| q.as_str().ok_or("invalid_query"))?
         .trim()
-        .to_lowercase();
+        .to_lowercase())
+}
+
+pub(crate) fn find(args: &Value) -> Result<Value, String> {
+    let query = keyword(args)?;
     let mut matches = Vec::new();
     let mut others = Vec::new();
     for item in plan::definitions() {
@@ -485,6 +590,12 @@ impl Shortcut {
             (Day | Note | QuickExpense, (false, false, true)) => {
                 self.date()?;
             }
+            (Price | Rate, (true, false, true)) => {
+                self.date()?;
+                if matches!(def.3, Rate) {
+                    self.currency()?;
+                }
+            }
             (Rename, (true, false, false)) => {
                 use navi_finance::account::Account;
                 let old = Account::parse(self.id.as_deref().ok_or("missing_id")?)
@@ -501,6 +612,8 @@ impl Shortcut {
             }
             (
                 Account(_)
+                | TradeForm(_)
+                | TradeDetail
                 | Holding(_)
                 | ExtensionSettings
                 | ExtensionPage
@@ -509,12 +622,28 @@ impl Shortcut {
                 (true, false, false),
             ) => (),
             (
-                Page(_) | Sheet(_) | Today(_) | Tab(_) | TrackerLibrary | CreateAccount,
+                Page(_) | Sheet(_) | Today(_) | Tab(_) | TrackerLibrary | NewAsset | CreateAccount,
                 (false, false, false),
             ) => (),
             _ => return Err("invalid_action_fields".into()),
         }
         Ok(def)
+    }
+
+    fn currency(&self) -> Result<Currency, String> {
+        self.id
+            .as_deref()
+            .and_then(Currency::parse)
+            .filter(|c| *c != Currency::CNY)
+            .ok_or_else(|| "invalid_currency".into())
+    }
+    fn trade_security(&self) -> Result<String, String> {
+        ledger::holdings_snapshot()
+            .trades
+            .iter()
+            .find(|trade| Some(&trade.id) == self.id.as_ref())
+            .map(|trade| trade.security.clone())
+            .ok_or_else(|| copy("Trade not found.", "交易不存在。"))
     }
 
     fn date(&self) -> Result<navi_health::meal::Day, String> {
@@ -540,7 +669,8 @@ impl Shortcut {
             Rename | Account(_) => ledger::accounts_snapshot()
                 .iter()
                 .any(|a| a.is_cash() && a.as_str() == id),
-            Holding(_) => ledger::holdings_snapshot()
+            TradeDetail => self.trade_security().is_ok(),
+            Price | TradeForm(_) | Holding(_) => ledger::holdings_snapshot()
                 .securities
                 .iter()
                 .any(|s| s.id == id),
@@ -584,7 +714,11 @@ impl Shortcut {
         if let (Some(id), Some(name)) = (&self.id, &self.new_name) {
             format!("{title} · {id} → {name}")
         } else if let Some(day) = &self.day {
-            if let Ok(record) = self.record()
+            if self.kind.is_none()
+                && let Some(id) = &self.id
+            {
+                format!("{title} · {day} · {id}")
+            } else if let Ok(record) = self.record()
                 && let Some(name) = record_actions::title(&record)
             {
                 format!("{title} · {day} · {name}")
@@ -622,6 +756,21 @@ impl Shortcut {
             Holding(None) => nav::push(Route::Holding(id.into())),
             Holding(Some(action)) => extensions::holding_action(id, action)?,
             TrackerLibrary => crate::features::extensions::ui::extension_surfaces::open_library(),
+            NewAsset => actions::Open::NewAsset.present(),
+            TradeForm(kind) => actions::Open::Trade(id.into(), *kind).present(),
+            TradeDetail => presentation::present(Task::Holding {
+                id: self.trade_security()?,
+                task: nav::HoldingTask::OpenTrade { trade: id.into() },
+            }),
+            Price => presentation::present(Task::Holding {
+                id: id.into(),
+                task: nav::HoldingTask::UpdatePrice { day: self.date()? },
+            }),
+            Rate => presentation::present(Task::FxRate {
+                currency: self.currency()?,
+                day: self.date()?,
+                range: None,
+            }),
             CreateAccount => actions::Open::NewAccount.present(),
             QuickExpense => presentation::present(Task::QuickExpense(self.date()?)),
             IntegrationCredentials => nav::push(Route::IntegrationCredentials(
@@ -658,6 +807,19 @@ mod tests {
         for item in plan::definitions() {
             assert!(names.insert(item["name"].as_str().unwrap().to_owned()));
         }
+        let catalog = find(&json!({})).unwrap();
+        assert_eq!(catalog.as_array().unwrap().len(), names.len());
+        assert!(catalog.to_string().len() <= navi_assistant::MAX_TOOL_RESULT_BYTES);
+        for action in [
+            json!({"name":"trade.open","id":"entry"}),
+            json!({"name":"quote.edit","id":"abc","day":"2026-12-22"}),
+            json!({"name":"fx.edit","id":"USD","day":"2026-12-22"}),
+        ] {
+            serde_json::from_value::<Shortcut>(action)
+                .unwrap()
+                .resolve()
+                .unwrap();
+        }
         assert!(plan::read_settings(&json!({"keys":["api_key"]})).is_err());
         let found = find(&json!({"query":"改名"})).unwrap();
         assert_eq!(found[0]["name"], "account.rename");
@@ -666,6 +828,9 @@ mod tests {
         assert_eq!(favorites.as_array().unwrap().len(), 1);
         assert_eq!(favorites[0]["name"], "favorite.rename");
         for bad in [
+            json!({"name":"trade.open","id":"entry","day":"2026-12-22"}),
+            json!({"name":"quote.edit","id":"abc"}),
+            json!({"name":"fx.edit","id":"CNY","day":"2026-12-22"}),
             json!({"name":"settings.set","args":{"key":"appearance","value":"dark"},"approved":true}),
             json!({"name":"record.update","args":{"kind":"setting","key":"appearance","value":"dark"}}),
             json!({"name":"settings.set","args":{"key":"api_key","value":"example"}}),

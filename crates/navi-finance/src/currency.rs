@@ -35,7 +35,7 @@ impl fmt::Display for Currency {
     }
 }
 pub const RATE_SCALE: i64 = 1_000_000;
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FxRate {
     pub currency: Currency,
     pub day: Date,
@@ -76,6 +76,14 @@ pub fn save_rate(conn: &Connection, r: &FxRate) -> Result<(), FxError> {
 /// Atomically store dated observations and their changes. Manual rates win same-day ties.
 pub fn save_rates(conn: &Connection, rows: &[FxRate]) -> Result<usize, FxError> {
     let tx = conn.unchecked_transaction()?;
+    let updated = save_rates_in(&tx, rows)?;
+    tx.commit()?;
+    Ok(updated)
+}
+pub fn save_rates_in(
+    tx: &navi_storage::sqlite::Transaction<'_>,
+    rows: &[FxRate],
+) -> Result<usize, FxError> {
     let mut updated = 0;
     for r in rows {
         r.validate()?;
@@ -89,7 +97,7 @@ pub fn save_rates(conn: &Connection, rows: &[FxRate]) -> Result<usize, FxError> 
         updated += changed;
         if changed > 0 {
             crate::history::record(
-                &tx,
+                tx,
                 "fx_rate",
                 r.currency.code(),
                 &r.day.to_string(),
@@ -97,7 +105,6 @@ pub fn save_rates(conn: &Connection, rows: &[FxRate]) -> Result<usize, FxError> 
             )?;
         }
     }
-    tx.commit()?;
     Ok(updated)
 }
 pub fn rate_on(

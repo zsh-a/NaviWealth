@@ -32,7 +32,7 @@ pub enum Error {
     Sql(#[from] sqlite::Error),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Note {
     pub id: String,
     pub security: String,
@@ -161,10 +161,30 @@ pub fn add_note(
     price: Option<i64>,
     body: &str,
 ) -> sqlite::Result<()> {
+    insert_note(
+        c,
+        &Note {
+            id: c.query_row("SELECT lower(hex(randomblob(12)))", [], |r| r.get(0))?,
+            security: security.into(),
+            day: day.to_string(),
+            price,
+            body: body.into(),
+        },
+    )
+}
+
+/// Insert a reviewed or restored note with its original identity and price.
+pub fn insert_note(c: &Connection, note: &Note) -> sqlite::Result<()> {
     c.execute(
         "INSERT INTO investment_notes(id,security,day,price,body)
-         VALUES(lower(hex(randomblob(12))),?1,?2,?3,?4)",
-        params![security, day.to_string(), price, body.trim()],
+         VALUES(?1,?2,?3,?4,?5)",
+        params![
+            note.id,
+            note.security,
+            note.day,
+            note.price,
+            note.body.trim()
+        ],
     )?;
     Ok(())
 }

@@ -74,6 +74,26 @@ pub struct Part {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Patch {
+    RemoveRecord {
+        target: removals::Target,
+    },
+    Mapping {
+        scope: String,
+        name: String,
+        provider: Option<String>,
+        account: Option<Account>,
+        #[serde(default)]
+        remove: bool,
+    },
+    ImportRow {
+        scope: String,
+        row: usize,
+        category: Option<Account>,
+        selected: Option<bool>,
+    },
+    Asset {
+        intent: Box<assets::Intent>,
+    },
     LogFavorite {
         id: String,
         day: Day,
@@ -164,6 +184,10 @@ pub enum Patch {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Snapshot {
+    Original(Box<removals::Original>),
+    Removed,
+    Import(Box<imports::State>),
+    Asset(Box<assets::State>),
     LogSource {
         favorite: Box<Favorite>,
         meal_id: String,
@@ -233,6 +257,11 @@ impl Patch {
     }
     pub(super) fn resolve(self) -> Result<Change, String> {
         let before = match &self {
+            Self::RemoveRecord { target } => Snapshot::Original(Box::new(target.resolve()?)),
+            Self::Mapping { .. } | Self::ImportRow { .. } => {
+                Snapshot::Import(Box::new(imports::snapshot(&self)?))
+            }
+            Self::Asset { .. } => return Err("invalid_action".into()),
             Self::LogFavorite { id, .. } => {
                 let favorite = favorites::get(id).ok_or("favorite_missing")?;
                 let food_ids = favorite
@@ -307,6 +336,13 @@ impl Patch {
 
     fn update(&self, before: &Snapshot) -> Result<Snapshot, String> {
         let next = match (self, before) {
+            (Self::RemoveRecord { target }, Snapshot::Original(old)) if *target == old.target() => {
+                Snapshot::Removed
+            }
+            (_, Snapshot::Import(old)) => Snapshot::Import(Box::new(old.next(self)?)),
+            (Self::Asset { intent }, Snapshot::Asset(old)) => {
+                Snapshot::Asset(Box::new(intent.next(old)?))
+            }
             (
                 Self::LogFavorite { id, day, slot },
                 Snapshot::LogSource {
@@ -644,6 +680,12 @@ impl Change {
                 a,
                 b,
             ) => x == y && a == b,
+            (
+                Snapshot::Asset(left),
+                Snapshot::Asset(right),
+                Patch::Asset { intent: a },
+                Patch::Asset { intent: b },
+            ) => a == b && a.same_creation(left, right),
             (Snapshot::Absent(_), Snapshot::Absent(_), a, b) => a == b,
             (
                 Snapshot::Reminder(x),
@@ -659,6 +701,29 @@ impl Change {
 
     pub fn original_label(&self) -> String {
         match &self.before {
+            Snapshot::Original(old) => old.label(false),
+            Snapshot::Removed => String::new(),
+            Snapshot::Import(old) => {
+                let mut label = old.label();
+                match &self.patch {
+                    Patch::Mapping { remove: true, .. } => {
+                        label.push_str(&copy(" → Remove rule", " → 移除规则"))
+                    }
+                    Patch::ImportRow {
+                        selected: Some(s), ..
+                    } => label.push_str(&if *s {
+                        copy(" → Include", " → 勾选")
+                    } else {
+                        copy(" → Exclude", " → 跳过")
+                    }),
+                    _ => {}
+                }
+                label
+            }
+            Snapshot::Asset(old) => match &self.patch {
+                Patch::Asset { intent } => intent.heading(old),
+                _ => String::new(),
+            },
             Snapshot::LogSource { favorite, .. } => {
                 let day = match &self.patch {
                     Patch::LogFavorite { day, .. } => day.to_string(),
@@ -770,6 +835,10 @@ impl Change {
 
     pub fn key(&self) -> String {
         match &self.before {
+            Snapshot::Original(old) => old.key(),
+            Snapshot::Removed => String::new(),
+            Snapshot::Import(old) => old.key(),
+            Snapshot::Asset(old) => old.key(),
             Snapshot::Archive(old) => format!("archive:{}", old.account),
             Snapshot::Purpose(account, _) => format!("purpose:{account}"),
             Snapshot::FavoriteSource { meal, .. } => format!("meal:{}", meal.id),
@@ -857,6 +926,10 @@ impl Edit {
             std::mem::swap(&mut before, &mut after);
         }
         match (before, after) {
+            (Snapshot::Original(old), Snapshot::Removed) => old.label(false),
+            (Snapshot::Removed, Snapshot::Original(old)) => old.label(true),
+            (Snapshot::Import(a), Snapshot::Import(b)) => format!("{} → {}", a.label(), b.label()),
+            (Snapshot::Asset(a), Snapshot::Asset(b)) => a.change_label(&b),
             (Snapshot::Archive(old), Snapshot::Archive(next)) => old.label(next.archived),
             (Snapshot::Purpose(a, old), Snapshot::Purpose(_, new)) => {
                 format!("{a} · {} → {}", purpose_name(old), purpose_name(new))

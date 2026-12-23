@@ -23,8 +23,26 @@ struct Definition {
     input: Input,
 }
 
-fn catalog() -> [Definition; 12] {
+fn catalog() -> [Definition; 15] {
     [
+        Definition {
+            name: "mapping.set",
+            label: "Map payment method or merchant category / 支付方式映射和商家分类规则",
+            args: json!({"scope":"exact read_import scope","name":"exact method or payee","provider":"provider key for method only; omit for merchant","account":"full account or category; omit with remove:true to forget"}),
+            input: Input::Patch("mapping"),
+        },
+        Definition {
+            name: "import.row",
+            label: "Edit statement draft row / 修改账单行分类或勾选",
+            args: json!({"scope":"exact read_import scope","row":"one-based integer","category":"optional full category","selected":"optional boolean; only new rows can be included"}),
+            input: Input::Patch("import_row"),
+        },
+        Definition {
+            name: "record.remove",
+            label: "Delete meal, manual weight or note / 删除饮食、手动体重或复盘笔记",
+            args: json!({"target":"{record:meal,id} or {record:weight|note,day}; for photos, scale or linked records use record.delete"}),
+            input: Input::Patch("remove_record"),
+        },
         Definition {
             name: "record.update",
             label: "Edit record / 修改记录",
@@ -104,22 +122,24 @@ pub(crate) fn definitions() -> impl Iterator<Item = Value> {
     catalog()
         .into_iter()
         .map(|d| json!({"name":d.name,"label":d.label,"args":d.args,"mode":"review"}))
+        .chain(assets::definitions())
 }
 
 pub(crate) fn actions(
     items: &[Value],
     follow_up: Vec<super::super::Shortcut>,
 ) -> Result<Edit, String> {
+    let mut context = assets::Context::default();
     let mut data = None;
     let mut rows = Vec::new();
     let definitions = catalog();
     for item in items {
         let Request { name, mut args } =
             serde_json::from_value(item.clone()).map_err(|_| "invalid_action")?;
-        let definition = definitions
-            .iter()
-            .find(|d| d.name == name)
-            .ok_or("unknown_action")?;
+        let Some(definition) = definitions.iter().find(|d| d.name == name) else {
+            rows.push(context.resolve(item)?);
+            continue;
+        };
         if matches!(definition.input, Input::Reminder) {
             let (before, after) =
                 reminders::prepare(&args, data.get_or_insert_with(reminders::Data::capture))?;

@@ -54,6 +54,14 @@ pub(crate) fn reflect(day: Day, text: Option<String>) {
     });
 }
 
+pub(crate) fn snapshot(c: &Connection, day: Day) -> rusqlite::Result<(String, i64)> {
+    c.query_row(
+        "SELECT text,updated_at_ms FROM review_notes WHERE day=?1",
+        [day.to_string()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+}
+
 /// A new note for a day without one, inside a batch that can be undone.
 pub(crate) fn insert(c: &Connection, day: Day, text: &str, at: i64) -> rusqlite::Result<()> {
     c.execute(

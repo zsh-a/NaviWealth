@@ -5,7 +5,7 @@ use crate::{
     },
     ui::field::{editing_input, select_input},
 };
-use navi_finance::account::{Account, AccountKind};
+use navi_finance::account::Account;
 use navi_health::meal::MealSlot;
 use nsh_base::SelectItem;
 use nsh_core::element::KeyboardType;
@@ -28,6 +28,7 @@ fn input(
 
 fn account_picker(category: Account, update: impl Fn(Account) + 'static) -> impl IntoElement {
     let cash = category.is_cash();
+    let kind = category.kind();
     let currency = category.currency();
     let label = move |a: &Account| {
         if cash {
@@ -42,12 +43,7 @@ fn account_picker(category: Account, update: impl Fn(Account) + 'static) -> impl
             ledger::active_accounts()
                 .into_iter()
                 .filter(|a| {
-                    a.currency() == currency
-                        && if cash {
-                            a.is_cash()
-                        } else {
-                            a.kind() == AccountKind::Expenses
-                        }
+                    a.currency() == currency && if cash { a.is_cash() } else { a.kind() == kind }
                 })
                 .map(|a| SelectItem::new(a.to_string(), label(&a)))
                 .collect::<Vec<_>>()
@@ -158,6 +154,48 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
         }
     }
     match patch.get_untracked() {
+        Patch::Mapping { account, .. }
+        | Patch::ImportRow {
+            category: account, ..
+        } => {
+            if let Some(old) = account {
+                fields = fields.child(field(
+                    copy("Account or category", "账户或分类"),
+                    account_picker(old, move |v| {
+                        patch.update(|p| {
+                            if let Patch::Mapping { account, .. }
+                            | Patch::ImportRow {
+                                category: account, ..
+                            } = p
+                            {
+                                *account = Some(v);
+                            }
+                        })
+                    }),
+                ));
+            }
+        }
+        Patch::Asset { mut intent } => {
+            for (key, label, value) in intent.fields() {
+                fields = fields.child(input(
+                    patch,
+                    index,
+                    key,
+                    label,
+                    value.clone(),
+                    move |p, v| {
+                        if let Patch::Asset { intent } = p
+                            && let Some((_, _, field)) = intent
+                                .fields()
+                                .into_iter()
+                                .find(|(name, _, _)| *name == key)
+                        {
+                            *field = v.to_owned();
+                        }
+                    },
+                ));
+            }
+        }
         Patch::LogFavorite { slot, .. } => {
             fields = fields.child(slot_picker(slot, patch));
         }
@@ -236,7 +274,7 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
                 },
             ));
         }
-        Patch::Delete { .. } => {}
+        Patch::RemoveRecord { .. } | Patch::Delete { .. } => {}
         Patch::Setting { key, value } => {
             if key.choices().is_empty() {
                 fields = fields.child(input(patch, index, "value", key.title(), value, |p, v| {
@@ -504,6 +542,7 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
                         label,
                         move || selected.with(|s| s.contains(&key.get())),
                         move || {
+                            error.set(None);
                             selected.update(|s| {
                                 let k = key.get();
                                 if s.contains(&k) {
@@ -567,9 +606,17 @@ pub(super) fn edits(id: String, e: work::Edit, historical: bool) -> impl IntoEle
             view()
                 .gap_2()
                 .child(dynamic(move || {
-                    error
-                        .get()
-                        .map(|reason| text(reason).typo(Type::Body).text_color(color::danger()))
+                    error.get().map(|reason| {
+                        let prompt=format!("{}\n{reason}",copy(
+                            "I couldn't save these changes. Check the latest records and prepare a revised plan for my review.",
+                            "刚才的修改没有保存。请核对最新记录，重新生成一个方案供我确认。"
+                        ));
+                        view().gap_1()
+                            .child(text(reason).typo(Type::Body).text_color(color::danger()))
+                            .child(action(copy("Ask for a revised plan","请助手调整方案").into(),move||{
+                                show(work::start_question(prompt.clone()))
+                            }))
+                    })
                 }))
                 .child(
                     Btn::primary()

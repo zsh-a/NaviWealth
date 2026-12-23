@@ -197,11 +197,12 @@ fn send_turn(
     let mut config = account.assistant_config(system_prompt, Limits::default(), context_summary);
     config.limits = config.limits.for_conversation();
     config.earlier_context = earlier_context;
-    let mut tools = assistant_tools::specs_for(assistant_tools::Offer {
+    let offer = assistant_tools::Offer {
         revise: allow_revise,
         search: allow_search,
         recall,
-    });
+    };
+    let mut tools = assistant_tools::specs_for(offer);
     tools.extend(extension_tools.specs());
     let rx = worker::spawn(
         runtime,
@@ -220,7 +221,7 @@ fn send_turn(
         (generation, diagnostics),
         cancel,
         rx,
-        extension_tools,
+        (offer, extension_tools),
         model_identity,
     ));
     Ok(())
@@ -238,7 +239,10 @@ async fn drive(
     (generation, diagnostics): (u64, Operation),
     cancel: CancellationToken,
     mut rx: mpsc::UnboundedReceiver<WorkerEvent>,
-    extension_tools: crate::extension_host::RegisteredTools,
+    (offer, extension_tools): (
+        assistant_tools::Offer,
+        crate::extension_host::RegisteredTools,
+    ),
     model_identity: (String, String),
 ) {
     let _guard = CancelOnDrop(cancel.clone());
@@ -246,6 +250,7 @@ async fn drive(
         segment: &session_id,
         generation,
         cancel: &cancel,
+        offer,
         extensions: extension_tools,
         model: &model_identity.0,
         target: &model_identity.1,

@@ -429,7 +429,13 @@ pub fn restore_trade_in_transaction(
 /// payees atomically so ledger validation stays consistent.
 pub fn rename_security(c: &Connection, id: &str, name: &str) -> Result<Saved, Error> {
     let tx = c.unchecked_transaction()?;
-    let before = load(&tx)?;
+    let result = rename_security_in(&tx, id, name)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+pub fn rename_security_in(tx: &SqlTransaction<'_>, id: &str, name: &str) -> Result<Saved, Error> {
+    let before = load(tx)?;
     let existing = before
         .securities
         .iter()
@@ -445,22 +451,20 @@ pub fn rename_security(c: &Connection, id: &str, name: &str) -> Result<Saved, Er
         return Err(Error::Duplicate);
     }
     if updated.name == existing.name {
-        return saved(&tx);
+        return saved(tx);
     }
     tx.execute(
         "UPDATE finance_securities SET name=?1,name_key=?2 WHERE id=?3",
         params![updated.name, next_key, id],
     )?;
-    let book = load(&tx)?;
+    let book = load(tx)?;
     let s = book
         .securities
         .iter()
         .find(|s| s.id == id)
         .ok_or(Error::Missing)?;
-    rebuild(&tx, s, &book)?;
-    let result = saved(&tx)?;
-    tx.commit()?;
-    Ok(result)
+    rebuild(tx, s, &book)?;
+    saved(tx)
 }
 
 pub fn set_quote(c: &Connection, quote: &Quote, today: Date) -> Result<Saved, Error> {

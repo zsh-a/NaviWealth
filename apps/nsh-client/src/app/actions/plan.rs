@@ -21,11 +21,14 @@ use navi_finance::{
 };
 use navi_health::{favorite::Favorite, meal::Day};
 mod accounts;
+mod assets;
 mod favorite;
+pub(crate) mod imports;
 use accounts::Archive;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod registry;
+mod removals;
 pub(crate) use registry::{actions, definitions};
 mod options;
 mod records;
@@ -111,7 +114,8 @@ impl Selection {
         let structural = self.updates.iter().any(|(a, b)| {
             matches!(
                 a,
-                Snapshot::Absent(_)
+                Snapshot::Asset(_)
+                    | Snapshot::Absent(_)
                     | Snapshot::NewAccount(_)
                     | Snapshot::Archive(_)
                     | Snapshot::Purpose(..)
@@ -123,7 +127,10 @@ impl Selection {
         let imports = self
             .updates
             .iter()
-            .any(|(a, _)| matches!(a,Snapshot::Archive(old) if old.clears_rules()))
+            .any(|(a, _)| {
+                matches!(a, Snapshot::Import(_))
+                    || matches!(a,Snapshot::Archive(old) if old.clears_rules())
+            })
             .then(|| statement_import::read_snapshot(&tx))
             .transpose()?;
         let saved_meals = self
@@ -149,10 +156,15 @@ impl Selection {
     }
 }
 impl Edit {
+    pub fn refresh_references(&mut self) -> Result<(), String> {
+        assets::refresh_references(&mut self.rows)
+    }
     pub fn prevents_undo(&self, selected: &[String]) -> bool {
         self.rows.iter().any(|row| {
             selected.contains(&row.key())
-                && (matches!(row.patch, Patch::CreateAccount { .. })
+                && (matches!(&row.before,Snapshot::Import(state) if state.in_draft())
+                    || matches!(row.patch, Patch::CreateAccount { .. })
+                    || matches!(&row.before,Snapshot::Asset(old) if old.irreversible())
                     || matches!(&row.before,Snapshot::Archive(old) if old.clears_rules()))
         })
     }
@@ -213,14 +225,31 @@ impl Edit {
         }
         if !undo {
             for row in &self.rows {
+                if chosen.contains(&row.key()) {
+                    continue;
+                }
+                if let Snapshot::Asset(old) = &row.before
+                    && let assets::State::Security { id, value: None } = old.as_ref()
+                    && result.iter().any(|(_, after)| match after {
+                        Snapshot::Asset(state) => state.needs().is_some_and(|sec| sec.id == *id),
+                        _ => false,
+                    })
+                {
+                    return Err(copy(
+                        "Select the new holding first.",
+                        "请先勾选依赖的新持仓。",
+                    ));
+                }
                 let Snapshot::NewAccount(account) = &row.before else {
                     continue;
                 };
                 let required = result.iter().any(|(_, after)| match after {
+                    Snapshot::Asset(v) => v.uses(account),
+                    Snapshot::Import(state) => matches!(state.as_ref(),imports::State::Rule{mapping,..} if mapping.account.as_ref()==Some(account)),
                     Snapshot::Transaction(t) => t.own_postings().any(|p| p.account == *account),
                     _ => false,
                 });
-                if required && !chosen.contains(&row.key()) {
+                if required {
                     return Err(copy(
                         "Select the new account this change uses.",
                         "请勾选这项修改需要的新账户。",
@@ -228,6 +257,12 @@ impl Edit {
                 }
             }
         }
+        // Dependent rows check the original holding name. Apply renames
+        // last, and restore the original name first when undoing the plan.
+        result.sort_by_key(|(a,b)|matches!(
+            if undo {b} else {a},
+            Snapshot::Asset(state) if matches!(state.as_ref(),assets::State::Security{value:Some(_),..})
+        ));
         if undo {
             // Reverse dependent moves, e.g. moving two weights back one day.
             result.reverse();
@@ -404,6 +439,15 @@ fn prepare(rows: Vec<Change>, follow_up: Vec<super::Shortcut>) -> Result<Edit, S
 }
 pub(crate) fn change_error(code: &str) -> String {
     match code {
+        "invalid_units" => copy(
+            "Use a decimal with up to six places.",
+            "请输入最多六位小数。",
+        ),
+        "invalid_trade" => copy(
+            "Check the trade, settlement account and fees.",
+            "请检查交易类型、结算账户和手续费。",
+        ),
+        "invalid_rate" => copy("Enter a positive exchange rate.", "请输入大于零的汇率。"),
         "invalid_payment" => copy(
             "Choose distinct, existing accounts in the original currency.",
             "请选择原币种下不同的已有账户。",
@@ -457,6 +501,13 @@ fn save_updates(
     let mut saved_meals = None;
     for (before, after) in updates {
         match (before, after) {
+            (Snapshot::Original(old), Snapshot::Removed) => old.apply(tx, false)?,
+            (Snapshot::Removed, Snapshot::Original(old)) => old.apply(tx, true)?,
+            (Snapshot::Import(_), Snapshot::Import(_)) => {}
+            (Snapshot::Asset(old), Snapshot::Asset(next)) => {
+                assets::apply(tx, old, next, undo)?;
+                ledger = None;
+            }
             (Snapshot::Archive(old), Snapshot::Archive(next)) => {
                 if Archive::read(tx, &old.account)? != **old {
                     return Err(copy(
@@ -583,6 +634,12 @@ fn save_updates(
             _ => return Err("invalid_edit".into()),
         }
     }
+    if updates
+        .iter()
+        .any(|(a, _)| matches!(a, Snapshot::Import(_)))
+    {
+        imports::apply(tx, updates)?;
+    }
     Ok(())
 }
 
@@ -594,6 +651,18 @@ fn publish(updates: Vec<(Snapshot, Snapshot)>, structural: bool) {
         match next {
             Snapshot::Logged(_, meal) => meals::reflect(*meal),
             Snapshot::LogSource { meal_id, .. } => meals::forget(&meal_id),
+            Snapshot::Original(old) => old.publish(true),
+            Snapshot::Removed => {
+                if let Snapshot::Original(old) = original {
+                    old.publish(false);
+                }
+            }
+            Snapshot::Import(_) => {}
+            Snapshot::Asset(next) => {
+                if let Snapshot::Asset(old) = original {
+                    assets::publish(*old, *next);
+                }
+            }
             Snapshot::Reminder(_) => refresh = true,
             Snapshot::Setting {
                 key: Setting::Budget,

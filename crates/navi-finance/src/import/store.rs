@@ -72,6 +72,12 @@ pub struct ArchiveImpact {
 }
 
 impl Draft {
+    /// Identifies one local file review, including when a file is replaced by
+    /// a second statement with the same name.
+    pub fn source_key(&self) -> i64 {
+        self.source_key
+    }
+
     pub fn archive_impact(&self, account: &Account) -> Option<ArchiveImpact> {
         let mut next = self.clone();
         if !next.forget_archived(std::slice::from_ref(account)) {

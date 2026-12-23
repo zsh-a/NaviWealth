@@ -2,6 +2,7 @@
 //! one field, never profiles, credentials or the rest of the preferences row.
 use super::*;
 use crate::appearance::{Appearance, Theme, VisualEffects};
+use navi_health::bodycomp::{Algorithm, Sex};
 use preferences::Settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,10 +16,13 @@ pub enum Setting {
     WeightGoal,
     Height,
     PhotoDetail,
+    BirthDate,
+    Sex,
+    ScaleAlgorithm,
 }
 
 impl Setting {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 11] = [
         Self::Budget,
         Self::Appearance,
         Self::Theme,
@@ -27,10 +31,16 @@ impl Setting {
         Self::WeightGoal,
         Self::Height,
         Self::PhotoDetail,
+        Self::BirthDate,
+        Self::Sex,
+        Self::ScaleAlgorithm,
     ];
 
     pub fn title(self) -> String {
         let (en, zh) = match self {
+            Self::BirthDate => ("Date of birth · YYYY-MM-DD", "出生日期 · YYYY-MM-DD"),
+            Self::Sex => ("Profile sex", "身体资料 · 性别"),
+            Self::ScaleAlgorithm => ("Future scale measurements", "新测量的体脂估算算法"),
             Self::Budget => ("Monthly budget · CNY", "月预算 · 元"),
             Self::Appearance => ("Appearance", "外观"),
             Self::Theme => ("Theme", "主题"),
@@ -48,6 +58,8 @@ impl Setting {
             Self::Theme => &["iris", "jade", "parchment", "terracotta", "graphite"],
             Self::Effects => &["simple", "frosted", "liquid"],
             Self::PhotoDetail => &["on", "off"],
+            Self::Sex => &["male", "female", ""],
+            Self::ScaleAlgorithm => &["segal", "wu2015", "sun2003"],
             _ => &[],
         }
     }
@@ -58,6 +70,13 @@ impl Setting {
                 .into_iter()
                 .find(|t| t.id() == id)
                 .map_or_else(|| id.into(), |t| t.label().to_owned()),
+            (Self::Sex, "male") => copy("Male", "男"),
+            (Self::Sex, "female") => copy("Female", "女"),
+            (Self::ScaleAlgorithm, "segal") => "Segal".into(),
+            (Self::ScaleAlgorithm, "wu2015") => copy("Wu 2015 · experimental", "Wu 2015 · 实验性"),
+            (Self::ScaleAlgorithm, "sun2003") => {
+                copy("Sun 2003 · experimental", "Sun 2003 · 实验性")
+            }
             (_, "light") => copy("Light", "浅色"),
             (_, "dark") => copy("Dark", "深色"),
             (_, "system") => copy("Follow system", "跟随系统"),
@@ -80,6 +99,14 @@ impl Setting {
     }
     fn read(self, s: &Settings) -> String {
         match self {
+            Self::BirthDate => s.birth_date.map(|d| d.to_string()).unwrap_or_default(),
+            Self::Sex => match s.sex {
+                Some(Sex::Male) => "male",
+                Some(Sex::Female) => "female",
+                None => "",
+            }
+            .into(),
+            Self::ScaleAlgorithm => s.scale_algorithm.id().into(),
             Self::Appearance => match s.appearance {
                 Appearance::System => "system",
                 Appearance::Dark => "dark",
@@ -103,6 +130,22 @@ impl Setting {
     pub(super) fn assign(self, s: &mut Settings, value: &str) -> Result<(), String> {
         let bad = "invalid_preference";
         match self {
+            Self::BirthDate => {
+                s.birth_date = if value.is_empty() {
+                    None
+                } else {
+                    Some(value.parse().map_err(|_| bad)?)
+                }
+            }
+            Self::Sex => {
+                s.sex = match value {
+                    "male" => Some(Sex::Male),
+                    "female" => Some(Sex::Female),
+                    "" => None,
+                    _ => return Err(bad.into()),
+                }
+            }
+            Self::ScaleAlgorithm => s.scale_algorithm = Algorithm::from_id(value).ok_or(bad)?,
             Self::Appearance => {
                 s.appearance = match value {
                     "system" => Appearance::System,
@@ -192,6 +235,16 @@ impl Setting {
         before: &str,
         after: &str,
     ) -> Result<(), String> {
+        if self == Self::BirthDate
+            && !after.is_empty()
+            && after
+                .parse()
+                .ok()
+                .and_then(|d| preferences::age_on(d, clock::today()))
+                .is_none()
+        {
+            return Err(copy("Check the date of birth.", "请核对出生日期。"));
+        }
         let stale = || {
             copy(
                 "This setting changed. Review it again.",
