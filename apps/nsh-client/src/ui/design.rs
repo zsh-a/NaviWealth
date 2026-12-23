@@ -5,7 +5,7 @@
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
-use crate::appearance::{self, Appearance, Look};
+use crate::appearance::{self, Look};
 
 use super::{Icon, Type, Typo, icon, material, radius, theme};
 
@@ -19,16 +19,6 @@ pub struct Design;
 
 #[module]
 impl Design {
-    /// Saved app appearance, including changes made from Rust Settings. The
-    /// mixed root applies it to NSH's script environment as well as the host.
-    pub fn appearance(_cx: &mut ModuleCx) -> Memo<String> {
-        computed(|| match appearance::look().mode {
-            Appearance::System => "system".into(),
-            Appearance::Light => "light".into(),
-            Appearance::Dark => "dark".into(),
-        })
-    }
-
     /// Saved built-in color theme ID (tracked across Rust Settings changes).
     pub fn theme(_cx: &mut ModuleCx) -> Memo<String> {
         computed(|| appearance::look().theme.id().into())

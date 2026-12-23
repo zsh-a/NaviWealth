@@ -866,7 +866,7 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static, help: Signal<bool>) ->
                         })
                         .busy(move || test.get() == Test::Testing)
                         .on_press(run)
-                        .flex_shrink(1.0),
+                        .flex_shrink_1(),
                 )
                 .child(
                     IconBtn::new(Icon::Info, || {

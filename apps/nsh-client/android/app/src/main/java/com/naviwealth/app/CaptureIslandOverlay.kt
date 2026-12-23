@@ -1,8 +1,6 @@
 package com.naviwealth.app
 
 import android.accessibilityservice.AccessibilityService
-import android.app.ActivityOptions
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -205,27 +203,11 @@ internal class CaptureIslandOverlay(private val service: AccessibilityService) {
             putExtra(PaymentAccessibilityService.EXTRA_OPEN_RECEIPTS, true)
         }
         try {
-            val pendingIntent = PendingIntent.getActivity(
-                service,
-                0,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            if (Build.VERSION.SDK_INT >= 34) {
-                val options = ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(
-                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
-                    )
-                pendingIntent.send(service, 0, null, null, null, null, options.toBundle())
-            } else {
-                pendingIntent.send()
-            }
-        } catch (_: Exception) {
-            try {
-                service.startActivity(intent)
-            } catch (_: Exception) {
-                // Notification remains available if background launch is blocked by ROM.
-            }
+            // The owner tapped our accessibility overlay. Open our own activity
+            // directly while the banner is visible, without delegating launch rights.
+            service.startActivity(intent)
+        } catch (_: RuntimeException) {
+            // The receipt notification remains available if the device blocks launch.
         }
     }
 

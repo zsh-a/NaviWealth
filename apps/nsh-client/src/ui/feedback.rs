@@ -48,7 +48,7 @@ fn tab_placeholder(
     let bar = |width, height| {
         view()
             .w(px(width))
-            .max_w(relative(1.0))
+            .max_w_full()
             .h(px(height))
             .rounded(px(6.0))
             .bg(color::line())

@@ -15,5 +15,4 @@ public final class NaviStandalone extends NshView {
         DevActivity.systemBars(activity);
         mounter().applySystemBars();
     }
-    public void loadNaviWealth() { loadAssetBundle("nsh", true); }
 }

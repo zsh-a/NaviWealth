@@ -301,7 +301,7 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
                                         text(name.clone())
                                             .typo(Type::Body)
                                             .text_color(color::ink())
-                                            .flex_shrink(1.)
+                                            .flex_shrink_1()
                                             .min_w(px(0.)),
                                     )
                                     .child(

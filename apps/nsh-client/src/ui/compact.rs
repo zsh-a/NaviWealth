@@ -86,7 +86,7 @@ pub fn title_status(
                     text(move || status.get())
                         .typo(Type::Subhead)
                         .text_color(move || tint.get())
-                        .flex_shrink(1.0)
+                        .flex_shrink_1()
                         .min_w(px(0.0))
                         .style_when(move || !stacked.get(), |s| s.text_right()),
                 ),

@@ -4,7 +4,7 @@
 Its [revision and update rules](market-data-rs/VENDORED.md) describe how to
 refresh the snapshot.
 
-[nsh-engine](nsh-engine/VENDORED.md) is the pinned NSH 0.10.1 engine with an
+[nsh-engine](nsh-engine/VENDORED.md) is the pinned NSH 0.11.0 engine with an
 opt-in native module source resolver for independently installed pages.
 
 [ppocr-v6-tiny](ppocr-v6-tiny/VENDORED.md) contains the pinned ONNX models

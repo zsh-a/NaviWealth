@@ -61,7 +61,7 @@ fn record_date(error: Signal<Option<String>>) -> impl IntoElement {
                             .typo(Type::Callout)
                             .tabular_nums()
                             .text_color(color::accent_ink())
-                            .flex_shrink(1.0),
+                            .flex_shrink_1(),
                         )
                         .child(icon(Icon::ChevronDown, 14.0, color::accent_ink())),
                 )
@@ -385,7 +385,7 @@ pub(super) fn composer(
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(color::body())
                                 .text_center()
-                                .flex_shrink(1.0),
+                                .flex_shrink_1(),
                         )
                 };
                 appear(

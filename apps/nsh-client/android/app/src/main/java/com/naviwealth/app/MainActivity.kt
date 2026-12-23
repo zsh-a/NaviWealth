@@ -44,7 +44,7 @@ class MainActivity : Activity() {
         if (state == null) nsh.handleUrlSchemeIntent(intent)
         // Handlers exist before evaluating the TSX bundle.
         Diagnostics.record(this, "app", "app.engine_load_requested", "started", engineId = engineId)
-        nsh.loadNaviWealth()
+        nsh.loadAssetBundle("nsh")
         // A share that launched the app; a recreated activity already had it.
         if (state == null) {
             shares.receive(intent)

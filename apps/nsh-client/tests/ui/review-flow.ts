@@ -1,11 +1,7 @@
+import type { App } from "nsh/test";
+
 // Review's one period header: the caption names the period (本周, 上周,
 // 前 3 月), the 周/月 pill switches the unit and ‹ › step to adjacent periods.
-type App = {
-  texts(): string[];
-  press(selector: string): Promise<void>;
-  waitFor(selector: string): Promise<void>;
-};
-
 type Shown = { unit: "week" | "month"; back: number };
 
 const NAMED: Record<string, Shown> = {
@@ -20,7 +16,7 @@ const NAMED: Record<string, Shown> = {
 };
 
 export function shownPeriod(app: App): Shown | null {
-  for (const text of app.texts()) {
+  for (const text of app.texts("id:review-presented-period >> text:/.+/")) {
     const name = text.split(" · ")[0];
     if (NAMED[name]) {
       return NAMED[name];
@@ -56,13 +52,10 @@ export async function choosePeriod(app: App, name: keyof typeof NAMED) {
           ? "id:extension-action-newer"
           : "id:extension-action-older",
     );
-    for (let wait = 0; wait < 50; wait++) {
+    await app.waitUntil(() => {
       const now = shownPeriod(app);
-      if (now && (now.unit !== shown.unit || now.back !== shown.back)) {
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+      return !!now && (now.unit !== shown.unit || now.back !== shown.back);
+    });
   }
   throw new Error(`Review period ${name} was not reached`);
 }

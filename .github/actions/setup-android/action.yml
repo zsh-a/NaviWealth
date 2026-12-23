@@ -23,8 +23,8 @@ runs:
         if [[ ! -x "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION/apksigner" ]]; then
           packages+=("build-tools;$ANDROID_BUILD_TOOLS_VERSION")
         fi
-        if [[ "$MODE" != sign && ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
-          packages+=("platforms;android-35")
+        if [[ "$MODE" != sign && ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]]; then
+          packages+=("platforms;android-36")
         fi
         if [[ "$MODE" == package ]]; then
           ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"

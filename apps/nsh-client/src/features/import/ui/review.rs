@@ -997,7 +997,7 @@ pub(super) fn review_row(
                                     text(name)
                                         .typo(Type::Headline)
                                         .text_color(name_color)
-                                        .max_w(relative(1.0)),
+                                        .max_w_full(),
                                 )
                                 .child(status_tag.map(|(label, tone)| badge(label, tone, None))),
                         )

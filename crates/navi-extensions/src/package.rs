@@ -188,12 +188,22 @@ impl Package {
     }
 }
 
+// NSH 0.11 compresses signed installers. Bound the complete raw envelope
+// before verification allocates its payload, as well as the transported bytes.
+fn check_package_size(bytes: &[u8]) -> Result<(), String> {
+    if bytes.len() > MAX_PACKAGE_BYTES
+        || nsh_package::raw_size(bytes).map_err(|error| error.to_string())?
+            > MAX_PACKAGE_BYTES as u64
+    {
+        return Err("package over 256 KB".into());
+    }
+    Ok(())
+}
+
 /// Verify the signed envelope and raw business-manifest identity separately
 /// from the active host's capability contract.
 fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), String> {
-    if bytes.len() > MAX_PACKAGE_BYTES {
-        return Err("package over 256 KB".into());
-    }
+    check_package_size(bytes)?;
     let root = PublicKey::from_base64(root).map_err(|error| error.to_string())?;
     let mut trust = TrustStore::new();
     trust.add_root(root);
@@ -295,9 +305,7 @@ pub fn build_package(
     .min_runtime(nsh_package::RUNTIME_VERSION);
     let bytes =
         nsh_package::build(&contents, key, certificate).map_err(|error| error.to_string())?;
-    if bytes.len() > MAX_PACKAGE_BYTES {
-        return Err("package over 256 KB".into());
-    }
+    check_package_size(&bytes)?;
     Ok(bytes)
 }
 

@@ -8,7 +8,7 @@ Each package lives in its own directory with `manifest.json` and a TypeScript en
 
 SDK 1.0.0 targets host API 4. Import from the `naviwealth-sdk` subpath that owns the operation: `queries` for domain reads, `commands` for actions, `services` for your own tracker events, `storage` for preferences and `runtime` for page props and reactive sections.
 
-The complete signed `.nshpkg` (script, manifest and signatures) must fit within 256 KiB. The signer and installer enforce this same budget.
+The complete signed `.nshpkg` (script, manifest and signatures) must fit within 256 KiB. The signer and installer enforce the limit on both the file and its uncompressed NSH envelope.
 
 Create `counter/manifest.json`:
 
@@ -70,6 +70,8 @@ npm --prefix extensions run test          # freshness + Rust package contract te
 Use exact SemVer for `manifest.version` (up to 40 bytes; each release component below 1,048,576). For example, `1.0.0-rc.2` → `1.0.0` → `1.0.1` are updates. Changing only `+build` metadata is not an update. The host applies the same rule to files, Store packages and Agent proposals.
 
 Generated `.nshpkg` files and `roots.json` live in [`crates/navi-extensions/examples/`](../crates/navi-extensions/examples/)—do not edit them by hand. Freshness checks compare verified compiled source and manifest so unchanged revisions keep identical bytes and public roots; any published behavior change requires a version bump. Private signing keys are ephemeral and never committed.
+
+New installers use NSH 0.11 compression. When publishing a newly signed Store version, set its `min_app_version` in [Store metadata](store-metadata.json) to no earlier than the first NaviWealth release with NSH 0.11. Existing uncompressed versions keep their original minimum.
 
 ### Standalone authoring & live desktop preview (`extension-dev.mjs`)
 

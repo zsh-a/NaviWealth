@@ -32,6 +32,7 @@ runs:
         fi
         if [[ "$PROFILE" == checks-tsx ]]; then
           # The NSH-generated dev workspace otherwise optimizes all dependencies.
+          mkdir -p apps/nsh-client/.cargo
           printf '\n[profile.dev.package."*"]\nopt-level = 0\n' >> apps/nsh-client/.cargo/config.toml
         fi
         if (( ${#packages[@]} )); then

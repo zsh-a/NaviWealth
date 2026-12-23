@@ -134,7 +134,7 @@ pub(super) fn floating() -> impl IntoElement {
                         .tabular_nums()
                         .text_color(color::ink())
                         .number_of_lines(1)
-                        .flex_shrink(1.0),
+                        .flex_shrink_1(),
                     )
                     .child(icon(Icon::ChevronRight, 14.0, color::muted())),
             )

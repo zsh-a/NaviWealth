@@ -575,7 +575,7 @@ pub fn solo_number(
                 .px_0()
                 .min_h(move || px(20.0 + Type::Display.metrics().1 * font_scale()))
                 .w(move || px(width(if compact() { Type::Lead } else { Type::Display })))
-                .flex_shrink(1.0)
+                .flex_shrink_1()
                 .min_w(px(0.0))
                 .style_when(compact, |s| s.typo(Type::Lead)),
         )

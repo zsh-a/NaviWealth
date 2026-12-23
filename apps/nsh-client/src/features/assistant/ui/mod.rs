@@ -163,7 +163,7 @@ fn chat_toolbar(
                         .typo(Type::Headline)
                         .number_of_lines(1)
                         .role(AccessibilityRole::Header)
-                        .flex_shrink(1.)
+                        .flex_shrink_1()
                         .text_color(color::ink()),
                 )
                 .child(icon(Icon::ChevronDown, 14., color::muted()))

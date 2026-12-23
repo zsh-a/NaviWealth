@@ -401,7 +401,7 @@ fn tab_item(
                         .number_of_lines(1)
                         .shrink_to_fit(0.7)
                         .text_center()
-                        .max_w(relative(1.0))
+                        .max_w_full()
                         .font_weight(FontWeight::MEDIUM)
                         .style_when(
                             move || highlighted.get(),

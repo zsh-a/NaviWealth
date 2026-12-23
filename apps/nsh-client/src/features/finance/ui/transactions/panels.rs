@@ -126,7 +126,7 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
                         text(value)
                             .typo(Type::Body)
                             .text_color(color::ink())
-                            .flex_shrink(1.0),
+                            .flex_shrink_1(),
                     ),
             )
             .child(crate::ui::surface::disclosure_chevron(expanded)),

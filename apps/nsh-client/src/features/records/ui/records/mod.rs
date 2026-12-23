@@ -209,7 +209,7 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
                         .items_center()
                         .gap_2()
                         .min_w(px(0.0))
-                        .max_w(relative(1.0))
+                        .max_w_full()
                         .style_when(|| font_scale() > 1.2, |s| s.w_full())
                         .child((idx > 0).then(|| {
                             text("·")

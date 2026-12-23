@@ -8,7 +8,7 @@ use std::{
 };
 
 use navi_extensions::{OwnerKind, Package, StoredEvent, valid_extension_id};
-use nsh_core::{file_dialog::SaveDialog, prelude::*};
+use nsh_core::prelude::*;
 use nsh_extra::share::{self, ShareAction, ShareRequest};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Serialize, de::DeserializeOwned};
@@ -357,7 +357,9 @@ async fn deliver(path: &Path, name: &str) -> Result<Delivered, String> {
         let _ = fs::File::open(path).and_then(|file| file.set_modified(SystemTime::now()));
         return Ok(Delivered::Shared);
     }
-    let target = pick_save_path(SaveDialog::new().file_name(name.to_owned()))
+    let target = file_dialog()
+        .file_name(name.to_owned())
+        .save_file()
         .await
         .map_err(file_error)?;
     let Some(target) = target else {

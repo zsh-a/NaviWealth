@@ -8,6 +8,7 @@
   "rust": ".",
   "features": ["plot"],
   "android": {
+    "targetSdk": 36,
     "allowBackup": false
   },
   "capabilities": {

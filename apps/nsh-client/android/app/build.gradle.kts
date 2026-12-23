@@ -4,12 +4,12 @@ val appMetadata = JsonSlurper().parse(file("../../nsh.json")) as Map<*, *>
 val nshVersion = Regex("(?m)^nsh-core = \"=([0-9.]+)\"$").find(file("../../Cargo.toml").readText())!!.groupValues[1]
 android {
     namespace = "com.naviwealth.app"
-    compileSdk = 35
+    compileSdk = ((appMetadata["android"] as Map<*, *>)["targetSdk"] as Number).toInt()
     buildToolsVersion = "35.0.1"
     defaultConfig {
         applicationId = appMetadata["id"] as String
         minSdk = 26
-        targetSdk = 35
+        targetSdk = compileSdk
         versionCode = (appMetadata["build"] as Number).toInt()
         versionName = appMetadata["version"] as String
         buildConfigField("String", "NSH_VERSION", "\"$nshVersion\"")
@@ -33,11 +33,8 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
     lint {
         warningsAsErrors = true
-        // Keep target API 35 pinned for the app-owned NSH host. A newer SDK
-        // installed on a CI runner must not silently change this compatibility
-        // decision; upgrading it requires separate platform acceptance.
         // Android phone/arm64 releases are deliberate.
-        disable += setOf("OldTargetApi", "ChromeOsAbiSupport")
+        disable += "ChromeOsAbiSupport"
     }
 }
 dependencies {

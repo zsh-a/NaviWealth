@@ -1,6 +1,6 @@
-import { mount, computed, effect, host, setColorScheme } from "nsh";
+import { mount, host } from "nsh";
 import { checkForUpdate, shellInfo } from "nsh/updater";
-import { App, Design, NativePages, Updates } from "naviwealth/native";
+import { App, NativePages, Updates } from "naviwealth/native";
 import { installBleTransport } from "./tsx/extensions/BleTransport";
 import {
   TabPage,
@@ -20,15 +20,6 @@ async function connectUpdater() {
 function MixedApp() {
   void NativePages.setHandlerLoader(invokeHandler);
   installBleTransport();
-  // Rust's appearance action updates the native root, but NSH 0.8 keeps
-  // a separate script override. Apply the same setting to both environments.
-  const appearance = computed(async () => Design.appearance());
-  effect(() => {
-    const choice = appearance()?.();
-    if (choice === "light" || choice === "dark" || choice === "system") {
-      setColorScheme(choice);
-    }
-  });
   void connectUpdater().catch((error) => console.warn("Could not connect the updater", error));
   const nav = watchNavigation();
   return (

@@ -185,7 +185,7 @@ pub(super) fn source_row(
                 .flex_wrap()
                 .items_center()
                 .gap_1()
-                .flex_shrink(1.0)
+                .flex_shrink_1()
                 .min_w(px(0.0))
                 .when(!inline, |s| s.flex_1().justify_between())
                 .child(

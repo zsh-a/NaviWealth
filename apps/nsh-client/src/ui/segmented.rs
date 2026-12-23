@@ -322,7 +322,7 @@ fn track(
                         |s| s.typo(Type::Subhead),
                     )
                     .style_when(move || native, |s| s.font_weight(FontWeight::SEMIBOLD))
-                    .when(fit, |s| s.max_w(relative(1.0)).shrink_to_fit(0.6))
+                    .when(fit, |s| s.max_w_full().shrink_to_fit(0.6))
                     .number_of_lines(if fit || pill { 1 } else { 2 })
                     .text_center()
                     .text_color(move || {

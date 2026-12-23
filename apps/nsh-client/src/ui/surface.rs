@@ -154,7 +154,7 @@ pub fn disclosure(open: Signal<bool>, label: impl Fn() -> SharedString + 'static
     })
     .child(
         text(label)
-            .flex_shrink(1.0)
+            .flex_shrink_1()
             .min_w(px(0.0))
             .typo(Type::Headline)
             .text_color(|| super::theme::active().ink),

@@ -1,7 +1,7 @@
 {
   "name": "naviwealth-sdk",
   "version": "1.0.0",
-  "nsh": "0.10.1",
+  "nsh": "0.11.0",
   "exports": {
     "naviwealth-sdk/assets/detail": "assets/detail.tsx",
     "naviwealth-sdk/assets/page-tools": "assets/page-tools.tsx",

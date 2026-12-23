@@ -266,7 +266,7 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
         .flex_row()
         .items_center()
         .gap_3()
-        .max_w(relative(1.0))
+        .max_w_full()
         .py_2()
         .pl_4()
         .pr(px(if initial.action.is_some() { 8.0 } else { 16.0 }))
@@ -284,7 +284,7 @@ fn bubble(message: ReadSignal<Visible>) -> impl IntoElement {
                 .text_color(color::ink())
                 .pointer_events(PointerEvents::None)
                 .min_w(px(0.0))
-                .flex_shrink(1.0),
+                .flex_shrink_1(),
         )
         .child(initial.action.map(|label| action_button(id, label)))
 }

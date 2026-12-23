@@ -8,9 +8,10 @@ A bundled tab and an installed tool use the same [SDK contracts](../../extension
 
 NaviWealth accepts only API 4 signed NSH packages with named exports. The [module source
 resolver](../../third_party/nsh-engine/VENDORED.md) serves the selected revision
-on demand, including installations made while the app is running. NSH 0.10
-launch extensions use a different entry point and are selected at startup;
-they cannot be installed as NaviWealth modules.
+on demand, including installations made while the app is running. NSH 0.11 can install its own
+extensions at runtime, but activates a different entry point and manages
+its own trust store and update directory. A NaviWealth page instead exports
+named components and runs only for an approved revision from the local database.
 
 1. The [builder](../../tool/build-native-extension.mjs) packages a manifest and optional ES module source. Inspect metadata without evaluating the code.
 2. Verify the package and its root. Review dependencies, access and any pair grants. Select all applies only to the listed permissions being added; it neither changes retained choices nor grants access to another extension. Save the signed bytes, root, grants, private namespace and version metadata transactionally.

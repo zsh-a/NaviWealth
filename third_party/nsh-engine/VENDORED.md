@@ -1,8 +1,8 @@
-# NSH engine 0.10.1
+# NSH engine 0.11.0
 
-Source: the published [`nsh-engine` 0.10.1 crate](https://crates.io/crates/nsh-engine/0.10.1), upstream
+Source: the published [`nsh-engine` 0.11.0 crate](https://crates.io/crates/nsh-engine/0.11.0), upstream
 [`longbridge/nsh`](https://github.com/longbridge/nsh), commit
-`b799cb02bf7b01ffec81b2d2df6b42fee56f9b74` (the crate's `.cargo_vcs_info.json`). Apache-2.0, see
+`02c8f4fbae450c705340178e1ce34e49a44961c8` (the crate's `.cargo_vcs_info.json`). Apache-2.0, see
 [license](LICENSE-APACHE). The production source is retained. The upstream
 split-module integration tests are retained as `tests/module_source.rs` and
 exercise registered sources, independent engines, claimed errors and normal platform fallback;
@@ -23,9 +23,8 @@ The symbolicator also uses oxc_sourcemap 11. A missing source path leaves
 its stack frame unchanged; the source index is retained so later entries
 still resolve to the right file.
 
-Both the app manifest and its `.cargo/config.toml` select this snapshot. The
-latter also applies to NSH CLI-generated Android and headless workspaces.
-NSH 0.10's [launch extensions](https://github.com/longbridge/nsh/blob/v0.10.1/docs/dev/extensions.md)
-load a fixed set at startup. They cannot supply a new signed module to a
-running engine after the owner installs, updates or restores it. Remove the
-patch when the host can serve a split-module import on demand upstream.
+The app manifest selects this snapshot with `[patch.crates-io]`. NSH 0.11
+carries the patch into generated runner workspaces. Its runtime extension
+installer activates NSH extension packages rather than resolving a pending
+named module from the [approved local registry](../../docs/architecture/extensions.md).
+Remove the patch when upstream can supply this on-demand chunk source.

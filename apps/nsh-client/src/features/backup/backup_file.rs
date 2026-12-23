@@ -17,7 +17,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use nsh_core::{file_dialog::SaveDialog, prelude::*};
+use nsh_core::prelude::*;
 use nsh_extra::share::{self, ShareAction, ShareRequest};
 
 use super::snapshot::Snapshot;
@@ -184,8 +184,11 @@ pub async fn deliver(export: Export) -> Result<Delivered, Failure> {
             }
         }
     } else {
-        let dialog = SaveDialog::new().file_name(export.name.clone());
-        match pick_save_path(dialog).await {
+        match file_dialog()
+            .file_name(export.name.clone())
+            .save_file()
+            .await
+        {
             Ok(Some(target)) => {
                 let source = export.path.clone();
                 background(async move { std::fs::copy(source, target).map(drop) })

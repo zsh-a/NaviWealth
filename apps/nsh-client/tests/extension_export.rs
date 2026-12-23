@@ -89,7 +89,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
         rusqlite::params![r#"{"private_only":"RUNTIME-PRIVATE-STATE"}"#, ID],
     )
     .unwrap();
-    app.on_pick_save_path(Some(target.clone()))?;
+    app.on_save_dialog(Some(target.clone()))?;
     choose(&mut app, "Package only (.nshpkg)", "Cancel");
     app.open_extension_section("Data & activity")?;
     app.press_ready("Export extension & data")?;
@@ -104,7 +104,7 @@ fn package_export_saves_a_reviewable_file_without_private_data_or_grants() -> Re
     let installed = Package::decode(&body).unwrap();
     assert_eq!(bytes, installed.bytes());
     let root_target = dir.path().join("saved.pub");
-    app.on_pick_save_path(Some(root_target.clone()))?;
+    app.on_save_dialog(Some(root_target.clone()))?;
     choose(&mut app, "Public verification key (.pub)", "Cancel");
     app.open_extension_section("Data & activity")?;
     app.press_ready("Export extension & data")?;

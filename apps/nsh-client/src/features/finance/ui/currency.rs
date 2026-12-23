@@ -13,7 +13,7 @@ pub fn amount(value: String, currency: Currency, style: Type, tint: AdaptiveColo
             .tabular_nums()
             .text_color(tint)
             .min_w(px(0.0))
-            .flex_shrink(1.0_f32),
+            .flex_shrink_1(),
     )
 }
 

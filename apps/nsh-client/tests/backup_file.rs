@@ -292,7 +292,7 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     let mut entries = pasta_today();
     entries.extend(kept(PASSPHRASE));
     let (mut app, storage) = start_backup(dir.path(), entries);
-    app.on_pick_save_path(Some(saved.clone()))?;
+    app.on_save_dialog(Some(saved.clone()))?;
     open_backup(&mut app)?;
     app.on_dialog(|_| {
         nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
@@ -308,7 +308,7 @@ fn desktops_save_a_copy_and_only_the_newest_export_stays() -> Result<(), String>
     // The same day, a moment later: a new name replaces the old file.
     std::thread::sleep(Duration::from_millis(5));
     let exported_at = last_export(&storage).expect("the saved copy counts");
-    app.on_pick_save_path(None)?;
+    app.on_save_dialog(None)?;
     app.on_dialog(|_| {
         nsh_testing::DialogAnswer::Press("Include record and conversation photos".into())
     });

@@ -48,7 +48,7 @@ pub fn checkbox_row(
             text(label)
                 .typo(Type::Callout)
                 .text_color(|| super::theme::active().body)
-                .flex_shrink(1.0),
+                .flex_shrink_1(),
         )
 }
 

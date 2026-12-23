@@ -187,7 +187,7 @@ fn cash_preview(
                         .child(
                             text(label)
                                 .min_w(px(0.0))
-                                .max_w(relative(1.0))
+                                .max_w_full()
                                 .typo(Type::Body)
                                 .text_color(color::muted()),
                         )
@@ -196,7 +196,7 @@ fn cash_preview(
                                 signed, currency,
                             ))
                             .min_w(px(0.0))
-                            .max_w(relative(1.0))
+                            .max_w_full()
                             .typo(Type::Headline)
                             .tabular_nums()
                             .text_color(color::ink()),

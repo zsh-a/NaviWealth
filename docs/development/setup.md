@@ -38,11 +38,11 @@ Inspect `./tool/check.sh --plan` before running it. For targeted checks, full ve
 
 ## Extensions and mixed app
 
-Extension development uses Node.js 24 and the pinned **NSH 0.10.1** CLI.
+Extension development uses Node.js 24 and the pinned **NSH 0.11.0** CLI.
 Check `nsh --version` before compiling. NSH separates CLI upgrades
 (`nsh upgrade`) from app module updates (`nsh update`). To install the exact
-project pin, run the [release installer](https://github.com/longbridge/nsh/releases/tag/v0.10.1)
-with `NSH_VERSION=v0.10.1 sh install.sh`. Without this variable the installer
+project pin, run the [release installer](https://github.com/longbridge/nsh/releases/tag/v0.11.0)
+with `NSH_VERSION=v0.11.0 sh install.sh`. Without this variable the installer
 selects the latest release.
 
 ```bash
@@ -64,7 +64,7 @@ See [Extension Development](../../extensions/README.md) and [`apps/nsh-client/RE
 ## Linux and Android prerequisites
 
 - **Linux:** Clang/libclang for Rust and headless tests. For the rendered desktop host also install GTK 4 and GStreamer development packages (Ubuntu: `clang libclang-dev libgtk-4-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev`).
-- **Android packaging:** JDK 17, Android SDK, NDK and NSH 0.10.1 CLI matching the pinned versions in `.github/workflows/nsh-client.yml`.
+- **Android packaging:** JDK 17, Android SDK, NDK and NSH 0.11.0 CLI matching the pinned versions in `.github/workflows/nsh-client.yml`.
 
 ### NSH Android Debugging from WSL2 (Emulator on Windows)
 
@@ -72,7 +72,7 @@ Cross-compile in WSL2 while running the emulator—and therefore the `adb` serve
 
 One-time setup:
 - **Windows:** Android Studio → Device Manager → create an API 45+ **Google APIs x86_64** AVD (not Google Play, which hides `adb root`) and launch it before running `adb` from WSL.
-- **WSL:** Install JDK 17 and Android SDK components (`cmdline-tools/latest`, `platform-tools`, `platforms;android-35`, `build-tools;35.0.1`, `ndk;27.2.12479018`) matching `.github/workflows/nsh-client.yml`. Export `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME` and add `$JAVA_HOME/bin`, `$ANDROID_HOME/platform-tools` and `$ANDROID_HOME/cmdline-tools/latest/bin` to `PATH` in `~/.zshenv`.
+- **WSL:** Install JDK 17 and Android SDK components (`cmdline-tools/latest`, `platform-tools`, `platforms;android-36`, `build-tools;35.0.1`, `ndk;27.2.12479018`) matching `.github/workflows/nsh-client.yml`. Export `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME` and add `$JAVA_HOME/bin`, `$ANDROID_HOME/platform-tools` and `$ANDROID_HOME/cmdline-tools/latest/bin` to `PATH` in `~/.zshenv`.
 - Run `nsh component add android` to install the NSH Android runtime.
 
 Daily loop from `apps/nsh-client/`:

@@ -298,7 +298,7 @@ fn task_sheet_for(
                         crate::shell::presentation::record_scroll(event.offset.y.0);
                     }
                 })
-                .flex_shrink(1.0)
+                .flex_shrink_1()
                 .style_when(fills, |s| s.flex_1())
                 .min_h(px(0.0))
                 .child(

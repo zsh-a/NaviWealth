@@ -524,7 +524,7 @@ fn portion_choices(estimate: f64, grams: Signal<String>) -> impl IntoElement {
                 .flex_row()
                 .flex_1()
                 .min_w(|| px(3.0 * size::TOUCH * font_scale().max(1.0)))
-                .max_w(relative(1.0))
+                .max_w_full()
                 .children(group.iter().map(move |&(factor, label)| {
                     chip(
                         move || label.into(),

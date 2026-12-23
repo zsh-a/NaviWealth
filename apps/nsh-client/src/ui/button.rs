@@ -335,7 +335,7 @@ impl Btn {
                     .typo(size.type_())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(tint)
-                    .flex_shrink(1.0)
+                    .flex_shrink_1()
                     .text_center()
             }))
     }
