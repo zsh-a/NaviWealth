@@ -14,15 +14,14 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignIcon,
   DesignText,
-  FocusBand,
   Hairline,
+  palette,
   pressed,
   reflowOnChange,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { AllocationOverview } from "./allocation";
 import {
   Comparison,
   type HeroHistory,
@@ -33,10 +32,12 @@ import {
   periodStart,
 } from "./history";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 
 type Portfolio = NaviExtension.PortfolioSummary;
 
 export type HeroProps = {
+  events?: NaviExtension.AssetHistoryBreakdownResult["events"];
   data: Portfolio;
   /** The displayed range, which trails `period` while a new one is read. */
   history: HeroHistory | undefined;
@@ -72,6 +73,7 @@ function Changes(props: {
   today: NaviExtension.AssetHistoryBreakdownResult | null;
   period: JSX.Element;
 }) {
+  const movement = useMovement();
   const today = () => {
     const result = props.today;
     return result?.status === "complete" && result.change_minor && result.change_minor !== "0"
@@ -90,7 +92,7 @@ function Changes(props: {
             <DesignText variant="subhead" tone="muted">
               {tr("今日")}
             </DesignText>
-            <DesignText numeric variant="subhead" tone={value().startsWith("-") ? "loss" : "gain"}>
+            <DesignText numeric variant="subhead" tone={movement(value())}>
               {displayAmount(value(), "CNY", true)}
             </DesignText>
           </View>
@@ -160,10 +162,34 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
     return value ? <Comparison {...value} /> : null;
   };
   const action = AssetActions();
+  const p = palette();
+  const unit = signal<"CNY" | "USD" | "HKD">("CNY");
+  const rate = computed(() => {
+    const code = unit();
+    return code === "CNY" ? undefined : data().display_rates?.[code];
+  });
+  const amount = computed(() => {
+    const quote = rate();
+    if (!quote) {
+      return data().net_minor;
+    }
+    const base = BigInt(data().net_minor);
+    const divisor = BigInt(quote.rate_scaled);
+    const scaled = ((base < 0n ? -base : base) * 1000000n + divisor / 2n) / divisor;
+    return String(base < 0n ? -scaled : scaled);
+  });
   return (
     <Section>
       <View ref={settle}>
-        <FocusBand gap={8}>
+        <View
+          style={{
+            gap: 8,
+            backgroundImage: `linear-gradient(to bottom,${p().accent.slice(0, 7)}0a,${p().accent.slice(0, 7)}00)`,
+            marginHorizontal: -16,
+            paddingHorizontal: 16,
+            paddingTop: 8,
+          }}
+        >
           {known() ? (
             <Stack gap={2}>
               <View
@@ -173,50 +199,81 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                   alignItems: "center",
                   flexWrap: "wrap",
                   gap: 4,
-                  // The link keeps its 48 pt target inside the card's inset.
-                  marginTop: -12,
+                  marginTop: -8,
                 }}
               >
                 <DesignText variant="label" tone="muted">
                   {past() ? tr("历史估算净资产") : partial() ? tr("可折算净资产") : tr("净资产")}
                 </DesignText>
-                <Button
-                  testID="extension-action-hero-full-history"
-                  accessibilityLabel={tr("查看净资产历史")}
-                  onPress={() =>
-                    action(
-                      past()
-                        ? {
-                            type: "open-page",
-                            route: "history-at",
-                            params: { day: past()?.day ?? "" },
-                          }
-                        : historyRange(props.period, data().day),
-                    )
-                  }
-                  activeStyle={pressed("row")}
-                  style={{
-                    minHeight: 48,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 3,
-                    backgroundColor: "transparent",
-                  }}
-                >
-                  <View sharedBounds="asset:history">
-                    <DesignText variant="subhead" tone="accent">
-                      {tr("历史")}
-                    </DesignText>
-                  </View>
-                  <DesignIcon icon="chevron" size={15} tone="muted" />
-                </Button>
+                <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+                  <If when={!past() && Object.keys(data().display_rates ?? {}).length > 0}>
+                    <Button
+                      testID="asset-display-unit"
+                      accessibilityLabel={tr("切换净资产显示币种")}
+                      activeStyle={pressed("row")}
+                      style={{
+                        minHeight: 48,
+                        minWidth: 48,
+                        backgroundColor: "transparent",
+                        justifyContent: "center",
+                      }}
+                      onPress={() => {
+                        const units = (["CNY", "USD", "HKD"] as const).filter(
+                          (c) => c === "CNY" || data().display_rates?.[c],
+                        );
+                        unit.set(units[(units.indexOf(unit()) + 1) % units.length]);
+                      }}
+                    >
+                      <DesignText variant="subhead" tone="body">
+                        {rate() ? unit() : "CNY"} ↻
+                      </DesignText>
+                    </Button>
+                  </If>
+                  <Button
+                    testID="extension-action-hero-full-history"
+                    accessibilityLabel={tr("查看净资产历史")}
+                    onPress={() =>
+                      action(
+                        past()
+                          ? {
+                              type: "open-page",
+                              route: "history-at",
+                              params: { day: past()?.day ?? "" },
+                            }
+                          : historyRange(props.history?.period ?? props.period, data().day),
+                      )
+                    }
+                    activeStyle={pressed("row")}
+                    style={{
+                      minHeight: 48,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 3,
+                      backgroundColor: "transparent",
+                    }}
+                  >
+                    <View sharedBounds="asset:history">
+                      <DesignText variant="subhead" tone="accent">
+                        {tr("历史")}
+                      </DesignText>
+                    </View>
+                    <DesignIcon icon="chevron" size={15} tone="muted" />
+                  </Button>
+                </View>
               </View>
               <MoneyMetric
-                minor={past() ? (past()?.minor ?? null) : data().net_minor}
-                currency={data().currency}
+                minor={past() ? (past()?.minor ?? null) : amount()}
+                currency={past() || !rate() ? data().currency : unit()}
                 scale="display"
                 testID="asset-net-worth"
               />
+              <If when={!past() && rate()}>
+                {(quote) => (
+                  <Caption
+                    text={tr("按 %{day} 汇率折算 · 走势与变动以人民币计", { day: quote().day })}
+                  />
+                )}
+              </If>
               <View
                 style={{
                   minHeight:
@@ -273,6 +330,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
               error={props.historyError}
               retry={props.historyRetry}
               available={hasTrend()}
+              events={props.events}
               inspection={inspection}
             />
           </If>
@@ -327,9 +385,8 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
                 ))}
             </Stack>
           )}
-        </FocusBand>
+        </View>
       </View>
-      <AllocationOverview allocation={data().allocation} />
     </Section>
   );
 }

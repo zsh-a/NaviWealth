@@ -519,6 +519,8 @@ pub enum Query {
     },
     /// Today's portfolio, not the balance at a historical Review date.
     Portfolio {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        order: Option<HoldingOrder>,
         accounts: PageRequest,
         holdings: PageRequest,
         debts: PageRequest,
@@ -661,6 +663,10 @@ pub enum Command {
         id: String,
         target: WatchTarget,
     },
+    AskAssetChange {
+        from: String,
+        to: String,
+    },
     OpenAssetTool {
         tool: AssetTool,
     },
@@ -722,6 +728,7 @@ pub enum WatchTarget {
 #[serde(rename_all = "kebab-case")]
 pub enum AssetTool {
     NewEntry,
+    Transfer,
     CreateAccount,
     StatementImport,
     /// Offline listing search with a star on every result.
@@ -729,6 +736,14 @@ pub enum AssetTool {
     ExchangeRates,
     AssetHistory,
     AssetHistoryAll,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HoldingOrder {
+    Value,
+    Gain,
+    Return,
 }
 
 #[cfg(test)]

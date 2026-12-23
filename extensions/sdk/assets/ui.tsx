@@ -348,12 +348,19 @@ export function Choice<T extends string>(props: {
   );
 }
 export type ToolbarItem = ActionProps | { menu: ActionProps[]; label: string; id: string };
-export function Page(props: Children & { title: string; toolbar?: ToolbarItem[] }) {
+export function Page(
+  props: Children & {
+    title: string;
+    toolbar?: ToolbarItem[];
+    onHeaderHeight?: (height: number) => void;
+  },
+) {
   const action = AssetActions();
   return (
     <Screen
       pinTitle
       tab="assets"
+      onHeaderHeight={props.onHeaderHeight}
       title={props.title}
       actions={props.toolbar?.map((item) =>
         "menu" in item ? (

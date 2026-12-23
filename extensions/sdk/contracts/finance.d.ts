@@ -297,6 +297,7 @@ export type SnapshotDetailResult = {
 /** Complete CNY totals, independent of the paginated native-currency lists.
  * Missing currencies are excluded from aggregates and explicitly reported. */
 export type PortfolioSummary = {
+  display_rates?: Record<string, { day: string; rate_scaled: string; source: string }>;
   day: string;
   currency: "CNY";
   net_minor: string;
@@ -335,7 +336,7 @@ export type PortfolioAllocationType =
   | "brokerage"
   | "unclassified-cash";
 export type PortfolioAllocationSlice = {
-  key: PortfolioAllocationType | CurrencyCode;
+  key: string;
   minor: string;
   share_tenths: number;
   member_count: number;
@@ -350,6 +351,8 @@ export type PortfolioAllocationSummary = {
   negative_balances: Record<string, string>;
   by_type: PortfolioAllocationSlice[];
   by_currency: PortfolioAllocationSlice[];
+  by_market?: PortfolioAllocationSlice[];
+  by_member?: PortfolioAllocationSlice[];
 };
 export type PortfolioHistoryPoint = {
   day: string;
@@ -397,6 +400,10 @@ export type AssetHistoryDetail = {
   minor: string;
 };
 export type AssetHistoryBreakdownResult = {
+  events?: Record<
+    string,
+    ("opening" | "adjustment" | "trade" | "dividend" | "income" | "spending")[]
+  >;
   performance: {
     net_flow_minor: string;
     profit_minor: string;

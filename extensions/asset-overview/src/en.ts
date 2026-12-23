@@ -410,4 +410,70 @@ export const en: Readonly<Record<string, string>> = {
   viijw5: "Fewer than two candles so far.",
   // K 线截至 %{date}
   vx7o07: "Candles to %{date}",
+  // 切换净资产显示币种
+  bjfl4n: "Switch net worth currency",
+  // 按 %{day} 汇率折算 · 走势与变动以人民币计
+  "16ql7o0": "FX on %{day} · Trend and changes in CNY",
+  // 新增
+  "159s6ub": "Add",
+  // 转账
+  "1dtxcd3": "Transfer",
+  // 导入
+  "1m1mu7u": "Import",
+  // 分析
+  "1dcyb7v": "Analyze",
+  // 全部
+  q6w6ul: "All",
+  // 资产列表
+  "1gkgb5n": "Asset list",
+  // 持仓排序
+  "14uql7q": "Position order",
+  // 市值 ↓
+  o1kuja: "Value ↓",
+  // 浮盈 ↓
+  s7beae: "P&L ↓",
+  // 盈亏率 ↓
+  "88p13w": "P&L % ↓",
+  // %{v} 份
+  nfpywf: "%{v} units",
+  // 总资产
+  "70gw4n": "Total assets",
+  // 总负债
+  "114bsxr": "Total debt",
+  // 负债率
+  "1kphoo1": "Debt ratio",
+  // 按类型
+  s2fcs2: "By type",
+  // 按币种
+  "1c6uody": "By currency",
+  // 交易
+  "1bhml0g": "Trade",
+  // 净资产变动
+  "13oxc0y": "Net worth change",
+  // 本期没有变动
+  gqere: "No changes this period",
+  // 缺少可比估值，暂时无法拆分。
+  v71t1g: "No comparable valuations for this period.",
+  // 问助手：这段时间为什么变化？
+  "1vjsisk": "Ask what changed this period",
+  // 区间事件
+  "1cnh8xe": "Period activity",
+  // 重新分析
+  seqtfi: "Retry analysis",
+  // 正在读取变动…
+  "638zxb": "Loading changes…",
+  // 切换为绿涨红跌
+  r8iz0z: "Use green for gains",
+  // 切换为红涨绿跌
+  cp8kzv: "Use red for gains",
+  // 切换为单色涨跌
+  "1wyurwh": "Use neutral P&L colors",
+  // 按市场
+  f50w8o: "Market",
+  // 按单项
+  uab8u: "Asset",
+  // 未绑定市场
+  "96lw7q": "Unlisted or unlinked",
+  // 其他资产
+  amdhwk: "Other assets",
 };

@@ -59,6 +59,7 @@ impl Portfolio {
             &rates,
             &finance::purposes_snapshot(),
             day,
+            |_| None,
         )?;
         let mut missing = closing.missing;
         for c in allocation.excluded_currencies {

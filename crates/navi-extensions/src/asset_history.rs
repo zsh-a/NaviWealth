@@ -181,6 +181,9 @@ pub struct InvestmentPerformance {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetHistoryBreakdownResult {
+    /// Event categories on up to four observed days; no raw payees or postings.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub events: BTreeMap<String, Vec<String>>,
     #[serde(deserialize_with = "required_nullable")]
     pub performance: Option<InvestmentPerformance>,
     pub from: String,
@@ -472,6 +475,21 @@ impl AssetHistoryBreakdownResult {
             .ok_or("invalid breakdown span")?;
         if from > to || to > today || !missing(&self.missing_currencies) {
             return Err("invalid breakdown interval or currencies".into());
+        }
+        if self.events.len() > 4
+            || self.events.iter().any(|(day, kinds)| {
+                !civil(day).is_some_and(|d| d > from && d <= to)
+                    || kinds.is_empty()
+                    || kinds.len() > 6
+                    || kinds.iter().any(|kind| {
+                        !matches!(
+                            kind.as_str(),
+                            "income" | "spending" | "trade" | "dividend" | "opening" | "adjustment"
+                        )
+                    })
+            })
+        {
+            return Err("invalid asset event day".into());
         }
         if let Some(p) = &self.performance {
             if from == to
@@ -849,7 +867,7 @@ mod tests {
     }
 
     #[test]
-    fn the_assets_tab_reads_only_its_own_change_since_yesterday() {
+    fn the_assets_tab_reads_only_preset_changes_ending_today() {
         let manifest = manifest();
         let grant = [Permission::ReadAssetHistory];
         let tab = Scope::Tab {
@@ -888,6 +906,11 @@ mod tests {
         );
         assert!(
             breakdown(AssetHistoryPeriod::Week, &today)
+                .check_context(&manifest, &grant, &inputs(tab.clone()), None)
+                .is_ok()
+        );
+        assert!(
+            breakdown(AssetHistoryPeriod::Comparison, &today)
                 .check_context(&manifest, &grant, &inputs(tab), None)
                 .is_err()
         );
@@ -896,6 +919,39 @@ mod tests {
         };
         assert!(
             day.check_context(&manifest, &grant, &inputs(records), None)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn asset_analysis_draft_needs_both_grants_and_a_current_interval() {
+        let manifest = manifest();
+        let tab = inputs(Scope::Tab {
+            tab: crate::PageTab::Assets,
+        });
+        let grants = [Permission::ReadAssetHistory, Permission::ReadPortfolio];
+        let ask = |from: &str, to: &str| Command::AskAssetChange {
+            from: from.into(),
+            to: to.into(),
+        };
+        let valid = ask("2026-12-01", &tab.today);
+        assert!(valid.check_context(&manifest, &grants, &tab).is_ok());
+        for permission in grants {
+            assert!(valid.check_context(&manifest, &[permission], &tab).is_err());
+        }
+        assert!(
+            valid
+                .check_context(&manifest, &grants, &inputs(Scope::Page))
+                .is_err()
+        );
+        assert!(
+            ask("2026-12-01", "2026-12-02")
+                .check_context(&manifest, &grants, &tab)
+                .is_err()
+        );
+        assert!(
+            ask("2026-12-07", &tab.today)
+                .check_context(&manifest, &grants, &tab)
                 .is_err()
         );
     }

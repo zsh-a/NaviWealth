@@ -45,7 +45,7 @@ pub use asset_history::{
     AssetHistoryResult, InvestmentPerformance, asset_history_cursor, asset_history_params,
 };
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
-pub use effects::{AssetTool, Command, Query, QueryKind, WatchTarget};
+pub use effects::{AssetTool, Command, HoldingOrder, Query, QueryKind, WatchTarget};
 #[cfg(test)]
 pub(crate) use effects::{Effect, Interaction};
 pub use file_task::{FileTask, MAX_FILE_TASKS, MAX_TEXT_FILE_BYTES, TextFile};

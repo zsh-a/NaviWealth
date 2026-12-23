@@ -135,6 +135,9 @@ pub struct PortfolioClose {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioResult {
+    /// CNY per foreign unit in millionths, only as observed by the valuation day.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub display_rates: BTreeMap<String, crate::ValuationRatePoint>,
     pub day: String,
     pub currency: String,
     pub net_minor: String,
@@ -197,6 +200,8 @@ pub struct PortfolioGain {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PortfolioDimension {
+    Market,
+    Member,
     Type,
     Currency,
 }
@@ -220,6 +225,10 @@ pub struct PortfolioAllocationSummary {
     pub negative_balances: BTreeMap<String, String>,
     pub by_type: Vec<PortfolioAllocationSlice>,
     pub by_currency: Vec<PortfolioAllocationSlice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_member: Vec<PortfolioAllocationSlice>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub by_market: Vec<PortfolioAllocationSlice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -404,6 +413,13 @@ impl PortfolioDimension {
                 "holdings" | "bank" | "wallet" | "cash" | "brokerage" | "unclassified-cash"
             ),
             Self::Currency => currency(key),
+            Self::Market => matches!(key, "funds" | "unbound" | "hk_stock" | "us_stock" | "cn_a"),
+            Self::Member => {
+                key == "remainder"
+                    || key.split_once(':').is_some_and(|(rank, name)| {
+                        matches!(rank, "1" | "2" | "3" | "4" | "5" | "6") && label(name, 86)
+                    })
+            }
         }
     }
 
@@ -411,6 +427,8 @@ impl PortfolioDimension {
         match self {
             Self::Type => &summary.by_type,
             Self::Currency => &summary.by_currency,
+            Self::Market => &summary.by_market,
+            Self::Member => &summary.by_member,
         }
     }
 }
@@ -436,8 +454,24 @@ impl PortfolioAllocationSummary {
             return Err("invalid portfolio allocation total, debt or excluded currency".into());
         }
         let mut member_count = None;
-        for dimension in [PortfolioDimension::Type, PortfolioDimension::Currency] {
+        for dimension in [
+            PortfolioDimension::Type,
+            PortfolioDimension::Currency,
+            PortfolioDimension::Market,
+            PortfolioDimension::Member,
+        ] {
             let slices = dimension.slices(self);
+            if slices.is_empty()
+                && matches!(
+                    dimension,
+                    PortfolioDimension::Market | PortfolioDimension::Member
+                )
+            {
+                continue;
+            }
+            if dimension == PortfolioDimension::Member && slices.len() > 6 {
+                return Err("too many named portfolio slices".into());
+            }
             let mut keys = BTreeSet::new();
             let mut sum = 0i128;
             let mut tenths = 0u32;
@@ -485,6 +519,15 @@ impl PortfolioResult {
         let day = civil(&self.day)
             .filter(|_| self.day == today)
             .ok_or("portfolio response must be for the current day")?;
+        if self.display_rates.iter().any(|(code, point)| {
+            !matches!(code.as_str(), "USD" | "HKD")
+                || !provenance_day(Some(&point.day), day)
+                || !provenance_source(Some(&point.source))
+                || !exact_integer(&point.rate_scaled)
+                || !point.rate_scaled.parse::<i64>().is_ok_and(|rate| rate > 0)
+        }) {
+            return Err("invalid portfolio display rate".into());
+        }
         if self.currency != "CNY"
             || !exact_integer(&self.net_minor)
             || !exact_integer(&self.assets_minor)
@@ -887,7 +930,7 @@ pub(crate) mod tests {
             missing_currencies: vec![],
         };
         PortfolioResult{
-            day:"2026-12-06".into(),currency:"CNY".into(),net_minor:"400".into(),assets_minor:"480".into(),debt_minor:"80".into(),missing_currencies:vec![],
+            display_rates:BTreeMap::new(),day:"2026-12-06".into(),currency:"CNY".into(),net_minor:"400".into(),assets_minor:"480".into(),debt_minor:"80".into(),missing_currencies:vec![],
             accounts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("asset",index,"10")).collect()},
             holdings:Page{offset:0,limit:16,total:16,items:holdings},watchlist,
             debts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("liability",index,"5")).collect()},

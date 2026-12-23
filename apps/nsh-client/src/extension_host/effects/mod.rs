@@ -264,11 +264,14 @@ pub(super) async fn query(
                 .map_err(|error| error.to_string())
         }
         Query::Portfolio {
+            order,
             accounts,
             holdings,
             debts,
-        } => serde_json::to_value(portfolio::native_current(accounts, holdings, debts).await?)
-            .map_err(|error| error.to_string()),
+        } => serde_json::to_value(
+            portfolio::native_current(accounts, holdings, debts, *order).await?,
+        )
+        .map_err(|error| error.to_string()),
         Query::ReviewSummary { .. }
         | Query::ReviewFinanceDetail { .. }
         | Query::ReviewBodyDetail { .. }

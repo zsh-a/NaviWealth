@@ -17,6 +17,7 @@ import type { JSX, Signal } from "nsh";
 import { computed, Text, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 
 export type HistoryPoint = { day: string; minor: string | null };
 export type PeriodComparison = {
@@ -115,10 +116,8 @@ function percentChange(change: string, baseline: string): string | null {
 }
 export function Comparison(props: PeriodComparison) {
   const p = palette();
-  const tone = computed(() => {
-    const amount = BigInt(props.value);
-    return amount > 0n ? "gain" : amount < 0n ? "loss" : "muted";
-  });
+  const movement = useMovement();
+  const tone = () => movement(props.value);
   const percent = computed(() => percentChange(props.value, props.baseline));
   return (
     <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
@@ -157,6 +156,7 @@ export function Comparison(props: PeriodComparison) {
 
 export function HistoryOverview(props: {
   available: boolean;
+  events?: NaviExtension.AssetHistoryBreakdownResult["events"];
   inspection: Signal<Inspection | null>;
   points: HistoryPoint[];
   period: HeroPeriod;
@@ -170,7 +170,13 @@ export function HistoryOverview(props: {
 }): JSX.Element {
   const loading = useLoadingHint(() => props.loading && !props.available);
   const chart = computed(() =>
-    props.points.map(({ day, minor }) => ({
+    props.points.map(({ day, minor }, index) => ({
+      marker:
+        index === props.points.length - 1
+          ? ("latest" as const)
+          : props.events?.[day]
+            ? ("event" as const)
+            : undefined,
       day,
       value: minor === null ? null : chartValue(minor),
       exact: minor,
@@ -186,7 +192,7 @@ export function HistoryOverview(props: {
         {safe() ? (
           <InteractiveTrend
             label={tr("净资产走势")}
-            height={104}
+            height={164}
             points={chart()}
             compact
             sparse
@@ -201,7 +207,7 @@ export function HistoryOverview(props: {
         )}
       </If>
       {props.loading && !props.available && (
-        <View style={{ height: 104 + 4 + 24, justifyContent: "center", alignItems: "center" }}>
+        <View style={{ height: 164 + 4 + 24, justifyContent: "center", alignItems: "center" }}>
           {loading() && <Caption text={tr("正在读取趋势…")} />}
         </View>
       )}

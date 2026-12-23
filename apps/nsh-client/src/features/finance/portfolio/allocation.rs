@@ -30,8 +30,9 @@ impl TypeBucket {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SliceKey {
+    Named(String),
     Type(TypeBucket),
     Currency(Currency),
 }
@@ -62,6 +63,8 @@ pub(crate) struct Allocation {
     pub total_cny: i64,
     pub by_type: Vec<AllocationSlice>,
     pub by_currency: Vec<AllocationSlice>,
+    pub by_market: Vec<AllocationSlice>,
+    pub by_member: Vec<AllocationSlice>,
     pub excluded_currencies: Vec<Currency>,
     pub negative_asset_accounts: usize,
     pub negative_balances: BTreeMap<Currency, i128>,
@@ -78,6 +81,7 @@ impl Allocation {
         rates: &[FxRate],
         purposes: &BTreeMap<Account, AccountPurpose>,
         day: jiff::civil::Date,
+        market: impl Fn(&str) -> Option<String>,
     ) -> Result<Self, String> {
         let mut excluded: Vec<Currency> = Vec::new();
         let mut mark_excluded = |c: Currency| {
@@ -86,6 +90,18 @@ impl Allocation {
             }
         };
 
+        let mut markets = BTreeMap::<String, Bucket>::new();
+        let mut members = Vec::new();
+        let mut member = |label: String, market: String, cny: i64| {
+            markets.entry(market).or_default().add(cny);
+            members.push((
+                SliceKey::Named(label),
+                Bucket {
+                    members: 1,
+                    cny: i128::from(cny),
+                },
+            ));
+        };
         let mut type_buckets: BTreeMap<TypeBucket, Bucket> = BTreeMap::new();
         let mut currency_buckets: BTreeMap<Currency, Bucket> = BTreeMap::new();
         let mut negative_asset_accounts = 0usize;
@@ -119,6 +135,11 @@ impl Allocation {
                     if cny_amount <= 0 {
                         continue;
                     }
+                    member(
+                        format!("{} · {}", account.name(), cur.code()),
+                        "funds".into(),
+                        cny_amount,
+                    );
                     let purpose = purposes.get(account).copied();
                     type_buckets
                         .entry(TypeBucket::from_purpose(purpose))
@@ -151,6 +172,11 @@ impl Allocation {
             if cny_amount <= 0 {
                 continue;
             }
+            member(
+                format!("{} · {}", security.name, cur.code()),
+                market(&security.id).unwrap_or_else(|| "unbound".into()),
+                cny_amount,
+            );
             type_buckets
                 .entry(TypeBucket::Holdings)
                 .or_default()
@@ -207,6 +233,35 @@ impl Allocation {
                 .sum::<i128>(),
         )
         .map_err(|_| "allocation total exceeds native money range")?;
+        let mut by_market = build_slices(
+            markets
+                .into_iter()
+                .map(|(name, b)| (SliceKey::Named(name), b))
+                .collect(),
+        )?;
+        let mut by_member = build_slices(members)?;
+        // Keep the largest five names plus a single exact remainder. Rank
+        // prefixes keep identically named securities distinct in the legend.
+        if by_member.len() > 6 {
+            let rest = by_member.split_off(5);
+            by_member.push(AllocationSlice {
+                key: SliceKey::Named(String::new()),
+                cny_amount: rest.iter().map(|s| s.cny_amount).sum(),
+                share_tenths: 0,
+                members: rest.len(),
+            });
+        }
+        for (index, row) in by_member.iter_mut().enumerate() {
+            if let SliceKey::Named(label) = &mut row.key {
+                *label = if row.members > 1 {
+                    "remainder".into()
+                } else {
+                    format!("{}:{label}", index + 1)
+                };
+            }
+        }
+        assign_shares(&mut by_member, total)?;
+        assign_shares(&mut by_market, total)?;
         assign_shares(&mut by_type, total)?;
         assign_shares(&mut by_currency, total)?;
         let total_cny = total;
@@ -216,6 +271,8 @@ impl Allocation {
             total_cny,
             by_type,
             by_currency,
+            by_member,
+            by_market,
             excluded_currencies: excluded,
             negative_asset_accounts,
             negative_balances,
@@ -267,6 +324,7 @@ fn excluded_balances_keep_their_currency_without_diluting_positive_shares() {
         &[],
         &BTreeMap::new(),
         jiff::civil::date(2026, 12, 5),
+        |_| None,
     )
     .unwrap();
     assert_eq!(result.total_cny, 45_000);

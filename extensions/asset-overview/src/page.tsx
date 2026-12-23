@@ -12,6 +12,7 @@ import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { type HeroPeriod, heroHistory, heroQuery } from "./history";
 import { HoldingScreen } from "./holding";
 import { tr } from "./i18n";
+import { type Convention, ConventionContext } from "./movement";
 import { NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
 import { assetTools, createAccount, emptyPortfolio, PortfolioPage } from "./portfolio";
 
@@ -28,11 +29,13 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
+  const order = signal<"value" | "gain" | "return">("value");
   const request = (
     kind: "accounts" | "holdings" | "debts",
     page: NaviExtension.PageRequest,
   ): NaviExtension.Query => ({
     type: "portfolio",
+    order: order(),
     accounts: kind === "accounts" ? page : first,
     holdings: kind === "holdings" ? page : first,
     debts: kind === "debts" ? page : first,
@@ -43,6 +46,7 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
     () => request("accounts", first),
     active,
     PAGE_SIZE,
+    () => "overview",
   );
   const accounts = portfolio.collection(
     (data) => data.accounts,
@@ -56,6 +60,8 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
     (data) => data.debts,
     (page) => request("debts", page),
   );
+  const headerHeight = signal(48);
+  const analysis = signal(false);
   const period = signal<HeroPeriod>("month");
   const history = useQuery<NaviExtension.PortfolioHistory | NaviExtension.AssetHistoryResult>(
     EXT,
@@ -87,6 +93,28 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
   );
   // A display choice for this overview, not a change to detail pages.
   const hidden = signal(false);
+  const breakdown = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
+    EXT,
+    () => props.scope,
+    () => {
+      const data = portfolio.display();
+      return data &&
+        props.canComplete &&
+        props.canHistory &&
+        analysis() &&
+        !hidden() &&
+        data.has_values
+        ? {
+            type: "asset-history-breakdown",
+            period: period(),
+            end: data.day,
+            page: { offset: 0, limit: 1 },
+          }
+        : null;
+    },
+    active,
+  );
+  const convention = signal<Convention>("red");
   const toolbarTools = computed<ToolbarItem[]>(() => {
     const data = portfolio.display();
     if (!data || emptyPortfolio(data)) {
@@ -100,35 +128,58 @@ function Overview(props: AssetPageProps & { canHistory: boolean; canComplete: bo
         run: () => hidden.set(!hidden()),
       },
       createAccount,
-      assetTools(data),
+      assetTools(data, {
+        label:
+          convention() === "red"
+            ? tr("切换为绿涨红跌")
+            : convention() === "green"
+              ? tr("切换为单色涨跌")
+              : tr("切换为红涨绿跌"),
+        id: "change-convention",
+        icon: "chart",
+        run: () =>
+          convention.set(
+            convention() === "red" ? "green" : convention() === "green" ? "mono" : "red",
+          ),
+      }),
     ];
   });
   return actionOwner(props, native, () => (
-    <AssetScreen title={tr("资产")} toolbar={toolbarTools()}>
-      <TabQueryContent
-        query={portfolio}
-        render={(data) => (
-          <PortfolioPage
-            hidden={hidden()}
-            data={data()}
-            history={heroTrend()}
-            period={period()}
-            changePeriod={period.set}
-            historyLoading={history.loading()}
-            historyError={history.error()}
-            historyRetry={history.retry}
-            todayChange={todayChange.data() ?? null}
-            accounts={accounts}
-            holdings={holdings}
-            debts={debts}
-            canHistory={props.canHistory}
-            canComplete={props.canComplete}
-            scope={props.scope}
-            active={active()}
-          />
-        )}
-      />
-    </AssetScreen>
+    <ConventionContext.Provider value={convention}>
+      <AssetScreen onHeaderHeight={headerHeight.set} title={tr("资产")} toolbar={toolbarTools()}>
+        <TabQueryContent
+          query={portfolio}
+          render={(data) => (
+            <PortfolioPage
+              headerHeight={headerHeight()}
+              breakdown={breakdown.data()}
+              breakdownError={breakdown.error()}
+              retryBreakdown={breakdown.retry}
+              analysis={analysis()}
+              toggleAnalysis={() => analysis.set(!analysis())}
+              order={order()}
+              changeOrder={order.set}
+              hidden={hidden()}
+              data={data()}
+              history={heroTrend()}
+              period={period()}
+              changePeriod={period.set}
+              historyLoading={history.loading()}
+              historyError={history.error()}
+              historyRetry={history.retry}
+              todayChange={todayChange.data() ?? null}
+              accounts={accounts}
+              holdings={holdings}
+              debts={debts}
+              canHistory={props.canHistory}
+              canComplete={props.canComplete}
+              scope={props.scope}
+              active={active()}
+            />
+          )}
+        />
+      </AssetScreen>
+    </ConventionContext.Provider>
   ));
 }
 function Account(props: AssetPageProps) {

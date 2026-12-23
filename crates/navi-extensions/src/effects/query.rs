@@ -184,6 +184,7 @@ impl Query {
                     .check_selection(selection)?;
             }
             Self::Portfolio {
+                order: _,
                 accounts,
                 holdings,
                 debts,
@@ -270,21 +271,21 @@ impl Query {
             {
                 return Err("snapshot differs from selected identity".into());
             }
-            // The Assets overview reads only its own change since yesterday.
-            Self::AssetHistoryBreakdown {
-                period: AssetHistoryPeriod::Day,
-                end,
-                ..
-            } if matches!(
-                inputs.scope,
-                Scope::Page
-                    | Scope::Tab {
-                        tab: crate::PageTab::Assets
-                    }
-            ) =>
+            // Only preset windows ending today. Comparison remains feature scoped.
+            Self::AssetHistoryBreakdown { period, end, .. }
+                if matches!(
+                    inputs.scope,
+                    Scope::Page
+                        | Scope::Tab {
+                            tab: crate::PageTab::Assets
+                        }
+                ) =>
             {
-                if end != &inputs.today {
-                    return Err("today's asset change ends today".into());
+                if end != &inputs.today
+                    || *period == AssetHistoryPeriod::Comparison
+                    || (matches!(inputs.scope, Scope::Page) && *period != AssetHistoryPeriod::Day)
+                {
+                    return Err("overview requires a preset period ending today".into());
                 }
             }
             // The overview's own chart reads windows of a year or less through

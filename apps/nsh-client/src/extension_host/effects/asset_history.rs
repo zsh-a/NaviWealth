@@ -74,7 +74,7 @@ fn date(input: &str) -> Result<Date, String> {
 }
 
 fn comparison(scope: &Scope, today: Date) -> Result<Option<(Date, Date)>, String> {
-    // The overview's own day change (validated at the contract boundary).
+    // The overview's preset windows (validated at the contract boundary).
     if matches!(scope, Scope::Page | Scope::Tab { .. }) {
         return Ok(None);
     }
@@ -193,6 +193,13 @@ fn project(
     let (from, to) = period
         .bounds(today, first, comparison)
         .ok_or("Invalid asset history period")?;
+    // The tab plot uses 365 elapsed days, even across a leap day. The
+    // history feature itself continues to use a calendar year.
+    let from = if matches!(scope, Scope::Tab { .. }) && period == AssetHistoryPeriod::Year {
+        today.saturating_sub(jiff::Span::new().days(365))
+    } else {
+        from
+    };
     let observations: Vec<_> = book
         .valuation_range_until(&entries, &rates, from, to, || cancellation.is_cancelled())
         .ok_or("query cancelled")?
@@ -504,6 +511,70 @@ pub(super) async fn native_breakdown(
     .map_err(|error| error.to_string())?
 }
 
+/// Rank only observed day-to-day moves. The labels describe co-occurring
+/// activity, never an inference that it caused the entire price move.
+fn event_days(
+    model: &Projection,
+    from: Date,
+    to: Date,
+    attribution: &Attribution,
+) -> BTreeMap<String, Vec<String>> {
+    use navi_finance::{account::AccountKind, holdings::Kind, journal::Source};
+    let mut dates = BTreeMap::<Date, BTreeSet<&str>>::new();
+    let inside = |day: Date| day > from && day <= to;
+    for row in &attribution.corrections {
+        dates
+            .entry(row.day)
+            .or_default()
+            .insert(if row.part == Part::Openings {
+                "opening"
+            } else {
+                "adjustment"
+            });
+    }
+    for t in model
+        .entries
+        .iter()
+        .filter(|t| inside(t.at.date()) && !matches!(t.source, Source::Investment { .. }))
+    {
+        for p in &t.postings {
+            let kind = match p.account.kind() {
+                AccountKind::Income => "income",
+                AccountKind::Expenses => "spending",
+                _ => continue,
+            };
+            dates.entry(t.at.date()).or_default().insert(kind);
+        }
+    }
+    for t in model.book.trades.iter().filter(|t| inside(t.at.date())) {
+        dates.entry(t.at.date()).or_default().insert(match t.kind {
+            Kind::Opening => "opening",
+            Kind::Dividend => "dividend",
+            Kind::Buy | Kind::Sell => "trade",
+        });
+    }
+    let mut moves = model
+        .observations
+        .windows(2)
+        .filter_map(|points| {
+            let day = points[1].day;
+            let kinds = dates.remove(&day)?;
+            Some((points[1].net?.abs_diff(points[0].net?), day, kinds))
+        })
+        .collect::<Vec<_>>();
+    moves.sort_unstable_by_key(|(change, day, _)| std::cmp::Reverse((*change, *day)));
+    moves
+        .into_iter()
+        .take(4)
+        .map(|(_, day, kinds)| {
+            (
+                day.to_string(),
+                kinds.into_iter().map(str::to_owned).collect(),
+            )
+        })
+        .collect()
+}
+
 fn project_breakdown(
     model: &Projection,
     detail: Breakdown,
@@ -513,6 +584,12 @@ fn project_breakdown(
         .attribution
         .as_ref()
         .map_or_else(Vec::new, |a| detail_rows(model, a));
+    let events = detail
+        .attribution
+        .as_ref()
+        .filter(|_| request.offset == 0 && detail.from.tomorrow().ok() != Some(detail.to))
+        .map(|a| event_days(model, detail.from, detail.to, a))
+        .unwrap_or_default();
     let contributions = detail.attribution.map(|a| ReviewContributions {
         income_minor: a.income.to_string(),
         spending_minor: a.spending.to_string(),
@@ -522,6 +599,7 @@ fn project_breakdown(
         exchange_minor: a.exchange.to_string(),
     });
     Ok(AssetHistoryBreakdownResult {
+        events,
         performance: navi_finance::performance::calculate(
             &model.book,
             &model.rates,

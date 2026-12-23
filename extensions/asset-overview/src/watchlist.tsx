@@ -1,7 +1,14 @@
 import { ActionRow, AssetActions, Stack } from "naviwealth-sdk/assets/ui";
 import { Sparkline } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
-import { chartMillionths, displayAmount, displayPrice, priceChange } from "naviwealth-sdk/money";
+import {
+  chartMillionths,
+  displayAmount,
+  displayPrice,
+  formatMillionths,
+  percentTenths,
+  priceChange,
+} from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignText,
@@ -16,6 +23,7 @@ import type { JSX } from "nsh";
 import { computed, fontScale, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 
 type Holding = NaviExtension.PortfolioHolding;
 
@@ -29,7 +37,7 @@ function Shape(props: { row: Holding }) {
     })),
   );
   return (
-    <View style={{ width: 64, height: 32 }} accessibilityElementsHidden>
+    <View style={{ width: 48, height: 32 }} accessibilityElementsHidden>
       <If when={points().length > 1 && points().every((point) => point.value !== null)}>
         <Sparkline label="" height={32} compact sparse connect_observed points={points()} />
       </If>
@@ -39,6 +47,7 @@ function Shape(props: { row: Holding }) {
 
 /** Today's move on a soft chip; an older quote names its day instead. */
 function Move(props: { row: Holding; today: string }) {
+  const movement = useMovement();
   const p = palette();
   return () => {
     const { row, today } = props;
@@ -47,7 +56,10 @@ function Move(props: { row: Holding; today: string }) {
       row.previous_close && row.price_scaled !== null
         ? priceChange(row.previous_close.price_scaled, row.price_scaled)
         : null;
-    const tone = current && move ? move.tone : "muted";
+    const tone =
+      current && move
+        ? movement(move.tone === "gain" ? 1n : move.tone === "loss" ? -1n : 0n)
+        : "muted";
     const text =
       row.quote_day === null
         ? tr("暂无报价")
@@ -84,9 +96,10 @@ function figure(row: Holding, held: boolean): string {
       : displayPrice(row.price_scaled, row.currency);
 }
 
-function subtitle(row: Holding, held: boolean): string {
+function subtitle(row: Holding, held: boolean, hidden = false): string {
   return [
     row.binding?.symbol,
+    held && !hidden ? tr("%{v} 份", { v: formatMillionths(row.quantity_scaled, true) }) : "",
     held && row.basis === "cost" ? tr("成本估值") : "",
     row.currency !== "CNY" && !row.fx_day && held ? tr("缺少汇率") : "",
   ]
@@ -95,7 +108,14 @@ function subtitle(row: Holding, held: boolean): string {
 }
 
 /** Holdings and watched listings share one row: who, last month, how much. */
-function SecurityFigures(props: { row: Holding; today: string; value: string; held: boolean }) {
+function SecurityFigures(props: {
+  row: Holding;
+  today: string;
+  value: string;
+  held: boolean;
+  hidden?: boolean;
+}) {
+  const movement = useMovement();
   const p = palette();
   return (
     <>
@@ -103,7 +123,7 @@ function SecurityFigures(props: { row: Holding; today: string; value: string; he
         <Text style={{ ...textStyle("body"), color: p().ink, numberOfLines: 1 }}>
           {props.row.name}
         </Text>
-        <If when={subtitle(props.row, props.held)}>
+        <If when={subtitle(props.row, props.held, props.hidden)}>
           {(text) => (
             <DesignText variant="caption" tone="muted">
               {text()}
@@ -111,14 +131,24 @@ function SecurityFigures(props: { row: Holding; today: string; value: string; he
           )}
         </If>
       </View>
-      <If when={fontScale() <= 1.3}>
+      <If when={fontScale() <= 1.15 && (props.row.recent?.length ?? 0) > 1}>
         <Shape row={props.row} />
       </If>
-      <View style={{ alignItems: "flex-end", gap: 3, minWidth: 84 }}>
+      <View style={{ alignItems: "flex-end", gap: 3, minWidth: 84, maxWidth: "54%" }}>
         <DesignText variant="callout" numeric>
           {props.value}
         </DesignText>
-        <Move row={props.row} today={props.today} />
+        <If
+          when={props.held && !props.hidden && props.row.unrealized_minor !== null}
+          else={<Move row={props.row} today={props.today} />}
+        >
+          <DesignText variant="caption" numeric tone={movement(props.row.unrealized_minor)}>
+            {displayAmount(props.row.unrealized_minor ?? "0", props.row.currency, true)}
+            {props.row.unrealized_tenths !== null
+              ? ` · ${percentTenths(props.row.unrealized_tenths)}`
+              : ""}
+          </DesignText>
+        </If>
       </View>
     </>
   );
@@ -138,14 +168,20 @@ export function HoldingRow(props: { row: Holding; index: number; today: string; 
   return (
     <Button
       testID={`extension-action-holding-${props.index}`}
-      accessibilityLabel={[props.row.name, subtitle(props.row, true), value()]
+      accessibilityLabel={[props.row.name, subtitle(props.row, true, props.hidden), value()]
         .filter(Boolean)
         .join(" · ")}
       onPress={() => action({ type: "open-holding", id: props.row.id })}
       activeStyle={pressed("row")}
       style={{ ...rowStyle, backgroundColor: "transparent" }}
     >
-      <SecurityFigures row={props.row} today={props.today} value={value()} held />
+      <SecurityFigures
+        row={props.row}
+        today={props.today}
+        value={value()}
+        held
+        hidden={props.hidden}
+      />
     </Button>
   );
 }

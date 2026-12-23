@@ -1463,6 +1463,7 @@ mod tests {
                     to: today.to_string(),
                 },
                 Query::Portfolio {
+                    order: None,
                     accounts: page,
                     holdings: page,
                     debts: page,
@@ -1473,6 +1474,7 @@ mod tests {
                         serde_json::to_value(effects::test_history(from, to).unwrap())
                     }
                     Query::Portfolio {
+                        order: _,
                         accounts,
                         holdings,
                         debts,

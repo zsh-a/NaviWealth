@@ -166,6 +166,7 @@ fn manifest() -> Manifest {
 
 fn portfolio_query() -> Query {
     Query::Portfolio {
+        order: None,
         accounts: PageRequest {
             offset: 0,
             limit: 16,

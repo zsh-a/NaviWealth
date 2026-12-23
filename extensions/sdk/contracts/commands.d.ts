@@ -124,7 +124,13 @@ export type Query =
   | { type: "snapshot-detail"; id: string; balances: PageRequest; holdings: PageRequest }
   | { type: "today-summary" }
   | { type: "spending"; from: string; to: string }
-  | { type: "portfolio"; accounts: PageRequest; holdings: PageRequest; debts: PageRequest }
+  | {
+      type: "portfolio";
+      order?: "value" | "gain" | "return";
+      accounts: PageRequest;
+      holdings: PageRequest;
+      debts: PageRequest;
+    }
   | { type: "portfolio-history"; from: string; to: string }
   | { type: "asset-history"; period: AssetHistoryPeriod; page: PageRequest; gaps: PageRequest }
   | {
@@ -277,6 +283,7 @@ export type Command =
   | { type: "open-page"; route: string; params: RouteParams }
   /** Order or drop a followed listing. Its prices and notes stay. */
   | { type: "watch-action"; id: string; target: "top" | "remove" }
+  | { type: "ask-asset-change"; from: string; to: string }
   | { type: "open-asset-tool"; tool: AssetTool }
   | { type: "retry-portfolio-quotes" }
   | { type: "open-missing-portfolio-rate"; currency: "USD" | "HKD" }
@@ -297,6 +304,7 @@ export type Command =
   | { type: "private-transaction"; operations: PrivateOperation[] };
 export type AssetTool =
   | "new-entry"
+  | "transfer"
   | "create-account"
   | "statement-import"
   | "watchlist"

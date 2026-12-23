@@ -6,7 +6,7 @@ export type ChartPoint = {
   value: number | null;
   amount: string | null;
   comparison?: number;
-  marker?: "saved";
+  marker?: "saved" | "latest" | "event";
 };
 export type TrendProps = {
   label: string;

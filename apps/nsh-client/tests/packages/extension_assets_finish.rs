@@ -283,3 +283,128 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
     app.wait_for("id:extension-action-closed-holding-8")?;
     Ok(())
 }
+
+#[test]
+fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let start = date(2026, 11, 1);
+    let today = date(2026, 12, 5);
+    for (name, balance) in [
+        ("资产:招商银行", 6873456),
+        ("资产:日常钱包", 163482),
+        ("资产/USD:美元账户", 140000),
+        ("负债:信用卡", -381234),
+    ] {
+        let account = Account::parse(name).unwrap();
+        repository::save(
+            &db,
+            &journal::opening(entry(name, start), &account, balance).unwrap(),
+        )
+        .unwrap();
+    }
+    currency::save_rate(
+        &db,
+        &FxRate {
+            currency: Currency::USD,
+            day: start,
+            rate: 7130000,
+            source: "manual".into(),
+        },
+    )
+    .unwrap();
+    let cash = Account::parse("资产:招商银行").unwrap();
+    repository::save(
+        &db,
+        &journal::receive(
+            entry("salary", date(2026, 12, 2)),
+            &cash,
+            &defaults::income("工资"),
+            820000,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for (id, name, price, qty) in [
+        ("broad", "沪深 300", 42, 1000),
+        ("gold", "黄金 ETF", 18, 1500),
+    ] {
+        let security = Security::new(id, name).unwrap();
+        store::add_trade(
+            &db,
+            Some(&security),
+            &Trade {
+                id: format!("open-{id}"),
+                security: id.into(),
+                at: start.at(9, 0, 0, 0),
+                kind: Kind::Opening,
+                quantity: qty * holdings::SCALE,
+                price: price * holdings::SCALE,
+                amount: 0,
+                fee: 0,
+                cash: None,
+            },
+            today,
+        )
+        .unwrap();
+        for i in [0, 4, 30, 34] {
+            let day = start.checked_add(jiff::Span::new().days(i)).unwrap();
+            let step = if id == "gold" { 3 } else { -1 };
+            store::set_quote(
+                &db,
+                &holdings::Quote {
+                    security: id.into(),
+                    day,
+                    price: price * holdings::SCALE
+                        + (i * step + (i * 31) % 17 + (i * 7) % 23 - 20) * 23000,
+                },
+                today,
+            )
+            .unwrap();
+        }
+    }
+    let (mut app, _) = start_fixed(dir.path(), Vec::new());
+    app.press_ready("label:Assets")?;
+    app.wait_for("id:asset-display-unit")?;
+    action(&mut app, "quick-analysis")?;
+    app.wait_for("id:asset-attribution")?;
+    app.wait_for("id:extension-action-event-2026-12-02")?;
+    common::tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-control-allocation-mode-member",
+    )?;
+    app.wait_for("text:/黄金 ETF · CNY/")?;
+    action(&mut app, "hide-amounts")?;
+    app.wait_for_gone("id:asset-attribution", GONE)?;
+    assert!(!app.shows("id:asset-balance-sheet"));
+    assert!(!app.shows("id:trend-inspector"));
+    action(&mut app, "show-amounts")?;
+    common::tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-control-asset-section-holdings",
+    )?;
+    app.wait_for("id:extension-action-holding-0 >> text:沪深 300")?;
+    common::tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-control-holding-order-gain",
+    )?;
+    app.wait_for("id:extension-action-holding-0 >> text:黄金 ETF")?;
+    common::tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-control-hero-period-week",
+    )?;
+    app.wait_for("id:extension-action-event-2026-12-02")?;
+    action(&mut app, "ask-asset-change")?;
+    app.wait_for("label:Message")?;
+    let screen = app.screen();
+    let question = screen.input_text("label:Message")?.unwrap_or_default();
+    assert!(
+        question.contains("2026-11-28") && question.contains("2026-12-05"),
+        "{question}"
+    );
+    Ok(())
+}

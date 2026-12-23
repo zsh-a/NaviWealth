@@ -161,6 +161,18 @@ impl Command {
                     return Err("invalid portfolio object identity".into());
                 }
             }
+            Self::AskAssetChange { from, to } => {
+                QueryKind::AssetHistoryBreakdown.check_permission(manifest, granted)?;
+                // This command carries dates, never a prompt or a tool call. The
+                // assistant independently authorizes tools only after Send.
+                QueryKind::Portfolio.check_permission(manifest, granted)?;
+                if civil(from)
+                    .zip(civil(to))
+                    .is_none_or(|(start, end)| start >= end)
+                {
+                    return Err("asset question requires a valid range".into());
+                }
+            }
             Self::OpenAssetTool { .. } => {
                 if !has(manifest, granted, Permission::ReadPortfolio) {
                     return Err("opening an asset utility needs the read-portfolio grant".into());
@@ -221,6 +233,16 @@ impl Command {
             return Err("native command requires a page scope".into());
         }
         match self {
+            Command::AskAssetChange { to, .. }
+                if !matches!(
+                    inputs.scope,
+                    Scope::Tab {
+                        tab: crate::PageTab::Assets
+                    }
+                ) || to != &inputs.today =>
+            {
+                return Err("asset question requires the current assets tab and end date".into());
+            }
             Command::RetryPortfolioQuotes {}
             | Command::OpenMissingPortfolioRate { .. }
             | Command::WatchAction { .. } => {

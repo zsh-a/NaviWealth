@@ -1,7 +1,10 @@
 import {
   ActionButton,
+  type ActionProps,
   ActionRow,
+  AssetActions,
   Caption,
+  Choice,
   Stack,
   type ToolbarItem,
 } from "naviwealth-sdk/assets/ui";
@@ -9,22 +12,27 @@ import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ContinuousList,
+  DesignIcon,
   DesignText,
   DisclosureChevron,
   FocusBand,
+  glassStyle,
   Hairline,
+  palette,
   pressed,
   Reveal,
   reflowOnChange,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { signal, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import { Button } from "nsh/base";
-import { shareLabel } from "./allocation";
+import { AllocationOverview, shareLabel } from "./allocation";
+import { Attribution } from "./analysis";
 import { ArchiveTail } from "./archive";
 import type { AssetPages } from "./continuous";
 import { type HeroProps, PortfolioTotals } from "./hero";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 import { HoldingRow, Watchlist } from "./watchlist";
 
 type Account = NaviExtension.PortfolioAccount;
@@ -51,11 +59,12 @@ const entryTools = [
 ] as const;
 
 /** Occasional tools: the page itself lists only what the owner has. */
-export function assetTools(data: Portfolio | undefined): ToolbarItem {
+export function assetTools(data: Portfolio | undefined, convention?: ActionProps): ToolbarItem {
   return {
     label: tr("更多资产工具"),
     id: "asset-tools",
     menu: [
+      ...(convention ? [convention] : []),
       // The empty page already offers its two starting points.
       ...(data && !emptyPortfolio(data) ? [entryTools[1]] : []),
       {
@@ -144,6 +153,7 @@ function Group(props: {
 }
 
 function Unrealized(props: { data: Portfolio }): JSX.Element {
+  const movement = useMovement();
   return () => {
     const { data } = props;
     const { minor, unavailable_count: unavailable } = data.unrealized;
@@ -159,12 +169,7 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
           }}
         >
           <Caption text={unavailable > 0 ? tr("已知未实现盈亏") : tr("未实现盈亏")} />
-          <DesignText
-            variant="callout"
-            tone={
-              minor && BigInt(minor) > 0n ? "gain" : minor && BigInt(minor) < 0n ? "loss" : "muted"
-            }
-          >
+          <DesignText variant="callout" tone={movement(minor)}>
             {minor === null ? "—" : displayAmount(minor, "CNY", true)}
           </DesignText>
         </View>
@@ -213,7 +218,15 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
               ? "••••"
               : formatNativeAmount(row.balance_minor, row.currency)
         }
-        icon={row.kind === "liability" ? "card" : row.purpose === "bank" ? "bank" : "wallet"}
+        icon={
+          row.kind === "liability"
+            ? "card"
+            : row.purpose === "bank"
+              ? "bank"
+              : row.purpose === "brokerage"
+                ? "chart"
+                : "wallet"
+        }
         id={`${row.kind === "liability" ? "debt" : "account"}-${index}`}
         run={{ type: "open-account", id: row.id }}
       />
@@ -229,8 +242,73 @@ function RowRule() {
   );
 }
 
+type Order = "value" | "gain" | "return";
+
+function Shortcuts(props: { open: boolean; toggle: () => void; hidden: boolean }) {
+  const action = AssetActions();
+  const p = palette();
+  const shortcuts = [
+    { id: "add", label: tr("新增"), icon: "plus", tool: "new-entry" },
+    { id: "transfer", label: tr("转账"), icon: "send", tool: "transfer" },
+    { id: "import", label: tr("导入"), icon: "import", tool: "statement-import" },
+    { id: "analysis", label: tr("分析"), icon: "chart", tool: null },
+  ] as const;
+  return (
+    <View style={{ flexDirection: "row", gap: 6 }}>
+      {shortcuts.map((item) => (
+        <If when={item.tool !== null || !props.hidden}>
+          <Button
+            testID={`extension-action-quick-${item.id}`}
+            accessibilityLabel={item.label}
+            accessibilityState={item.tool ? {} : { expanded: props.open }}
+            onPress={() =>
+              item.tool ? action({ type: "open-asset-tool", tool: item.tool }) : props.toggle()
+            }
+            activeStyle={pressed("row")}
+            style={{
+              flex: 1,
+              gap: 5,
+              paddingVertical: 4,
+              alignItems: "center",
+              backgroundColor: "transparent",
+            }}
+          >
+            <View
+              style={{
+                width: 40,
+                height: 40,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 20,
+                backgroundColor: !item.tool && props.open ? p().accentSoft : p().well,
+              }}
+            >
+              <DesignIcon
+                icon={item.icon}
+                size={21}
+                tone={!item.tool && props.open ? "accent" : "ink"}
+              />
+            </View>
+            <DesignText variant="label" fit>
+              {item.label}
+            </DesignText>
+          </Button>
+        </If>
+      ))}
+    </View>
+  );
+}
+
 export function PortfolioPage(
   props: HeroProps & {
+    headerHeight: number;
+    breakdown?: NaviExtension.AssetHistoryBreakdownResult;
+    breakdownError: string | null;
+    retryBreakdown: () => void;
+    analysis: boolean;
+    toggleAnalysis: () => void;
+    order: Order;
+    changeOrder: (order: Order) => void;
     scope: NaviExtension.Scope;
     active: boolean;
     hidden: boolean;
@@ -240,9 +318,21 @@ export function PortfolioPage(
   },
 ): JSX.Element {
   const data = () => props.data;
+  const p = palette();
   const hidden = () => props.hidden;
   const archived = () => data().archived_account_count ?? 0;
   const closed = () => data().closed_holding_count ?? 0;
+  const focus = signal("all");
+  const sections = computed(() => [
+    { value: "all", label: tr("全部") },
+    ...(data().accounts.total + archived() ? [{ value: "accounts", label: tr("账户") }] : []),
+    ...(data().holdings.total + closed() ? [{ value: "holdings", label: tr("持仓") }] : []),
+    ...(data().watchlist?.length ? [{ value: "watch", label: tr("自选") }] : []),
+    ...(data().debts.total ? [{ value: "debts", label: tr("负债") }] : []),
+  ]);
+  const current = () =>
+    sections().length > 2 && sections().some((s) => s.value === focus()) ? focus() : "all";
+  const show = (key: string) => current() === "all" || current() === key;
   /** Each side of the assets, once there are two to compare. */
   const share = (held: boolean) => {
     const slices = data().allocation.by_type;
@@ -271,6 +361,11 @@ export function PortfolioPage(
         >
           <PortfolioTotals
             data={data()}
+            events={
+              props.analysis && props.history?.period === props.period
+                ? props.breakdown?.events
+                : undefined
+            }
             history={props.history}
             period={props.period}
             changePeriod={props.changePeriod}
@@ -305,8 +400,54 @@ export function PortfolioPage(
           </If>
         </View>
       </If>
-      <View style={{ gap: 20 }}>
-        <If when={data().accounts.total + archived() > 0}>
+      <If when={!emptyPortfolio(data())}>
+        <Shortcuts open={props.analysis} toggle={props.toggleAnalysis} hidden={hidden()} />
+        <If when={!hidden() && data().has_values}>
+          <If when={props.analysis && props.canComplete && props.canHistory}>
+            <If
+              when={props.breakdown}
+              else={
+                props.breakdownError ? (
+                  <ActionButton
+                    label={tr("重新分析")}
+                    id="retry-analysis"
+                    run={props.retryBreakdown}
+                  />
+                ) : (
+                  <Caption text={tr("正在读取变动…")} />
+                )
+              }
+            >
+              {(result) => <Attribution result={result()} />}
+            </If>
+            <Hairline />
+          </If>
+          <AllocationOverview data={data()} expanded={props.analysis} />
+        </If>
+      </If>
+      <View style={{ gap: 12 }}>
+        <If when={sections().length > 2}>
+          <View
+            style={{
+              position: "sticky",
+              top: props.headerHeight,
+              zIndex: 3,
+              paddingVertical: 5,
+              marginHorizontal: -p().gutter,
+              paddingHorizontal: p().gutter,
+              ...glassStyle(p(), "pinned"),
+            }}
+          >
+            <Choice
+              label={tr("资产列表")}
+              controlKey="asset-section"
+              options={sections()}
+              value={current()}
+              onChange={focus.set}
+            />
+          </View>
+        </If>
+        <If when={show("accounts") && data().accounts.total + archived() > 0}>
           <Group
             id="accounts"
             title={tr("账户")}
@@ -336,7 +477,7 @@ export function PortfolioPage(
             />
           </Group>
         </If>
-        <If when={data().holdings.total + closed() > 0}>
+        <If when={show("holdings") && data().holdings.total + closed() > 0}>
           <Group
             id="holdings"
             title={tr("投资")}
@@ -347,6 +488,24 @@ export function PortfolioPage(
               (data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
                 <Unrealized data={data()} />
               )}
+            <If when={!hidden() && data().holdings.total > 1}>
+              <View style={{ paddingVertical: 10 }}>
+                <Choice
+                  quiet
+                  label={tr("持仓排序")}
+                  controlKey="holding-order"
+                  options={
+                    [
+                      { value: "value", label: tr("市值 ↓") },
+                      { value: "gain", label: tr("浮盈 ↓") },
+                      { value: "return", label: tr("盈亏率 ↓") },
+                    ] as const
+                  }
+                  value={props.order}
+                  onChange={props.changeOrder}
+                />
+              </View>
+            </If>
             <ContinuousList
               items={props.holdings.items()}
               keyExtractor={(item) => item.id}
@@ -370,10 +529,12 @@ export function PortfolioPage(
             />
           </Group>
         </If>
-        <If when={!emptyPortfolio(data()) || (data().watchlist?.length ?? 0) > 0}>
+        <If
+          when={show("watch") && (!emptyPortfolio(data()) || (data().watchlist?.length ?? 0) > 0)}
+        >
           <Watchlist data={data()} />
         </If>
-        <If when={data().debts.total > 0}>
+        <If when={show("debts") && data().debts.total > 0}>
           <Group id="debts" title={tr("负债")} value={hidden() ? null : data().debt_subtotal}>
             <ContinuousList
               items={props.debts.items()}

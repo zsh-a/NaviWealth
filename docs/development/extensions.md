@@ -126,6 +126,32 @@ On the Assets tab, `asset-history` accepts only the `all` period. Read a year
 or less through `portfolio-history`. Shorter periods and gaps of
 `asset-history` need the history page's scope.
 
+For the [Assets overview](../../extensions/asset-overview/src/page.tsx), use
+`portfolio.order` to sort all positions **before** paging: `value` (also the
+order by portfolio weight), `gain` or `return`, descending. Amounts compare
+in CNY; missing observations sort last. Omit the field for native order.
+`display_rates` gives the latest available USD/HKD rates in millionths of CNY
+with dates and sources. Switching units changes only the current headline.
+Historical observations, changes, and allocation remain in CNY.
+Allocation covers positive convertible assets only. `by_market` separates
+cash, bound listings and positions without a known market. `by_member` shows
+accounts and positions, including names from later pages. Above six members
+it groups all but the five largest as `remainder`. Names carry a rank prefix
+to distinguish duplicates. These groups never infer an institution from a name.
+
+With `read-asset-history`, `asset-history-breakdown` on the Assets tab takes a
+preset ending today. Use the returned `from` and `to` for the actual comparison;
+missing baselines can shorten the window. The first page can mark up to four
+days with activity, ranked by absolute change between consecutive observed
+closes. Activity on a date does not by itself explain that day's change.
+Explicit comparison intervals still require the history route.
+
+On a tap, `ask-asset-change` opens an editable question for those dates. It
+requires `read-portfolio` and `read-asset-history` on the Assets tab. Only dates
+cross that boundary; the draft does not grant assistant tool access. The `new-entry` and
+`transfer` asset tools also open drafts. Only the owner sends a question or
+confirms a posting.
+
 For expandable details, put the trigger inside `Reveal` and pass the details as
 `content`. Bind `open`, the trigger's `accessibilityState.expanded` and
 `DisclosureChevron.expanded` to one signal. The native region clips content

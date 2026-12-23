@@ -404,6 +404,7 @@ pub(in crate::extension_host) fn current(
         accounts_request,
         holdings_request,
         debts_request,
+        None,
     )
 }
 
@@ -414,6 +415,7 @@ pub(super) async fn native_current(
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,
     debts_request: &PageRequest,
+    order: Option<navi_extensions::HoldingOrder>,
 ) -> Result<PortfolioResult, String> {
     let data = CurrentInputs::capture();
     let worker_data = data.clone();
@@ -438,6 +440,7 @@ pub(super) async fn native_current(
         accounts_request,
         holdings_request,
         debts_request,
+        order,
     )
 }
 
@@ -448,18 +451,21 @@ fn project_current(
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,
     debts_request: &PageRequest,
+    order: Option<navi_extensions::HoldingOrder>,
 ) -> Result<PortfolioResult, String> {
     let day = data.day;
     let rates = &data.rates;
     let accounts = &data.accounts;
     let archived = &data.archived;
     let checks = &data.checks;
+    let sources = PriceSources::current();
     let allocation = project_allocation(&Allocation::from_values(
         &overview.balances,
         &overview.positions.open,
         rates,
         &data.purposes,
         day,
+        |id| sources.binding(id).map(|b| b.market.clone()),
     )?)?;
     let checked_days = current::balance_dates(&data.entries, checks, day);
     let account_row = |account: &Account| {
@@ -485,15 +491,30 @@ fn project_current(
     let account_page = page(accounts_request, ranked(AccountKind::Assets), &account_row)?;
     let debts = page(debts_request, ranked(AccountKind::Liabilities), account_row)?;
     // Resolve real mark provenance only for the requested rows.
-    let sources = PriceSources::current();
-    let holdings = page(
-        holdings_request,
-        overview.positions.open.iter().collect(),
-        |(security, position)| PortfolioHolding {
+    let mut positions: Vec<_> = overview.positions.open.iter().collect();
+    if let Some(order) = order {
+        use navi_extensions::HoldingOrder;
+        // Sort the whole portfolio before slicing. Rate-less positions stay last.
+        positions.sort_by_cached_key(|(security, position)| {
+            let cny = |minor: i64| {
+                let rate = currency::rate_in(rates, security.currency(), day)?;
+                currency::convert_to_cny(minor, rate.rate)
+                    .ok()
+                    .map(i128::from)
+            };
+            std::cmp::Reverse(match order {
+                HoldingOrder::Value => cny(position.value.unwrap_or(position.cost)),
+                HoldingOrder::Gain => position.unrealized().and_then(cny),
+                HoldingOrder::Return => holding::unrealized_tenths(position),
+            })
+        });
+    }
+    let holdings = page(holdings_request, positions, |(security, position)| {
+        PortfolioHolding {
             recent: recent_prices(&data.book, security, day),
             ..holding_row(security, position, &sources, rates, day)
-        },
-    )?;
+        }
+    })?;
     let watchlist = catalog::watched()
         .iter()
         .filter_map(|id| data.book.securities.iter().find(|s| s.id == *id))
@@ -506,6 +527,20 @@ fn project_current(
         })
         .collect();
     Ok(PortfolioResult {
+        display_rates: [Currency::USD, Currency::HKD]
+            .into_iter()
+            .filter_map(|currency| {
+                let rate = currency::rate_in(rates, currency, day)?;
+                Some((
+                    currency.code().into(),
+                    navi_extensions::ValuationRatePoint {
+                        day: rate.day.to_string(),
+                        rate_scaled: rate.rate.to_string(),
+                        source: rate.source,
+                    },
+                ))
+            })
+            .collect(),
         day: day.to_string(),
         currency: "CNY".into(),
         net_minor: overview.net.net.to_string(),
@@ -536,8 +571,9 @@ fn project_current(
     })
 }
 
-fn slice_key(key: SliceKey) -> &'static str {
+fn slice_key(key: &SliceKey) -> &str {
     match key {
+        SliceKey::Named(name) => name,
         SliceKey::Type(TypeBucket::Holdings) => "holdings",
         SliceKey::Type(TypeBucket::Bank) => "bank",
         SliceKey::Type(TypeBucket::Wallet) => "wallet",
@@ -553,7 +589,7 @@ fn project_slices(slices: &[AllocationSlice]) -> Result<Vec<PortfolioAllocationS
         .iter()
         .map(|slice| {
             Ok(PortfolioAllocationSlice {
-                key: slice_key(slice.key).into(),
+                key: slice_key(&slice.key).into(),
                 minor: slice.cny_amount.to_string(),
                 share_tenths: slice.share_tenths,
                 member_count: count(slice.members)?,
@@ -577,6 +613,8 @@ fn project_allocation(allocation: &Allocation) -> Result<PortfolioAllocationSumm
             .iter()
             .map(|(currency, amount)| (currency.code().into(), amount.to_string()))
             .collect(),
+        by_market: project_slices(&allocation.by_market)?,
+        by_member: project_slices(&allocation.by_member)?,
         by_type: project_slices(&allocation.by_type)?,
         by_currency: project_slices(&allocation.by_currency)?,
     })

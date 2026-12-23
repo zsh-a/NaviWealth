@@ -124,6 +124,7 @@ mod tests {
                 PageTab::Assets,
                 vec![(
                     Query::Portfolio {
+                        order: None,
                         accounts: page,
                         holdings: page,
                         debts: page,

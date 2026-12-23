@@ -236,11 +236,39 @@ pub(in crate::extension_host) fn command(
                 navi_extensions::WatchTarget::Remove => investments::unwatch(id),
             }
         }
+        Command::AskAssetChange { from, to } => {
+            let lens = assistant::studio::Lens::from_query(
+                "asset-overview",
+                &navi_extensions::Query::PortfolioHistory {
+                    from: from.clone(),
+                    to: to.clone(),
+                },
+            )
+            .ok_or("Invalid asset selection")?;
+            assistant::ui::ask_context(
+                assistant::copy(
+                    &format!(
+                        "Explain the change in net worth from {from} to {to}. Separate cash flow, investments, FX and balance corrections. Flag missing valuations."
+                    ),
+                    &format!(
+                        "请解释 {from} 至 {to} 的净资产变化，区分收支、投资、汇率和余额校正，并指出估值缺口。"
+                    ),
+                ),
+                lens,
+            )
+        }
         Command::OpenAssetTool { tool } => {
             nav::push(match tool {
                 AssetTool::NewEntry => {
                     Open::NewAsset.present();
                     return Ok(CommandOutcome::Native);
+                }
+                AssetTool::Transfer => {
+                    assistant::conversation::start_question(
+                        crate::i18n::catalog::copy("Record a transfer from ", "记录转账，从")
+                            .into(),
+                    )?;
+                    Route::Assistant
                 }
                 AssetTool::CreateAccount => {
                     Open::NewAccount.present();
