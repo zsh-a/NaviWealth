@@ -227,8 +227,6 @@ pub(super) static STRINGS: Strings = Strings {
     backup_auto_enabled: "Automatic backup on",
     backup_auto_disabled: "Automatic backup off",
     update_check: "Check for updates",
-    update_never: "Never checked",
-    update_failed: "The check failed. Showing the last answer.",
     webdav_url: "WebDAV folder",
     webdav_user: "Account",
     webdav_password: "App password",

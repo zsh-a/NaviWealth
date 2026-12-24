@@ -227,8 +227,6 @@ pub(super) static STRINGS: Strings = Strings {
     backup_auto_enabled: "自动备份已启用",
     backup_auto_disabled: "自动备份未启用",
     update_check: "检查更新",
-    update_never: "从未检查",
-    update_failed: "检查失败，显示的是上次结果。",
     webdav_url: "WebDAV 文件夹",
     webdav_user: "账号",
     webdav_password: "应用密码",

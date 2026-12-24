@@ -52,6 +52,9 @@ from pathlib import Path
 p = Path(os.environ["STATE"])
 s = json.loads(p.read_text()); a = sys.argv[1:]
 assert a[0] == "release", a
+if "--notes-file" in a:
+    notes = Path(a[a.index("--notes-file") + 1]).read_text()
+    assert "User-facing notes" in notes and "[Release build]" in notes
 s["calls"].append(a)
 p.write_text(json.dumps(s))
 if a[1] == "view":
@@ -77,7 +80,7 @@ else: raise AssertionError(a)
 from pathlib import Path
 assert sys.argv[1] == "update-manifest"
 notes = Path(sys.argv[sys.argv.index("--notes") + 1]).read_text()
-assert "User-facing notes" in notes and "NaviWealth-Release:" not in notes
+assert "User-facing notes" in notes and "NaviWealth-Release:" not in notes and "[Release build]" not in notes
 apk = Path(sys.argv[-1])
 assert apk.name == "NaviWealth-0.31.50-android-aarch64.apk"
 assert apk.read_bytes() == b"signed artifact fixture"

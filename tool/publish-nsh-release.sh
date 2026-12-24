@@ -57,11 +57,12 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 notes="$work/notes"
+git log -1 --format=%b | sed '/^NaviWealth-Release: /d' > "$notes"
 {
-  git log -1 --format=%b | sed '/^NaviWealth-Release: /d'
+  cat "$notes"
   printf '\n[Release build](https://github.com/%s/actions/runs/%s) · commit `%s`.\n' \
     "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA"
-} > "$notes"
+} > "$work/github-notes"
 # NSH infers the ABI from the input name. Publish one stable APK, not a
 # second copy under the CLI's versioned name.
 base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag"
@@ -84,8 +85,8 @@ if ! git show-ref --verify --quiet "refs/tags/$tag"; then
 fi
 if [[ "$draft" == true ]]; then
   gh release upload "$tag" --clobber "${assets[@]}"
-  gh release edit "$tag" --draft=false --latest --title "$title" --notes-file "$notes"
+  gh release edit "$tag" --draft=false --latest --title "$title" --notes-file "$work/github-notes"
 else
-  gh release create "$tag" --verify-tag --latest --title "$title" --notes-file "$notes" "${assets[@]}"
+  gh release create "$tag" --verify-tag --latest --title "$title" --notes-file "$work/github-notes" "${assets[@]}"
 fi
 verify_published

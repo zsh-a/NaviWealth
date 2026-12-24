@@ -36,6 +36,7 @@ The [CI pipeline](testing.md#how-ci-selects-jobs) handles the following steps au
    `SHA256SUMS`. The CLI reads the signed APK through a versioned ARM64 filename
    to produce the `android-aarch64` entry with its size and SHA-256. Publish
    that entry with the tag-specific URL ending in `/NaviWealth.apk`.
+   The app displays the release notes. Only the GitHub release adds the build link and commit ID.
    Create the annotated `nsh-vX.Y.Z` tag on that exact commit and
    publish `NaviWealth.apk`, `latest.json` and `SHA256SUMS` as the latest GitHub
    release. Reject a tag pointing elsewhere or a version/build older than the

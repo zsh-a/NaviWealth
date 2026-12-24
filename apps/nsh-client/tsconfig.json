@@ -14,6 +14,7 @@
     "tests/ui/chart-flow.ts",
     "tests/fixtures/native-chart.tsx",
     "tests/fixtures/resource-view.tsx",
+    "tests/fixtures/update-bridge.tsx",
     "tests/fixtures/native-page/src/index.tsx",
     "tests/ui/extension-defaults-native.test.ts",
     "tests/ui/extension-store-native.test.ts",

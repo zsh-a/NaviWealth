@@ -248,8 +248,6 @@ pub struct Strings {
     pub backup_auto_enabled: &'static str,
     pub backup_auto_disabled: &'static str,
     pub update_check: &'static str,
-    pub update_never: &'static str,
-    pub update_failed: &'static str,
     pub webdav_url: &'static str,
     pub webdav_user: &'static str,
     pub webdav_password: &'static str,
