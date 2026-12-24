@@ -16,9 +16,10 @@ CREATE TEMP TRIGGER composer_size AFTER UPDATE OF body ON assistant_composers BE
         + length(CAST(NEW.body AS BLOB)) - length(CAST(OLD.body AS BLOB))
     WHERE id=NEW.session_id;
 END;
+-- Older sessions can store an explicit JSON null instead of omitting the key.
 UPDATE assistant_composers SET body=json_remove(json_set(body,
     '$.context.skill',body->'$.context.skill_scope'),'$.context.skill_scope')
-WHERE json_type(body,'$.context.skill_scope')='object';
+WHERE json_type(body,'$.context.skill_scope') IN ('object','null');
 DROP TRIGGER composer_size;
 
 DROP INDEX assistant_skill_runs;
@@ -29,7 +30,7 @@ CREATE TEMP TRIGGER message_size AFTER UPDATE OF body ON assistant_messages BEGI
 END;
 UPDATE assistant_messages SET body=json_remove(json_set(body,
     '$.skill',body->'$.skill_scope'),'$.skill_scope')
-WHERE json_type(body,'$.skill_scope')='object';
+WHERE json_type(body,'$.skill_scope') IN ('object','null');
 
 -- null excludes all revisions on retries of turns that forbade lookup.
 UPDATE assistant_messages SET body=json_remove(json_set(body,

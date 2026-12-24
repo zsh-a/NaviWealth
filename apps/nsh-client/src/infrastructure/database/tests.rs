@@ -2775,6 +2775,9 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
         let mut message = serde_json::to_value(assistant::Message {
             id: format!("tool-{i}"), role: assistant::Role::Tool, text: "核对".into(), ..Default::default()
         }).unwrap();
+        if i == 0 {
+            message["skill_scope"] = Value::Null;
+        }
         message["exhibit"] = exhibit;
         let body = message.to_string();
         delta += body.len() as i64;
@@ -2790,6 +2793,7 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
     let session = assistant::session(&db, "old").unwrap().unwrap();
     let edits = serde_json::to_value(&session.messages).unwrap();
     assert_eq!(edits[0]["skill"], json!({"title":"午餐"}));
+    assert!(session.messages[1].skill.is_none());
     assert_eq!(edits[0]["turn_context"].get("excluded"), Some(&Value::Null));
     assert_eq!(session.context.skill.unwrap().title, "午餐");
     assert_eq!(
