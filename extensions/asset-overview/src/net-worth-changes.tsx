@@ -21,6 +21,16 @@ import { tr } from "./i18n";
 
 const PAGE_SIZE = 8;
 
+type Event = NonNullable<NaviExtension.AssetHistoryBreakdownResult["events"]>[string][number];
+const events: Record<Event, string> = {
+  income: tr("收入"),
+  spending: tr("支出"),
+  trade: tr("交易"),
+  dividend: tr("分红"),
+  opening: tr("期初录入"),
+  adjustment: tr("余额调整"),
+};
+
 function ComparisonPlot(props: {
   data: NonNullable<NaviExtension.AssetHistoryBreakdownResult["performance"]>;
 }) {
@@ -75,6 +85,7 @@ function Sources(props: {
   type Kind = NaviExtension.AssetHistoryDetail["kind"];
   const open = signal<Kind | null>(null);
   const performance = signal(false);
+  const showEvents = signal(false);
   function sources() {
     const value = props.data.contributions;
     const details = props.details.items().map((row, index) => ({ row, index }));
@@ -166,6 +177,27 @@ function Sources(props: {
           />
         </If>
       </Stack>
+      <If when={Object.keys(props.data.events ?? {}).length > 0}>
+        <HistoryDisclosure
+          title={tr("区间事件")}
+          id="history-events"
+          expanded={showEvents()}
+          toggle={() => showEvents.set(!showEvents())}
+        >
+          <Each of={Object.entries(props.data.events ?? {}).reverse()} key={(pair) => pair[0]}>
+            {(pair) => (
+              <ActionRow
+                label={civilDate(pair()[0], undefined, true, true)}
+                value={pair()[1]
+                  .map((k) => events[k])
+                  .join(" · ")}
+                id={`event-${pair()[0]}`}
+                run={{ type: "open-page", route: "history-at", params: { day: pair()[0] } }}
+              />
+            )}
+          </Each>
+        </HistoryDisclosure>
+      </If>
       {() => {
         const result = props.data.performance;
         if (!result) {

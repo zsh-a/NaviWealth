@@ -1,5 +1,4 @@
-import { ActionButton, ActionRow, Caption, Stack } from "naviwealth-sdk/assets/ui";
-import { civilDate } from "naviwealth-sdk/format";
+import { ActionButton, Caption, Stack } from "naviwealth-sdk/assets/ui";
 import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { DesignText, palette } from "naviwealth-sdk/ui";
@@ -9,18 +8,9 @@ import { tr } from "./i18n";
 import { useMovement } from "./movement";
 
 type Result = NaviExtension.AssetHistoryBreakdownResult;
-type Event = NonNullable<Result["events"]>[string][number];
-const events: Record<Event, string> = {
-  income: tr("收入"),
-  spending: tr("支出"),
-  trade: tr("交易"),
-  dividend: tr("分红"),
-  opening: tr("期初录入"),
-  adjustment: tr("余额调整"),
-};
 const magnitude = (value: bigint) => (value < 0n ? -value : value);
 
-export function Attribution(props: { result: Result }) {
+export function Attribution(props: { result: Result; showDates: boolean }) {
   const p = palette();
   const movement = useMovement();
   const rows = computed(() => {
@@ -52,20 +42,26 @@ export function Attribution(props: { result: Result }) {
       <View
         style={{
           flexDirection: "row",
-          alignItems: "baseline",
+          alignItems: "center",
           justifyContent: "space-between",
           flexWrap: "wrap",
           gap: 6,
         }}
       >
-        <DesignText variant="headline">{tr("净资产变动")}</DesignText>
-        <DesignText variant="headline" numeric>
-          {props.result.change_minor === null
-            ? "—"
-            : displayAmount(props.result.change_minor, "CNY", true)}
-        </DesignText>
+        <DesignText variant="headline">{tr("变化来源")}</DesignText>
+        <If when={props.result.from < props.result.to}>
+          <ActionButton
+            variant="inline"
+            id="ask-asset-change"
+            icon="sparkle"
+            label={tr("解读变动")}
+            run={{ type: "ask-asset-change", from: props.result.from, to: props.result.to }}
+          />
+        </If>
       </View>
-      <Caption text={interval(props.result.from, props.result.to)} />
+      <If when={props.showDates}>
+        <Caption text={interval(props.result.from, props.result.to)} />
+      </If>
       <If when={rows().length === 0}>
         <Caption
           text={
@@ -129,32 +125,6 @@ export function Attribution(props: { result: Result }) {
           );
         }}
       </Each>
-      <If when={props.result.from < props.result.to}>
-        <ActionButton
-          variant="inline"
-          id="ask-asset-change"
-          icon="sparkle"
-          label={tr("问助手：这段时间为什么变化？")}
-          run={{ type: "ask-asset-change", from: props.result.from, to: props.result.to }}
-        />
-      </If>
-      <If when={Object.keys(props.result.events ?? {}).length > 0}>
-        <Stack gap={0}>
-          <DesignText variant="headline">{tr("区间事件")}</DesignText>
-          <Each of={Object.entries(props.result.events ?? {}).reverse()} key={(pair) => pair[0]}>
-            {(pair) => (
-              <ActionRow
-                label={civilDate(pair()[0], undefined, true, true)}
-                value={pair()[1]
-                  .map((k) => events[k])
-                  .join(" · ")}
-                id={`event-${pair()[0]}`}
-                run={{ type: "open-page", route: "history-at", params: { day: pair()[0] } }}
-              />
-            )}
-          </Each>
-        </Stack>
-      </If>
     </Stack>
   );
 }

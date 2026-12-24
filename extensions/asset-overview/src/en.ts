@@ -456,8 +456,8 @@ export const en: Readonly<Record<string, string>> = {
   gqere: "No changes this period",
   // 缺少可比估值，暂时无法拆分。
   v71t1g: "No comparable valuations for this period.",
-  // 问助手：这段时间为什么变化？
-  "1vjsisk": "Ask what changed this period",
+  // 解读变动
+  "1xfhms3": "Explain changes",
   // 区间事件
   "1cnh8xe": "Period activity",
   // 重新分析

@@ -470,7 +470,7 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
 
-    // A lone category links to the detailed breakdown without a redundant 100% chart.
+    // A single account needs neither a duplicate balance nor a 100% chart.
     let bank = Account::new_in(AccountKind::Assets, "CMB", Currency::CNY).unwrap();
     repository::create_account(&db, &bank).unwrap();
     repository::set_account_purpose(&db, &bank, Some(AccountPurpose::Bank)).unwrap();
@@ -497,12 +497,12 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     );
     app.press_ready("label:Assets")?;
     app.wait_for("id:asset-net-worth >> text:¥3,000.00")?;
-    action(&mut app, "total-assets")?;
-    app.wait_for("id:native-assets-allocation >> text:¥3,000.00")?;
-    app.wait_for("id:native-assets-allocation >> text:100%")?;
+    assert!(!app.shows("id:asset-balance-sheet"));
     assert!(!app.shows("id:extension-action-open-allocation"));
-    action(&mut app, "total-assets")?;
-    app.wait_for_gone("id:native-assets-allocation", GONE)?;
+    action(&mut app, "asset-analysis")?;
+    app.wait_for("id:asset-attribution")?;
+    assert!(!app.shows("id:native-assets-allocation"));
+    assert!(!app.shows("id:extension-control-allocation-mode"));
     drop(app);
 
     // Bank ¥3,000 + Holding ¥3,000 + USD Brokerage $500 * 8 = ¥4,000 => Gross ¥10,000.00 (40% Brokerage, 30% Bank, 30% Holdings; 60% CNY, 40% USD)
@@ -599,12 +599,12 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.press_ready("label:Assets")?;
     app.wait_for("text:Brokerage cash 40.0%")?;
     action(&mut app, "open-allocation")?;
-    app.wait_for("id:native-assets-allocation >> text:Brokerage cash")?;
-    app.wait_for("id:native-assets-allocation >> text:40.0%")?;
+    app.wait_for("id:native-assets-allocation >> text:Brokerage cash · 40.0%")?;
+    app.wait_for("id:asset-balance-sheet >> text:¥1,500.00")?;
     common::tab::press(
         &mut app,
         "pane-assets",
-        "id:extension-control-allocation-summary-mode-currency",
+        "id:extension-control-allocation-mode-currency",
     )?;
     app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
     action(&mut app, "total-assets")?;
@@ -613,12 +613,8 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     action(&mut app, "open-allocation")?;
     app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
     action(&mut app, "asset-analysis")?;
-    common::tab::press(
-        &mut app,
-        "pane-assets",
-        "id:extension-control-allocation-mode-market",
-    )?;
-    action(&mut app, "asset-analysis")?;
+    app.wait_for_gone("id:native-assets-allocation", GONE)?;
+    action(&mut app, "total-assets")?;
     app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
     // The excluded rate is named with the total, and each group its share.
     app.wait_for("text:/^Missing HKD rates[.]/")?;

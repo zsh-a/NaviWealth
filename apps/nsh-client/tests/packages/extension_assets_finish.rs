@@ -372,8 +372,9 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
     app.press_ready("id:asset-unit-CNY")?;
     app.wait_for("id:asset-display-unit >> text:CNY")?;
     action(&mut app, "asset-analysis")?;
-    app.wait_for("id:asset-attribution")?;
-    app.wait_for("id:extension-action-event-2026-12-02")?;
+    app.wait_for("id:asset-attribution >> text:Sources of change")?;
+    assert!(!app.shows("id:asset-attribution >> text:Net worth change"));
+    assert!(!app.shows("id:extension-action-event-2026-12-02"));
     common::tab::press(
         &mut app,
         "pane-assets",
@@ -411,7 +412,8 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
         "pane-assets",
         "id:extension-control-hero-period-week",
     )?;
-    app.wait_for("id:extension-action-event-2026-12-02")?;
+    app.wait_for("id:asset-attribution >> text:Sources of change")?;
+    assert!(!app.shows("id:extension-action-event-2026-12-02"));
     action(&mut app, "ask-asset-change")?;
     app.wait_for("label:Message")?;
     let screen = app.screen();

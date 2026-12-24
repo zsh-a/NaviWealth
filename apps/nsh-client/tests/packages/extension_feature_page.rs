@@ -351,12 +351,9 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     )?;
     press_asset_action(&mut app, "id:extension-action-open-allocation")?;
     app.wait_for("id:native-assets-allocation >> text:¥4,100.00")?;
-    press_asset_action(
-        &mut app,
-        "id:extension-control-allocation-summary-mode-currency",
-    )?;
+    press_asset_action(&mut app, "id:extension-control-allocation-mode-currency")?;
     app.wait_for("id:native-assets-allocation >> text:¥3,740.00")?;
-    press_asset_action(&mut app, "id:extension-action-open-allocation")?;
+    press_asset_action(&mut app, "id:extension-action-asset-analysis")?;
     app.wait_for_gone("id:native-assets-allocation", GONE)?;
     app.wait_for("label:CNY 4,440.00")?;
     common::tab::scroll_until(

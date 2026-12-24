@@ -7,6 +7,7 @@ import {
   Stack,
   type ToolbarItem,
 } from "naviwealth-sdk/assets/ui";
+import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
@@ -20,6 +21,7 @@ import {
   pressed,
   Reveal,
   reflowOnChange,
+  seriesSelection,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, View } from "nsh";
@@ -29,6 +31,7 @@ import { Attribution } from "./analysis";
 import { ArchiveTail } from "./archive";
 import type { AssetPages } from "./continuous";
 import { type HeroProps, PortfolioTotals } from "./hero";
+import { observedHistory } from "./history";
 import { Holdings, type Order } from "./holdings";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
@@ -272,6 +275,14 @@ export function PortfolioPage(
   const data = () => props.data;
   const p = palette();
   const hidden = () => props.hidden;
+  const inspection = seriesSelection<Inspection | null>(
+    () => (hidden() ? undefined : props.history?.period),
+    null,
+  );
+  const displayedRange = computed(() => {
+    const points = observedHistory(props.history);
+    return { from: points[0]?.day, to: inspection()?.day ?? points.at(-1)?.day };
+  });
   const archived = () => data().archived_account_count ?? 0;
   const closed = () => data().closed_holding_count ?? 0;
   const focus = signal("all");
@@ -312,6 +323,7 @@ export function PortfolioPage(
           }
         >
           <PortfolioTotals
+            inspection={inspection}
             data={data()}
             events={
               props.analysis && props.history?.period === props.period
@@ -353,35 +365,12 @@ export function PortfolioPage(
         </View>
       </If>
       <If when={!hidden() && data().has_values}>
-        <Stack gap={4}>
-          <View
-            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
-          >
-            <DesignText variant="headline">{tr("资产分布")}</DesignText>
-            <Button
-              testID="extension-action-asset-analysis"
-              accessibilityLabel={tr("分析")}
-              accessibilityState={{ expanded: props.analysis }}
-              onPress={props.toggleAnalysis}
-              activeStyle={pressed("row")}
-              style={{
-                minHeight: p().touch,
-                minWidth: p().touch,
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "flex-end",
-                gap: 4,
-                backgroundColor: "transparent",
-              }}
-            >
-              <DesignText variant="subhead" tone="accent">
-                {tr("分析")}
-              </DesignText>
-              <DisclosureChevron expanded={props.analysis} size={15} />
-            </Button>
-          </View>
-          <AllocationOverview data={data()} expanded={props.analysis} />
-        </Stack>
+        <AllocationOverview
+          data={data()}
+          expanded={props.analysis}
+          toggle={props.toggleAnalysis}
+          canAnalyze={props.canComplete && props.canHistory}
+        />
         <If when={props.analysis && props.canComplete && props.canHistory}>
           <If
             when={props.breakdown}
@@ -398,7 +387,14 @@ export function PortfolioPage(
               )
             }
           >
-            {(result) => <Attribution result={result()} />}
+            {(result) => (
+              <Attribution
+                result={result()}
+                showDates={
+                  result().from !== displayedRange().from || result().to !== displayedRange().to
+                }
+              />
+            )}
           </If>
         </If>
       </If>

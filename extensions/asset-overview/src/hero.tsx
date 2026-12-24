@@ -20,9 +20,8 @@ import {
   palette,
   pressed,
   reflowOnChange,
-  seriesSelection,
 } from "naviwealth-sdk/ui";
-import type { JSX } from "nsh";
+import type { JSX, Signal } from "nsh";
 import { computed, signal, View } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
 import {
@@ -111,7 +110,9 @@ function Changes(props: {
   );
 }
 
-export function PortfolioTotals(props: HeroProps): JSX.Element {
+export function PortfolioTotals(
+  props: HeroProps & { inspection: Signal<Inspection | null> },
+): JSX.Element {
   const data = () => props.data;
   const partial = computed(() => data().missing_currencies.length > 0);
   const known = computed(() => knownBalance(data()));
@@ -126,7 +127,7 @@ export function PortfolioTotals(props: HeroProps): JSX.Element {
   const points = computed(() => observedHistory(props.history));
   const hasTrend = () => points().filter((point) => point.minor !== null).length >= 2;
   const settle = reflowOnChange(() => String(hasTrend() || props.historyLoading));
-  const inspection = seriesSelection<Inspection | null>(() => props.history?.period, null);
+  const inspection = props.inspection;
   const past = computed(() => {
     const point = inspection();
     return point && point.key === props.history?.period && point.day !== data().day && hasTrend()
