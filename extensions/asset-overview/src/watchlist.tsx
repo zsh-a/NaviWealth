@@ -1,34 +1,26 @@
 import { ActionRow, AssetActions, Stack } from "naviwealth-sdk/assets/ui";
 import { Sparkline } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
-import {
-  chartMillionths,
-  displayAmount,
-  displayPrice,
-  formatMillionths,
-  percentTenths,
-  priceChange,
-} from "naviwealth-sdk/money";
+import { chartMillionths, displayPrice, formatMillionths, priceChange } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   DesignText,
   Hairline,
   palette,
-  pressed,
   type SwipeAction,
   SwipeActions,
   textStyle,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, fontScale, signal, Text, View } from "nsh";
-import { Button } from "nsh/base";
+
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
 
 type Holding = NaviExtension.PortfolioHolding;
 
 /** The shape of the last month. It names no figure, so it carries no axis. */
-function Shape(props: { row: Holding }) {
+export function Shape(props: { row: Holding }) {
   const points = computed(() =>
     (props.row.recent ?? []).map(({ day, price_scaled }) => ({
       day,
@@ -46,7 +38,7 @@ function Shape(props: { row: Holding }) {
 }
 
 /** Today's move on a soft chip; an older quote names its day instead. */
-function Move(props: { row: Holding; today: string }) {
+export function Move(props: { row: Holding; today: string }) {
   const movement = useMovement();
   const p = palette();
   return () => {
@@ -87,20 +79,15 @@ function Move(props: { row: Holding; today: string }) {
   };
 }
 
-/** What a security is worth to the owner, or what it costs while only watched. */
-function figure(row: Holding, held: boolean): string {
-  return held
-    ? displayAmount(row.value_minor, row.currency)
-    : row.price_scaled === null
-      ? "—"
-      : displayPrice(row.price_scaled, row.currency);
+export function quote(row: Holding): string {
+  return row.price_scaled === null ? "—" : displayPrice(row.price_scaled, row.currency);
 }
 
-function title(row: Holding): string {
+export function title(row: Holding): string {
   return row.binding?.market === "us_stock" ? row.binding.symbol : row.name;
 }
 
-function subtitle(row: Holding, held: boolean, hidden = false): string {
+export function subtitle(row: Holding, held: boolean, hidden = false): string {
   const binding = row.binding;
   const quantity = () => {
     const v = formatMillionths(row.quantity_scaled, true);
@@ -118,86 +105,33 @@ function subtitle(row: Holding, held: boolean, hidden = false): string {
     .join(" · ");
 }
 
-/** Holdings and watched listings share one row: who, last month, how much. */
-function SecurityFigures(props: {
-  row: Holding;
-  today: string;
-  value: string;
-  held: boolean;
-  hidden?: boolean;
-}) {
-  const movement = useMovement();
+export function SecurityName(props: { row: Holding; held: boolean; hidden?: boolean }) {
   const p = palette();
   return (
-    <>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <View sharedBounds={`asset:holding:${props.row.id}`}>
-          <Text style={{ ...textStyle("callout"), color: p().ink, numberOfLines: 2 }}>
-            {title(props.row)}
-          </Text>
-        </View>
-        <If when={subtitle(props.row, props.held, props.hidden)}>
-          {(text) => (
-            <DesignText variant="caption" tone="muted">
-              {text()}
-            </DesignText>
-          )}
-        </If>
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+      <View sharedBounds={`asset:holding:${props.row.id}`}>
+        <Text style={{ ...textStyle("callout"), color: p().ink, numberOfLines: 2 }}>
+          {title(props.row)}
+        </Text>
       </View>
-      <If when={fontScale() <= 1.15 && (props.row.recent?.length ?? 0) > 1}>
-        <Shape row={props.row} />
-      </If>
-      <View style={{ alignItems: "flex-end", gap: 3, minWidth: 84, maxWidth: "54%" }}>
-        <DesignText variant="callout" numeric>
-          {props.value}
-        </DesignText>
-        <If
-          when={props.held && !props.hidden && props.row.unrealized_minor !== null}
-          else={<Move row={props.row} today={props.today} />}
-        >
-          <DesignText variant="caption" numeric tone={movement(props.row.unrealized_minor)}>
-            {displayAmount(props.row.unrealized_minor ?? "0", props.row.currency, true)}
-            {props.row.unrealized_tenths !== null
-              ? ` · ${percentTenths(props.row.unrealized_tenths)}`
-              : ""}
+      <If when={subtitle(props.row, props.held, props.hidden)}>
+        {(text) => (
+          <DesignText variant="caption" tone="muted">
+            {text()}
           </DesignText>
-        </If>
-      </View>
-    </>
+        )}
+      </If>
+    </View>
   );
 }
 
-const rowStyle = {
+export const rowStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 12,
   minHeight: 60,
   paddingVertical: 8,
 } as const;
-
-export function HoldingRow(props: { row: Holding; index: number; today: string; hidden: boolean }) {
-  const action = AssetActions();
-  const value = () => (props.hidden ? "••••" : figure(props.row, true));
-  return (
-    <Button
-      testID={`extension-action-holding-${props.index}`}
-      accessibilityLabel={[title(props.row), subtitle(props.row, true, props.hidden), value()]
-        .filter(Boolean)
-        .join(" · ")}
-      onPress={() => action({ type: "open-holding", id: props.row.id })}
-      activeStyle={pressed("row")}
-      style={{ ...rowStyle, backgroundColor: "transparent" }}
-    >
-      <SecurityFigures
-        row={props.row}
-        today={props.today}
-        value={value()}
-        held
-        hidden={props.hidden}
-      />
-    </Button>
-  );
-}
 
 function WatchRow(props: {
   row: Holding;
@@ -208,7 +142,7 @@ function WatchRow(props: {
   act: (target: "top" | "remove") => void;
 }): JSX.Element {
   const action = AssetActions();
-  const price = () => figure(props.row, false);
+  const price = () => quote(props.row);
   const actions = (): SwipeAction[] => [
     ...(props.index > 0
       ? [
@@ -240,7 +174,16 @@ function WatchRow(props: {
     >
       {(offset) => (
         <View style={{ ...rowStyle, transform: [{ translateX: offset }] }}>
-          <SecurityFigures row={props.row} today={props.today} value={price()} held={false} />
+          <SecurityName row={props.row} held={false} />
+          <If when={fontScale() <= 1.15 && (props.row.recent?.length ?? 0) > 1}>
+            <Shape row={props.row} />
+          </If>
+          <View style={{ alignItems: "flex-end", gap: 3, minWidth: 84, maxWidth: "54%" }}>
+            <DesignText variant="callout" numeric>
+              {price()}
+            </DesignText>
+            <Move row={props.row} today={props.today} />
+          </View>
         </View>
       )}
     </SwipeActions>

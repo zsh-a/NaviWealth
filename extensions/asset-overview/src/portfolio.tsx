@@ -29,9 +29,10 @@ import { Attribution } from "./analysis";
 import { ArchiveTail } from "./archive";
 import type { AssetPages } from "./continuous";
 import { type HeroProps, PortfolioTotals } from "./hero";
+import { Holdings, type Order } from "./holdings";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
-import { HoldingRow, Watchlist } from "./watchlist";
+import { Watchlist } from "./watchlist";
 
 type Account = NaviExtension.PortfolioAccount;
 type Holding = NaviExtension.PortfolioHolding;
@@ -250,50 +251,6 @@ function RowRule() {
   );
 }
 
-export type Order = NonNullable<Extract<NaviExtension.Query, { type: "portfolio" }>["order"]>;
-
-function HoldingOrder(props: { order: Order; changeOrder: (order: Order) => void }) {
-  const p = palette();
-  const metrics = [
-    { key: "value", label: tr("市值") },
-    { key: "gain", label: tr("浮盈") },
-    { key: "return", label: tr("盈亏率") },
-  ] as const;
-  return (
-    <View
-      testID="extension-control-holding-order"
-      style={{ flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap" }}
-    >
-      {metrics.map(({ key, label }) => {
-        const ascending = `${key}-asc` as const;
-        const selected = () => props.order === key || props.order === ascending;
-        const direction = () => (props.order === ascending ? tr("升序") : tr("降序"));
-        return (
-          <Button
-            testID={`extension-control-holding-order-${key}`}
-            accessibilityLabel={`${tr("持仓排序")}: ${label}${selected() ? ` · ${direction()}` : ""}`}
-            accessibilityState={{ selected: selected() }}
-            onPress={() => props.changeOrder(props.order === key ? ascending : key)}
-            activeStyle={pressed("row")}
-            style={{
-              minHeight: p().touch,
-              flex: 1,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "transparent",
-            }}
-          >
-            <DesignText variant="label" tone={selected() ? "accent" : "muted"}>
-              {label}
-              {selected() ? (props.order === ascending ? " ↑" : " ↓") : ""}
-            </DesignText>
-          </Button>
-        );
-      })}
-    </View>
-  );
-}
-
 export function PortfolioPage(
   props: HeroProps & {
     headerHeight: number;
@@ -508,23 +465,14 @@ export function PortfolioPage(
               (data().holdings.total > 1 || data().unrealized.unavailable_count > 0) && (
                 <Unrealized data={data()} />
               )}
-            <If when={!hidden() && data().holdings.total > 1}>
-              <HoldingOrder order={props.order} changeOrder={props.changeOrder} />
-            </If>
-            <ContinuousList
-              items={props.holdings.items()}
-              keyExtractor={(item) => item.id}
-              resource={props.holdings}
-              autoLoad={false}
-              testID="holdings"
-            >
-              {(item, index) => (
-                <Stack gap={0}>
-                  {index() > 0 && <Hairline />}
-                  <HoldingRow row={item()} index={index()} today={data().day} hidden={hidden()} />
-                </Stack>
-              )}
-            </ContinuousList>
+            <Holdings
+              holdings={props.holdings}
+              count={data().holdings.total}
+              today={data().day}
+              hidden={hidden()}
+              order={props.order}
+              changeOrder={props.changeOrder}
+            />
             <ArchiveTail
               scope={props.scope}
               active={props.active}

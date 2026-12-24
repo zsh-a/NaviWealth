@@ -147,7 +147,7 @@ test("资产分布原地展开分析，转账和导入收进更多菜单", async
   await app.screenshot(".nsh/portfolio-tools.png");
 }, 120000);
 
-test("持仓排序再次点击切换升降序", async () => {
+test("持仓排序和横滑指标联动，点击行情行仍进入标的详情", async () => {
   const app = await open("../..", {
     locale: "zh-CN",
     colorScheme: "light",
@@ -168,6 +168,21 @@ test("持仓排序再次点击切换升降序", async () => {
   await app.waitFor(first + " >> text:沪深300ETF");
   await app.scroll("id:pane-assets", 240);
   await app.wait(400);
+  const second = "id:extension-action-holding-1";
+  const toggle = "id:holding-metrics-toggle";
+  const name = first + " >> text:沪深300ETF";
+  const anchor = app.layout(name)!;
+  await app.drag(first, { x: -110, y: 2 });
+  await app.waitFor("label:查看持仓盈亏");
+  await app.wait(300);
+  expect(app.layout(name)!.x).toBe(anchor.x);
+  // Native transforms move pixels, not the underlying layout boxes.
+  expect(app.accessibility(first)?.label).toContain("最新价 · ¥4.38");
+  expect(app.accessibility(second)?.label).toContain("总成本 · US$103.00");
+  await app.screenshot(".nsh/holding-quotes.png");
+  await app.drag(second, { x: 110, y: -2 });
+  await app.waitFor("label:查看行情和成本");
+  await app.wait(300);
   await tap(value);
   await app.waitFor(first + " >> text:QQQ");
   await app.waitFor(first + " >> text:1 股");
@@ -180,7 +195,10 @@ test("持仓排序再次点击切换升降序", async () => {
   await app.waitFor("label:持仓排序: 浮盈 · 降序");
   await app.wait(350);
   await app.screenshot(".nsh/holding-gain-descending.png");
-  await tap("id:extension-action-holding-1");
+  await tap(toggle);
+  await app.waitFor("label:查看持仓盈亏");
+  await app.wait(300);
+  await tap(second);
   await app.waitFor("text:Invesco QQQ Trust, Series 1");
   await app.wait(350);
   await app.screenshot(".nsh/holding-us-detail.png");

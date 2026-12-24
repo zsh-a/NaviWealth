@@ -11,10 +11,11 @@ import { computed, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { type HeroPeriod, heroHistory, heroQuery } from "./history";
 import { HoldingScreen } from "./holding";
+import type { Order } from "./holdings";
 import { tr } from "./i18n";
 import { type Convention, ConventionContext } from "./movement";
 import { NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
-import { assetTools, createAccount, emptyPortfolio, type Order, PortfolioPage } from "./portfolio";
+import { assetTools, createAccount, emptyPortfolio, PortfolioPage } from "./portfolio";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
 const EXT = "asset-overview";

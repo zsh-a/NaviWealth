@@ -480,4 +480,14 @@ export const en: Readonly<Record<string, string>> = {
   amdhwk: "Other assets",
   // 浮动盈亏
   "1807dle": "Unrealized P&L",
+  // 行情
+  "16sv1uy": "Quotes",
+  // 最新价
+  dubxoe: "Price",
+  // 总成本
+  "1ugaydy": "Total cost",
+  // 查看持仓盈亏
+  x132x0: "Show position gains and losses",
+  // 查看行情和成本
+  "1rt1k42": "Show quotes and cost",
 };
