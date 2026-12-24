@@ -408,6 +408,10 @@ export type AssetHistoryBreakdownResult = {
     net_flow_minor: string;
     profit_minor: string;
     twr_tenths: string;
+    contributors: [string, string][];
+    closing_minor: string;
+    largest: [string, string][];
+    daily: { day: string; profit_minor: string; leaders: [string, string][] }[];
     drawdown_tenths: string;
     xirr_tenths: string | null;
     series: [string, string[]][];

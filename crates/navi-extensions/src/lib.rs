@@ -42,7 +42,8 @@ pub use agent_context::{AgentContext, AgentContextKind, MAX_AGENT_CONTEXTS, MAX_
 pub use asset_history::{
     AssetArchiveKind, AssetArchiveResult, AssetArchiveRow, AssetHistoryAction,
     AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap, AssetHistoryPeriod,
-    AssetHistoryResult, InvestmentPerformance, asset_history_cursor, asset_history_params,
+    AssetHistoryResult, DailyProfit, InvestmentPerformance, asset_history_cursor,
+    asset_history_params,
 };
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
 pub use effects::{AssetTool, Command, HoldingOrder, Query, QueryKind, WatchTarget};

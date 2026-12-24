@@ -1,10 +1,26 @@
-import { Caption, Choice, DistributionBar, Stack } from "naviwealth-sdk/assets/ui";
+import {
+  Caption,
+  Choice,
+  DistributionBar,
+  HistoryDisclosure,
+  InfoRow,
+  Stack,
+} from "naviwealth-sdk/assets/ui";
 import { displayAmount } from "naviwealth-sdk/money";
+import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, DisclosureChevron, palette, pressed } from "naviwealth-sdk/ui";
+import {
+  Action,
+  DesignText,
+  DisclosureChevron,
+  Note,
+  palette,
+  pressed,
+  textStyle,
+} from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { Canvas, computed, signal, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Input } from "nsh/base";
 import { tr } from "./i18n";
 
 const LABELS: Partial<Record<string, string>> = {
@@ -141,6 +157,7 @@ function AllocationRing(props: { slices: NaviExtension.PortfolioAllocationSlice[
 const sliceLabel = (key: string) => LABELS[key] ?? key.replace(/^[1-6]:/, "");
 
 export function AllocationOverview(props: {
+  scope: NaviExtension.Scope;
   data: NaviExtension.PortfolioSummary;
   expanded: boolean;
   toggle: () => void;
@@ -235,6 +252,18 @@ export function AllocationOverview(props: {
                 />
               </If>
               <AllocationRing slices={dimension().slices} />
+              <Each
+                of={
+                  dimension().value === "member" || allocation().excluded_currencies.length
+                    ? []
+                    : [dimension()]
+                }
+                key={(d) => d.value}
+              >
+                {(item) => (
+                  <Targets scope={props.scope} dimension={item().value} slices={item().slices} />
+                )}
+              </Each>
             </Stack>
           </If>
         )}
@@ -250,5 +279,191 @@ export function AllocationOverview(props: {
         />
       </If>
     </Stack>
+  );
+}
+
+type TargetWeights = Record<string, number>;
+function targets(value: NaviExtension.Json | undefined): TargetWeights {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return {};
+  }
+  const result: TargetWeights = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (
+      (Object.hasOwn(LABELS, key) || ["CNY", "USD", "HKD"].includes(key)) &&
+      typeof v === "number" &&
+      Number.isInteger(v) &&
+      v >= 0 &&
+      v <= 1000
+    ) {
+      result[key] = v;
+    }
+  }
+  return result;
+}
+
+function Targets(props: {
+  dimension: string;
+  scope: NaviExtension.Scope;
+  slices: NaviExtension.PortfolioAllocationSlice[];
+}) {
+  const preference = `allocation-targets-${props.dimension}`;
+  const source = usePreference("asset-overview", () => props.scope, preference);
+  const saved = computed(() => targets(source.data()));
+  const open = signal(false);
+  const pending = signal(false);
+  const error = signal("");
+  const edit = signal<{ original: NaviExtension.Json; values: Record<string, string> } | null>(
+    null,
+  );
+  const keys = computed(() => [
+    ...new Set([...props.slices.map((s) => s.key), ...Object.keys(saved())]),
+  ]);
+  const current = (key: string) => props.slices.find((s) => s.key === key)?.share_tenths ?? 0;
+  const p = palette();
+  function start() {
+    const original = source.data();
+    if (original === undefined) {
+      return;
+    }
+    edit.set({
+      original,
+      values: Object.fromEntries(Object.entries(saved()).map(([k, v]) => [k, String(v / 10)])),
+    });
+    error.set("");
+  }
+  async function save() {
+    const draft = edit();
+    if (!draft || pending()) {
+      return;
+    }
+    const next: TargetWeights = {};
+    let sum = 0;
+    for (const [k, raw] of Object.entries(draft.values)) {
+      const v = raw.trim();
+      if (!v) {
+        continue;
+      }
+      if (!/^\d{1,3}(\.\d)?$/.test(v)) {
+        error.set(tr("请输入百分比，最多一位小数"));
+        return;
+      }
+      const [whole, part] = v.split(".");
+      next[k] = Number(whole) * 10 + Number(part ?? 0);
+      sum += next[k];
+    }
+    if (sum > 1000) {
+      error.set(tr("目标合计不能超过 100%"));
+      return;
+    }
+    pending.set(true);
+    try {
+      await setPreference("asset-overview", props.scope, preference, next, draft.original);
+      edit.set(null);
+      error.set("");
+    } catch {
+      error.set(tr("保存失败，请重新编辑"));
+    } finally {
+      pending.set(false);
+    }
+  }
+  return (
+    <HistoryDisclosure
+      title={tr("配置目标")}
+      id="targets"
+      expanded={open()}
+      toggle={() => open.set(!open())}
+    >
+      <Stack gap={6}>
+        <If
+          when={!edit()}
+          else={
+            <Stack gap={6}>
+              <Caption text={tr("填写目标占比，留空表示不设目标。")} />
+              <Each of={keys()} key={(key) => key}>
+                {(key) => (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <DesignText>{sliceLabel(key())}</DesignText>
+                    </View>
+                    <Input
+                      testID={`target-${key()}`}
+                      accessibilityLabel={`${sliceLabel(key())} %`}
+                      placeholder="—"
+                      maxLength={5}
+                      value={edit()?.values[key()] ?? ""}
+                      onChange={(e) => {
+                        const old = edit();
+                        if (old && !pending()) {
+                          edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
+                        }
+                      }}
+                      style={{
+                        ...textStyle("body"),
+                        minHeight: 46,
+                        width: 90,
+                        paddingHorizontal: 10,
+                        borderRadius: 12,
+                        backgroundColor: p().track,
+                        color: p().ink,
+                        placeholderColor: p().muted,
+                        caretColor: p().accentInk,
+                      }}
+                    />
+                    <DesignText>%</DesignText>
+                  </View>
+                )}
+              </Each>
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                <Action
+                  id="target-save"
+                  label={tr("保存")}
+                  variant="primary"
+                  size="compact"
+                  disabled={pending()}
+                  run={() => void save()}
+                />
+                <Action
+                  label={tr("取消")}
+                  disabled={pending()}
+                  run={() => {
+                    edit.set(null);
+                    error.set("");
+                  }}
+                />
+              </View>
+            </Stack>
+          }
+        >
+          <Each of={Object.keys(saved())} key={(key) => key}>
+            {(key) => {
+              const gap = () => current(key()) - saved()[key()];
+              return (
+                <InfoRow
+                  label={sliceLabel(key())}
+                  subtitle={tr("当前 %{actual} · 目标 %{target}", {
+                    actual: shareLabel(current(key())),
+                    target: shareLabel(saved()[key()]),
+                  })}
+                  value={tr("%{n} 个百分点", {
+                    n: (gap() > 0 ? "+" : "") + (gap() / 10).toFixed(1),
+                  })}
+                />
+              );
+            }}
+          </Each>
+          <Action
+            id="target-edit"
+            label={tr("设置目标占比")}
+            variant="inline"
+            disabled={source.data() === undefined}
+            run={start}
+          />
+        </If>
+        <If when={error() || source.error()}>
+          <Note error>{error() || source.error()}</Note>
+        </If>
+      </Stack>
+    </HistoryDisclosure>
   );
 }

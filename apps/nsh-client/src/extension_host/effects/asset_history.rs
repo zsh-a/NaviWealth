@@ -614,6 +614,20 @@ fn project_breakdown(
             xirr_tenths: p.xirr_tenths,
             series: p.series,
             comparisons: p.comparisons,
+            contributors: p.contributors,
+            largest: p.largest,
+            closing_minor: p.closing_minor,
+            daily: p
+                .daily
+                .into_iter()
+                .map(
+                    |(day, profit_minor, leaders)| navi_extensions::DailyProfit {
+                        day,
+                        profit_minor,
+                        leaders,
+                    },
+                )
+                .collect(),
         }),
         from: detail.from.to_string(),
         to: detail.to.to_string(),

@@ -177,7 +177,20 @@ pub struct InvestmentPerformance {
     pub xirr_tenths: Option<String>,
     pub series: Vec<(String, Vec<String>)>,
     pub comparisons: Vec<(String, String)>,
+    pub contributors: Vec<(String, String)>,
+    pub largest: Vec<(String, String)>,
+    pub closing_minor: String,
+    pub daily: Vec<DailyProfit>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DailyProfit {
+    pub day: String,
+    pub profit_minor: String,
+    pub leaders: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetHistoryBreakdownResult {
@@ -515,6 +528,60 @@ impl AssetHistoryBreakdownResult {
                 })
             {
                 return Err("invalid performance series".into());
+            }
+            let check_rank =
+                |rows: &[(String, String)], limit: usize, positive: bool| -> Result<(), String> {
+                    let mut last = u64::MAX;
+                    if rows.len() > limit {
+                        return Err("too many performance rows".into());
+                    }
+                    for (name, value) in rows {
+                        let n = amount(value)?;
+                        if name.trim().is_empty()
+                            || name.len() > 256
+                            || n == 0
+                            || (positive && n < 0)
+                            || n.unsigned_abs() > last
+                        {
+                            return Err("invalid performance rank".into());
+                        }
+                        last = n.unsigned_abs();
+                    }
+                    Ok(())
+                };
+            check_rank(&p.contributors, 12, false)?;
+            check_rank(&p.largest, 3, true)?;
+            let closing = amount(&p.closing_minor)?;
+            let mut remaining = closing;
+            for (_, value) in &p.largest {
+                remaining = remaining
+                    .checked_sub(amount(value)?)
+                    .ok_or("invalid closing weights")?;
+            }
+            if remaining < 0 || (closing > 0 && p.largest.is_empty()) || p.daily.len() > 62 {
+                return Err("invalid closing weights or calendar".into());
+            }
+            let mut last = from;
+            for DailyProfit {
+                day,
+                profit_minor: profit,
+                leaders,
+            } in &p.daily
+            {
+                let day = civil(day).ok_or("invalid performance day")?;
+                if day <= last
+                    || day > to
+                    || to
+                        .since(day)
+                        .map_err(|_| "invalid performance day")?
+                        .get_days()
+                        >= 62
+                {
+                    return Err("invalid performance day".into());
+                }
+                last = day;
+                amount(profit)?;
+                check_rank(leaders, 3, false)?;
             }
             amount(&p.net_flow_minor)?;
             amount(&p.profit_minor)?;

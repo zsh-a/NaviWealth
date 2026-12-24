@@ -361,6 +361,7 @@ export function PortfolioPage(
       </If>
       <If when={!hidden() && data().has_values}>
         <AllocationOverview
+          scope={props.scope}
           data={data()}
           expanded={props.analysis}
           toggle={props.toggleAnalysis}

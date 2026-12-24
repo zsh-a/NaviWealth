@@ -1,6 +1,7 @@
 import {
   ActionRow,
   Caption,
+  Choice,
   HistoryDisclosure,
   InfoRow,
   Section,
@@ -8,16 +9,18 @@ import {
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
 import { InteractiveTrend } from "naviwealth-sdk/charts/trend";
+import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import { displayAmount, percentTenths } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText } from "naviwealth-sdk/ui";
+import { Action, DesignText, Heatmap } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { cleanup, effect, signal, untracked, View } from "nsh";
+import { cleanup, computed, effect, signal, untracked, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { interval } from "./history";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 
 const PAGE_SIZE = 8;
 
@@ -72,6 +75,157 @@ function ComparisonPlot(props: {
           run={() => selected.set(i)}
         />
       ))}
+    </Stack>
+  );
+}
+
+type Performance = NonNullable<NaviExtension.AssetHistoryBreakdownResult["performance"]>;
+
+function ProfitRows(props: { rows: [string, string][]; total: string }) {
+  const tone = useMovement();
+  const rest = () => props.rows.reduce((n, [, v]) => n - BigInt(v), BigInt(props.total));
+  return (
+    <Stack gap={2}>
+      <Each of={props.rows} key={(r, i) => `${i}:${r[0]}`}>
+        {(row) => (
+          <InfoRow
+            label={row()[0]}
+            value={displayAmount(row()[1], "CNY", true)}
+            valueTone={tone(row()[1])}
+          />
+        )}
+      </Each>
+      <If when={rest() !== 0n}>
+        <InfoRow
+          label={tr("其余标的合计")}
+          value={displayAmount(String(rest()), "CNY", true)}
+          valueTone={tone(rest())}
+        />
+      </If>
+    </Stack>
+  );
+}
+
+function ProfitCalendar(props: { data: Performance; from: string; to: string }) {
+  const selected = signal("");
+  const days = computed(() => new Map(props.data.daily.map((row) => [row.day, row] as const)));
+  const current = () => days().get(selected()) ?? props.data.daily.at(-1);
+  const points = computed(() => {
+    const abs = (v: bigint) => (v < 0n ? -v : v);
+    let peak = 1n;
+    for (const { profit_minor: amount } of props.data.daily) {
+      const v = abs(BigInt(amount));
+      if (v > peak) {
+        peak = v;
+      }
+    }
+    const result = [];
+    for (let i = 0; i < 62; i++) {
+      const day = shiftDay(props.to, -i);
+      if (day <= props.from) {
+        break;
+      }
+      const row = days().get(day);
+      if (!row) {
+        result.push({ day, value: null });
+      } else {
+        const amount = BigInt(row.profit_minor);
+        result.push({
+          day,
+          value: amount === 0n ? 0 : 25 + Number((abs(amount) * 75n) / peak),
+          caution: amount < 0n,
+          label: displayAmount(row.profit_minor, "CNY", true),
+        });
+      }
+    }
+    return result.reverse();
+  });
+  const tone = useMovement();
+  return (
+    <Stack gap={8}>
+      <Heatmap
+        actionPrefix="profit"
+        label={tr("盈亏日历")}
+        unit={points().length ? `${civilDate(points()[0].day)} – ${civilDate(props.to)}` : ""}
+        points={points()}
+        max={100}
+        selected={current()?.day}
+        onDay={selected.set}
+      />
+      <View style={{ flexDirection: "row", gap: 16 }}>
+        <DesignText tone="accent" variant="caption">
+          {tr("盈利 %{n} 天", {
+            n: props.data.daily.filter((r) => BigInt(r.profit_minor) > 0n).length,
+          })}
+        </DesignText>
+        <DesignText tone="caution" variant="caption">
+          {tr("亏损 %{n} 天", {
+            n: props.data.daily.filter((r) => BigInt(r.profit_minor) < 0n).length,
+          })}
+        </DesignText>
+      </View>
+      <If when={current()}>
+        {(row) => (
+          <Stack gap={2} testID="profit-selected">
+            <InfoRow
+              label={civilDate(row().day)}
+              value={displayAmount(row().profit_minor, "CNY", true)}
+              valueTone={tone(row().profit_minor)}
+            />
+            <ProfitRows total={row().profit_minor} rows={row().leaders} />
+          </Stack>
+        )}
+      </If>
+      <Caption text={tr("展示区间末尾最多 62 天。空白日无持仓报价、相关汇率更新或交易。")} />
+    </Stack>
+  );
+}
+
+function PerformanceDetails(props: { data: Performance; from: string; to: string }) {
+  const choice = signal("returns");
+  const options = computed(() => [
+    { value: "returns", label: tr("收益率") },
+    { value: "impact", label: tr("持仓贡献") },
+    ...(props.data.daily.length ? [{ value: "days", label: tr("日历") }] : []),
+  ]);
+  const tab = () => (options().some((o) => o.value === choice()) ? choice() : "returns");
+  const share = (minor: string) =>
+    percentTenths(
+      String(
+        (BigInt(minor) * 1000n + BigInt(props.data.closing_minor) / 2n) /
+          BigInt(props.data.closing_minor),
+      ),
+    ).replace(/^\+/, "");
+  return (
+    <Stack gap={8}>
+      <Choice
+        controlKey="returns"
+        label={tr("证券组合表现")}
+        value={tab()}
+        options={options()}
+        onChange={choice.set}
+      />
+      <If when={tab() === "returns"}>
+        <ComparisonPlot data={props.data} />
+      </If>
+      <If when={tab() === "impact"}>
+        <If
+          when={props.data.contributors.length > 0}
+          else={<Caption text={tr("区间内没有盈亏变动")} />}
+        >
+          <ProfitRows total={props.data.profit_minor} rows={props.data.contributors} />
+        </If>
+        <If when={props.data.largest.length > 0}>
+          <DesignText variant="headline">{tr("期末集中度")}</DesignText>
+          <Each of={props.data.largest} key={(r, i) => `${i}:${r[0]}`}>
+            {(row) => <InfoRow label={row()[0]} value={share(row()[1])} />}
+          </Each>
+          <Caption text={tr("按期末证券市值计算，列出占比最高的三项。")} />
+        </If>
+      </If>
+      <If when={tab() === "days"}>
+        <ProfitCalendar data={props.data} from={props.from} to={props.to} />
+      </If>
     </Stack>
   );
 }
@@ -225,7 +379,7 @@ function Sources(props: {
               value={result.xirr_tenths === null ? "—" : percentTenths(result.xirr_tenths)}
             />
             <InfoRow label={tr("最大回撤")} value={percentTenths(result.drawdown_tenths)} />
-            <ComparisonPlot data={result} />
+            <PerformanceDetails data={result} from={props.data.from} to={props.data.to} />
           </HistoryDisclosure>
         );
       }}

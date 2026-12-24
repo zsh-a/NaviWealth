@@ -488,4 +488,46 @@ export const en: Readonly<Record<string, string>> = {
   x132x0: "Show position gains and losses",
   // 查看行情和成本
   "1rt1k42": "Show quotes and cost",
+  // 持仓贡献
+  "1ips9cu": "Contributors",
+  // 盈亏日历
+  "1je310j": "Daily P&L",
+  // 盈利 %{n} 天
+  jppwhg: "%{n} up days",
+  // 亏损 %{n} 天
+  qqqdx3: "%{n} down days",
+  // 展示区间末尾最多 62 天。空白日无持仓报价、相关汇率更新或交易。
+  "1e61uhn": "Last 62 days at most. Blank days have no relevant price, FX update or trade.",
+  // 其余标的合计
+  hb0bo0: "Other holdings",
+  // 收益率
+  "1rp7ie2": "Returns",
+  // 日历
+  "1x9w9hu": "Calendar",
+  // 期末集中度
+  "12h95d8": "Largest closing weights",
+  // 按期末证券市值计算，列出占比最高的三项。
+  "7iq9uy": "Top three by closing market value, excluding cash.",
+  // 区间内没有盈亏变动
+  ej7mkl: "No gains or losses in this period",
+  // 请输入百分比，最多一位小数
+  c2n8ms: "Enter a percentage with up to one decimal place.",
+  // 目标合计不能超过 100%
+  hlm7x3: "Targets cannot exceed 100% in total.",
+  // 保存失败，请重新编辑
+  "130wgdb": "Could not save. Edit the targets again.",
+  // 配置目标
+  wk5ri1: "Allocation targets",
+  // 填写目标占比，留空表示不设目标。
+  oqynvv: "Enter target percentages. Leave blank to remove a target.",
+  // 保存
+  "1c3mapc": "Save",
+  // 取消
+  "1589w37": "Cancel",
+  // 当前 %{actual} · 目标 %{target}
+  "17rfv10": "Current %{actual} · Target %{target}",
+  // %{n} 个百分点
+  "1bte00h": "%{n} pp",
+  // 设置目标占比
+  "16ismf2": "Set target weights",
 };
