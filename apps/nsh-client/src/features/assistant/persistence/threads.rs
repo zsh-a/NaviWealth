@@ -67,7 +67,7 @@ pub(crate) fn last_skill_edit(
 ) -> Result<Option<String>, String> {
     let mut query = connection.prepare(
         "SELECT m.body FROM assistant_thread_segments s JOIN assistant_messages m ON m.session_id=s.session_id
-         WHERE s.thread_id=?1 AND json_extract(m.body,'$.skill_scope.source.id')=?2
+         WHERE s.thread_id=?1 AND json_extract(m.body,'$.skill.source.id')=?2
          ORDER BY s.ordinal DESC,m.position DESC"
     ).map_err(|e|e.to_string())?;
     let rows = query
@@ -775,7 +775,7 @@ mod tests {
         let mut workspace = Workspace::default();
         for i in 0..13 {
             workspace.skills.push(serde_json::from_value(serde_json::json!({
-                "id":format!("skill-{i}"),"scope":{"title":format!("Review {i}")},"prompt":"Needle instruction"
+                "id":format!("skill-{i}"),"title":format!("Review {i}"),"prompt":"Needle instruction"
             })).unwrap());
         }
         save_workspace(&db, &topic_id, &workspace).unwrap();

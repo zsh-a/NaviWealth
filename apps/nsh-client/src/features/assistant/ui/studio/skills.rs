@@ -1,6 +1,6 @@
 //! Skills prefill an editable message. Opening one never runs it.
 use super::*;
-use work::skills::{self, Skill, SkillName};
+use work::skills::{self, Skill};
 
 pub(super) fn active(skill: skills::Run) -> impl IntoElement {
     view()
@@ -48,7 +48,7 @@ pub(super) fn preview(
             )
             .child(note(format!(
                 "{} · {} {}",
-                c.before.name.title,
+                c.before.title,
                 copy("Version", "版本"),
                 c.source.version
             )))
@@ -57,7 +57,7 @@ pub(super) fn preview(
     }
     if let Some(accepted) = change.as_ref().and_then(|c| c.accepted.clone()) {
         return body
-            .child(text(accepted.name.title.clone()).typo(Type::Headline))
+            .child(text(accepted.title.clone()).typo(Type::Headline))
             .child(details(&accepted))
             .child(note(
                 copy(
@@ -74,10 +74,10 @@ pub(super) fn preview(
     }
     if history {
         return body
-            .child(text(draft.name.title.clone()).typo(Type::Headline))
+            .child(text(draft.title.clone()).typo(Type::Headline))
             .child(details(&draft));
     }
-    let title = signal(draft.name.title.clone());
+    let title = signal(draft.title.clone());
     let prompt = signal(draft.prompt.clone());
     body.child(dynamic(move || {
         let workspace = work::workspace();
@@ -107,7 +107,7 @@ pub(super) fn preview(
             let status = copy("Saved in Plans", "已保存到复盘");
             return view()
                 .gap_1()
-                .child(text(item.name.title.clone()).typo(Type::Headline))
+                .child(text(item.title.clone()).typo(Type::Headline))
                 .child(details(&item))
                 .child(note(status.into()))
                 .child(action(
@@ -161,11 +161,11 @@ pub(super) fn preview(
 }
 
 pub(in crate::features::assistant::ui) fn improve_prompt(saved: &skills::Saved) -> String {
-    let name = &saved.current.name.title;
+    let name = &saved.current.title;
     let duplicate = work::workspace()
         .skills
         .iter()
-        .any(|s| s.id != saved.id && s.current.name.title == *name);
+        .any(|s| s.id != saved.id && s.current.title == *name);
     let target = if duplicate {
         format!("{name} · {}", saved.id)
     } else {
@@ -242,7 +242,7 @@ fn versions(saved: skills::Saved, editing: Signal<Option<Editing>>) -> impl Into
                                 .child(note(format!(
                                     "{} {n} · {}",
                                     copy("Version", "版本"),
-                                    v.skill.name.title
+                                    v.skill.title
                                 )))
                                 .child(details(&v.skill))
                                 .child(note(format!(
@@ -270,7 +270,7 @@ fn entry(
     let current = skill.clone();
     let expanded = computed(move || opened.with(|item| item.as_ref() == Some(&current)));
     let item = skill.clone();
-    let saved_title = skill.name.title.clone();
+    let saved_title = skill.title.clone();
     view()
         .gap_1()
         .child(
@@ -286,7 +286,7 @@ fn entry(
                     .min_w(px(0.))
                     .min_h(px(52.))
                     .child(
-                        text(skill.name.title.clone())
+                        text(skill.title.clone())
                             .typo(Type::Body)
                             .text_color(color::ink())
                             .flex_1()
@@ -383,9 +383,7 @@ fn entry(
 
 fn from_fields(title: Signal<String>, prompt: Signal<String>) -> Skill {
     Skill {
-        name: SkillName {
-            title: title.get_untracked().trim().into(),
-        },
+        title: title.get_untracked().trim().into(),
         prompt: prompt.get_untracked().trim().into(),
     }
 }
@@ -395,7 +393,7 @@ fn editor(
     editing: Signal<Option<Editing>>,
     opened: Signal<Option<Skill>>,
 ) -> impl IntoElement {
-    let title = signal(source.draft.name.title);
+    let title = signal(source.draft.title);
     let prompt = signal(source.draft.prompt);
     let save = move || {
         let next = from_fields(title, prompt);
@@ -468,7 +466,7 @@ pub(super) fn today() -> impl IntoElement {
     });
     dynamic(move || {
         pinned.get().map(|skill| {
-            let label = skill.name.title.clone();
+            let label = skill.title.clone();
             row_button(move || match work::start_skill(&skill) {
                 Ok(()) => nav::push(Route::Assistant),
                 Err(reason) => show_toast(reason, None),
@@ -509,9 +507,7 @@ pub(super) fn library() -> impl IntoElement {
                         action(copy("New skill", "新建技能").into(), move || {
                             editing.set(Some(Editing {
                                 draft: Skill {
-                                    name: SkillName {
-                                        title: String::new(),
-                                    },
+                                    title: String::new(),
                                     prompt: String::new(),
                                 },
                                 original: None,

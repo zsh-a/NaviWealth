@@ -26,4 +26,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("schema/meal_coverage.sql"),
     include_str!("schema/investments.sql"),
     include_str!("schema/reminders.sql"),
+    include_str!("../../features/assistant/persistence/task_context.sql"),
 ];

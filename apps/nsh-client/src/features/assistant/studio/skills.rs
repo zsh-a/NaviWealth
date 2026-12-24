@@ -1,13 +1,7 @@
-//! A skill is an editable starting message, never a separate tool policy.
+//! A reusable prompt, selected by the owner or matched to a task. It grants no tools.
 use super::*;
 use navi_health::recognition::Lang;
 
-// The stored name also appears on drafts and past turns. Older snapshots
-// included tool names alongside the title; these are not permissions.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SkillName {
-    pub title: String,
-}
 fn valid_title(title: &str) -> bool {
     !title.trim().is_empty() && title.chars().count() <= 48 && !title.chars().any(char::is_control)
 }
@@ -15,14 +9,13 @@ fn valid_title(title: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Skill {
-    #[serde(rename = "scope")]
-    pub name: SkillName,
+    pub title: String,
     pub prompt: String,
 }
 
 impl Skill {
     pub fn valid(&self) -> bool {
-        valid_title(&self.name.title)
+        valid_title(&self.title)
             && !self.prompt.trim().is_empty()
             && self.prompt.chars().count() <= 1000
             && !self.prompt.chars().any(|c| c.is_control() && c != '\n')
@@ -45,10 +38,7 @@ pub fn builtins(lang: Lang) -> [Skill; 7] {
             en.to_owned()
         }
     };
-    let skill = |title, prompt| Skill {
-        name: SkillName { title },
-        prompt,
-    };
+    let skill = |title, prompt| Skill { title, prompt };
     [
         skill(
             copy("What matters today?", "今天值得关注什么"),
@@ -224,7 +214,7 @@ pub fn inspect(id: &str, args: &Value) -> Result<Value, String> {
         .take(8)
         .map(|item| {
             json!({
-                "id":item.id,"title":item.current.name.title,"prompt":item.current.prompt,
+                "id":item.id,"title":item.current.title,"prompt":item.current.prompt,
                 "version":item.version,"pinned":w.today_skill.as_ref()==Some(&item.id)
             })
         })
@@ -238,9 +228,7 @@ pub fn inspect(id: &str, args: &Value) -> Result<Value, String> {
 
 pub fn propose(id: &str, args: &Value) -> Result<Value, String> {
     let skill = Skill {
-        name: SkillName {
-            title: assistant_tools::string(args, "title", 48)?.into(),
-        },
+        title: assistant_tools::string(args, "title", 48)?.into(),
         prompt: assistant_tools::string(args, "prompt", 1000)?.into(),
     };
     if !skill.valid() {
@@ -399,7 +387,7 @@ impl Saved {
             return None;
         }
         let candidate = Skill {
-            name: self.current.name.clone(),
+            title: self.current.title.clone(),
             prompt: m.text.clone(),
         };
         candidate.valid().then_some(candidate.prompt)
@@ -425,12 +413,14 @@ pub fn remove(source: &Revision) -> Result<(), String> {
 mod tests {
     use super::*;
     #[test]
-    fn saved_prompts_keep_their_titles_without_persisting_tool_lists() {
+    fn saved_prompts_keep_their_titles_and_recent_versions() {
         for skill in [Lang::Zh, Lang::En].into_iter().flat_map(builtins) {
             assert!(skill.valid());
         }
-        let old = json!({"scope":{"title":"Review","tools":["summarize_health"]},"prompt":"How was my week?"});
-        let saved: Skill = serde_json::from_value(old).unwrap();
+        let saved = Skill {
+            title: "Review".into(),
+            prompt: "How was my week?".into(),
+        };
         assert!(saved.valid());
         let mut stored = json!(saved);
         stored["id"] = json!("sample");
@@ -448,12 +438,7 @@ mod tests {
             serde_json::from_str::<Saved>(&serde_json::to_string(&entry).unwrap()).unwrap(),
             entry
         );
-        assert_eq!(saved.name.title, "Review");
         assert_eq!(saved.prompt, "How was my week?");
-        assert!(
-            serde_json::to_value(saved).unwrap()["scope"]
-                .get("tools")
-                .is_none()
-        );
+        assert_eq!(json!(saved)["title"], "Review");
     }
 }

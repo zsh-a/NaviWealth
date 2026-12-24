@@ -150,11 +150,11 @@ Tap a button to open the native screen. The account editor starts with the propo
 
 A skill is a reusable message and a source of guidance for matching tasks. Create one in Plans, customize a built-in, or review a `propose_skill` preview. Pin a saved skill in the current conversation to Today. Opening it fills an empty composer. Edit the text before Send. Pinning, opening, restoring and saving never run the skill.
 
-The request includes up to 24 saved titles from the current topic. Pass a short description in `find_actions.task` independently of the tool filter, for example `{"scope":"tools","query":"propose_record","task":"食堂 午餐 称重 单价"}`. The host can return one related saved skill and up to three [related memories](memory.md). This is context, not a new request or permission. For photos, describe the task from the images before proposing records, even if the message has no text.
+The request includes up to 24 saved titles from the current topic. Pass a short description in `find_actions.task` independently of the tool filter, for example `{"scope":"tools","query":"propose_record","task":"食堂 午餐 称重 单价"}`. The host can return one related saved skill and up to three [related memories](memory.md). This is context, not a new request or permission. Before proposing records, describe the goal using the owner’s words or visible image details. Text and images use the same lookup. Repeated discovery returns the tool schema without repeating already supplied revisions.
 
 For foods sharing one weight price, a meal record may include `"weighed_portion":{"amount":"18.00","price":"4.00","basis_grams":100}`. Supply just the applicable food amount and price in the same major currency. The host scales the estimated food weights to 450 g before computing nutrients. Omit the field for explicit weights or mixed pricing. No payment is created or linked by this field.
 
-All conversations, including skills and retries, use the same live tool registry. The host resolves installed extensions, active grants, memory settings and pending drafts when preparing a request. The title and instructions never restrict the tool set. Older saved skill tool lists are ignored. Missing extensions do not block chat.
+All conversations, including skills and retries, use the same live tool registry. The host resolves installed extensions, active grants, memory settings and pending drafts when preparing a request. The title and instructions never restrict the tool set. Missing extensions do not block chat.
 
 `plan_work` is optional. An outline can contain up to 32 steps. It does not reserve any requests. A successful call completes one matching outstanding step, in any order. The model can add a lookup, ask, propose or replace unfinished steps without redoing completed work. The host still enforces the advertised tool set, request budget, cancellation and result limits.
 
@@ -169,7 +169,7 @@ Open a saved skill in Plans and choose **Improve with AI**. For an earlier respo
  "replace":{"id":"assistant-42-1","version":1,"reason":"Show the comparison before the details."}}
 ```
 
-The owner reviews the original, reason and editable replacement. A stale proposal cannot overwrite a later edit. Saving writes the accepted wording on the exact suggestion card in the same transaction as the new version. The Today pin follows the skill ID. Keep the five most recent prior versions. A run refers to its original version even after a rename. Only wording that differs from that version counts as an owner edit. Older title-only runs cannot identify a saved skill. In **Version history**, restoring a version opens it in the editor. Saving creates a new version.
+The owner reviews the original, reason and editable replacement. A stale proposal cannot overwrite a later edit. Saving writes the accepted wording on the exact suggestion card in the same transaction as the new version. The Today pin follows the skill ID. Keep the five most recent prior versions. A run refers to its original version even after a rename. Only wording that differs from that version counts as an owner edit. In **Version history**, restoring a version opens it in the editor. Saving creates a new version.
 
 ## Build a live view for Today
 

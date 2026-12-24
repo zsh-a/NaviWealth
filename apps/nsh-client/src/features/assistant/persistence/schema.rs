@@ -1,6 +1,10 @@
 use navi_storage::TableSpec;
 #[cfg(test)]
-pub(super) const SCHEMA: &str = concat!(include_str!("schema.sql"), include_str!("workspaces.sql"));
+pub(super) const SCHEMA: &str = concat!(
+    include_str!("schema.sql"),
+    include_str!("workspaces.sql"),
+    include_str!("task_context.sql")
+);
 
 pub const TABLES: &[TableSpec] = &[
     TableSpec::portable("assistant_threads", "id"),

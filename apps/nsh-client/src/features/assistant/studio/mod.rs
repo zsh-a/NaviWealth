@@ -240,7 +240,7 @@ pub struct DraftContext {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<Lens>,
     pub lens: Option<Lens>,
-    #[serde(rename = "skill_scope", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub skill: Option<skills::Run>,
 }
 
@@ -293,7 +293,7 @@ impl Workspace {
             || self.skills.iter().any(|s| {
                 !s.valid()
                     || !ids.insert(&s.id)
-                    || !skills.insert((&s.current.name.title, &s.current.prompt))
+                    || !skills.insert((&s.current.title, &s.current.prompt))
             })
             || self.routines.iter().chain(&self.plan).any(|p| !p.valid())
         {
@@ -474,7 +474,7 @@ fn append_in(
     let text = match &exhibit {
         Exhibit::Portfolio(_) => copy("Net worth", "净资产概览"),
         Exhibit::Report(r) | Exhibit::HealthOverview(r) => r.request.group.title(),
-        Exhibit::Skill(skill) => skill.name.title.clone(),
+        Exhibit::Skill(skill) => skill.title.clone(),
         Exhibit::SkillChange(_) => copy("Review skill update", "核对技能修改"),
         Exhibit::View(board) => board.layout.title.clone(),
         Exhibit::Actions(_) => copy("Open in app", "在应用中打开"),

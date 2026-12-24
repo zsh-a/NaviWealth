@@ -891,6 +891,11 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
             "find_actions",
             json!({"scope":"tools","query":"propose_record","task":"公司食堂 午餐 餐食 称重 单价"}),
         ),
+        Reply::Tool(
+            "repeat",
+            "find_actions",
+            json!({"scope":"tools","query":"propose_record","task":"公司食堂 午餐 餐食 称重 单价"}),
+        ),
         Reply::Tool("meal", "propose_record", proposal),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
@@ -912,7 +917,7 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     app.press_ready("label:Send message")?;
     app.wait_for("Review before saving")?;
     let requests = provider.requests();
-    assert_eq!(requests.len(), 7);
+    assert_eq!(requests.len(), 8);
     let discovery = requests[6]["messages"]
         .as_array()
         .unwrap()
@@ -922,6 +927,16 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     let result: Value = serde_json::from_str(discovery["content"].as_str().unwrap()).unwrap();
     assert_eq!(result["related_skill"]["prompt"], skill);
     assert_eq!(result["related_memories"][0]["text"], memory);
+    let repeated = requests[7]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool" && m["tool_call_id"] == "repeat")
+        .unwrap();
+    let page: Value = serde_json::from_str(repeated["content"].as_str().unwrap()).unwrap();
+    assert_eq!(page["tools"][0]["name"], "propose_record");
+    assert!(page.get("related_skill").is_none());
+    assert_eq!(page["related_memories"], json!([]));
     assert!(stored_meals(dir.path()).is_empty());
     app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;

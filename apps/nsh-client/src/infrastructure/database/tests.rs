@@ -2735,12 +2735,30 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
     let mut composer: Value = serde_json::from_str(&original).unwrap();
     composer["workspace"]["pause_memory"] = json!(true);
     composer["workspace"]["outbox"] = json!([{"id":"queued","text":"Check lunch","mode":"After"}]);
+    composer["workspace"]["skill_scope"] = json!({"title":"午餐"});
     composer["workspace"]["skills"] = json!([next, before]);
     composer["workspace"]["today_skill"] = json!(1);
     let body = composer.to_string();
     db.execute("UPDATE assistant_composers SET body=?1", [&body])
         .unwrap();
     let mut delta = body.len() as i64 - original.len() as i64;
+    let original: String = db
+        .query_row(
+            "SELECT body FROM assistant_messages WHERE position=0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let mut request: Value = serde_json::from_str(&original).unwrap();
+    request["skill_scope"] = json!({"title":"午餐","tools":["read_records"]});
+    request["turn_context"] = json!({"memories":[],"skip_search":true,"notes":[]});
+    let body = request.to_string();
+    delta += body.len() as i64 - original.len() as i64;
+    db.execute(
+        "UPDATE assistant_messages SET body=?1 WHERE position=0",
+        [&body],
+    )
+    .unwrap();
     let mut refund = crate::features::dining::tests::payment("2026-12-05".parse().unwrap());
     for p in &mut refund.postings {
         p.amount = -p.amount;
@@ -2771,6 +2789,13 @@ fn assistant_edits_migrate_with_pins_previews_signed_refunds_and_byte_counts() {
     // Hydration verifies both the byte ledger and each typed before/after pair.
     let session = assistant::session(&db, "old").unwrap().unwrap();
     let edits = serde_json::to_value(&session.messages).unwrap();
+    assert_eq!(edits[0]["skill"], json!({"title":"午餐"}));
+    assert_eq!(edits[0]["turn_context"].get("excluded"), Some(&Value::Null));
+    assert_eq!(session.context.skill.unwrap().title, "午餐");
+    assert_eq!(
+        edits[3]["exhibit"]["SkillChange"]["before"]["title"],
+        "午餐"
+    );
     let applied = &edits[1]["exhibit"]["Edit"];
     assert_eq!(
         applied["receipt"],

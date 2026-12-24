@@ -42,7 +42,7 @@ A worker indexes current heads with FTS5 and 256-dimensional [Model2Vec embeddin
 2. Prefer combined keyword and semantic evidence. Composer suggestions require stronger evidence than explicit search. Similar but nonidentical wording can mean a correction. Leave conflicting suggestions unchecked. Exclude each unchecked revision from lookup, not the rest of the index. A queued follow-up inherits exclusions, not attached observations. Scope, expiry and pause still apply.
 3. Reject stale results after cancellation, date changes, a new run or snapshot replacement. Edits, deletion and restore discard the derived index.
 
-Tool discovery can retrieve context independently of the composer, including for image-only turns. The model supplies task terms; the phone adds the related skill title, if any, and applies the suggestion threshold to approved text memories. The search uses the running topic, exclusions and revision receipts of the original turn, not the topic currently on screen. Pausing memory disables this lookup.
+Tool discovery can retrieve context independently of the composer, including for image-only turns. The model supplies task terms; the phone adds the related skill title, if any, and applies the suggestion threshold to approved text memories. The resolver keeps the running topic and exclusions even when the owner switches topics. It omits revisions already supplied to this attempt. An explicit search still returns a stable, paginated result, and a retry rebuilds context from the submitted selection. Pausing memory disables this lookup.
 
 ## Defaults and overlaps
 

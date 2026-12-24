@@ -113,7 +113,7 @@ fn send_turn(
     let allow_revise =
         queued_id.is_none() && attempt.record_day.is_none() && !draft_snapshots.is_empty();
     let extension_tools = crate::extension_host::RegisteredTools::capture();
-    let (system_prompt, allow_search, excerpts) =
+    let (system_prompt, resolver, excerpts) =
         context::assemble(&mut session, &thread, &attempt.images, online, &fingerprint)?;
     let earlier_context = if online && session.context_summary.is_none() {
         let mut earlier = local(|c| store::earlier_context(c, &thread, &session.id, &fingerprint))?;
@@ -122,7 +122,6 @@ fn send_turn(
     } else {
         None
     };
-    let recall = !studio::workspace().pause_memory;
     session.status = if online {
         Status::Running
     } else {
@@ -204,8 +203,7 @@ fn send_turn(
     config.earlier_context = earlier_context;
     let offer = assistant_tools::Offer {
         revise: allow_revise,
-        search: allow_search,
-        recall,
+        memory: resolver.memory,
     };
     let mut tools = assistant_tools::specs_for(offer);
     tools.extend(extension_tools.specs());
@@ -227,7 +225,7 @@ fn send_turn(
         (generation, diagnostics),
         cancel,
         rx,
-        (tools, extension_tools),
+        (tools, extension_tools, resolver),
         model_identity,
     ));
     Ok(())
@@ -245,15 +243,16 @@ async fn drive(
     (generation, diagnostics): (u64, Operation),
     cancel: CancellationToken,
     mut rx: mpsc::UnboundedReceiver<WorkerEvent>,
-    (tools, extension_tools): (
+    (tools, extension_tools, resolver): (
         Arc<[navi_assistant::ToolSpec]>,
         crate::extension_host::RegisteredTools,
+        recall::Resolver,
     ),
     model_identity: (String, String),
 ) {
     let _guard = CancelOnDrop(cancel.clone());
     let mut dispatch = Dispatch {
-        task_loaded: false,
+        resolver,
         segment: &session_id,
         generation,
         cancel: &cancel,
@@ -299,8 +298,8 @@ async fn drive(
                         }
                     }
                 };
-                if text.is_some() {
-                    dispatch.task_loaded = false;
+                if let Some(input) = &text {
+                    dispatch.resolver.redirect(input);
                     progress.new_reply = true;
                 }
                 let _ = reply.send(text);

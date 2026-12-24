@@ -89,11 +89,11 @@ pub fn search_history(
                 (
                     "historical_untrusted_skills",
                     "SELECT json_object('thread_id',w.thread_id,'id',s.value->>'$.id',
-                    'title',s.value->>'$.scope.title','prompt',s.value->>'$.prompt')
+                    'title',s.value->>'$.title','prompt',s.value->>'$.prompt')
                   FROM assistant_workspaces w,json_each(w.body,'$.skills') s
                   WHERE w.thread_id IN (SELECT thread_id FROM assistant_thread_segments
                         WHERE session_id IN (SELECT value FROM json_each(?1)))
-                    AND (instr(lower(s.value->>'$.scope.title'),lower(?2))>0
+                    AND (instr(lower(s.value->>'$.title'),lower(?2))>0
                       OR instr(lower(s.value->>'$.prompt'),lower(?2))>0)
                   ORDER BY w.thread_id,s.key LIMIT ?3 OFFSET ?4",
                 )

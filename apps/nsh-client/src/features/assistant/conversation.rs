@@ -174,7 +174,7 @@ pub fn start_question(text: String) -> Result<(), String> {
 pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
     start_prompt(|edit| {
         edit.draft.context.skill = Some(studio::skills::Run {
-            title: skill.name.title.clone(),
+            title: skill.title.clone(),
             source: studio::workspace()
                 .skills
                 .iter()
@@ -183,7 +183,7 @@ pub fn start_skill(skill: &studio::skills::Skill) -> Result<(), String> {
         });
         edit.draft.text = skill.prompt.clone();
         if !edit.has_messages && !edit.draft.context.named {
-            edit.title = skill.name.title.clone();
+            edit.title = skill.title.clone();
         }
     })
 }
@@ -858,6 +858,7 @@ pub(crate) fn propose_records(
     session_id: &str,
     value: &Value,
     target: Option<&str>,
+    needs_task: bool,
 ) -> Result<Value, String> {
     let mut session = state()
         .with_untracked(|s| s.sessions.iter().find(|v| v.id == session_id).cloned())
@@ -927,9 +928,6 @@ pub(crate) fn propose_records(
     };
     let replaced = explicit_target.is_some().then(|| draft.records.clone());
     apply_records(value, &mut draft, &images, owner)?;
-    if let Some(old) = replaced {
-        capture::remember_previous(&draft.id, &old);
-    }
     if explicit_target.is_none() {
         // A retry of the same submitted message never creates another batch.
         if let Some(existing) = capture::get(&draft.id) {
@@ -959,6 +957,14 @@ pub(crate) fn propose_records(
         {
             return Err("too_many_proposals".into());
         }
+    }
+    // Invalid or already handled requests keep their original diagnostic.
+    // Only a new, valid draft requires context before it can end the turn.
+    if needs_task {
+        return Err("call_find_actions_with_task_before_record".into());
+    }
+    if let Some(old) = replaced {
+        capture::remember_previous(&draft.id, &old);
     }
     if let Some(target) = explicit_target.as_ref()
         && let Some(owner) = session

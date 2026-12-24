@@ -2,7 +2,9 @@
 //! replacing the memory snapshot (including restore) drops the index with it.
 use super::*;
 mod records;
+mod resolver;
 pub(super) use records::rank as records;
+pub(super) use resolver::{Lookup, Resolver};
 use rusqlite::Connection;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -184,7 +186,12 @@ fn index_error(_: rusqlite::Error) -> String {
 // Semantic matches are suggestions. Limit their number and reject weak
 // neighbors even when no other saved memory is closer.
 const MIN_SIMILARITY: f64 = 0.42;
-const MAX_RELATED: usize = 3;
+pub(super) const MAX_RELATED: usize = 3;
+const MAX_QUERY_BYTES: usize = 2000;
+
+pub(super) fn valid_query(text: &str) -> bool {
+    text.len() <= MAX_QUERY_BYTES && text.chars().nth(1).is_some()
+}
 
 #[derive(Default, Clone)]
 struct Score {
@@ -318,11 +325,8 @@ pub(super) fn suggest(
     day: Day,
     cancel: &CancellationToken,
 ) -> Result<Vec<Memory>, String> {
-    let mut seen = std::collections::HashSet::new();
     Ok(matches(rows, query, thread, day, cancel, true, &[])?
         .into_iter()
-        .filter(|m| seen.insert(m.text.to_lowercase()))
-        .take(3)
         .cloned()
         .collect())
 }
@@ -394,103 +398,12 @@ fn matches<'a>(
     }
     let lexical = hits.partition_point(|h| h.1 > 0);
     hits.truncate(lexical + MAX_RELATED);
+    if automatic {
+        let mut seen = std::collections::HashSet::new();
+        hits.retain(|(m, ..)| seen.insert(m.text.to_lowercase()));
+        hits.truncate(MAX_RELATED);
+    }
     Ok(hits.into_iter().map(|x| x.0).collect())
-}
-
-pub(super) enum Lookup<'a> {
-    Task(String),
-    Search(&'a Value),
-}
-
-pub(super) async fn search(
-    session: &str,
-    lookup: Lookup<'_>,
-    generation: u64,
-    cancel: &CancellationToken,
-) -> Result<Value, String> {
-    let automatic = matches!(lookup, Lookup::Task(_));
-    let (query, offset, limit, budget) = match lookup {
-        Lookup::Task(query) => (query, 0, MAX_RELATED, 6_000),
-        Lookup::Search(args) => (
-            args["query"]
-                .as_str()
-                .ok_or("invalid_tool_arguments")?
-                .trim()
-                .to_owned(),
-            assistant_tools::offset(args)?,
-            20,
-            24_000,
-        ),
-    };
-    if query.len() > 2000 {
-        return Err("invalid_tool_arguments".into());
-    }
-    if cancel.is_cancelled() {
-        return Err("assistant_cancelled".into());
-    }
-    let thread = local(|c| store::thread_for_session(c, session))?.ok_or("thread_missing")?;
-    // The owner can open a different thread while the original turn is running.
-    let (owner, excluded) = state()
-        .with_untracked(|s| {
-            let running = s.sessions.iter().find(|item| item.id == session)?;
-            let request = &s.active.as_ref()?.start.turn_id;
-            let message = running.messages.iter().rev().find(|m| &m.id == request)?;
-            let excluded = message
-                .turn_context
-                .as_ref()
-                .map(|turn| turn.excluded.clone())
-                .unwrap_or_default();
-            Some((message.id.clone(), excluded))
-        })
-        .ok_or("owner_message_missing")?;
-    let day = clock::today();
-    let snapshot = memory_state().get_untracked();
-    let version = snapshot.1.clone();
-    let stop = cancel.clone();
-    let (value, ids) = blocking(move || -> Result<_, String> {
-        let hits = matches(&snapshot, &query, &thread, day, &stop, automatic, &excluded)?;
-        let total = hits.len();
-        let mut used = 0;
-        let items: Vec<_> = hits
-            .into_iter()
-            .skip(offset)
-            .take(limit)
-            .take_while(|m| {
-                used += m.text.len();
-                used <= budget
-            })
-            .collect();
-        let ids = items
-            .iter()
-            .map(|m| m.receipt_id().to_owned())
-            .collect::<Vec<_>>();
-        if automatic {
-            return Ok((json!(items), ids));
-        }
-        Ok((
-            json!({"memories":items,"matching_count":total,"truncated":total>offset+items.len(),
-                "next_offset":(offset+items.len()<total).then(||offset+items.len())}),
-            ids,
-        ))
-    })
-    .await
-    .map_err(|_| "assistant_memory_index")??;
-    // Restore, an owner edit or cancellation may have won during inference.
-    if cancel.is_cancelled()
-        || day != clock::today()
-        || !memory_state().with_untracked(|rows| Arc::ptr_eq(&version, &rows.1))
-        || !state().with_untracked(|s| s.is_running(session, generation))
-    {
-        return Err("assistant_cancelled".into());
-    }
-    mutate_session(session, |s| {
-        if let Some(m) = s.messages.iter_mut().rev().find(|m| m.id == owner) {
-            for id in ids {
-                context::remember(&mut m.recalled, &id);
-            }
-        }
-    });
-    Ok(value)
 }
 
 #[cfg(test)]

@@ -4,16 +4,15 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use studio::insights::{self, Kind, Overview};
 
-const PROMPT_MEMORIES: usize = 3;
+use recall::MAX_RELATED as PROMPT_MEMORIES;
 const LOCAL_EXCLUSIONS: usize = 3;
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
     memories: Vec<String>,
-    skip_search: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(super) excluded: Vec<String>,
+    /// None forbids additional retrieval, including on retry.
+    pub(super) excluded: Option<Vec<String>>,
     pub notes: Vec<String>,
 }
 
@@ -22,7 +21,6 @@ impl Selection {
     // the previous turn's selected memories or observations a second time.
     pub(super) fn follow_up(&self) -> Self {
         Self {
-            skip_search: self.skip_search,
             excluded: self.excluded.clone(),
             ..Self::default()
         }
@@ -30,12 +28,15 @@ impl Selection {
     pub fn valid(&self) -> bool {
         self.memories.len() <= PROMPT_MEMORIES + LOCAL_EXCLUSIONS
             && self.memories.iter().all(|id| store::valid_id(id))
-            && self.excluded.iter().all(|id| store::valid_id(id))
-            && self.notes.len() <= 3
+            && self.excluded.iter().flatten().all(|id| store::valid_id(id))
+            && self.notes.len() <= recall::MAX_RELATED
             && self.notes.iter().all(|v| !v.is_empty() && v.len() <= 1024)
     }
     pub(super) fn submitted(self) -> Option<Self> {
-        (self != Self::default()).then_some(self)
+        (!self.memories.is_empty()
+            || !self.notes.is_empty()
+            || self.excluded.as_ref().is_none_or(|ids| !ids.is_empty()))
+        .then_some(self)
     }
 }
 
@@ -94,20 +95,20 @@ impl Preview {
         !self.excluded.is_empty()
     }
     pub fn selection(&self) -> Selection {
-        let mut selection = Selection {
-            excluded: self.excluded.clone(),
-            ..Default::default()
-        };
-        selection.excluded.extend_from_slice(&self.hidden_conflicts);
+        let mut excluded = self.excluded.clone();
+        excluded.extend_from_slice(&self.hidden_conflicts);
         for item in &self.items {
             if item.conflict
                 && !self.checked(item)
                 && let Some(id) = &item.memory
-                && !selection.excluded.contains(id)
             {
-                selection.excluded.push(id.clone());
+                remember(&mut excluded, id);
             }
         }
+        let mut selection = Selection {
+            excluded: Some(excluded),
+            ..Default::default()
+        };
         for item in self.selected() {
             if let Some(id) = &item.memory {
                 selection.memories.push(id.clone())
@@ -263,7 +264,7 @@ pub fn watch(input: nsh_core::element::LinkedSignal<String>) -> Signal<Preview> 
             return;
         }
         let query = input.with(|s| s.trim().to_string());
-        if query.chars().count() < 2 || query.len() > 2000 {
+        if !recall::valid_query(&query) {
             return;
         }
         let snapshot = search.then(|| memory_state().get());
@@ -404,7 +405,7 @@ pub(super) fn assemble(
     images: &[String],
     online: bool,
     target: &str,
-) -> Result<(String, bool, Vec<Value>), String> {
+) -> Result<(String, recall::Resolver, Vec<Value>), String> {
     let mut context = conversation::run_context(session, images);
     let owner = session
         .messages
@@ -431,13 +432,13 @@ pub(super) fn assemble(
                 .iter()
                 .rev()
                 .take(24)
-                .map(|s| &s.current.name.title)
+                .map(|s| &s.current.title)
                 .collect::<Vec<_>>()
         );
     }
-    let mut allow_search = !workspace.pause_memory;
+    let mut resolver = recall::Resolver::new(thread, owner, &workspace);
     if let Some(selection) = &owner.turn_context {
-        if allow_search {
+        if !workspace.pause_memory {
             // Spending defaults apply at calculation time. Don't send their
             // text to the model or charge a use for unrelated questions.
             context["relevant_memories"] = memory_state().with_untracked(|rows| {
@@ -446,13 +447,13 @@ pub(super) fn assemble(
                     .take(PROMPT_MEMORIES)
                     .map(|m| {
                         if online {
+                            resolver.include(m.receipt_id());
                             remember(&mut owner.recalled, m.receipt_id());
                         }
                         json!({"text":m.text,"preference":m.preference,"valid_from":m.valid_from,"through":m.through,"source_session":m.source_session,"rule":m.rule})
                     }).collect())
             });
         }
-        allow_search &= !selection.skip_search;
         context["shared_observations"] = json!(selection.notes);
     }
     if let Some(plan) = &workspace.plan {
@@ -485,7 +486,7 @@ pub(super) fn assemble(
         "\nHistorical proposal outcomes (Confirmed means reviewed only, not a business save):\n",
     );
     prompt.push_str(&json!(session.action_outcomes).to_string());
-    Ok((prompt, allow_search, tail))
+    Ok((prompt, resolver, tail))
 }
 
 #[cfg(test)]
@@ -509,15 +510,14 @@ mod tests {
             ..Default::default()
         };
         let undecided = preview.selection();
-        assert_eq!(undecided.excluded, ["left", "right"]);
-        assert!(!undecided.skip_search);
+        assert_eq!(undecided.excluded.unwrap(), ["left", "right"]);
         preview.toggle(&left);
         preview.toggle(&omitted);
         let turn = preview.selection();
         assert_eq!(turn.memories, ["left"]);
-        assert_eq!(turn.excluded, ["omitted", "right"]);
+        assert_eq!(turn.excluded.as_ref().unwrap(), &["omitted", "right"]);
         let queued = turn.follow_up();
         assert_eq!(queued.excluded, turn.excluded);
-        assert!(!queued.skip_search && queued.memories.is_empty());
+        assert!(queued.memories.is_empty());
     }
 }
