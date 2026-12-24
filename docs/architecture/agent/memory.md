@@ -14,7 +14,7 @@ flowchart TD
 
 ## Approval and scope
 
-`propose_memory` stages a suggestion. Approval writes a revision and consumes the proposal atomically. A memory may be global or thread-specific, permanent or time-limited. Pausing recall in a conversation removes both memory tools from new runs without erasing earlier messages.
+`propose_memory` stages a suggestion. For a recurring correction, supply two short verbatim excerpts in `corrections`. The first must appear in an earlier unfolded owner message of this segment and the second in the current one. This path cannot propose an executable rule. Approval writes a revision and consumes the proposal atomically. A memory may be global or thread-specific, permanent or time-limited. Pausing recall in a conversation removes both memory tools from new runs without erasing earlier messages.
 
 The [management list](../../guides/personal-agent.md#管理记忆) groups items for browsing only. Labels and recency in the list do not change retrieval authority.
 
@@ -42,7 +42,7 @@ A worker indexes current heads with FTS5 and 256-dimensional [Model2Vec embeddin
 2. Prefer combined keyword and semantic evidence. Composer suggestions require stronger evidence than explicit search. Similar but nonidentical wording can mean a correction. Leave conflicting suggestions unchecked. Exclude each unchecked revision from lookup, not the rest of the index. A queued follow-up inherits exclusions, not attached observations. Scope, expiry and pause still apply.
 3. Reject stale results after cancellation, date changes, a new run or snapshot replacement. Edits, deletion and restore discard the derived index.
 
-Tool discovery can retrieve context independently of the composer, including for image-only turns. The model supplies task terms; the phone adds the related skill title, if any, and applies the suggestion threshold to approved text memories. The resolver keeps the running topic and exclusions even when the owner switches topics. It omits revisions already supplied to this attempt. An explicit search still returns a stable, paginated result, and a retry rebuilds context from the submitted selection. Pausing memory disables this lookup.
+Tool discovery can retrieve context independently of the composer, including for image-only turns. The phone combines task terms, owner text, selected page titles and validated related-record filters, then adds the matched skill title, if any, and applies the suggestion threshold to approved text memories. The resolver keeps the running topic and exclusions even when the owner switches topics. It omits revisions already supplied to this attempt. An explicit search still returns a stable, paginated result, and a retry rebuilds context from the submitted selection. Pausing memory disables this lookup.
 
 ## Defaults and overlaps
 

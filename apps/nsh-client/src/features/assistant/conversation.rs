@@ -757,11 +757,17 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
 /// transaction provided by a model or extend the extension import schema.
 /// Resolve the optional pricing basis before capture parses the foods, so
 /// review, corrections and nutrient totals all see the same edible weights.
-fn weigh_portion(row: &mut Value, basis: Value) -> Result<(), String> {
+fn weigh_portion(
+    row: &mut Value,
+    basis: Value,
+    payment: Option<&crate::features::dining::PaymentProposal>,
+) -> Result<(), String> {
+    use navi_finance::{currency::Currency, money};
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Basis {
-        amount: String,
+        amount: Option<String>,
+        currency: Option<Currency>,
         price: String,
         basis_grams: u16,
     }
@@ -776,7 +782,22 @@ fn weigh_portion(row: &mut Value, basis: Value) -> Result<(), String> {
             .ok_or("invalid_portion")
     };
     let price = positive(&basis.price)?;
-    let numerator = positive(&basis.amount)? * i128::from(basis.basis_grams) * 10;
+    let supplied = basis.amount.as_deref().map(positive).transpose()?;
+    let amount = if let Some(link) = payment {
+        let (unit, paid) = link.entry.purchase().ok_or("payment_unavailable")?;
+        let share = money::shared_cost(paid, link.diners, 1, 0).ok_or("invalid_payment")?;
+        if basis.currency != Some(unit) {
+            return Err("payment_portion_mismatch".into());
+        }
+        match supplied {
+            Some(food) if food <= i128::from(share) => food,
+            None if link.diners == 1 && !link.delivery => i128::from(paid),
+            _ => return Err("payment_portion_mismatch".into()),
+        }
+    } else {
+        supplied.ok_or("invalid_portion")?
+    };
+    let numerator = amount * i128::from(basis.basis_grams) * 10;
     let tenths = u32::try_from((numerator + price / 2) / price).map_err(|_| "invalid_portion")?;
     let foods = row
         .pointer_mut("/meal/foods")
@@ -818,38 +839,44 @@ fn apply_records(
         .iter_mut()
         .enumerate()
     {
-        if let Some(basis) = row
-            .as_object_mut()
-            .and_then(|o| o.remove("weighed_portion"))
+        let fields = row.as_object_mut().ok_or("invalid_tool_arguments")?;
+        let basis = fields.remove("weighed_portion");
+        let payment = if let Some(link) = fields.remove("existing_payment").filter(|v| !v.is_null())
         {
-            weigh_portion(row, basis)?;
-        }
-        let Some(link) = row
-            .as_object_mut()
-            .and_then(|o| o.remove("existing_payment"))
-            .filter(|v| !v.is_null())
-        else {
-            continue;
+            if row["kind"] != "meal" {
+                return Err("invalid_tool_arguments".into());
+            }
+            let link: Link = serde_json::from_value(link).map_err(|_| "invalid_tool_arguments")?;
+            if !used.insert(link.id.clone()) {
+                return Err("duplicate_payment_link".into());
+            }
+            Some(PaymentProposal::prepare(
+                &link.id,
+                link.diners,
+                link.delivery,
+            )?)
+        } else {
+            None
         };
-        if row["kind"] != "meal" {
-            return Err("invalid_tool_arguments".into());
+        if let Some(basis) = basis {
+            weigh_portion(row, basis, payment.as_deref())?;
         }
-        let link: Link = serde_json::from_value(link).map_err(|_| "invalid_tool_arguments")?;
-        if !used.insert(link.id.clone()) {
-            return Err("duplicate_payment_link".into());
+        if let Some(link) = payment {
+            links.push((i, link));
         }
-        links.push((i, link));
     }
     record_proposal::apply_with_images(&proposal, draft, images, &owner.text)?;
     for (i, link) in links {
+        if draft.records.iter().any(|record| match record {
+            Record::Money { day, draft, .. } => link.matches_expense(*day, draft),
+            _ => false,
+        }) {
+            return Err("payment_already_in_batch".into());
+        }
         let Some(Record::Meal { payment, .. }) = draft.records.get_mut(i) else {
             return Err("invalid_tool_arguments".into());
         };
-        *payment = Some(PaymentProposal::prepare(
-            &link.id,
-            link.diners,
-            link.delivery,
-        )?);
+        *payment = Some(link);
     }
     Ok(())
 }
@@ -1420,5 +1447,41 @@ mod tests {
         });
         assert!(with.iter().any(|t| t.name == "revise_record"));
         assert!(with.iter().any(|t| t.name == "propose_record"));
+    }
+}
+
+#[cfg(test)]
+mod portion_tests {
+    use super::*;
+    use crate::features::dining::{PaymentProposal, tests::payment};
+
+    #[test]
+    fn weighed_food_respects_linked_currency_fees_and_shares() {
+        let mut link = PaymentProposal {
+            entry: payment("2026-12-24".parse().unwrap()),
+            delivery: true,
+            diners: 2,
+        };
+        let mut row = json!({"kind":"meal","meal":{"foods":[{"grams":100}]}});
+        let mut basis = json!({"currency":"CNY","price":"4","basis_grams":100});
+        assert!(weigh_portion(&mut row, basis.clone(), Some(&link)).is_err());
+        basis["amount"] = json!("5.02");
+        assert!(weigh_portion(&mut row, basis.clone(), Some(&link)).is_err());
+        basis["amount"] = json!("4.80");
+        weigh_portion(&mut row, basis.clone(), Some(&link)).unwrap();
+        assert_eq!(row["meal"]["foods"][0]["grams"], 120.0);
+        basis["currency"] = json!("USD");
+        assert!(weigh_portion(&mut row, basis, Some(&link)).is_err());
+        link.diners = 1;
+        let basis = json!({"currency":"CNY","price":"4","basis_grams":100});
+        assert!(weigh_portion(&mut row, basis.clone(), Some(&link)).is_err());
+        assert!(weigh_portion(&mut row, basis, None).is_err());
+        weigh_portion(
+            &mut row,
+            json!({"amount":"18","price":"4","basis_grams":100}),
+            None,
+        )
+        .unwrap();
+        assert_eq!(row["meal"]["foods"][0]["grams"], 450.0);
     }
 }

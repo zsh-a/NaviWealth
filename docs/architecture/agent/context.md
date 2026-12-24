@@ -14,6 +14,8 @@ Changing history scope rotates the segment. Narrower access excludes segments cr
 
 ## Selecting evidence
 
+Shared context shows submitted references, available memory revisions and up to 16 distinct skill or record lookups per turn. Store the skill title and revision or record kind and day, not another copy of the results. On retry rebuild these receipts for the new attempt.
+
 An empty composer can inherit a page, selected report or record. The owner can remove it, choose one period or report and attach up to four references. Message excerpts exclude images and folded content. Save selection at Send. Late results cannot add evidence to a submitted request.
 
 - **Date:** starting from Records carries the selected day into the message and any retry. Keep unrelated drafts separate. If the model proposes a different day, resolve it per row before confirmation.

@@ -13,11 +13,11 @@ use crate::{
         database::{self as db, Store},
     },
 };
-pub(crate) use batch::saved_security_id;
 pub use batch::{
     CaptureIssue, CaptureUndo, book_balance, price_security_name, record_issue,
     trade_security_name, undo,
 };
+pub(crate) use batch::{matching_trade, saved_security_id};
 use navi_finance::journal::{Entry, Source};
 use nsh_core::prelude::*;
 use rusqlite::params;

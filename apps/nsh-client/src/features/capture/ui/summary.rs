@@ -159,13 +159,6 @@ pub fn records(
                                 }
                             }),
                     )
-                    .child(match record {
-                        Record::Meal {
-                            payment: Some(link),
-                            ..
-                        } => Some(payment_review(link, index, editable, live, input, error)),
-                        _ => None,
-                    })
                     .child(record_view(
                         draft,
                         record,
@@ -174,6 +167,21 @@ pub fn records(
                         editable,
                         &mut sources,
                     ))
+                    .child(match record {
+                        Record::Meal {
+                            payment: Some(link),
+                            ..
+                        } => Some(
+                            payment_review(link, index, editable, live, input, error)
+                                .into_element(),
+                        ),
+                        Record::Meal {
+                            day, payment: None, ..
+                        } if editable && !batch && draft.extension_origin.is_none() => {
+                            payment_picker(*day, live, input, error)
+                        }
+                        _ => None,
+                    })
                     .child(photo_links(draft, index, editable, live, input, error))
                     .child(
                         draft
@@ -256,6 +264,103 @@ fn photo_links(
     )
 }
 
+/// A local fallback when a photo or the conversation didn't identify a payment.
+/// Choosing edits only this single-meal draft; the save transaction rechecks the snapshot.
+fn payment_picker(
+    day: navi_health::meal::Day,
+    live: Signal<Draft>,
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+) -> Option<AnyElement> {
+    use crate::{
+        features::{
+            dining,
+            finance::ui::{currency, transactions::transaction_title},
+        },
+        i18n::catalog::copy,
+        ui::surface,
+    };
+    let entries = finance::transactions_snapshot();
+    let bills = dining::bills_in_window(day, day).ok()?;
+    let mut available = dining::purchases(&entries, day)
+        .rev()
+        .filter(|t| !bills.contains_key(&t.id))
+        .peekable();
+    available.peek()?;
+    let open = signal(false);
+    let choices = view().children(available.take(6).map(|entry| {
+        let expected = entry.clone();
+        let (unit, paid) = entry.purchase().expect("purchase candidate");
+        let title = transaction_title(entry);
+        let label = if entry.time_unknown {
+            title
+        } else {
+            format!("{:02}:{:02} · {title}", entry.at.hour(), entry.at.minute())
+        };
+        surface::row_button(move || {
+            let mut next = live.get_untracked();
+            if next.status != Status::Ready
+                || next.pending_ask_user().is_some()
+                || next.extension_origin.is_some()
+            {
+                return;
+            }
+            let [
+                Record::Meal {
+                    day: current,
+                    payment,
+                    ..
+                },
+            ] = next.records.as_mut_slice()
+            else {
+                return;
+            };
+            if *current != day || payment.is_some() {
+                return;
+            }
+            let Some(link) = dining::PaymentProposal::prepare(&expected.id, 1, false)
+                .ok()
+                .filter(|p| p.entry == expected)
+            else {
+                error.set(Some(
+                    copy(
+                        "Payment changed. Review the payment again.",
+                        "付款已变更，请重新核对。",
+                    )
+                    .into(),
+                ));
+                return;
+            };
+            *payment = Some(link);
+            next.correction = input.get_untracked();
+            super::evidence::save_approval(next, live, error);
+        })
+        .min_h(px(48.))
+        .gap_2()
+        .child(
+            text(label)
+                .typo(Type::Callout)
+                .text_color(color::ink())
+                .flex_1(),
+        )
+        .child(
+            text(currency::format(paid, unit))
+                .typo(Type::Amount)
+                .text_color(color::accent_ink()),
+        )
+    }));
+    Some(
+        surface::reveal(
+            open,
+            choices,
+            surface::disclosure(open, || {
+                copy("Link a payment · 1 diner", "关联付款 · 单人用餐").into()
+            }),
+        )
+        .into_element(),
+    )
+}
+
 fn payment_review(
     link: &crate::features::dining::PaymentProposal,
     index: usize,
@@ -274,25 +379,42 @@ fn payment_review(
         .purchase()
         .map(|(unit, paid)| currency::format(paid, unit))
         .unwrap_or_default();
-    let summary = format!(
-        "{} · {} · {}\n{} · {} {}{}",
-        copy("Link existing payment", "关联已有付款"),
-        transaction_title(&link.entry),
-        amount,
-        link.entry.at.date(),
-        link.diners,
-        copy("diners", "人分摊"),
-        if link.delivery {
-            copy(" · Delivery", " · 外卖")
-        } else {
-            ""
-        }
+    let mut detail = format!(
+        "{} · {}",
+        copy("Linked payment", "关联付款"),
+        link.entry.at.date()
     );
+    if link.diners > 1 {
+        detail.push_str(&format!(" · {} {}", link.diners, copy("diners", "人分摊")));
+    }
+    if link.delivery {
+        detail.push_str(copy(" · Delivery", " · 外卖"));
+    }
     view()
         .gap_1()
-        .child(text(summary).typo(Type::Body).text_color(color::ink()))
+        .child(hairline(0.0))
+        .child(text(detail).typo(Type::Subhead).text_color(color::muted()))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    text(transaction_title(&link.entry))
+                        .typo(Type::Callout)
+                        .text_color(color::ink())
+                        .flex_1(),
+                )
+                .child(
+                    text(amount)
+                        .typo(Type::Amount)
+                        .tabular_nums()
+                        .text_color(color::ink()),
+                ),
+        )
         .child(editable.then(|| {
             crate::ui::Btn::ghost()
+                .size(crate::ui::Size::Small)
                 .label(|| copy("Remove payment link", "移除付款关联").into())
                 .on_press(move || {
                     let mut next = live.get_untracked();
@@ -309,6 +431,7 @@ fn payment_review(
                     next.correction = input.get_untracked();
                     super::evidence::save_approval(next, live, error);
                 })
+                .self_start()
         }))
 }
 
@@ -782,6 +905,12 @@ fn record_view(
             ..
         } => {
             let total = navi_health::nutrition::total(&estimate.foods);
+            let estimate_hint = if estimate.foods.len() > 1 {
+                let grams = estimate.foods.iter().map(|food| food.grams).sum();
+                format!("{} g · {}", format::grams(grams), s().estimate_hint)
+            } else {
+                s().estimate_hint.to_owned()
+            };
             view()
                 .gap_2()
                 .child(
@@ -839,7 +968,7 @@ fn record_view(
                         .text_color(color::muted())
                 }))
                 .child(
-                    text(|| s().estimate_hint)
+                    text(estimate_hint)
                         .typo(Type::Subhead)
                         .text_color(color::muted()),
                 )

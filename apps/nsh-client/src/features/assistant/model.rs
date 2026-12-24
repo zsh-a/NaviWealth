@@ -333,6 +333,33 @@ pub struct RunMetrics {
     pub first_text_ms: Option<u64>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordKind {
+    Meal,
+    Receipt,
+    Trade,
+    Activity,
+}
+
+impl RecordKind {
+    pub fn label(self) -> String {
+        match self {
+            Self::Meal => super::copy("Meal", "餐食"),
+            Self::Receipt => super::copy("Receipt", "消费小票"),
+            Self::Trade => super::copy("Trade", "证券交易"),
+            Self::Activity => super::copy("Activity", "运动与摄入"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum ContextSource {
+    Skill(super::studio::skills::Run),
+    Records(RecordKind, Day),
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Message {
@@ -358,6 +385,8 @@ pub struct Message {
     pub lens: Option<crate::features::assistant::studio::Lens>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recalled: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retrieved: Vec<ContextSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_context: Option<crate::features::assistant::context::Selection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

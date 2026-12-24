@@ -866,16 +866,45 @@ fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -
 #[test]
 fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
+    use navi_finance::{
+        account::{Account, AccountKind, defaults},
+        journal::{self, Entry, Source},
+        repository,
+    };
+    let (app, _) = start_in(Some(dir.path()), vec![], None);
+    drop(app);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    for (id, payee, amount) in [("cafeteria", "公司食堂", 1800), ("other", "便利店", 1800)] {
+        let entry = Entry {
+            id: id.into(),
+            at: today().0.at(12, 1, 0, 0),
+            payee: payee.into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        repository::save(
+            &db,
+            &journal::spend(entry, &cash, &defaults::expense("餐饮"), amount).unwrap(),
+        )
+        .unwrap();
+    }
     let memory = "公司食堂称重餐食，每100克4元，按支出金额计算重量。";
     let skill = "按食堂单价分配菜品重量。";
     let proposal = json!({"text":"18 / 4 × 100 g","records":[{
         "kind":"meal","day":today(),"slot":"lunch","images":[1],
-        "weighed_portion":{"amount":"18.00","price":"4","basis_grams":100},
+        "existing_payment":{"id":"cafeteria","diners":1,"delivery":false},
+        "weighed_portion":{"currency":"CNY","price":"4","basis_grams":100},
         "meal":{"title":"Lunch","foods":[
             {"name":"Rice","grams":120,"per_100g":{"kcal":130,"protein":2,"carbs":28,"fat":0}},
             {"name":"Greens","grams":80,"per_100g":{"kcal":30,"protein":2,"carbs":4,"fat":1}}
         ]}
     }]});
+    let mut duplicate = proposal.clone();
+    duplicate["records"].as_array_mut().unwrap().push(json!({
+        "kind":"money","day":today(),"money":{"kind":"expense","amount":"18.00","currency":"CNY",
+        "account":null,"other_account":null,"category":"支出:餐饮","time":null,"payee":"公司食堂","note":""}
+    }));
     let provider = Provider::new(vec![
         Reply::Tool("save", "propose_memory", json!({"text":memory})),
         Reply::Text("Review memory."),
@@ -889,14 +918,31 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
         Reply::Tool(
             "discover",
             "find_actions",
-            json!({"scope":"tools","query":"propose_record","task":"公司食堂 午餐 餐食 称重 单价"}),
+            json!({"scope":"tools","query":"propose_record","related":{"kind":"meal","merchant":"公司食堂"}}),
         ),
         Reply::Tool(
             "repeat",
             "find_actions",
             json!({"scope":"tools","query":"propose_record","task":"公司食堂 午餐 餐食 称重 单价"}),
         ),
+        Reply::Tool("duplicate", "propose_record", duplicate),
         Reply::Tool("meal", "propose_record", proposal),
+        Reply::Tool(
+            "receipts",
+            "find_actions",
+            json!({"scope":"tools","query":"read_records","related":{"kind":"receipt","currency":"CNY","amount":"18"}}),
+        ),
+        Reply::Tool(
+            "remaining",
+            "find_actions",
+            json!({"scope":"tools","query":"read_records","related":{"kind":"meal"}}),
+        ),
+        Reply::Tool(
+            "activity",
+            "find_actions",
+            json!({"scope":"tools","query":"read_records","related":{"kind":"activity"}}),
+        ),
+        Reply::Text("Checked records."),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
@@ -917,7 +963,12 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     app.press_ready("label:Send message")?;
     app.wait_for("Review before saving")?;
     let requests = provider.requests();
-    assert_eq!(requests.len(), 8);
+    assert_eq!(requests.len(), 9);
+    assert!(
+        requests[8]["messages"]
+            .to_string()
+            .contains("payment_already_in_batch")
+    );
     let discovery = requests[6]["messages"]
         .as_array()
         .unwrap()
@@ -925,6 +976,11 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
         .find(|m| m["role"] == "tool" && m["tool_call_id"] == "discover")
         .unwrap();
     let result: Value = serde_json::from_str(discovery["content"].as_str().unwrap()).unwrap();
+    assert_eq!(result["related_records"]["total"], 1);
+    let meal = &result["related_records"]["purchases"][0];
+    assert_eq!(meal["id"], "cafeteria");
+    assert_eq!(meal["amount"], "18.00");
+    assert_eq!(meal["can_link"], true);
     assert_eq!(result["related_skill"]["prompt"], skill);
     assert_eq!(result["related_memories"][0]["text"], memory);
     let repeated = requests[7]["messages"]
@@ -937,13 +993,55 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     assert_eq!(page["tools"][0]["name"], "propose_record");
     assert!(page.get("related_skill").is_none());
     assert_eq!(page["related_memories"], json!([]));
+    app.wait_for("text:/^450 g · /")?;
+    app.wait_for("text:Remove payment link")?;
+    let links = || {
+        db.query_row(
+            "SELECT count(*) FROM meal_payments WHERE transaction_id='cafeteria'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(links(), 0);
     assert!(stored_meals(dir.path()).is_empty());
     app.press_ready("text:Confirm and save")?;
     app.wait_for("Saved 1 record")?;
+    assert_eq!(links(), 1);
+    assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     let meals = stored_meals(dir.path());
     assert_eq!(meals.len(), 1);
     assert_eq!(meals[0]["foods"][0]["grams"], 270.0);
     assert_eq!(meals[0]["foods"][1]["grams"], 180.0);
+    send(&mut app, "Check today's receipts and intake.")?;
+    app.wait_for("Checked records.")?;
+    let requests = provider.requests();
+    let last = requests.last().unwrap()["messages"].as_array().unwrap();
+    let related = |id: &str| {
+        let msg = last
+            .iter()
+            .find(|m| m["role"] == "tool" && m["tool_call_id"] == id)
+            .unwrap();
+        let result: Value = serde_json::from_str(msg["content"].as_str().unwrap()).unwrap();
+        result["related_records"].clone()
+    };
+    let receipts = related("receipts");
+    assert_eq!(receipts["total"], 2);
+    assert!(
+        receipts["purchases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == "cafeteria" && r["can_link"] == false)
+    );
+    let remaining = related("remaining");
+    assert_eq!(remaining["total"], 1);
+    assert_eq!(remaining["purchases"][0]["id"], "other");
+    let activity = related("activity");
+    assert_eq!(activity["recorded_meals"], 1);
+    assert_eq!(activity["recorded_kcal"], 405.0);
+    assert_eq!(activity["weight_kg"], Value::Null);
+    assert_eq!(activity["total_burned_kcal"], Value::Null);
     Ok(())
 }
 
@@ -1611,5 +1709,34 @@ fn local_spending_defaults_do_not_crowd_out_or_leak_into_sleep_context() -> Resu
     assert!(request.contains("Short replies"));
     assert!(!request.contains("Leave my apartment out"));
     assert!(!request.contains("Skip flights"));
+    Ok(())
+}
+
+#[test]
+fn recurring_correction_requires_two_owner_turns_and_confirmation() -> Result<(), String> {
+    let correction = "Use cooked rice weight";
+    let suggestion = json!({"text":correction,"corrections":[correction,correction]});
+    let provider = Provider::new(vec![
+        Reply::Tool("single", "propose_memory", suggestion.clone()),
+        Reply::Text("Adjusted lunch."),
+        Reply::Tool("again", "propose_memory", suggestion),
+        Reply::Text("Adjusted dinner."),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Use cooked rice weight for lunch.")?;
+    app.wait_for("Adjusted lunch.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    assert!(
+        provider.requests()[1]["messages"]
+            .to_string()
+            .contains("invalid_tool_arguments")
+    );
+    send(&mut app, "Use cooked rice weight for dinner too.")?;
+    app.wait_for("Adjusted dinner.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Save memory")?;
+    app.wait_for("Memory saved")?;
     Ok(())
 }

@@ -118,6 +118,17 @@ pub(crate) fn bills_in_window(
         .map_err(|e| e.to_string())
 }
 
+pub(crate) fn purchases(
+    entries: &[Transaction],
+    day: navi_health::meal::Day,
+) -> impl DoubleEndedIterator<Item = &Transaction> {
+    let start = entries.partition_point(|t| t.at.date() < day.0);
+    let end = entries.partition_point(|t| t.at.date() <= day.0);
+    entries[start..end]
+        .iter()
+        .filter(|t| t.purchase().is_some())
+}
+
 /// Only the host supplies the transaction snapshot; a tool supplies an ID.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -132,6 +143,30 @@ impl PaymentProposal {
         (1..=99).contains(&self.diners)
             && !self.entry.id.is_empty()
             && self.entry.purchase().is_some()
+    }
+
+    /// Never charge a matching purchase again alongside its own meal link.
+    pub(crate) fn matches_expense(
+        &self,
+        day: navi_health::meal::Day,
+        draft: &navi_finance::recognition::MoneyDraft,
+    ) -> bool {
+        use navi_finance::{money, recognition::Kind};
+        let Some((unit, paid)) = self.entry.purchase() else {
+            return false;
+        };
+        let same_account = draft
+            .account
+            .as_ref()
+            .is_some_and(|account| self.entry.amount_in(account) == -paid);
+        let payee = draft.payee.trim();
+        let same_merchant =
+            !payee.is_empty() && payee.eq_ignore_ascii_case(self.entry.payee.trim());
+        draft.kind == Kind::Expense
+            && day.0 == self.entry.at.date()
+            && draft.currency == unit.code()
+            && draft.amount.as_deref().and_then(|s| money::parse(s, false)) == Some(paid)
+            && (same_account || same_merchant)
     }
 
     pub(crate) fn prepare(id: &str, diners: u16, delivery: bool) -> Result<Box<Self>, String> {

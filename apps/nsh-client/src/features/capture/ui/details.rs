@@ -271,7 +271,22 @@ pub(super) fn extended(
 
 pub(super) fn issue(draft: &Draft, index: usize) -> Option<impl IntoElement> {
     use capture::CaptureIssue::*;
-    let label = match capture::record_issue(draft, index)? {
+    let issue = capture::record_issue(draft, index);
+    if issue.is_none()
+        && draft.status == crate::features::capture::model::Status::Ready
+        && matches!(draft.records.get(index), Some(Record::Trade { .. }))
+        && capture::matching_trade(draft, index)
+    {
+        return Some(
+            text(copy(
+                "A matching trade exists on this day. Check before saving.",
+                "当天已有相同交易，请核对后再保存。",
+            ))
+            .typo(Type::Subhead)
+            .text_color(color::caution()),
+        );
+    }
+    let label = match issue? {
         UnknownSecurity => copy(
             "Use an existing holding or an exact listing ticker and its currency.",
             "请补充已有持仓名称，或准确的证券代码及其币种。",

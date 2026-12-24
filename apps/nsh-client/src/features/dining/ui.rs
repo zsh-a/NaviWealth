@@ -316,14 +316,7 @@ pub(crate) fn links(
                         pairs.push(pair(t));
                     }
                 } else if manage {
-                    let start = entries.partition_point(|t| t.at.date() < day.0);
-                    candidates.extend(
-                        entries[start..]
-                            .iter()
-                            .take_while(|t| t.at.date() == day.0)
-                            .filter(|t| t.purchase().is_some())
-                            .map(pair),
-                    );
+                    candidates.extend(super::purchases(&entries, day).map(pair));
                 }
             }
             Detail::Transaction(id) => {

@@ -74,6 +74,23 @@ pub(super) fn menu(
         if let Some(selection) = &owner.turn_context {
             sources.extend_from_slice(&selection.notes);
         }
+        for source in &owner.retrieved {
+            use assistant::model::ContextSource;
+            sources.push(match source {
+                ContextSource::Skill(run) => {
+                    let Some(source) = &run.source else { continue };
+                    format!(
+                        "{} · {} v{}",
+                        copy("Skill", "技能"),
+                        run.title,
+                        source.version
+                    )
+                }
+                ContextSource::Records(kind, day) => {
+                    format!("{} · {} · {day}", copy("Checked", "已查询"), kind.label())
+                }
+            });
+        }
         if !owner.recalled.is_empty() {
             sources.extend(
                 assistant::memories()

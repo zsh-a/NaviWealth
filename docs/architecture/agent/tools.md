@@ -13,6 +13,16 @@ call_tool({"name":"read_records","arguments":{"kind":"trades"}})
 
 An exact target name loads only that definition. Otherwise use keywords or browse with `offset` and the returned `next_offset`. Each page includes up to eight tools within a 48,000-byte entry budget. Check `parameters` for the input shape and `ends_turn` for calls that wait for the owner on success. When there are at most 64 targets, the dispatcher includes their names as a hint. Larger offers use the same lookup and invocation without embedding the name list.
 
+### Check a photo against saved records
+
+```text
+find_actions({"scope":"tools","query":"propose_record","task":"公司食堂 称重午餐","related":{"kind":"meal","merchant":"公司食堂"}})
+```
+
+A validated `related` filter can trigger skill and memory retrieval even without a separate `task`, including on a photo-only turn. With `read_records` offered, `related_records` returns same-day leads (`day` defaults to today). Meals exclude linked purchases; receipts include them. Match an optional merchant substring or exact major-unit `amount` with `currency`. For `trade`, supply a security ID, name or bound ticker. Each list returns at most six entries plus its total. For `activity`, compare logged meal totals, weight and wearable observations. Do not infer identity from timing or turn missing readings into zero.
+
+Use `ask_user` for ambiguous matches. On a meal, `existing_payment` references a saved ID, diner count and delivery flag. For single-diner, wholly weighed dine-in food, `weighed_portion` can omit amount and use the purchase snapshot. Include currency, price and basis grams. For delivery, shared bills or mixed prices, supply the actual weighed food charge, no more than the owner's share. A link is only committed with the meal after confirmation and a fresh payment check.
+
 ## From proposal to write
 
 | Request | What the host checks |

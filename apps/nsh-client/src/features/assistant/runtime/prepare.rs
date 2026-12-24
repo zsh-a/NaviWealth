@@ -121,6 +121,15 @@ pub(super) fn submit(
         let prior_id = attempt.id.clone();
         let images = owner.request_images.clone();
         session.editing_capture = owner.editing_capture.clone();
+        if let Some(turn) = session
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|m| m.role == Role::User)
+        {
+            turn.retrieved.clear();
+            turn.recalled.clear();
+        }
         // A failure during summarization may leave no native suffix at all.
         let turn = session.history.split_off(start);
         if !turn.is_empty() {

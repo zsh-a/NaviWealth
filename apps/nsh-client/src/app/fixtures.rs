@@ -239,3 +239,34 @@ pub(super) fn seed_investments(with_bars: bool) {
         crate::features::finance::market::reload_prices().unwrap();
     }
 }
+
+pub(super) fn seed_meal_payment() {
+    use crate::features::{
+        assistant,
+        capture::{record_proposal, workflow},
+    };
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+    };
+    let day = clock::today();
+    let wallet = Account::parse("资产:Wallet").unwrap();
+    for (i, payee) in ["Company canteen", "Coffee shop"].into_iter().enumerate() {
+        let entry = Entry {
+            id: format!("test-lunch-{i}"),
+            at: day.0.at(12, i as i8, 0, 0),
+            payee: payee.into(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        finance::save(journal::spend(entry, &wallet, &defaults::expense("餐饮"), 1800).unwrap())
+            .unwrap();
+    }
+    let mut draft = workflow::new();
+    let proposal = serde_json::json!({"text":"Rice for lunch","records":[{"kind":"meal","day":day,"slot":"lunch","meal":{"title":"Rice","foods":[
+        {"name":"Rice","grams":150,"per_100g":{"kcal":130,"protein":2,"carbs":28,"fat":0}}]}}]});
+    record_proposal::apply_with_images(&proposal, &mut draft, &[], "Rice for lunch").unwrap();
+    let id = draft.id.clone();
+    workflow::put(draft).unwrap();
+    assistant::ui::open_capture_session(&id).unwrap();
+}

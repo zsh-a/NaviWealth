@@ -1,3 +1,4 @@
+use super::super::model::ContextSource;
 use super::*;
 
 /// Per attempt, not per message: retries rebuild the prompt and must not
@@ -11,6 +12,7 @@ pub(crate) struct Resolver {
     skills: Vec<studio::skills::Revision>,
     pub needs_task: bool,
     text: Option<String>,
+    references: Vec<String>,
 }
 
 impl Resolver {
@@ -41,6 +43,12 @@ impl Resolver {
                 .filter_map(|s| s.source.clone())
                 .collect(),
             needs_task: available || (owner.skill.is_none() && !workspace.skills.is_empty()),
+            references: owner
+                .lens
+                .iter()
+                .chain(&owner.references)
+                .map(studio::Lens::title)
+                .collect(),
             text: (available || !workspace.skills.is_empty()).then(|| owner.text.trim().into()),
         }
     }
@@ -66,25 +74,52 @@ impl Resolver {
     ) -> Result<Value, String> {
         let mut filters = args.clone();
         let task = filters.as_object_mut().and_then(|o| o.remove("task"));
+        let related = filters.as_object_mut().and_then(|o| o.remove("related"));
         let mut page = assistant_tools::discover(&filters, tools)?;
-        let mut query = if let Some(task) = task {
-            task.as_str()
+        let mut query = match task {
+            Some(task) => task
+                .as_str()
                 .map(str::trim)
                 .filter(|q| valid_query(q) && q.chars().count() <= 120)
                 .ok_or("invalid_tool_arguments")?
-                .to_owned()
-        } else if self.needs_task
-            && let Some(text) = &self.text
-            && valid_query(text)
-            && matches!(
-                filters["query"].as_str(),
-                Some("propose_record" | "revise_record")
-            )
-        {
-            text.clone()
-        } else {
-            return Ok(page);
+                .to_owned(),
+            None => String::new(),
         };
+        let mut sources = Vec::new();
+        if let Some(request) = related {
+            if !tools.iter().any(|t| t.name == "read_records") {
+                return Err("unknown_tool".into());
+            }
+            let (records, source, topic) = assistant_tools::related::lookup(request)?;
+            page["related_records"] = records;
+            sources.push(source);
+            query.push(' ');
+            query.push_str(topic.trim());
+        }
+        if query.is_empty()
+            && !(self.needs_task
+                && matches!(
+                    filters["query"].as_str(),
+                    Some("propose_record" | "revise_record")
+                ))
+        {
+            return Ok(page);
+        }
+        // Only owner inputs and validated tool filters may steer retrieval.
+        // Never turn a ledger note or a tool response into a search instruction.
+        for clue in self.text.iter().chain(&self.references) {
+            if !clue.is_empty()
+                && !query.contains(clue)
+                && query.len() + clue.len() < MAX_QUERY_BYTES
+            {
+                query.push(' ');
+                query.push_str(clue);
+            }
+        }
+        let mut query = query.trim().to_owned();
+        if !valid_query(&query) {
+            return Ok(page);
+        }
         let (_, workspace) = studio::run_workspace(session)?;
         if !workspace.skills.is_empty() {
             let labels: Vec<_> = workspace
@@ -96,7 +131,10 @@ impl Resolver {
             let hits = blocking(move || observations(&topic, &labels))
                 .await
                 .map_err(|_| "assistant_memory_model")??;
-            if cancel.is_cancelled() {
+            if cancel.is_cancelled()
+                || !state().with_untracked(|s| s.is_running(session, generation))
+                || studio::run_workspace(session)?.1.skills != workspace.skills
+            {
                 return Err("assistant_cancelled".into());
             }
             if let Some(&i) = hits.first() {
@@ -108,6 +146,10 @@ impl Resolver {
                 }
                 if !self.skills.contains(&skill.revision()) {
                     page["related_skill"] = json!({"title":title,"prompt":skill.current.prompt,"version":skill.version,"id":skill.id});
+                    sources.push(ContextSource::Skill(studio::skills::Run {
+                        title: title.clone(),
+                        source: Some(skill.revision()),
+                    }));
                     self.skills.push(skill.revision());
                 }
             }
@@ -117,6 +159,15 @@ impl Resolver {
                 .search(session, Lookup::Task(query), generation, cancel)
                 .await?;
         }
+        mutate_session(session, |s| {
+            if let Some(m) = s.messages.iter_mut().rev().find(|m| m.id == self.owner) {
+                for source in sources {
+                    if m.retrieved.len() < 16 && !m.retrieved.contains(&source) {
+                        m.retrieved.push(source);
+                    }
+                }
+            }
+        });
         self.needs_task = false;
         Ok(page)
     }

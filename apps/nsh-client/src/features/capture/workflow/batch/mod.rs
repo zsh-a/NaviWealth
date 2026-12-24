@@ -212,6 +212,24 @@ fn resolved_trade(draft: &Draft, i: usize, book: &Book) -> Option<(Security, Tra
     Some((security, t))
 }
 
+/// Separate fills can be identical, so flag a match without blocking the owner.
+pub(crate) fn matching_trade(draft: &Draft, index: usize) -> bool {
+    let book = finance::holdings_snapshot();
+    let Some((_, candidate)) = resolved_trade(draft, index, &book) else {
+        return false;
+    };
+    book.trades.iter().any(|t| {
+        t.security == candidate.security
+            && t.at.date() == candidate.at.date()
+            && t.kind == candidate.kind
+            && t.quantity == candidate.quantity
+            && t.price == candidate.price
+            && t.amount == candidate.amount
+            && t.fee == candidate.fee
+            && t.cash == candidate.cash
+    })
+}
+
 /// Money drafts may propose a new account; trades and balance checks refer to saved accounts.
 pub(crate) fn accepts_account(record: &Record, destination: bool, account: &Account) -> bool {
     if !account.is_cash() || finance::archived_accounts().contains(account) {

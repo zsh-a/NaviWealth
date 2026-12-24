@@ -109,6 +109,9 @@ fn valid_message_shape(message: &Message) -> bool {
             .skill
             .as_ref()
             .is_some_and(|s| message.role != Role::User || !s.valid())
+        || message.retrieved.len() > 16
+        || (!message.retrieved.is_empty() && message.role != Role::User)
+        || message.retrieved.iter().any(|v| matches!(v, super::model::ContextSource::Skill(run) if !run.valid() || run.source.is_none()))
         || message.recalled.iter().any(|id| !valid_id(id))
         || message
             .lens

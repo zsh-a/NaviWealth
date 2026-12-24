@@ -1969,6 +1969,20 @@ fn app_actions_investment_plan_binds_local_references_and_replays_cost() -> Resu
         Reply::Text("Review investments."),
         Reply::Tool("read", "read_records", json!({"kind":"trades"})),
         Reply::Text("Read the trades."),
+        Reply::Tool(
+            "match",
+            "find_actions",
+            json!({"scope":"tools","query":"propose_record",
+            "related":{"kind":"trade","security":"Updated Fund","currency":"CNY"}}),
+        ),
+        Reply::Tool(
+            "trade",
+            "propose_record",
+            json!({"text":"Another fill","records":[
+                {"kind":"trade","day":today(),"trade":{"security":"Updated Fund","currency":"CNY","kind":"buy",
+                 "quantity":"10","unit_price":"12.345","fee":"0.65","amount":null,"cash":"资产:Broker"}}
+            ]}),
+        ),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -2033,6 +2047,23 @@ fn app_actions_investment_plan_binds_local_references_and_replays_cost() -> Resu
             .to_string()
             .contains("12.345")
     );
+    app.wait_for_gone("text:Stop", GONE)?;
+    send(&mut app, "Prepare another identical fill for review.")?;
+    app.wait_for("text:/A matching trade exists/")?;
+    let requests = provider.requests();
+    let msg = requests.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool" && m["tool_call_id"] == "match")
+        .unwrap();
+    let result: Value = serde_json::from_str(msg["content"].as_str().unwrap()).unwrap();
+    assert_eq!(result["related_records"]["total"], 1);
+    assert_eq!(
+        result["related_records"]["trades"][0]["id"],
+        book.trades[0].id
+    );
+    assert_eq!(store::load(&db).unwrap().trades.len(), 1);
     Ok(())
 }
 
