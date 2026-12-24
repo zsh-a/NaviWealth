@@ -147,19 +147,25 @@ fn summary(data: &Usage) -> impl IntoElement {
         color::line_strong(),
     ];
     let total = data.total();
-    surface::group()
+    let categories: Vec<_> = (0..amounts.len()).filter(|&i| amounts[i] > 0).collect();
+    let label = match categories.as_slice() {
+        [only] => titles[*only],
+        _ => copy("On this phone", "本机数据占用"),
+    };
+    let header = surface::group()
         .p_4()
         .gap_3()
-        .child(
-            text(copy("On this phone", "本机数据占用"))
-                .typo(Type::Callout)
-                .text_color(color::muted()),
-        )
+        .child(text(label).typo(Type::Callout).text_color(color::muted()))
         .child(
             text(size(total))
+                .tabular_nums()
                 .typo(Type::Display)
                 .text_color(color::ink()),
-        )
+        );
+    if categories.len() < 2 {
+        return header;
+    }
+    header
         .child(
             view()
                 .flex_row()
@@ -168,7 +174,7 @@ fn summary(data: &Usage) -> impl IntoElement {
                 .rounded_full()
                 .overflow_hidden()
                 .mb_2()
-                .children((0..3).filter(move |&i| amounts[i] > 0).map(move |i| {
+                .children(categories.iter().copied().map(move |i| {
                     view()
                         .h_full()
                         .w(px(0.))
@@ -176,7 +182,7 @@ fn summary(data: &Usage) -> impl IntoElement {
                         .bg(colors[i])
                 })),
         )
-        .children((0..3).map(move |i| {
+        .children(categories.into_iter().map(move |i| {
             view()
                 .flex_row()
                 .items_center()
@@ -313,19 +319,18 @@ fn status() -> impl IntoElement {
                             .on_press(jobs::stop)
                     })),
             )
-            .child(matches!(stage, Phase::Analyzing | Phase::Work(_)).then(|| {
-                view()
-                    .h(px(5.))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(color::track())
-                    .child(view().h_full().bg(color::accent()).w(move || {
-                        relative(jobs::progress().with(|p| {
-                            p.as_ref()
-                                .map_or(0., |p| p.done as f32 / p.total.max(1) as f32)
-                        }))
-                    }))
-            }))
+            .child(crate::ui::feedback::task_progress(
+                move || label,
+                move || {
+                    jobs::progress().with(|p| {
+                        p.as_ref()
+                            .filter(|p| {
+                                p.total > 0 && matches!(p.phase, Phase::Analyzing | Phase::Work(_))
+                            })
+                            .map(|p| 100. * p.done as f32 / p.total as f32)
+                    })
+                },
+            ))
             .into_element()
     })
 }

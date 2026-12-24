@@ -763,7 +763,8 @@ fn auto_record_only_new_known_captures_and_undo_to_review() -> Result<(), String
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Enable".into()));
     app.press_ready("text:Auto-record known payments")?;
     app.wait_for("text:/^Only confirmed accounts/")?;
-    app.wait_for("text:1 channel · Auto-record")?;
+    app.wait_for("text:Running")?;
+    app.wait_for("text:Review captured receipts")?;
     drop(app);
 
     let mut app = start();
@@ -1300,9 +1301,10 @@ fn sms_capture_permission_status_follows_host_and_requires_explicit_toggle() -> 
     app.wait_for("text:/^SMS access granted/")?;
     assert!(!enabled.load(Ordering::Relaxed));
     app.press_ready("label:Capture bank purchase SMS")?;
-    app.wait_for("1 channel · Review each")?;
+    app.wait_for("text:Running")?;
+    app.wait_for("text:/^Review each payment/")?;
     app.press_ready("label:Capture bank purchase SMS")?;
-    app.wait_for("text:Off")?;
+    app.wait_for("text:/^SMS access granted/")?;
     assert_eq!(*calls.lock().unwrap(), [true, true, false]);
     Ok(())
 }
@@ -1403,7 +1405,8 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
     )?;
     granted.store(true, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
-    app.wait_for("1 channel · Review each")?;
+    app.wait_for("text:Running")?;
+    app.wait_for("text:/^Review each payment/")?;
     granted.store(false, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
     app.wait_for("Permission required")?;
@@ -1412,7 +1415,8 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
         "sms.statusChanged",
         json!({"available":true,"enabled":true,"permission_granted":true}),
     )?;
-    app.wait_for("text:1 channel · Review each")?;
+    app.wait_for("text:Running")?;
+    app.wait_for("text:Permission required")?;
     app.press_ready("label:Back")?;
     app.press_ready("id:settings-status >> label:Payment notifications, Permission required")?;
     app.wait_until("repair opens the affected channel directly", GONE, |_| {

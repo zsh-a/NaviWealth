@@ -64,10 +64,7 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     app.wait_until("manual backup", Duration::from_secs(30), |_| {
         !dav.files().is_empty()
     })?;
-    app.wait_for_within(
-        "text:/^Automatic backup on · Last backup:/",
-        Duration::from_secs(30),
-    )?;
+    app.wait_for_within("text:/^Last backup:/", Duration::from_secs(30))?;
     assert_eq!(
         storage.entries()["nw.1.secret.webdav-password.a"],
         "secret-pass"
@@ -620,7 +617,7 @@ fn a_password_without_a_matching_plan_does_not_authorize_automatic_backup() -> R
         None,
     );
     open_backup(&mut app)?;
-    app.wait_for("text:/^Automatic backup off/")?;
+    app.wait_for("text:Manual backups include photos.")?;
     assert!(dav.requests().is_empty());
     app.press_ready("text:Automatic backup")?;
     assert_eq!(saved_preferences(dir.path())["backup"]["url"], dav.url);
@@ -638,7 +635,7 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
     );
     open_backup(&mut app)?;
     app.press_ready("text:Automatic backup")?;
-    app.wait_for("text:/^Automatic backup off/")?;
+    app.wait_for("text:Manual backups include photos.")?;
     let entries = storage.entries();
     assert_eq!(saved_preferences(dir.path())["backup"]["paused"], true);
     drop(app);
@@ -648,7 +645,7 @@ fn pausing_automatic_backup_keeps_manual_backup_available_after_restart() -> Res
     let (mut app, _) =
         start_in_with_clock(Some(dir.path()), entries.into_iter().collect(), None, clock);
     open_backup(&mut app)?;
-    app.wait_for("text:/^Automatic backup off/")?;
+    app.wait_for("text:Manual backups include photos.")?;
     assert!(dav.files().is_empty());
     app.press_ready("text:Back up now")?;
     app.wait_until("manual backup", Duration::from_secs(30), |_| {
@@ -669,7 +666,7 @@ fn failed_upload_keeps_last_success_and_can_retry_in_place() -> Result<(), Strin
     );
     open_backup(&mut app)?;
     app.press_ready("Back up now")?;
-    let last = "text:/^Automatic backup on · Last backup:/";
+    let last = "text:/^Last backup:/";
     let timeout = Duration::from_secs(30);
     app.wait_for_within(last, timeout)?;
     dav.status(503);
@@ -680,10 +677,7 @@ fn failed_upload_keeps_last_success_and_can_retry_in_place() -> Result<(), Strin
     dav.recover();
     app.press_ready("Retry backup")?;
     app.wait_for_gone("text:/server answered 503/", GONE)?;
-    app.wait_for_within(
-        "text:/^Automatic backup on · Last backup: [^\\n]+$/",
-        timeout,
-    )?;
+    app.wait_for_within("text:/^Last backup: [^\\n]+$/", timeout)?;
     app.wait_for("text:Back up now")?;
     Ok(())
 }
@@ -790,12 +784,17 @@ fn dav_authentication_errors_and_redirects_are_visible_without_sending_credentia
         );
         app.press_ready("label:Settings")?;
         app.wait_for_within(
+            "label:Storage & backup, Backup failed",
+            Duration::from_secs(30),
+        )?;
+        app.press_ready("label:Storage & backup, Backup failed")?;
+        app.wait_for_within(
             if status == 401 {
-                "text:Automatic backup on · The WebDAV account or password is wrong."
+                "text:The WebDAV account or password is wrong."
             } else if status == 503 {
-                "text:Automatic backup on · The WebDAV server answered 503."
+                "text:The WebDAV server answered 503."
             } else {
-                "text:Automatic backup on · The WebDAV server answered 302."
+                "text:The WebDAV server answered 302."
             },
             Duration::from_secs(30),
         )?;

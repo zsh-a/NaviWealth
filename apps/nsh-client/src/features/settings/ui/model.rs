@@ -31,7 +31,7 @@ use crate::{
         nav::Route,
     },
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo, color, compact,
+        Btn, Icon, IconBtn, Type, Typo, color, compact,
         field::{form_field, form_picker, inline_field, note, select_surface, text_input},
         icon,
     },
@@ -85,8 +85,9 @@ pub fn model_page() -> NavPage {
         view()
             .gap_4()
             .child(dynamic(move || {
-                let profiles = settings::model_profiles();
+                let mut profiles = settings::model_profiles();
                 let active = settings::active_model_id();
+                profiles.sort_by_key(|p| active.as_ref() != Some(&p.id));
                 let mut rows = view().overflow_hidden();
                 for (index, profile) in profiles.into_iter().enumerate() {
                     let selected = active.as_ref() == Some(&profile.id);
@@ -95,7 +96,7 @@ pub fn model_page() -> NavPage {
                     }
                     rows = rows.child(profile_row(profile, selected, error));
                 }
-                let add = Btn::secondary()
+                let add = Btn::link()
                     .icon(Icon::Plus)
                     .label(|| copy("Add model", "添加模型").into())
                     .on_press(move || {
@@ -137,71 +138,68 @@ fn profile_row(
     } else {
         format!("{} · {}", profile.account.model, profile.account.host())
     };
-    let stacked = || font_scale() > 1.2 || window().width.0 / font_scale() < 350.0;
+    let select = compact::row(move || {
+        error.set(settings::select_model(&use_id).err());
+        if error.get_untracked().is_none() {
+            crate::ui::haptics::selection();
+        }
+    })
+    .accessibility_label(move || {
+        Some(if selected {
+            format!("{} {use_name}", copy("Current default", "当前默认")).into()
+        } else {
+            format!("{} {use_name}", copy("Use", "使用")).into()
+        })
+    })
+    .disabled(move || selected || !ready || settings::model_switch_blocked())
+    .w(px(48.))
+    .justify_center()
+    .child(
+        view()
+            .size(px(22.))
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border(px(if selected { 0. } else { 1.5 }))
+            .border_color(color::line_strong())
+            .bg(if selected {
+                color::action()
+            } else {
+                AdaptiveColor::TRANSPARENT
+            })
+            .child(selected.then(|| icon(Icon::Check, 16., color::on_action()))),
+    );
+    let edit = compact::row(move || {
+        error.set(None);
+        nav::push(Route::ModelProfileEdit(nav::ModelEditor::Edit(id.clone())));
+    })
+    .accessibility_label(move || Some(format!("{} {name}", copy("Edit model", "编辑模型")).into()))
+    .flex_1()
+    .min_w(px(0.))
+    .child(
+        view()
+            .flex_1()
+            .min_w(px(0.))
+            .gap_1()
+            .child(
+                text(profile.name)
+                    .typo(if selected { Type::Headline } else { Type::Body })
+                    .text_color(color::ink()),
+            )
+            .child(text(detail).typo(Type::Subhead).text_color(color::muted()))
+            .child((!ready).then(|| {
+                text(|| copy("Needs setup", "需完善"))
+                    .typo(Type::Subhead)
+                    .text_color(color::caution())
+            })),
+    )
+    .child(icon(Icon::ChevronRight, 15., color::faint()));
     view()
         .test_id(&format!("model-profile-{}", profile.id))
         .flex_row()
         .items_center()
-        .style_when(stacked, |s| s.flex_col().items_stretch())
-        .child(
-            compact::row(move || {
-                error.set(None);
-                nav::push(Route::ModelProfileEdit(nav::ModelEditor::Edit(id.clone())));
-            })
-            .accessibility_label(move || {
-                Some(format!("{} {name}", copy("Edit model", "编辑模型")).into())
-            })
-            .style_when(move || !stacked(), |s| s.flex_1())
-            .min_w(px(0.0))
-            .child(compact::glyph(Icon::Assistant))
-            .child(
-                view()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .gap_1()
-                    .child(text(profile.name).typo(Type::Body).text_color(color::ink()))
-                    .child(text(detail).typo(Type::Subhead).text_color(color::muted()))
-                    .child(selected.then(|| {
-                        view()
-                            .flex_row()
-                            .gap_1()
-                            .items_center()
-                            .child(icon(Icon::Check, 14.0, color::positive()))
-                            .child(
-                                text(|| copy("Current default", "当前默认"))
-                                    .typo(Type::Caption)
-                                    .text_color(color::positive()),
-                            )
-                    }))
-                    .child((!ready).then(|| {
-                        text(|| copy("Needs setup", "需完善"))
-                            .typo(Type::Caption)
-                            .text_color(color::caution())
-                    })),
-            )
-            .child(icon(Icon::ChevronRight, 15.0, color::faint())),
-        )
-        .child((!selected).then(|| {
-            view()
-                .pr_3()
-                .py_1()
-                .style_when(stacked, |s| s.self_end())
-                .child(
-                    Btn::tonal()
-                        .size(Size::Small)
-                        .label(|| copy("Use", "使用").into())
-                        .disabled(move || !ready || settings::model_switch_blocked())
-                        .on_press(move || {
-                            error.set(settings::select_model(&use_id).err());
-                            if error.get_untracked().is_none() {
-                                crate::ui::haptics::selection();
-                            }
-                        })
-                        .accessibility_label(move || {
-                            Some(format!("{} {use_name}", copy("Use", "使用")).into())
-                        }),
-                )
-        }))
+        .child(select)
+        .child(edit)
 }
 
 /// Add or edit one profile. Saving a new profile selects it only when it is

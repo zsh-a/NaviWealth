@@ -99,7 +99,7 @@ test("Saved model profiles expose a clear default and separate edit actions", as
     });
     await app.press("label:Settings");
     await app.press("label:/^AI models, /");
-    await app.waitFor("text:Current default");
+    await app.waitFor("label:/^Current default /");
     const snap = (name: string) => app.screenshot(`.nsh/models-${colorScheme}-${name}.png`);
     await snap("manager");
     await app.press("label:Use Local assistant");

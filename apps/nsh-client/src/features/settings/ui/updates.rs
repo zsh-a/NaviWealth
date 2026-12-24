@@ -12,7 +12,7 @@ use crate::{
         components::parts::task_footer,
         nav::{self, Route},
     },
-    ui::{Btn, Icon, Type, Typo, color, feedback::spinner, icon, motion, surface},
+    ui::{Btn, Icon, Type, Typo, color, feedback::spinner, icon, surface},
 };
 
 fn title() -> &'static str {
@@ -106,36 +106,18 @@ pub(crate) fn updates_page() -> NavPage {
 }
 
 fn brand() -> View {
-    view()
-        .items_center()
-        .pt_5()
-        .gap_1()
+    let mark = view()
+        .size(px(84.))
+        .rounded(px(20.))
+        .overflow_hidden()
         .child(
-            view()
-                .size(px(84.))
-                .rounded(px(20.))
-                .overflow_hidden()
-                .mb_3()
-                .child(
-                    svg(ImageSrc::svg_markup(include_str!(
-                        "../../../../brand/icon-leaf.svg"
-                    )))
-                    .size(px(84.))
-                    .accessibility_elements_hidden(true),
-                ),
-        )
-        .child(
-            text("NaviWealth")
-                .typo(Type::LargeTitle)
-                .text_color(color::ink())
-                .text_center(),
-        )
-        .child(
-            text(format!("v{}", updates::current()))
-                .typo(Type::Body)
-                .tabular_nums()
-                .text_color(color::muted()),
-        )
+            svg(ImageSrc::svg_markup(include_str!(
+                "../../../../brand/icon-leaf.svg"
+            )))
+            .size(px(84.))
+            .accessibility_elements_hidden(true),
+        );
+    crate::ui::feedback::identity(mark, "NaviWealth", format!("v{}", updates::current())).pt_5()
 }
 
 fn status_view(enabled: bool, status: Check, checked: Option<i64>, available: bool) -> View {
@@ -236,51 +218,24 @@ fn percent() -> Option<u16> {
     }
 }
 
-fn download_progress() -> impl IntoElement {
+fn download_progress() -> View {
     view()
         .w_full()
+        .flex_row()
         .items_center()
-        .child(when(
-            || percent().is_none(),
-            || spinner(20., color::accent()),
-        ))
+        .gap_3()
+        .px_2()
+        .child(view().flex_1().child(crate::ui::feedback::task_progress(
+            || copy("Download progress", "下载进度"),
+            || percent().map(f32::from),
+        )))
         .child(when(
             || percent().is_some(),
             || {
-                view()
-                    .w_full()
-                    .flex_row()
-                    .items_center()
-                    .gap_3()
-                    .px_2()
-                    .child(
-                        view().flex_1().child(
-                            nsh_base::progress()
-                                .accessibility_label(|| {
-                                    Some(copy("Download progress", "下载进度").into())
-                                })
-                                .value(|| f32::from(percent().unwrap_or_default()))
-                                .track_style(|s| {
-                                    s.h(px(6.))
-                                        .rounded_full()
-                                        .bg(color::line())
-                                        .overflow_hidden()
-                                })
-                                .indicator_style(|s| {
-                                    s.h(px(6.))
-                                        .rounded_full()
-                                        .bg(color::accent())
-                                        .transition_all()
-                                        .duration(if reduce_motion() { 0. } else { motion::FAST })
-                                }),
-                        ),
-                    )
-                    .child(
-                        text(|| format!("{}%", percent().unwrap_or_default()))
-                            .typo(Type::Subhead)
-                            .tabular_nums()
-                            .text_color(color::ink()),
-                    )
+                text(|| format!("{}%", percent().unwrap_or_default()))
+                    .typo(Type::Subhead)
+                    .tabular_nums()
+                    .text_color(color::ink())
             },
         ))
 }

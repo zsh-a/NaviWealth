@@ -330,22 +330,35 @@ pub(super) fn detail_body(
         .gap_3()
         .min_h(px(60.0))
         .py_2()
-        .child(compact::glyph(manifest_icon(manifest)))
-        .child(dynamic(move || {
-            text(status(&status_extension))
-                .typo(Type::Headline)
-                .text_color(
-                    if extensions::management_running(&status_extension.manifest().id) {
-                        color::ink()
-                    } else {
-                        status_tint(&status_extension)
-                    },
-                )
-                .flex_1()
-                .min_w(px(0.0))
-        }))
+        .child(crate::ui::feedback::service_mark(
+            manifest_icon(manifest),
+            48.,
+        ))
         .child(
-            Btn::secondary()
+            view()
+                .flex_1()
+                .min_w(px(0.))
+                .gap_1()
+                .child(dynamic(move || {
+                    text(status(&status_extension))
+                        .typo(Type::Headline)
+                        .text_color(
+                            if extensions::management_running(&status_extension.manifest().id) {
+                                color::ink()
+                            } else {
+                                status_tint(&status_extension)
+                            },
+                        )
+                }))
+                .child(
+                    text(version_label.get())
+                        .typo(Type::Subhead)
+                        .tabular_nums()
+                        .text_color(color::muted()),
+                ),
+        )
+        .child(
+            Btn::ghost()
                 .size(Size::Small)
                 .label(move || {
                     if enabled {
@@ -359,7 +372,6 @@ pub(super) fn detail_body(
         );
     let status_panel = crate::ui::surface::group()
         .child(identity)
-        .child(open_page)
         .child(dynamic(move || {
             let Some(entry) = store::entry(&store_id).filter(|_| can_download) else {
                 return view().into_element();
@@ -371,14 +383,14 @@ pub(super) fn detail_body(
                     .child(
                         text(format!(
                             "{} · v{}",
-                            copy("Store update available", "有商店更新"),
+                            copy("New version", "新版本"),
                             entry.version
                         ))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted()),
+                        .typo(Type::Headline)
+                        .text_color(color::accent()),
                     )
                     .child(
-                        Btn::tonal()
+                        Btn::primary()
                             .label(|| copy("Review Store update", "审查商店更新").into())
                             .busy(move || ui.busy.get())
                             .on_press(move || ui.start_store(id.clone(), None)),
@@ -387,7 +399,8 @@ pub(super) fn detail_body(
             } else {
                 view().into_element()
             }
-        }));
+        }))
+        .child(open_page);
     let management = view()
         .overflow_hidden()
         .children(
@@ -431,25 +444,8 @@ pub(super) fn detail_body(
         .child(setting_details_row(
             Icon::Archive,
             || copy("Package", "扩展包"),
-            move || {
-                summary_id.with(|id| {
-                    let update = can_download && store::update_available(id);
-                    if update {
-                        copy("Update available", "有可用更新").into()
-                    } else {
-                        version_label.get()
-                    }
-                })
-            },
-            move || {
-                summary_id.with(|id| {
-                    if can_download && store::update_available(id) {
-                        color::caution()
-                    } else {
-                        color::muted()
-                    }
-                })
-            },
+            String::new,
+            color::muted,
             disclosures.package,
             package_body,
         ))
@@ -464,14 +460,12 @@ pub(super) fn detail_body(
         ));
     let mut body = view()
         .gap(px(space::SECTION))
+        .child(status_panel)
         .children(device_access(&ext, true));
     if let Some(slot) = settings.filter(|_| enabled) {
         body = body.child(slot.element());
     }
-    // The extension's own controls come first. Keep launch and service
-    // state together, separate from access, versions and stored data.
-    body.child(status_panel)
-        .child(assistant)
+    body.child(assistant)
         .child(detail_kit::group(copy("Advanced", "高级设置"), management))
         .into_element()
 }

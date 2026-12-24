@@ -65,6 +65,8 @@ export function Connection(props: {
           ? "success"
           : "idle";
   const rejected = () => status()?.error === "key-rejected";
+  const canBackfill = () =>
+    props.backfill && managed() && status()?.connected && !syncing() && !rejected();
   const syncAvailable = () => managed() && status()?.connected && !rejected() && !!props.range;
   const syncDisabled = () => syncing() || props.actions.pending();
   const retry = () => !syncing() && !!status()?.error;
@@ -135,18 +137,21 @@ export function Connection(props: {
                       </If>
                       <Action
                         id="garmin-settings"
-                        variant={
-                          props.owner.scope.type === "settings"
-                            ? "inline"
-                            : status()?.connected
-                              ? "ghost"
-                              : "primary"
-                        }
+                        variant={!status()?.connected || rejected() ? "primary" : "inline"}
                         label={status()?.connected ? tr("连接设置") : tr("连接 Garmin")}
                         size="compact"
                         run={openSettings}
                         disabled={props.actions.pending()}
                       />
+                      <If when={canBackfill()}>
+                        <Action
+                          label={expanded() ? tr("收起历史补全") : tr("补全历史数据")}
+                          variant="inline"
+                          size="compact"
+                          id="garmin-backfill"
+                          run={() => expanded.set(!expanded())}
+                        />
+                      </If>
                     </Row>
                   </If>
                 </>
@@ -222,49 +227,38 @@ export function Connection(props: {
             </If>
           </View>
         </If>
-        <If when={props.backfill && managed() && status()?.connected && !syncing() && !rejected()}>
-          <View style={{ alignItems: "flex-start" }}>
+        <If when={canBackfill() && expanded()}>
+          <Note>{tr("分批同步更早日期，已保存的观测不会被清除。")}</Note>
+          <Row>
             <Action
-              label={expanded() ? tr("收起历史补全") : tr("补全历史数据")}
-              variant="inline"
+              label={tr("近 90 天")}
+              id="garmin-backfill-90"
+              variant="tonal"
               size="compact"
-              id="garmin-backfill"
-              run={() => expanded.set(!expanded())}
+              disabled={props.actions.pending()}
+              run={() =>
+                props.actions.run({
+                  type: "run-integration",
+                  task: "backfill",
+                  input: { days: 90 },
+                })
+              }
             />
-          </View>
-          <If when={expanded()}>
-            <Note>{tr("分批同步更早日期，已保存的观测不会被清除。")}</Note>
-            <Row>
-              <Action
-                label={tr("近 90 天")}
-                id="garmin-backfill-90"
-                variant="tonal"
-                size="compact"
-                disabled={props.actions.pending()}
-                run={() =>
-                  props.actions.run({
-                    type: "run-integration",
-                    task: "backfill",
-                    input: { days: 90 },
-                  })
-                }
-              />
-              <Action
-                label={tr("近一年")}
-                id="garmin-backfill-365"
-                variant="ghost"
-                size="compact"
-                disabled={props.actions.pending()}
-                run={() =>
-                  props.actions.run({
-                    type: "run-integration",
-                    task: "backfill",
-                    input: { days: 365 },
-                  })
-                }
-              />
-            </Row>
-          </If>
+            <Action
+              label={tr("近一年")}
+              id="garmin-backfill-365"
+              variant="ghost"
+              size="compact"
+              disabled={props.actions.pending()}
+              run={() =>
+                props.actions.run({
+                  type: "run-integration",
+                  task: "backfill",
+                  input: { days: 365 },
+                })
+              }
+            />
+          </Row>
         </If>
       </If>
       <QueryContent query={props.status} />

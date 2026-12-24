@@ -245,8 +245,6 @@ pub struct Strings {
 
     pub garmin_no_data: &'static str,
     pub backup: &'static str,
-    pub backup_auto_enabled: &'static str,
-    pub backup_auto_disabled: &'static str,
     pub update_check: &'static str,
     pub webdav_url: &'static str,
     pub webdav_user: &'static str,

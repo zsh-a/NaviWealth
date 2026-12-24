@@ -564,6 +564,7 @@ pub fn page(initial: Option<&str>) -> NavPage {
     let module = signal(initial);
     let level = signal("");
     let time_range = signal("");
+    let trace_open = signal(false);
     let trace_search = signal(String::new());
     let status = signal(None::<Status>);
     let events = signal(Vec::<Event>::new());
@@ -673,12 +674,45 @@ pub fn page(initial: Option<&str>) -> NavPage {
                                 let active_module = status.get().and_then(|s| s.detailed_module).unwrap_or_default();
                                 format!("{} · {}", copy("Detailed module", "详细记录模块"), label(MODULES, &active_module))
                             }).typo(Type::Subhead).text_color(color::muted())))
-                            .child(Btn::secondary().icon(Icon::Pulse)
-                                .label(move || if recording() { copy("Stop detailed recording", "停止详细诊断").into() } else if supports_detail(module.get()) { copy("Detailed recording · 15 min", "详细诊断 · 15 分钟").into() } else { copy("Standard captures this module", "该模块已记录关键事件").into() })
-                                .disabled(move || busy.get() || (!supports_detail(module.get()) && !recording()))
-                                .on_press(move || action(!untracked(recording))))
+                             .child(when(move || recording() || supports_detail(module.get()), move ||
+                                Btn::secondary().icon(Icon::Pulse)
+                                    .label(move || if recording() { copy("Stop detailed recording", "停止详细诊断").into() } else { copy("Detailed recording · 15 min", "详细诊断 · 15 分钟").into() })
+                                    .disabled(move || busy.get())
+                                    .on_press(move || action(!untracked(recording)))))
                             .child(text(|| copy("7 days · 10 MiB · Manual export only", "保留最多 7 天 · 10 MiB · 仅主动导出"))
                                 .typo(Type::Subhead).text_color(color::muted()))))
+                    .child(when(move || module.get() == "payment" || module.get().starts_with("payment."), payment_services))
+                    .child(view().gap_2()
+                        .child(view().flex_row().items_center().gap_2()
+                            .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
+                            .child(text(|| copy("Recent activity", "最近活动")).typo(Type::Headline).text_color(color::ink()).flex_1())
+                            .child(Btn::ghost().size(Size::Small).icon(Icon::Refresh).label(|| copy("Refresh", "刷新").into()).busy(move || busy.get()).on_press(refresh)))
+                        .child(view().flex_row().gap_2()
+                            .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col())
+                            .child(view().flex_1().min_w(px(0.0)).child(filter(LEVELS, level, refresh)))
+                            .child(view().flex_1().min_w(px(0.0)).child(filter(TIMES, time_range, refresh))))
+                        .child(crate::ui::surface::reveal(trace_open,
+                            view().flex_row().items_center().gap_2()
+                            .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col().items_stretch())
+                            .child(text_input(trace_search).placeholder(|| copy("Trace ID", "链路标识").to_owned()).flex_1().min_w(px(0.0)))
+                            .child(Btn::secondary().icon(Icon::Search).label(|| copy("Find trace", "查找").into())
+                                .disabled(move || !diagnostics::valid_trace(trace_search.get().trim()))
+                                .on_press(move || nav::push(Route::DiagnosticTrace(trace_search.get_untracked().trim().to_owned())))),
+                            crate::ui::surface::disclosure(trace_open, || copy("Find by trace ID", "按链路标识查找").into())))
+                        .child(dynamic(move || {
+                            let items = events.get();
+                            let total = items.len();
+                            if total == 0 {
+                                return view().child(text(move || if busy.get() { copy("Loading…", "正在读取…") } else if query_failed.get() { copy("Could not read diagnostic history. Refresh to retry.", "无法读取诊断历史，请刷新重试。") } else { copy("No events in this filter", "该条件下暂无记录") }).typo(Type::Subhead).text_color(color::muted())).into_element();
+                            }
+                            view().overflow_hidden().children(items.into_iter().enumerate().map(move |(index, item)| {
+                                view().child(event_row(item, true)).children((index + 1 < total).then(|| hairline(0.0)))
+                            })).into_element()
+                        }))
+                        .child(when(move || status.get().is_some_and(|s| s.dropped > 0 || s.suppressed > 0), move || text(move || {
+                            let s = status.get().unwrap_or_default();
+                            format!("{} {} · {} {}", copy("Dropped", "拥塞丢弃"), s.dropped, copy("Repeated", "重复合并"), s.suppressed)
+                        }).typo(Type::Caption).text_color(color::muted()))))
                     .child(settings_kit::section(|| copy("Log management", "日志管理"),
                         view().gap_2()
                             .child(Btn::secondary().icon(Icon::Send).label(|| copy("Export report", "导出报告").into())
@@ -701,37 +735,7 @@ pub fn page(initial: Option<&str>) -> NavPage {
                                         }
                                     });
                                 }))))
-                    .child(when(move || module.get() == "payment" || module.get().starts_with("payment."), payment_services))
-                    .child(view().gap_2()
-                        .child(view().flex_row().items_center().gap_2()
-                            .style_when(|| font_scale() > 1.2, |s| s.flex_col().items_start())
-                            .child(text(|| copy("Recent activity", "最近活动")).typo(Type::Headline).text_color(color::ink()).flex_1())
-                            .child(Btn::ghost().size(Size::Small).icon(Icon::Refresh).label(|| copy("Refresh", "刷新").into()).busy(move || busy.get()).on_press(refresh)))
-                        .child(view().flex_row().gap_2()
-                            .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col())
-                            .child(view().flex_1().min_w(px(0.0)).child(filter(LEVELS, level, refresh)))
-                            .child(view().flex_1().min_w(px(0.0)).child(filter(TIMES, time_range, refresh))))
-                        .child(view().flex_row().items_center().gap_2()
-                            .style_when(|| font_scale() > 1.2 || window().width.0 < 350.0, |s| s.flex_col().items_stretch())
-                            .child(text_input(trace_search).placeholder(|| copy("Trace ID", "链路标识").to_owned()).flex_1().min_w(px(0.0)))
-                            .child(Btn::secondary().icon(Icon::Search).label(|| copy("Find trace", "查找").into())
-                                .disabled(move || !diagnostics::valid_trace(trace_search.get().trim()))
-                                .on_press(move || nav::push(Route::DiagnosticTrace(trace_search.get_untracked().trim().to_owned())))))
-                        .child(dynamic(move || {
-                            let items = events.get();
-                            let total = items.len();
-                            if total == 0 {
-                                return view().child(text(move || if busy.get() { copy("Loading…", "正在读取…") } else if query_failed.get() { copy("Could not read diagnostic history. Refresh to retry.", "无法读取诊断历史，请刷新重试。") } else { copy("No events in this filter", "该条件下暂无记录") }).typo(Type::Subhead).text_color(color::muted())).into_element();
-                            }
-                            view().overflow_hidden().children(items.into_iter().enumerate().map(move |(index, item)| {
-                                view().child(event_row(item, true)).children((index + 1 < total).then(|| hairline(0.0)))
-                            })).into_element()
-                        }))
-                        .child(when(move || !query_failed.get() && !events.get().is_empty(), move || text(move || format!("{} {}", events.get().len(), copy("events shown", "条记录"))).typo(Type::Subhead).text_color(color::muted())))
-                        .child(when(move || status.get().is_some_and(|s| s.dropped > 0 || s.suppressed > 0), move || text(move || {
-                            let s = status.get().unwrap_or_default();
-                            format!("{} {} · {} {}", copy("Dropped", "拥塞丢弃"), s.dropped, copy("Repeated", "重复合并"), s.suppressed)
-                        }).typo(Type::Caption).text_color(color::muted()))))
+
 
             })),
     )

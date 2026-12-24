@@ -1,7 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import { type MeasurementPreview, measurementClient } from "naviwealth-sdk/measurements";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
-import { ActionRow, DesignIcon, DesignText, Note, SettingsGroup } from "naviwealth-sdk/ui";
+import { ActionRow, DesignText, FocusBand, Note, SettingsGroup } from "naviwealth-sdk/ui";
 import { cleanup, effect, locale, signal, View } from "nsh";
 import { AlgorithmPicker, algorithmPreferences } from "./algorithms";
 import { copy } from "./copy";
@@ -28,7 +28,7 @@ export function Page(props: NativePageProps) {
     </If>
   );
 }
-function ScaleSettings(props: NativePageProps) {
+function ScaleSettings(props: NativePageProps & { open: () => void; opening: boolean }) {
   const client = measurementClient(
     props.extension,
     () => props.scope,
@@ -71,19 +71,24 @@ function ScaleSettings(props: NativePageProps) {
       .catch(() => {});
   });
   return (
-    <View>
-      <If when={latest()}>
-        {(reading) => (
-          <View style={{ gap: 4 }}>
-            <Note>{reading().day}</Note>
-            <DesignText variant="figure">
-              {(reading().measurement.weight_grams / 1000).toFixed(2)} kg
-            </DesignText>
-          </View>
-        )}
-      </If>
-      <AlgorithmPicker labels={labels} preferences={preferences} open={open} />
-      {unavailable() && <Note error>{labels.loadFailed}</Note>}
+    <View style={{ gap: 16 }}>
+      <FocusBand>
+        <If when={latest()}>
+          {(reading) => (
+            <View style={{ gap: 4 }}>
+              <DesignText variant="figure">
+                {(reading().measurement.weight_grams / 1000).toFixed(2)} kg
+              </DesignText>
+              <Note>{reading().day}</Note>
+            </View>
+          )}
+        </If>
+        <ActionRow id="scale" label={labels.title} disabled={props.opening} run={props.open} />
+      </FocusBand>
+      <SettingsGroup>
+        <AlgorithmPicker labels={labels} preferences={preferences} open={open} />
+        {unavailable() && <Note error>{labels.loadFailed}</Note>}
+      </SettingsGroup>
     </View>
   );
 }
@@ -101,11 +106,10 @@ export function Contribution(props: NativePageProps) {
       .catch((problem: unknown) => error.set(String(problem)))
       .finally(() => opening.set(false));
   };
-  const link = (settings: boolean) => (
+  const link = () => (
     <ActionRow
       id="scale"
       label={labels.title}
-      leading={settings ? <DesignIcon icon="scale" tone="accent" size={19} /> : undefined}
       subtitle={labels.device}
       disabled={opening()}
       run={open}
@@ -114,16 +118,15 @@ export function Contribution(props: NativePageProps) {
   return (
     <View testID="scale-contribution" style={{ gap: 8 }}>
       <If when={authorized(props)}>
-        <If when={props.scope.type === "settings"} else={link(false)}>
-          <SettingsGroup>
-            <ScaleSettings
-              extension={props.extension}
-              scope={props.scope}
-              active={props.active}
-              granted={props.granted}
-            />
-            {link(true)}
-          </SettingsGroup>
+        <If when={props.scope.type === "settings"} else={link()}>
+          <ScaleSettings
+            open={open}
+            opening={opening()}
+            extension={props.extension}
+            scope={props.scope}
+            active={props.active}
+            granted={props.granted}
+          />
         </If>
       </If>
       {error() && <Note error>{error()}</Note>}

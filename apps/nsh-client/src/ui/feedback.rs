@@ -24,6 +24,79 @@ pub fn spinner(size: f32, tint: impl IntoReactive<AdaptiveColor>) -> impl IntoEl
         .accessibility_elements_hidden(true)
 }
 
+/// Keep the track mounted across progress ticks. Unknown totals must not
+/// look like zero progress.
+pub(crate) fn task_progress(
+    label: impl Fn() -> &'static str + Copy + 'static,
+    percent: impl Fn() -> Option<f32> + Copy + 'static,
+) -> View {
+    let known = computed(move || percent().is_some());
+    view()
+        .w_full()
+        .justify_center()
+        .child(when(
+            move || !known.get(),
+            || view().items_center().child(spinner(18., color::accent())),
+        ))
+        .child(when(
+            move || known.get(),
+            move || {
+                nsh_base::progress()
+                    .accessibility_label(move || Some(label().into()))
+                    .value(move || percent().unwrap_or_default())
+                    .track_style(|s| {
+                        s.h(px(6.))
+                            .rounded_full()
+                            .bg(color::track())
+                            .overflow_hidden()
+                    })
+                    .indicator_style(|s| {
+                        s.h(px(6.))
+                            .rounded_full()
+                            .bg(color::accent())
+                            .transition_all()
+                            .duration(if reduce_motion() { 0. } else { motion::FAST })
+                    })
+            },
+        ))
+}
+
+/// A service or package mark, sized independently of surrounding text.
+pub(crate) fn service_mark(glyph: Icon, side: f32) -> View {
+    view()
+        .size(px(side))
+        .flex_shrink_0()
+        .rounded(px(side * 0.26))
+        .items_center()
+        .justify_center()
+        .bg(color::accent_soft())
+        .child(icon(glyph, side * 0.54, color::accent_ink()))
+}
+
+pub(crate) fn identity(
+    mark: impl IntoElement,
+    title: impl IntoReactive<SharedString>,
+    detail: impl IntoReactive<SharedString>,
+) -> View {
+    view()
+        .items_center()
+        .gap_1()
+        .child(view().mb_2().child(mark))
+        .child(
+            text(title)
+                .typo(Type::Title)
+                .text_color(color::ink())
+                .text_center(),
+        )
+        .child(
+            text(detail)
+                .typo(Type::Body)
+                .tabular_nums()
+                .text_color(color::muted())
+                .text_center(),
+        )
+}
+
 /// Match the home reading plane without exposing actions or unverified data.
 pub(crate) fn startup(reading: Signal<bool>) -> View {
     use crate::i18n::{catalog::copy, s};

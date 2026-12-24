@@ -20,14 +20,14 @@
       },
       "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
       "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "afu-wl-scale-1.0.11-f126f061a22d8579ac86801288ae48b49843f7f3276a14210ac4a53a7134a8de.nshpkg",
-      "root": "EeBDP+H9hI3k5Ks7qVmGJuWpnQ1p3Neqp9YIZ4BTLNk=",
-      "bytes": 19074,
-      "sha256": "f126f061a22d8579ac86801288ae48b49843f7f3276a14210ac4a53a7134a8de"
+      "package": "afu-wl-scale-1.0.12-b3e0f20002116c4f0cced514124172c01f01e14f7dab4be6dfc18c7227dffc44.nshpkg",
+      "root": "2Q0DhGvXya88KciRKm+XDSGkNDYD3igV6m+89vHtucA=",
+      "bytes": 19105,
+      "sha256": "b3e0f20002116c4f0cced514124172c01f01e14f7dab4be6dfc18c7227dffc44"
     },
     {
       "id": "events",
@@ -73,14 +73,14 @@
       },
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.20",
+      "version": "1.0.21",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "garmin-health-1.0.20-2e6393cc5e2596e7b7db002ef988eaa3e80a8bca51fba02e2977057642969902.nshpkg",
-      "root": "TFbyr5UB6leS9+f5yl0AmBJFaxYGvw3iZiZzFR+A6OQ=",
-      "bytes": 22004,
-      "sha256": "2e6393cc5e2596e7b7db002ef988eaa3e80a8bca51fba02e2977057642969902"
+      "package": "garmin-health-1.0.21-ab606422322a7f96fc38cc4b45cdce6a4a5b25d8dd33717068b873f577c0c8ba.nshpkg",
+      "root": "QKFQnW+Mto12mkLOLxQK4sGX3jFhg3BHB14VHf1XTdk=",
+      "bytes": 21997,
+      "sha256": "ab606422322a7f96fc38cc4b45cdce6a4a5b25d8dd33717068b873f577c0c8ba"
     },
     {
       "id": "subs",

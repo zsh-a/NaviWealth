@@ -237,11 +237,14 @@ fn channel(
                                 .child(text(title).typo(Type::Callout).text_color(color::ink()))
                                 .child(crate::ui::surface::disclosure_chevron(expanded)),
                         )
-                        .child(
-                            text(move || state().label())
-                                .typo(Type::Subhead)
-                                .text_color(move || state().tint()),
-                        ),
+                        .child(when(
+                            move || state() != CaptureState::Off,
+                            move || {
+                                text(move || state().label())
+                                    .typo(Type::Subhead)
+                                    .text_color(move || state().tint())
+                            },
+                        )),
                 )
                 .child(when(
                     move || state() != CaptureState::Unavailable,
@@ -299,7 +302,7 @@ fn automatic_recording() -> impl IntoElement {
         .child(note(|| if automatic::enabled() {
             copy("Only confirmed accounts and merchant categories qualify. Possible duplicates and conflicts stay in review.", "仅自动记录账户和商户分类都已确认的付款。疑似重复或有冲突的凭证留待核对。")
         } else {
-            copy("Review each payment, or let confirmed accounts and merchant categories match automatically.", "当前逐笔核对。开启后，自动记录账户和商户分类都已确认、无重复或冲突的付款。")
+            copy("Review each payment, or let confirmed accounts and merchant categories match automatically.", "当前逐笔核对。开启后，仅自动入账已确认账户和商户分类、无冲突且不重复的付款。")
         }))
         .child(dynamic(|| automatic::last().map(|receipt| {
             let count = receipt.entries().len();
@@ -634,41 +637,68 @@ pub fn auto_capture_page() -> NavPage {
         || copy("Auto-capture receipts", "自动记账"),
         nav::pop,
         settings_kit::groups()
-            .child(view().gap_2()
-                .child(when(|| overview().attention>0 || overview().running>0,
-                    ||text(summary).typo(Type::Callout).text_color(|| overview().tint())))
-                .child(when(|| overview().available == 0 && !automatic::enabled(), || note(||
-                    copy("Share receipts manually and review them on this phone before saving.", "你仍可手动分享凭证，在本机确认后写入账本。")
-                )))
-                .child(when(|| overview().available > 0 || automatic::enabled() || automatic::last().is_some(), automatic_recording)))
-            .child(when(|| overview().available > 0, || {
-                settings_kit::section(|| copy("Capture channels", "采集渠道"),
-                    view().overflow_hidden()
-                        .child(notice_channel())
-                        .child(hairline(0.0))
-                        .child(screen_channel())
-                        .child(hairline(0.0))
-                        .child(sms_channel()))
-            }))
+            .child(when(
+                || statement_import::receipt_count() > 0,
+                || {
+                    view().child(entry_list_row(
+                        Icon::Archive,
+                        || copy("Review captured receipts", "核对支付凭证"),
+                        || {
+                            format!(
+                                "{} {}",
+                                statement_import::receipt_count(),
+                                copy("pending", "张待核对")
+                            )
+                        },
+                        color::muted,
+                        || nav::push(Route::ReceiptReview),
+                    ))
+                },
+            ))
+            .child(when(
+                || overview().available == 0 && !automatic::enabled(),
+                || {
+                    crate::ui::feedback::empty_state(Icon::Receipt, || {
+                        copy("Auto-capture unavailable", "自动采集不可用").into()
+                    })
+                    .body(|| {
+                        copy(
+                            "Share receipts manually and review them before saving.",
+                            "可手动分享凭证，核对后入账。",
+                        )
+                        .into()
+                    })
+                },
+            ))
+            .child(when(
+                || overview().available > 0 || automatic::enabled() || automatic::last().is_some(),
+                automatic_recording,
+            ))
+            .child(when(
+                || overview().available > 0,
+                || {
+                    settings_kit::section(
+                        || copy("Capture channels", "采集渠道"),
+                        view()
+                            .overflow_hidden()
+                            .child(notice_channel())
+                            .child(hairline(0.0))
+                            .child(screen_channel())
+                            .child(hairline(0.0))
+                            .child(sms_channel()),
+                    )
+                },
+            ))
             .child(super::rules::group())
             .child(history::section())
             .child(when(|| overview().available > 0, recent_receipts))
-            .child(settings_kit::section(|| copy("Review & troubleshoot", "核对与排查"),
-                view().overflow_hidden()
-                    .child(when(|| statement_import::receipt_count() > 0, || view().child(entry_list_row(
-                        Icon::Archive,
-                        || copy("Review captured receipts", "核对支付凭证"),
-                        || format!("{} {}", statement_import::receipt_count(), copy("pending", "张待核对")),
-                        color::muted,
-                        || nav::push(Route::ReceiptReview),
-                    )).child(crate::features::settings::ui::overview::row_divider())))
-                    .child(entry_list_row(
-                        Icon::Pulse,
-                        || copy("View capture diagnostics", "查看采集诊断"),
-                        || copy("Recent activity", "最近活动").into(),
-                        color::muted,
-                        || nav::push(Route::Diagnostics(Some("payment".into()))),
-                    )))),
+            .child(entry_list_row(
+                Icon::Pulse,
+                || copy("View capture diagnostics", "查看采集诊断"),
+                String::new,
+                color::muted,
+                || nav::push(Route::Diagnostics(Some("payment".into()))),
+            )),
         crate::ui::toast::toast_view(|| safe_area().bottom.0 + 16.0),
     )
 }

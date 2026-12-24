@@ -224,8 +224,6 @@ pub(super) static STRINGS: Strings = Strings {
 
     garmin_no_data: "这天没有 Garmin 数据",
     backup: "存储与备份",
-    backup_auto_enabled: "自动备份已启用",
-    backup_auto_disabled: "自动备份未启用",
     update_check: "检查更新",
     webdav_url: "WebDAV 文件夹",
     webdav_user: "账号",

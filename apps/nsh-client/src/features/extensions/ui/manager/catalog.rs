@@ -53,22 +53,8 @@ pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bo
     let installed = extensions::get(&id);
     let update = store::update_available(&id);
     let compatible = store::compatible(&entry);
-    let state = if !compatible {
-        Some(copy("Requires a newer app", "需要更新应用"))
-    } else if update {
-        Some(copy("Update available", "有更新"))
-    } else if installed.is_some() {
-        Some(copy("Installed", "已安装"))
-    } else {
-        None
-    };
-    let state_tint = if !compatible || update {
-        color::caution()
-    } else if installed.is_some() {
-        color::positive()
-    } else {
-        color::muted()
-    };
+    // Install, Update and Manage already describe availability.
+    let state = (!compatible).then(|| copy("Requires a newer app", "需要更新应用"));
     let description = if crate::i18n::catalog::is_zh() {
         entry.description_zh
     } else {
@@ -122,7 +108,7 @@ pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bo
                 .flex_row()
                 .items_center()
                 .gap(px(compact::GAP))
-                .child(compact::glyph(glyph))
+                .child(crate::ui::feedback::service_mark(glyph, 40.))
                 .child(
                     view()
                         .flex_1()
@@ -136,17 +122,15 @@ pub(super) fn store_row(entry: store::StoreEntry, ui: ReviewUi, can_download: bo
                                 .typo(Type::Headline)
                                 .text_color(color::ink()),
                         )
-                        .child(
-                            state.map(|label| {
-                                text(label).typo(Type::Caption).text_color(state_tint)
-                            }),
-                        ),
+                        .child(state.map(|label| {
+                            text(label).typo(Type::Subhead).text_color(color::caution())
+                        })),
                 )
                 .children(action),
         )
         .child(
             text(description)
-                .pl(px(compact::GLYPH_SLOT + compact::GAP))
+                .pl(px(40. + compact::GAP))
                 .typo(Type::Subhead)
                 .text_color(color::muted()),
         )
@@ -186,14 +170,14 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                                 "Offline catalog · downloads unavailable",
                                 "离线目录 · 此版本不支持下载",
                             )
-                        } else if ui.busy.get() {
+                        } else if ui.busy.get() && ui.store_target.with(Option::is_none) {
                             copy("Checking catalog…", "正在核验目录…")
                         } else if ui.catalog_refreshed.get() {
                             copy("Catalog verified", "目录已验证")
                         } else {
                             copy(
-                                "Offline directory. Refresh to check for updates.",
-                                "离线目录。刷新以检查更新。",
+                                "Offline catalog",
+                                "离线目录",
                             )
                         }
                     })
@@ -216,10 +200,6 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                         .min_h(px(48.0))
                 })),
         )
-        .child(can_download.then(|| note(copy(
-                "Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.",
-                "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。",
-            ))))
         .child(dynamic(move || {
             let search = query.get().trim().to_lowercase();
             let entries: Vec<_> = store::entries()
@@ -262,7 +242,7 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                                         move |(index, entry)| {
                                             view()
                                                 .children((index > 0).then(|| {
-                                                    crate::ui::surface::inset_hairline(compact::GLYPH_SLOT + compact::GAP, 0.0)
+                                                    crate::ui::surface::inset_hairline(40.0 + compact::GAP, 0.0)
                                                 }))
                                                 .child(store_row(entry, ui, can_download))
                                         },
@@ -272,5 +252,9 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
                 )
                 .into_element()
         }))
+        .child(can_download.then(|| note(copy(
+                "Refresh, install and update requests fetch the public signed catalog and selected package; no personal records are sent.",
+                "刷新、安装及更新仅请求公开签名目录和所选扩展包，不发送个人记录。",
+            ))))
         .into_element()
 }

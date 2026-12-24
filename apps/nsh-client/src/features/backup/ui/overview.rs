@@ -123,7 +123,7 @@ fn summary() -> String {
         return task_label(task).to_owned();
     }
     if backup::configured() && matches!(backup::status(), Status::Failed(_)) {
-        return cloud_summary();
+        return copy("Backup failed", "备份失败").into();
     }
     latest_summary()
 }
@@ -162,37 +162,90 @@ pub(super) fn missing_photos(count: usize) -> String {
     format!("{} {count}", copy("Photos unavailable:", "缺失照片："))
 }
 
-fn cloud_summary() -> String {
-    let automatic = if backup::automatic_enabled() {
-        s().backup_auto_enabled
+fn backup_header() -> View {
+    use crate::ui::feedback::{identity, service_mark, spinner};
+    let remote = latest_remote();
+    let latest = backup::last_backup_ms().max(backup::last_export_ms());
+    let state = backup::status();
+    let task = backup::task();
+    let transient = task.is_some() || matches!(state, Status::Failed(_));
+    let title = if let Some(task) = task {
+        task_label(task).to_owned()
+    } else if matches!(state, Status::Failed(_)) {
+        copy("Backup failed", "备份失败").into()
+    } else if latest.is_some() {
+        let source = if remote {
+            "WebDAV"
+        } else {
+            copy("Local file", "本地文件")
+        };
+        format!("{source} · {}", coverage(remote))
     } else {
-        s().backup_auto_disabled
+        s().backup_never.into()
     };
-    let last = backup::last_backup_ms().map(|ms| {
-        s().backup_last(&format!(
-            "{} {}",
-            s().short_date(clock::day_of(ms)),
-            clock::time_label(ms)
-        ))
-    });
-    let detail = if backing_up() {
-        Some(task_label(backup::Task::Backup).to_owned())
-    } else if let Status::Failed(failure) = backup::status() {
-        Some(failure_copy(failure))
-    } else {
-        None
-    };
-    let mut summary = match (last, detail) {
-        (Some(last), Some(detail)) => format!("{automatic} · {last}\n{detail}"),
-        (Some(line), None) | (None, Some(line)) => format!("{automatic} · {line}"),
-        (None, None) => format!("{automatic} · {}", s().backup_never),
-    };
-    let missing = backup::missing_photos();
-    if !backing_up() && backup::status() == Status::Idle && missing > 0 {
-        summary.push('\n');
-        summary.push_str(&missing_photos(missing));
+    let detail = latest.map_or_else(
+        || {
+            if transient {
+                s().backup_never.into()
+            } else if backup::configured() {
+                copy("Ready for your first backup", "可以开始首次备份").into()
+            } else {
+                copy(
+                    "Export an encrypted file or set up WebDAV.",
+                    "可导出加密文件或配置 WebDAV。",
+                )
+                .into()
+            }
+        },
+        |ms| {
+            let date = format!(
+                "{} {}",
+                s().day_title(clock::day_of(ms), clock::today()),
+                clock::time_label(ms)
+            );
+            let date = if transient {
+                format!("{date} · {}", coverage(remote))
+            } else {
+                date
+            };
+            if remote {
+                s().backup_last(&date)
+            } else {
+                s().backup_last_export(&date)
+            }
+        },
+    );
+    let mut header = identity(service_mark(Icon::CloudLock, 56.), title, detail).gap_2();
+    if task.is_some() {
+        header = header.child(spinner(18., color::accent()));
+    } else if let Status::Failed(failure) = state {
+        header = header.child(
+            text(failure_copy(failure))
+                .typo(Type::Subhead)
+                .text_color(color::danger())
+                .text_center(),
+        );
     }
-    summary
+    if let Some((at, cloud)) =
+        backup::last_complete().filter(|(at, _)| latest.is_some_and(|ms| *at < ms))
+    {
+        let label = if cloud {
+            copy("Last full WebDAV backup", "最近完整云备份")
+        } else {
+            copy("Last full file export", "最近完整导出")
+        };
+        header = header.child(
+            text(format!(
+                "{label} · {} {}",
+                s().day_title(clock::day_of(at), clock::today()),
+                clock::time_label(at)
+            ))
+            .typo(Type::Subhead)
+            .text_color(color::muted())
+            .text_center(),
+        );
+    }
+    header
 }
 
 fn backing_up() -> bool {
@@ -317,44 +370,12 @@ pub fn backup_page() -> NavPage {
             view()
                 .py_3()
                 .gap_2()
-                .child(
-                    text(move || {
-                        if backup::configured() {
-                            cloud_summary()
-                        } else {
-                            copy("Backup passphrase required", "需要备份口令").into()
-                        }
-                    })
-                    .typo(Type::Subhead)
-                    .text_color(|| match backup::status() {
-                        _ if backing_up() => color::accent(),
-                        Status::Failed(_) => color::danger(),
-                        Status::Idle if backup::missing_photos() > 0 => color::caution(),
-                        Status::Idle if backup::last_backup_ms().is_some() => color::positive(),
-                        Status::Idle if backup::configured() => color::caution(),
-                        _ => color::muted(),
-                    }),
-                )
+                .child(when(||!backup::has_passphrase(), ||entry_list_row(Icon::Lock,
+                    ||copy("Set backup passphrase","设置备份口令"), String::new,color::caution,
+                    ||nav::push(Route::BackupEncryption))))
                 .child(when(backup::configured, move || {
                     view()
                         .gap_2()
-                        .child(
-                                    Btn::primary()
-                                        .label(|| {
-                                            if !backing_up() && matches!(backup::status(), Status::Failed(Failure::Network | Failure::Server(_))) {
-                                                copy("Retry backup", "重试备份").into()
-                                            } else {
-                                                copy("Back up now", "立即备份").into()
-                                            }
-                                        })
-                                        .busy(backing_up)
-                                        .disabled(backup::busy)
-                                        .on_press(|| {
-                                            tasks::spawn_app(async {
-                                                let _ = backup::backup_now(true).await;
-                                            })
-                                        })
-                        )
                         .child(crate::ui::toggle::bound_switch(
                             backup::automatic_enabled,
                             move |enabled| {
@@ -397,7 +418,7 @@ pub fn backup_page() -> NavPage {
                                     )
                                 }
                             })
-                            .typo(Type::Caption)
+                            .typo(Type::Subhead)
                             .text_color(color::muted()),
                         )
                 }))
@@ -409,7 +430,7 @@ pub fn backup_page() -> NavPage {
                     entry_list_row(
                         Icon::Refresh,
                         || copy("Backup history", "备份历史"),
-                        String::new,
+                        ||if latest_remote(){String::new()}else{backup::last_backup_ms().map(|ms|format!("{} · {}",s().short_date(clock::day_of(ms)),coverage(true))).unwrap_or_default()},
                         color::muted,
                         list,
                     )
@@ -443,23 +464,25 @@ pub fn backup_page() -> NavPage {
         || s().backup,
         back,
         crate::features::settings::ui::kit::groups()
-            .child(dynamic(|| backup::task().map(|task| text(task_label(task)).typo(Type::Callout).text_color(color::body()))))
-            .child(dynamic(|| {
-                let remote = backup::last_backup_ms();
-                remote.max(backup::last_export_ms()).map(|ms| {
-                    let source = if Some(ms) == remote { copy("WebDAV · encrypted", "WebDAV · 加密备份") } else { copy("Local file · encrypted", "本地文件 · 加密备份") };
-                    view().gap_1()
-                        .child(text({
-                            let date=format!("{} {}", s().long_date(clock::day_of(ms)), clock::time_label(ms));
-                            if Some(ms)==remote {s().backup_last(&date)} else {s().backup_last_export(&date)}
-                        }).typo(Type::Title).text_color(color::ink()))
-                        .child(text(format!("{source} · {}",coverage(Some(ms)==remote))).typo(Type::Subhead).text_color(tint))
-                        .child(backup::last_complete().filter(|(at,_)|*at<ms).map(|(at,cloud)|{
-                            let label=if cloud {copy("Last full WebDAV backup","最近完整云备份")} else {copy("Last full file export","最近完整导出")};
-                            text(format!("{label} · {} {}",s().long_date(clock::day_of(at)),clock::time_label(at))).typo(Type::Subhead).text_color(color::muted())
-                        }))
-                })
-            }))
+            .child(view().gap_3()
+                .child(dynamic(backup_header))
+                .child(when(backup::configured,||
+                                    Btn::primary()
+                                        .label(|| {
+                                            if !backing_up() && matches!(backup::status(), Status::Failed(Failure::Network | Failure::Server(_))) {
+                                                copy("Retry backup", "重试备份").into()
+                                            } else {
+                                                copy("Back up now", "立即备份").into()
+                                            }
+                                        })
+                                        .busy(backing_up)
+                                        .disabled(backup::busy)
+                                        .on_press(|| {
+                                            tasks::spawn_app(async {
+                                                let _ = backup::backup_now(true).await;
+                                            })
+                                        })
+                        )))
             .child(when(move || result.with(Option::is_some), move || {
                 text(move || result.get().map(|note| note.text).unwrap_or_default())
                     .typo(Type::Subhead).text_color(move || {
@@ -480,14 +503,11 @@ pub fn backup_page() -> NavPage {
                             .on_press(|| nav::push(Route::BackupWebDav))
                     }))
             }))
+            .child(settings_kit::section(||copy("WebDAV backups","WebDAV 备份"),cloud))
             .child(settings_kit::section(||copy("On this phone","本机"),crate::features::storage::ui::entry()))
             .child(view().gap_2()
                 .child(crate::ui::surface::group_label(|| s().backup_group_file()))
                 .child(file_group(restore, action)))
-            .child(view().gap_2()
-                .child(settings_kit::section(|| copy("WebDAV backups", "WebDAV 备份"), cloud))
-                .child(text(|| copy("Only encrypted backups are uploaded to your WebDAV folder. Restore downloads the file you choose.", "仅上传加密备份至你的 WebDAV 文件夹；恢复时下载你选择的备份。"))
-                    .typo(Type::Subhead).text_color(color::muted())))
             .child(settings_kit::section(|| copy("Protection", "备份保护"), view().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || s().backup_passphrase,
                     || if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },
