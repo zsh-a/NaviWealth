@@ -16,12 +16,12 @@ use crate::{
 
 /// Preserve the 48 pt target and leave room for scaled labels.
 pub(crate) fn bar_height() -> f32 {
-    56.0 + (font_scale() - 1.0).max(0.0) * 18.0
+    BASE_HEIGHT + (font_scale() - 1.0).max(0.0) * 18.0
 }
 /// Clear reading space between the final row and the raised surface.
 pub(crate) const CONTENT_CLEARANCE: f32 = 16.0;
-const ACTION_SIDE: f32 = 52.0;
-const ICON_SIDE: f32 = 19.0;
+const BASE_HEIGHT: f32 = 56.0;
+const ICON_SIDE: f32 = 20.0;
 fn gutter() -> f32 {
     if window().width.0 < 360.0 || font_scale() > 1.15 {
         10.0
@@ -225,7 +225,7 @@ fn assistant_button() -> impl IntoElement {
             open_to(opening);
         }
     };
-    let tint = || crate::ui::theme::active().on_accent();
+    let tint = color::accent_ink;
     view()
         .test_id("floating-dock-agent")
         .role(AccessibilityRole::Button)
@@ -236,19 +236,18 @@ fn assistant_button() -> impl IntoElement {
         .on_long_press(move || open(Opening::Photos))
         .on_press(move || open(Opening::Type))
         .bind_scale(&scale)
-        .size(px(ACTION_SIDE))
+        .size(px(BASE_HEIGHT))
         .items_center()
         .justify_center()
-        .rounded_full()
-        .style_with(material::dock_action)
-        .active(|s| s.bg(color::accent_ink))
+        .style_with(material::dock_face)
+        .active(|s| s.bg(color::accent_soft))
         .focus_visible(|s| s.outline(px(2.0)).outline_color(color::ink()))
         .child(
             view()
-                .size(px(26.0))
+                .size(px(25.0))
                 .child(view().absolute().left(px(0.0)).bottom(px(0.0)).child(icon(
                     Icon::AssistantStar,
-                    23.0,
+                    22.0,
                     tint,
                 )))
                 .child(

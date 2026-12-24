@@ -206,33 +206,33 @@ pub fn date_band<E: Styled>(element: E) -> E {
 }
 
 pub fn dock_face<E: Styled>(element: E) -> E {
-    let bar = element.rounded_full();
-    if material::liquid() {
-        // The system's interactive glass stretches its entire subtree.
-        // Leave the track fixed: only the lens should react to a drag.
-        let face = bar
+    // Keep the glass fixed. The lens and the assistant button own their motion.
+    let surface = element.rounded_full();
+    let face = if material::liquid() {
+        surface
             .glass_effect(GlassEffect::Regular)
             .glass_tint_color(|| Some(material::glass_ink(theme::active())))
-            .bg(|| material::adaptive(theme::active().surface, 0.38, 0.60));
-        lift(face)
+            .bg(|| material::adaptive(theme::active().surface, 0.38, 0.60))
     } else {
-        floating(bar)
-    }
-}
-
-pub fn dock_action<E: Styled>(element: E) -> E {
-    let face = if material::liquid() {
-        liquid(element, |p| p.accent.opacity(0.94)).bg(|| theme::active().accent.opacity(0.46))
-    } else {
-        element.bg(|| theme::active().accent)
+        frost(surface, material::GLASS_BLUR, || {
+            reading_tint(theme::active().surface, material::DOCK_OPACITY)
+        })
+        .border(px(0.5))
+        .border_color(material::edge().opacity(0.7))
     };
-    lift(face.border(px(0.5)).border_color(material::rim()))
+    face.style_when(material::rich, |s| {
+        s.shadow(shadow::DOCK).dark(|s| s.shadow(shadow::DOCK_DARK))
+    })
 }
 
 /// The chosen tab at rest: one flat tone, with nothing else to compete with
 /// its icon and label.
 pub fn dock_lens<E: Styled>(element: E) -> E {
-    element.rounded_full().bg(|| theme::active().accent_soft)
+    element.rounded_full().bg(|| {
+        theme::active()
+            .accent_soft
+            .opacity(material::DOCK_SELECTION_OPACITY)
+    })
 }
 
 /// The light a dragged selection catches. The bar owns live refraction, so

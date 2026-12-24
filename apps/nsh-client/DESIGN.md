@@ -21,7 +21,7 @@ colors:
   muted: "#59687B"
   faint: "#8B8F9B"
   dock: "#FFFFFFBD"
-  dock-selection: "#E9EFF9"
+  dock-selection: "#E9EFF9BF"
   on-glass-muted: "#3F4A5C"
   money-mark: "#304DB2"
   meal-mark: "#AF632C"
@@ -61,7 +61,7 @@ colors:
   muted-dark: "#B4C0D2"
   faint-dark: "#747B89"
   dock-dark: "#1C2431BD"
-  dock-selection-dark: "#2A3964"
+  dock-selection-dark: "#2A3964BF"
   on-glass-muted-dark: "#D2DAE8"
   danger-dark: "#F0ADA3"
   danger-soft-dark: "#2A1715"
@@ -116,7 +116,7 @@ components:
   group: { backgroundColor: "{colors.group}", textColor: "{colors.ink}", rounded: "{rounded.group}", padding: "4px 12px" }
   dock: { backgroundColor: "{colors.dock}", textColor: "{colors.on-glass-muted}", rounded: "{rounded.dock}", height: "56px", padding: "{spacing.step}" }
   dock-selected: { backgroundColor: "{colors.dock-selection}", textColor: "{colors.accent-ink}", rounded: "{rounded.pill}", height: "48px" }
-  assistant-button: { backgroundColor: "{colors.accent}", textColor: "{colors.on-accent}", rounded: "{rounded.pill}", size: "52px" }
+  assistant-button: { backgroundColor: "{colors.dock}", textColor: "{colors.accent-ink}", rounded: "{rounded.pill}", size: "56px" }
 ---
 
 # Design System: NaviWealth
@@ -137,7 +137,7 @@ A pending proposal has a translucent surface and one clear way to save. Editing 
 
 ## Colors
 
-The tokens describe the default **Mineral Ink** theme (ID `iris`). A `-dark` suffix gives the night value; unchanged roles share one token. [Rust tokens](src/ui/theme.rs) drive the [design bridge](src/ui/design.rs) and match the base roles in [theme.json](theme.json). Use the active palette in Rust and the [shared SDK](../../extensions/sdk/ui.tsx) in TSX. Jade, Parchment, Terracotta and Graphite keep their own accent and paper tints. Theme and Light / Dark / System are independent choices. NSH uses its primary role for dialog text, so it follows the glyph accent with an inverse foreground. The assistant button uses this same accent and on-accent pair. Other filled app buttons use action and on-action.
+The tokens describe the default **Mineral Ink** theme (ID `iris`). A `-dark` suffix gives the night value; unchanged roles share one token. [Rust tokens](src/ui/theme.rs) drive the [design bridge](src/ui/design.rs) and match the base roles in [theme.json](theme.json). Use the active palette in Rust and the [shared SDK](../../extensions/sdk/ui.tsx) in TSX. Jade, Parchment, Terracotta and Graphite keep their own accent and paper tints. Theme and Light / Dark / System are independent choices. NSH uses its primary role for dialog text, so it follows the glyph accent with an inverse foreground. The assistant uses accent ink on the dock surface. Filled app buttons use action and on-action.
 
 - **Indigo:** use `action` with white `on-action` for the main commitment. Use `accent` for marks and `accent-ink` for links or selected labels on `accent-soft`. In dark appearance the action stays deep while the glyph brightens.
 - **Porcelain and midnight:** read on `canvas`; use `surface` for menus and sheets, `surface-2` for interaction feedback, and `sunken` for pressed rows. Separate rows with `line`. Use `ink` for titles and amounts, `body` for prose and `muted` for readable context. Reserve `faint` for decoration or inactive controls.
@@ -175,7 +175,7 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 
 - Groups, proposals and focus bands: 53% light or 68% dark surface tint, without backdrop sampling. In Liquid, lift the primary reading with a small contact shadow and a wider reflection in the theme accent. Keep repeated groups flat. A 0.5 pt edge catches light at the top. Fade the highlight before the midpoint.
 - Use 24 pt blur with just 5% canvas tint to let the light continue through page titles at rest. Once content passes beneath, ease to a 94% tint over 160 ms, match it across the status inset and fade the lower 12 pt so rows never meet a hard edge. Sticky dates use 12 pt blur and the same 94% tint. On Records the wash stays behind the title and settles into a neutral 92% reading plane above the first date, so dates and filters show no band until rows pass beneath them. Enable live sampling as a date approaches the pinned strip. Only overlays need to sample moving entries.
-- Floating controls: pair a narrow contact shadow with a wider, softer shadow. Use 24 pt blur and 74% surface tint on the composer and frosted dock. Keep a separate media mask behind white controls on photos.
+- Floating controls: use one diffuse shadow under each dock surface. Other floating controls pair a narrow contact shadow with a wider, softer shadow. Use 24 pt blur and 74% surface tint on the composer and frosted dock. Keep a separate media mask behind white controls on photos.
 - On Android 13 and above, reserve refraction for the dock, assistant button and toolbar controls. Use a single sample: refracted controls need no second blur. Refract the moving backdrop without stretching the entire bar on press. Give the held lens its own rim and contact shadow without sampling again. Disable interactive refraction under reduced motion.
 - Sheets and pickers: 32 pt blur, 95% tint above the scrim. On Android 8–11 keep the panel tint over the fixed page wash and use opaque overlays above scrolling content.
 
@@ -208,9 +208,9 @@ icon in the Android app drawer.
 
 ### Navigation and motion
 
-The [dock](src/shell/dock.rs) holds Today, Records, Assets and Review in one native tab list. Keep all four 19 pt glyphs and 12 pt labels visible while scrolling. The bar starts at 56 pt, grows with the text scale, and sits 14 pt above the safe area, with a 10 pt gap to the 52 pt assistant button. Its 26 pt mark pairs a solid four-point star with a smaller one at the upper right. The stars are white on the accent by day and canvas-dark on the lighter accent at night. Only the smaller star dims during a run; keep it still with reduced motion. Use the outlined version for inline assistant actions and keep pencils for editing. Tap the button to focus the Personal Agent composer. Hold it to open the photo picker once. Leave attachments in the composer until the owner sends them. Settings remains a corner action on every tab.
+The [dock](src/shell/dock.rs) holds Today, Records, Assets and Review in one native tab list. Keep all four 20 pt glyphs and 12 pt labels visible while scrolling. The bar starts at 56 pt, grows with the text scale, and sits 14 pt above the safe area, with a 10 pt gap to the 56 pt assistant button. Both share a glass surface and a soft shadow. Fade scrolling content toward the canvas behind both controls. The assistant’s 25 pt mark pairs a solid four-point star with a smaller one at the upper right. Use accent ink for both stars and a soft accent wash on press. Only the smaller star dims during a run; keep it still with reduced motion. Use the outlined version for inline assistant actions and keep pencils for editing. Tap the button to focus the Personal Agent composer. Hold it to open the photo picker once. Leave attachments in the composer until the owner sends them. Settings remains a corner action on every tab.
 
-During a drag, translate just the lens continuously across the bar, clamping its centre to the outermost tabs. At rest the lens is one flat accent tone, 2 pt inside its tab, without a gradient, rim or shadow. The glass rim and light fade in only while it is held, with at most 4% growth. The previewed tab takes the accent tint and its filled glyph; only the committed tab takes semibold, so labels hold still under the finger. A boundary crossing can give a selection tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination without another tick. Keep taps and keyboard selection native. Each tap gives one selection tick, including a tap on the active tab to return to the top. Retain each tab’s scroll position. Pause tab reads in the background and defer module preloading until the app is active again. Hide the departing pane immediately, including from touch and accessibility. The lens carries the transition. Keep the incoming text still at its saved position; never crossfade pages. Compact the title at 32 pt and expand it below 16 pt so a small reversal does not toggle the size. Back dismisses the current task first; on Records it clears local context before returning to Today.
+During a drag, translate just the lens continuously across the bar, clamping its centre to the outermost tabs. At rest the lens uses the soft accent at 75% opacity, 2 pt inside its tab, without a gradient, rim or shadow. The glass rim and light fade in only while it is held, with at most 4% growth. The previewed tab takes the accent tint and its filled glyph; only the committed tab takes semibold, so labels hold still under the finger. A boundary crossing can give a selection tick and a horizontal spring impulse proportional to finger speed. The optical layer settles even if the finger stops mid-drag. Release commits the destination without another tick. Keep taps and keyboard selection native. Each tap gives one selection tick, including a tap on the active tab to return to the top. Retain each tab’s scroll position. Pause tab reads in the background and defer module preloading until the app is active again. Hide the departing pane immediately, including from touch and accessibility. The lens carries the transition. Keep the incoming text still at its saved position; never crossfade pages. Compact the title at 32 pt and expand it below 16 pt so a small reversal does not toggle the size. Back dismisses the current task first; on Records it clears local context before returning to Today.
 
 Let Android own page navigation and sheet motion. From Assets, carry the account, holding or net worth history label into the native detail title. Pair by object ID, never row index or amount. The title moves on push and returns on Back without waiting for chart data. Use the standard reduced-motion transition when motion is disabled. Within a sheet, shift only the incoming panel by 8 pt and ease it from 80% opacity to full. Use 90 ms for press feedback, 160 ms for control changes, theme changes and steps within a transaction, 240 ms for a proposal changing depth and a 240 ms spring for disclosures. Use a 340 ms spring for the dock lens. Buttons press to 97%, icon buttons to 96%. Under reduced motion skip the press spring, lens lift and dock travel, and show results without staged movement. Show the true first value immediately.
 

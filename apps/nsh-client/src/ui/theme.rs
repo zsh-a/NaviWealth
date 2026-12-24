@@ -67,6 +67,7 @@ impl ThemePalette {
     }
 
     /// Unlike action fills, accent fills become light in dark mode.
+    #[cfg(test)]
     pub fn on_accent(&self) -> AdaptiveColor {
         AdaptiveColor {
             light: self.on_action.light,
@@ -630,6 +631,7 @@ pub mod material {
     pub const MEDIA_OPACITY: f32 = 0.64;
     pub const MEDIA_PRESSED_OPACITY: f32 = 0.74;
     pub const DOCK_OPACITY: f32 = 0.74;
+    pub const DOCK_SELECTION_OPACITY: f32 = 0.75;
     // Let the fixed light continue through the title at rest.
     pub const HEADER_OPACITY: f32 = 0.05;
     /// A header with content moving under it. Close to opaque, so it meets
@@ -722,6 +724,9 @@ pub mod shadow {
 
     pub const LENS: [BoxShadow; 1] = [layer(1.0, 3.0, -0.5, 0x15284B19)];
     pub const LENS_DARK: [BoxShadow; 1] = [layer(1.0, 3.0, -0.5, 0x00000038)];
+
+    pub const DOCK: [BoxShadow; 1] = [layer(5.0, 18.0, -3.0, 0x15284B14)];
+    pub const DOCK_DARK: [BoxShadow; 1] = [layer(5.0, 18.0, -3.0, 0x00000036)];
 
     /// A narrow contact shadow and a second, broad shadow for the lift.
     pub const FLOAT: [BoxShadow; 2] = [
@@ -836,7 +841,14 @@ mod tests {
                             "theme={theme:?} dark={dark} behind={behind:#x} ratio={ratio:.2}"
                         );
                     }
-                    let selected = composite(packed(p.accent_soft, dark), face);
+                    let lens = p
+                        .accent_soft
+                        .opacity(super::material::DOCK_SELECTION_OPACITY);
+                    let selected = composite(packed(lens, dark), face);
+                    assert!(
+                        contrast(packed(p.accent_ink, dark), face) >= 3.0,
+                        "agent icon: {theme:?}, dark={dark}"
+                    );
                     let ratio = contrast(packed(p.accent_ink, dark), selected);
                     assert!(
                         ratio >= 4.5,

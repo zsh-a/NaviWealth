@@ -27,8 +27,8 @@ const meals = timestamps.map((time, index) => ({
 
 // Actual native backdrop capture over a moving timeline, not a screenshot of
 // a static empty canvas. Runs with the Android or Linux development host.
-test("floating dock preserves geometry, selection and scroll clearance", async () => {
-  for (const colorScheme of ["light", "dark"] as const) {
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`floating dock preserves geometry, selection and scroll clearance (${colorScheme})`, async () => {
     const app = await open("../..", {
       locale: "en-US",
       colorScheme,
@@ -60,6 +60,8 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     await app.waitFor("text:Dock meal 36");
     const bar = app.layout("id:floating-dock-bar")!;
     const agent = app.layout("id:floating-dock-agent")!;
+    expect(agent.height).toBe(bar.height);
+    expect(agent.width).toBe(agent.height);
     expect(bar.x + bar.width).toBeLessThan(agent.x);
     expect(bar.clipped || agent.clipped).toBe(false);
     await app.screenshot(`.nsh/dock-floating-${colorScheme}-expanded.png`);
@@ -113,5 +115,5 @@ test("floating dock preserves geometry, selection and scroll clearance", async (
     await app.press("label:Records");
     await app.waitFor("text:Dock meal 36");
     expect(app.accessibility("label:Records")?.selected).toBe(true);
-  }
-}, 120000);
+  }, 120000);
+}

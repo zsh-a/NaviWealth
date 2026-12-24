@@ -243,7 +243,7 @@ mod tests {
             .child(material::date_band(view().h(px(32.0))))
             .child(material::floating(view().h(px(32.0))))
             .child(material::dock_face(view().h(px(56.0))).child(material::dock_lens(view())))
-            .child(material::dock_action(view().size(px(52.0))))
+            .child(material::dock_face(view().size(px(56.0))))
             .child(
                 IconBtn::new(Icon::ChevronLeft, || "Photo".into())
                     .variant(Variant::Glass)
@@ -281,8 +281,8 @@ mod tests {
                 _ => {}
             }
         }
-        // One toolbar button, header, sheet, sticky date, composer, dock and
-        // photo button. No card, group, timeline or per-row blur.
-        assert_eq!(samples.len(), 7);
+        // One toolbar button, header, sheet, sticky date, composer, dock,
+        // assistant and photo button. No card, group, timeline or per-row blur.
+        assert_eq!(samples.len(), 8);
     }
 }
