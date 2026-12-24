@@ -11,7 +11,6 @@ pub enum ModelEditor {
     New,
     Edit(String),
     Copy(String),
-    Advanced(Option<String>),
 }
 
 /// A page over Today.

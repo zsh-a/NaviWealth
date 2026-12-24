@@ -279,9 +279,10 @@ fn settings_results(
             profile.map_or_else(|| copy("New model", "新建模型").to_owned(), |p| p.name),
             "API Key API密钥 模型地址 模型上下文窗口 长对话 压缩 256k context window endpoint base url token",
             || {
-                nav::push(Route::ModelProfileEdit(nav::ModelEditor::Advanced(
-                    settings::active_model_id(),
-                )))
+                nav::push(Route::ModelProfileEdit(
+                    settings::active_model_id()
+                        .map_or(nav::ModelEditor::New, nav::ModelEditor::Edit),
+                ))
             },
         ),
     ];

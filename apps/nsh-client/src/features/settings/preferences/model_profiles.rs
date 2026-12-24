@@ -73,7 +73,7 @@ fn missing_model() -> String {
 }
 
 fn incomplete_model() -> String {
-    copy("Complete the model account first", "请先完善模型账户").into()
+    copy("Finish setting up the model first", "请先完善模型配置").into()
 }
 
 fn blocked_error() -> String {

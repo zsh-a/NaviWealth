@@ -82,8 +82,8 @@ pub(crate) fn start_guarded(
         {
             show_toast(
                 copy(
-                    "The reading or model account changed. Generate again.",
-                    "解读或模型账户已变更，请重新生成。",
+                    "The reading or model settings changed. Generate again.",
+                    "解读或模型配置已变更，请重新生成。",
                 ),
                 None,
             );

@@ -13,7 +13,7 @@ use crate::{
     shell::{components::parts::guarded_back, presentation, presentation::Task},
     ui::{
         Btn, Icon, IconBtn, Type, Typo, color,
-        field::{field, note, text_input},
+        field::{form_field, note, text_input},
         sheet::{SheetMode, retained_after_close, sheet_header, task_sheet},
     },
 };
@@ -77,20 +77,15 @@ pub(crate) fn secure_field<L: Into<SharedString> + 'static>(
     invalid: impl Fn() -> bool + 'static,
 ) -> impl IntoElement {
     let label = move || -> SharedString { label().into() };
-    field(
+    form_field(
         label,
         view()
             .flex_row()
             .items_center()
-            .border_b(px(1.0))
-            .border_color(color::line_strong())
-            .transition_colors()
-            .duration(crate::ui::motion::INSTANT)
-            .focus_within(|s| s.border_color(color::accent()))
-            .style_when(invalid, |style| style.border_color(color::danger()))
             .child(
                 text_input(value)
                     .border(px(0.0))
+                    .min_h(px(44.))
                     .pr_0()
                     .label(label)
                     .masked(move || !shown.get())
@@ -110,6 +105,7 @@ pub(crate) fn secure_field<L: Into<SharedString> + 'static>(
                 })
             })),
     )
+    .style_when(invalid, |s| s.border_color(color::danger()))
 }
 
 /// A single credential edit uses the same retained task host as other settings.
@@ -149,8 +145,8 @@ fn search_form(open: Signal<bool>) -> impl IntoElement {
     task_sheet(move || open.get(), back, || SheetMode::Compact,
         sheet_header(|| copy("Web search", "网页搜索").into(), None, || s().close.into(), back),
         view().gap_3()
-            .child(secure_field(|| copy("Brave Search API key", "Brave Search API key"), key, show,
-                || copy("Optional", "可选").to_owned(), move || error.get().is_some()))
+            .child(super::kit::form_group().child(secure_field(|| copy("Brave Search API key", "Brave Search API key"), key, show,
+                || copy("Optional", "可选").to_owned(), move || error.get().is_some())))
             .child(note(move || Some(match error.get().as_deref() {
                 Some("invalid_search_key") => copy("The key contains unsupported characters or is too long.", "密钥包含不支持的字符或过长。"),
                 Some(_) => copy("Could not save the key. Check device storage and try again.", "未能保存密钥，请检查设备存储后重试。"),

@@ -76,6 +76,99 @@ pub fn search_field(
         ))
 }
 
+/// One divider for the input and its trailing action.
+pub(crate) fn form_field(
+    label: impl IntoReactive<SharedString>,
+    control: impl IntoElement,
+) -> View {
+    view()
+        .pt_2()
+        .border_b(px(1.))
+        .border_color(color::line())
+        .focus_within(|s| s.border_color(color::accent()))
+        .child(text(label).typo(Type::Subhead).text_color(color::muted()))
+        .child(control)
+}
+
+pub(crate) fn form_picker<T: Copy + PartialEq + 'static, const N: usize>(
+    label: impl Fn() -> &'static str + Copy + 'static,
+    choices: [T; N],
+    current: impl Fn() -> T + Copy + 'static,
+    title: impl Fn(T) -> SharedString + Copy + 'static,
+    choose: impl Fn(T) + 'static,
+) -> SelectElement {
+    select_surface()
+        .trigger(
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .min_h(px(54.))
+                .py_2()
+                .style_when(
+                    || window().width.0 / font_scale() < 350.,
+                    |s| s.flex_col().items_start().gap_1(),
+                )
+                .child(text(label).typo(Type::Body).text_color(color::muted()))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .style_when(|| window().width.0 / font_scale() >= 350., |s| s.flex_1())
+                        .min_w(px(0.))
+                        .gap_1()
+                        .child(
+                            text(move || title(current()))
+                                .typo(Type::Body)
+                                .text_color(color::ink())
+                                .flex_shrink_1(),
+                        )
+                        .child(icon(Icon::ChevronDown, 18., color::muted())),
+                ),
+        )
+        .accessibility_label(move || Some(label().into()))
+        .items(move || {
+            choices
+                .iter()
+                .enumerate()
+                .map(|(i, v)| nsh_base::SelectItem::new(i.to_string(), title(*v)))
+                .collect::<Vec<_>>()
+        })
+        .value(move || {
+            choices
+                .iter()
+                .position(|v| *v == current())
+                .map(|i| SharedString::from(i.to_string()))
+        })
+        .on_change(move |v: &Option<SharedString>| {
+            if let Some(choice) = v
+                .as_deref()
+                .and_then(|v| v.parse::<usize>().ok())
+                .and_then(|i| choices.get(i))
+            {
+                choose(*choice);
+            }
+        })
+        .render_item(move |entry: &nsh_base::SelectEntry| {
+            let choice = choices[entry.index as usize];
+            view()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .child(
+                    text(entry.title.clone())
+                        .typo(Type::Body)
+                        .text_color(color::ink())
+                        .flex_1(),
+                )
+                .child(when(
+                    move || current() == choice,
+                    || icon(Icon::Check, 18., color::accent()),
+                ))
+        })
+}
+
 /// `control` under its `label`.
 pub fn field(label: impl IntoReactive<SharedString>, control: impl IntoElement) -> View {
     view()
@@ -369,28 +462,31 @@ pub fn composer_input(value: nsh_core::element::LinkedSignal<String>) -> Input {
 /// A native select with the same surface and height as a text field.
 /// Desktop uses an anchored list; Android presents the touch picker.
 pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
+    select_surface().trigger(
+        view()
+            .flex_row()
+            .items_center()
+            .gap_3()
+            .min_h(px(size::MEDIUM + 2.0))
+            .px_0()
+            .py_2()
+            .bg(AdaptiveColor::TRANSPARENT)
+            .border_b(px(1.0))
+            .border_color(color::line_strong())
+            .focus_visible(|s| s.border_color(color::accent()))
+            .child(
+                text(label)
+                    .typo(Type::Body)
+                    .text_color(color::ink())
+                    .flex_1()
+                    .min_w(px(0.0)),
+            )
+            .child(icon(Icon::ChevronDown, 18.0, color::muted())),
+    )
+}
+
+pub(crate) fn select_surface() -> SelectElement {
     select()
-        .trigger(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .min_h(px(size::MEDIUM + 2.0))
-                .px_0()
-                .py_2()
-                .bg(AdaptiveColor::TRANSPARENT)
-                .border_b(px(1.0))
-                .border_color(color::line_strong())
-                .focus_visible(|s| s.border_color(color::accent()))
-                .child(
-                    text(label)
-                        .typo(Type::Body)
-                        .text_color(color::ink())
-                        .flex_1()
-                        .min_w(px(0.0)),
-                )
-                .child(icon(Icon::ChevronDown, 18.0, color::muted())),
-        )
         .popup_style(|s| {
             super::material::dialog_finish(s)
                 .rounded(px(radius::FIELD))
@@ -398,7 +494,12 @@ pub fn select_input(label: impl IntoReactive<SharedString>) -> SelectElement {
         })
         .list_style(|s| s.p_1())
         .backdrop_style(|s| s.bg(color::scrim()))
-        .item_class("focus:outline-2")
+        .search_style(|s| {
+            s.px_3()
+                .min_h(px(48.))
+                .text_color(color::ink())
+                .bg(color::accent_soft())
+        })
         .item_style(|s| {
             s.min_h(px(52.0))
                 .px_3()

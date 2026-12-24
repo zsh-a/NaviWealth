@@ -293,12 +293,12 @@ fn the_api_key_is_kept_apart_from_the_settings() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.type_ready("text:Paste your key", "sk-ant-secret")?;
     // A credential becomes active only through Save.
     app.press_ready("Save")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Model account, Anthropic · /")?;
+    app.wait_for("label:/^AI models, Anthropic · /")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:Personal Agent")?;
     let entries = storage.entries();

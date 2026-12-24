@@ -201,10 +201,10 @@ fn effective(status: Status, ready: bool) -> Status {
 
 fn no_model() -> Status {
     Status::Failed {
-        title: crate::i18n::catalog::copy("No model account yet", "还没有模型账户").into(),
+        title: crate::i18n::catalog::copy("No AI model configured", "尚未配置 AI 模型").into(),
         detail: crate::i18n::catalog::copy(
-            "Readings and questions use your own model account.",
-            "解读与提问需要你自己的模型账户。",
+            "Set up an AI model for readings and questions.",
+            "请先设置用于解读和提问的 AI 模型。",
         )
         .into(),
         code: "MODEL-NONE".into(),

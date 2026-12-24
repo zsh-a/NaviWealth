@@ -22,7 +22,7 @@ test("V5 model and backup credential decisions", async () => {
     });
     const snap = (name: string) => app.screenshot(`.nsh/v5-credentials-${colorScheme}-${name}.png`);
     await app.press("label:Settings");
-    await app.press("label:/^Model account, /");
+    await app.press("label:/^AI models, /");
     await app.waitFor("label:Base URL");
     await snap("model");
     await reveal(app, "label:Base URL", 540);
@@ -98,7 +98,7 @@ test("Saved model profiles expose a clear default and separate edit actions", as
       host: { params: { testMode: true } },
     });
     await app.press("label:Settings");
-    await app.press("label:/^Model account, /");
+    await app.press("label:/^AI models, /");
     await app.waitFor("text:Current default");
     const snap = (name: string) => app.screenshot(`.nsh/models-${colorScheme}-${name}.png`);
     await snap("manager");
@@ -106,7 +106,6 @@ test("Saved model profiles expose a clear default and separate edit actions", as
     await app.waitFor("label:Use Everyday assistant");
     await snap("switched");
     await app.press("label:Edit model Local assistant");
-    await app.press("text:/^Advanced · /");
     await app.waitFor("label:Profile name");
     await snap("editor");
     await app.press("label:Back");

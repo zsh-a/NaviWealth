@@ -167,11 +167,11 @@ pub fn credentials_page(owner: Owner) -> NavPage {
             .child(note(move||local_error.get().or_else(||state.get().error.as_deref().map(failure)).map(Into::into),||true))
             )
             .child(when(needs_key, move || {
-                settings_kit::section(|| copy("Connection", "连接配置"), view().gap_2()
+                view().gap_2().child(settings_kit::form_group()
                     .child(secure_field(move || SharedString::from(credential.with(|c| c.label.clone())), key, show,
                         move || credential.with(|c| c.placeholder.clone()),
-                        move || state.get().error.as_deref() == Some("key-rejected")))
-                    .child(note(move || Some(credential.with(|c| c.hint.clone()).into()), || false)))
+                        move || state.get().error.as_deref() == Some("key-rejected"))))
+                    .child(note(move || Some(credential.with(|c| c.hint.clone()).into()), || false))
             }))
             .child(when(move||state.get().connected&&!needs_key(),move||Btn::ghost().label(||copy("Replace key","更换密钥").into()).disabled(move||connecting.get()).on_press(move||replacing.set(true))))
             .child(when(move||state.get().connected,move||view().gap_1()

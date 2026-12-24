@@ -187,7 +187,7 @@ pub(crate) fn section(
 /// Inputs need breathing room above the first label and below validation.
 /// Unlike a clipped list, a form may host a calendar or an input overlay.
 pub(crate) fn form_group() -> View {
-    crate::ui::surface::group_face().py_4().gap_3()
+    crate::ui::surface::group_face().py_1()
 }
 
 pub(crate) fn form_section(

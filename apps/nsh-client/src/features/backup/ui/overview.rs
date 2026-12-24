@@ -29,7 +29,7 @@ use crate::{
     },
     ui::{
         Btn, Icon, Type, Typo, color, confirm,
-        field::{editing_input, field, inline_field, note},
+        field::{editing_input, form_field, inline_field, note},
         surface::row_button,
     },
 };
@@ -619,14 +619,14 @@ pub fn webdav_page() -> NavPage {
                 || if backup::has_folder() { copy("Configured", "已配置").into() } else { s().not_set_up.to_owned() },
                 color::muted,
             ))
-            .child(settings_kit::form_section(|| copy("Connection", "连接配置"), view().gap_3()
-                .child(field(|| s().webdav_url, destination_input(url)
+            .child(settings_kit::form_section(|| copy("Connection", "连接配置"), view()
+                .child(form_field(|| s().webdav_url, destination_input(url).border(px(0.)).min_h(px(44.))
                     .label(|| s().webdav_url)
                     .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
                     .keyboard_type(KeyboardType::Url).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
                 .child(inline_field(|| s().webdav_user, destination_input(username).auto_capitalize(AutoCapitalize::None).auto_correct(false), None))
-                .child(secure_field(|| s().webdav_password, password, signal(false), String::new, || false))
-                .child(note(move || (!snapshot().is_complete() || !backup::has_passphrase()).then(|| s().backup_not_configured.into()), || false))))
+                .child(secure_field(|| s().webdav_password, password, signal(false), String::new, || false))))
+                .child(note(move || (!snapshot().is_complete() || !backup::has_passphrase()).then(|| s().backup_not_configured.into()), || false))
             .child(when(|| !backup::has_passphrase(), || view().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || copy("Set backup passphrase", "设置备份口令"),
                     || copy("Required for backups", "备份需要口令").into(), color::caution,

@@ -2,6 +2,8 @@
 //! Used for Review readings and model connection tests; no agent, history,
 //! image input, continuation or tool execution.
 mod bridge;
+mod catalog;
+pub use catalog::list_models;
 mod types;
 use crate::{
     CancellationToken, Config, diagnostics,

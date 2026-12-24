@@ -39,13 +39,12 @@ fn credential_slot(profile: &Value) -> String {
 
 fn open_model_manager(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.wait_for("text:Add model")
 }
 
 fn add_second_model(app: &mut Headless, provider: &Provider) -> Result<(), String> {
     app.press_ready("text:Add model")?;
-    app.press_ready("text:/^Advanced · /")?;
     app.type_ready("label:Profile name", SECOND_NAME)?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Chat]")?;

@@ -56,6 +56,116 @@ fn body(request: &HttpRequest) -> Value {
 }
 
 #[test]
+fn model_picker_only_fetches_on_open_and_saves_the_selected_id() -> Result<(), String> {
+    let stub = Arc::new(StubNetwork::new([(
+        "GET https://api.openai.com/v1/models".into(),
+        response(
+            200,
+            json!({"data":[{"id":"alpha"},{"id":"beta"},{"id":"beta"}]}),
+        ),
+    )]));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), responses_account(), Some(stub.clone()));
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^AI models, /")?;
+    app.press_ready("label:Edit model responses-test")?;
+    app.clear_ready("label:Model")?;
+    assert!(stub.requests().is_empty());
+    app.press_ready("label:Choose model")?;
+    app.wait_for("role:option[beta]")?;
+    app.type_ready("text:Search models", "bet")?;
+    assert!(!app.screen().matches("role:option[alpha]")?);
+    app.press_ready("role:option[beta]")?;
+    app.press_ready("Save")?;
+    assert_eq!(
+        active_profile(&saved_preferences(dir.path()))["account"]["model"],
+        "beta"
+    );
+    let requests = stub.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(!requests[0].follow_redirects);
+    assert!(
+        requests[0]
+            .headers
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("authorization") && v == "Bearer sk-synthetic")
+    );
+    Ok(())
+}
+
+#[test]
+fn switching_hosts_drops_the_key_and_a_missing_catalog_allows_manual_entry() -> Result<(), String> {
+    let stub = Arc::new(StubNetwork::new([(
+        "GET http://localhost:8080/v1/models".into(),
+        response(404, json!({})),
+    )]));
+    let dir = tempfile::tempdir().unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), responses_account(), Some(stub.clone()));
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^AI models, /")?;
+    app.press_ready("label:Edit model responses-test")?;
+    app.press_ready("label:API protocol")?;
+    app.press_ready("role:option[OpenAI Chat]")?;
+    app.clear_ready("label:Base URL")?;
+    app.type_ready("label:Base URL", "http://localhost:8080")?;
+    app.press_ready("label:Choose model")?;
+    app.wait_for("text:/Could not load models/")?;
+    app.press_key("escape")?;
+    app.clear_ready("label:Model")?;
+    app.type_ready("label:Model", "local-model")?;
+    app.press_ready("Save")?;
+    assert_eq!(
+        active_profile(&saved_preferences(dir.path()))["account"]["model"],
+        "local-model"
+    );
+    let requests = stub.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        !requests[0]
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+    );
+    Ok(())
+}
+
+#[test]
+fn anthropic_picker_requires_key_and_follows_provider_cursor() -> Result<(), String> {
+    let stub = Arc::new(StubNetwork::new([
+        (
+            "GET https://api.anthropic.com/v1/models".into(),
+            response(
+                200,
+                json!({"data":[{"id":"first"}],"has_more":true,"last_id":"first"}),
+            ),
+        ),
+        (
+            "GET https://api.anthropic.com/v1/models?after_id=first".into(),
+            response(200, json!({"data":[{"id":"second"}]})),
+        ),
+    ]));
+    let (mut app, _) = start(Vec::new(), Some(stub.clone()));
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^AI models, /")?;
+    app.press_ready("label:Choose model")?;
+    app.wait_for("text:Enter your API key.")?;
+    app.press_key("escape")?;
+    assert!(stub.requests().is_empty());
+    app.type_ready("text:Paste your key", "synthetic")?;
+    app.press_ready("label:Choose model")?;
+    app.wait_for("role:option[second]")?;
+    app.press_ready("role:option[first]")?;
+    let requests = stub.requests();
+    assert_eq!(requests.len(), 2);
+    assert!(requests.iter().all(|r| {
+        r.headers
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("x-api-key") && v == "synthetic")
+    }));
+    Ok(())
+}
+
+#[test]
 fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Result<(), String> {
     let endpoint = "POST https://models.example.test/custom/v1/responses";
     let stub = Arc::new(StubNetwork::new([(
@@ -70,7 +180,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), entries, Some(stub.clone()));
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.press_ready("label:Edit model custom-image-model")?;
     app.press_ready("label:API protocol")?;
     app.press_key("escape")?;
@@ -83,7 +193,6 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("role:option[Anthropic]")?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Responses]")?;
-    app.press_ready("text:/^Advanced · /")?;
     app.press_ready("label:Context window")?;
     app.press_ready("role:option[64K]")?;
     app.press_ready("label:Context window")?;
@@ -102,7 +211,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     app.press_ready("Save")?;
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:/^Model account, OpenAI Responses/")?;
+    app.wait_for("label:/^AI models, OpenAI Responses/")?;
     let entries = storage.entries();
     let settings: Value = saved_preferences(dir.path());
     assert_eq!(
@@ -130,7 +239,7 @@ fn settings_keep_custom_values_and_test_the_selected_responses_endpoint() -> Res
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), entries.into_iter().collect(), None);
     app.press_ready("label:Settings")?;
-    app.wait_for("label:/^Model account, OpenAI Responses/")?;
+    app.wait_for("label:/^AI models, OpenAI Responses/")?;
     Ok(())
 }
 
@@ -145,7 +254,7 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub.clone()));
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.press_ready("label:API protocol")?;
     app.press_ready("role:option[OpenAI Responses]")?;
     // Nothing is kept until Save: switching the protocol stays a draft.
@@ -157,7 +266,7 @@ fn responses_defaults_require_an_explicit_model_and_allow_a_keyless_local_server
     );
     app.clear_ready("text:https://api.openai.com/v1")?;
     app.type_ready("text:https://api.openai.com/v1", "http://localhost:8080/v1")?;
-    app.type_ready("text:A model that accepts images", "local-image-model")?;
+    app.type_ready("text:Select or enter a model ID", "local-image-model")?;
     // Test model checks the typed draft before it is saved.
     app.press_ready("Test model")?;
     app.wait_for("text:/^Model ID matched and tool call succeeded/")?;
@@ -292,7 +401,7 @@ fn model_check_does_not_pass_on_missing_metadata_plain_ok_or_provider_rejection(
         )]));
         let (mut app, _) = start(responses_account(), Some(stub.clone()));
         app.press_ready("label:Settings")?;
-        app.press_ready("label:/^Model account, /")?;
+        app.press_ready("label:/^AI models, /")?;
         app.press_ready("label:Edit model responses-test")?;
         app.press_ready("Test model")?;
         app.wait_for(&format!("text:/{expected}/"))?;
@@ -311,17 +420,15 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
     );
     let (mut app, storage) = start(Vec::new(), Some(stub));
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.type_ready("text:Paste your key", "sk-ant-wrong")?;
     app.press_ready("Test model")?;
     app.wait_for("text:/Diagnostic code: HTTP 401/")?;
-    app.wait_for("text:Save a valid account to use AI features.")?;
     app.on_dialog(|dialog| {
         assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
         nsh_testing::DialogAnswer::Press("Keep editing".into())
     });
     app.press_ready("label:Back")?;
-    app.wait_for("text:Save a valid account to use AI features.")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
     app.back()?;
     assert!(
@@ -332,7 +439,7 @@ fn a_failed_test_reports_its_code_and_an_unsaved_key_never_becomes_active() -> R
                 && value.contains("sk-ant-wrong")),
         "a typed key is not kept without Save"
     );
-    app.wait_for("label:/^Model account, Not set up/")?;
+    app.wait_for("label:/^AI models, Not set up/")?;
     Ok(())
 }
 
@@ -351,14 +458,14 @@ fn changing_model_keeps_service_access_and_invalidates_in_flight_test() -> Resul
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), entries, Some(stub));
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.press_ready("label:Edit model responses-test")?;
     app.press_ready("Test model")?;
     app.clear_ready("label:Model")?;
     app.type_ready("label:Model", "replacement-model")?;
     app.wait(Duration::from_millis(750))?;
     assert!(!app.screen().matches("text:/^Model ID matched/")?);
-    app.wait_for("text:Unsaved account changes")?;
+    app.wait_for("text:Unsaved changes")?;
     app.press_ready("text:Save")?;
     let saved: Value = saved_preferences(dir.path());
     assert_eq!(
@@ -385,7 +492,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     let dir = tempfile::tempdir().unwrap();
     let (mut app, storage) = start_in(Some(dir.path()), entries, None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.press_ready("label:Edit model responses-test")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Cancel".into()));
     app.press_ready("text:Remove model")?;
@@ -395,7 +502,7 @@ fn confirmed_model_removal_revokes_its_key_and_consent_and_returns_to_attention(
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove model")?;
     app.press_ready("label:Back")?;
-    app.wait_for("label:Model account, Not set up")?;
+    app.wait_for("label:AI models, Not set up")?;
     assert!(!storage.entries().contains_key(&slot));
     let saved: Value = saved_preferences(dir.path());
     assert!(saved["models"].as_array().is_none_or(Vec::is_empty));

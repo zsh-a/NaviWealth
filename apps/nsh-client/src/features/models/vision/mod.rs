@@ -59,6 +59,15 @@ pub(crate) async fn run_model_task(
     diagnosed_complete(account, request, RECOGNIZE_TIMEOUT, "assistant.model_task").await
 }
 
+pub(crate) async fn list_models(account: ModelAccount) -> Result<Vec<String>, VisionFailure> {
+    streaming::run(
+        account,
+        Duration::from_secs(15),
+        |config, cancel| async move { runtime::list_models(&config, cancel).await },
+    )
+    .await
+}
+
 pub(crate) enum ModelCheck {
     Verified(f64),
     Different(String),

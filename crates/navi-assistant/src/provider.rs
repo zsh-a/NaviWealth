@@ -67,16 +67,30 @@ fn request_model(config: &Config, purpose: Purpose) -> Result<Model, String> {
     if config.provider == Provider::OpenAiResponses && config.api_key.trim().is_empty() {
         model.headers = Some(BTreeMap::from([("Authorization".into(), String::new())]));
     }
+    let headers = routing_headers(config, &model.base_url)?;
+    if !headers.is_empty() {
+        model
+            .headers
+            .get_or_insert_with(BTreeMap::new)
+            .extend(headers);
+    }
+    Ok(model)
+}
+
+pub(crate) fn routing_headers(
+    config: &Config,
+    base: &str,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut headers = BTreeMap::new();
     // Match the normalized HTTPS origin and path segments, never model names
     // or gateway suffixes. Pi's session_id changes prompt caching on other
     // protocols and does not set OpenCode's routing header.
-    if is_opencode_go(&model.base_url) {
+    if is_opencode_go(base) {
         let session = config
             .session
             .as_ref()
             .filter(|s| !s.id.is_empty())
             .ok_or("assistant_configuration")?;
-        let headers = model.headers.get_or_insert_with(BTreeMap::new);
         headers.insert("user-agent".into(), session.user_agent.into());
         // Local segment IDs contain creation times; send only a provider-scoped alias.
         let alias = Sha256::new()
@@ -85,20 +99,24 @@ fn request_model(config: &Config, purpose: Purpose) -> Result<Model, String> {
             .finalize();
         headers.insert("x-opencode-session".into(), URL_SAFE_NO_PAD.encode(alias));
     }
-    Ok(model)
+    Ok(headers)
+}
+
+pub(crate) fn http_client(config: &Config) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .timeout(config.limits.timeout)
+        .build()
+        .map_err(|_| "assistant_configuration".to_owned())
 }
 
 fn bind(config: &Config, model: Model) -> Result<(Model, Arc<dyn PiProvider>), String> {
     let api = config.provider.api();
     let key = (!config.api_key.trim().is_empty()).then_some(config.api_key.as_str());
     let base = model.base_url.clone();
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .connect_timeout(std::time::Duration::from_secs(20))
-        .timeout(config.limits.timeout)
-        .build()
-        .map_err(|_| "assistant_configuration")?;
+    let client = http_client(config)?;
     // Pi owns model and credential resolution. The host registers the HTTP
     // transport because its consent contract forbids redirects and ambient
     // proxy/environment credentials. The bound runtime supplies credentials.
@@ -192,7 +210,7 @@ fn is_opencode_go(base: &str) -> bool {
     })
 }
 
-fn normalize_base(provider: Provider, base: &str) -> Result<String, String> {
+pub(crate) fn normalize_base(provider: Provider, base: &str) -> Result<String, String> {
     let url = url::Url::parse(base.trim()).map_err(|_| "assistant_configuration")?;
     // The host owns endpoint consent, including explicit HTTP on the owner's
     // LAN. This is not a model-selected web-fetch URL. Never downgrade HTTPS.

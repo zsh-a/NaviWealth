@@ -386,7 +386,7 @@ fn generated_reading_no_model_and_scoped_question_remain_native_workflows() -> R
     }
     common::review::choose(&mut app, "Last week")?;
     extension_action(&mut app, "generate-reading")?;
-    app.wait_for("text:No model account yet")?;
+    app.wait_for("text:No AI model configured")?;
     app.wait_for("text:/.*MODEL-NONE.*/")?;
     extension_action(&mut app, "reading-model-settings")?;
     app.wait_for("text:Add model")?;

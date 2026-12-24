@@ -164,7 +164,6 @@ fn profile_form() -> impl IntoElement {
     };
     let date_error = move || date_value().is_err();
     view()
-        .gap_2()
         .child(
             view()
                 .gap_1()

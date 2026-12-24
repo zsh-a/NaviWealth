@@ -13,7 +13,7 @@ The [Rust runtime](../../../crates/navi-assistant/README.md) uses pinned pi-rust
 For OpenCode Go, select the existing protocol and enter the official Go base
 URL. The app identifies itself as `NaviWealth/<version>` and sends a routing
 alias for the current conversation segment. Turns, retries and tool follow-ups
-reuse that alias, including after restart. A new segment, connection test or
+reuse that alias, including after restart. A new segment, catalog query, connection test or
 independent reading has its own alias. No profile setting is required.
 
 ## From Send to receipt
@@ -38,6 +38,8 @@ Each segment can keep five waiting drafts. An unresolved edit to a saved record 
 **Continue** prepares an editable follow-up under the interrupted task. Only sending it starts a new turn with a fresh budget. Manual retry creates an attempt under the same task. Use the matching `history_start`, delivered corrections and original `request_images`. A queued draft is not a correction. Keep the replaced attempt for inspection without replaying it as continuation. Deleting a thread leaves confirmed records and approved memories intact.
 
 ## Single text calls
+
+Opening the model picker queries the [provider catalog](../../../crates/navi-assistant/src/recognition/catalog.rs) using the draft URL and key. Requests share the no-redirect client policy and have a combined 15-second, 4 MiB budget. Anthropic pagination uses only a cursor at the original endpoint. Results are suggestions; owners can enter any model ID manually.
 
 Testing a model sends one fixed text request using the conversation provider and a single inert tool declaration. The client validates the tool name and arguments without executing it. Only an exact match between the requested and reported model IDs passes. A different or unavailable ID gives a warning; the owner can still save a known alias. No personal data, history, photos or retries are involved.
 

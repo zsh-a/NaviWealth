@@ -454,7 +454,7 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
 fn model_access_can_be_granted_and_revoked_without_sending() -> Result<(), String> {
     let (mut app, storage) = start(account(false), None);
     app.press_ready("label:Settings")?;
-    app.press_ready("label:/^Model account, /")?;
+    app.press_ready("label:/^AI models, /")?;
     app.press_ready("label:/^Edit model /")?;
     for (option, expected) in [
         ("Chat and reviews", Some("chat")),

@@ -3,7 +3,7 @@
 //! A field shows its problem once it has text; Test model checks the typed account and
 //! reports a diagnostic code. Photos go to a changed account only after asking again.
 
-use nsh_base::{SelectEntry, SelectItem};
+use nsh_base::SelectItem;
 use nsh_core::{
     element::{AutoCapitalize, KeyboardType, NavPage},
     prelude::*,
@@ -32,7 +32,7 @@ use crate::{
     },
     ui::{
         Btn, Icon, IconBtn, Size, Type, Typo, color, compact,
-        field::{field, inline_field, note, select_input, text_input},
+        field::{form_field, form_picker, inline_field, note, select_surface, text_input},
         icon,
     },
 };
@@ -209,11 +209,9 @@ fn profile_row(
 pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
     use nav::ModelEditor;
     let duplicate = matches!(mode, ModelEditor::Copy(_));
-    let advanced = signal(matches!(mode, ModelEditor::Advanced(_)));
     let id = match mode {
         ModelEditor::New => None,
         ModelEditor::Edit(id) | ModelEditor::Copy(id) => Some(id),
-        ModelEditor::Advanced(id) => id,
     };
     let profile = id
         .as_deref()
@@ -281,6 +279,19 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
             .unwrap_or_default(),
     );
     let api_key = signal(account.api_key.clone());
+    // Never carry an existing key to a different server, including when
+    // switching protocols replaces the default URL. Path edits keep the key.
+    let origin =
+        move || base_url.with(|url| url::Url::parse(url.trim()).ok().map(|url| url.origin()));
+    let previous_origin = stored(untracked(origin));
+    effect(move || {
+        let next = origin();
+        if previous_origin.replace(next.clone()) != next
+            && !api_key.with_untracked(String::is_empty)
+        {
+            api_key.set(String::new());
+        }
+    });
     let show_key = signal(false);
     let test = signal(Test::Idle);
     let save_error = signal(None::<String>);
@@ -425,55 +436,56 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
         })));
     };
 
-    let url = field(
+    let url = form_field(
         || s().base_url,
         text_input(base_url)
+            .border(px(0.))
+            .min_h(px(44.))
             .label(|| s().base_url)
             .keyboard_type(KeyboardType::Url)
             .auto_capitalize(AutoCapitalize::None)
             .auto_correct(false)
-            .placeholder(move || provider.get().default_base_url().to_owned())
-            .style_when(url_error, |s| s.border_color(color::danger())),
+            .placeholder(move || provider.get().default_base_url().to_owned()),
     )
+    .style_when(url_error, |s| s.border_color(color::danger()))
     .child(note(
         move || url_error().then(|| s().error_url.into()),
         || true,
     ));
-    let model_field = field(
+    let model_field = form_field(
         || s().model,
-        text_input(model)
-            .label(|| s().model)
-            .auto_capitalize(AutoCapitalize::None)
-            .auto_correct(false)
-            .placeholder(|| s().model_placeholder.to_owned())
-            .style_when(model_error, |s| s.border_color(color::danger())),
+        view()
+            .flex_row()
+            .items_center()
+            .child(
+                text_input(model)
+                    .border(px(0.))
+                    .min_h(px(44.))
+                    .flex_1()
+                    .min_w(px(0.))
+                    .label(|| s().model)
+                    .auto_capitalize(AutoCapitalize::None)
+                    .auto_correct(false)
+                    .placeholder(|| s().model_placeholder.to_owned()),
+            )
+            .child(model_picker(model, normalized)),
     )
+    .style_when(model_error, |s| s.border_color(color::danger()))
     .child(note(
         move || model_error().then(|| s().error_model.into()),
         || true,
     ));
     let window_label = || copy("Context window", "上下文窗口");
     let window_error = move || draft().validate().contains(&AccountError::ContextWindow);
-    let window_field = field(
+    let window_picker = form_picker(
         window_label,
-        select_input(move || window_title(window_choice.get()))
-            .accessibility_label(move || Some(window_label().into()))
-            .items(|| {
-                WINDOW_CHOICES
-                    .into_iter()
-                    .map(|choice| SelectItem::new(choice, window_title(choice)))
-                    .collect::<Vec<_>>()
-            })
-            .value(move || Some(SharedString::from(window_choice.get())))
-            .on_change(move |value: &Option<SharedString>| {
-                if let Some(choice) = WINDOW_CHOICES
-                    .into_iter()
-                    .find(|c| Some(*c) == value.as_deref())
-                {
-                    window_choice.set(choice);
-                }
-            }),
-    )
+        WINDOW_CHOICES,
+        move || window_choice.get(),
+        window_title,
+        move |v| window_choice.set(v),
+    );
+    let window_field = view()
+    .child(window_picker)
     .child(when(
         move || window_choice.get() == "custom",
         move || {
@@ -522,56 +534,12 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
             key_error,
         ));
 
-    let protocol = field(
+    let protocol = form_picker(
         || s().provider,
-        select_input(move || provider_label(provider.get()))
-            .searchable(true)
-            .search_placeholder(Some(copy("Search protocols", "搜索协议").into()))
-            .accessibility_label(move || Some(s().provider.into()))
-            .items(move || {
-                Provider::ALL
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, choice)| {
-                        SelectItem::new(index.to_string(), provider_label(choice)).keywords([
-                            provider_path(choice),
-                            match choice {
-                                Provider::Anthropic => "Claude",
-                                Provider::OpenAiCompatible | Provider::OpenAiResponses => "ChatGPT",
-                            },
-                        ])
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .value(move || {
-                Some(SharedString::from(
-                    provider_index(provider.get()).to_string(),
-                ))
-            })
-            .on_change(move |value: &Option<SharedString>| {
-                if let Some(choice) = value
-                    .as_deref()
-                    .and_then(|v| v.parse::<usize>().ok())
-                    .and_then(|i| Provider::ALL.get(i))
-                {
-                    choose_provider(*choice);
-                }
-            })
-            .render_item(|entry: &SelectEntry| {
-                let choice = Provider::ALL[entry.index as usize];
-                view()
-                    .gap_1()
-                    .child(
-                        text(entry.title.clone())
-                            .typo(Type::Body)
-                            .text_color(color::ink()),
-                    )
-                    .child(
-                        text(provider_path(choice))
-                            .typo(Type::Caption)
-                            .text_color(color::muted()),
-                    )
-            }),
+        Provider::ALL,
+        move || provider.get(),
+        |p| provider_label(p).into(),
+        choose_provider,
     );
     let profile_name = inline_field(
         || copy("Profile name", "配置名称"),
@@ -585,36 +553,10 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
         }),
         None,
     );
-    let options = crate::ui::surface::reveal(
-        advanced,
-        view().gap_3().child(profile_name).child(window_field),
-        crate::ui::surface::disclosure(advanced, move || {
-            format!(
-                "{} · {}",
-                copy("Advanced", "高级设置"),
-                if window_choice.get() == "custom" {
-                    let raw = custom_window.get();
-                    match parse_window(&raw) {
-                        Some(n) if n.is_multiple_of(1024) => format!("{}K", n / 1024).into(),
-                        Some(n) => n.to_string().into(),
-                        None => copy("Check window size", "请检查窗口大小").into(),
-                    }
-                } else {
-                    window_title(window_choice.get())
-                }
-            )
-            .into()
-        }),
-    );
-    let form = view()
-        .gap_3()
-        .child(protocol)
-        .child(url)
-        .child(model_field)
-        .child(view().gap_1().child(key).child(
-            text(|| s().key_note).typo(Type::Subhead).text_color(color::muted()),
-        ))
-        .child(options)
+    let form = view().gap_2()
+        .child(settings_kit::form_group().child(profile_name).child(protocol))
+        .child(settings_kit::form_group().child(url).child(key).child(model_field).child(window_field))
+        .child(text(||s().key_note).typo(Type::Subhead).text_color(color::muted()))
         .child(crate::ui::surface::reveal(
             help,
             text(|| copy("One request checks the model ID and tool calling. No tools run and no records or photos are sent. Image support is not tested.", "发送一次请求，核对模型 ID 和工具调用。不会执行工具或发送个人记录、照片，也不测试图片识别。"))
@@ -626,22 +568,11 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
             .gap_2()
             .child(note(
                 move || {
-                    changed().then(|| {
-                        if settings::ready_account().is_some() {
-                            if active() {
-                                copy("Changes take effect after Save.", "修改在保存后生效。")
-                            } else {
-                                copy(
-                                    "Saving does not switch the current default.",
-                                    "保存不会切换当前默认模型。",
-                                )
-                            }
-                        } else {
-                            crate::i18n::catalog::copy(
-                                "Save a valid account to use AI features.",
-                                "保存有效账户后即可使用 AI 功能。",
-                            )
-                        }
+                    (changed() && !active() && settings::ready_account().is_some()).then(|| {
+                        copy(
+                            "Saving does not switch the current default.",
+                            "保存不会切换当前默认模型。",
+                        )
                         .into()
                     })
                 },
@@ -683,10 +614,7 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
                                     dismiss_keyboard();
                                     save_error.set(None);
                                     crate::ui::toast::show_toast(
-                                        crate::i18n::catalog::copy(
-                                            "Model account saved",
-                                            "模型账户已保存",
-                                        ),
+                                        crate::i18n::catalog::copy("Model saved", "模型已保存"),
                                         None,
                                     );
                                     return true;
@@ -785,12 +713,12 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
             .child(when(
                 move || dirty() && saved().is_some(),
                 || {
-                    text(|| copy("Unsaved account changes", "账户修改尚未保存"))
+                    text(|| copy("Unsaved changes", "尚未保存"))
                         .typo(Type::Subhead)
                         .text_color(color::caution())
                 },
             ))
-            .child(settings_kit::form_group().child(form))
+            .child(form)
             .child(dynamic(move || {
                 saved()
                     .filter(|profile| profile.account.service_key() == draft().service_key())
@@ -815,13 +743,6 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
     )
 }
 
-fn provider_index(provider: Provider) -> usize {
-    Provider::ALL
-        .iter()
-        .position(|p| *p == provider)
-        .unwrap_or(0)
-}
-
 pub(super) fn provider_label(provider: Provider) -> &'static str {
     match provider {
         Provider::Anthropic => s().anthropic,
@@ -830,12 +751,91 @@ pub(super) fn provider_label(provider: Provider) -> &'static str {
     }
 }
 
-fn provider_path(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Anthropic => "/messages",
-        Provider::OpenAiCompatible => "/chat/completions",
-        Provider::OpenAiResponses => "/responses",
-    }
+fn model_picker(
+    model: Signal<String>,
+    draft: impl Fn() -> ModelAccount + Copy + 'static,
+) -> impl IntoElement {
+    let ids = signal(Vec::<String>::new());
+    let message = signal(String::new());
+    let running = stored(None::<Spawned<()>>);
+    let load = move |event: &nsh_base::SelectEvent| {
+        let nsh_base::SelectEvent::OpenChange(open, _) = event else {
+            return;
+        };
+        if let Some(task) = running.replace(None) {
+            task.cancel();
+        }
+        ids.set(Vec::new());
+        if !*open {
+            return;
+        }
+        dismiss_keyboard();
+        let account = untracked(draft);
+        let errors = account.validate();
+        if errors.contains(&AccountError::BaseUrl) {
+            message.set(s().error_url.into());
+            return;
+        }
+        if errors.contains(&AccountError::ApiKey) {
+            message.set(s().error_key.into());
+            return;
+        }
+        message.set(copy("Loading models…", "正在获取模型…").into());
+        let query = async move {
+            let result = vision::list_models(account.clone()).await;
+            if untracked(draft) != account {
+                return;
+            }
+            let hint = match result {
+                Ok(list) if list.is_empty() => copy(
+                    "No models returned. Enter a model ID manually.",
+                    "服务未返回模型，请手动输入模型 ID。",
+                ),
+                Ok(list) => {
+                    ids.set(list);
+                    copy("No matching models", "没有匹配的模型")
+                }
+                Err(_) => copy(
+                    "Could not load models. Check the URL and key, or enter a model ID manually.",
+                    "无法获取模型列表，请检查地址和密钥，或手动输入模型 ID。",
+                ),
+            };
+            message.set(hint.into());
+        };
+        running.replace(Some(spawn(query)));
+    };
+    select_surface()
+        .trigger(
+            view()
+                .w(px(48.))
+                .h(px(48.))
+                .items_center()
+                .justify_center()
+                .child(icon(Icon::ChevronDown, 20., color::accent())),
+        )
+        .accessibility_label(|| Some(copy("Choose model", "选择模型").into()))
+        .searchable(true)
+        .search_placeholder(Some(copy("Search models", "搜索模型").into()))
+        .items(move || {
+            ids.with(|ids| {
+                ids.iter()
+                    .map(|id| SelectItem::new(id.clone(), id.clone()))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .value(move || Some(model.get().into()))
+        .empty(
+            text(move || message.get())
+                .typo(Type::Subhead)
+                .text_color(color::muted())
+                .p_4(),
+        )
+        .on_open_change(load)
+        .on_change(move |value: &Option<SharedString>| {
+            if let Some(id) = value {
+                model.set(id.to_string());
+            }
+        })
 }
 
 fn connection_result(line: String, glyph: Icon, tint: AdaptiveColor) -> View {
@@ -862,8 +862,7 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static, help: Signal<bool>) ->
                 .items_center()
                 .gap_2()
                 .child(
-                    Btn::tonal()
-                        .size(Size::Small)
+                    Btn::ghost()
                         .icon(Icon::Refresh)
                         .label(move || {
                             if matches!(test.get(), Test::Failed(_)) {
@@ -874,7 +873,7 @@ fn test_row(test: Signal<Test>, run: impl Fn() + 'static, help: Signal<bool>) ->
                         })
                         .busy(move || test.get() == Test::Testing)
                         .on_press(run)
-                        .flex_shrink_1(),
+                        .flex_1(),
                 )
                 .child(
                     IconBtn::new(Icon::Info, || {
@@ -925,54 +924,35 @@ fn service_access(account: ModelAccount) -> impl IntoElement {
     let service = account.clone();
     let current = computed(move || access::get(&service));
     let label = || copy("Model access", "模型授权");
-    let picker = select_input(move || title(current.get()).to_owned())
-        .accessibility_label(move || Some(label().into()))
-        .items(move || {
-            OPTIONS
-                .into_iter()
-                .enumerate()
-                .map(|(index, access)| SelectItem::new(index.to_string(), title(access)))
-                .collect::<Vec<_>>()
-        })
-        .value(move || {
-            OPTIONS
-                .iter()
-                .position(|a| *a == current.get())
-                .map(|i| SharedString::from(i.to_string()))
-        })
-        .on_change(move |selected: &Option<SharedString>| {
-            let Some(next) = selected
-                .as_deref()
-                .and_then(|v| v.parse::<usize>().ok())
-                .and_then(|i| OPTIONS.get(i))
-            else {
-                return;
-            };
+    let picker = form_picker(
+        label,
+        OPTIONS,
+        move || current.get(),
+        move |v| title(v).into(),
+        move |next| {
             if settings::model_switch_blocked() {
                 crate::ui::toast::show_toast(
                     copy("Finish the current task first.", "请先结束当前任务。"),
                     None,
                 );
-            } else if access::set(&account, *next).is_err() {
+            } else if access::set(&account, next).is_err() {
                 crate::ui::feedback::storage_error("Could not save model access");
             }
-        });
+        },
+    );
     let help = || {
         copy(
             "Models at this address share access. Reviews send selected figures and events. Chat adds messages, photos, memories and records. History stays within a thread unless you allow all topics. That lets this service search messages, tasks and saved skills across services. Choose Ask to revoke.",
             "同一协议和地址下的模型共用授权。复盘发送所选汇总或事件；对话还可发送消息、照片、相关记忆和记录。默认仅使用当前主题。选择所有主题后，此服务可跨服务检索各主题的消息、任务和已保存技能。选择「首次使用时询问」可撤销授权。",
         )
     };
-    settings_kit::form_section(
-        label,
-        view()
-            .gap_2()
-            .child(picker)
-            .child(
-                text(endpoint)
-                    .typo(Type::Subhead)
-                    .text_color(color::muted()),
-            )
-            .child(text(help).typo(Type::Subhead).text_color(color::muted())),
-    )
+    view()
+        .gap_2()
+        .child(settings_kit::form_group().child(picker))
+        .child(
+            text(endpoint)
+                .typo(Type::Subhead)
+                .text_color(color::muted()),
+        )
+        .child(text(help).typo(Type::Subhead).text_color(color::muted()))
 }
