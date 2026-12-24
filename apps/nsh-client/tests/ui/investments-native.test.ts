@@ -172,7 +172,21 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   const toggle = "id:holding-metrics-toggle";
   const name = first + " >> text:沪深300ETF";
   const anchor = app.layout(name)!;
-  await app.drag(first, { x: -110, y: 2 });
+  const scrollPercent = () => Number.parseInt(app.accessibility(toggle)?.value ?? "", 10);
+  // Slow releases keep the exact partial offset. Resume from a different row.
+  await app.dragAndHold(first, { x: -64, y: 2 });
+  await app.wait(250);
+  await app.drop();
+  await app.wait(400);
+  const partial = scrollPercent();
+  expect(partial > 10 && partial < 45).toBe(true);
+  await app.dragAndHold(second, { x: -54, y: 0 });
+  await app.wait(250);
+  await app.drop();
+  await app.wait(400);
+  expect(scrollPercent() > partial && scrollPercent() < 90).toBe(true);
+  await app.screenshot(".nsh/holding-continuous.png");
+  await app.drag(first, { x: -116, y: 0 });
   await app.waitFor("label:查看持仓盈亏");
   await app.wait(300);
   expect(app.layout(name)!.x).toBe(anchor.x);
@@ -180,9 +194,13 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   expect(app.accessibility(first)?.label).toContain("最新价 · ¥4.38");
   expect(app.accessibility(second)?.label).toContain("总成本 · US$103.00");
   await app.screenshot(".nsh/holding-quotes.png");
-  await app.drag(second, { x: 110, y: -2 });
+  await app.drag(second, { x: 135, y: -2 });
   await app.waitFor("label:查看行情和成本");
-  await app.wait(300);
+  await app.wait(400);
+  if (scrollPercent() > 0) {
+    await app.drag(first, { x: 135, y: 0 });
+  }
+  await app.waitUntil(() => scrollPercent() === 0);
   await tap(value);
   await app.waitFor(first + " >> text:QQQ");
   await app.waitFor(first + " >> text:1 股");

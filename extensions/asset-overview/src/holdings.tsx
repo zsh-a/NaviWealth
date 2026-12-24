@@ -72,7 +72,7 @@ function HoldingOrder(props: { order: Order; changeOrder: (order: Order) => void
 }
 
 // A single native translation keeps the header and every loaded page aligned.
-type Slide = { offset: AnimatedNode; quotes: boolean };
+type Slide = { offset: AnimatedNode };
 const metricsWidth = 64;
 const column = { flex: 1, minWidth: 0, alignItems: "flex-end", gap: 3 } as const;
 
@@ -86,11 +86,8 @@ function Metrics(props: Slide & { position: JSX.Element; market: JSX.Element }) 
           transform: [{ translateX: props.offset }],
         }}
       >
-        <View accessibilityElementsHidden={props.quotes} style={{ width: "100%", flexShrink: 0 }}>
-          {props.position}
-        </View>
+        <View style={{ width: "100%", flexShrink: 0 }}>{props.position}</View>
         <View
-          accessibilityElementsHidden={!props.quotes}
           style={{
             width: "100%",
             flexShrink: 0,
@@ -131,9 +128,15 @@ function HoldingRow(
       subtitle(props.row, true, props.hidden),
       ...(props.hidden
         ? [value()]
-        : props.quotes
-          ? [tr("最新价"), quote(props.row), props.row.quote_day, tr("总成本"), cost()]
-          : [value(), gain()]),
+        : [
+            value(),
+            gain(),
+            tr("最新价"),
+            quote(props.row),
+            props.row.quote_day,
+            tr("总成本"),
+            cost(),
+          ]),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -149,7 +152,6 @@ function HoldingRow(
       <If when={!props.hidden} else={<DesignText variant="callout">{value()}</DesignText>}>
         <Metrics
           offset={props.offset}
-          quotes={props.quotes}
           position={
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <If when={fontScale() <= 1.15 && (props.row.recent?.length ?? 0) > 1}>
@@ -204,7 +206,8 @@ export function Holdings(props: {
 }) {
   const action = AssetActions();
   const p = palette();
-  const quotes = signal(false);
+  // React only to the resting position. The native graph drives every frame.
+  const progress = signal(0);
   const width = signal(1);
   const x = createAnimatedValue(0);
   const offset = computed(() =>
@@ -212,21 +215,43 @@ export function Holdings(props: {
   );
   const enabled = () => !props.hidden && props.count > 0;
   let dragged = false;
-  const settle = (next: boolean) => {
-    if (next !== quotes()) {
-      selectionHaptic();
+  const indicator = computed(() =>
+    x.interpolate({ inputRange: [-width(), 0], outputRange: [16, 0] }),
+  );
+  const jump = () => {
+    if (dragged) {
+      return;
     }
-    quotes.set(next);
-    const target = next ? -width() : 0;
+    selectionHaptic();
+    const next = progress() < 0.5 ? 1 : 0;
+    progress.set(next);
+    const target = -next * width();
     if (reduceMotion()) {
       x.set(target);
     } else {
       void x.timing(target, { duration: 190, easing: "easeOut" });
     }
   };
+
+  async function release(position: number, velocity: number) {
+    const span = width();
+    const bounded = Math.max(-span, Math.min(0, position));
+    progress.set(-bounded / span);
+    if (bounded !== position || reduceMotion() || Math.abs(velocity) < 80) {
+      x.set(bounded);
+      return;
+    }
+    const result = await x.decay({ velocity, clamp: [-span, 0], deceleration: 0.994 });
+    if (result.finished) {
+      const end = await x.getValue();
+      if (enabled() && width() === span) {
+        progress.set(Math.max(0, Math.min(1, -end / span)));
+      }
+    }
+  }
   effect(() => {
     if (!enabled()) {
-      quotes.set(false);
+      progress.set(0);
       x.set(0);
     }
   });
@@ -236,15 +261,11 @@ export function Holdings(props: {
         const size = (event.bounds.size.width * metricsWidth) / 100;
         if (size > 0 && size !== width()) {
           width.set(size);
-          x.set(quotes() ? -size : 0);
+          x.set(-progress() * size);
         }
       }}
       pan={enabled() ? { x } : undefined}
-      panActivation={
-        enabled()
-          ? { activeOffsetX: 12, failOffsetY: 9, direction: quotes() ? "right" : "left" }
-          : undefined
-      }
+      panActivation={enabled() ? { activeOffsetX: 10, failOffsetY: 9 } : undefined}
       onTouchStartCapture={() => {
         dragged = false;
       }}
@@ -252,21 +273,17 @@ export function Holdings(props: {
         dragged = true;
       }}
       onPanEnd={(event) => {
-        const dx = event.translation.x * (quotes() ? 1 : -1);
-        const flip = !event.cancelled && dx >= width() * 0.23;
-        settle(flip ? !quotes() : quotes());
+        const position = event.value?.x ?? -progress() * width() + event.translation.x;
+        void release(position, event.cancelled ? 0 : event.velocity.x);
       }}
     >
       <If when={enabled()}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: p().touch }}>
           <Button
             testID="holding-metrics-toggle"
-            accessibilityLabel={quotes() ? tr("查看持仓盈亏") : tr("查看行情和成本")}
-            onPress={() => {
-              if (!dragged) {
-                settle(!quotes());
-              }
-            }}
+            accessibilityLabel={progress() >= 0.5 ? tr("查看持仓盈亏") : tr("查看行情和成本")}
+            accessibilityValue={{ text: `${Math.round(progress() * 100)}%` }}
+            onPress={jump}
             activeStyle={pressed("row")}
             style={{
               flex: 1,
@@ -278,23 +295,23 @@ export function Holdings(props: {
             }}
           >
             <DesignText variant="label" tone="muted">
-              {quotes() ? tr("行情") : tr("持仓")}
+              {tr("持仓")}
             </DesignText>
-            <View style={{ flexDirection: "row", gap: 3 }}>
-              {[false, true].map((page) => (
-                <View
-                  style={{
-                    height: 4,
-                    width: quotes() === page ? 12 : 4,
-                    borderRadius: 2,
-                    backgroundColor: quotes() === page ? p().accent : p().lineStrong,
-                  }}
-                />
-              ))}
+            <View
+              style={{ width: 32, height: 3, borderRadius: 2, backgroundColor: p().lineStrong }}
+            >
+              <View
+                style={{
+                  width: 16,
+                  height: 3,
+                  borderRadius: 2,
+                  backgroundColor: p().accent,
+                  transform: [{ translateX: indicator() }],
+                }}
+              />
             </View>
           </Button>
           <Metrics
-            quotes={quotes()}
             offset={offset()}
             position={
               props.count > 1 ? (
@@ -339,7 +356,6 @@ export function Holdings(props: {
               index={index()}
               today={props.today}
               hidden={props.hidden}
-              quotes={quotes()}
               offset={offset()}
               open={() => {
                 if (!dragged) {
