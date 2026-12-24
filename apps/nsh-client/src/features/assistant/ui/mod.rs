@@ -530,8 +530,7 @@ pub(crate) fn page() -> NavPage {
                                         ),
                                 )
                                 .child(
-                                    Btn::tonal()
-                                        .size(Size::Small)
+                                    Btn::inline()
                                         .label(|| copy("Return to latest", "回到最新").into())
                                         .disabled(assistant::busy)
                                         .on_press(move || {
@@ -1601,8 +1600,7 @@ fn historical_capture(segment: String, id: String) -> impl IntoElement {
                         }),
                 )
                 .child(
-                    Btn::tonal()
-                        .size(Size::Small)
+                    Btn::link()
                         .label(move || button.into())
                         .disabled(assistant::busy)
                         .on_press(move || {

@@ -400,7 +400,7 @@ pub(super) fn proposal_card(
                 }),
         )
         .child(
-            Btn::tonal()
+            Btn::link()
                 .label(|| copy("Review extension", "审查扩展").into())
                 .disabled(assistant::busy)
                 .on_press(move || {
@@ -462,8 +462,7 @@ pub(super) fn receipt(receipt: ExtensionReceipt) -> AnyElement {
         };
         let id = receipt.id.clone();
         let same = installed.manifest().version == receipt.version;
-        Btn::tonal()
-            .size(Size::Small)
+        Btn::link()
             .label(move || {
                 if same {
                     copy("View extension", "查看扩展").into()

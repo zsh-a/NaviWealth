@@ -168,9 +168,10 @@ fn audit_summary(
     view()
         .gap_2()
         .child(
-            Btn::tonal()
+            Btn::inline()
                 .label(move || label.clone().into())
-                .on_press(move || expanded.update(|v| *v = !*v)),
+                .on_press(move || expanded.update(|v| *v = !*v))
+                .expanded(move || Some(expanded.get())),
         )
         .child(dynamic(move || {
             if !expanded.get() {
@@ -245,9 +246,10 @@ fn audit_summary(
                     tr::copy("Full export: check ledger", "确认区间完整，反查账本")
                 );
                 body = body.child(
-                    Btn::tonal()
+                    Btn::inline()
                         .label(move || label.clone().into())
-                        .on_press(move || reverse.update(|v| *v = !*v)),
+                        .on_press(move || reverse.update(|v| *v = !*v))
+                        .expanded(move || Some(reverse.get())),
                 );
                 if reverse.get() {
                     let indices = ledger_only(&draft, &rows);
@@ -312,7 +314,7 @@ fn audit_summary(
                 }
             }
             body.child(more.then(|| {
-                Btn::tonal()
+                Btn::inline()
                     .label(|| tr::copy("More", "查看更多").into())
                     .on_press(move || limit.update(|n| *n += 12))
             }))

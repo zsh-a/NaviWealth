@@ -240,7 +240,7 @@ export function Editor(
         <View style={{ gap: 4 }}>
           <Action
             id="funding"
-            variant="quiet"
+            variant="inline"
             label={account() ? accountName(account() ?? "") : tr("关联收付账户")}
             run={() => picking.set(!picking())}
           />
@@ -320,7 +320,7 @@ export function Editor(
           <Action
             label={due() < data.today ? tr("顺延至下期") : tr("本期已处理，顺延一次")}
             id="advance"
-            variant="quiet"
+            variant="inline"
             feedback="selection"
             run={() => {
               let day = due();

@@ -131,6 +131,7 @@ export function Attribution(props: { result: Result }) {
       </Each>
       <If when={props.result.from < props.result.to}>
         <ActionButton
+          variant="inline"
           id="ask-asset-change"
           icon="sparkle"
           label={tr("问助手：这段时间为什么变化？")}

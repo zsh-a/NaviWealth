@@ -332,7 +332,7 @@ fn entry(
                     .pb_3()
                     .child(details(&skill))
                     .child(
-                        Btn::tonal()
+                        Btn::link()
                             .label(|| copy("Open in composer", "填入对话").into())
                             .disabled(assistant::busy)
                             .on_press(move || finish(work::start_skill(&selected)))

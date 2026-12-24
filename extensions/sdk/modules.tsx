@@ -79,8 +79,8 @@ export function Recovery(props: { error: unknown; retry: () => void }) {
     <View style={{ gap: 8, padding: 16 }}>
       <Note error>{tr("无法打开扩展组件：%{v}", { v: String(props.error) })}</Note>
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Action variant="tonal" label={tr("重试")} run={props.retry} />
-        <Action variant="quiet" label={tr("设置")} run={() => void NativePages.settings()} />
+        <Action variant="inline" label={tr("重试")} run={props.retry} />
+        <Action variant="link" label={tr("设置")} run={() => void NativePages.settings()} />
       </View>
     </View>
   );

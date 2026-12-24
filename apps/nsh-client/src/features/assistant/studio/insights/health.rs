@@ -147,12 +147,12 @@ impl Snapshot {
                 Some((days, shift, noise)) => {
                     let sign = if shift < 0 { "−" } else { "+" };
                     format!(
-                        "{} {days} · {} {sign}{} · {} {}",
+                        "{} {days}\n{} {sign}{} · {} {}",
                         say("Matched weekdays", "同星期匹配天数"),
                         say("Median shift", "变化中位数"),
-                        fmt(shift.abs()),
+                        fmt(shift.abs()).replace(' ', "\u{a0}"),
                         say("Typical variation", "日常波动"),
-                        fmt(noise)
+                        fmt(noise).replace(' ', "\u{a0}")
                     )
                 }
                 None => say(
@@ -192,7 +192,7 @@ impl Snapshot {
                     )
                 },
                 basis: format!(
-                    "{} – {end} · {} {} / {}\n{confidence}",
+                    "{} – {end}\n{} {} / {} · {confidence}",
                     end.plus_days(-34),
                     say("Days logged", "记录天数"),
                     prior.len(),

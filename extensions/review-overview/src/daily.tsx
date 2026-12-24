@@ -158,7 +158,7 @@ export function DailyPlot(props: {
   return () =>
     single() ? (
       <Action
-        variant="quiet"
+        variant="link"
         id={props.intake ? "open-intake-day" : "open-plot-day"}
         label={tr("查看当天记录")}
         run={() => props.onDay(points()[0].day)}
@@ -319,7 +319,7 @@ export function DailyPlot(props: {
             step={step}
           />
           {props.reset && (
-            <Action variant="quiet" size="compact" label={tr("回到本期")} run={reset} />
+            <Action variant="inline" size="compact" label={tr("回到本期")} run={reset} />
           )}
         </View>
         {props.intake && props.goal != null && (

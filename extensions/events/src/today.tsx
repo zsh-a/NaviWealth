@@ -304,7 +304,7 @@ export function Contribution(props: NativePageProps) {
               <Action
                 id="sort-trackers"
                 label={sorting() ? tr("完成") : tr("排序")}
-                variant="quiet"
+                variant="inline"
                 disabled={saving()}
                 run={() => sorting.set(!sorting())}
               />
@@ -313,7 +313,7 @@ export function Contribution(props: NativePageProps) {
               <Action
                 id="manage-trackers"
                 label={tr("管理")}
-                variant="quiet"
+                variant="inline"
                 run={() => open(NativePages.openExtension(props.extension))}
               />
             )}
@@ -344,7 +344,7 @@ export function Contribution(props: NativePageProps) {
               {canExpand() && (
                 <Action
                   id="expand-trackers"
-                  variant="quiet"
+                  variant="inline"
                   label={
                     expanded()
                       ? tr("收起")

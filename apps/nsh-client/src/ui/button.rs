@@ -23,12 +23,16 @@ pub enum Variant {
     /// The one commitment of a decision area: the accent.
     #[default]
     Primary,
-    /// A neutral well: secondary actions inside cards.
+    /// A tinted control for shortcuts and distinct decisions.
     Tonal,
     /// A quiet alternative to the primary action on the canvas.
     Secondary,
     /// No fill: low-emphasis inline actions.
     Ghost,
+    /// Unfilled actions in a card footer. Only navigation has a chevron.
+    Inline,
+    Link,
+    Quiet,
     /// A destructive action.
     Danger,
     /// Frosted glass over a photo.
@@ -41,6 +45,7 @@ impl Variant {
         match self {
             Variant::Primary => p.action_pressed,
             Variant::Tonal | Variant::Secondary | Variant::Ghost => p.sunken,
+            Variant::Inline | Variant::Link | Variant::Quiet => AdaptiveColor::TRANSPARENT,
             Variant::Danger => p.danger_soft.map(|c| c.darken(0.05)),
             Variant::Glass => p.media_scrim.opacity(material::MEDIA_PRESSED_OPACITY),
         }
@@ -50,7 +55,8 @@ impl Variant {
         let p = super::theme::active();
         match self {
             Variant::Primary => p.on_action,
-            Variant::Tonal => p.accent_ink,
+            Variant::Tonal | Variant::Inline | Variant::Link => p.accent_ink,
+            Variant::Quiet => p.muted,
             Variant::Secondary | Variant::Ghost => p.ink,
             Variant::Danger => p.danger,
             Variant::Glass => p.on_media,
@@ -62,7 +68,9 @@ impl Variant {
             Variant::Primary => element.bg(color::action),
             Variant::Tonal => element.bg(color::tonal),
             Variant::Secondary => control_face(element),
-            Variant::Ghost => element.bg(AdaptiveColor::TRANSPARENT),
+            Variant::Ghost | Variant::Inline | Variant::Link | Variant::Quiet => {
+                element.bg(AdaptiveColor::TRANSPARENT)
+            }
             Variant::Danger => element.bg(|| super::theme::active().danger_soft),
             Variant::Glass => super::material::media_face(element),
         }
@@ -182,6 +190,18 @@ impl Btn {
         Self::new(Variant::Tonal)
     }
 
+    pub fn inline() -> Self {
+        Self::new(Variant::Inline).size(Size::Small)
+    }
+
+    pub fn link() -> Self {
+        Self::new(Variant::Link).size(Size::Small)
+    }
+
+    pub fn quiet() -> Self {
+        Self::new(Variant::Quiet).size(Size::Small)
+    }
+
     pub fn secondary() -> Self {
         Self::new(Variant::Secondary)
     }
@@ -271,6 +291,7 @@ impl Btn {
                 }
             }
         };
+        let inline = matches!(variant, Variant::Inline | Variant::Link | Variant::Quiet);
         let mut element = button()
             .disabled(inactive)
             .on_press_down(move || {
@@ -290,7 +311,13 @@ impl Btn {
             .rounded_full()
             .transition_colors()
             .duration(motion::INSTANT)
-            .active(move |s| s.bg(variant.pressed_fill()))
+            .active(move |s| {
+                if inline {
+                    s.opacity(0.6)
+                } else {
+                    s.bg(variant.pressed_fill())
+                }
+            })
             .hover(move |s| s.bg(variant.pressed_fill()))
             .focus_visible(|s| {
                 s.outline(px(2.0))
@@ -307,7 +334,14 @@ impl Btn {
                 }
             });
         }
-        if size == Size::Small {
+        if inline {
+            element = element
+                .min_h(px(size::TOUCH))
+                .min_w(px(size::TOUCH))
+                .px_0()
+                .gap_1()
+                .self_start();
+        } else if size == Size::Small {
             let slop = (size::TOUCH - size.height()) / 2.0;
             element = element.hit_slop(EdgeInsets::all(px(slop)));
         }
@@ -327,6 +361,8 @@ impl Btn {
                 move || spinner(icon_size, variant.ink()),
             )
         });
+        let trailing =
+            (variant == Variant::Link).then(|| icon(Icon::ChevronRight, 14., tint.clone()));
         element
             .child(leading)
             .child(busy_without_icon)
@@ -338,6 +374,7 @@ impl Btn {
                     .flex_shrink_1()
                     .text_center()
             }))
+            .child(trailing)
     }
 }
 

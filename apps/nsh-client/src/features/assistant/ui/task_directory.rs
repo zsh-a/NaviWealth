@@ -10,7 +10,7 @@ use crate::{
     i18n::s,
     infrastructure::clock,
     ui::{
-        Btn, Icon, Size, Type, Typo, color,
+        Btn, Icon, Type, Typo, color,
         feedback::spinner,
         icon, space,
         surface::{card, hairline, inset_hairline, row_button},
@@ -404,9 +404,7 @@ fn detail(
                         .text_color(color::body())
                     }))
                     .child(
-                        Btn::tonal()
-                            .size(Size::Small)
-                            .icon(Icon::Conversation)
+                        Btn::link()
                             .label(|| copy("View in thread", "在对话中查看").into())
                             .disabled(assistant::busy)
                             .on_press(move || {

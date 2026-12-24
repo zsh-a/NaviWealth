@@ -690,7 +690,7 @@ pub(crate) fn history_page(selected: Signal<Option<String>>) -> NavPage {
                                 .text_color(color::danger()),
                         )
                         .child(
-                            Btn::tonal()
+                            Btn::inline()
                                 .label(|| copy("Retry", "重试").into())
                                 .on_press(load),
                         )
@@ -755,7 +755,7 @@ pub(crate) fn history_page(selected: Signal<Option<String>>) -> NavPage {
                         )
                 });
             view().gap_3().child(text(copy("Select a snapshot to review before restoring. Sizes exclude shared photos.","选择备份以核对恢复内容。文件大小不含共享图片。")).typo(Type::Subhead).text_color(color::muted()))
-            .child(crate::ui::surface::group().children(rows)).child((total>shown).then(||Btn::tonal().label(||copy("Show more","查看更多").into()).on_press(move||limit.set(shown+20)))).into_element()
+            .child(crate::ui::surface::group().children(rows)).child((total>shown).then(||Btn::inline().label(||copy("Show more","查看更多").into()).on_press(move||limit.set(shown+20)))).into_element()
         }),
     )
 }

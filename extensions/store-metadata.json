@@ -3,7 +3,7 @@
     "category": "health",
     "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
     "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
-    "min_app_version": "1.0.0",
+    "min_app_version": "1.0.23",
     "display": {
       "icon": "scale",
       "keywords": [
@@ -21,7 +21,7 @@
     "category": "life",
     "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
     "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-    "min_app_version": "1.0.9",
+    "min_app_version": "1.0.23",
     "display": {
       "icon": "calendar",
       "keywords": [
@@ -37,7 +37,7 @@
     "category": "health",
     "description_en": "Sleep, recovery, activity trends and Garmin sync.",
     "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-    "min_app_version": "1.0.9",
+    "min_app_version": "1.0.23",
     "display": {
       "icon": "watch",
       "keywords": [
@@ -56,7 +56,7 @@
     "category": "finance",
     "description_en": "Reserve upcoming charges in your budget and forecast cash flow from confirmed expenses, income and card repayments.",
     "description_zh": "按实际扣款日预留预算，结合收入和信用卡还款计划，查看未来 7 天或 30 天的现金流。",
-    "min_app_version": "1.0.9",
+    "min_app_version": "1.0.23",
     "display": {
       "icon": "calendar",
       "keywords": [

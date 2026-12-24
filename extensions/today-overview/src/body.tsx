@@ -5,7 +5,7 @@ import { Button } from "nsh/base";
 import { grouped, measure, type Summary, type TodayActions } from "./format";
 import { tr } from "./i18n";
 
-/** One line of the latest observations. The weigh-in's own page has the rest. */
+/** Only the measurement opens weight detail. Wearable facts describe the selected day. */
 export function Body(
   props: TodayActions & {
     day: string;
@@ -22,11 +22,9 @@ export function Body(
       b?.weekly_change_kg != null
         ? tr("近 7 天趋势 %{v}", { v: measure(b.weekly_change_kg, "kg", 1) })
         : undefined;
-    const facts = [
-      b?.body_fat_percent != null && {
-        label: tr("体脂率"),
-        value: `${b.body_fat_percent.toFixed(1)}%`,
-      },
+    const fat =
+      b?.body_fat_percent != null ? `${tr("体脂率")} ${b.body_fat_percent.toFixed(1)}%` : undefined;
+    const wearable = [
       minutes !== null && {
         label: tr("昨夜睡眠"),
         value: tr("%{v} 时 %{v1} 分", { v: Math.floor(minutes / 60), v1: minutes % 60 }),
@@ -46,48 +44,52 @@ export function Body(
           v: b.weekly_change_kg > 0 ? "+" : "",
           v1: measure(b.weekly_change_kg, "kg", 1),
         }),
-      ...facts.map((fact) => `${fact.label} ${fact.value}`),
+      fat,
     ].filter((part) => !!part);
     return (
       <View testID="today-body">
-        <Button
-          testID="extension-action-body"
-          accessibilityLabel={[
-            b ? tr("查看身体指标") : tr("身体"),
-            b && measure(b.kg, "kg", 1),
-            measuredOn,
-            trend,
-            ...facts.map((fact) => `${fact.label} ${fact.value}`),
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          disabled={!b}
-          onPress={() => props.action("body")}
-          activeStyle={pressed("row")}
-          style={{
-            minHeight: 56,
-            paddingVertical: 6,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            backgroundColor: "transparent",
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <DesignText variant="headline">{b ? tr("体重") : tr("身体")}</DesignText>
-            {detail.length > 0 && (
-              <DesignText variant="caption" tone="muted" numeric>
-                {detail.join(" · ")}
-              </DesignText>
-            )}
-          </View>
-          {b && (
+        {b ? (
+          <Button
+            testID="extension-action-body"
+            accessibilityLabel={[tr("查看身体指标"), measure(b.kg, "kg", 1), measuredOn, trend, fat]
+              .filter(Boolean)
+              .join(", ")}
+            onPress={() => props.action("body")}
+            activeStyle={pressed("row")}
+            style={{
+              minHeight: 56,
+              paddingVertical: 6,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              backgroundColor: "transparent",
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <DesignText variant="headline">{tr("体重")}</DesignText>
+              {detail.length > 0 && (
+                <DesignText variant="caption" tone="muted" numeric>
+                  {detail.join(" · ")}
+                </DesignText>
+              )}
+            </View>
             <DesignText variant="amount" numeric>
               {measure(b.kg, "kg", 1)}
             </DesignText>
-          )}
-          {b && <DesignIcon icon="chevron" size={15} tone="muted" />}
-        </Button>
+            <DesignIcon icon="chevron" size={15} tone="muted" />
+          </Button>
+        ) : (
+          <DesignText variant="headline">{tr("身体")}</DesignText>
+        )}
+        {wearable.length > 0 && (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16, rowGap: 4 }}>
+            {wearable.map((fact) => (
+              <DesignText variant="caption" tone="muted" numeric>
+                {`${fact.label} ${fact.value.replaceAll(" ", "\u00a0")}`}
+              </DesignText>
+            ))}
+          </View>
+        )}
       </View>
     );
   };

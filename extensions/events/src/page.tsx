@@ -89,7 +89,7 @@ function Library(props: Actions & NativePageProps & { data: Snapshot }) {
         <Action
           label={tr("新建追踪")}
           id="add-tracker"
-          variant="quiet"
+          variant="inline"
           leading={<DesignIcon icon="plus" tone="accent" size={16} />}
           run={() => props.open("new-tracker")}
         />
@@ -201,7 +201,7 @@ function Detail(props: Actions & { data: Snapshot; tracker: Tracker; period: Sig
           <DesignText variant="title">{kind().name}</DesignText>
         </View>
         <Action
-          variant="quiet"
+          variant="inline"
           label={tr("设置")}
           id="configure"
           run={() => props.sheet({ type: "configure", kind: kind().id })}
@@ -276,7 +276,7 @@ function Detail(props: Actions & { data: Snapshot; tracker: Tracker; period: Sig
             </Each>
           </View>
           {stats().selected.length > limit() && (
-            <Action label={tr("查看更多")} variant="quiet" run={() => limit.set(limit() + 12)} />
+            <Action label={tr("查看更多")} variant="inline" run={() => limit.set(limit() + 12)} />
           )}
         </Section>
       </If>

@@ -62,7 +62,7 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
         trailing={
           <Action
             label={tr("修改每月预算")}
-            variant="quiet"
+            variant="inline"
             size="compact"
             id="open-budget"
             run={props.open}

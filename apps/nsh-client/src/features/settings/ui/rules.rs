@@ -412,7 +412,7 @@ pub(crate) fn page(merchants: bool) -> NavPage {
             });
             let group = surface::group().children(rows);
             let more = matching.next().map(|_| {
-                Btn::tonal()
+                Btn::inline()
                     .label(|| copy("Show more", "查看更多").into())
                     .on_press(move || limit.update(|n| *n += 30))
             });

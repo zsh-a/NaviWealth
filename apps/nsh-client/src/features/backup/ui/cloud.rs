@@ -154,7 +154,7 @@ pub(crate) fn page() -> NavPage {
                             .text_color(color::danger()),
                     )
                     .child(
-                        Btn::tonal()
+                        Btn::inline()
                             .label(|| copy("Retry", "重试").into())
                             .on_press(load),
                     )

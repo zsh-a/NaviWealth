@@ -326,7 +326,7 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
               </View>
               <Action
                 id="clear-flow"
-                variant="quiet"
+                variant="inline"
                 size="compact"
                 label={tr("全部日期")}
                 run={() => selection.set(null)}
@@ -461,7 +461,7 @@ function Overview(
         {props.hasMore && (
           <Action
             id="more-balances"
-            variant="quiet"
+            variant="inline"
             label={tr("读取更多账户余额")}
             run={props.more}
           />
@@ -472,7 +472,7 @@ function Overview(
         <Action
           label={tr("新增")}
           id="add-plan"
-          variant="quiet"
+          variant="inline"
           leading={<DesignIcon icon="plus" size={16} tone="accent" />}
           run={() => open(null)}
         />
@@ -519,7 +519,7 @@ function Overview(
         <If when={items().length > limit()}>
           <Action
             id="more"
-            variant="quiet"
+            variant="inline"
             label={tr("查看更多")}
             run={() => limit.set(limit() + 12)}
           />

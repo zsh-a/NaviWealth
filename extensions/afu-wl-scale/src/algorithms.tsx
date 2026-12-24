@@ -180,7 +180,7 @@ export function AlgorithmPicker(props: {
             </View>
             <Action
               label={labels.setDefault}
-              variant="quiet"
+              variant="inline"
               feedback="none"
               disabled={locked()}
               run={() => {

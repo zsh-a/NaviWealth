@@ -203,7 +203,7 @@ function ReadingContent(props: {
             )}
             <Action
               label={status.setup ? tr("配置模型") : tr("重试")}
-              variant="tonal"
+              variant={status.setup ? "link" : "inline"}
               id={status.setup ? "reading-model-settings" : "generate-reading"}
               disabled={props.disabled}
               run={() => props.execute({ type: status.setup ? "model-settings" : "generate" })}
@@ -215,7 +215,7 @@ function ReadingContent(props: {
           <View style={{ alignItems: "flex-start" }}>
             <Action
               label={status.stale ? tr("更新解读") : tr("重新生成")}
-              variant={status.stale ? "tonal" : "quiet"}
+              variant={status.stale ? "tonal" : "inline"}
               size="compact"
               id="generate-reading"
               disabled={props.disabled}
@@ -351,7 +351,7 @@ export function ReadingOverview(
         ) : (
           <Action
             label={done() ? tr("展开全文") : inProgress() ? tr("期末可用") : tr("解读说明")}
-            variant="quiet"
+            variant="inline"
             size="compact"
             disabled={!reading.data()}
             id="open-reading"
@@ -387,7 +387,7 @@ export function ReadingOverview(
             label={tr("写笔记")}
             accessibilityLabel={tr("写下本期观察")}
             leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
-            variant="quiet"
+            variant="inline"
             id="open-notes"
             run={props.writeNote}
           />
@@ -395,7 +395,7 @@ export function ReadingOverview(
         <Action
           label={tr("问问这一期")}
           leading={<DesignIcon icon="sparkle" size={15} tone="accent" />}
-          variant="quiet"
+          variant="inline"
           size="compact"
           id="ask-period"
           disabled={!reading.data()}

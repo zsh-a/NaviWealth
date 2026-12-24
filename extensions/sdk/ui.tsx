@@ -2,6 +2,8 @@ export {
   Action,
   ActionGroup,
   ActionRow,
+  type ActionVariant,
+  actionTone,
   DateField,
   IconAction,
   IconMenu,

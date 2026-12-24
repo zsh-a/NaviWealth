@@ -451,7 +451,7 @@ fn settings_results(
                 copy("No matching settings", "未找到相关设置").into()
             })
             .action(
-                crate::ui::Btn::tonal()
+                crate::ui::Btn::inline()
                     .label(|| copy("Show all settings", "查看全部设置").into())
                     .on_press(move || {
                         dismiss_keyboard();

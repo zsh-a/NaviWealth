@@ -97,7 +97,7 @@ export function RecordYear(props: {
             <Action
               id="all-months"
               label={tr("全年")}
-              variant="quiet"
+              variant="inline"
               size="compact"
               run={() => month.set(null)}
             />

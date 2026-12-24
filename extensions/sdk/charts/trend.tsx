@@ -277,7 +277,7 @@ export function InteractiveTrend(props: InspectionProps) {
     <Action
       id="trend-reset"
       label={tr("回到最新")}
-      variant="quiet"
+      variant="inline"
       size="compact"
       run={cursor.reset}
     />

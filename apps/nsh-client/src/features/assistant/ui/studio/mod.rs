@@ -199,8 +199,7 @@ pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
                                     && p.prerequisite().is_none_or(|cp| cp.leader.is_some())
                             })
                             .map(|_| {
-                                Btn::tonal()
-                                    .size(Size::Small)
+                                Btn::inline()
                                     .label(|| copy("Continue", "继续").into())
                                     .disabled(assistant::busy)
                                     .on_press(move || report(error, work::advance()))

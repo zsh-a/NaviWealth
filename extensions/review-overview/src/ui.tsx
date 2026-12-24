@@ -71,7 +71,7 @@ export function MoreLink(props: { id: string; label: string; text: string; onPre
     <Action
       id={props.id}
       accessibilityLabel={props.label}
-      variant="quiet"
+      variant="inline"
       label={props.text}
       run={props.onPress}
     />

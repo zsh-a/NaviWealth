@@ -488,7 +488,7 @@ function Dashboard(props: NativePageProps & { openDay: () => void }) {
               </View>
               <Action
                 id="garmin-tab-day"
-                variant="quiet"
+                variant="inline"
                 label={tr("日视图")}
                 run={props.openDay}
                 leading={<DesignIcon icon="calendar" size={16} tone="accent" />}

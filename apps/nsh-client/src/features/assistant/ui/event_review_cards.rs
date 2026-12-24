@@ -68,8 +68,7 @@ pub(super) fn receipt(receipt: EventReviewReceipt, allow_followups: bool) -> Any
                 })),
         )
         .child(
-            Btn::tonal()
-                .size(Size::Small)
+            Btn::inline()
                 .label(move || {
                     if opened.get() {
                         copy("Hide recorded figures", "收起记录数字").into()

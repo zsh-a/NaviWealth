@@ -54,28 +54,29 @@ function DraftRow(props: {
       <View
         style={{
           flexDirection: "row",
-          justifyContent: "flex-end",
+          justifyContent: "space-between",
           alignItems: "center",
           gap: 8,
           flexWrap: "wrap",
         }}
       >
+        {row.actions.includes("review") && (
+          <Action
+            variant="link"
+            size="compact"
+            label={tr("查看草稿")}
+            id={`record-review-${props.index}`}
+            run={() => props.run("review")}
+          />
+        )}
         {row.actions.includes("discard") && (
           <Action
+            variant="quiet"
             size="compact"
             label={tr("放弃")}
             accessibilityLabel={tr("放弃草稿")}
             id={`record-discard-${props.index}`}
             run={() => props.run("discard")}
-          />
-        )}
-        {row.actions.includes("review") && (
-          <Action
-            variant="tonal"
-            size="compact"
-            label={tr("查看草稿")}
-            id={`record-review-${props.index}`}
-            run={() => props.run("review")}
           />
         )}
       </View>

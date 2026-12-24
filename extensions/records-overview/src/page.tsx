@@ -347,7 +347,7 @@ function Timeline(props: {
       <Action
         id={item.id}
         label={item.label}
-        variant="quiet"
+        variant="inline"
         size="compact"
         disabled={item.disabled}
         leading={<DesignIcon icon={item.icon} tone="accent" size={16} />}
@@ -571,7 +571,7 @@ function Timeline(props: {
           <Action
             id="manage-tracking"
             label={tr("管理追踪")}
-            variant="quiet"
+            variant="link"
             leading={<DesignIcon icon="settings" tone="accent" size={16} />}
             run={() => utility({ type: "tracking" })}
           />
@@ -597,7 +597,7 @@ function Timeline(props: {
             <Action
               label={tr("清除筛选")}
               id="clear-record-filters"
-              variant="quiet"
+              variant="inline"
               size="compact"
               run={resetFilters}
             />
@@ -671,7 +671,7 @@ function Timeline(props: {
                   <DesignIcon icon="filter" size={16} tone={rangeOpen() ? "accent" : "muted"} />
                 }
                 size="compact"
-                variant="quiet"
+                variant="inline"
                 run={() => rangeOpen.set(!rangeOpen())}
               />
             )}
@@ -728,7 +728,7 @@ function Timeline(props: {
               <Action
                 id="year-overview"
                 label={tr("年度热力图")}
-                variant="quiet"
+                variant="inline"
                 leading={<DesignIcon icon="calendar" size={16} tone="accent" />}
                 disabled={!to()}
                 run={() => {
@@ -767,7 +767,7 @@ function Timeline(props: {
                 label={tr("清除筛选")}
                 id="clear-record-filters"
                 size="compact"
-                variant="quiet"
+                variant="inline"
                 run={resetFilters}
               />
             </View>
@@ -810,13 +810,13 @@ function Timeline(props: {
             {focus && !toolsOpen() && !shown().filtered && (
               <Row>
                 {quickExpense()}
-                <Action variant="quiet" label={addLabel()} id="new-entry" run={add} />
+                <Action variant="inline" label={addLabel()} id="new-entry" run={add} />
               </Row>
             )}
             {empty() && !toolsOpen() && (
               <Row>
                 {quickExpense()}
-                <Action variant="quiet" label={tr("新增记录")} id="new-entry" run={add} />
+                <Action variant="inline" label={tr("新增记录")} id="new-entry" run={add} />
                 <Action
                   label={tr("导入账单")}
                   id="statement-import"

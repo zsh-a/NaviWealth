@@ -229,7 +229,7 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
             if entries.is_empty() && search.is_empty() {
                 let empty = crate::ui::feedback::empty_state(Icon::Archive, || copy("Catalog unavailable", "暂无扩展目录").into());
                 return if can_download {
-                    empty.action(Btn::tonal().icon(Icon::Refresh)
+                    empty.action(Btn::inline().icon(Icon::Refresh)
                         .label(|| copy("Retry", "重试").into())
                         .busy(move || ui.busy.get() && ui.store_target.with(Option::is_none))
                         .disabled(move || ui.busy.get())
@@ -240,7 +240,7 @@ pub(super) fn store_body(ui: ReviewUi, query: Signal<String>) -> AnyElement {
             }
             if entries.is_empty() {
                 return crate::ui::feedback::empty_state(Icon::Search, || copy("No matching extensions", "没有符合条件的扩展").into())
-                    .action(Btn::tonal().label(|| copy("Clear search", "清空搜索").into()).on_press(move || { dismiss_keyboard(); query.set(String::new()); }))
+                    .action(Btn::inline().label(|| copy("Clear search", "清空搜索").into()).on_press(move || { dismiss_keyboard(); query.set(String::new()); }))
                     .into_element();
             }
             view()

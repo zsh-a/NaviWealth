@@ -349,7 +349,7 @@ function ChartNote(props: { text: string }) {
     <View style={{ alignItems: "flex-start" }}>
       <Action
         label={open() ? tr("收起说明") : tr("图表说明")}
-        variant="quiet"
+        variant="inline"
         size="compact"
         id="chart-note"
         run={() => open.set(!open())}
@@ -493,7 +493,7 @@ function FatChart(props: { trend: WeightTrend }) {
             {index() > 0 && (
               <Action
                 label={tr("上一个体脂算法")}
-                variant="quiet"
+                variant="inline"
                 size="compact"
                 id="fat-prev"
                 run={() => algorithm.set(algorithms()[index() - 1].algorithm)}
@@ -502,7 +502,7 @@ function FatChart(props: { trend: WeightTrend }) {
             {index() + 1 < algorithms().length && (
               <Action
                 label={tr("下一个体脂算法")}
-                variant="quiet"
+                variant="inline"
                 size="compact"
                 id="fat-next"
                 run={() => algorithm.set(algorithms()[index() + 1].algorithm)}

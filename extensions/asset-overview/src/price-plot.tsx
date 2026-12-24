@@ -99,7 +99,7 @@ export function PricePlot(
             <Action
               id="price-reset"
               label={tr("回到最新")}
-              variant="quiet"
+              variant="inline"
               size="compact"
               run={latest}
             />

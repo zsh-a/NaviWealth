@@ -24,7 +24,7 @@ pub(super) fn review(
         );
     }
     body.child(
-        Btn::tonal()
+        Btn::link()
             .icon(Icon::Photo)
             .label(|| tr::copy("View and correct receipt", "查看原图并校对").into())
             .on_press(move || open(Panel::Ocr)),

@@ -137,7 +137,7 @@ export function Connection(props: {
                         id="garmin-settings"
                         variant={
                           props.owner.scope.type === "settings"
-                            ? "quiet"
+                            ? "inline"
                             : status()?.connected
                               ? "ghost"
                               : "primary"
@@ -176,7 +176,7 @@ export function Connection(props: {
                       <Action
                         id="garmin-sync"
                         label={retry() ? tr("重试同步") : tr("同步")}
-                        variant="quiet"
+                        variant="inline"
                         size="compact"
                         disabled={syncDisabled()}
                         run={sync}
@@ -186,7 +186,7 @@ export function Connection(props: {
                       <Action
                         id="garmin-settings"
                         label={status()?.connected ? tr("连接设置") : tr("连接 Garmin")}
-                        variant="quiet"
+                        variant="inline"
                         size="compact"
                         run={openSettings}
                         disabled={props.actions.pending()}
@@ -226,7 +226,7 @@ export function Connection(props: {
           <View style={{ alignItems: "flex-start" }}>
             <Action
               label={expanded() ? tr("收起历史补全") : tr("补全历史数据")}
-              variant="quiet"
+              variant="inline"
               size="compact"
               id="garmin-backfill"
               run={() => expanded.set(!expanded())}

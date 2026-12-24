@@ -449,6 +449,10 @@ fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), S
     let (mut app, storage) = start_in(Some(dir.path()), meal_entries(&meals), None);
     app.wait_for("id:today-insight")?;
     app.press_ready("id:today-insight")?;
+    app.press_ready("text:Feedback")?;
+    app.wait_for("text:Helpful")?;
+    app.press_ready("text:Feedback")?;
+    assert!(!app.shows("text:Helpful"));
     app.press_ready("text:Explore report")?;
     app.wait_for("id:assistant-report")?;
     let report = &records(dir.path(), "assistant_sessions")[0]["messages"][0]["exhibit"]["Report"];

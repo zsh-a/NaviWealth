@@ -479,7 +479,7 @@ fn balance_clues(a: Account, day: Day, difference: i64, open: Signal<bool>) -> i
             );
         }
         body.child(pending.then(|| {
-            Btn::tonal()
+            Btn::link()
                 .label(|| copy("Review first", "先核对待入账记录").into())
                 .on_press(move || {
                     open.set(false);

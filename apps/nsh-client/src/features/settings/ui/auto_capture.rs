@@ -692,8 +692,7 @@ fn screen_channel() -> impl IntoElement {
                 .child(when(
                     || screen_state().needs_attention(),
                     || {
-                        Btn::tonal()
-                            .size(Size::Small)
+                        Btn::link()
                             .label(|| {
                                 if screen_state() == CaptureState::PermissionRequired {
                                     copy("Enable in Accessibility Settings", "前往开启无障碍服务")
@@ -703,7 +702,6 @@ fn screen_channel() -> impl IntoElement {
                                 }
                             })
                             .on_press(accessibility::open_settings)
-                            .self_start()
                     },
                 ))
                 .child(when(
@@ -746,13 +744,11 @@ fn notice_channel() -> impl IntoElement {
                 .child(when(
                     || notice_state().needs_attention(),
                     || {
-                        Btn::tonal()
-                            .size(Size::Small)
+                        Btn::link()
                             .label(|| {
                                 copy("Notification access settings", "系统通知使用权设置").into()
                             })
                             .on_press(payment_notices::open_settings)
-                            .self_start()
                     },
                 ))
                 .child(when(

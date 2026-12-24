@@ -39,13 +39,25 @@ function press(props: Press, primary: boolean, selected?: boolean) {
   props.run();
 }
 
+export type ActionVariant = Variant | "link" | "inline";
+
+export function actionTone(variant: ActionVariant): Tone {
+  if (variant === "quiet") {
+    return "muted";
+  }
+  if (variant === "primary") {
+    return "onAction";
+  }
+  return variant === "ghost" || variant === "glass" ? "ink" : "accent";
+}
+
 type ActionProps = Press & {
   label: string;
   accessibilityLabel?: string;
   id?: string;
   selected?: boolean;
   primary?: boolean;
-  variant?: Variant;
+  variant?: ActionVariant;
   size?: ActionSize;
   leading?: JSX.Element;
 };
@@ -53,31 +65,29 @@ export function Action(props: ActionProps) {
   const p = palette();
   const selectedChip = () =>
     props.variant === undefined && !props.primary && props.selected === true;
-  const variant = (): Variant =>
+  const variant = (): ActionVariant =>
     props.variant ?? (props.primary ? "primary" : props.selected ? "tonal" : "ghost");
+  const textOnly = () => variant() === "inline" || variant() === "link" || variant() === "quiet";
   const size = (): ActionSize =>
-    props.size ?? (selectedChip() || variant() === "quiet" ? "compact" : "regular");
+    props.size ?? (selectedChip() || textOnly() ? "compact" : "regular");
   const textRole = () => (size() === "compact" ? "subhead" : "callout");
   const textTone = (): Tone => {
     if (props.disabled) {
       return "faint";
     }
-    if (variant() === "tonal" || variant() === "quiet") {
-      return "accent";
-    }
-    return variant() === "primary" ? "onAction" : "ink";
+    return actionTone(variant());
   };
   const pillHeight = () => {
     const v = variant();
     if (size() === "compact") {
       return v === "primary" ? 34 : 32;
     }
-    return v === "primary" ? 50 : v === "ghost" || v === "quiet" ? 38 : 44;
+    return v === "primary" ? 50 : v === "ghost" || textOnly() ? 38 : 44;
   };
   const pillPaddingX = () => {
     const v = variant();
-    if (v === "quiet") {
-      return 4;
+    if (textOnly()) {
+      return 0;
     }
     if (v === "ghost") {
       return size() === "compact" ? 8 : 12;
@@ -87,7 +97,7 @@ export function Action(props: ActionProps) {
   const pillBackground = () => {
     const v = variant();
     if (props.disabled) {
-      return v === "ghost" || v === "quiet" ? "transparent" : p().well;
+      return v === "ghost" || textOnly() ? "transparent" : p().well;
     }
     if (v === "tonal") {
       return p().accentSoft;
@@ -123,6 +133,7 @@ export function Action(props: ActionProps) {
       >
         {props.label}
       </Text>
+      {variant() === "link" && <DesignIcon icon="chevron" size={14} tone={textTone()} />}
     </View>
   );
   return (
@@ -133,12 +144,13 @@ export function Action(props: ActionProps) {
       onPress={() => press(props, variant() === "primary", props.selected)}
       style={{
         minHeight: p().touch,
+        minWidth: textOnly() ? p().touch : undefined,
         justifyContent: "center",
         backgroundColor: "transparent",
         transitionProperty: "transform",
         transitionDuration: duration("press"),
       }}
-      activeStyle={pressed("button")}
+      activeStyle={textOnly() ? { opacity: 0.6 } : pressed("button")}
     >
       {variant() === "glass" ? (
         <Surface kind="control" padding={0} gap={0} radius={999}>

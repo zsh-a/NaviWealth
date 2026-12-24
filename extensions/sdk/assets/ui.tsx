@@ -7,6 +7,8 @@ import type { NaviExtension } from "../index";
 import { displayAmount, displayMoneyLabel, formatNativeAmount } from "../money";
 import {
   Action,
+  type ActionVariant,
+  actionTone,
   DesignIcon,
   InfoRow as DesignInfoRow,
   Metric as DesignMetric,
@@ -162,7 +164,7 @@ export type ActionProps = {
 };
 export function ActionButton(
   props: ActionProps & {
-    variant?: "primary" | "tonal" | "ghost" | "glass" | "quiet";
+    variant?: ActionVariant;
     size?: "regular" | "compact";
   },
 ) {
@@ -180,15 +182,7 @@ export function ActionButton(
           <DesignIcon
             icon={props.icon}
             size={props.size === "compact" ? 15 : 17}
-            tone={
-              props.disabled
-                ? "faint"
-                : variant() === "primary"
-                  ? "onAction"
-                  : variant() === "tonal" || variant() === "quiet"
-                    ? "accent"
-                    : "ink"
-            }
+            tone={props.disabled ? "faint" : actionTone(variant())}
           />
         ) : undefined
       }

@@ -103,7 +103,7 @@ function GettingStarted() {
       <DesignText variant="title">{tr("从账户余额开始")}</DesignText>
       <Caption text={tr("添加账户并确认余额，或导入账单。净资产会随记录更新。")} />
       <ActionButton {...entryTools[0]} variant="primary" />
-      <ActionButton {...entryTools[1]} variant="quiet" />
+      <ActionButton {...entryTools[1]} variant="inline" />
     </FocusBand>
   );
 }
@@ -386,7 +386,7 @@ export function PortfolioPage(
           </View>
           <If when={data().quote_refresh === "failed"}>
             <ActionButton
-              variant="quiet"
+              variant="inline"
               size="compact"
               label={tr("重试刷新价格")}
               id="retry-portfolio-quotes"
@@ -432,6 +432,7 @@ export function PortfolioPage(
               props.breakdownError ? (
                 <ActionButton
                   label={tr("重新分析")}
+                  variant="inline"
                   id="retry-analysis"
                   run={props.retryBreakdown}
                 />

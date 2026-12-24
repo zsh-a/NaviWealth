@@ -78,7 +78,7 @@ pub(super) fn section() -> impl IntoElement {
                 list = list.child(comparison(record, expanded, current.uncaptured, page));
             }
             list.child(more.then(|| {
-                Btn::tonal()
+                Btn::inline()
                     .label(|| copy("Older reconciliations", "更早的核对结果").into())
                     .on_press(move || page.update(|p| p.count += 4))
             }))
@@ -196,7 +196,7 @@ fn comparison(
                     copy("Purchases without capture evidence", "无采集凭证的支出")
                 )
             };
-            details = details.child(Btn::tonal().label(move || title.clone().into()).on_press(
+            details = details.child(Btn::inline().label(move || title.clone().into()).on_press(
                 move || {
                     page.update(|p| {
                         p.uncaptured = !uncaptured;
@@ -215,7 +215,7 @@ fn comparison(
             details = details.child(difference_row(difference, record.account.currency().code()));
         }
         body = body.child(details.child(more.then(|| {
-            Btn::tonal()
+            Btn::inline()
                 .label(|| copy("Show more", "查看更多").into())
                 .on_press(move || page.update(|p| p.differences += 12))
         })));

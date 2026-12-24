@@ -130,14 +130,14 @@ fn suggestion_card(proposal: Card) -> AnyElement {
                         .test_id(&format!("foreground-dismiss-{ticket}")),
                 )
                 .children((!proposal.changes.is_empty()).then(|| {
-                    Btn::tonal()
+                    Btn::link()
                         .label(|| copy("Review proposed changes", "查看建议变更").into())
                         .on_press(move || open_review(ticket))
                         .test_id(&format!("foreground-review-{ticket}"))
                 }))
                 .children(
                     (proposal.changes.is_empty() && proposal.can_open_page).then(|| {
-                        Btn::tonal()
+                        Btn::link()
                             .label(|| copy("Open extension page", "打开扩展页面").into())
                             .on_press(move || {
                                 if today_visible()

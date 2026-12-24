@@ -41,7 +41,7 @@ function LogWeight(props: TodayActions & { shortcut?: boolean }) {
     <Action
       label={tr("记录体重")}
       id="log-weight"
-      variant={props.shortcut ? "glass" : "quiet"}
+      variant={props.shortcut ? "glass" : "inline"}
       size="compact"
       leading={<DesignIcon icon="scale" size={15} tone="accent" />}
       run={() => props.action("log-weight")}
@@ -115,7 +115,7 @@ function IntakeGoal(props: TodayActions & { goal: number | null }) {
             : tr("每日目标 %{v} · 修改", { v: measure(goal, "kcal") })
         }
         id="calorie-goal"
-        variant="quiet"
+        variant="inline"
         size="compact"
         leading={<DesignIcon icon="pencil" size={15} tone="accent" />}
         run={() => props.action("calorie-goal")}
@@ -194,21 +194,21 @@ function Guide(props: TodayActions & { ready: boolean; goal: number | null; weig
         />
         {props.ready ? (
           <Action
-            variant="quiet"
+            variant="inline"
             label={tr("开始记录")}
             id="new-entry"
             run={() => props.action("new-entry")}
           />
         ) : (
           <Action
-            variant="quiet"
+            variant="link"
             label={tr("设置模型")}
             id="setup-model"
             run={() => props.action("model-settings")}
           />
         )}
         <Action
-          variant="quiet"
+          variant="inline"
           label={tr("导入账单")}
           id="statement-file"
           run={() => props.action("statement-file")}

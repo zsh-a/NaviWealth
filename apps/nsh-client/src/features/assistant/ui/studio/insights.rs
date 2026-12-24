@@ -119,6 +119,7 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
         } else {
             "review-insight"
         })
+        .expanded(move || Some(active()))
         .flex_1()
         .min_w(px(0.))
         .px_0()
@@ -183,7 +184,11 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
             let count = rows.len();
             view()
                 .gap_1()
-                .child(note(basis.clone()))
+                .child(
+                    view()
+                        .gap_1()
+                        .children(basis.lines().map(|line| note(line.into()))),
+                )
                 .children(rows.iter().enumerate().map(|(i, (day, value))| {
                     let day = *day;
                     let line = format!("{day} · {value}");
@@ -207,29 +212,36 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
                 .child(when(
                     move || limit.get() < count,
                     move || {
-                        action(copy("More days", "更多日期").into(), move || {
-                            limit.update(|n| *n += 7)
-                        })
+                        Btn::inline()
+                            .label(|| copy("More days", "更多日期").into())
+                            .on_press(move || limit.update(|n| *n += 7))
                     },
                 ))
                 .child(
                     view()
                         .flex_row()
                         .flex_wrap()
+                        .justify_between()
+                        .gap_3()
                         .child(
-                            Btn::tonal()
-                                .size(Size::Small)
-                                .disabled(assistant::busy)
-                                .label(move || action_label.into())
-                                .on_press(move || {
-                                    expanded.set(None);
-                                    open_source(&target, home)
-                                })
-                                .min_h(px(48.)),
+                            (if matches!(target, Target::Days) {
+                                Btn::inline()
+                            } else {
+                                Btn::link()
+                            })
+                            .disabled(assistant::busy)
+                            .label(move || action_label.into())
+                            .on_press(move || {
+                                expanded.set(None);
+                                open_source(&target, home)
+                            }),
                         )
-                        .child(action(copy("Feedback", "反馈").into(), move || {
-                            feedback_open.update(|v| *v = !*v)
-                        })),
+                        .child(
+                            Btn::quiet()
+                                .label(|| copy("Feedback", "反馈").into())
+                                .on_press(move || feedback_open.update(|v| *v = !*v))
+                                .expanded(move || Some(feedback_open.get())),
+                        ),
                 )
                 .child(response_controls(kind, expanded, feedback_open))
         }))

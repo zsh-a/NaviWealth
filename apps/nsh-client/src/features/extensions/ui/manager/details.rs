@@ -140,8 +140,7 @@ pub(super) fn detail_body(
         dynamic(move || {
             let page_id = open_id.clone();
             view().children((extensions::management_running(&open_id)).then(|| {
-                Btn::tonal()
-                    .icon(Icon::Link)
+                Btn::link()
                     .label(|| copy("Open extension page", "打开扩展页面").into())
                     .on_press(move || {
                         if let Err(error) = nav::open_extension_root(&page_id) {

@@ -7,7 +7,7 @@ use crate::{
     features::extensions::extension_model::ModelTaskReceipt,
     i18n::catalog::copy,
     ui::{
-        Btn, Icon, Size, Type, Typo, color, icon,
+        Btn, Icon, Type, Typo, color, icon,
         surface::{card, hairline},
     },
 };
@@ -71,8 +71,7 @@ pub(super) fn receipt(receipt: ModelTaskReceipt) -> AnyElement {
         )
         .child(result)
         .child(
-            Btn::tonal()
-                .size(Size::Small)
+            Btn::inline()
                 .label(move || {
                     if opened.get() {
                         copy("Hide task input", "收起任务输入")
