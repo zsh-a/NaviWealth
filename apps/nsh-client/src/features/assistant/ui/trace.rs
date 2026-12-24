@@ -453,7 +453,7 @@ fn tool_outcome(phase: ToolPhase, error: Option<&str>) -> &'static str {
             "草稿已变更或已结束审核",
         ),
         Some("too_many_proposals") => copy("Pending draft limit reached", "待确认草稿已达上限"),
-        Some("search_not_configured") => copy("Search key missing", "未配置搜索密钥"),
+        Some("search_not_configured") => copy("Search not configured", "未配置网页搜索"),
         _ => copy("Tool call failed", "工具调用失败"),
     }
 }

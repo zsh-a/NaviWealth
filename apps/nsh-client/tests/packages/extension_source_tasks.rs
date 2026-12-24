@@ -9,6 +9,13 @@ const REVIEW: &str = "Review source request";
 const QUERY: &str = "bounded query";
 const URL: &str = "https://api.search.brave.com/res/v1/web/search?q=bounded+query&count=5";
 
+fn brave(key: &str) -> Vec<(String, String)> {
+    vec![(
+        "nw.1.secret.assistant-search".into(),
+        json!({"provider":"Brave","key":key}).to_string(),
+    )]
+}
+
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {
     app.press_ready(selector)
 }
@@ -41,6 +48,56 @@ fn setup(app: &mut Headless) -> Result<(), String> {
 }
 
 #[test]
+fn custom_provider_uses_the_reviewed_endpoint_and_new_key_only() -> Result<(), String> {
+    let network = Arc::new(StubNetwork::new([(
+        "POST https://example.org/find".into(),
+        raw(
+            200,
+            r#"{"results":[{"url":"https://example.com/item","title":"Custom result","snippet":"lead"}]}"#,
+        ),
+    )]));
+    let (mut app, _) = start_in(None, brave("old-key"), Some(network.clone()));
+    app.press_ready("label:Settings")?;
+    app.press_ready("label:/^Web search, Brave/")?;
+    app.press_ready("label:Search provider")?;
+    app.press_ready("role:option[Custom]")?;
+    assert_eq!(app.screen().input_text("label:API key")?, Some(""));
+    app.type_ready("label:Base URL", "https://example.org/find")?;
+    app.type_ready("label:API key", "new-key")?;
+    app.press_ready("label:Method")?;
+    app.press_ready("role:option[POST JSON]")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("label:/^Web search, example.org/")?;
+    app.press_ready("label:Back")?;
+    setup(&mut app)?;
+    ready(&mut app, ACTION)?;
+    app.wait_for(REVIEW)?;
+    app.wait_for("text:https://example.org/find")?;
+    assert!(network.requests().is_empty());
+    ready(&mut app, "id:source-task-search")?;
+    app.wait_for("Custom result")?;
+    let requests = network.requests();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert!(!request.follow_redirects);
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("authorization") && v == "Bearer new-key")
+    );
+    let nsh_core::platform::HttpBody::Bytes(body) = &request.body else {
+        panic!("missing POST body")
+    };
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(body).unwrap(),
+        serde_json::json!({"q":QUERY})
+    );
+    Ok(())
+}
+
+#[test]
 fn source_stop_invalid_response_and_background_discard_without_persistence() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (send_held, held) = std::sync::mpsc::channel();
@@ -57,10 +114,7 @@ fn source_stop_invalid_response_and_background_discard_without_persistence() -> 
     )]));
     let (mut app, _) = start_in(
         Some(dir.path()),
-        vec![(
-            "nw.1.secret.assistant-search-key".into(),
-            "source-fixture-key".into(),
-        )],
+        brave("source-fixture-key"),
         Some(network.clone()),
     );
     setup(&mut app)?;

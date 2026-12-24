@@ -60,14 +60,15 @@ pub(super) fn spawn(
         }
     });
     let callback = tx.clone();
-    let key = search_key();
+    let search = search_config();
     let handler: navi_assistant::ToolHandler = Arc::new(move |name, args| {
         let callback = callback.clone();
-        let key = key.clone();
+        let search = search.clone();
         Box::pin(async move {
             let value = match assistant_tools::handler(&name) {
                 Handler::WebSearch => {
-                    assistant_web::search(assistant_tools::string(&args, "query", 500)?, &key).await
+                    assistant_web::search(assistant_tools::string(&args, "query", 500)?, &search)
+                        .await
                 }
                 Handler::WebFetch => {
                     assistant_web::fetch(assistant_tools::string(&args, "url", 4096)?).await

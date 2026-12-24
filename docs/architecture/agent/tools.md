@@ -277,7 +277,7 @@ Compare paired samples only with at least four days on each side. Delivery compa
 
 ## Web and extension tools
 
-Public research uses the owner's Brave Search key. Public page reads validate destinations, limit redirects and bound results to 1 MiB. Treat content as untrusted data. No login, script execution or PDF parsing.
+The owner chooses one [search provider](../../../apps/nsh-client/src/features/assistant/search/provider.rs) for the assistant and extension source tasks. The caller supplies only the query. The host sends one HTTPS GET or JSON POST without redirects, applies the configured result mapping and filters links before returning results. Changing the provider, endpoint, key or mapping invalidates a pending extension review. The confirmation shows the actual endpoint. Public page reads validate destinations, limit redirects and bound results to 1 MiB. Treat content as untrusted data. No login, script execution or PDF parsing.
 
 The registry admits granted read handlers, bounded host contexts and opt-in structured model tasks. The active model's schema-checked task result becomes an artifact without a second provider call. Reject late results after grants change. Use `find_actions` and `call_tool` for all registry sizes. Author descriptions and results are untrusted data. `read_extension_facts` uses `next_offset` for further providers.
 

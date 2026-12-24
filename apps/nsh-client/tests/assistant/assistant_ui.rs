@@ -218,12 +218,12 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
     let (mut app, storage) = start(Vec::new(), None);
     app.press_ready("label:Settings")?;
     app.press_ready("label:Web search")?;
-    app.type_ready("label:Brave Search API key", "test-brave-secret")?;
+    app.type_ready("label:API key", "test-brave-secret")?;
     assert!(
         !storage
             .entries()
             .iter()
-            .any(|(_, value)| value == "test-brave-secret")
+            .any(|(_, value)| value.contains("test-brave-secret"))
     );
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
@@ -248,7 +248,8 @@ fn search_key_is_saved_separately_from_chat_data() -> Result<(), String> {
         storage
             .entries()
             .iter()
-            .any(|(key, value)| key.starts_with("nw.1.secret.") && value == "test-brave-secret")
+            .any(|(key, value)| key.starts_with("nw.1.secret.")
+                && value.contains("test-brave-secret"))
     );
     assert!(
         storage

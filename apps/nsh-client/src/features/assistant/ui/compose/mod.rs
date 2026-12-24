@@ -172,8 +172,8 @@ pub(super) fn composer(
                 .is_some_and(|source| !access::can_read(&account.fingerprint(), source))
         });
         let info = copy(
-            "Models at this address can receive messages, photos, account names, thread history, requested records, memories and reviews. Search uses Brave and opens pages directly. Change access in model settings.",
-            "同一服务的模型可接收消息、照片、账户名称、对话历史、按需查询的记录、记忆和复盘数据。联网时会访问 Brave 或目标网页。可在模型设置中撤销授权。",
+            "Models at this address can receive messages, photos, account names, thread history, requested records, memories and reviews. Search uses the configured provider and opens pages directly. Change access in model settings.",
+            "同一服务的模型可接收消息、照片、账户名称、对话历史、按需查询的记录、记忆和复盘数据。联网时会访问已配置的搜索服务或目标网页。可在模型设置中撤销授权。",
         );
         let history_note = if offer_history {
             copy(

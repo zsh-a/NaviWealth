@@ -1,4 +1,4 @@
-//! Native consent for one fixed-provider public search. The query is shown
+//! Native consent for one owner-configured public search. The query is shown
 //! exactly as it will be sent; no account credential is disclosed.
 use nsh_core::prelude::*;
 
@@ -45,8 +45,8 @@ fn sheet(review: Review) -> AnyElement {
     let body=view().gap_4()
         .child(text(review.task).typo(Type::Title).text_color(color::ink()))
         .child(field(copy("Extension","扩展"),format!("{} · {} v{}",review.source.name,review.source.id,review.source.version)))
-        .child(field(copy("Search provider","搜索服务"),"Brave Search".into()))
-        .child(field(copy("Destination URL","发送目标地址"),crate::features::assistant::PUBLIC_SEARCH_DESTINATION.into()))
+        .child(field(copy("Search provider","搜索服务"),review.provider))
+        .child(field(copy("Destination URL","发送目标地址"),review.endpoint))
         .child(field(copy("Query sent to search","发送给搜索服务的查询"),review.query))
         .child(text(copy(
             "Only this query will be sent in one public search request after you choose Search. The extension receives checked public search results, never your search key.",

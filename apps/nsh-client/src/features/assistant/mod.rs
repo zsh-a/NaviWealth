@@ -43,7 +43,6 @@ use crate::{
     infrastructure::{clock, database as db, diagnostics::Operation, tasks},
 };
 pub use assistant_tools::label as tool_label;
-pub(crate) use assistant_web::BRAVE_SEARCH_URL as PUBLIC_SEARCH_DESTINATION;
 use navi_health::meal::Day;
 use store::{
     ActionOutcome, ActionStatus, Memory, Message, Role, RunStart, RunStatus, Session, Status,
@@ -54,7 +53,7 @@ pub(crate) use store::{
 };
 
 const CONSENT: &str = crate::infrastructure::kv_key!("assistant.access");
-const SEARCH_KEY: &str = crate::infrastructure::kv_key!("secret.assistant-search-key");
+const SEARCH_CONFIG: &str = crate::infrastructure::kv_key!("secret.assistant-search");
 static IDS: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Default, PartialEq)]
@@ -72,7 +71,7 @@ struct State {
     error: Option<String>,
     activity: String,
     consent: std::collections::BTreeMap<String, access::Access>,
-    search_key: String,
+    search: assistant_web::Config,
     answering: Option<String>,
     capture_focus: Option<String>,
     discarded: std::collections::HashMap<String, conversation::DiscardUndo>,
@@ -188,7 +187,9 @@ fn publish_conversations(loaded: LoadedConversations) {
         consent: Storage::get_item(CONSENT)
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
-        search_key: Storage::get_item(SEARCH_KEY).unwrap_or_default(),
+        search: Storage::get_item(SEARCH_CONFIG)
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default(),
         ..State::default()
     });
 }
@@ -562,19 +563,18 @@ pub fn target() -> String {
 pub fn consented() -> bool {
     settings::ready_account().is_some_and(|account| access::get(&account).chat())
 }
-pub fn search_key() -> String {
-    state().with(|s| s.search_key.clone())
+pub(crate) fn search_config() -> assistant_web::Config {
+    state().with(|s| s.search.clone())
 }
-pub fn search_configured() -> bool {
-    !search_key().is_empty()
-}
-pub fn set_search_key(value: &str) -> Result<(), String> {
-    let value = value.trim();
-    if value.len() > 4096 || value.chars().any(char::is_control) {
-        return Err("invalid_search_key".into());
+pub(crate) fn set_search_config(config: assistant_web::Config) -> Result<(), String> {
+    if config.configured() {
+        config.request("validation")?;
+    } else if config.provider.needs_endpoint() {
+        return Err("invalid_search_url".into());
     }
-    Storage::set_item(SEARCH_KEY, value).map_err(|_| "search_key_storage")?;
-    state().update(|s| s.search_key = value.into());
+    let raw = serde_json::to_string(&config).map_err(|_| "search_key_storage")?;
+    Storage::set_item(SEARCH_CONFIG, &raw).map_err(|_| "search_key_storage")?;
+    state().update(|s| s.search = config);
     Ok(())
 }
 pub(crate) fn use_host_public_search_transport() {
@@ -585,12 +585,12 @@ pub(crate) fn use_host_public_search_transport() {
 /// configured native search provider. Dropping the future aborts the worker.
 pub(crate) async fn run_public_search(
     input: navi_extensions::SourceInput,
-    key: String,
+    config: assistant_web::Config,
 ) -> Result<navi_extensions::SourceResult, String> {
     if assistant_web::source_host_transport() {
-        return assistant_web::search_source_host(input, key).await;
+        return assistant_web::search_source_host(input, config).await;
     }
-    let worker = runtime()?.spawn(assistant_web::search_source(input, key));
+    let worker = runtime()?.spawn(assistant_web::search_source(input, config));
     struct AbortWorker(tokio::task::AbortHandle);
     impl Drop for AbortWorker {
         fn drop(&mut self) {

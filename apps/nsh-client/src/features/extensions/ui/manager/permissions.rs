@@ -588,8 +588,8 @@ fn permission_scope(manifest: &Manifest, p: Permission) -> String {
         return format!(
             "{}\n{}",
             copy(
-                "Every query is reviewed before sending to your configured Brave Search connection.",
-                "每次向已配置的 Brave Search 连接发送查询前均须审核。"
+                "Every query is reviewed before sending to your configured web search connection.",
+                "每次向已配置的网页搜索服务发送查询前均须审核。"
             ),
             manifest
                 .source_tasks

@@ -246,7 +246,7 @@ fn settings_results(
         ),
         setting(
             copy("Web search", "网页搜索"),
-            "网页搜索 Brave Web search",
+            "网页搜索 Brave Tavily Exa SearXNG 自定义 Web search provider",
             || ui::connections::search_row().into_element(),
         ),
         setting(

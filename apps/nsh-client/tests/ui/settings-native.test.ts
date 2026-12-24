@@ -38,7 +38,7 @@ test("Unified native settings and connection details", async () => {
     expect(app.shows("text:Data flow")).toBe(false);
     await reveal(app, "id:settings-scroll", -400);
     await app.press("label:Web search");
-    await app.waitFor("task-sheet >> label:Brave Search API key");
+    await app.waitFor("task-sheet >> label:API key");
     expect(app.shows("task-sheet >> text:Not set up")).toBe(false);
     await snap("search");
     await app.press("task-sheet >> label:Close");

@@ -156,26 +156,26 @@ fn optional_setup_stays_in_its_own_row_and_opens_the_right_editor() -> Result<()
     }
     assert!(!app.shows("text:Data flow"));
     app.press_ready("label:Web search")?;
-    app.wait_for("task-sheet >> label:Brave Search API key")?;
-    app.type_ready("label:Brave Search API key", "sample-local-key")?;
+    app.wait_for("task-sheet >> label:API key")?;
+    app.type_ready("label:API key", "sample-local-key")?;
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("label:/^Web search, Brave/")?;
     app.press_ready("label:/^Web search, /")?;
     assert_eq!(
-        app.screen().input_text("label:Brave Search API key")?,
+        app.screen().input_text("label:API key")?,
         Some("sample-local-key")
     );
     app.press_ready("Clear key")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Keep editing".into()));
     app.press_ready("task-sheet >> label:Close")?;
-    app.wait_for("task-sheet >> label:Brave Search API key")?;
+    app.wait_for("task-sheet >> label:API key")?;
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Discard".into()));
     app.back()?;
     app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("label:/^Web search, /")?;
     assert_eq!(
-        app.screen().input_text("label:Brave Search API key")?,
+        app.screen().input_text("label:API key")?,
         Some("sample-local-key")
     );
     app.press_ready("Clear key")?;

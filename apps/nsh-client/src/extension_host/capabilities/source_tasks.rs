@@ -17,6 +17,8 @@ pub(crate) struct Details {
     pub source: ExtensionReceipt,
     pub task: String,
     pub query: String,
+    pub provider: String,
+    pub endpoint: String,
 }
 pub(crate) type Review = consent::Review<Details>;
 
@@ -54,8 +56,8 @@ pub(in crate::extension_host) async fn request(
             .into(),
         ));
     }
-    let key = assistant::search_key();
-    if key.is_empty() {
+    let config = assistant::search_config();
+    if !config.configured() {
         return Err(Failure::Failed(
             copy("Configure public search first.", "请先配置公共搜索。").into(),
         ));
@@ -66,21 +68,23 @@ pub(in crate::extension_host) async fn request(
         source: source.clone(),
         task: task.label.clone(),
         query: input.query.clone(),
+        provider: config.provider.name().into(),
+        endpoint: config.endpoint().into(),
     };
-    let original_key = key.clone();
-    let key_guard = original_key.clone();
+    let original = config.clone();
+    let expected = original.clone();
     let query = input.query.clone();
     let result = consent::run(
         details,
         move || {
             lifecycle() == nsh_core::platform::Lifecycle::Active
                 && !assistant::busy()
-                && assistant::search_key() == key_guard
+                && assistant::search_config() == expected
                 && guard()
         },
         || async move {
             crate::extension_host::audit(&source.id, "source-task-requested");
-            let value = assistant::run_public_search(input, key)
+            let value = assistant::run_public_search(input, config)
                 .await
                 .map_err(|_| {
                     Failure::Failed(
@@ -104,7 +108,7 @@ pub(in crate::extension_host) async fn request(
         },
     )
     .await;
-    if result.is_ok() && assistant::search_key() != original_key {
+    if result.is_ok() && assistant::search_config() != original {
         return Err(Failure::Discarded);
     }
     result
@@ -122,7 +126,11 @@ mod tests {
     fn KeyProbe() -> impl IntoElement {
         crate::infrastructure::database::open().unwrap();
         assistant::load().unwrap();
-        assistant::set_search_key("first-key").unwrap();
+        assistant::set_search_config(assistant::search::Config {
+            key: "first-key".into(),
+            ..Default::default()
+        })
+        .unwrap();
         assistant::use_host_public_search_transport();
         watch();
         let status = signal("Waiting");
@@ -161,7 +169,11 @@ mod tests {
                 crate::ui::Btn::secondary()
                     .label(|| "Replace key".into())
                     .on_press(|| {
-                        assistant::set_search_key("replacement-key").unwrap();
+                        assistant::set_search_config(assistant::search::Config {
+                            key: "replacement-key".into(),
+                            ..Default::default()
+                        })
+                        .unwrap();
                     }),
             )
             .child(text(move || status.get()))
