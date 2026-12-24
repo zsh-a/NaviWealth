@@ -482,6 +482,10 @@ pub fn begin_record_day(day: Day) -> Result<(), String> {
     begin_scoped_message(String::new(), Some(day))
 }
 
+pub(crate) fn begin_record_prompt(day: Day, text: String) -> Result<(), String> {
+    begin_scoped_message(text, Some(day))
+}
+
 fn begin_scoped_message(text: String, day: Option<Day>) -> Result<(), String> {
     select_thread(MAIN_THREAD_ID)?;
     let available = with_current(|session| {
@@ -496,7 +500,7 @@ fn begin_scoped_message(text: String, day: Option<Day>) -> Result<(), String> {
             }
             match day {
                 Some(day) => {
-                    s.composer_day == Some(day)
+                    (text.is_empty() && s.composer_day == Some(day))
                         || (s.attachments.is_empty() && s.composer.trim().is_empty())
                 }
                 None => {
@@ -512,7 +516,12 @@ fn begin_scoped_message(text: String, day: Option<Day>) -> Result<(), String> {
             if studio::draft().lens.is_some() {
                 conversation::edit_context(|w| w.lens = None)?;
             }
-            return set_composer_day(day);
+            set_composer_day(day)?;
+            return if text.is_empty() {
+                Ok(())
+            } else {
+                set_composer(text)
+            };
         }
         set_composer(text)
     } else {

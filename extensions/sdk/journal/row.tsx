@@ -56,7 +56,7 @@ function JournalLabel(props: {
   inset: number;
 }) {
   const p = palette();
-  const style = () => textStyle(props.caption ? "caption" : "headline");
+  const style = () => textStyle(props.caption ? "caption" : "callout");
   let height: number | undefined;
   let lines: number | undefined;
   return (
@@ -90,6 +90,7 @@ export function JournalRow(props: {
   id: string;
   last: boolean;
   compact?: boolean;
+  payment?: NaviExtension.RecordRow;
   actions: ReturnType<typeof useJournalActions>;
   inset?: number;
   /** The date replaces the time rail when this row is all its day holds. */
@@ -141,8 +142,35 @@ export function JournalRow(props: {
     }
   };
   const timeWidth = () => 38 * fontScale();
-  const values = computed(() => recordDisplayValues(props.row));
+  const values = computed(() => {
+    const summary = props.row.summary;
+    if (props.payment) {
+      return [...recordDisplayValues(props.payment), recordValue(props.row)];
+    }
+    if (summary.type === "garmin" && !recordValue(props.row)) {
+      const { sleep_seconds, sleep_score, resting_hr, body_battery_high } = summary.summary;
+      if (sleep_seconds != null) {
+        const mins = Math.round(sleep_seconds / 60);
+        return [`${Math.floor(mins / 60)}h ${mins % 60}m`];
+      }
+      if (sleep_score != null) {
+        return [tr("睡眠评分 %{v}", { v: sleep_score })];
+      }
+      if (resting_hr != null) {
+        return [`${resting_hr} bpm`];
+      }
+      if (body_battery_high != null) {
+        return [tr("身体电量 %{v}", { v: body_battery_high })];
+      }
+      return [recordSubtitle(props.row)];
+    }
+    return recordDisplayValues(props.row);
+  });
   const title = () => props.row.title || kindNames[kind()];
+  const positive = () => {
+    const s = props.row.summary;
+    return s.type === "transaction" && s.posting_count === 1 && BigInt(s.postings[0].minor) > 0n;
+  };
   // Reserve the whole value column. A long title or a narrow rail gets
   // its own line(s); the value then aligns with the meal slot or account.
   const stacked = computed(() => {
@@ -175,7 +203,8 @@ export function JournalRow(props: {
         label={[
           props.day?.date,
           title(),
-          recordValue(props.row),
+          props.payment && recordValue(props.payment),
+          recordValue(props.row) || values().join(" · "),
           props.row.time?.slice(0, 5),
           recordSubtitle(props.row),
         ]
@@ -193,7 +222,8 @@ export function JournalRow(props: {
               flexDirection: "row",
               alignItems: "stretch",
               gap: 9,
-              minHeight: props.day || props.compact ? 48 : 54,
+              // The 48 pt swipe targets start 3 pt below the top edge.
+              minHeight: props.day || props.compact ? 54 : 60,
             }}
           >
             <If
@@ -202,7 +232,7 @@ export function JournalRow(props: {
                 <>
                   <View style={{ width: timeWidth(), paddingTop: 12, flexShrink: 0 }}>
                     <DesignText variant="caption" tone="muted" numeric>
-                      {props.row.time?.slice(0, 5) ?? "—"}
+                      {props.row.time?.slice(0, 5) ?? ""}
                     </DesignText>
                   </View>
                   <View style={{ width: 8, alignItems: "center" }} accessibilityElementsHidden>
@@ -210,7 +240,7 @@ export function JournalRow(props: {
                       style={{ width: 1, height: 8 + 9 * fontScale(), backgroundColor: p().line }}
                     />
                     <View
-                      style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: mark() }}
+                      style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: mark() }}
                     />
                     {!props.last && (
                       <View style={{ width: 1, flex: 1, backgroundColor: p().line }} />
@@ -282,8 +312,12 @@ export function JournalRow(props: {
                         gap: 2,
                       }}
                     >
-                      {values().map((value) => (
-                        <DesignText variant="amount" numeric>
+                      {values().map((value, i) => (
+                        <DesignText
+                          variant={props.payment && i > 0 ? "caption" : "amount"}
+                          tone={props.payment && i > 0 ? "muted" : positive() ? "accent" : "ink"}
+                          numeric
+                        >
                           {value}
                         </DesignText>
                       ))}

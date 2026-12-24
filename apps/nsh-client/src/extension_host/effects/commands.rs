@@ -70,6 +70,18 @@ pub(in crate::extension_host) fn command(
                         nav::push(Route::Assistant);
                     }
                 }
+                RecordUtility::LogWeight { day } => crate::shell::home::health_sheets()
+                    .weight
+                    .set(Some(day.parse()?)),
+                RecordUtility::LogMeal { day } | RecordUtility::LogEvent { day } => {
+                    let prompt = if matches!(target, RecordUtility::LogMeal { .. }) {
+                        assistant::copy("Log a meal: ", "记录饮食：")
+                    } else {
+                        assistant::copy("Log an event: ", "记录事件：")
+                    };
+                    assistant::begin_record_prompt(day.parse()?, prompt)?;
+                    nav::push(Route::Assistant);
+                }
                 RecordUtility::QuickExpense { day } => crate::shell::presentation::present(
                     crate::shell::presentation::Task::QuickExpense(day.parse()?),
                 ),

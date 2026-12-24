@@ -267,6 +267,7 @@ fn multiple_today_drafts_open_the_queue_without_choosing_for_the_owner() -> Resu
         FROM capture_drafts WHERE id='today-pending'", []).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     ready(&mut app, "records")?;
+    app.press_ready("id:extension-action-pending-summary")?;
     app.wait_for("id:extension-action-record-review-0")?;
     app.wait_for("id:extension-action-record-review-1")?;
     assert_eq!(

@@ -6,11 +6,14 @@ export type TimelineItem = {
   row: NaviExtension.RecordRow;
   index: number;
   last: boolean;
+  payment?: NaviExtension.RecordRow;
+  repeated?: boolean;
 };
 export type TimelineDay = {
   day: string;
   detail?: NaviExtension.RecordDay;
   items: TimelineItem[];
+  raw: TimelineItem[];
 };
 
 // A handful of rows can share the date's recycled cell. Use the full-day
@@ -33,6 +36,34 @@ type Timeline = {
   days: TimelineDay[];
   count: number;
 };
+
+// Pair only rows already loaded for this date. A page boundary may expose
+// a payment before its meal; it stays visible until both are available.
+function present(rows: TimelineItem[]) {
+  const meals = new Set(
+    rows.filter((item) => item.row.record.kind === "meal").map((item) => item.row.record.id),
+  );
+  const linked = new Map<string, NaviExtension.RecordRow>();
+  const counts = new Map<string, number>();
+  const visible = rows.filter(({ row }) => {
+    if (row.linked_meal && meals.has(row.linked_meal)) {
+      linked.set(row.linked_meal, row);
+      return false;
+    }
+    const title = `${row.record.kind}:${row.title}`;
+    counts.set(title, (counts.get(title) ?? 0) + 1);
+    return true;
+  });
+  return visible.map((item, i) => {
+    const payment = item.row.record.kind === "meal" ? linked.get(item.row.record.id) : undefined;
+    const repeated = (counts.get(`${item.row.record.kind}:${item.row.title}`) ?? 0) > 1;
+    const last = i === visible.length - 1;
+    if (!payment && !repeated && last === item.last) {
+      return item;
+    }
+    return { ...item, payment, repeated, last };
+  });
+}
 
 export function timelineDays(
   pages: readonly NaviExtension.RecordsResult[],
@@ -71,16 +102,16 @@ export function timelineDays(
     const boundary = days.at(-1)?.day === day ? days.pop() : undefined;
     const prior = old?.get(day);
     const detail = boundary?.detail ?? summaries.get(day);
-    const items: TimelineItem[] = boundary ? boundary.items.slice() : [];
+    const items: TimelineItem[] = boundary ? boundary.raw.slice() : [];
     if (boundary) {
       const last = items.length - 1;
       items[last] = { ...items[last], last: false };
     }
-    let unchanged = prior?.items.length === end - start && sameSnapshot(prior.detail, detail);
+    let unchanged = prior?.raw.length === end - start && sameSnapshot(prior.detail, detail);
     for (let index = start; index < end; index++) {
       const row = rows[index];
       const key = `record:${row.record.kind}:${row.record.id}`;
-      const before = prior?.items[index - start];
+      const before = prior?.raw[index - start];
       const last = index === end - 1;
       if (
         before?.key === key &&
@@ -94,7 +125,7 @@ export function timelineDays(
         unchanged = false;
       }
     }
-    days.push(unchanged && prior ? prior : { day, detail, items });
+    days.push(unchanged && prior ? prior : { day, detail, raw: items, items: present(items) });
     start = end;
   }
   return { pages, days, count: offset + rows.length };

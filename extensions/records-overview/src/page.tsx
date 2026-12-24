@@ -1,59 +1,58 @@
-import { NativePages, RecordPhoto } from "naviwealth/native";
+import { NativePages } from "naviwealth/native";
 import { command } from "naviwealth-sdk/commands";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { kindNames } from "naviwealth-sdk/format";
-import { JournalRow, useJournalActions } from "naviwealth-sdk/journal";
+import { useJournalActions } from "naviwealth-sdk/journal";
+import { minorParts } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, type PageScope, useDay } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
-  ContinuousList,
   DesignIcon,
   DesignText,
   glassStyle,
   IconAction,
-  type IconName,
   Note,
-  PillSwitch,
-  PinnedEdge,
   palette,
   pressed,
   Row,
   reflowOnChange,
   Screen,
-  Surface,
   selectionHaptic,
-  TabPlaceholder,
   Tabs,
-  textStyle,
   useReading,
 } from "naviwealth-sdk/ui";
 import type { Accessor } from "nsh";
-import {
-  batch,
-  cleanup,
-  computed,
-  effect,
-  fontScale,
-  List,
-  linkedSignal,
-  reduceMotion,
-  signal,
-  untracked,
-  View,
-} from "nsh";
-import { Button, Input } from "nsh/base";
+import { batch, cleanup, computed, effect, reduceMotion, signal, untracked, View } from "nsh";
+import { Button } from "nsh/base";
 import type { ViewRef } from "nsh/types";
+import { FilterSheet, HISTORY_DAYS, type Money, type Selection } from "./filters";
 import { tr } from "./i18n";
+import { TimelineList } from "./list";
+import { Drafts } from "./pending";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
-import { dense, loneWeight, type TimelineDay, type TimelineItem, timelineDays } from "./timeline";
-import { DateBand, Drafts } from "./timeline-ui";
-
+import { SearchBar } from "./search";
+import { RecordTools } from "./toolbar";
 import { RecordYear } from "./year";
 
-const HISTORY_DAYS = 3660; // The records-overview manifest grants this inclusive window.
+function amountLabel(filter: Money) {
+  const { currency, min_minor: min, max_minor: max } = filter;
+  const low = min && minorParts(min).decimal;
+  const high = max && minorParts(max).decimal;
+  const range =
+    low && high
+      ? low === high
+        ? low
+        : `${low} – ${high}`
+      : low
+        ? `≥ ${low}`
+        : high
+          ? `≤ ${high}`
+          : "";
+  return [currency, range].filter(Boolean).join(" ");
+}
 
 function Timeline(props: {
   scope: PageScope;
@@ -79,6 +78,8 @@ function Timeline(props: {
           : "all",
   );
   const period = signal(HISTORY_DAYS);
+  const startDate = signal<string | undefined>(undefined);
+  const money = signal<Money | undefined>(undefined);
   const end = signal(initialDay(props.scope));
   const to = () => end() ?? current();
   const from = () => {
@@ -90,7 +91,7 @@ function Timeline(props: {
       return day;
     }
     const earliest = current() ? shiftDay(current(), 1 - HISTORY_DAYS) : day;
-    const requested = shiftDay(day, 1 - period());
+    const requested = startDate() ?? shiftDay(day, 1 - period());
     if (requested < earliest) {
       return earliest;
     }
@@ -115,7 +116,7 @@ function Timeline(props: {
   const tracking = focus ? undefined : computed(async () => NativePages.trackingAvailable(ID));
   const filterOpen = signal(false);
   const rangeOpen = signal(false);
-  const typing = signal(false);
+
   // Only the tab has a pinned title above its filters.
   const headerHeight = signal(props.scope.type === "tab" ? 48 : 0);
   const tabsHeight = signal(48);
@@ -142,6 +143,7 @@ function Timeline(props: {
             from: start,
             to: last,
             kinds: queryKinds(kind()),
+            money: money(),
             search: search().trim() || null,
             weights_only: kind() === "body" && weightsOnly(),
             page,
@@ -153,20 +155,12 @@ function Timeline(props: {
     (value) => value.page,
     () => "timeline",
   );
-  const filtered = () => !!search().trim();
+  const filtered = () => !!search().trim() || !!money();
   type TimelineFilter = { kind: Kind; filtered: boolean; day?: string };
   const shown = computed(
     (last?: TimelineFilter): TimelineFilter =>
       query.previous() && last ? last : { kind: kind(), filtered: filtered(), day: to() },
   );
-  const timeline = computed((previous?: ReturnType<typeof timelineDays>) =>
-    timelineDays(query.pages(), previous),
-  );
-  const days = () => timeline().days;
-  const leading = linkedSignal(() => {
-    query.listKey();
-    return 0;
-  });
   const index = () => query.display()?.index;
   let top: ViewRef | undefined;
   // Scroll the page, not just its content below the title and actions.
@@ -177,10 +171,11 @@ function Timeline(props: {
     if (end()) {
       selectionHaptic();
     }
+    startDate.set(undefined);
     end.set(undefined);
     top?.reveal({ vertical: "start", animated: !reduceMotion() });
   }
-  type Anchor = { revision: number; extension: string } & (
+  type Anchor = { revision: number; extension: string; year?: boolean } & (
     | { day: string; filter: Kind }
     | { day: null }
   );
@@ -196,19 +191,41 @@ function Timeline(props: {
       const anchor = navigation()?.()?.records_anchor;
       if (anchor && anchor.extension === ID && anchor.revision !== anchorRevision) {
         anchorRevision = anchor.revision;
+        if (anchor.year) {
+          filterOpen.set(false);
+          rangeOpen.set(false);
+          yearOpen.set(true);
+          top?.reveal({ vertical: "start", animated: false });
+          return;
+        }
         batch(() => {
           if (anchor.day === null) {
+            startDate.set(undefined);
             period.set(HISTORY_DAYS);
             rangeOpen.set(false);
             end.set(undefined);
           } else {
             kind.set(anchor.filter);
-            end.set(anchor.day);
+            move(anchor.day);
           }
         });
         top?.reveal({ vertical: "start", animated: false });
       }
     });
+  }
+  function applyFilters(value: Selection) {
+    batch(() => {
+      if (value.money) {
+        select("transaction");
+      }
+      money.set(value.money);
+      period.set(value.period);
+      startDate.set(value.start);
+      end.set(value.end);
+      rangeOpen.set(false);
+      filterOpen.set(false);
+    });
+    top?.reveal({ vertical: "start", animated: false });
   }
   const activeFilters = computed(() => {
     const results: { key: string; label: string; remove: () => void }[] = [];
@@ -222,14 +239,57 @@ function Timeline(props: {
         },
       });
     }
-    if (period() !== HISTORY_DAYS) {
+    const filter = money();
+    if (filter) {
+      const remove = (key: keyof Money) => {
+        const next = { ...filter };
+        delete next[key];
+        if (key === "currency") {
+          delete next.min_minor;
+          delete next.max_minor;
+        }
+        money.set(Object.values(next).some(Boolean) ? next : undefined);
+      };
+      if (filter.account) {
+        results.push({
+          key: "account",
+          label: `${tr("账户")} · ${filter.account}`,
+          remove: () => remove("account"),
+        });
+      }
+      if (filter.category) {
+        results.push({
+          key: "category",
+          label: `${tr("分类")} · ${filter.category}`,
+          remove: () => remove("category"),
+        });
+      }
+      if (filter.currency) {
+        results.push({
+          key: "currency",
+          label: amountLabel(filter),
+          remove: () => remove("currency"),
+        });
+      }
+    }
+    if (startDate()) {
+      results.push({
+        key: "custom",
+        label: `${from()} – ${to()}`,
+        remove: () => {
+          startDate.set(undefined);
+          end.set(undefined);
+          period.set(HISTORY_DAYS);
+        },
+      });
+    } else if (period() !== HISTORY_DAYS) {
       results.push({
         key: "range",
         label: tr("近 %{v} 天", { v: period() }),
         remove: () => period.set(HISTORY_DAYS),
       });
     }
-    if (end() && !focus) {
+    if (end() && !focus && !startDate()) {
       results.push({
         key: "day",
         label: tr("截至 %{day}", { day: dateLabel(to() ?? "", current()).date }),
@@ -258,6 +318,8 @@ function Timeline(props: {
     }
     changeSearch("");
     search.set("");
+    startDate.set(undefined);
+    money.set(undefined);
     period.set(HISTORY_DAYS);
     rangeOpen.set(false);
     weightsOnly.set(false);
@@ -272,10 +334,16 @@ function Timeline(props: {
   // key across append and source revision changes.
   function select(value: Kind) {
     weightsOnly.set(false);
+    if (value !== "transaction") {
+      money.set(undefined);
+    }
     kind.set(value);
   }
   function move(day?: string | null) {
     if (day) {
+      if (!focus && startDate() && day < (startDate() ?? "")) {
+        startDate.set(day);
+      }
       end.set(day);
       toolsOpen.set(false);
       top?.reveal({ vertical: "start", animated: false });
@@ -307,6 +375,7 @@ function Timeline(props: {
           toggleSearch();
         } else if (input.action === "more") {
           toggleTools();
+          return;
         } else {
           move(input.action.day);
           return;
@@ -322,12 +391,12 @@ function Timeline(props: {
   }
   const date = () => dateLabel(shown().day ?? "", current());
   const addLabel = () =>
-    focus && shown().day && shown().day !== current()
+    shown().day && shown().day !== current()
       ? tr("补记 %{date}", { date: date().date })
-      : tr("新增记录");
+      : tr("AI 记录");
   function add() {
     const day = shown().day;
-    utility(focus && day ? { type: "new-entry-on", day } : { type: "new-entry" });
+    utility((focus || end()) && day ? { type: "new-entry-on", day } : { type: "new-entry" });
   }
   const quickExpense = () => (
     <Action
@@ -335,28 +404,21 @@ function Timeline(props: {
       label={tr("快捷支出")}
       variant="tonal"
       size="compact"
-      run={() => utility({ type: "quick-expense", day: (focus && shown().day) || current() })}
+      run={() => utility({ type: "quick-expense", day: shown().day || current() })}
     />
   );
-  /** The panel's actions share one look on a two-column grid. */
-  const tool = (item: {
-    id: string;
-    icon: IconName;
-    label: string;
-    disabled?: boolean;
-    run: () => void;
-  }) => (
-    <View style={{ width: fontScale() > 1.2 ? "100%" : "50%", alignItems: "flex-start" }}>
-      <Action
-        id={item.id}
-        label={item.label}
-        variant="inline"
-        size="compact"
-        disabled={item.disabled}
-        leading={<DesignIcon icon={item.icon} tone="accent" size={16} />}
-        run={item.run}
-      />
-    </View>
+  const tools = () => (
+    <RecordTools
+      focused={focus}
+      open={toolsOpen()}
+      close={() => toolsOpen.set(false)}
+      kind={shown().kind}
+      day={shown().day || current()}
+      tracking={!!tracking?.()?.()}
+      addLabel={addLabel()}
+      add={add}
+      utility={utility}
+    />
   );
   function calendar() {
     yearOpen.set(false);
@@ -396,36 +458,10 @@ function Timeline(props: {
     <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
       {!focus && calendarButton()}
       <IconAction icon="search" label={tr("搜索与筛选")} id="toggle-filters" run={toggleSearch} />
-      <IconAction
-        icon={toolsOpen() ? "close" : "plus"}
-        label={tr("更多记录操作")}
-        id="record-tools"
-        run={toggleTools}
-      />
+      {tools()}
     </View>
   );
-  const settleTools = reflowOnChange(() =>
-    [toolsOpen(), filterOpen(), filterOpen() && rangeOpen()].join(":"),
-  );
-  const record = (item: Accessor<TimelineItem>, day?: string) => (
-    <JournalRow
-      day={day ? dateLabel(day, current()) : undefined}
-      row={item().row}
-      id={`record-${item().index}`}
-      last={item().last}
-      inset={p().gutter}
-      actions={actions}
-    >
-      <If when={item().row.record.kind !== "draft"}>
-        <RecordPhoto
-          extension={ID}
-          scope={JSON.stringify(props.scope)}
-          record={JSON.stringify(item().row.record)}
-          height={72}
-        />
-      </If>
-    </JournalRow>
-  );
+  const settleTools = reflowOnChange(() => String(filterOpen()));
   const reading = useReading(focus ? undefined : "records");
   const body = () => (
     <View
@@ -455,29 +491,6 @@ function Timeline(props: {
           paddingHorizontal: p().gutter,
         }}
       >
-        {/* Stay within reach without giving up the place in the timeline. */}
-        {toolsOpen() && (
-          <View testID="extension-record-tools-panel" style={{ paddingBottom: 8 }}>
-            <Surface padding={10} gap={2} radius={18}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                {tool({
-                  id: "quick-expense",
-                  icon: "wallet",
-                  label: tr("快捷支出"),
-                  run: () =>
-                    utility({ type: "quick-expense", day: (focus && shown().day) || current() }),
-                })}
-                {tool({ id: "new-entry", icon: "sparkle", label: addLabel(), run: add })}
-                {tool({
-                  id: "statement-import",
-                  icon: "import",
-                  label: tr("导入账单"),
-                  run: () => utility({ type: "statement-import" }),
-                })}
-              </View>
-            </Surface>
-          </View>
-        )}
         {focus && (
           <View
             testID="record-day-navigation"
@@ -569,17 +582,7 @@ function Timeline(props: {
           onChange={(value) => select(value as Kind)}
         />
       </View>
-      {kind() === "event" && tracking?.()?.() && (
-        <View style={{ alignItems: "flex-end" }}>
-          <Action
-            id="manage-tracking"
-            label={tr("管理追踪")}
-            variant="link"
-            leading={<DesignIcon icon="settings" tone="accent" size={16} />}
-            run={() => utility({ type: "tracking" })}
-          />
-        </View>
-      )}
+      {focus && tools()}
       {!filterOpen() && activeFilters().length > 0 && (
         <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
           <Each of={activeFilters()} key={(item) => item.key}>
@@ -598,7 +601,8 @@ function Timeline(props: {
           </Each>
           {activeFilters().length > 1 && (
             <Action
-              label={tr("清除筛选")}
+              label={tr("重置")}
+              accessibilityLabel={tr("清除筛选")}
               id="clear-record-filters"
               variant="inline"
               size="compact"
@@ -609,76 +613,20 @@ function Timeline(props: {
       )}
       {filterOpen() && (
         <View style={{ gap: 8 }}>
-          <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-            <View
-              style={{
-                flex: 1,
-                minWidth: 0,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                paddingLeft: 16,
-                paddingRight: searchInput() ? 0 : 16,
-                borderRadius: p().touch / 2,
-                backgroundColor: p().surface,
-                borderWidth: 1,
-                borderColor: typing() ? p().accent : p().line,
-              }}
-            >
-              <DesignIcon icon="search" size={18} tone="muted" />
-              <Input
-                accessibilityLabel={tr("搜索记录")}
-                placeholder={tr("搜索记录")}
-                autoFocus
-                returnKeyType="search"
-                submitBehavior="blurAndSubmit"
-                onSubmit={() => {
-                  clearTimeout(searchTimer);
-                  search.set(searchInput());
-                }}
-                onFocus={() => typing.set(true)}
-                onBlur={() => typing.set(false)}
-                value={searchInput()}
-                maxLength={120}
-                onChange={(event) => changeSearch(event.value)}
-                style={{
-                  ...textStyle("body"),
-                  flex: 1,
-                  minWidth: 0,
-                  minHeight: p().touch,
-                  paddingHorizontal: 0,
-                  paddingVertical: 10,
-                  backgroundColor: "transparent",
-                  color: p().ink,
-                  placeholderColor: p().muted,
-                  caretColor: p().accentInk,
-                }}
-              />
-              {searchInput() && (
-                <IconAction
-                  icon="close"
-                  label={tr("清空搜索")}
-                  id="clear-search"
-                  run={() => changeSearch("")}
-                />
-              )}
-            </View>
-            {!focus && (
-              <Action
-                label={
-                  period() === HISTORY_DAYS ? tr("全部日期") : tr("%{days}天", { days: period() })
-                }
-                accessibilityLabel={tr("日期范围")}
-                id="toggle-record-period"
-                leading={
-                  <DesignIcon icon="filter" size={16} tone={rangeOpen() ? "accent" : "muted"} />
-                }
-                size="compact"
-                variant="inline"
-                run={() => rangeOpen.set(!rangeOpen())}
-              />
-            )}
-          </View>
+          <SearchBar
+            value={searchInput()}
+            canFilter={!focus || kind() === "all" || kind() === "transaction"}
+            change={changeSearch}
+            submit={() => {
+              clearTimeout(searchTimer);
+              search.set(searchInput());
+            }}
+            close={() => {
+              changeSearch("");
+              toggleSearch();
+            }}
+            filters={() => rangeOpen.set(true)}
+          />
           {["body", "weight", "garmin"].includes(kind()) && (
             <Row>
               {(["body", "weight", "garmin"] as Kind[]).map((k) => (
@@ -710,39 +658,6 @@ function Timeline(props: {
               )}
             </Row>
           )}
-          {!focus && rangeOpen() && (
-            <View style={{ gap: 4 }}>
-              <PillSwitch
-                label={tr("日期范围")}
-                idPrefix="period"
-                stretch
-                options={[HISTORY_DAYS, 7, 30, 90, 365].map((days) => ({
-                  value: days === HISTORY_DAYS ? "all" : String(days),
-                  label: days === HISTORY_DAYS ? tr("全部") : tr("%{days}天", { days }),
-                  accessibilityLabel:
-                    days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
-                }))}
-                selected={period() === HISTORY_DAYS ? "all" : String(period())}
-                onChange={(value) => {
-                  period.set(value === "all" ? HISTORY_DAYS : Number(value));
-                  rangeOpen.set(false);
-                }}
-              />
-              <Action
-                id="year-overview"
-                label={tr("年度热力图")}
-                variant="inline"
-                leading={<DesignIcon icon="calendar" size={16} tone="accent" />}
-                disabled={!to()}
-                run={() => {
-                  filterOpen.set(false);
-                  rangeOpen.set(false);
-                  yearOpen.set(true);
-                  top?.reveal({ vertical: "start", animated: !reduceMotion() });
-                }}
-              />
-            </View>
-          )}
           {!focus && activeFilters().length > 0 && query.total() !== undefined && (
             <Note>{tr("共 %{v} 条记录", { v: query.total() })}</Note>
           )}
@@ -758,7 +673,7 @@ function Timeline(props: {
             >
               {!focus && (end() || period() !== HISTORY_DAYS) && (
                 <Note>
-                  {end() && period() === HISTORY_DAYS
+                  {end() && !startDate() && period() === HISTORY_DAYS
                     ? tr("截至 %{day}", { day: dateLabel(end() ?? "", current()).date })
                     : `${dateLabel(from() ?? "", current()).date} – ${dateLabel(to() ?? "", current()).date}`}
                 </Note>
@@ -777,15 +692,30 @@ function Timeline(props: {
           )}
         </View>
       )}
+      <If when={rangeOpen() && !!current()}>
+        <FilterSheet
+          initial={{ period: period(), start: startDate(), end: end(), money: money() }}
+          kind={kind()}
+          focus={focus}
+          today={current()}
+          scope={props.scope}
+          search={searchInput().trim()}
+          weightsOnly={kind() === "body" && weightsOnly()}
+          close={() => rangeOpen.set(false)}
+          apply={applyFilters}
+        />
+      </If>
       <If when={yearOpen() && !!current() && !!to()}>
         <RecordYear
           scope={props.scope}
           active={props.active}
           kind={kind()}
           search={search()}
+          money={money()}
           weightsOnly={kind() === "body" && weightsOnly()}
           earliest={shiftDay(current(), 1 - HISTORY_DAYS)}
-          latest={to() ?? current()}
+          latest={current()}
+          selected={to() ?? current()}
           close={() => yearOpen.set(false)}
           onDay={(day) => {
             yearOpen.set(false);
@@ -810,13 +740,13 @@ function Timeline(props: {
                     : tr("此日期没有符合筛选的记录。")}
               </Note>
             )}
-            {focus && !toolsOpen() && !shown().filtered && (
+            {focus && !shown().filtered && (
               <Row>
                 {quickExpense()}
                 <Action variant="inline" label={addLabel()} id="new-entry" run={add} />
               </Row>
             )}
-            {empty() && !toolsOpen() && (
+            {empty() && (
               <Row>
                 {quickExpense()}
                 <Action variant="inline" label={tr("新增记录")} id="new-entry" run={add} />
@@ -829,123 +759,18 @@ function Timeline(props: {
             )}
           </View>
         )}
-      <View testID="extension-records-timeline" style={{ marginHorizontal: -p().gutter }}>
-        {focus &&
-          index()?.days.map((day) =>
-            day.records > 1 || shown().filtered ? (
-              <DateBand
-                day={day}
-                focused
-                kind={shown().kind}
-                filtered={shown().filtered}
-                current={current()}
-              />
-            ) : null,
-          )}
-        <If
-          when={!!query.display() || !!query.error() || !!clockError()}
-          else={<TabPlaceholder list />}
-        >
-          <ContinuousList<TimelineDay>
-            testID="records-timeline"
-            feedbackInset={p().gutter}
-            items={days()}
-            resource={query}
-            keyExtractor={(group) => group.day}
-            estimatedItemSize={138}
-            autoLoad={!dense(days().at(-1))}
-            onViewableItemsChange={
-              focus
-                ? undefined
-                : ({ viewableItems }) => {
-                    if (viewableItems.length) {
-                      leading.set(Math.min(...viewableItems.map((item) => item.index)));
-                    }
-                  }
-            }
-            moreLabel={tr("加载更早记录")}
-            loadingLabel={tr("正在加载更早记录…")}
-            endContent={
-              !focus &&
-              (end() || days().at(-1)?.day !== current()) && (
-                <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
-                  <Action label={tr("回到今天")} id="records-return-today" run={returnToday} />
-                </View>
-              )
-            }
-          >
-            {(group, position) => {
-              // Only the pinned band and its neighbour on either side can
-              // cross moving text. Older recycled groups need no sampling.
-              const sampling = computed(() => Math.abs(position() - leading()) <= 1);
-              const alone = computed(() => !focus && !shown().filtered && loneWeight(group()));
-              return (
-                <If when={!alone()} else={record(() => group().items[0], group().day)}>
-                  <View>
-                    {!focus && (
-                      <View
-                        style={{
-                          position: "sticky",
-                          top: headerHeight() + tabsHeight(),
-                          zIndex: 1,
-                          ...glassStyle(p(), "date"),
-                          ...(!sampling() ? { backdropFilter: "none" as const } : {}),
-                        }}
-                      >
-                        <PinnedEdge visible={sampling()} />
-                        <If
-                          when={group().detail}
-                          else={
-                            <View style={{ paddingVertical: 8, paddingHorizontal: p().gutter }}>
-                              <DesignText variant="headline">
-                                {dateLabel(group().day, current()).date}
-                              </DesignText>
-                            </View>
-                          }
-                        >
-                          {(day) => (
-                            <DateBand
-                              day={day()}
-                              kind={shown().kind}
-                              filtered={shown().filtered}
-                              current={current()}
-                            />
-                          )}
-                        </If>
-                      </View>
-                    )}
-                    <If
-                      when={dense(group())}
-                      else={
-                        <Each of={group().items} key={(item) => item.key}>
-                          {(item) => record(item)}
-                        </Each>
-                      }
-                    >
-                      {/* A page may extend just this day. Let its row count,
-                      rather than the unchanged date count, re-arm paging. */}
-                      <List<TimelineItem>
-                        viewport="parent"
-                        each={group().items}
-                        keyExtractor={(item) => item.key}
-                        estimatedItemSize={68}
-                        loadMoreThreshold={1}
-                        onLoadMore={() => {
-                          if (group().day === days().at(-1)?.day) {
-                            query.loadMore();
-                          }
-                        }}
-                      >
-                        {(item) => record(item)}
-                      </List>
-                    </If>
-                  </View>
-                </If>
-              );
-            }}
-          </ContinuousList>
-        </If>
-      </View>
+      <TimelineList
+        query={query}
+        actions={actions}
+        scope={props.scope}
+        focus={focus}
+        current={current}
+        shown={shown}
+        end={end}
+        clockError={clockError}
+        returnToday={returnToday}
+        pinnedHeight={headerHeight() + tabsHeight()}
+      />
     </View>
   );
   return props.scope.type === "tab" ? (

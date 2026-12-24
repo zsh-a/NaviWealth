@@ -1029,6 +1029,7 @@ fn record_query_and_response_are_bounded_by_grant_kinds_window_and_review_scope(
                 kinds,
                 search,
                 weights_only: false,
+                money: None,
                 page: PageRequest {
                     offset: 0,
                     limit: 16,

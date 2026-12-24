@@ -607,6 +607,9 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("label:Records")?;
     app.wait_for("label:Records calendar · Records: 4")?;
     app.wait_for("text:Pending · 5")?;
+    assert!(!app.shows("id:extension-action-record-review-0"));
+    app.press_ready("id:extension-action-pending-summary")?;
+    app.wait_for("id:extension-action-record-review-0")?;
     assert_eq!(
         app.screen().count("id:extension-action-record-review-0")?,
         1
@@ -621,6 +624,8 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("label:Records")?;
     app.wait_for("id:extension-action-record-review-1")?;
     app.wait_for_gone("id:extension-action-drafts-more", GONE)?;
+    app.press_ready("id:extension-action-pending-summary")?;
+    app.wait_for_gone("id:extension-action-record-review-0", GONE)?;
     app.press_ready("label:Record type: Body")?;
     app.wait_for("label:Records calendar · Records: 3")?;
     app.wait_for("text:6,789 steps")?;
@@ -632,6 +637,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:Garmin data")?;
     assert!(!app.screen().matches("text:6,789 steps")?);
     app.wait_for("text:Pending · 5")?;
+    app.wait_for_gone("id:extension-action-record-review-0", GONE)?;
 
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("task-sheet")?;
@@ -661,6 +667,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("text:/Through 2 Dec/")?;
     assert!(!app.shows("id:native-records-record-day"));
     app.wait_for("text:Pending · 5")?;
+    app.wait_for_gone("id:extension-action-record-review-0", GONE)?;
     // The Body filter survives the jump; the empty selected day leads into the
     // previous recorded day, on the same retained continuous timeline.
     app.wait_for("label:Records calendar · Records: 2")?;
@@ -684,6 +691,8 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-toggle-filters")?;
     app.press_ready("id:extension-action-toggle-record-period")?;
     app.wait_for("id:extension-action-period-30")?;
+    app.press_ready("id:extension-action-close-filter-panel")?;
+    app.wait_for_gone("id:filter-panel", GONE)?;
 
     app.press_records_utility("statement-import")?;
     app.wait_for("text:Import statement")?;

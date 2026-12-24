@@ -187,9 +187,9 @@ impl FlowActions for Headless {
     /// Open Records' compact tools menu and use its actual visible action.
     fn press_records_utility(&mut self, id: &str) -> Result<(), String> {
         self.wait_for("id:extension-action-record-tools")?;
-        if !self.screen().matches("id:extension-record-tools-panel")? {
+        if !self.screen().matches("id:extension-action-log-event")? {
             self.press_ready("id:extension-action-record-tools")?;
-            self.wait_for("id:extension-record-tools-panel")?;
+            self.wait_for("id:extension-action-log-event")?;
         }
         self.press_ready(&format!("id:extension-action-{id}"))
     }

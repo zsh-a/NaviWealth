@@ -51,6 +51,8 @@ struct DraftIndex {
 #[derive(Clone, PartialEq)]
 pub(in crate::extension_host) struct RecordSnapshot {
     sources: RecordSources,
+    money: Option<Box<navi_extensions::RecordMoneyFilter>>,
+    dining_revision: Option<u64>,
     cache: ProjectionCache,
     zone: TimeZone,
     lang: Lang,
@@ -388,6 +390,7 @@ impl NativeRecord<'_> {
         };
         let time = self.wire_time(zone);
         RecordRow {
+            linked_meal: None,
             actions: record_actions::available(&record),
             record,
             time,
@@ -491,8 +494,18 @@ pub(super) fn snapshot_for(
             Vec::new()
         },
     };
+    let money = match query {
+        Query::Records { money, .. } | Query::RecordDays { money, .. } => money.clone(),
+        _ => None,
+    };
+    let joint = spec.day_index
+        && has(RecordType::Meal)
+        && has(RecordType::Transaction)
+        && matches!(query, Query::Records { search: None, .. });
     Some(RecordSnapshot {
         sources,
+        money,
+        dining_revision: joint.then(crate::features::dining::revision),
         cache: nsh_core::prelude::global::<ProjectionCache>().get_untracked(),
         zone,
         lang: s().lang,
@@ -647,6 +660,7 @@ impl RecordSnapshot {
             search.unwrap_or_default().trim().to_lowercase(),
             self.lang,
             weights_only,
+            self.money.clone(),
             cancellation,
         )
     }
@@ -905,6 +919,7 @@ pub(super) async fn native_query(
     cancellation: Cancellation,
 ) -> Result<serde_json::Value, String> {
     use navi_extensions::Query;
+    let link_meals = snapshot.dining_revision.is_some();
     let zone = snapshot.zone.clone();
     let (receipt_count, statement_pending) = (snapshot.receipt_count, snapshot.statement_pending);
     enum Prepared {
@@ -924,6 +939,7 @@ pub(super) async fn native_query(
                 search,
                 weights_only,
                 page,
+                ..
             } => Prepared::Records(snapshot.prepare_query(
                 (&from, &to),
                 &kinds,
@@ -941,6 +957,7 @@ pub(super) async fn native_query(
                 kinds,
                 search,
                 weights_only,
+                ..
             } => Prepared::Days(snapshot.prepare_days(
                 &from,
                 &to,
@@ -959,7 +976,25 @@ pub(super) async fn native_query(
     .map_err(|error| error.to_string())??;
     cancellation.check()?;
     match prepared {
-        Prepared::Records(rows) => serde_json::to_value(rows.project(&zone)),
+        Prepared::Records(rows) => {
+            let mut result = rows.project(&zone);
+            if link_meals {
+                let ids = result
+                    .page
+                    .items
+                    .iter()
+                    .filter(|row| row.record.kind == RecordType::Transaction)
+                    .map(|row| row.record.id.as_str())
+                    .collect::<Vec<_>>();
+                let mut links = crate::features::dining::timeline_links(&ids)?;
+                for row in &mut result.page.items {
+                    if row.record.kind == RecordType::Transaction {
+                        row.linked_meal = links.remove(&row.record.id);
+                    }
+                }
+            }
+            serde_json::to_value(result)
+        }
         Prepared::Detail(row) => serde_json::to_value(row.project(&zone)),
         Prepared::Days(days) => serde_json::to_value(days),
         Prepared::Drafts(page) => serde_json::to_value(PendingDraftsResult {
@@ -1125,6 +1160,7 @@ mod tests {
             kinds: kinds.to_vec(),
             search: None,
             weights_only: false,
+            money: None,
             page: PageRequest {
                 offset: 0,
                 limit: 2,
@@ -1494,6 +1530,8 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
         let snapshot = RecordSnapshot {
+            money: None,
+            dining_revision: None,
             sources: RecordSources {
                 transactions: Some(rows.clone()),
                 ..Default::default()
@@ -1577,6 +1615,17 @@ mod tests {
             let broader = copied.matching(&kinds, Some("咖"), false, &cancellation).unwrap();
             assert_eq!(broader.visited, 50_000);
             assert_eq!(broader.range((today, today)).len(), 50);
+            // A narrower term must not reuse matches from a different amount range.
+            let mut filtered = copied.clone();
+            filtered.money = Some(Box::new(navi_extensions::RecordMoneyFilter {
+                account: Some("CASH".into()), category: Some("expense".into()),
+                currency: Some("CNY".into()), min_minor: Some("4".into()), max_minor: None,
+            }));
+            assert_eq!(filtered.matching(&kinds, Some("咖"), false, &cancellation).unwrap().range((filtered.first, today)).len(), 0);
+            filtered.money.as_mut().unwrap().min_minor = Some("3".into());
+            let matches = filtered.matching(&kinds, Some("咖啡"), false, &cancellation).unwrap();
+            assert_eq!(matches.range((filtered.first, today)).len(), 50);
+            assert_eq!(matches.summary(today, &cancellation).unwrap().spending[0].minor, "150");
             // Replacement of the immutable source evicts old revision slots;
             // an already running reader can still use its own original Arc.
             let mut revised = copied.clone();

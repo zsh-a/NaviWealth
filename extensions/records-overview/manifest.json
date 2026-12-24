@@ -1,7 +1,7 @@
 {
   "id": "records-overview",
   "name": "记录总览",
-  "version": "1.0.42",
+  "version": "1.0.45",
   "api": "4",
   "slots": [
     "extension-page"

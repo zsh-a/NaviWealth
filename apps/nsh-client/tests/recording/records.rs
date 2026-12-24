@@ -248,11 +248,14 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     assert!(!app.shows("id:extension-action-period-30"));
     action(&mut app, "toggle-record-period")?;
     action(&mut app, "period-30")?;
+    action(&mut app, "apply-filters")?;
+    action(&mut app, "toggle-filters")?;
     app.wait_for("label:Records calendar · Records: 48")?;
     app.type_ready("label:Search records", "Older lunch")?;
     app.wait_for("text:No records match this range and filters.")?;
     action(&mut app, "toggle-record-period")?;
     action(&mut app, "period-all")?;
+    action(&mut app, "apply-filters")?;
     app.wait_for("label:Records calendar · Records: 1")?;
     app.wait_for("Older lunch")?;
     assert!(!app.shows("Lunch 47"));
@@ -361,6 +364,9 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
     assert_eq!(stored_meals(dir.path()).len(), 1);
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Records")?;
+    app.wait_for("id:records-timeline >> text:Lunch payment")?;
+    app.wait_for("id:records-timeline >> text:Tomato pasta")?;
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "How much did my linked meals cost this week?")?;
     app.wait_for("One meal shared between two diners.")?;

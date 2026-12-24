@@ -12,6 +12,41 @@ pub(crate) mod ui;
 #[derive(Default, Clone, PartialEq)]
 struct Revision(u64);
 
+pub(crate) fn revision() -> u64 {
+    global::<Revision>().get_untracked().0
+}
+
+/// One bounded lookup per timeline page. Never collapse split bills or
+/// purchases whose date differs from the saved meal.
+pub(crate) fn timeline_links(
+    ids: &[&str],
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    let selected = serde_json::to_string(ids).map_err(|err| err.to_string())?;
+    db::with(|db| -> rusqlite::Result<_> {
+        let mut query = db.prepare_cached(
+            "SELECT p.transaction_id, p.meal_id
+             FROM meal_payments p
+             JOIN dining_bills b USING(transaction_id)
+             JOIN meals m ON m.id = p.meal_id
+             JOIN finance_transactions t ON t.id = p.transaction_id
+             WHERE p.transaction_id IN (SELECT value FROM json_each(?1))
+               AND b.diners = 1 AND m.day = substr(t.at, 1, 10)
+               AND NOT EXISTS (
+                   SELECT 1 FROM meal_payments x
+                   WHERE x.transaction_id = p.transaction_id AND x.meal_id <> p.meal_id
+               )",
+        )?;
+        query
+            .query_map([selected], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<std::collections::BTreeMap<String, String>>>()
+    })
+    .ok_or("database unavailable")?
+    .map_err(|err| err.to_string())
+}
+
 pub(crate) fn observe_changes() {
     global::<Revision>().with(|_| ());
 }

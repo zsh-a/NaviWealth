@@ -230,12 +230,55 @@ struct MatchKey {
     needle: String,
     lang: Lang,
     weights_only: bool,
+    money: Option<Box<navi_extensions::RecordMoneyFilter>>,
+}
+
+/// Bounds refer to a single posting, never the sum of a transfer's two legs.
+fn money_matcher(
+    filter: &navi_extensions::RecordMoneyFilter,
+) -> Result<impl Fn(&Transaction) -> bool + '_, String> {
+    use navi_finance::account::AccountKind;
+    let amount = |raw: &str| raw.parse::<u64>().map_err(|e| e.to_string());
+    let min = filter
+        .min_minor
+        .as_deref()
+        .map(amount)
+        .transpose()?
+        .unwrap_or(0);
+    let max = filter
+        .max_minor
+        .as_deref()
+        .map(amount)
+        .transpose()?
+        .unwrap_or(u64::MAX);
+    let account = filter.account.as_ref().map(|s| s.trim().to_lowercase());
+    let category = filter.category.as_ref().map(|s| s.trim().to_lowercase());
+    Ok(move |tx: &Transaction| {
+        category.as_ref().is_none_or(|value| {
+            tx.postings.iter().any(|p| {
+                matches!(
+                    p.account.kind(),
+                    AccountKind::Expenses | AccountKind::Income
+                ) && p.account.name().to_lowercase().contains(value)
+            })
+        }) && tx.own_postings().any(|p| {
+            filter
+                .currency
+                .as_ref()
+                .is_none_or(|unit| p.account.currency().code() == unit)
+                && account
+                    .as_ref()
+                    .is_none_or(|value| p.account.name().to_lowercase().contains(value))
+                && (min..=max).contains(&p.amount.unsigned_abs())
+        })
+    })
 }
 
 impl MatchKey {
     fn same_scope(&self, other: &Self) -> bool {
         self.lang == other.lang
             && self.weights_only == other.weights_only
+            && self.money == other.money
             && self.kinds.len() == other.kinds.len()
             && self
                 .kinds
@@ -290,6 +333,7 @@ impl MatchIndex {
     ) -> Result<Self, String> {
         cancellation.check()?;
         let kinds = key.kinds.clone();
+        let money = key.money.as_deref().map(money_matcher).transpose()?;
         let weights = kinds.iter().find(|kind| kind.kind() == RecordType::Weight);
         let mut rows = if key.needle.is_empty() && !key.weights_only {
             Vec::with_capacity(kinds.iter().map(|k| k.entries.len()).sum())
@@ -306,6 +350,11 @@ impl MatchIndex {
             let index = &kinds[row.kind];
             let day = index.entries[row.position].day;
             if key.weights_only && !weights.is_some_and(|index| index.has_day(day)) {
+                continue;
+            }
+            if let Some(matches) = &money
+                && !matches!(index.row(row.position),NativeRecord::Transaction(tx) if matches(tx))
+            {
                 continue;
             }
             if !key.needle.is_empty() && !index.row(row.position).matches(&key.needle, key.lang) {
@@ -499,6 +548,7 @@ impl ProjectionCache {
         needle: String,
         lang: Lang,
         weights_only: bool,
+        money: Option<Box<navi_extensions::RecordMoneyFilter>>,
         cancellation: &Cancellation,
     ) -> Result<Arc<MatchIndex>, String> {
         cancellation.check()?;
@@ -508,6 +558,7 @@ impl ProjectionCache {
             needle,
             lang,
             weights_only,
+            money,
         };
         let (slot, candidates) = {
             let mut slots = self

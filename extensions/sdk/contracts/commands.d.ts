@@ -30,6 +30,7 @@ import type {
   PendingDraftsResult,
   RecordAction,
   RecordDaysResult,
+  RecordMoneyFilter,
   RecordRef,
   RecordRow,
   RecordsResult,
@@ -174,6 +175,7 @@ export type Query =
       to: string;
       kinds: RecordType[];
       search?: string | null;
+      money?: RecordMoneyFilter;
       weights_only?: boolean;
       page: PageRequest;
     }
@@ -183,6 +185,7 @@ export type Query =
       to: string;
       kinds: RecordType[];
       search: string | null;
+      money?: RecordMoneyFilter;
       weights_only: boolean;
     }
   | { type: "pending-drafts"; page: PageRequest }

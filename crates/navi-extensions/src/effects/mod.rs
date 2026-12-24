@@ -333,6 +333,7 @@ impl Interaction {
                             kinds: result.kinds,
                             search: None,
                             weights_only: false,
+                            money: None,
                             page: result.page.request(),
                         }
                         .check_context(manifest, granted, inputs)
@@ -349,6 +350,7 @@ impl Interaction {
                             kinds: result.kinds,
                             search: None,
                             weights_only: false,
+                            money: None,
                         }
                         .check_context(manifest, granted, inputs)
                     }
@@ -555,6 +557,8 @@ pub enum Query {
         search: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         weights_only: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        money: Option<Box<crate::RecordMoneyFilter>>,
         page: PageRequest,
     },
     RecordDays {
@@ -563,6 +567,8 @@ pub enum Query {
         kinds: Vec<RecordType>,
         search: Option<String>,
         weights_only: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        money: Option<Box<crate::RecordMoneyFilter>>,
     },
     PendingDrafts {
         page: PageRequest,

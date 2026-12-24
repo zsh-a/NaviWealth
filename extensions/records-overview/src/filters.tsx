@@ -1,0 +1,280 @@
+import { shiftDay } from "naviwealth-sdk/dates";
+import { useQuery } from "naviwealth-sdk/queries";
+import type { PageScope } from "naviwealth-sdk/runtime";
+import type { NaviExtension } from "naviwealth-sdk/types";
+import {
+  Action,
+  DateField,
+  DesignText,
+  fieldStyle,
+  Note,
+  PillSwitch,
+  palette,
+} from "naviwealth-sdk/ui";
+import { cleanup, computed, effect, safeArea, signal, View } from "nsh";
+import { Input } from "nsh/base";
+import { tr } from "./i18n";
+import { ID, type Kind, queryKinds } from "./queries";
+import { RecordSheet } from "./sheets";
+
+export const HISTORY_DAYS = 3660;
+export type Money = NonNullable<Extract<NaviExtension.Query, { type: "records" }>["money"]>;
+export type Selection = { period: number; start?: string; end?: string; money?: Money };
+function decimal(value?: string) {
+  if (!value) {
+    return "";
+  }
+  const n = value.padStart(3, "0");
+  return `${n.slice(0, -2)}.${n.slice(-2)}`;
+}
+function minor(raw: string) {
+  if (!raw.trim()) {
+    return undefined;
+  }
+  if (!/^\d{1,17}(?:\.\d{1,2})?$/.test(raw.trim())) {
+    return null;
+  }
+  const [whole, fraction = ""] = raw.trim().split(".");
+  const value = BigInt(whole + fraction.padEnd(2, "0"));
+  return value > 9223372036854775808n ? null : String(value);
+}
+
+export function FilterSheet(props: {
+  initial: Selection;
+  kind: Kind;
+  focus: boolean;
+  today: string;
+  scope: PageScope;
+  search: string;
+  weightsOnly: boolean;
+  close: () => void;
+  apply: (value: Selection) => void;
+}) {
+  const p = palette();
+  const period = signal(props.initial.period);
+  const start = signal(props.initial.start);
+  const end = signal(props.initial.end);
+  const account = signal(props.initial.money?.account ?? "");
+  const category = signal(props.initial.money?.category ?? "");
+  const currency = signal<Money["currency"]>(props.initial.money?.currency);
+  const low = signal(decimal(props.initial.money?.min_minor));
+  const high = signal(decimal(props.initial.money?.max_minor));
+  const earliest = () => shiftDay(props.today, 1 - HISTORY_DAYS);
+  const to = () => end() ?? props.today;
+  const from = () => {
+    if (props.focus) {
+      return to();
+    }
+    const first = start() ?? shiftDay(to(), 1 - period());
+    // biome-ignore lint/complexity/useMathMinMax: ISO dates are strings.
+    return first < earliest() ? earliest() : first;
+  };
+  const money = computed<Money | null | undefined>(() => {
+    const min = minor(low()),
+      max = minor(high());
+    if (min === null || max === null || (min && max && BigInt(min) > BigInt(max))) {
+      return null;
+    }
+    if (!min && !max && !account().trim() && !category().trim() && !currency()) {
+      return undefined;
+    }
+    return {
+      account: account().trim() || undefined,
+      category: category().trim() || undefined,
+      currency: currency() ?? (min || max ? "CNY" : undefined),
+      min_minor: min,
+      max_minor: max,
+    };
+  });
+  const preview = () => ({
+    from: from(),
+    to: to(),
+    money: money(),
+    kind: props.kind,
+    search: props.search,
+  });
+  const settled = signal(preview());
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(timer));
+  effect(() => {
+    const next = preview();
+    clearTimeout(timer);
+    timer = setTimeout(() => settled.set(next), 180);
+  });
+  const matches = useQuery<NaviExtension.RecordsResult>(
+    ID,
+    () => props.scope,
+    () => {
+      const q = settled();
+      if (q.money === null) {
+        return null;
+      }
+      return {
+        type: "records",
+        kinds: q.money ? ["transaction"] : queryKinds(q.kind),
+        from: q.from,
+        to: q.to,
+        search: q.search || null,
+        weights_only: props.weightsOnly,
+        money: q.money,
+        page: { offset: 0, limit: 1 },
+      };
+    },
+  );
+  const count = () =>
+    JSON.stringify(preview()) === JSON.stringify(settled())
+      ? matches.data()?.page.total
+      : undefined;
+  function reset() {
+    if (!props.focus) {
+      start.set(undefined);
+      end.set(undefined);
+      period.set(HISTORY_DAYS);
+    }
+    account.set("");
+    category.set("");
+    low.set("");
+    high.set("");
+    currency.set(undefined);
+  }
+  const field = (id: string, label: string, value: typeof low, numeric = false) => (
+    <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+      <DesignText variant="subhead" tone="muted">
+        {label}
+      </DesignText>
+      <Input
+        testID={`filter-${id}`}
+        accessibilityLabel={label}
+        value={value()}
+        onChange={(e) => value.set(e.value)}
+        maxLength={numeric ? 20 : 120}
+        placeholder={numeric ? tr("不限") : tr("名称关键词")}
+        keyboardType={numeric ? "decimal-pad" : "default"}
+        style={fieldStyle(p(), numeric)}
+      />
+    </View>
+  );
+  return (
+    <RecordSheet
+      id="filter-panel"
+      open
+      title={tr("筛选")}
+      close={props.close}
+      footer={
+        <View
+          style={{
+            paddingHorizontal: p().gutter,
+            paddingTop: 8,
+            paddingBottom: safeArea().bottom + 12,
+            flexDirection: "row",
+            gap: 12,
+            alignItems: "center",
+          }}
+        >
+          <Action label={tr("重置")} variant="inline" id="reset-filters" run={reset} />
+          <View style={{ flex: 1 }}>
+            <Action
+              primary
+              id="apply-filters"
+              disabled={money() === null}
+              label={
+                count() === undefined ? tr("应用筛选") : tr("查看 %{n} 条记录", { n: count() })
+              }
+              run={() =>
+                props.apply({
+                  period: period(),
+                  start: start(),
+                  end: end(),
+                  money: money() ?? undefined,
+                })
+              }
+            />
+          </View>
+        </View>
+      }
+    >
+      {!props.focus && (
+        <>
+          <DesignText variant="headline">{tr("日期范围")}</DesignText>
+          <PillSwitch
+            label={tr("日期范围")}
+            idPrefix="period"
+            stretch
+            options={[HISTORY_DAYS, 7, 30, 90, 365].map((days) => ({
+              value: days === HISTORY_DAYS ? "all" : String(days),
+              label: days === HISTORY_DAYS ? tr("全部") : tr("%{days}天", { days }),
+              accessibilityLabel:
+                days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
+            }))}
+            selected={start() ? "custom" : period() === HISTORY_DAYS ? "all" : String(period())}
+            onChange={(v) => {
+              start.set(undefined);
+              period.set(v === "all" ? HISTORY_DAYS : Number(v));
+              if (v === "all") {
+                end.set(undefined);
+              }
+            }}
+          />
+          <DesignText variant="subhead" tone="muted">
+            {tr("开始日期")}
+          </DesignText>
+          <DateField
+            testID="filter-start"
+            label={tr("开始日期")}
+            value={from()}
+            earliest={earliest()}
+            latest={to()}
+            onChange={start.set}
+          />
+          <DesignText variant="subhead" tone="muted">
+            {tr("结束日期")}
+          </DesignText>
+          <DateField
+            testID="filter-end"
+            label={tr("结束日期")}
+            value={to()}
+            earliest={start() ?? earliest()}
+            latest={props.today}
+            onChange={end.set}
+          />
+        </>
+      )}
+      {(props.kind === "all" || props.kind === "transaction") && (
+        <>
+          <DesignText variant="headline">{tr("收支筛选")}</DesignText>
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            {field("account", tr("账户"), account)}
+            {field("category", tr("分类"), category)}
+          </View>
+          <PillSwitch
+            label={tr("币种")}
+            idPrefix="filter-currency"
+            stretch
+            options={["all", "CNY", "USD", "HKD"].map((code) => ({
+              value: code,
+              label: code === "all" ? tr("全部") : code,
+            }))}
+            selected={currency() ?? (low() || high() ? "CNY" : "all")}
+            onChange={(code) => {
+              if (code === "all") {
+                low.set("");
+                high.set("");
+                currency.set(undefined);
+              } else {
+                currency.set(code as Money["currency"]);
+              }
+            }}
+          />
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            {field("min", tr("最低金额"), low, true)}
+            {field("max", tr("最高金额"), high, true)}
+          </View>
+          {money() === null && (
+            <Note error>{tr("金额最多两位小数，最低金额不能大于最高金额。")}</Note>
+          )}
+        </>
+      )}
+      {matches.error() && <Note error>{matches.error()}</Note>}
+    </RecordSheet>
+  );
+}

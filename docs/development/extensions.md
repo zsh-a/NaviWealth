@@ -42,6 +42,10 @@ import { TaskStatus } from "naviwealth-sdk/ui";
 
 For an interactive month, pass `Heatmap` a continuous series of `{ day, value }` points in ascending order. Use `null` for an empty day and `0` for a measured zero. For money, provide the exact formatted `label` and use `value` only for color intensity. Use `MonthTile` for a one-button month overview, then show the daily grid on selection. The [annual record view](../../extensions/records-overview/src/year.tsx) uses `record-days` with `day_index`: up to 366 inclusive days within the manifest window, confirmed kinds only.
 
+For transaction-only `records` and `record-days`, pass the same optional `money` object to both queries. `account` and `category` match name fragments. The account, currency and inclusive absolute `min_minor` / `max_minor` bounds must match one owned posting. Use unsigned decimal integer strings and specify `currency` (CNY, USD or HKD) with either bound. Filtering precedes pagination, counts and daily totals.
+
+An unsearched timeline with day-index, transaction and meal access may return a transaction’s `linked_meal` reference for an exclusive same-day single-diner link. Present the pair together only when both rows are loaded. Keep the original rows for pagination, counts, actions and totals.
+
 ### Interactive charts
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/charts/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.

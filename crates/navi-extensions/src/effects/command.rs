@@ -369,6 +369,9 @@ impl Command {
                     );
                 }
                 if let RecordUtility::NewEntryOn { day }
+                | RecordUtility::LogWeight { day }
+                | RecordUtility::LogMeal { day }
+                | RecordUtility::LogEvent { day }
                 | RecordUtility::QuickExpense { day }
                 | RecordUtility::ChooseDay { day, .. }
                 | RecordUtility::ChooseTimelineDay { day, .. } = target

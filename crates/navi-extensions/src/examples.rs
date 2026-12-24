@@ -114,6 +114,7 @@ mod tests {
             kinds: vec![RecordType::Meal],
             search: None,
             weights_only: false,
+            money: None,
             page,
         };
         for (bytes, tab, cases) in [

@@ -19,8 +19,8 @@ use crate::{
 };
 
 /// Compact JSON upper bound for a complete native record page with its
-/// optional day index. Conservative schema maximum: 211,444 bytes (16
-/// maximal 12,831-byte rows, 5,956-byte index and header). This includes
+/// optional day index. Conservative schema maximum: 218,000 bytes (16
+/// maximal 13,240-byte rows, 5,956-byte index and header). This includes
 /// escaped 2 KiB source detail/version strings, maximal posting/record
 /// identities, Unicode titles and wide day amounts. Other query families
 /// remain on their own limits.
@@ -32,6 +32,46 @@ const MAX_RECORD_HISTORY_DAYS: u16 = 3660;
 
 /// One leap year of daily summaries, never full journal entries.
 pub const MAX_CALENDAR_DAYS: u16 = 366;
+
+/// Match a single own posting by name and absolute native amount. Category
+/// is an income or expense posting on the same transaction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordMoneyFilter {
+    pub account: Option<String>,
+    pub category: Option<String>,
+    pub currency: Option<String>,
+    pub min_minor: Option<String>,
+    pub max_minor: Option<String>,
+}
+
+impl RecordMoneyFilter {
+    pub(crate) fn check(&self, kinds: &[RecordType]) -> Result<(), String> {
+        let amount = |text: &String| {
+            text.parse::<u64>()
+                .ok()
+                .filter(|n| n.to_string() == *text && *n <= i64::MIN.unsigned_abs())
+                .ok_or("invalid amount bound")
+        };
+        let min = self.min_minor.as_ref().map(amount).transpose()?;
+        let max = self.max_minor.as_ref().map(amount).transpose()?;
+        if kinds != [RecordType::Transaction]
+            || [&self.account, &self.category]
+                .into_iter()
+                .flatten()
+                .any(|v| v.trim().is_empty() || !bounded_text(v, 160))
+            || self
+                .currency
+                .as_deref()
+                .is_some_and(|v| !matches!(v, "CNY" | "HKD" | "USD"))
+            || (min.is_some() || max.is_some()) && self.currency.is_none()
+            || min.zip(max).is_some_and(|(a, b)| a > b)
+        {
+            return Err("invalid transaction filters".into());
+        }
+        Ok(())
+    }
+}
 
 /// Exact native record categories that a package asks permission to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -187,6 +227,9 @@ pub enum RecordSummary {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordRow {
+    /// Present only for a same-day, one-meal purchase on a joint ledger timeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_meal: Option<String>,
     pub record: RecordRef,
     #[serde(deserialize_with = "required_nullable")]
     pub time: Option<String>,
@@ -317,6 +360,9 @@ pub enum RecordUtility {
     NewEntry,
     NewEntryOn { day: String },
     QuickExpense { day: String },
+    LogWeight { day: String },
+    LogMeal { day: String },
+    LogEvent { day: String },
     StatementImport,
     ReviewReceipts,
     Tracking,
@@ -468,7 +514,11 @@ impl RecordSummary {
 impl RecordRow {
     pub fn check(&self) -> Result<(), String> {
         self.record.check()?;
-        if !self.time.as_deref().is_none_or(exact_time)
+        if self
+            .linked_meal
+            .as_ref()
+            .is_some_and(|id| self.record.kind != RecordType::Transaction || !identity(id))
+            || !self.time.as_deref().is_none_or(exact_time)
             || (self.record.kind == RecordType::Garmin && self.time.is_some())
             || !bounded_text(&self.title, 160)
             || !self.summary.check(&self.record)
@@ -515,6 +565,7 @@ fn check_page_rows(
         row.check()?;
         let day = civil(&row.record.day).ok_or("invalid record day")?;
         if range.is_some_and(|(from, to)| !(from..=to).contains(&day))
+            || (row.linked_meal.is_some() && !kinds.contains(&RecordType::Meal))
             || !kinds.contains(&row.record.kind)
             || !identities.insert((row.record.kind, &row.record.id))
             || prior.is_some_and(|(previous, previous_day)| {
@@ -532,7 +583,13 @@ impl RecordUtility {
     pub(crate) fn check(&self, spec: &RecordReadSpec) -> Result<(), String> {
         spec.check_day_index()?;
         match self {
-            Self::NewEntryOn { day } | Self::QuickExpense { day } if civil(day).is_none() => {
+            Self::NewEntryOn { day }
+            | Self::LogWeight { day }
+            | Self::LogMeal { day }
+            | Self::LogEvent { day }
+            | Self::QuickExpense { day }
+                if civil(day).is_none() =>
+            {
                 Err("invalid entry date".into())
             }
             Self::ChooseDay { day, filter } | Self::ChooseTimelineDay { day, filter }
@@ -541,7 +598,13 @@ impl RecordUtility {
             {
                 Err("date picker needs a valid day and declared record kinds".into())
             }
-            Self::Tracking if !spec.kinds.contains(&RecordType::Event) => {
+            Self::LogWeight { .. } if !spec.kinds.contains(&RecordType::Weight) => {
+                Err("weight entry needs weight records".into())
+            }
+            Self::LogMeal { .. } if !spec.kinds.contains(&RecordType::Meal) => {
+                Err("meal entry needs meal records".into())
+            }
+            Self::Tracking | Self::LogEvent { .. } if !spec.kinds.contains(&RecordType::Event) => {
                 Err("tracking needs event records".into())
             }
             Self::QuickExpense { .. } | Self::StatementImport | Self::ReviewReceipts
@@ -1056,6 +1119,7 @@ pub(crate) mod tests {
                 to: "2026-12-06".into(),
                 kinds,
                 search: None,
+                money: None,
                 weights_only,
                 page,
             },
@@ -1089,6 +1153,7 @@ pub(crate) mod tests {
                 kinds,
                 search: None,
                 weights_only: false,
+                money: None,
             },
         };
         assert!(

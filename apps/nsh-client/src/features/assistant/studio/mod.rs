@@ -91,9 +91,14 @@ impl Lens {
                     kinds,
                     search,
                     weights_only,
+                    money,
                     ..
                 },
             ) => {
+                // A filtered ledger must never become a broader agent selection.
+                if money.is_some() {
+                    return None;
+                }
                 let mut label = copy("Records", "记录");
                 if *weights_only {
                     label.push_str(&copy(" · Weight", " · 体重"));

@@ -34,7 +34,15 @@ export type RecordSummary =
   | { type: "garmin"; summary: WearableDayInput }
   | { type: "event"; owner: string; kind: RecordKind; value: EventValue }
   | { type: "draft"; status: DraftRecordStatus; record_count: number };
+export type RecordMoneyFilter = {
+  account?: string;
+  category?: string;
+  currency?: CurrencyCode;
+  min_minor?: string;
+  max_minor?: string;
+};
 export type RecordRow = {
+  linked_meal?: string;
   record: RecordRef;
   time: string | null;
   title: string;
@@ -84,7 +92,7 @@ export type PendingDraftsResult = {
 };
 export type RecordUtilityTarget =
   | { type: "new-entry-on"; day: string }
-  | { type: "quick-expense"; day: string }
+  | { type: "quick-expense" | "log-weight" | "log-meal" | "log-event"; day: string }
   | { type: "new-entry" | "statement-import" | "review-receipts" | "tracking" | "all-days" }
   | {
       type: "choose-day" | "choose-timeline-day";

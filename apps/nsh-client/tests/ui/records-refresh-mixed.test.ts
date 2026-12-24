@@ -39,8 +39,8 @@ test("The year view opens a recorded day without loading a year of rows", async 
   await app.press("label:Records");
   await app.waitFor("text:Refresh meal 01");
   const action = (id: string) => `id:extension-action-${id}`;
-  await app.press(action("toggle-filters"));
-  await app.press(action("toggle-record-period"));
+  await app.press(action("open-calendar"));
+  await app.waitFor(action("year-overview"));
   await app.press(action("year-overview"));
   await app.waitFor(action("year-month-2"));
   await app.press(action("previous-year"));

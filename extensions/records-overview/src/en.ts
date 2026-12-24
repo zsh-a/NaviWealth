@@ -101,7 +101,7 @@ export const en: Readonly<Record<string, string>> = {
   // 管理追踪
   k33ya1: "Manage trackers",
   // 记录 %{n} 天
-  ue0dk: "%{n} days logged",
+  ue0dk: "Days logged · %{n}",
   // 上年
   "1pvgw7f": "Previous",
   // 下年
@@ -113,11 +113,59 @@ export const en: Readonly<Record<string, string>> = {
   // 全年
   "1hu5zix": "All months",
   // 年度热力图
-  "1vpsvbf": "Year in pixels",
+  "1vpsvbf": "Year heatmap",
   // 这一年没有匹配的记录
   "1vt001v": "No matching records this year",
   // %{n} 天
   "1e6v3l7": "%{n}d",
   // 清空搜索
   "18bjen0": "Clear search",
+  // AI 记录
+  "2lpeie": "Log with AI",
+  // 不限
+  "1fnznko": "Any",
+  // 关闭
+  g0fanx: "Close",
+  // 净支出 · %{unit}
+  eibduq: "Net spending · %{unit}",
+  // 分类
+  "1kbcp7q": "Category",
+  // 取消
+  "1589w37": "Cancel",
+  // 名称关键词
+  "589yow": "Name contains",
+  // 币种
+  "1ypqs7n": "Currency",
+  // 应用筛选
+  "148yyk5": "Apply filters",
+  // 开始日期
+  pwsjm4: "From",
+  // 待处理 · %{n} 项
+  "10caoiz": "Pending · %{n}",
+  // 摄入 · kcal
+  "1nvz5zm": "Intake · kcal",
+  // 收支筛选
+  "11nicue": "Transaction filters",
+  // 最低金额
+  "147p8lt": "Minimum",
+  // 最高金额
+  "1tmw4vn": "Maximum",
+  // 查看 %{n} 条记录
+  "1mygczu": "Show records (%{n})",
+  // 筛选
+  "1w7zwsp": "Filters",
+  // 结束日期
+  jtgmsb: "Through",
+  // 记事件
+  orc08e: "Log event",
+  // 记体重
+  "101sj5n": "Log weight",
+  // 记饮食
+  "1ra4w2s": "Log meal",
+  // 账户
+  h6nnsa: "Account",
+  // 重置
+  "1wq9feq": "Reset",
+  // 金额最多两位小数，最低金额不能大于最高金额。
+  tyhfz8: "Use up to two decimal places. Minimum cannot exceed maximum.",
 };

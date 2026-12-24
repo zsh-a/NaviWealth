@@ -105,8 +105,9 @@ pub use private_data::{
 pub use record_query::{
     CONFIRMED_RECORD_KINDS, MAX_CALENDAR_DAYS, MAX_RECORDS_RESULT_BYTES, PendingDraftsResult,
     ReceiptAction, RecordAction, RecordDateSpan, RecordDay, RecordDaySpending, RecordDaysResult,
-    RecordFocus, RecordIndex, RecordOrigin, RecordPosting, RecordReadSpec, RecordRef, RecordRow,
-    RecordSummary, RecordType, RecordUtility, RecordWearableStatus, RecordsResult,
+    RecordFocus, RecordIndex, RecordMoneyFilter, RecordOrigin, RecordPosting, RecordReadSpec,
+    RecordRef, RecordRow, RecordSummary, RecordType, RecordUtility, RecordWearableStatus,
+    RecordsResult,
 };
 pub use records::{
     EventReviewSpec, EventValue, OwnerKind, RecordKind, StoredEvent, ValueSpec, is_owner_kind_id,

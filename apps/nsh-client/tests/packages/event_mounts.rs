@@ -534,14 +534,14 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     app.press_ready("label:Back")?;
     app.wait_for("id:today-trackers")?;
     event_records(&mut app)?;
-    app.wait_for("text:Manage trackers")?;
+    app.wait_for("text:Reading")?;
     app.press_ready("text:Reading")?;
     app.press_ready("id:record-edit")?;
     app.clear_ready("label:Value")?;
     app.type_ready("label:Value", "27")?;
     app.press_ready("text:Save changes")?;
     app.wait_for("text:27 min")?;
-    action(&mut app, "manage-tracking")?;
+    app.press_records_utility("manage-tracking")?;
     app.wait_for("text:Yesterday")?;
     app.press_ready("text:Reading")?;
     app.wait_for("text:27 min")?;

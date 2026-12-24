@@ -26,6 +26,7 @@ export function receiptInstruction(action: NaviExtension.ReceiptAction | null) {
  * retains its source-specific destinations; drafts never enter saved totals. */
 export function PendingWork(props: {
   drafts: number;
+  summarized?: boolean;
   receipts: number;
   receiptAction: NaviExtension.ReceiptAction | null;
   statement: boolean;
@@ -51,7 +52,7 @@ export function PendingWork(props: {
           borderRadius: 16,
         }}
       >
-        {!onlyReceipts() && (
+        {!onlyReceipts() && !props.summarized && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: p().caution }} />
             <DesignText variant="headline">{title()}</DesignText>

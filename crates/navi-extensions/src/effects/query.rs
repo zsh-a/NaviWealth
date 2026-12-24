@@ -199,9 +199,13 @@ impl Query {
                 kinds,
                 search,
                 weights_only,
+                money,
                 page,
             } => {
                 page.check()?;
+                if let Some(filter) = money {
+                    filter.check(kinds)?;
+                }
                 check_record_filter(manifest, kinds, search.as_deref(), *weights_only)?;
                 checked_interval(from, to).ok_or("invalid record query interval")?;
             }
@@ -211,6 +215,7 @@ impl Query {
                 kinds,
                 search,
                 weights_only,
+                money,
             } => {
                 manifest
                     .inputs
@@ -218,6 +223,9 @@ impl Query {
                     .as_ref()
                     .ok_or("missing record read spec")?
                     .check_day_index()?;
+                if let Some(filter) = money {
+                    filter.check(kinds)?;
+                }
                 check_record_filter(manifest, kinds, search.as_deref(), *weights_only)?;
                 if kinds.contains(&RecordType::Draft) {
                     return Err("record calendar only exposes confirmed kinds".into());

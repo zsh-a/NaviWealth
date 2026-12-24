@@ -62,6 +62,7 @@ pub struct Limits {
     pub quick: bool,
     /// Return from an exact-day view to the whole journal (navigation only).
     pub all_days: Option<Rc<dyn Fn()>>,
+    pub year_activity: Option<Rc<dyn Fn()>>,
     /// A caller's additional domain restriction (e.g. actual completed age).
     pub allowed: Option<Rc<dyn Fn(Day) -> bool>>,
     /// Navigation only: pressing an enabled day goes there at once and the
@@ -368,6 +369,13 @@ fn body(
                     .items_center()
                     .gap_2()
                     .child(quick_days(state, &quick_limits, quick_pick.clone()))
+                    .child(quick_limits.year_activity.clone().map(|show| {
+                        Btn::ghost()
+                            .size(crate::ui::Size::Small)
+                            .label(|| copy("Year heatmap", "年度热力图").into())
+                            .on_press(move || show())
+                            .test_id("extension-action-year-overview")
+                    }))
                     .child(quick_limits.all_days.clone().map(|show| {
                         Btn::ghost()
                             .size(crate::ui::Size::Small)

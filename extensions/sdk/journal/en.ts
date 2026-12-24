@@ -8,4 +8,8 @@ export const en: Readonly<Record<string, string>> = {
   qreyeg: "Edit",
   // 删除
   "1t2vi4h": "Delete",
+  // 睡眠评分 %{v}
+  "1lmx1k7": "Sleep score %{v}",
+  // 身体电量 %{v}
+  aq9dmo: "Body Battery %{v}",
 };

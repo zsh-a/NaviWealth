@@ -46,6 +46,7 @@ impl PartialEq for Request {
 enum Choice {
     Date(Day),
     AllDays,
+    Year,
 }
 
 #[derive(Clone, Copy)]
@@ -223,6 +224,14 @@ pub(crate) fn host() -> impl IntoElement {
                     quick: true,
                     year_nav: true,
                     immediate: true,
+                    year_activity: (request.timeline
+                        && matches!(request.origin, Scope::Tab { .. }))
+                    .then(|| {
+                        Rc::new(move || {
+                            host.selected.set(Some(Choice::Year));
+                            host.open.set(false);
+                        }) as Rc<dyn Fn()>
+                    }),
                     all_days: focused.then(|| {
                         Rc::new(move || {
                             host.selected.set(Some(Choice::AllDays));
@@ -244,7 +253,7 @@ pub(crate) fn host() -> impl IntoElement {
                 if let (Some(request), Some(choice)) = (request, selected) {
                     let allowed = (request.active)()
                         && match choice {
-                            Choice::AllDays => true,
+                            Choice::AllDays | Choice::Year => true,
                             Choice::Date(day) => {
                                 day >= request.earliest
                                     && day <= request.latest
@@ -259,6 +268,15 @@ pub(crate) fn host() -> impl IntoElement {
                     } else {
                         match choice {
                             Choice::AllDays => nav::all_records(),
+                            Choice::Year => global::<Anchor>().update(|state| {
+                                state.revision += 1;
+                                state.value = Some(serde_json::json!({
+                                    "revision": state.revision,
+                                    "extension": request.extension,
+                                    "day": null,
+                                    "year": true,
+                                }));
+                            }),
                             Choice::Date(day)
                                 if request.timeline
                                     && matches!(request.origin, Scope::Feature { .. }) =>
