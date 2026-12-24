@@ -325,11 +325,6 @@ export function PortfolioPage(
           <PortfolioTotals
             inspection={inspection}
             data={data()}
-            events={
-              props.analysis && props.history?.period === props.period
-                ? props.breakdown?.events
-                : undefined
-            }
             history={props.history}
             period={props.period}
             changePeriod={props.changePeriod}

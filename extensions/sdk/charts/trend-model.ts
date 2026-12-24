@@ -6,7 +6,6 @@ export type ChartPoint = {
   value: number | null;
   amount: string | null;
   comparison?: number;
-  marker?: "saved" | "latest" | "event";
 };
 export type TrendProps = {
   label: string;
@@ -109,7 +108,6 @@ export function usePlotModel(props: TrendProps) {
             point.day === other.day &&
             point.value === other.value &&
             point.amount === other.amount &&
-            point.marker === other.marker &&
             point.comparison === other.comparison
           );
         })),

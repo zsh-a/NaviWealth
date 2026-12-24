@@ -106,25 +106,6 @@ function TrendMarks(props: {
           style={{ stroke: props.color, strokeWidth: chartStroke.line }}
         />
       ))}
-      {props.model.observed
-        .filter((row) => row.marker)
-        .map((row) => (
-          <Line<Observed>
-            data={[row]}
-            x="x"
-            y="value"
-            dot
-            dotStyle={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              borderWidth: 1.5,
-              borderColor: props.color,
-              backgroundColor: p().canvas,
-            }}
-            style={{ stroke: props.color }}
-          />
-        ))}
       {props.model.lines
         .filter((line) => line.length > 1)
         .map((line) => (

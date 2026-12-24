@@ -163,7 +163,6 @@ export function Comparison(props: PeriodComparison) {
 
 export function HistoryOverview(props: {
   available: boolean;
-  events?: NaviExtension.AssetHistoryBreakdownResult["events"];
   inspection: Signal<Inspection | null>;
   points: HistoryPoint[];
   period: HeroPeriod;
@@ -177,13 +176,7 @@ export function HistoryOverview(props: {
 }): JSX.Element {
   const loading = useLoadingHint(() => props.loading && !props.available);
   const chart = computed(() =>
-    props.points.map(({ day, minor }, index) => ({
-      marker:
-        index === props.points.length - 1
-          ? ("latest" as const)
-          : props.events?.[day]
-            ? ("event" as const)
-            : undefined,
+    props.points.map(({ day, minor }) => ({
       day,
       value: minor === null ? null : chartValue(minor),
       exact: minor,
@@ -269,8 +262,6 @@ export function HistoryPage(props: {
   inspection: Signal<Inspection | null>;
   requested: NaviExtension.AssetHistoryPeriod;
   resource: AssetPages<unknown>;
-  /** Days with an immutable snapshot of what was then recorded. */
-  saved: ReadonlySet<string>;
 }) {
   const data = () => props.data;
   const hint = useSwitchHint(props.resource);
@@ -291,7 +282,6 @@ export function HistoryPage(props: {
         value: chartValue(minor),
         exact: minor,
         amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
-        marker: props.saved.has(day) ? ("saved" as const) : undefined,
       }));
   });
   const safe = computed(() => points().every((p) => p.amount === null || p.value !== null));

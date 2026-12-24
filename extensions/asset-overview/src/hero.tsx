@@ -39,7 +39,6 @@ import { useMovement } from "./movement";
 type Portfolio = NaviExtension.PortfolioSummary;
 
 export type HeroProps = {
-  events?: NaviExtension.AssetHistoryBreakdownResult["events"];
   data: Portfolio;
   /** The displayed range, which trails `period` while a new one is read. */
   history: HeroHistory | undefined;
@@ -374,7 +373,6 @@ export function PortfolioTotals(
               error={props.historyError}
               retry={props.historyRetry}
               available={hasTrend()}
-              events={props.events}
               inspection={inspection}
             />
           </If>

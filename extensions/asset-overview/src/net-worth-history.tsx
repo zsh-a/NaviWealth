@@ -210,7 +210,7 @@ function EstimatedHistoryView(props: {
   const start = () => props.data.baseline?.day ?? props.data.from;
   const end = () => selectedDay(props.data, props.inspection())?.day;
   const kept = () => props.snapshots.items().find((row) => row.day === end());
-  // The chart marks every saved day; read on until the chosen one is listed.
+  // Load the selected snapshot even when its day is beyond the first page.
   effect(() => {
     const { snapshots, saved } = props;
     if (saved.has(end() ?? "") && !kept() && loadable(snapshots)) {
@@ -224,7 +224,6 @@ function EstimatedHistoryView(props: {
       inspection={props.inspection}
       requested={props.requested}
       resource={props.points}
-      saved={props.saved}
     >
       <ChangeSources
         scope={props.scope}
