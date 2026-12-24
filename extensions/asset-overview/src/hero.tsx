@@ -4,7 +4,6 @@ import {
   AssetActions,
   Caption,
   MoneyMetric,
-  Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
@@ -16,6 +15,7 @@ import {
   DesignIcon,
   DesignText,
   DisclosureChevron,
+  FocusBand,
   Hairline,
   palette,
   pressed,
@@ -29,7 +29,7 @@ import {
   type HeroHistory,
   type HeroPeriod,
   HistoryOverview,
-  observedHistory,
+  type HistoryPoint,
   type PeriodComparison,
   periodStart,
 } from "./history";
@@ -110,7 +110,7 @@ function Changes(props: {
 }
 
 export function PortfolioTotals(
-  props: HeroProps & { inspection: Signal<Inspection | null> },
+  props: HeroProps & { inspection: Signal<Inspection | null>; points: HistoryPoint[] },
 ): JSX.Element {
   const data = () => props.data;
   const partial = computed(() => data().missing_currencies.length > 0);
@@ -123,14 +123,15 @@ export function PortfolioTotals(
       ),
     ),
   );
-  const points = computed(() => observedHistory(props.history));
-  const hasTrend = () => points().filter((point) => point.minor !== null).length >= 2;
+  const points = () => props.points;
+  const byDay = computed(() => new Map(points().map((row) => [row.day, row] as const)));
+  const hasTrend = computed(() => points().some((point, i) => i > 0 && point.minor !== null));
   const settle = reflowOnChange(() => String(hasTrend() || props.historyLoading));
   const inspection = props.inspection;
   const past = computed(() => {
     const point = inspection();
     return point && point.key === props.history?.period && point.day !== data().day && hasTrend()
-      ? points().find((row) => row.day === point.day)
+      ? byDay().get(point.day)
       : undefined;
   });
   const comparison = computed<PeriodComparison | null>(() => {
@@ -185,250 +186,240 @@ export function PortfolioTotals(
     return String(base < 0n ? -scaled : scaled);
   });
   return (
-    <Section>
-      <View ref={settle}>
-        <View
-          style={{
-            gap: 8,
-            backgroundImage: `linear-gradient(to bottom,${p().accent.slice(0, 7)}0a,${p().accent.slice(0, 7)}00)`,
-            marginHorizontal: -16,
-            paddingHorizontal: 16,
-            paddingTop: 8,
-          }}
-        >
-          {known() ? (
-            <Stack gap={2}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  gap: 4,
-                  marginTop: -8,
-                }}
-              >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <DesignText fit variant="label" tone="muted">
-                    {past() && !rate()
-                      ? tr("历史估算净资产")
-                      : partial()
-                        ? tr("可折算净资产")
-                        : tr("净资产")}
-                  </DesignText>
-                </View>
-                <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-                  <If when={!past() && Object.keys(data().display_rates ?? {}).length > 0}>
-                    <Menu
-                      accessibilityLabel={tr("切换净资产显示币种")}
-                      presentation="popover"
-                      align="end"
-                      offset={4}
-                      margin={12}
-                      popupStyle={{
-                        minWidth: 152,
-                        padding: 6,
-                        borderRadius: 18,
-                        backgroundColor: p().surface,
-                        boxShadow: "0 8px 28px rgba(0,0,0,0.18)",
-                      }}
-                      trigger={
-                        <View
-                          testID="asset-display-unit"
+    <View ref={settle}>
+      <FocusBand gap={8}>
+        {known() ? (
+          <Stack gap={2}>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 4,
+                marginTop: -8,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <DesignText fit variant="label" tone="muted">
+                  {past() && !rate()
+                    ? tr("历史估算净资产")
+                    : partial()
+                      ? tr("可折算净资产")
+                      : tr("净资产")}
+                </DesignText>
+              </View>
+              <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+                <If when={!past() && Object.keys(data().display_rates ?? {}).length > 0}>
+                  <Menu
+                    accessibilityLabel={tr("切换净资产显示币种")}
+                    presentation="popover"
+                    align="end"
+                    offset={4}
+                    margin={12}
+                    popupStyle={{
+                      minWidth: 152,
+                      padding: 6,
+                      borderRadius: 18,
+                      backgroundColor: p().surface,
+                      boxShadow: "0 8px 28px rgba(0,0,0,0.18)",
+                    }}
+                    trigger={
+                      <View
+                        testID="asset-display-unit"
+                        style={{
+                          minHeight: p().touch,
+                          minWidth: p().touch,
+                          flexDirection: "row",
+                          gap: 4,
+                          alignItems: "center",
+                        }}
+                      >
+                        <DesignText variant="subhead" tone="body">
+                          {rate() ? unit() : "CNY"}
+                        </DesignText>
+                        <DisclosureChevron expanded={false} size={12} />
+                      </View>
+                    }
+                  >
+                    {(["CNY", "USD", "HKD"] as const).map((code) => (
+                      <If when={code === "CNY" || data().display_rates?.[code]}>
+                        <MenuItem
+                          testID={`asset-unit-${code}`}
+                          accessibilityLabel={code}
+                          onSelect={() => unit.set(code)}
+                          activeStyle={pressed("row")}
                           style={{
                             minHeight: p().touch,
-                            minWidth: p().touch,
+                            paddingHorizontal: 12,
                             flexDirection: "row",
-                            gap: 4,
                             alignItems: "center",
+                            justifyContent: "space-between",
                           }}
                         >
-                          <DesignText variant="subhead" tone="body">
-                            {rate() ? unit() : "CNY"}
-                          </DesignText>
-                          <DisclosureChevron expanded={false} size={12} />
-                        </View>
-                      }
-                    >
-                      {(["CNY", "USD", "HKD"] as const).map((code) => (
-                        <If when={code === "CNY" || data().display_rates?.[code]}>
-                          <MenuItem
-                            testID={`asset-unit-${code}`}
-                            accessibilityLabel={code}
-                            onSelect={() => unit.set(code)}
-                            activeStyle={pressed("row")}
-                            style={{
-                              minHeight: p().touch,
-                              paddingHorizontal: 12,
-                              flexDirection: "row",
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                            }}
-                          >
-                            <DesignText variant="body">{code}</DesignText>
-                            <If when={(rate() ? unit() : "CNY") === code}>
-                              <DesignIcon icon="check" size={18} tone="accent" />
-                            </If>
-                          </MenuItem>
-                        </If>
-                      ))}
-                    </Menu>
-                  </If>
-                  <Button
-                    testID="extension-action-hero-full-history"
-                    accessibilityLabel={tr("查看净资产历史")}
-                    onPress={() =>
-                      action(
-                        past()
-                          ? {
-                              type: "open-page",
-                              route: "history-at",
-                              params: { day: past()?.day ?? "" },
-                            }
-                          : historyRange(props.history?.period ?? props.period, data().day),
-                      )
-                    }
-                    activeStyle={pressed("row")}
-                    style={{
-                      minHeight: 48,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 3,
-                      backgroundColor: "transparent",
-                    }}
-                  >
-                    <View sharedBounds="asset:history">
-                      <DesignText variant="subhead" tone="accent">
-                        {tr("历史")}
-                      </DesignText>
-                    </View>
-                    <DesignIcon icon="chevron" size={15} tone="muted" />
-                  </Button>
-                </View>
-              </View>
-              <View
-                sharedBounds={past() || !rate() || unit() === "CNY" ? "asset:net-worth" : undefined}
-              >
-                <ReadoutSlot variant="display">
-                  <MoneyMetric
-                    minor={past() ? (past()?.minor ?? null) : amount()}
-                    currency={past() || !rate() ? data().currency : unit()}
-                    scale="display"
-                    testID="asset-net-worth"
-                  />
-                </ReadoutSlot>
-              </View>
-              <If when={rate()}>
-                {(quote) => (
-                  <ReadoutSlot variant="subhead" lines={narrowReadout() ? 2 : 1}>
-                    <DesignText fit={!narrowReadout()} variant="subhead" tone="muted">
-                      {past()
-                        ? `${tr("历史估算净资产")} · ${data().currency}`
-                        : tr("按 %{day} 汇率折算 · 走势与变动以人民币计", { day: quote().day })}
+                          <DesignText variant="body">{code}</DesignText>
+                          <If when={(rate() ? unit() : "CNY") === code}>
+                            <DesignIcon icon="check" size={18} tone="accent" />
+                          </If>
+                        </MenuItem>
+                      </If>
+                    ))}
+                  </Menu>
+                </If>
+                <Button
+                  testID="extension-action-hero-full-history"
+                  accessibilityLabel={tr("查看净资产历史")}
+                  onPress={() =>
+                    action(
+                      past()
+                        ? {
+                            type: "open-page",
+                            route: "history-at",
+                            params: { day: past()?.day ?? "" },
+                          }
+                        : historyRange(props.history?.period ?? props.period, data().day),
+                    )
+                  }
+                  activeStyle={pressed("row")}
+                  style={{
+                    minHeight: 48,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 3,
+                    backgroundColor: "transparent",
+                  }}
+                >
+                  <View sharedBounds="asset:history">
+                    <DesignText variant="subhead" tone="accent">
+                      {tr("历史")}
                     </DesignText>
-                  </ReadoutSlot>
-                )}
-              </If>
-              <ReadoutSlot variant="subhead" lines={narrowReadout() && hasTrend() ? 2 : 1}>
-                {past() ? (
-                  <View
-                    style={{
-                      flexDirection: narrowReadout() ? "column" : "row",
-                      alignItems: narrowReadout() ? "flex-start" : "baseline",
-                      columnGap: 12,
-                    }}
-                  >
-                    <DesignText
-                      testID="trend-date"
-                      accessibilityLabel={past()?.day}
-                      tone="accent"
-                      variant="subhead"
-                    >
-                      {civilDate(past()?.day ?? data().day, undefined, true, true)}
-                      {past()?.minor === null ? tr(" · 当日缺少估值") : ""}
-                    </DesignText>
-                    {change() ?? (
-                      <Caption text={past()?.minor === null ? tr("无法比较") : tr("区间起点")} />
-                    )}
                   </View>
-                ) : (
-                  <Changes today={props.todayChange} period={change()} />
-                )}
-              </ReadoutSlot>
-            </Stack>
-          ) : (
-            <View testID="asset-net-worth">
-              <DesignText variant="headline">
-                {data().has_values ? tr("暂无可折算的资产或负债金额。") : tr("未设置起始余额")}
-              </DesignText>
-            </View>
-          )}
-          <If when={props.canHistory && known()}>
-            <HistoryOverview
-              points={points()}
-              period={props.history?.period ?? props.period}
-              complete={data().watchlist !== undefined && props.canComplete}
-              requested={props.period}
-              changePeriod={props.changePeriod}
-              loading={props.historyLoading}
-              error={props.historyError}
-              retry={props.historyRetry}
-              available={hasTrend()}
-              inspection={inspection}
-            />
-          </If>
-          {data().has_values && !known() && (
-            <ActionRow
-              sharedTitle="asset:history"
-              label={tr("查看净资产历史")}
-              id="hero-full-history"
-              run={historyRange(props.period, data().day)}
-            />
-          )}
-          {past() && (
-            <Stack gap={8} testID="asset-current">
-              <Hairline />
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "baseline",
-                  justifyContent: "space-between",
-                  gap: 6,
-                }}
-              >
-                <DesignText variant="headline">{tr("当前资产")}</DesignText>
-                <Caption text={civilDate(data().day, undefined, true)} />
+                  <DesignIcon icon="chevron" size={15} tone="muted" />
+                </Button>
               </View>
-            </Stack>
-          )}
-          {!past() && unverified() && (
-            <Caption text={tr("合计含未核对账户的账面变动。核对余额后估算更准确。")} />
-          )}
-          {partial() && (
-            <Caption
-              text={tr("缺少 %{v} 汇率，相关金额按原币展示，暂不计入合计。", {
-                v: data().missing_currencies.join(tr("、")),
-              })}
-            />
-          )}
-          {data().missing_currencies.length > 0 && (
-            <Stack gap={0}>
-              {data()
-                .missing_currencies.filter((c) => c === "USD" || c === "HKD")
-                .map((currency, i) => (
-                  <Stack gap={0}>
-                    {i > 0 && <Hairline />}
-                    <ActionRow
-                      label={tr("查看 %{currency} 汇率", { currency })}
-                      id={`missing-rate-${currency.toLowerCase()}`}
-                      run={{ type: "open-missing-portfolio-rate", currency }}
-                    />
-                  </Stack>
-                ))}
-            </Stack>
-          )}
-        </View>
-      </View>
-    </Section>
+            </View>
+            <View
+              sharedBounds={past() || !rate() || unit() === "CNY" ? "asset:net-worth" : undefined}
+            >
+              <ReadoutSlot variant="display">
+                <MoneyMetric
+                  minor={past() ? (past()?.minor ?? null) : amount()}
+                  currency={past() || !rate() ? data().currency : unit()}
+                  scale="display"
+                  testID="asset-net-worth"
+                />
+              </ReadoutSlot>
+            </View>
+            <If when={rate()}>
+              {(quote) => (
+                <ReadoutSlot variant="subhead" lines={narrowReadout() ? 2 : 1}>
+                  <DesignText fit={!narrowReadout()} variant="subhead" tone="muted">
+                    {past()
+                      ? `${tr("历史估算净资产")} · ${data().currency}`
+                      : tr("按 %{day} 汇率折算 · 走势与变动以人民币计", { day: quote().day })}
+                  </DesignText>
+                </ReadoutSlot>
+              )}
+            </If>
+            <ReadoutSlot variant="subhead" lines={narrowReadout() && hasTrend() ? 2 : 1}>
+              {past() ? (
+                <View
+                  style={{
+                    flexDirection: narrowReadout() ? "column" : "row",
+                    alignItems: narrowReadout() ? "flex-start" : "baseline",
+                    columnGap: 12,
+                  }}
+                >
+                  <DesignText
+                    testID="trend-date"
+                    accessibilityLabel={past()?.day}
+                    tone="accent"
+                    variant="subhead"
+                  >
+                    {civilDate(past()?.day ?? data().day, undefined, true, true)}
+                    {past()?.minor === null ? tr(" · 当日缺少估值") : ""}
+                  </DesignText>
+                  {change() ?? (
+                    <Caption text={past()?.minor === null ? tr("无法比较") : tr("区间起点")} />
+                  )}
+                </View>
+              ) : (
+                <Changes today={props.todayChange} period={change()} />
+              )}
+            </ReadoutSlot>
+          </Stack>
+        ) : (
+          <View testID="asset-net-worth">
+            <DesignText variant="headline">
+              {data().has_values ? tr("暂无可折算的资产或负债金额。") : tr("未设置起始余额")}
+            </DesignText>
+          </View>
+        )}
+        <If when={props.canHistory && known()}>
+          <HistoryOverview
+            points={points()}
+            period={props.history?.period ?? props.period}
+            complete={data().watchlist !== undefined && props.canComplete}
+            requested={props.period}
+            changePeriod={props.changePeriod}
+            loading={props.historyLoading}
+            error={props.historyError}
+            retry={props.historyRetry}
+            available={hasTrend()}
+            inspection={inspection}
+          />
+        </If>
+        {data().has_values && !known() && (
+          <ActionRow
+            sharedTitle="asset:history"
+            label={tr("查看净资产历史")}
+            id="hero-full-history"
+            run={historyRange(props.period, data().day)}
+          />
+        )}
+        {past() && (
+          <Stack gap={8} testID="asset-current">
+            <Hairline />
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "baseline",
+                justifyContent: "space-between",
+                gap: 6,
+              }}
+            >
+              <DesignText variant="headline">{tr("当前资产")}</DesignText>
+              <Caption text={civilDate(data().day, undefined, true)} />
+            </View>
+          </Stack>
+        )}
+        {!past() && unverified() && (
+          <Caption text={tr("合计含未核对账户的账面变动。核对余额后估算更准确。")} />
+        )}
+        {partial() && (
+          <Caption
+            text={tr("缺少 %{v} 汇率，相关金额按原币展示，暂不计入合计。", {
+              v: data().missing_currencies.join(tr("、")),
+            })}
+          />
+        )}
+        {data().missing_currencies.length > 0 && (
+          <Stack gap={0}>
+            {data()
+              .missing_currencies.filter((c) => c === "USD" || c === "HKD")
+              .map((currency, i) => (
+                <Stack gap={0}>
+                  {i > 0 && <Hairline />}
+                  <ActionRow
+                    label={tr("查看 %{currency} 汇率", { currency })}
+                    id={`missing-rate-${currency.toLowerCase()}`}
+                    run={{ type: "open-missing-portfolio-rate", currency }}
+                  />
+                </Stack>
+              ))}
+          </Stack>
+        )}
+      </FocusBand>
+    </View>
   );
 }

@@ -85,14 +85,19 @@ impl<'de> Deserialize<'de> for Package {
     }
 }
 
+pub(crate) fn bundled_roots() -> &'static BTreeMap<String, String> {
+    static ROOTS: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
+    ROOTS.get_or_init(|| {
+        serde_json::from_str(include_str!("../examples/roots.json"))
+            .expect("generated extension roots")
+    })
+}
+
 impl Package {
     /// Verify a package using the roots shipped with this build. The Store and
     /// external file picker supply their independently authorized roots.
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let roots: BTreeMap<String, String> =
-            serde_json::from_str(include_str!("../examples/roots.json"))
-                .expect("generated extension roots");
-        for root in roots.values() {
+        for root in bundled_roots().values() {
             if let Ok(package) = Self::parse_with_root(bytes, root) {
                 return Ok(package);
             }

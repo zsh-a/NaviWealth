@@ -11,12 +11,7 @@ use std::{
 pub(crate) fn bundled() -> Result<&'static [Package], String> {
     static PACKAGES: OnceLock<Result<Vec<Package>, String>> = OnceLock::new();
     PACKAGES
-        .get_or_init(|| {
-            examples::BUILT_INS
-                .iter()
-                .map(|bytes| Package::parse(bytes))
-                .collect()
-        })
+        .get_or_init(examples::load_built_ins)
         .as_deref()
         .map_err(Clone::clone)
 }

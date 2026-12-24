@@ -159,7 +159,10 @@ function Timeline(props: {
     (last?: TimelineFilter): TimelineFilter =>
       query.previous() && last ? last : { kind: kind(), filtered: filtered(), day: to() },
   );
-  const days = computed((previous?: TimelineDay[]) => timelineDays(query.pages(), previous));
+  const timeline = computed((previous?: ReturnType<typeof timelineDays>) =>
+    timelineDays(query.pages(), previous),
+  );
+  const days = () => timeline().days;
   const leading = linkedSignal(() => {
     query.listKey();
     return 0;

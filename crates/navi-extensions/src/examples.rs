@@ -37,14 +37,32 @@ pub const STATEMENT_IMPORTERS: &[u8] = include_bytes!("../examples/statement-imp
 
 /// Only the offline baseline is packaged by the client and installed automatically.
 /// The remaining public installer artifacts are distributed through the Store.
-pub const BUILT_INS: [&[u8]; 6] = [
-    ASSET_OVERVIEW,
-    TODAY_OVERVIEW,
-    RECORDS_OVERVIEW,
-    REVIEW_OVERVIEW,
-    VALUATION_MAINTENANCE,
-    STATEMENT_IMPORTERS,
+pub const BUILT_INS: [(&str, &[u8]); 6] = [
+    ("asset-overview", ASSET_OVERVIEW),
+    ("today-overview", TODAY_OVERVIEW),
+    ("records-overview", RECORDS_OVERVIEW),
+    ("review-overview", REVIEW_OVERVIEW),
+    ("valuation-maintenance", VALUATION_MAINTENANCE),
+    ("statement-importers", STATEMENT_IMPORTERS),
 ];
+
+/// Resolve the expected signer from the APK inventory, never from module input.
+pub fn load_built_ins() -> Result<Vec<crate::Package>, String> {
+    let roots = crate::package::bundled_roots();
+    BUILT_INS
+        .iter()
+        .map(|&(id, bytes)| {
+            let root = roots
+                .get(id)
+                .ok_or_else(|| format!("missing bundled root: {id}"))?;
+            let package = crate::Package::parse_with_root(bytes, root)?;
+            if package.manifest.id != id {
+                return Err(format!("unexpected bundled module: {id}"));
+            }
+            Ok(package)
+        })
+        .collect()
+}
 
 #[cfg(test)]
 mod tests {
@@ -63,6 +81,13 @@ mod tests {
 
     #[test]
     fn generated_installers_match_the_package_contract() {
+        for (package, (_, bytes)) in super::load_built_ins()
+            .unwrap()
+            .iter()
+            .zip(super::BUILT_INS)
+        {
+            assert_eq!(package.bytes(), bytes);
+        }
         for bytes in GENERATED {
             let package = crate::Package::parse(bytes).unwrap();
             assert_eq!(package.bytes(), bytes);

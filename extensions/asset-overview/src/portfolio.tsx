@@ -279,8 +279,9 @@ export function PortfolioPage(
     () => (hidden() ? undefined : props.history?.period),
     null,
   );
+  const historyPoints = computed(() => observedHistory(props.history));
   const displayedRange = computed(() => {
-    const points = observedHistory(props.history);
+    const points = historyPoints();
     return { from: points[0]?.day, to: inspection()?.day ?? points.at(-1)?.day };
   });
   const archived = () => data().archived_account_count ?? 0;
@@ -323,6 +324,7 @@ export function PortfolioPage(
           }
         >
           <PortfolioTotals
+            points={historyPoints()}
             inspection={inspection}
             data={data()}
             history={props.history}

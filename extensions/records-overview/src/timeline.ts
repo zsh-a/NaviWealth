@@ -28,30 +28,54 @@ export function loneWeight(day: TimelineDay) {
 
 /** One sticky scope per date, even when a day spans several query pages.
  * Keep unchanged days and their photo rows stable across appends and refreshes. */
+type Timeline = {
+  pages: readonly NaviExtension.RecordsResult[];
+  days: TimelineDay[];
+  count: number;
+};
+
 export function timelineDays(
   pages: readonly NaviExtension.RecordsResult[],
-  previous: TimelineDay[] = [],
-): TimelineDay[] {
-  const rows = pages.flatMap((result) => result.page.items);
+  previous?: Timeline,
+): Timeline {
+  // The query retains immutable pages on append. Only the boundary date
+  // can span both prefixes; a refreshed page must reconcile by row instead.
+  const prefix =
+    previous &&
+    previous.pages.length <= pages.length &&
+    previous.pages.every((page, i) => page === pages[i])
+      ? previous
+      : undefined;
+  if (prefix && prefix.pages.length === pages.length) {
+    return prefix;
+  }
+  const fresh = prefix ? pages.slice(prefix.pages.length) : pages;
+  const rows = fresh.flatMap((result) => result.page.items);
+  const offset = prefix?.count ?? 0;
   const summaries = new Map<string, NaviExtension.RecordDay>();
-  for (const result of pages) {
+  for (const result of fresh) {
     for (const day of result.index?.days ?? []) {
       if (!summaries.has(day.day)) {
         summaries.set(day.day, day);
       }
     }
   }
-  const old = new Map(previous.map((group) => [group.day, group]));
-  const days: TimelineDay[] = [];
+  const old = prefix ? undefined : new Map(previous?.days.map((group) => [group.day, group]));
+  const days = prefix ? prefix.days.slice() : [];
   for (let start = 0; start < rows.length; ) {
     const day = rows[start].record.day;
     let end = start + 1;
     while (end < rows.length && rows[end].record.day === day) {
       end++;
     }
-    const prior = old.get(day);
-    const detail = summaries.get(day);
-    const items: TimelineItem[] = [];
+    const boundary = days.at(-1)?.day === day ? days.pop() : undefined;
+    const prior = old?.get(day);
+    const detail = boundary?.detail ?? summaries.get(day);
+    const items: TimelineItem[] = boundary ? boundary.items.slice() : [];
+    if (boundary) {
+      const last = items.length - 1;
+      items[last] = { ...items[last], last: false };
+    }
     let unchanged = prior?.items.length === end - start && sameSnapshot(prior.detail, detail);
     for (let index = start; index < end; index++) {
       const row = rows[index];
@@ -60,18 +84,18 @@ export function timelineDays(
       const last = index === end - 1;
       if (
         before?.key === key &&
-        before.index === index &&
+        before.index === offset + index &&
         before.last === last &&
         sameSnapshot(before.row, row)
       ) {
         items.push(before);
       } else {
-        items.push({ key, row, index, last });
+        items.push({ key, row, index: offset + index, last });
         unchanged = false;
       }
     }
     days.push(unchanged && prior ? prior : { day, detail, items });
     start = end;
   }
-  return days;
+  return { pages, days, count: offset + rows.length };
 }

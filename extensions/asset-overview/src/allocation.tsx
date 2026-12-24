@@ -251,19 +251,16 @@ export function AllocationOverview(props: {
                   onChange={choice.set}
                 />
               </If>
-              <AllocationRing slices={dimension().slices} />
-              <Each
-                of={
-                  dimension().value === "member" || allocation().excluded_currencies.length
-                    ? []
-                    : [dimension()]
-                }
-                key={(d) => d.value}
+              <If
+                when={dimension().value !== "member" && !allocation().excluded_currencies.length}
+                else={<AllocationRing slices={dimension().slices} />}
               >
-                {(item) => (
-                  <Targets scope={props.scope} dimension={item().value} slices={item().slices} />
-                )}
-              </Each>
+                <Each of={[dimension()]} key={(d) => d.value}>
+                  {(item) => (
+                    <Targets scope={props.scope} dimension={item().value} slices={item().slices} />
+                  )}
+                </Each>
+              </If>
             </Stack>
           </If>
         )}
@@ -368,102 +365,110 @@ function Targets(props: {
     }
   }
   return (
-    <HistoryDisclosure
-      title={tr("配置目标")}
-      id="targets"
-      expanded={open()}
-      toggle={() => open.set(!open())}
-    >
-      <Stack gap={6}>
-        <If
-          when={!edit()}
-          else={
-            <Stack gap={6}>
-              <Caption text={tr("填写目标占比，留空表示不设目标。")} />
-              <Each of={keys()} key={(key) => key}>
-                {(key) => (
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <View style={{ flex: 1 }}>
-                      <DesignText>{sliceLabel(key())}</DesignText>
+    <>
+      <If when={!open() || !edit()}>
+        <AllocationRing slices={props.slices} />
+      </If>
+      <HistoryDisclosure
+        title={tr("配置目标")}
+        id="targets"
+        expanded={open()}
+        toggle={() => open.set(!open())}
+      >
+        <Stack gap={6}>
+          <If
+            when={!edit()}
+            else={
+              <Stack gap={6}>
+                <Caption text={tr("填写目标占比，留空表示不设目标。")} />
+                <Each of={keys()} key={(key) => key}>
+                  {(key) => (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <DesignText>{sliceLabel(key())}</DesignText>
+                        <DesignText variant="caption" tone="muted">
+                          {shareLabel(current(key()))}
+                        </DesignText>
+                      </View>
+                      <Input
+                        testID={`target-${key()}`}
+                        accessibilityLabel={`${sliceLabel(key())} %`}
+                        placeholder="—"
+                        maxLength={5}
+                        value={edit()?.values[key()] ?? ""}
+                        onChange={(e) => {
+                          const old = edit();
+                          if (old && !pending()) {
+                            edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
+                          }
+                        }}
+                        style={{
+                          ...textStyle("body"),
+                          minHeight: 46,
+                          width: 90,
+                          paddingHorizontal: 10,
+                          borderRadius: 12,
+                          backgroundColor: p().track,
+                          color: p().ink,
+                          placeholderColor: p().muted,
+                          caretColor: p().accentInk,
+                        }}
+                      />
+                      <DesignText>%</DesignText>
                     </View>
-                    <Input
-                      testID={`target-${key()}`}
-                      accessibilityLabel={`${sliceLabel(key())} %`}
-                      placeholder="—"
-                      maxLength={5}
-                      value={edit()?.values[key()] ?? ""}
-                      onChange={(e) => {
-                        const old = edit();
-                        if (old && !pending()) {
-                          edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
-                        }
-                      }}
-                      style={{
-                        ...textStyle("body"),
-                        minHeight: 46,
-                        width: 90,
-                        paddingHorizontal: 10,
-                        borderRadius: 12,
-                        backgroundColor: p().track,
-                        color: p().ink,
-                        placeholderColor: p().muted,
-                        caretColor: p().accentInk,
-                      }}
-                    />
-                    <DesignText>%</DesignText>
-                  </View>
-                )}
-              </Each>
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <Action
-                  id="target-save"
-                  label={tr("保存")}
-                  variant="primary"
-                  size="compact"
-                  disabled={pending()}
-                  run={() => void save()}
-                />
-                <Action
-                  label={tr("取消")}
-                  disabled={pending()}
-                  run={() => {
-                    edit.set(null);
-                    error.set("");
-                  }}
-                />
-              </View>
-            </Stack>
-          }
-        >
-          <Each of={Object.keys(saved())} key={(key) => key}>
-            {(key) => {
-              const gap = () => current(key()) - saved()[key()];
-              return (
-                <InfoRow
-                  label={sliceLabel(key())}
-                  subtitle={tr("当前 %{actual} · 目标 %{target}", {
-                    actual: shareLabel(current(key())),
-                    target: shareLabel(saved()[key()]),
-                  })}
-                  value={tr("%{n} 个百分点", {
-                    n: (gap() > 0 ? "+" : "") + (gap() / 10).toFixed(1),
-                  })}
-                />
-              );
-            }}
-          </Each>
-          <Action
-            id="target-edit"
-            label={tr("设置目标占比")}
-            variant="inline"
-            disabled={source.data() === undefined}
-            run={start}
-          />
-        </If>
-        <If when={error() || source.error()}>
-          <Note error>{error() || source.error()}</Note>
-        </If>
-      </Stack>
-    </HistoryDisclosure>
+                  )}
+                </Each>
+                <View style={{ flexDirection: "row", gap: 12 }}>
+                  <Action
+                    id="target-save"
+                    label={tr("保存")}
+                    variant="primary"
+                    size="compact"
+                    disabled={pending()}
+                    run={() => void save()}
+                  />
+                  <Action
+                    label={tr("取消")}
+                    disabled={pending()}
+                    run={() => {
+                      edit.set(null);
+                      error.set("");
+                    }}
+                  />
+                </View>
+              </Stack>
+            }
+          >
+            <Each of={Object.keys(saved())} key={(key) => key}>
+              {(key) => {
+                const gap = () => current(key()) - saved()[key()];
+                return (
+                  <InfoRow
+                    label={sliceLabel(key())}
+                    subtitle={tr("当前 %{actual} · 目标 %{target}", {
+                      actual: shareLabel(current(key())),
+                      target: shareLabel(saved()[key()]),
+                    })}
+                    value={tr("%{n} 个百分点", {
+                      n: (gap() > 0 ? "+" : "") + (gap() / 10).toFixed(1),
+                    })}
+                  />
+                );
+              }}
+            </Each>
+            <Action
+              id="target-edit"
+              label={tr("设置目标占比")}
+              variant="inline"
+              disabled={source.data() === undefined}
+              run={start}
+            />
+          </If>
+          <If when={error() || source.error()}>
+            <Note error>{error() || source.error()}</Note>
+          </If>
+        </Stack>
+      </HistoryDisclosure>
+    </>
   );
 }

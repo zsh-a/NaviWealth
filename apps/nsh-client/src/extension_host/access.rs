@@ -43,7 +43,9 @@ impl Access {
 
 /// A matching ID (or a package supplied by the Store) is not bundled code.
 pub(crate) fn bundled(package: &Package) -> bool {
-    examples::BUILT_INS.contains(&package.bytes())
+    examples::BUILT_INS
+        .iter()
+        .any(|&(id, bytes)| id == package.manifest.id && bytes == package.bytes())
 }
 
 pub(crate) fn inherent(package: &Package, p: Permission) -> bool {

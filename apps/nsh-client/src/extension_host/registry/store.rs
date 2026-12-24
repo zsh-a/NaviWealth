@@ -545,9 +545,10 @@ mod tests {
                 .iter()
                 .all(|entry| entry.display.icon.is_some() && !entry.display.keywords.is_empty())
         );
-        let core: BTreeSet<_> = navi_extensions::examples::BUILT_INS
-            .iter()
-            .map(|bytes| Package::parse(bytes).unwrap().manifest.id)
+        let core: BTreeSet<_> = navi_extensions::examples::load_built_ins()
+            .unwrap()
+            .into_iter()
+            .map(|package| package.manifest.id)
             .collect();
         let providers: BTreeSet<_> = crate::extension_host::registry::providers::ProviderKey::ALL
             .into_iter()
