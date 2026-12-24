@@ -437,7 +437,8 @@ fn body_overview_uses_the_confirmed_measurements_frozen_profile_and_mass() -> Re
     app.wait_for("text:70.0 kg")?;
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
-    app.wait_for("text:Measure with your scale to add body composition.")?;
+    app.wait_for("task-sheet >> text:Recorded weight")?;
+    assert!(!app.shows("id:weight-scales"));
     assert!(!app.shows("Measurement details"));
     Ok(())
 }

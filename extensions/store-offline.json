@@ -20,14 +20,14 @@
       },
       "description_en": "Connect an AFU-WL Bluetooth scale and review weight and body composition measurements.",
       "description_zh": "连接 AFU-WL 蓝牙体脂秤，测量并确认体重与体成分。",
-      "version": "1.0.12",
+      "version": "1.0.13",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "afu-wl-scale-1.0.12-b3e0f20002116c4f0cced514124172c01f01e14f7dab4be6dfc18c7227dffc44.nshpkg",
-      "root": "2Q0DhGvXya88KciRKm+XDSGkNDYD3igV6m+89vHtucA=",
-      "bytes": 19105,
-      "sha256": "b3e0f20002116c4f0cced514124172c01f01e14f7dab4be6dfc18c7227dffc44"
+      "package": "afu-wl-scale-1.0.13-768293a0d3e231b9a82940fb495df094e59236ab67b4f0326d145d7a51628042.nshpkg",
+      "root": "SDm/H6KkwrkDuubinwcEn8z6xkB6YihdssCofttTv+A=",
+      "bytes": 19065,
+      "sha256": "768293a0d3e231b9a82940fb495df094e59236ab67b4f0326d145d7a51628042"
     },
     {
       "id": "events",
@@ -45,14 +45,14 @@
       },
       "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
       "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-      "version": "1.0.12",
+      "version": "1.0.13",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "events-1.0.12-e44962f9cbace3db3c4f62d7f23cad8992eb888664a71ef8ecc606456b0b89df.nshpkg",
-      "root": "aGKZo9CjTbo+V2qRCJHhmNAy5zgd2UywuM3CnY0vJa4=",
-      "bytes": 12865,
-      "sha256": "e44962f9cbace3db3c4f62d7f23cad8992eb888664a71ef8ecc606456b0b89df"
+      "package": "events-1.0.13-5a44172e6a250655424a823fd4231cc0a7c67d368cc5982f9bdd5efa198e2e08.nshpkg",
+      "root": "xjOZTD5nOjQXpVFF9iQV56nVBb7G9F7jD9QultJk1bc=",
+      "bytes": 13238,
+      "sha256": "5a44172e6a250655424a823fd4231cc0a7c67d368cc5982f9bdd5efa198e2e08"
     },
     {
       "id": "garmin-health",

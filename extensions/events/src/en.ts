@@ -79,8 +79,6 @@ export const en: Readonly<Record<string, string>> = {
   "19m6zxj": "Loading…",
   // 追踪项不可用
   "1hvu9an": "Tracker unavailable",
-  // 在「今天 → 排序」中点书签固定常用项目。
-  "488lsl": "Tap a bookmark in Today → Reorder to pin a tracker.",
   // 拖动右侧手柄排序。点左侧书签，让项目在收起时也显示。
   na2au9: "Drag the handles to reorder. Bookmark trackers to keep them visible when collapsed.",
   // 调整%{name}的顺序
@@ -107,4 +105,8 @@ export const en: Readonly<Record<string, string>> = {
   gk08uy: "Show less",
   // 展开其他 %{n} 项
   "7sxqi": "Show %{n} more",
+  // 在「今天」长按追踪项目，点书签固定。
+  "12gdony": "On Today, hold a tracker and tap its bookmark to pin it.",
+  // 追踪选项
+  "4jm6ks": "Tracker options",
 };

@@ -93,7 +93,7 @@ function ScaleSettings(props: NativePageProps & { open: () => void; opening: boo
   );
 }
 export function Contribution(props: NativePageProps) {
-  const labels = copy[language()];
+  const _labels = copy[language()];
   const error = signal<string | null>(null);
   const opening = signal(false);
   const open = () => {
@@ -106,28 +106,17 @@ export function Contribution(props: NativePageProps) {
       .catch((problem: unknown) => error.set(String(problem)))
       .finally(() => opening.set(false));
   };
-  const link = () => (
-    <ActionRow
-      id="scale"
-      label={labels.title}
-      subtitle={labels.device}
-      disabled={opening()}
-      run={open}
-    />
-  );
   return (
     <View testID="scale-contribution" style={{ gap: 8 }}>
       <If when={authorized(props)}>
-        <If when={props.scope.type === "settings"} else={link()}>
-          <ScaleSettings
-            open={open}
-            opening={opening()}
-            extension={props.extension}
-            scope={props.scope}
-            active={props.active}
-            granted={props.granted}
-          />
-        </If>
+        <ScaleSettings
+          open={open}
+          opening={opening()}
+          extension={props.extension}
+          scope={props.scope}
+          active={props.active}
+          granted={props.granted}
+        />
       </If>
       {error() && <Note error>{error()}</Note>}
     </View>

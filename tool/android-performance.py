@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 TABS = (("Today", "今天"), ("Records", "记录"), ("Assets", "资产"), ("Review", "回顾"))
 
 PERIODS = (("Period: Week", "期间: 周"), ("Period: Month", "期间: 月"))
-READY = ("Quick expense", "快捷支出")
+READY = ("Quick expense", "快捷支出", "Expense", "记支出")
 
 
 def number(pattern, data):

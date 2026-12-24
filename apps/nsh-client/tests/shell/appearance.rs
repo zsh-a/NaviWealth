@@ -240,20 +240,29 @@ fn independent_settings_pages_reflow_and_return_to_index_with_large_text() -> Re
 }
 
 #[test]
-fn optional_hardware_provider_owns_its_today_and_settings_entries() -> Result<(), String> {
+fn optional_hardware_provider_owns_its_weight_and_settings_entries() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
     drop(db);
     let (mut fresh, _) = start_in(Some(dir.path()), Vec::new(), None);
     fresh.wait_for("id:extension-action-log-weight")?;
-    assert!(!fresh.shows("id:extension-action-scale"));
+    fresh.press_ready("id:extension-action-log-weight")?;
+    fresh.wait_for("Save weight")?;
+    assert!(!fresh.shows("id:weight-scales"));
+    fresh.press_ready("task-sheet >> label:Close")?;
+    fresh.wait_for_gone("task-sheet", GONE)?;
     fresh.press_ready("label:Settings")?;
     assert!(!fresh.shows("label:AFU-WL 体脂秤"));
     drop(fresh);
 
     install_optional_fixtures(dir.path(), &[OptionalFixture::AfuWlScale]);
     let (mut enabled, _) = start_in(Some(dir.path()), Vec::new(), None);
-    enabled.wait_for("id:extension-action-scale")?;
+    enabled.wait_for("id:extension-action-log-weight")?;
+    assert!(!enabled.shows("id:extension-action-scale"));
+    enabled.press_ready("id:extension-action-log-weight")?;
+    enabled.wait_for("id:weight-scales >> text:Connect scale")?;
+    enabled.press_ready("task-sheet >> label:Close")?;
+    enabled.wait_for_gone("task-sheet", GONE)?;
     enabled.press_ready("label:Settings")?;
     enabled.press_ready("label:AFU-WL 体脂秤")?;
     enabled.wait_for("id:extension-action-scale")?;
@@ -274,7 +283,11 @@ fn optional_hardware_provider_owns_its_today_and_settings_entries() -> Result<()
     drop(db);
     let (mut disabled, _) = start_in(Some(dir.path()), Vec::new(), None);
     disabled.wait_for("id:extension-action-log-weight")?;
-    assert!(!disabled.shows("id:extension-action-scale"));
+    disabled.press_ready("id:extension-action-log-weight")?;
+    disabled.wait_for("Save weight")?;
+    assert!(!disabled.shows("id:weight-scales"));
+    disabled.press_ready("task-sheet >> label:Close")?;
+    disabled.wait_for_gone("task-sheet", GONE)?;
     disabled.press_ready("label:Settings")?;
     assert!(!disabled.shows("label:AFU-WL 体脂秤"));
     Ok(())

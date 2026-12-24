@@ -55,9 +55,11 @@ function decodeBase64(value: string): number[] {
 }
 // NW_PREVIEW=afu-wl-scale installs the actual signed Store module before navigation.
 async function openScalePage(app: App) {
-  await app.waitFor("id:extension-action-scale");
-  await reveal(app, "id:extension-action-scale", 500);
-  await app.press("id:extension-action-scale");
+  await app.waitFor("id:extension-action-log-weight");
+  await reveal(app, "id:extension-action-log-weight", 500);
+  await app.press("id:extension-action-log-weight");
+  await app.waitFor("text:Connect scale");
+  await app.press("text:Connect scale");
   await app.waitFor("id:scale-panel");
 }
 function hardwareCalls(app: App) {
@@ -764,7 +766,7 @@ test("scale mixed: cancelling a reviewed measurement writes no weight and ignore
   await app.waitFor("id:extension-action-log-weight");
   expect(calls(app, "ble.disconnect").length).toBe(1);
   // The native weight entry remains usable after TSX cancellation.
-  expect(app.shows("id:extension-action-scale")).toBe(true);
+  expect(app.shows("id:extension-action-scale")).toBe(false);
   await app.press("id:extension-action-log-weight");
   await app.waitFor("Save weight");
 }, 30000);

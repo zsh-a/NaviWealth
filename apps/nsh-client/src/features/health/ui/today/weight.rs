@@ -160,7 +160,15 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
             },
             || true,
         ))
-        .child(typed_bmi(day, move || value.with(|v| parse_number(v))));
+        .child(typed_bmi(day, move || value.with(|v| parse_number(v))))
+        .child(
+            (!nested && day == crate::infrastructure::clock::today()).then(move || {
+                when(
+                    move || value.with(|v| initial.with(|start| v == start)),
+                    move || super::body::scale_links(move || close(true)),
+                )
+            }),
+        );
     let actions = Btn::primary()
         .label(|| s().save_weight.into())
         .on_save(save);

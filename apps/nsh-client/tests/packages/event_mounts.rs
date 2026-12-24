@@ -137,7 +137,8 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
 
 fn manage_kinds(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Today")?;
-    tab::press(app, "pane-today", "id:extension-action-manage-trackers")?;
+    tab::press(app, "pane-today", "id:extension-action-tracker-options")?;
+    app.press_ready("id:extension-action-manage-trackers")?;
     app.wait_for("id:extension-action-add-tracker")?;
     Ok(())
 }
@@ -168,7 +169,12 @@ fn bookmarks_update_in_place_on_a_scrolled_expanded_today() -> Result<(), String
         "id:extension-action-nutrition-details",
     )?;
     app.wait_for("id:today-macros")?;
-    tab::press(&mut app, "pane-today", "id:extension-action-sort-trackers")?;
+    tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-tracker-options",
+    )?;
+    app.press_ready("id:extension-action-sort-trackers")?;
     let pin = "label:Pin · 理发";
     let unpin = "label:Unpin · 理发";
     app.wait_for(pin)?;
@@ -256,7 +262,12 @@ fn today_drag_and_pin_persist_without_logging_and_hidden_trackers_log_in_place()
     app.press_ready("Undo")?;
     app.wait_for("text:Undone")?;
 
-    tab::press(&mut app, "pane-today", sort)?;
+    tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-tracker-options",
+    )?;
+    app.press_ready(sort)?;
     let handle = "id:tracker-drag-coffee";
     app.wait_for(handle)?;
     let coffee = app.screen().id(handle)?;
@@ -501,13 +512,12 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     let dir = tempfile::tempdir().unwrap();
     install_optional_fixtures(dir.path(), &[OptionalFixture::Events]);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("id:extension-action-manage-trackers")?;
     tab::press(
         &mut app,
         "pane-today",
-        "id:extension-action-manage-trackers",
+        "id:extension-action-tracker-options",
     )?;
-    action(&mut app, "add-tracker")?;
+    app.press_ready("id:extension-action-new-tracker")?;
     action(&mut app, "template-reading")?;
     app.wait_for("label:Tracker name")?;
     app.press_ready("text:Save tracker")?;
@@ -522,7 +532,7 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     app.press_ready("text:Save record")?;
     app.wait_for("text:23 min")?;
     app.press_ready("label:Back")?;
-    app.press_ready("label:Back")?;
+    app.wait_for("id:today-trackers")?;
     event_records(&mut app)?;
     app.wait_for("text:Manage trackers")?;
     app.press_ready("text:Reading")?;
@@ -570,7 +580,12 @@ fn pinning_a_tracker_keeps_expanded_review_metrics_mounted() -> Result<(), Strin
     };
     let before = mounted(&app);
     app.press_ready("label:Today")?;
-    tab::press(&mut app, "pane-today", "id:extension-action-sort-trackers")?;
+    tab::press(
+        &mut app,
+        "pane-today",
+        "id:extension-action-tracker-options",
+    )?;
+    app.press_ready("id:extension-action-sort-trackers")?;
     tab::press(&mut app, "pane-today", "label:Pin · 理发")?;
     app.wait_for("label:Unpin · 理发")?;
     app.press_ready("label:Review")?;

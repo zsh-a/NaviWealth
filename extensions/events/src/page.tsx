@@ -96,7 +96,7 @@ function Library(props: Actions & NativePageProps & { data: Snapshot }) {
       </View>
       <If
         when={groups().pinned.length}
-        else={<Note>{tr("在「今天 → 排序」中点书签固定常用项目。")}</Note>}
+        else={<Note>{tr("在「今天」长按追踪项目，点书签固定。")}</Note>}
       >
         <SettingsGroup>{rows(() => groups().pinned)}</SettingsGroup>
       </If>

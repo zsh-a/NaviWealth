@@ -177,7 +177,6 @@ pub(super) static STRINGS: Strings = Strings {
     body_fat: "体脂",
     seven_days: "7天",
     body_more: "测量详情",
-    body_missing: "连接体脂秤测量，可补充身体成分。",
     fat_mass: "脂肪量",
     fat_free_mass: "去脂体重",
     muscle_mass: "肌肉量",

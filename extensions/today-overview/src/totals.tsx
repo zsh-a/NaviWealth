@@ -143,17 +143,20 @@ export function Intake(
             />
           </Figure>
         ) : (
-          <View style={{ minHeight: 62, gap: 6 }}>
+          <View style={{ minHeight: 62, gap: 3 }}>
             <DesignText variant="caption" tone="muted">
               {tr("摄入")}
             </DesignText>
-            <DesignText variant="headline" tone="muted">
-              {tr("尚未记录")}
-            </DesignText>
+            <Metric
+              value="—"
+              unit="kcal"
+              scale={props.paired ? "lead" : "report"}
+              accessibilityLabel={tr("尚未记录")}
+            />
           </View>
         )}
-        {goal === null ? (
-          props.level && <View style={{ height: 4 }} />
+        {goal === null || !n ? (
+          (props.level || goal !== null) && <View style={{ height: 4 }} />
         ) : (
           <ProgressTrack ratio={eaten / goal} over={eaten > goal} label={tr("热量目标进度")} />
         )}
@@ -275,9 +278,11 @@ export function Spending(
                   </View>
                 </View>
               ) : (
-                <DesignText variant="headline" tone="muted">
-                  {tr("暂无支出")}
-                </DesignText>
+                <Metric
+                  value={displayAmount("0", "CNY")}
+                  scale={props.paired ? "lead" : "report"}
+                  accessibilityLabel={tr("暂无支出")}
+                />
               )}
             </Figure>
             {s.spending.slice(1).map((item) => (

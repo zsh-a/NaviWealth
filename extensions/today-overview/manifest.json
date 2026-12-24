@@ -1,7 +1,7 @@
 {
   "id": "today-overview",
   "name": "今日总览",
-  "version": "1.0.31",
+  "version": "1.0.34",
   "api": "4",
   "slots": [
     "extension-page"

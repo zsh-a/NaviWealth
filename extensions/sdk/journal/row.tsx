@@ -89,6 +89,7 @@ export function JournalRow(props: {
   row: NaviExtension.RecordRow;
   id: string;
   last: boolean;
+  compact?: boolean;
   actions: ReturnType<typeof useJournalActions>;
   inset?: number;
   /** The date replaces the time rail when this row is all its day holds. */
@@ -155,7 +156,7 @@ export function JournalRow(props: {
   // A slot or payment account distinguishes similar rows. The full description
   // stays available to assistive technology and in the record detail.
   const subtitle = computed(() => {
-    if (kind() !== "meal" && kind() !== "transaction") {
+    if (props.compact || (kind() !== "meal" && kind() !== "transaction")) {
       return "";
     }
     const value = recordSubtitle(props.row, true);
@@ -192,7 +193,7 @@ export function JournalRow(props: {
               flexDirection: "row",
               alignItems: "stretch",
               gap: 9,
-              minHeight: props.day ? 48 : 54,
+              minHeight: props.day || props.compact ? 48 : 54,
             }}
           >
             <If

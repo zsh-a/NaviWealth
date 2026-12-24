@@ -54,13 +54,14 @@ function tasks(s: Pending) {
       label: draft,
       subtitle: s.pending_names.join(tr("、")) || tr("确认后才写入"),
     },
-    s.review_ready && {
-      id: "review",
-      target: "review" as const,
-      icon: "sparkle" as const,
-      label: tr("上周解读待生成"),
-      subtitle: undefined,
-    },
+    s.review_ready &&
+      (s.statement_pending || s.receipt_count > 0 || s.pending_count > 0) && {
+        id: "review",
+        target: "review" as const,
+        icon: "sparkle" as const,
+        label: tr("上周解读待生成"),
+        subtitle: undefined,
+      },
   ].filter((task) => !!task);
 }
 
@@ -74,18 +75,18 @@ export function Attention(props: TodayActions & { summary: Pending; host: boolea
   const total = computed(() => urgent() + own().length + insight());
   const expanded = () => open() && total() > 1;
   const shown = computed(() => (expanded() ? own() : urgent() ? [] : own().slice(0, 1)));
-  // Only unconfirmed records earn the caution tint.
-  const waiting = () => own().some((task) => task.id !== "review");
+  // A weekly reading can accompany a pending task but never occupies the row alone.
+  const waiting = () => urgent() > 0 || own().length > 0;
   return (
     <View
       testID="today-attention"
       style={
         total() > 0
           ? {
-              ...glassStyle(p(), waiting() ? "pending" : "focus"),
+              ...(waiting() ? glassStyle(p(), "pending") : {}),
               marginHorizontal: -8,
               paddingHorizontal: 12,
-              paddingVertical: 4,
+              paddingVertical: waiting() ? 4 : 0,
               flexDirection: expanded() ? "column" : "row",
               alignItems: expanded() ? "stretch" : "center",
               borderRadius: 16,

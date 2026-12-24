@@ -24,6 +24,53 @@ pub(crate) fn log_weight() {
         .set(Some(crate::infrastructure::clock::today()));
 }
 
+/// Only enabled measurement providers can open a scale. The extension still
+/// owns Bluetooth, the reading preview and explicit save confirmation.
+pub(super) fn scale_links(close: impl Fn() + Copy + 'static) -> impl IntoElement {
+    use crate::extension_host as extensions;
+    use navi_extensions::{Permission, Slot};
+    dynamic(move || {
+        let links = extensions::installed()
+            .into_iter()
+            .filter(|ext| {
+                ext.enabled
+                    && ext.manifest().ble.is_some()
+                    && ext.manifest().slots.contains(&Slot::ExtensionPage)
+                    && ext.granted.contains(&Permission::UseBle)
+                    && ext.granted.contains(&Permission::WriteMeasurementDrafts)
+                    && extensions::dependencies_available(&ext.manifest().id)
+            })
+            .collect::<Vec<_>>();
+        if links.is_empty() {
+            return view().into_element();
+        }
+        let single = links.len() == 1;
+        view()
+            .test_id("weight-scales")
+            .children(links.into_iter().map(move |ext| {
+                let id = ext.manifest().id.clone();
+                let label = if single {
+                    copy("Connect scale", "连接体脂秤").to_owned()
+                } else {
+                    ext.manifest().name.clone()
+                };
+                crate::ui::surface::row_button(move || {
+                    close();
+                    if let Err(problem) = crate::shell::nav::open_extension_root(&id) {
+                        show_toast(problem, None);
+                    }
+                })
+                .min_h(px(48.))
+                .child(
+                    text(label)
+                        .typo(Type::Callout)
+                        .text_color(color::accent_ink()),
+                )
+            }))
+            .into_element()
+    })
+}
+
 pub fn body_overview(
     day: Day,
     body_open: Signal<Option<Day>>,
@@ -121,11 +168,7 @@ pub fn body_overview(
                     .text_color(color::muted()),
             )
             .child((!facts.is_empty()).then(|| detail_kit::facts("", facts)))
-            .child((d.metrics.is_none() && d.measurement.is_none()).then(|| {
-                text(|| s().body_missing)
-                    .typo(Type::Subhead)
-                    .text_color(color::muted())
-            }))
+            .child(scale_links(close))
             .child(d.measurement.as_ref().map(|measurement| {
                 nsh_base::collapsible()
                     .open(more)

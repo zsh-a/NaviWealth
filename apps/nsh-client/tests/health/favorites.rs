@@ -90,8 +90,9 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     // The meal goes; the favorite stays.
     app.press_sheet_action("label:Delete meal")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.wait_for("text:Not logged yet")?;
+    app.wait_for("label:Not logged yet")?;
 
+    app.press_ready("id:extension-action-log-meal")?;
     app.press_ready("id:extension-action-favorite-meals")?;
     app.wait_for("text:Favorites")?;
     app.wait_for("text:Edit")?;
@@ -123,7 +124,7 @@ fn a_favorite_outlives_its_meal_and_logs_with_one_tap() -> Result<(), String> {
     );
 
     app.press_ready("Undo")?;
-    app.wait_for("text:Not logged yet")?;
+    app.wait_for("label:Not logged yet")?;
     assert!(stored_meals(dir.path()).is_empty());
     drop(app);
 
@@ -232,6 +233,7 @@ fn removing_a_favorite_preserves_the_scrolled_strip_and_neighboring_tiles() -> R
         navi_health::store::save_favorite(&db, &favorite).unwrap();
     }
     let (mut app, _) = start_in(Some(dir.path()), pasta_today(), None);
+    app.press_ready("id:extension-action-log-meal")?;
     app.press_ready("id:extension-action-favorite-meals")?;
     app.wait_for("id:favorites")?;
     app.press_ready("text:Edit")?;

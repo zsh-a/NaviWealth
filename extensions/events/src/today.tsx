@@ -9,6 +9,7 @@ import {
   DesignText,
   dragHaptic,
   duration,
+  IconMenu,
   Note,
   palette,
   pressed,
@@ -203,6 +204,7 @@ function QuickRow(props: {
   tracker: Tracker;
   data: Snapshot;
   open: () => void;
+  sort?: () => void;
 }) {
   const current = computed(() => {
     const data = props.data;
@@ -218,6 +220,7 @@ function QuickRow(props: {
           " · ",
         )}
         onPress={props.open}
+        onLongPress={props.sort}
         style={{
           flex: 1,
           minWidth: 0,
@@ -300,21 +303,43 @@ export function Contribution(props: NativePageProps) {
             <View style={{ flex: 1, minWidth: 0 }}>
               <DesignText variant="headline">{tr("日常追踪")}</DesignText>
             </View>
-            {canSort() && (
+            {sorting() ? (
               <Action
                 id="sort-trackers"
-                label={sorting() ? tr("完成") : tr("排序")}
+                label={tr("完成")}
                 variant="inline"
                 disabled={saving()}
-                run={() => sorting.set(!sorting())}
+                run={() => sorting.set(false)}
               />
-            )}
-            {!sorting() && (
-              <Action
-                id="manage-trackers"
-                label={tr("管理")}
-                variant="inline"
-                run={() => open(NativePages.openExtension(props.extension))}
+            ) : (
+              <IconMenu
+                id="tracker-options"
+                icon="more"
+                label={tr("追踪选项")}
+                items={[
+                  {
+                    id: "new-tracker",
+                    label: tr("新建追踪"),
+                    icon: "plus",
+                    run: () =>
+                      open(
+                        command(props.extension, props.scope, {
+                          type: "open-page",
+                          route: "new-tracker",
+                          params: {},
+                        }),
+                      ),
+                  },
+                  ...(canSort()
+                    ? [{ id: "sort-trackers", label: tr("排序"), run: () => sorting.set(true) }]
+                    : []),
+                  {
+                    id: "manage-trackers",
+                    label: tr("管理"),
+                    icon: "settings",
+                    run: () => open(NativePages.openExtension(props.extension)),
+                  },
+                ]}
               />
             )}
           </View>
@@ -328,6 +353,7 @@ export function Contribution(props: NativePageProps) {
                   <QuickRow
                     extension={props.extension}
                     tracker={tracker()}
+                    sort={canSort() ? () => sorting.set(true) : undefined}
                     data={data()}
                     open={() =>
                       open(

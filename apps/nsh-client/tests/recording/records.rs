@@ -42,7 +42,7 @@ fn moving_a_saved_meal_changes_its_day_in_records() -> Result<(), String> {
     app.wait_for_gone("task-sheet", GONE)?;
 
     // Today keeps only today's meal.
-    app.wait_for("id:extension-action-all-today-records >> text:Day details (1)")?;
+    app.wait_for("label:Day details (1)")?;
     let kept = stored_meals(dir.path());
     let rice = kept
         .iter()

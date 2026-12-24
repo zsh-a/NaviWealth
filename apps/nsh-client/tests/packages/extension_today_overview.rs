@@ -348,9 +348,9 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:HK$12.34")?;
     app.wait_for("label:/Body metrics.*Latest weight · 2026-12-04/")?;
     app.wait_for("text:70.5 kg")?;
-    app.wait_for("text:/Body fat 25.0%/")?;
+    app.wait_for("text:25.0%")?;
     app.wait_for("text:/7h\\s0m/")?;
-    app.wait_for("text:/1,800\\skcal/")?;
+    app.wait_for("id:extension-action-wearable")?;
     assert!(!app.shows("text:49 bpm"));
     assert!(!app.shows("text:1,234"));
     assert!(!app.shows("id:extension-action-garmin-settings"));
@@ -384,7 +384,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     app.wait_for("text:¥74.04")?;
     app.wait_for("text:Expenses: 7")?;
     // Today previews recent entries without repeating the current weight.
-    app.wait_for("id:extension-action-all-today-records >> text:All (10)")?;
+    app.wait_for("id:extension-action-all-today-records >> text:All")?;
     app.wait_for("id:extension-action-latest-record")?;
     app.wait_for("id:extension-action-previous-record")?;
     app.wait_for("id:extension-action-earlier-record")?;
@@ -396,9 +396,9 @@ export function Contribution(props){const value=data(props);return view(()=>{con
         "text:¥74.04",
         "text:70.5 kg",
         "id:extension-action-body",
-        "text:/Body fat 25.0%/",
+        "text:25.0%",
         "text:/7h\\s0m/",
-        "text:/1,800\\skcal/",
+        "id:extension-action-wearable",
         "id:extension-action-all-today-records",
     ] {
         let layout = app.screen().layout(selector)?.unwrap();
@@ -419,7 +419,7 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     assert!(!app.shows("Yesterday only"));
     app.press_ready("label:Back")?;
     app.wait_for("id:native-today-overview")?;
-    app.wait_for("id:extension-action-all-today-records >> text:All (10)")?;
+    app.wait_for("id:extension-action-all-today-records >> text:All")?;
     ready(&mut app, "all-today-records")?;
     app.wait_for("id:native-records-record-day")?;
     app.press_ready("Expense today-7")?;
@@ -455,7 +455,10 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     // A linked device does not give the core tab implicit sync or device
     // navigation commands. Its recorded sleep and expenditure remain useful.
     app.wait_for("text:/7h\\s0m/")?;
-    app.wait_for("text:/1,800\\skcal/")?;
+    tab::press(&mut app, "pane-today", "id:extension-action-wearable")?;
+    app.wait_for("task-sheet >> text:/1,800/")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     assert!(!app.shows("id:extension-action-garmin"));
     assert!(!app.shows("id:extension-action-sync-garmin"));
     assert!(network.requests().is_empty());

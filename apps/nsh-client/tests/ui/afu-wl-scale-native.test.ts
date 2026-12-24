@@ -13,13 +13,10 @@ test("Installed AFU-WL provider renders in both appearances", async () => {
       storage: { "fixture.settings": JSON.stringify({ height_cm: 170, birth_date: "2003-01-01", sex: "male" }) },
       host: { params: { testMode: true } },
     });
-    await app.waitFor("id:extension-action-scale");
-    try {
-      await app.scroll("id:extension-action-scale", 500);
-    } catch (error) {
-      if (!String(error).includes("cannot scroll by")) throw error;
-    }
-    await app.press("id:extension-action-scale");
+    await app.waitFor("id:extension-action-log-weight");
+    await app.press("id:extension-action-log-weight");
+    await app.waitFor("text:连接体脂秤");
+    await app.press("text:连接体脂秤");
     await app.waitFor("id:scale-panel");
     await app.screenshot(`.nsh/afu-wl-scale-${colorScheme}-measurement.png`);
     await app.back();

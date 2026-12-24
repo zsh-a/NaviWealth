@@ -141,7 +141,7 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
                     .tabular_nums()
                     .text_color(color::ink()),
                 )
-                .child(note(item.detail.clone())),
+                .child((!home).then(|| note(item.detail.clone()))),
         )
         .child(dynamic(move || {
             icon(
@@ -154,6 +154,7 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
                 color::muted(),
             )
         }));
+    let detail = item.detail.clone();
     let basis = item.basis.clone();
     let target = item.target.clone();
     let rows = item.evidence.clone();
@@ -181,34 +182,49 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
                 Target::Days => copy("Done", "看完了"),
             };
             let target = target.clone();
-            let count = rows.len();
+            // The report owns the full statistical evidence. Keep non-report
+            // sources reachable even when Today is the only drill-down.
+            let report = home && matches!(target, Target::Report(_));
+            let count = if report { 0 } else { rows.len() };
             view()
                 .gap_1()
-                .child(
+                .child(home.then(|| note(detail.clone())))
+                .child((!report).then(|| {
                     view()
                         .gap_1()
-                        .children(basis.lines().map(|line| note(line.into()))),
-                )
-                .children(rows.iter().enumerate().map(|(i, (day, value))| {
-                    let day = *day;
-                    let line = format!("{day} · {value}");
-                    when(
-                        move || i < limit.get(),
-                        move || {
-                            row_button(move || nav::open_records_day(day, nav::RecordsFocus::All))
-                                .min_h(px(46.))
-                                .px_0()
-                                .child(
-                                    text(line.clone())
-                                        .typo(Type::Subhead)
-                                        .text_color(color::body())
-                                        .tabular_nums()
-                                        .flex_1(),
-                                )
-                                .child(icon(Icon::ChevronRight, 14., color::muted()))
-                        },
-                    )
+                        .children(basis.lines().map(|line| note(line.into())))
                 }))
+                .children(
+                    rows.iter()
+                        .take(count)
+                        .enumerate()
+                        .map(|(i, (day, value))| {
+                            let day = *day;
+                            let line = format!("{day} · {value}");
+                            when(
+                                move || i < limit.get(),
+                                move || {
+                                    row_button(move || {
+                                        nav::open_records_day(day, nav::RecordsFocus::All)
+                                    })
+                                    .min_h(px(46.))
+                                    .px_0()
+                                    .child(
+                                        text(line.clone())
+                                            .typo(Type::Subhead)
+                                            .text_color(color::body())
+                                            .tabular_nums()
+                                            .flex_1(),
+                                    )
+                                    .child(icon(
+                                        Icon::ChevronRight,
+                                        14.,
+                                        color::muted(),
+                                    ))
+                                },
+                            )
+                        }),
+                )
                 .child(when(
                     move || limit.get() < count,
                     move || {

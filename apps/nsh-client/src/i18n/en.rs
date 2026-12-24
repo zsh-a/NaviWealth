@@ -177,7 +177,6 @@ pub(super) static STRINGS: Strings = Strings {
     body_fat: "Body fat",
     seven_days: "7d",
     body_more: "Measurement details",
-    body_missing: "Measure with your scale to add body composition.",
     fat_mass: "Fat mass",
     fat_free_mass: "Fat-free mass",
     muscle_mass: "Muscle mass",

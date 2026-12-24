@@ -1,10 +1,9 @@
 {
   "id": "afu-wl-scale",
   "name": "AFU-WL 体脂秤",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "api": "4",
   "slots": [
-    "today-cards",
     "settings",
     "extension-page"
   ],

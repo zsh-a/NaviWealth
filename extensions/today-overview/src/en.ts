@@ -6,8 +6,6 @@ export const en: Readonly<Record<string, string>> = {
   "19s0urq": "Quick expense",
   // 核对草稿
   rsnaqq: "Review draft",
-  // 记一笔
-  fop1or: "Add record",
   // %{meals} 餐饮食记录
   mwhqgm: "Meals: %{meals}",
   // 热量目标进度
@@ -139,10 +137,18 @@ export const en: Readonly<Record<string, string>> = {
   zptj5v: "%{v} kcal left",
   // 最近记录
   "65xz29": "Recent records",
-  // 全部 (%{total})
-  "1d1oo0v": "All (%{total})",
   // 上周解读待生成
   "1f0gaj3": "Last week's reading is ready to generate",
   // 另有 %{n} 条
   "10fc2ee": "%{n} more",
+  // 全部
+  q6w6ul: "All",
+  // 描述餐食
+  rbzzhf: "Describe a meal",
+  // 记体重
+  "101sj5n": "Weight",
+  // 记支出
+  "1etojgu": "Expense",
+  // 记饮食
+  "1ra4w2s": "Meal",
 };
