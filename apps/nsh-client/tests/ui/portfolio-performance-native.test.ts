@@ -1,4 +1,4 @@
-import { open, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 
 async function portfolio(fixture: string) {
   const app = await open("../..", {
@@ -26,9 +26,15 @@ test("Contributions and daily profit", async () => {
   await app.waitFor("id:extension-control-returns-impact");
   await app.scroll("id:native-asset-history", 490);
   await app.wait(350);
+  await app.waitFor("text:时间加权收益率");
+  await app.screenshot(".nsh/returns.png");
+  const annualized = "text:资金加权年化收益率";
+  expect(app.shows(annualized)).toBe(false);
+  await tap("id:extension-action-performance-details");
+  await app.waitFor(annualized);
+  await tap("id:extension-action-performance-details");
   await tap("id:extension-control-returns-impact");
   await app.waitFor("text:期末集中度");
-  await app.scroll("id:native-asset-history", 260);
   await app.screenshot(".nsh/contributors.png");
   await tap("id:extension-control-returns-days");
   await app.waitFor("id:profit-selected");
@@ -41,10 +47,11 @@ test("Allocation target validation and drift", async () => {
   const { app, tap } = await portfolio("investment-bars");
   await tap("id:extension-action-asset-analysis");
   await app.waitFor("id:extension-action-targets");
+  await app.scroll("id:pane-assets", 490);
+  await app.wait(350);
   await tap("id:extension-action-targets");
   await tap("id:extension-action-target-edit");
   await app.waitFor("id:target-cn_a");
-  await app.scroll("id:pane-assets", 490);
   const weight = "id:target-us_stock";
   await app.type("id:target-cn_a", "80");
   await app.type(weight, "25");
@@ -59,4 +66,25 @@ test("Allocation target validation and drift", async () => {
   await tap("id:extension-action-targets");
   await tap("id:extension-action-targets");
   await app.waitFor("text:/目标 80.0%/");
+}, 150000);
+
+test("The selected movement convention follows the holding chart", async () => {
+  const { app, tap } = await portfolio("investment-bars");
+  const menu = "id:extension-action-asset-tools";
+  const change = "id:extension-action-change-convention";
+  for (const label of ["切换为绿涨红跌", "切换为单色涨跌"]) {
+    await tap(menu);
+    await app.waitFor(`text:${label}`);
+    await tap(change);
+    await app.waitFor(change, { state: "gone" });
+  }
+  await app.scroll("id:pane-assets", 360);
+  await app.wait(350);
+  await tap("id:extension-action-holding-0");
+  await app.waitFor("id:price-bar");
+  await app.waitFor("id:price-inspector");
+  await app.screenshot(".nsh/price-mono.png");
+  await app.back();
+  await tap(menu);
+  await app.waitFor("text:切换为红涨绿跌");
 }, 150000);

@@ -4,9 +4,15 @@ import { tr } from "../copy";
 import { selectionHaptic } from "./haptics";
 import { Stack } from "./layout";
 import { pressed } from "./motion";
-import { DesignText, palette } from "./primitives";
+import { DesignText, palette, type Tone, toneColor } from "./primitives";
 
-export type HeatPoint = { day: string; value: number | null; label?: string; caution?: boolean };
+export type HeatPoint = {
+  day: string;
+  value: number | null;
+  label?: string;
+  caution?: boolean;
+  tone?: Tone;
+};
 function sunday() {
   return !locale().toLowerCase().startsWith("zh") && localeSettings().firstDayOfWeek === 7;
 }
@@ -59,9 +65,12 @@ export function Heatmap(props: {
                       : undefined
                   }
                   accessibilityLabel={`${point.day} ${point.label ?? (point.value === null ? tr("未记录") : `${point.value} ${props.unit}`)}`}
+                  accessibilityState={{ selected: props.selected === point.day }}
                   disabled={point.value === null && !props.marks?.includes(point.day)}
                   onPress={() => {
-                    selectionHaptic();
+                    if (props.selected !== point.day) {
+                      selectionHaptic();
+                    }
                     props.onDay(point.day);
                   }}
                   style={{
@@ -84,9 +93,10 @@ export function Heatmap(props: {
                       bottom: 0,
                       left: 0,
                       borderRadius: 6,
-                      backgroundColor:
-                        point.caution ||
-                        (props.goal != null && point.value != null && point.value > props.goal)
+                      backgroundColor: point.tone
+                        ? toneColor(colors(), point.tone)
+                        : point.caution ||
+                            (props.goal != null && point.value != null && point.value > props.goal)
                           ? colors().caution
                           : colors().accent,
                       opacity:

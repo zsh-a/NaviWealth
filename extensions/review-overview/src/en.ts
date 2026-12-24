@@ -560,8 +560,6 @@ export const en: Readonly<Record<string, string>> = {
     "By meal date. Each bill is split by diners, then by linked meals, before refunds. Unlinked meals are excluded.",
   // 按日核对
   "13869i0": "Check by day",
-  // 仅有部分记录
-  "1ee1anq": "Partial logs only",
   // 三餐覆盖日均摄入
   uaz3iz: "Average on three-meal days",
   // 三餐 %{full} 天 · 部分 %{partial} 天 · 未记 %{missing} 天

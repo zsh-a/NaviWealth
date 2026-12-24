@@ -59,6 +59,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.waitFor("id:extension-sparkline");
   await app.waitFor("id:trend-inspector");
   const stable = chartFrame(app, "id:trend-inspector");
+  const stableHeader = chartFrame(app, "id:extension-action-asset-analysis");
   const chart = app.layout("id:trend-inspector");
   expect(chart?.width).toBeGreaterThan(100);
   // The default point is the latest valuation. A horizontal scrub visits the
@@ -71,6 +72,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.waitFor("text:Start of range");
   expect(!!app.layout("id:extension-action-hero-comparison")).toBe(false);
   await app.waitFor("id:asset-current >> text:Current assets");
+  stableHeader();
   await app.press("id:extension-action-hero-full-history");
   await app.waitFor("id:native-asset-history");
   const historyDay = async (date: string, amount: string) => {
@@ -139,6 +141,11 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   const rates = "id:extension-action-tool-exchange-rates";
   await app.waitFor("id:extension-action-asset-tools");
   await app.press("id:extension-action-asset-tools");
+  await app.waitFor("text:Use green for gains");
+  await app.press("id:extension-action-change-convention");
+  await app.waitUntil(() => !app.shows(rates));
+  await app.press("id:extension-action-asset-tools");
+  await app.waitFor("text:Use neutral P&L colors");
   await app.waitFor(rates);
   await app.press(rates);
   await app.waitFor("id:native-valuation-rates");

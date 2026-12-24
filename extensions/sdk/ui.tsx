@@ -38,6 +38,7 @@ export { DisclosureChevron, duration, pressed, Reveal, reflowOnChange } from "./
 export {
   DesignIcon,
   DesignText,
+  fieldStyle,
   type IconName,
   palette,
   type TextRole,

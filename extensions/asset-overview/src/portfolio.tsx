@@ -363,6 +363,11 @@ export function PortfolioPage(
       </If>
       <If when={!hidden() && data().has_values}>
         <AllocationOverview
+          historical={
+            !!inspection() &&
+            inspection()?.key === props.history?.period &&
+            inspection()?.day !== data().day
+          }
           scope={props.scope}
           data={data()}
           expanded={props.analysis}

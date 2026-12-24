@@ -170,9 +170,10 @@ pub fn records(
                     .child(match record {
                         Record::Meal {
                             payment: Some(link),
+                            day,
                             ..
                         } => Some(
-                            payment_review(link, index, editable, live, input, error)
+                            payment_review(link, *day, index, editable, live, input, error)
                                 .into_element(),
                         ),
                         Record::Meal {
@@ -363,6 +364,7 @@ fn payment_picker(
 
 fn payment_review(
     link: &crate::features::dining::PaymentProposal,
+    meal_day: navi_health::meal::Day,
     index: usize,
     editable: bool,
     live: Signal<Draft>,
@@ -379,11 +381,10 @@ fn payment_review(
         .purchase()
         .map(|(unit, paid)| currency::format(paid, unit))
         .unwrap_or_default();
-    let mut detail = format!(
-        "{} · {}",
-        copy("Linked payment", "关联付款"),
-        link.entry.at.date()
-    );
+    let mut detail = copy("Linked payment", "关联付款").to_string();
+    if link.entry.at.date() != meal_day.0 {
+        detail.push_str(&format!(" · {}", link.entry.at.date()));
+    }
     if link.diners > 1 {
         detail.push_str(&format!(" · {} {}", link.diners, copy("diners", "人分摊")));
     }
@@ -905,7 +906,13 @@ fn record_view(
             ..
         } => {
             let total = navi_health::nutrition::total(&estimate.foods);
-            let estimate_hint = if estimate.foods.len() > 1 {
+            let single = estimate.foods.len() == 1;
+            let same_name = single
+                && estimate
+                    .title
+                    .as_deref()
+                    .is_some_and(|title| title.trim() == estimate.foods[0].name.trim());
+            let estimate_hint = if estimate.foods.len() > 1 || same_name {
                 let grams = estimate.foods.iter().map(|food| food.grams).sum();
                 format!("{} g · {}", format::grams(grams), s().estimate_hint)
             } else {
@@ -950,17 +957,18 @@ fn record_view(
                         .tabular_nums()
                         .text_color(color::muted())
                 }))
-                .children(estimate.foods.iter().map(|food| {
-                    line(
-                        food.name.clone(),
+                .children(estimate.foods.iter().filter(|_| !same_name).map(|food| {
+                    let grams = format!("{} g", format::grams(food.grams));
+                    let value = if single {
+                        grams
+                    } else {
                         format!(
-                            "{} g · {} {}",
-                            format::grams(food.grams),
+                            "{grams} · {} {}",
                             format::kcal(food.amount().kcal),
                             s().kcal
-                        ),
-                        false,
-                    )
+                        )
+                    };
+                    line(food.name.clone(), value, false)
                 }))
                 .child((estimate.skipped > 0).then(|| {
                     text(s().skipped(estimate.skipped))

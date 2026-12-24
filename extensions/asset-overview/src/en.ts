@@ -273,8 +273,6 @@ export const en: Readonly<Record<string, string>> = {
   "1i5c00i": "Maximum drawdown",
   // 同期单价涨跌 · 折合人民币，未复权
   "1nxjp3": "Price change · CNY, unadjusted",
-  // 组合
-  "1bvr8ch": "Portfolio",
   // 组合与同期单价涨跌
   "17j2beo": "Portfolio vs. price change",
   // 余额走势
@@ -518,8 +516,6 @@ export const en: Readonly<Record<string, string>> = {
   "130wgdb": "Could not save. Edit the targets again.",
   // 配置目标
   wk5ri1: "Allocation targets",
-  // 填写目标占比，留空表示不设目标。
-  oqynvv: "Enter target percentages. Leave blank to remove a target.",
   // 保存
   "1c3mapc": "Save",
   // 取消
@@ -530,4 +526,14 @@ export const en: Readonly<Record<string, string>> = {
   "1bte00h": "%{n} pp",
   // 设置目标占比
   "16ismf2": "Set target weights",
+  // 未设
+  y6bjg9: "None",
+  // 收起
+  gk08uy: "Collapse",
+  // 对比标的
+  "6hnyer": "Compare",
+  // 更多指标
+  h3ojnt: "More metrics",
+  // 区间不足一年，年化收益率可能放大短期波动。
+  "1eul18p": "Annualizing periods under a year can magnify short-term moves.",
 };

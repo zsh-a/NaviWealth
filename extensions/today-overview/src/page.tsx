@@ -446,6 +446,7 @@ export function Page(props: NativePageProps) {
           <If when={!!total()}>
             <Button
               testID="extension-action-all-today-records"
+              accessibilityLabel={tr("当日明细 (%{total})", { total: total() ?? 0 })}
               onPress={() => action("day-records")}
               style={{
                 minHeight: 48,
@@ -470,7 +471,9 @@ export function Page(props: NativePageProps) {
                   <DesignText variant="caption" tone={preview().length ? "muted" : "accent"}>
                     {preview().length > 0 && (total() ?? 0) > preview().length
                       ? tr("全部 (%{total})", { total: total() ?? 0 })
-                      : tr("当日明细 (%{total})", { total: total() ?? 0 })}
+                      : preview().length
+                        ? String(total())
+                        : tr("当日明细 (%{total})", { total: total() ?? 0 })}
                   </DesignText>
                   <DesignIcon icon="chevron" size={15} tone="muted" />
                 </View>

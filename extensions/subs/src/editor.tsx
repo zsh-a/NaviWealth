@@ -5,11 +5,11 @@ import {
   DateField,
   DesignText,
   FocusBand,
+  fieldStyle,
   Note,
   outcomeHaptic,
   palette,
   Tabs,
-  textStyle,
 } from "naviwealth-sdk/ui";
 import { signal, View } from "nsh";
 import { Input } from "nsh/base";
@@ -64,17 +64,6 @@ export function Editor(
   const candidate = bill?.status === "candidate";
   const inactive = bill?.state === "paused" || bill?.state === "ignored";
   const title = !bill ? tr("新增计划") : candidate ? tr("确认固定支出") : tr("编辑计划");
-  const fieldStyle = () => ({
-    ...textStyle("body"),
-    minHeight: 48,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
-    backgroundColor: p().track,
-    color: p().ink,
-    placeholderColor: p().muted,
-    caretColor: p().accentInk,
-  });
   function failed(message: string) {
     outcomeHaptic(false);
     problem.set(message);
@@ -222,7 +211,7 @@ export function Editor(
           maxLength={80}
           placeholder={tr("例如房租、工资、信用卡")}
           onChange={(e) => name.set(e.value)}
-          style={fieldStyle()}
+          style={fieldStyle(p())}
         />
       </View>
       <View style={{ gap: 6 }}>
@@ -233,7 +222,8 @@ export function Editor(
           maxLength={16}
           placeholder="0.00"
           onChange={(e) => amount.set(e.value)}
-          style={{ ...fieldStyle(), fontVariant: ["tabular-nums"] }}
+          keyboardType="decimal-pad"
+          style={fieldStyle(p(), true)}
         />
       </View>
       {!bill?.payee && (

@@ -201,9 +201,20 @@ export function draw(
       const ink =
         row.close === row.open ? colors.muted : row.close > row.open ? colors.gain : colors.loss;
       cx.fillStyle = ink;
-      cx.fillRect(at - 0.5, y(row.high), 1, Math.max(1, y(row.low) - y(row.high)));
       const top = y(Math.max(row.open, row.close));
-      cx.fillRect(at - body / 2, top, body, Math.max(1, y(Math.min(row.open, row.close)) - top));
+      const bottom = y(Math.min(row.open, row.close));
+      // In monochrome, rising candles are hollow and falling candles solid.
+      if (colors.gain === colors.loss && row.close > row.open && body > 2 && bottom - top > 2) {
+        cx.fillRect(at - 0.5, y(row.high), 1, top - y(row.high));
+        cx.fillRect(at - 0.5, bottom, 1, y(row.low) - bottom);
+        cx.strokeStyle = ink;
+        cx.beginPath();
+        cx.rect(at - body / 2, top, body, bottom - top);
+        cx.stroke();
+      } else {
+        cx.fillRect(at - 0.5, y(row.high), 1, Math.max(1, y(row.low) - y(row.high)));
+        cx.fillRect(at - body / 2, top, body, Math.max(1, bottom - top));
+      }
       if (drawn.volume > 0 && row.volume > 0) {
         const tall = Math.max(1, (row.volume / drawn.volume) * VOLUME_HEIGHT);
         cx.globalAlpha = 0.5;

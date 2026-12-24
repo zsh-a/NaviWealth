@@ -13,10 +13,10 @@ import {
   Action,
   DesignText,
   DisclosureChevron,
+  fieldStyle,
   Note,
   palette,
   pressed,
-  textStyle,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { Canvas, computed, signal, View } from "nsh";
@@ -162,6 +162,7 @@ export function AllocationOverview(props: {
   expanded: boolean;
   toggle: () => void;
   canAnalyze: boolean;
+  historical: boolean;
 }): JSX.Element {
   const p = palette();
   const allocation = () => props.data.allocation;
@@ -183,34 +184,38 @@ export function AllocationOverview(props: {
   return (
     <Stack gap={8}>
       <If when={canExpand()}>
-        <View
-          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+        <Button
+          testID="extension-action-asset-analysis"
+          accessibilityLabel={tr("分析")}
+          accessibilityState={{ expanded: props.expanded }}
+          onPress={props.toggle}
+          activeStyle={pressed("row")}
+          style={{
+            minHeight: p().touch,
+            minWidth: p().touch,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 4,
+            backgroundColor: "transparent",
+          }}
         >
-          <DesignText variant="headline">
-            {current() || hasDebt() ? tr("资产分布") : tr("净资产变动")}
-          </DesignText>
-          <Button
-            testID="extension-action-asset-analysis"
-            accessibilityLabel={tr("分析")}
-            accessibilityState={{ expanded: props.expanded }}
-            onPress={props.toggle}
-            activeStyle={pressed("row")}
-            style={{
-              minHeight: p().touch,
-              minWidth: p().touch,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 4,
-              backgroundColor: "transparent",
-            }}
-          >
+          <View testID={props.historical ? "asset-current" : undefined}>
+            <DesignText variant="headline">
+              {props.historical
+                ? tr("当前资产")
+                : current() || hasDebt()
+                  ? tr("资产分布")
+                  : tr("净资产变动")}
+            </DesignText>
+          </View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <DesignText variant="subhead" tone="accent">
               {tr("分析")}
             </DesignText>
             <DisclosureChevron expanded={props.expanded} size={15} />
-          </Button>
-        </View>
+          </View>
+        </Button>
       </If>
       <If when={hasDebt()}>
         <BalanceSheet
@@ -380,7 +385,6 @@ function Targets(props: {
             when={!edit()}
             else={
               <Stack gap={6}>
-                <Caption text={tr("填写目标占比，留空表示不设目标。")} />
                 <Each of={keys()} key={(key) => key}>
                   {(key) => (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -393,7 +397,7 @@ function Targets(props: {
                       <Input
                         testID={`target-${key()}`}
                         accessibilityLabel={`${sliceLabel(key())} %`}
-                        placeholder="—"
+                        placeholder={tr("未设")}
                         maxLength={5}
                         value={edit()?.values[key()] ?? ""}
                         onChange={(e) => {
@@ -402,17 +406,8 @@ function Targets(props: {
                             edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
                           }
                         }}
-                        style={{
-                          ...textStyle("body"),
-                          minHeight: 46,
-                          width: 90,
-                          paddingHorizontal: 10,
-                          borderRadius: 12,
-                          backgroundColor: p().track,
-                          color: p().ink,
-                          placeholderColor: p().muted,
-                          caretColor: p().accentInk,
-                        }}
+                        keyboardType="decimal-pad"
+                        style={{ ...fieldStyle(p(), true), width: 96 }}
                       />
                       <DesignText>%</DesignText>
                     </View>

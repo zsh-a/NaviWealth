@@ -376,24 +376,7 @@ export function PortfolioTotals(
             run={historyRange(props.period, data().day)}
           />
         )}
-        {past() && (
-          <Stack gap={8} testID="asset-current">
-            <Hairline />
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "baseline",
-                justifyContent: "space-between",
-                gap: 6,
-              }}
-            >
-              <DesignText variant="headline">{tr("当前资产")}</DesignText>
-              <Caption text={civilDate(data().day, undefined, true)} />
-            </View>
-          </Stack>
-        )}
-        {!past() && unverified() && (
+        {unverified() && (
           <Caption text={tr("合计含未核对账户的账面变动。核对余额后估算更准确。")} />
         )}
         {partial() && (

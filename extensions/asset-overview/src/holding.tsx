@@ -25,6 +25,7 @@ import { signal } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 import { chartSource, PriceSources } from "./price-sources";
 import { type PriceCursor, PriceView, type PriceWindow, usePriceCursor } from "./price-view";
 
@@ -47,6 +48,7 @@ const MARKETS: Partial<Record<string, string>> = {
 
 /** What the owner holds, or what a closed position left behind. */
 function Position(props: { data: Detail }): JSX.Element {
+  const movement = useMovement();
   const items = () => {
     const { data } = props;
     const { holding } = data;
@@ -54,12 +56,7 @@ function Position(props: { data: Detail }): JSX.Element {
     const signed = (label: string, minor: string, share?: string | null) => ({
       label,
       value: `${displayAmount(minor, currency, true)}${share ? ` · ${percentTenths(share)}` : ""}`,
-      tone:
-        BigInt(minor) > 0n
-          ? ("gain" as const)
-          : BigInt(minor) < 0n
-            ? ("loss" as const)
-            : ("muted" as const),
+      tone: movement(minor),
     });
     const income =
       BigInt(data.dividends_minor) === 0n

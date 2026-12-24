@@ -4,6 +4,7 @@ import { formatMillionths } from "naviwealth-sdk/money";
 import { Action, palette } from "naviwealth-sdk/ui";
 import { Canvas, View } from "nsh";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 import { draw, PRICE_HEIGHT, type PriceMark, VOLUME_HEIGHT } from "./price-canvas";
 import { type PriceWindowProps, scale, usePriceViewport } from "./price-viewport";
 
@@ -17,6 +18,7 @@ export function PricePlot(
   },
 ) {
   const colors = palette();
+  const movement = useMovement();
   const viewport = usePriceViewport(props);
   const { rows, width, input, drawn, selected, moved, candles, step, latest, plot } = viewport;
   return (
@@ -35,7 +37,7 @@ export function PricePlot(
             draw(cx, {
               ...value,
               drawn: shape,
-              colors: colors(),
+              colors: { ...colors(), gain: colors()[movement(1n)], loss: colors()[movement(-1n)] },
               scale: scale(),
               total: width(),
               marks: props.marks,

@@ -22,6 +22,7 @@ import { Canvas, computed, fontScale, locale, type Signal, signal, View } from "
 import { Button } from "nsh/base";
 import { periodStart } from "./history";
 import { tr } from "./i18n";
+import { useMovement } from "./movement";
 import type { PriceMark } from "./price-canvas";
 import { PricePlot, plotHeight } from "./price-plot";
 
@@ -148,6 +149,7 @@ function Quote(props: {
   data: Series | undefined;
   inspected: Sample | undefined;
 }) {
+  const movement = useMovement();
   const change = () => {
     const { holding, data, inspected, today } = props;
     const points = data?.points ?? [];
@@ -209,7 +211,6 @@ function Quote(props: {
             <Metric
               scale="display"
               testID="price-value"
-              tone={change()?.tone === "muted" ? undefined : change()?.tone}
               value={displayPrice(price() ?? "0", props.holding.currency)}
             />
           </ReadoutSlot>
@@ -229,7 +230,9 @@ function Quote(props: {
                       fit
                       variant="subhead"
                       numeric
-                      tone={value?.tone ?? "muted"}
+                      tone={movement(
+                        value?.tone === "gain" ? 1n : value?.tone === "loss" ? -1n : 0n,
+                      )}
                       testID="price-change"
                     >
                       {value ? `${value.amount} ${value.percent}` : "—"}

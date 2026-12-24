@@ -141,15 +141,13 @@ function cards({ finance, health, selection, previous: priorSpan }: MetricSummar
         value: avg === undefined ? undefined : energy(avg),
         coverage: current.logged_days ? coverage(current, daily.length) : undefined,
         note:
-          avg === undefined
+          avg === undefined || !current.three_meal_days
             ? null
-            : !current.three_meal_days
-              ? tr("仅有部分记录")
-              : goal !== null && current.three_meal_days === daily.length
-                ? comparison(avg - goal, " kcal", tr("较目标"))
-                : previous.three_meal_average && comparableIntake(health, priorSpan)
-                  ? comparison(avg - previous.three_meal_average.kcal, " kcal", versus)
-                  : null,
+            : goal !== null && current.three_meal_days === daily.length
+              ? comparison(avg - goal, " kcal", tr("较目标"))
+              : previous.three_meal_average && comparableIntake(health, priorSpan)
+                ? comparison(avg - previous.three_meal_average.kcal, " kcal", versus)
+                : null,
         points: daily.map(({ day, kcal: v }) => ({
           day,
           value: v,

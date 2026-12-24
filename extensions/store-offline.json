@@ -103,14 +103,14 @@
       },
       "description_en": "Reserve upcoming charges in your budget and forecast cash flow from confirmed expenses, income and card repayments.",
       "description_zh": "按实际扣款日预留预算，结合收入和信用卡还款计划，查看未来 7 天或 30 天的现金流。",
-      "version": "1.0.16",
+      "version": "1.0.17",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "subs-1.0.16-7b3cd17ff6ffd7520f86073e709c83aec54e79502fc71ba1c86e523a68377413.nshpkg",
-      "root": "F4Rx29Mee57ESChBy50JPCpspCbVPh8tj/f1PoCnD2Y=",
-      "bytes": 21860,
-      "sha256": "7b3cd17ff6ffd7520f86073e709c83aec54e79502fc71ba1c86e523a68377413"
+      "package": "subs-1.0.17-5f302646149a967dec53bfbd2e75c98647cd8348e74e890e72ab160df978c789.nshpkg",
+      "root": "RSf5wWMAgbYzHdxXKj0Uc1cPq0rh1xEZaQ/SAR9tXVo=",
+      "bytes": 21920,
+      "sha256": "5f302646149a967dec53bfbd2e75c98647cd8348e74e890e72ab160df978c789"
     }
   ]
 }

@@ -3,7 +3,7 @@ import { context } from "nsh";
 export type Convention = "red" | "green" | "mono";
 export const ConventionContext = context<() => Convention>(() => "red");
 
-/** Preserve the sign regardless of the overview's color convention. */
+/** Preserve the sign regardless of the asset color convention. */
 export function useMovement() {
   const mode = ConventionContext();
   return (amount: string | bigint | null) => {
