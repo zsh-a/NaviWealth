@@ -126,12 +126,12 @@ fn today_and_review_use_the_shared_average_at_large_text() -> Result<(), String>
     app.press_ready("Connect")?;
     app.wait_for("text:Connected")?;
     close_garmin_credentials(&mut app)?;
-    app.wait_for("text:/7h 32m/")?;
+    app.wait_for("text:/7h\\s32m/")?;
     let nodes = app.screen().layout_nodes();
     let content = nodes
         .iter()
         .filter_map(|n| n.text.as_ref())
-        .find(|t| t.text.text.starts_with("7d −0.7 kg · "))
+        .find(|t| t.text.text.as_str() == "7d −0.7 kg")
         .unwrap();
     let mut full_text = (*content.text).clone();
     full_text.max_lines = 0;
@@ -303,15 +303,15 @@ fn longest_weight_never_squeezes_health_summary_at_narrow_width_or_large_text() 
     app.press_ready("Connect")?;
     app.wait_for("text:Connected")?;
     close_garmin_credentials(&mut app)?;
-    app.wait_for("text:/7h 32m/")?;
+    app.wait_for("text:/7h\\s32m/")?;
     for scale in [1.0, 1.3, 1.8] {
         app.set_viewport(Size::new(Points(320.0), Points(1000.0)))?;
         app.set_environment("font scale", |e| e.font_scale = scale)?;
         app.wait_for("id:extension-action-body >> text:400.0 kg")?;
         for selector in [
             "id:extension-action-body >> text:400.0 kg",
-            "text:/7h 32m/",
-            "text:/2,314 kcal/",
+            "text:/7h\\s32m/",
+            "text:/2,314\\skcal/",
         ] {
             let layout = app.screen().layout(selector)?.unwrap();
             assert!(!layout.hidden, "{selector} at {scale}");

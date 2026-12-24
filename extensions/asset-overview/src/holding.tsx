@@ -160,10 +160,10 @@ function HoldingPage(props: {
   };
   const quote = () => {
     const p = props.cursor.point();
-    if (p) {
+    const { quote_day: day, quote_source: source, price_scaled: price } = holding();
+    if (p && (p.day !== day || p.source !== source || p.price_scaled !== price)) {
       return `${chartSource(p.source)} · ${dated(p.day)}`;
     }
-    const { quote_day: day, quote_source: source } = holding();
     if (day === null) {
       return tr("尚无报价");
     }

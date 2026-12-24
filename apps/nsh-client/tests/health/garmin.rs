@@ -246,7 +246,7 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
     app.wait_for("text:Connected")?;
     assert_eq!(stored_secret(&storage).as_deref(), Some("GCDC-test-key"));
     close_garmin_credentials(&mut app)?;
-    app.wait_for("text:/7h 32m/")?;
+    app.wait_for("text:/7h\\s32m/")?;
     let requests = stub.requests();
     assert!(requests.iter().any(|r| r.method == "POST"));
     assert!(requests.iter().all(|r| r.url.starts_with(GARMIN_CN)));
@@ -298,8 +298,8 @@ fn a_garmin_key_connects_in_its_region_and_brings_todays_numbers() -> Result<(),
         storage.entries().into_iter().collect(),
         Some(quiet.clone()),
     );
-    app.wait_for("text:/7h 32m/")?;
-    app.wait_for("text:/2,314 kcal/")?;
+    app.wait_for("text:/7h\\s32m/")?;
+    app.wait_for("text:/2,314\\skcal/")?;
     assert!(quiet.requests().is_empty());
     Ok(())
 }
@@ -326,7 +326,7 @@ fn an_existing_garmin_connection_backfills_energy_for_the_last_thirty_days() -> 
         prefs("GCDC-test-key", json!({"region":"china","last_sync_ms":0})),
         Some(stub.clone()),
     );
-    app.wait_for("text:/2,314 kcal/")?;
+    app.wait_for("text:/2,314\\skcal/")?;
     let start = today().plus_days(-29);
     assert!(stub.requests().iter().any(|request| {
         request.url.contains("/v2/dailysummaries?")

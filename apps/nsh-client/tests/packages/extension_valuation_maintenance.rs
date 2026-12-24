@@ -275,7 +275,9 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     app.wait_for("Alpha Fund")?;
     app.press_ready("Alpha Fund")?;
     app.wait_for("id:native-assets-holding")?;
-    app.wait_for("id:price-value >> text:¥13")?;
+    // The manual quote values the holding; both charts follow the linked market.
+    app.wait_for("id:price-value >> text:¥12")?;
+    app.wait_for("text:¥130.00")?;
     assert!(!app.shows("text:Beta Fund"));
     action(&mut app, "holding-more")?;
     action(&mut app, "holding-update-price")?;
@@ -307,6 +309,7 @@ fn standalone_valuation_provider_scrolls_exact_records_and_native_rate_task() ->
     let year = "id:extension-control-price-period-year";
     app.press_ready("id:extension-action-price-toggle")?;
     app.wait_for(year)?;
+    app.wait_for("id:price-value >> text:¥12")?;
     assert!(!app.shows(weekly));
     app.press_ready(year)?;
     for selected in [weekly, year, weekly] {
