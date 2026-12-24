@@ -42,6 +42,8 @@ A worker indexes current heads with FTS5 and 256-dimensional [Model2Vec embeddin
 2. Prefer combined keyword and semantic evidence. Composer suggestions require stronger evidence than explicit search. Similar but nonidentical wording can mean a correction. Leave conflicting suggestions unchecked. Exclude each unchecked revision from lookup, not the rest of the index. A queued follow-up inherits exclusions, not attached observations. Scope, expiry and pause still apply.
 3. Reject stale results after cancellation, date changes, a new run or snapshot replacement. Edits, deletion and restore discard the derived index.
 
+Tool discovery can retrieve context independently of the composer, including for image-only turns. The model supplies task terms; the phone adds the related skill title, if any, and applies the suggestion threshold to approved text memories. The search uses the running topic, exclusions and revision receipts of the original turn, not the topic currently on screen. Pausing memory disables this lookup.
+
 ## Defaults and overlaps
 
 Only selected, unexpired rules apply. Topic-specific reply style outranks the global default. The composer offers spending exclusions regardless of the wording of the question. The host applies them when calculating a new spending report or proposing a plan with spending steps. It does not automatically send their memory text with every question. A selected report keeps its displayed filters. Explicit `exclude` or `reset` overrides defaults. Search alone cannot change a calculation. Manually editing the text removes its rule.

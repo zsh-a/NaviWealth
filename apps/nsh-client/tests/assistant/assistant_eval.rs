@@ -522,6 +522,11 @@ fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
             "memory_search",
             json!({"query":"coffee budget"}),
         ),
+        Reply::Tool(
+            "task-exclusion",
+            "find_actions",
+            json!({"scope":"tools","query":"propose_record","task":"coffee budget"}),
+        ),
         Reply::Text("First answer."),
         Reply::Text("Second answer."),
     ]);
@@ -556,7 +561,7 @@ fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
     assert!(!first.to_string().contains("coffee budget is 250"));
     assert!(first["tools"].to_string().contains("memory_search"));
     assert!(
-        !provider.requests()[1]
+        !provider.requests()[2]
             .to_string()
             .contains("coffee budget is 250")
     );
@@ -567,11 +572,11 @@ fn turn_context_respects_deselection_and_requires_opt_in_for_private_baselines()
     app.press_ready("id:turn-source-1")?;
     app.press_ready("id:turn-context-done")?;
     app.wait_for("text:Included with this message · 2")?;
-    assert_eq!(provider.requests().len(), 2);
+    assert_eq!(provider.requests().len(), 3);
     app.press_ready("label:Send message")?;
     app.wait_for("text:Second answer.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    let second = provider.requests()[2]["messages"].to_string();
+    let second = provider.requests()[3]["messages"].to_string();
     assert!(second.contains("coffee budget is 250"));
     assert!(second.contains("576 kcal"));
     assert!(!second.contains("18.0 g"));
@@ -855,6 +860,75 @@ fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -
     app.press_ready("text:Steps that failed · 1")?;
     app.wait_for("text:2/2 · Finished planned steps")?;
     assert_eq!(provider.requests().len(), 6);
+    Ok(())
+}
+
+#[test]
+fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let memory = "公司食堂称重餐食，每100克4元，按支出金额计算重量。";
+    let skill = "按食堂单价分配菜品重量。";
+    let proposal = json!({"text":"18 / 4 × 100 g","records":[{
+        "kind":"meal","day":today(),"slot":"lunch","images":[1],
+        "weighed_portion":{"amount":"18.00","price":"4","basis_grams":100},
+        "meal":{"title":"Lunch","foods":[
+            {"name":"Rice","grams":120,"per_100g":{"kcal":130,"protein":2,"carbs":28,"fat":0}},
+            {"name":"Greens","grams":80,"per_100g":{"kcal":30,"protein":2,"carbs":4,"fat":1}}
+        ]}
+    }]});
+    let provider = Provider::new(vec![
+        Reply::Tool("save", "propose_memory", json!({"text":memory})),
+        Reply::Text("Review memory."),
+        Reply::Tool(
+            "skill",
+            "propose_skill",
+            json!({"title":"食堂称重餐食","prompt":skill}),
+        ),
+        Reply::Text("Review skill."),
+        Reply::Tool("premature", "propose_record", proposal.clone()),
+        Reply::Tool(
+            "discover",
+            "find_actions",
+            json!({"scope":"tools","query":"propose_record","task":"公司食堂 午餐 餐食 称重 单价"}),
+        ),
+        Reply::Tool("meal", "propose_record", proposal),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Save the cafeteria price.")?;
+    app.wait_for("Review memory.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Save memory")?;
+    app.wait_for("Memory saved")?;
+    send(&mut app, "Save a skill for lunch.")?;
+    app.wait_for("Review skill.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.press_ready("text:Save skill")?;
+    app.wait_for("text:Saved in Plans")?;
+    picks_a_photo(&mut app);
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
+    app.wait_for("label:Remove photo")?;
+    app.press_ready("label:Send message")?;
+    app.wait_for("Review before saving")?;
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 7);
+    let discovery = requests[6]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool" && m["tool_call_id"] == "discover")
+        .unwrap();
+    let result: Value = serde_json::from_str(discovery["content"].as_str().unwrap()).unwrap();
+    assert_eq!(result["related_skill"]["prompt"], skill);
+    assert_eq!(result["related_memories"][0]["text"], memory);
+    assert!(stored_meals(dir.path()).is_empty());
+    app.press_ready("text:Confirm and save")?;
+    app.wait_for("Saved 1 record")?;
+    let meals = stored_meals(dir.path());
+    assert_eq!(meals.len(), 1);
+    assert_eq!(meals[0]["foods"][0]["grams"], 270.0);
+    assert_eq!(meals[0]["foods"][1]["grams"], 180.0);
     Ok(())
 }
 

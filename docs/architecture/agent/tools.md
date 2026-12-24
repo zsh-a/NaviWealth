@@ -148,7 +148,11 @@ Tap a button to open the native screen. The account editor starts with the propo
 
 ## Skills use the same tools as chat
 
-A skill is a reusable message. Create one in Plans, customize a built-in, or review a `propose_skill` preview. Pin a saved skill in the current conversation to Today. Opening it fills an empty composer. Edit the text before Send. Pinning, opening, restoring and saving never run the skill.
+A skill is a reusable message and a source of guidance for matching tasks. Create one in Plans, customize a built-in, or review a `propose_skill` preview. Pin a saved skill in the current conversation to Today. Opening it fills an empty composer. Edit the text before Send. Pinning, opening, restoring and saving never run the skill.
+
+The request includes up to 24 saved titles from the current topic. Pass a short description in `find_actions.task` independently of the tool filter, for example `{"scope":"tools","query":"propose_record","task":"食堂 午餐 称重 单价"}`. The host can return one related saved skill and up to three [related memories](memory.md). This is context, not a new request or permission. For photos, describe the task from the images before proposing records, even if the message has no text.
+
+For foods sharing one weight price, a meal record may include `"weighed_portion":{"amount":"18.00","price":"4.00","basis_grams":100}`. Supply just the applicable food amount and price in the same major currency. The host scales the estimated food weights to 450 g before computing nutrients. Omit the field for explicit weights or mixed pricing. No payment is created or linked by this field.
 
 All conversations, including skills and retries, use the same live tool registry. The host resolves installed extensions, active grants, memory settings and pending drafts when preparing a request. The title and instructions never restrict the tool set. Older saved skill tool lists are ignored. Missing extensions do not block chat.
 

@@ -383,6 +383,27 @@ impl Food {
     }
 }
 
+/// Scale relative edible weights to a shared total. Round cumulative
+/// boundaries so the portions still add up to the measured tenths of a gram.
+pub fn allocate_grams(weights: &[f64], tenths: u32) -> Option<Vec<f64>> {
+    if weights.is_empty() || !weights.iter().copied().all(valid_grams) {
+        return None;
+    }
+    let total: f64 = weights.iter().sum();
+    let mut cumulative = 0.0;
+    let mut previous = 0.0;
+    weights
+        .iter()
+        .map(|weight| {
+            cumulative += weight;
+            let end = (cumulative / total * f64::from(tenths)).round();
+            let grams = (end - previous) / 10.0;
+            previous = end;
+            valid_grams(grams).then_some(grams)
+        })
+        .collect()
+}
+
 /// Whether `grams` is a weight a food may have.
 pub fn valid_grams(grams: f64) -> bool {
     grams.is_finite() && grams > 0.0 && grams <= MAX_GRAMS
@@ -406,6 +427,15 @@ pub fn extras_complete<'a>(foods: impl IntoIterator<Item = &'a Food>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn portions_preserve_total_and_food_limits() {
+        assert_eq!(
+            super::allocate_grams(&[1., 1., 1.], 1000),
+            Some(vec![33.3, 33.4, 33.3])
+        );
+        assert_eq!(super::allocate_grams(&[0., 1.], 100), None);
+        assert_eq!(super::allocate_grams(&[1.], 50001), None);
+    }
     use super::*;
 
     fn food(grams: f64, per_100g: Nutrients) -> Food {

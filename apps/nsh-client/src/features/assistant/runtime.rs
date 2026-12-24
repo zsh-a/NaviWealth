@@ -252,7 +252,8 @@ async fn drive(
     model_identity: (String, String),
 ) {
     let _guard = CancelOnDrop(cancel.clone());
-    let dispatch = Dispatch {
+    let mut dispatch = Dispatch {
+        task_loaded: false,
         segment: &session_id,
         generation,
         cancel: &cancel,
@@ -299,6 +300,7 @@ async fn drive(
                     }
                 };
                 if text.is_some() {
+                    dispatch.task_loaded = false;
                     progress.new_reply = true;
                 }
                 let _ = reply.send(text);

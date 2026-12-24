@@ -424,6 +424,17 @@ pub(super) fn assemble(
     });
     let mut prompt = assistant_tools::system_prompt();
     let workspace = studio::workspace();
+    if !workspace.skills.is_empty() {
+        context["saved_skill_titles"] = json!(
+            workspace
+                .skills
+                .iter()
+                .rev()
+                .take(24)
+                .map(|s| &s.current.name.title)
+                .collect::<Vec<_>>()
+        );
+    }
     let mut allow_search = !workspace.pause_memory;
     if let Some(selection) = &owner.turn_context {
         if allow_search {

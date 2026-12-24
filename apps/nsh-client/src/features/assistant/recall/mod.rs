@@ -397,17 +397,31 @@ fn matches<'a>(
     Ok(hits.into_iter().map(|x| x.0).collect())
 }
 
-pub async fn search(
+pub(super) enum Lookup<'a> {
+    Task(String),
+    Search(&'a Value),
+}
+
+pub(super) async fn search(
     session: &str,
-    args: &Value,
+    lookup: Lookup<'_>,
     generation: u64,
     cancel: &CancellationToken,
 ) -> Result<Value, String> {
-    let query = args["query"]
-        .as_str()
-        .ok_or("invalid_tool_arguments")?
-        .trim()
-        .to_owned();
+    let automatic = matches!(lookup, Lookup::Task(_));
+    let (query, offset, limit, budget) = match lookup {
+        Lookup::Task(query) => (query, 0, MAX_RELATED, 6_000),
+        Lookup::Search(args) => (
+            args["query"]
+                .as_str()
+                .ok_or("invalid_tool_arguments")?
+                .trim()
+                .to_owned(),
+            assistant_tools::offset(args)?,
+            20,
+            24_000,
+        ),
+    };
     if query.len() > 2000 {
         return Err("invalid_tool_arguments".into());
     }
@@ -416,7 +430,6 @@ pub async fn search(
     }
     let thread = local(|c| store::thread_for_session(c, session))?.ok_or("thread_missing")?;
     // The owner can open a different thread while the original turn is running.
-    let offset = assistant_tools::offset(args)?;
     let (owner, excluded) = state()
         .with_untracked(|s| {
             let running = s.sessions.iter().find(|item| item.id == session)?;
@@ -435,22 +448,25 @@ pub async fn search(
     let version = snapshot.1.clone();
     let stop = cancel.clone();
     let (value, ids) = blocking(move || -> Result<_, String> {
-        let hits = matches(&snapshot, &query, &thread, day, &stop, false, &excluded)?;
+        let hits = matches(&snapshot, &query, &thread, day, &stop, automatic, &excluded)?;
         let total = hits.len();
         let mut used = 0;
         let items: Vec<_> = hits
             .into_iter()
             .skip(offset)
-            .take(20)
+            .take(limit)
             .take_while(|m| {
                 used += m.text.len();
-                used <= 24_000
+                used <= budget
             })
             .collect();
         let ids = items
             .iter()
             .map(|m| m.receipt_id().to_owned())
             .collect::<Vec<_>>();
+        if automatic {
+            return Ok((json!(items), ids));
+        }
         Ok((
             json!({"memories":items,"matching_count":total,"truncated":total>offset+items.len(),
                 "next_offset":(offset+items.len()<total).then(||offset+items.len())}),
@@ -495,6 +511,24 @@ mod tests {
             through: None,
         }
     }
+    #[test]
+    fn meal_task_finds_an_existing_instruction_without_a_saved_skill() {
+        let preference = item("餐食记录需要自动根据支出金额自动计算重量");
+        let rows = Memories(
+            vec![item("每月分析投资收益"), preference.clone()].into(),
+            Default::default(),
+        );
+        let hits = suggest(
+            &rows,
+            "午餐 餐食 称重 单价",
+            "main",
+            "2026-12-12".parse().unwrap(),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(hits, [preference]);
+    }
+
     #[test]
     fn semantic_review_is_limited_to_matching_policies_and_explicit_choices() {
         let day: Day = "2026-12-12".parse().unwrap();

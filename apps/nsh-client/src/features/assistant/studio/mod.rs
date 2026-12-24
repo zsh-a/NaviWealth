@@ -318,7 +318,9 @@ pub fn workspace() -> Rc<Workspace> {
 }
 
 // A run may finish while the owner is browsing a different topic.
-pub(super) fn run_workspace(segment: &str) -> Result<(String, Workspace), String> {
+pub(in crate::features::assistant) fn run_workspace(
+    segment: &str,
+) -> Result<(String, Workspace), String> {
     local(|c| {
         let thread = store::thread_for_session(c, segment)?.ok_or("thread_missing")?;
         let workspace = store::workspace(c, &thread)?;

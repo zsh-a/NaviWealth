@@ -755,6 +755,46 @@ pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
 
 /// Only conversation tools can attach a journal entry. Never parse a
 /// transaction provided by a model or extend the extension import schema.
+/// Resolve the optional pricing basis before capture parses the foods, so
+/// review, corrections and nutrient totals all see the same edible weights.
+fn weigh_portion(row: &mut Value, basis: Value) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Basis {
+        amount: String,
+        price: String,
+        basis_grams: u16,
+    }
+    let basis: Basis = serde_json::from_value(basis).map_err(|_| "invalid_portion")?;
+    if row["kind"] != "meal" || !(1..=1000).contains(&basis.basis_grams) {
+        return Err("invalid_portion".into());
+    }
+    let positive = |s: &str| {
+        navi_finance::money::parse(s, false)
+            .filter(|&n| n > 0)
+            .map(i128::from)
+            .ok_or("invalid_portion")
+    };
+    let price = positive(&basis.price)?;
+    let numerator = positive(&basis.amount)? * i128::from(basis.basis_grams) * 10;
+    let tenths = u32::try_from((numerator + price / 2) / price).map_err(|_| "invalid_portion")?;
+    let foods = row
+        .pointer_mut("/meal/foods")
+        .and_then(Value::as_array_mut)
+        .ok_or("invalid_portion")?;
+    let weights = foods
+        .iter()
+        .map(|f| f["grams"].as_f64())
+        .collect::<Option<Vec<_>>>()
+        .ok_or("invalid_portion")?;
+    let portions =
+        navi_health::nutrition::allocate_grams(&weights, tenths).ok_or("invalid_portion")?;
+    for (food, grams) in foods.iter_mut().zip(portions) {
+        food["grams"] = json!(grams);
+    }
+    Ok(())
+}
+
 fn apply_records(
     value: &Value,
     draft: &mut Draft,
@@ -778,6 +818,12 @@ fn apply_records(
         .iter_mut()
         .enumerate()
     {
+        if let Some(basis) = row
+            .as_object_mut()
+            .and_then(|o| o.remove("weighed_portion"))
+        {
+            weigh_portion(row, basis)?;
+        }
         let Some(link) = row
             .as_object_mut()
             .and_then(|o| o.remove("existing_payment"))
