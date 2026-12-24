@@ -15,6 +15,14 @@ struct Queue {
     pending: VecDeque<Job>,
 }
 
+impl Attempt {
+    fn delays(&self, key: &str, period: Period, now: i64) -> bool {
+        self.key == key
+            && self.fresh(now)
+            && (self.failed || (self.rows == 0 && self.from == period.from && self.to == period.to))
+    }
+}
+
 impl Queue {
     fn retire_binding(&mut self, security: &str) {
         let belongs =
@@ -82,10 +90,7 @@ impl Queue {
             }
             // Two distinct holdings can share the same market listing and therefore the same bars.
             let key = job.instrument.key();
-            if recent
-                .iter()
-                .any(|a| a.key == key && a.failed && a.fresh(now))
-            {
+            if recent.iter().any(|a| a.delays(&key, job.period, now)) {
                 self.pending.push_back(job);
                 continue;
             }
@@ -147,7 +152,7 @@ pub(crate) fn price_status(id: &str) -> Option<market::RateStatus> {
     if let Some(a) = last.filter(|a| a.failed) {
         return Some(market::RateStatus::Failed(a.at * 1000));
     }
-    if queued {
+    if queued && !last.is_some_and(|a| a.rows == 0) {
         return Some(market::RateStatus::Loading);
     }
     last.map(|a| {
@@ -229,13 +234,16 @@ fn submit(from: Date, to: Date, interactive: bool, plan: impl FnOnce(Period, u64
         let mut jobs = plan(Period { from, to }, market::generation());
         let now = Timestamp::now();
         jobs.retain_mut(|job| {
-            job.period.to = job.period.to.min(yesterday);
-            if let Instrument::Security(b) = &job.instrument {
-                let Some(closed) = last_finished_day(b, now) else {
-                    return false;
-                };
-                job.period.to = job.period.to.min(closed);
-            }
+            let through = match &job.instrument {
+                Instrument::Security(b) => {
+                    let Some(session) = navi_finance::market::Session::for_market(&b.market) else {
+                        return false;
+                    };
+                    session.through(now)
+                }
+                Instrument::Rate(_) => yesterday,
+            };
+            job.period.to = job.period.to.min(through);
             job.period.from <= job.period.to
         });
         let recent = attempts();
@@ -264,7 +272,7 @@ pub(crate) fn observe_retries() {
                 let key = job.instrument.key();
                 recent
                     .iter()
-                    .filter(|a| a.key == key && a.failed && a.fresh(now))
+                    .filter(|a| a.delays(&key, job.period, now))
                     .map(|a| a.at.saturating_add(RETRY_SECS))
                     .max()
                     .unwrap_or(now)
@@ -322,6 +330,12 @@ fn download(job: &Job, today: Date) -> Result<Observations, String> {
     }
 }
 
+fn awaiting_publication(market: &str, day: Date, now: Timestamp) -> bool {
+    navi_finance::market::Session::for_market(market).is_some_and(|session| {
+        (0..3600).contains(&(now.as_second() - session.close(day).as_second()))
+    })
+}
+
 async fn run_job(job: &Job, fetch: fn(&Job, Date) -> Result<Observations, String>) {
     let Period { from, to } = job.period;
     let query = job.clone();
@@ -335,8 +349,12 @@ async fn run_job(job: &Job, fetch: fn(&Job, Date) -> Result<Observations, String
     {
         return;
     }
+    let mut awaiting_close = false;
     let saved = match (result, &job.instrument) {
         (Ok(Ok(Observations::Bars(rows))), Instrument::Security(binding)) => {
+            awaiting_close = rows.last().is_none_or(|r| r.day < to)
+                && awaiting_publication(&binding.market, to, Timestamp::now())
+                && market::live_bar(&binding.security).is_some_and(|bar| bar.day == to);
             db::with(|c| store::save_bars(c, binding, &rows, Timestamp::now()))
                 .and_then(Result::ok)
                 .map(|n| (rows.len(), n))
@@ -373,7 +391,22 @@ async fn run_job(job: &Job, fetch: fn(&Job, Date) -> Result<Observations, String
         global::<Queue>().update(|q| q.pending.push_back(job.clone()));
         log::warn!("history: {key} {from}–{to} update failed");
     }
-    record_fetch(&key, from, to, rows, failed);
+    if awaiting_close && !failed {
+        // A partial success must not cache the missing tail for six hours.
+        // Retry only that day using the existing foreground retry deadline.
+        if from < to {
+            record_fetch(&key, from, to.yesterday().unwrap(), rows, false);
+        }
+        record_fetch(&key, to, to, 0, false);
+        queue.update(|q| {
+            q.pending.push_back(Job {
+                period: Period { from: to, to },
+                ..job.clone()
+            })
+        });
+    } else {
+        record_fetch(&key, from, to, rows, failed);
+    }
     if let Instrument::Rate(c) = job.instrument {
         market::set_rate_status(c, Some((from, to)), status);
     }
@@ -553,6 +586,50 @@ mod tests {
         );
         assert_eq!(q.next(1, &recent, 801), Some(rate(Currency::HKD, entire)));
         assert!(q.next(1, &recent, 801).is_none());
+    }
+
+    #[test]
+    fn missing_close_waits_one_retry_interval_without_blocking_earlier_history() {
+        let tail = interval("2026-12-23", "2026-12-23");
+        let session = Instrument::Security(catalog::SecurityBinding {
+            security: "fund".into(),
+            market: "us_stock".into(),
+            symbol: "AAPL".into(),
+            currency: "USD".into(),
+        });
+        let day = tail.to;
+        assert!(awaiting_publication(
+            "us_stock",
+            day,
+            "2026-12-23T21:05:00Z".parse().unwrap()
+        ));
+        assert!(!awaiting_publication(
+            "us_stock",
+            day,
+            "2026-12-23T22:05:00Z".parse().unwrap()
+        ));
+        let recent = [Attempt {
+            key: session.key(),
+            from: day,
+            to: day,
+            at: 500,
+            rows: 0,
+            failed: false,
+        }];
+        let job = Job {
+            instrument: session,
+            period: tail,
+            epoch: 1,
+        };
+        let older = Job {
+            period: interval("2026-12-01", "2026-12-22"),
+            ..job.clone()
+        };
+        let mut queue = Queue::default();
+        queue.pending.extend([job.clone(), older.clone()]);
+        assert_eq!(queue.next(1, &recent, 501), Some(older));
+        assert!(queue.next(1, &recent, 799).is_none());
+        assert_eq!(queue.next(1, &recent, 800), Some(job));
     }
 
     #[test]

@@ -153,37 +153,23 @@ async fn get(http: &reqwest::Client, url: String) -> Result<String, String> {
     }
     Err("history unavailable".into())
 }
-fn last_finished_day(binding: &catalog::SecurityBinding, now: Timestamp) -> Option<Date> {
-    let zone = if binding.market == "us_stock" {
-        "America/New_York"
-    } else {
-        "Asia/Shanghai"
-    };
-    now.to_zoned_datetime(jiff::tz::TimeZone::get(zone).ok()?)
-        .date()
-        .yesterday()
-        .ok()
-}
-
 fn fetch_bar(
     b: &catalog::SecurityBinding,
     from: Date,
     to: Date,
 ) -> Result<Vec<store::DailyBar>, String> {
     let client = market::client()?;
-    let to = to.min(last_finished_day(b, Timestamp::now()).ok_or("market date unavailable")?);
-    if from > to {
-        return Ok(vec![]);
-    }
     client.runtime.block_on(async {
- let mut request=provider::request_symbol(b).map_err(|e|e.to_string())?;
- if b.market=="us_stock" {
- let raw=get(&client.http,format!("https://qt.gtimg.cn/q={request}")).await?;
- request=provider::us_request_symbol(b,&raw).map_err(|e|e.to_string())?;
- }
- let raw=get(&client.http,format!("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={request},day,{from},{to},400,")).await?;
- provider::tencent(b,&request,&raw,from,to,Timestamp::now()).map_err(|e|e.to_string())
- })
+        let mut request = provider::request_symbol(b).map_err(|e| e.to_string())?;
+        if b.market == "us_stock" {
+            let raw = get(&client.http, format!("https://qt.gtimg.cn/q={request}")).await?;
+            request = provider::us_request_symbol(b, &raw).map_err(|e| e.to_string())?;
+        }
+        let end = provider::request_end(b, to);
+        let url = format!("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param={request},day,{from},{end},400,");
+        let raw = get(&client.http, url).await?;
+        provider::tencent(b, &request, &raw, from, to, Timestamp::now()).map_err(|e| e.to_string())
+    })
 }
 fn fetch_fx(
     currency: Currency,

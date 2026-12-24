@@ -28,6 +28,16 @@ pub fn us_request_symbol(b: &SecurityBinding, raw: &str) -> Result<String, Error
     let id = fields.split('~').nth(2).ok_or(Error::Invalid)?;
     Ok(format!("us{id}"))
 }
+/// Tencent can omit the newest US session when it equals the requested
+/// end date. Request one extra civil day, never admit it to the archive.
+pub fn request_end(b: &SecurityBinding, to: Date) -> Date {
+    if b.market == "us_stock" {
+        to.tomorrow().unwrap_or(to)
+    } else {
+        to
+    }
+}
+
 pub fn tencent(
     b: &SecurityBinding,
     request: &str,
@@ -92,10 +102,13 @@ pub fn tencent(
             .ok_or(Error::Invalid)?
             .parse()
             .map_err(|_| Error::Invalid)?;
-        if day < from || day > to || previous.is_some_and(|p| day <= p) {
+        if day < from || day > request_end(b, to) || previous.is_some_and(|p| day <= p) {
             return Err(Error::Invalid);
         }
         previous = Some(day);
+        if day > to {
+            continue;
+        }
         let units = |i: usize| {
             crate::holdings::parse_units(a[i].as_str().ok_or(Error::Invalid)?).ok_or(Error::Invalid)
         };

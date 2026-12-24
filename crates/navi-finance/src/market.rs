@@ -130,21 +130,66 @@ pub(crate) fn tencent_us_id_matches(symbol: &str, id: &str) -> bool {
     )
 }
 
-/// Strict Tencent HK/US boundary. Display names are deliberately ignored (GBK).
+/// Regular trading sessions in exchange-local time.
+pub struct Session {
+    pub zone: jiff::tz::TimeZone,
+    /// Local trading windows, including the provider's publication delay.
+    pub windows: &'static [(i8, i8, i8, i8)],
+}
+
+impl Session {
+    pub fn for_market(market: &str) -> Option<Self> {
+        let (zone, windows): (_, &'static [_]) = match market {
+            "cn_a" => ("Asia/Shanghai", &[(9, 30, 11, 35), (13, 0, 15, 5)]),
+            "hk_stock" => ("Asia/Hong_Kong", &[(9, 30, 12, 5), (13, 0, 16, 15)]),
+            "us_stock" => ("America/New_York", &[(9, 30, 16, 5)]),
+            _ => return None,
+        };
+        Some(Self {
+            zone: jiff::tz::TimeZone::get(zone).ok()?,
+            windows,
+        })
+    }
+
+    pub fn close(&self, day: Date) -> Timestamp {
+        let (_, _, h, m) = self.windows.last().unwrap();
+        day.at(*h, *m, 0, 0)
+            .to_zoned_datetime(self.zone.clone())
+            .expect("regular market close")
+            .timestamp()
+    }
+
+    /// Calendar upper bound only: never synthesize a bar on a holiday.
+    pub fn through(&self, at: Timestamp) -> Date {
+        let day = at.to_zoned_datetime(self.zone.clone()).date();
+        if at >= self.close(day) && !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
+            day
+        } else {
+            day.saturating_sub(jiff::Span::new().days(1))
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Observation {
+    pub quote: MarketQuote,
+    pub live: Option<crate::history::DailyBar>,
+}
+
 pub fn parse_tencent(
     binding: &catalog::SecurityBinding,
     raw: &str,
     fetched_at: Timestamp,
 ) -> Result<MarketQuote, Error> {
-    binding.validate().map_err(|_| Error::Invalid)?;
-    let request = match binding.market.as_str() {
-        "hk_stock" => format!(
-            "hk{}",
-            hong_kong_code(&binding.symbol).ok_or(Error::Invalid)?
-        ),
-        "us_stock" => format!("us{}", binding.symbol),
-        _ => return Err(Error::Invalid),
-    };
+    Ok(observation(binding, raw, fetched_at)?.quote)
+}
+
+pub fn observation(
+    binding: &catalog::SecurityBinding,
+    raw: &str,
+    fetched_at: Timestamp,
+) -> Result<Observation, Error> {
+    let request = crate::history_provider::request_symbol(binding).map_err(|_| Error::Invalid)?;
     let prefix = format!("v_{request}=\"");
     let data = raw
         .trim()
@@ -153,45 +198,94 @@ pub fn parse_tencent(
         .ok_or(Error::Invalid)?;
     let fields: Vec<_> = data.split('~').collect();
     let field = |i| fields.get(i).copied().ok_or(Error::Invalid);
-    let (currency, zone) = if binding.market == "hk_stock" {
+    let china = binding.market == "cn_a";
+    let currency = if china {
+        if field(2)? != binding.symbol {
+            return Err(Error::Invalid);
+        }
+        "CNY"
+    } else if binding.market == "hk_stock" {
         if field(0)? != "100"
             || field(2)? != hong_kong_code(&binding.symbol).ok_or(Error::Invalid)?
         {
             return Err(Error::Invalid);
         }
-        (field(75)?, "Asia/Hong_Kong")
+        field(75)?
     } else {
         if field(0)? != "200" || !tencent_us_id_matches(&binding.symbol, field(2)?) {
             return Err(Error::Invalid);
         }
-        (field(35)?, "America/New_York")
+        field(35)?
     };
     if currency != binding.currency {
         return Err(Error::Invalid);
     }
-    let local: jiff::civil::DateTime = field(30)?
-        .replace('/', "-")
-        .replace(' ', "T")
-        .parse()
-        .map_err(|_| Error::Invalid)?;
+    let local: jiff::civil::DateTime = if china {
+        jiff::civil::DateTime::strptime("%Y%m%d%H%M%S", field(30)?).map_err(|_| Error::Invalid)?
+    } else {
+        field(30)?
+            .replace('/', "-")
+            .replace(' ', "T")
+            .parse()
+            .map_err(|_| Error::Invalid)?
+    };
+    let session = Session::for_market(&binding.market).ok_or(Error::Invalid)?;
     let observed_at = local
-        .to_zoned_datetime(jiff::tz::TimeZone::get(zone).map_err(|_| Error::Invalid)?)
+        .to_zoned_datetime(session.zone)
         .map_err(|_| Error::Invalid)?
         .timestamp();
+    let price = crate::holdings::parse_units(field(3)?).ok_or(Error::Invalid)?;
+    let previous_close_only = china
+        && (price == 0
+            || (field(5).ok().and_then(crate::holdings::parse_units) == Some(0)
+                && field(4).ok().and_then(crate::holdings::parse_units) == Some(price)));
+    let price = if previous_close_only {
+        crate::holdings::parse_units(field(4)?).ok_or(Error::Invalid)?
+    } else {
+        price
+    };
     let quote = MarketQuote {
         security: binding.security.clone(),
         symbol: canonical_binding(binding).ok_or(Error::Invalid)?,
         currency: currency.into(),
         provider: "tencent".into(),
-        price: crate::holdings::parse_units(field(3)?)
-            .filter(|p| *p > 0)
-            .ok_or(Error::Invalid)?,
+        price,
         observed_at,
         fetched_at,
-        previous_close_only: false,
+        previous_close_only,
     };
     quote.validate(binding, fetched_at)?;
-    Ok(quote)
+    // Keep a valid price even if a halted instrument has no intraday range.
+    let live = (|| {
+        let units = |i: usize| crate::holdings::parse_units(fields.get(i)?);
+        let (open, high, low) = (units(5)?, units(33)?, units(34)?);
+        if previous_close_only
+            || low <= 0
+            || low > open.min(price)
+            || high < open.max(price)
+            || matches!(local.date().weekday(), Weekday::Saturday | Weekday::Sunday)
+        {
+            return None;
+        }
+        Some(crate::history::DailyBar {
+            market: binding.market.clone(),
+            symbol: quote.symbol.clone(),
+            provider: "tencent:live".into(),
+            currency: quote.currency.clone(),
+            day: quote.day(),
+            open,
+            high,
+            low,
+            close: price,
+            volume: fields
+                .get(6)
+                .and_then(|v| crate::holdings::parse_units(v))
+                .filter(|v| *v >= 0 && *v % 1_000_000 == 0)
+                .map(|v| v / 1_000_000),
+            fetched_at,
+        })
+    })();
+    Ok(Observation { quote, live })
 }
 /// ECB daily reference rates supplied through Frankfurter; never invent a parity rate.
 pub fn parse_fx(

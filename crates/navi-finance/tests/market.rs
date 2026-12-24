@@ -362,3 +362,118 @@ fn a_skipped_weekday_is_a_missing_session() {
         );
     }
 }
+
+#[test]
+fn same_snapshot_drives_every_interval_until_the_published_close_arrives() {
+    use navi_finance::history::{
+        CloseGroup,
+        chart::{Interval, candles, timeline},
+    };
+    let b = foreign_binding(false);
+    let mut fields = tencent_fields(false, "AAPL.OQ");
+    fields[5] = "385";
+    fields[6] = "900.000";
+    fields[33] = "390";
+    fields[34] = "382";
+    let snapshot = |f: &[&str]| {
+        market::observation(
+            &b,
+            &format!("v_usAAPL=\"{}\";", f.join("~")),
+            ts("2026-11-13T21:01:00Z"),
+        )
+        .unwrap()
+    };
+    let observation = snapshot(&fields);
+    let day = date(2026, 11, 13);
+    let marks = [observation.quote];
+    let (line, bars) = timeline(&b, day, vec![], &marks, observation.live.clone());
+    assert_eq!(line[&day], 386_600_000);
+    for interval in [Interval::Day, Interval::Week, Interval::Month] {
+        let candle = candles(&bars, interval).next().unwrap();
+        assert_eq!(
+            (
+                candle.open,
+                candle.high,
+                candle.low,
+                candle.close,
+                candle.volume
+            ),
+            (385_000_000, 390_000_000, 382_000_000, line[&day], Some(900))
+        );
+        assert!(candle.partial);
+    }
+    let mut final_bar = observation.live.clone().unwrap();
+    let published = ts("2026-11-13T21:05:00Z");
+    assert!(final_bar.validate(&b, published).is_err());
+    final_bar.provider = "tencent:raw".into();
+    assert!(final_bar.validate(&b, published).is_err());
+    final_bar.fetched_at = published;
+    final_bar.close = 387_000_000;
+    final_bar.validate(&b, published).unwrap();
+    let (line, bars) = timeline(
+        &b,
+        day,
+        vec![CloseGroup {
+            latest: final_bar,
+            version_count: 1,
+        }],
+        &marks,
+        observation.live,
+    );
+    assert_eq!(bars.len(), 1);
+    assert_eq!(line[&day], 387_000_000);
+    assert_eq!(bars[0].version_count, 1);
+    fields[33] = "381";
+    assert!(snapshot(&fields).live.is_none());
+}
+
+#[test]
+fn mainland_snapshot_and_previous_close_do_not_invent_opening_prices() {
+    let binding = SecurityBinding {
+        security: "fund".into(),
+        market: "cn_a".into(),
+        symbol: "510300".into(),
+        currency: "CNY".into(),
+    };
+    let mut fields = vec![""; 35];
+    fields[2] = "510300";
+    fields[3] = "4.11";
+    fields[4] = "4";
+    fields[5] = "4.05";
+    fields[30] = "20261113101010";
+    fields[33] = "4.12";
+    fields[34] = "4.01";
+    let parse = |fields: &[&str]| {
+        market::observation(
+            &binding,
+            &format!("v_sh510300=\"{}\";", fields.join("~")),
+            ts("2026-11-13T02:11:00Z"),
+        )
+        .unwrap()
+    };
+    let o = parse(&fields);
+    assert_eq!(o.quote.observed_at, ts("2026-11-13T02:10:10Z"));
+    assert_eq!(o.live.unwrap().close, 4_110_000);
+    fields[3] = "0";
+    let o = parse(&fields);
+    assert!(o.quote.previous_close_only && o.live.is_none());
+    assert_eq!(o.quote.price, 4_000_000);
+}
+
+#[test]
+fn publication_cutoff_tracks_exchange_dates_and_dst() {
+    for (market, before, close) in [
+        ("us_stock", "2026-03-06T21:04:59Z", "2026-03-06T21:05:00Z"),
+        ("us_stock", "2026-03-09T20:04:59Z", "2026-03-09T20:05:00Z"),
+        ("cn_a", "2026-03-09T07:04:59Z", "2026-03-09T07:05:00Z"),
+        ("hk_stock", "2026-03-09T08:14:59Z", "2026-03-09T08:15:00Z"),
+    ] {
+        let session = market::Session::for_market(market).unwrap();
+        assert_eq!(
+            session.through(ts(before)).tomorrow().unwrap(),
+            session.through(ts(close))
+        );
+    }
+    let ny = market::Session::for_market("us_stock").unwrap();
+    assert_eq!(ny.through(ts("2026-12-24T00:00:00Z")), date(2026, 12, 23));
+}

@@ -137,7 +137,8 @@ impl ValuationSeriesResult {
                                 }
                         })
                 })
-                || (p.versions > 0) != (p.bar.is_some() && !grouped)
+                || (p.versions > 0)
+                    != (p.bar.as_ref().is_some_and(|b| b.provider != "tencent:live") && !grouped)
                 || (candles && p.bar.is_none())
             {
                 return Err("invalid valuation series point".into());

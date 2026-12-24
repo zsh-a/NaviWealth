@@ -121,3 +121,33 @@ fn fetched_fx_batch_persists_atomically_and_preserves_manual() {
     assert!(currency::save_rates(&db, &[fresh.clone(), invalid]).is_err());
     assert_eq!(currency::rates(&db).unwrap().len(), 2);
 }
+
+#[test]
+fn us_provider_padding_never_imports_the_next_session() {
+    let b = SecurityBinding {
+        security: "s".into(),
+        market: "us_stock".into(),
+        symbol: "AAPL".into(),
+        currency: "USD".into(),
+    };
+    let mut qt = vec![""; 36];
+    qt[2] = "AAPL.OQ";
+    qt[35] = "USD";
+    let raw = serde_json::json!({"code":0,"data":{"usAAPL.OQ":{"qt":{"usAAPL.OQ":qt},"day":[
+        ["2026-12-23","342.47","342.43","343.11","340.38","24437843"],
+        ["2026-12-24","342.47","342.43","343.11","340.38","100"]
+    ]}}});
+    let day = d("2026-12-23");
+    assert_eq!(p::request_end(&b, day), d("2026-12-24"));
+    let rows = p::tencent(
+        &b,
+        "usAAPL.OQ",
+        &raw.to_string(),
+        day,
+        day,
+        "2026-12-23T21:05:00Z".parse().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].day, day);
+}

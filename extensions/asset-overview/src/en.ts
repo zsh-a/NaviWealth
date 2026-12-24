@@ -2,6 +2,8 @@
 export const en: Readonly<Record<string, string>> = {
   // 刷新失败，已有价格仍按原观测日期显示。
   jyx2no: "Refresh failed. Saved prices keep their original dates.",
+  // 腾讯行情 · 暂定
+  "1cetbek": "Tencent · Provisional",
   // 隐藏金额
   "17r8rei": "Hide amounts",
   // 显示金额

@@ -178,7 +178,7 @@ fn bounded_archive_pages_select_actual_timestamp_and_revision_order() {
 }
 
 #[test]
-fn invalid_batch_is_atomic_and_current_day_is_not_final() {
+fn invalid_batch_is_atomic_and_weekend_is_not_a_live_session() {
     let (c, _) = fixture();
     let b = catalog::bindings(&c).unwrap().remove(0);
     let now = ts("2026-11-15T04:00:00Z");
@@ -190,7 +190,7 @@ fn invalid_batch_is_atomic_and_current_day_is_not_final() {
     );
 }
 #[test]
-fn sampled_provenance_requires_the_same_listing_and_value_and_prefers_manual() {
+fn market_chart_requires_current_listing_and_manual_price_only_overrides_valuation() {
     let (c, s) = fixture();
     let b = catalog::bindings(&c).unwrap().remove(0);
     let day = date(2026, 11, 12);
@@ -205,38 +205,25 @@ fn sampled_provenance_requires_the_same_listing_and_value_and_prefers_manual() {
         previous_close_only: false,
     };
     market::save(&c, &quote, ts("2026-11-15T04:00:00Z")).unwrap();
-    let samples = [(date(2026, 11, 11), quote.price), (day, quote.price)];
-    let sources = history::sample_sources(&c, &s.id, Some(&b), &samples).unwrap();
-    assert_eq!(sources.len(), 1);
-    assert_eq!(sources[&day.to_string()], "tencent");
-    assert!(
-        history::sample_sources(&c, &s.id, Some(&b), &[(day, quote.price + 1)])
-            .unwrap()
-            .is_empty()
-    );
     let other = SecurityBinding {
         symbol: "510500".into(),
         ..b.clone()
     };
-    assert!(
-        history::sample_sources(&c, &s.id, Some(&other), &samples)
-            .unwrap()
-            .is_empty()
-    );
-    store::set_quote(
-        &c,
-        &Quote {
-            security: s.id.clone(),
-            day,
-            price: quote.price,
-        },
+    let marks = market::load(&c).unwrap();
+    let prices =
+        |binding: &SecurityBinding| history::chart::timeline(binding, day, vec![], &marks, None).0;
+    assert!(prices(&other).is_empty());
+    assert_eq!(prices(&b).len(), 1);
+    let manual = Quote {
+        security: s.id.clone(),
         day,
-    )
-    .unwrap();
-    assert_eq!(
-        history::sample_sources(&c, &s.id, Some(&b), &samples).unwrap()[&day.to_string()],
-        "manual"
-    );
+        price: quote.price + 1,
+    };
+    store::set_quote(&c, &manual, day).unwrap();
+    assert!(history::has_manual_price(&c, &manual).unwrap());
+    let book = market::valued_book(&c, store::load(&c).unwrap()).unwrap();
+    assert_eq!(book.dated_prices(&s, day)[&day], manual.price);
+    assert_eq!(prices(&b)[&day], quote.price);
 }
 
 #[test]

@@ -66,6 +66,7 @@ pub(super) async fn series(
 ) -> Result<ValuationSeriesResult, String> {
     let book = ledger::holdings_snapshot();
     let today = clock::today().0;
+    let (marks, live) = crate::features::finance::market::chart_inputs(id);
     let refresh = super::valuation::status(crate::features::finance::history::price_status(id))?;
     let requested = mode
         .or_else(|| preferences::with(|s| s.price_mode))
@@ -86,12 +87,12 @@ pub(super) async fn series(
             .into_iter()
             .find(|b| b.security == id);
         let instrument = instrument(security, binding.as_ref());
-        let prices = book.dated_prices(security, today);
         let from = period.expected_start(today).unwrap_or(Date::MIN);
-        let raw = if let Some(b) = binding.as_ref() {
-            history::chart_closes(c, b, Date::MIN, today).map_err(|e| e.to_string())?
+        let (prices, raw) = if let Some(b) = binding.as_ref() {
+            let bars = history::chart_closes(c, b, Date::MIN, today).map_err(|e| e.to_string())?;
+            history::chart::timeline(b, today, bars, &marks, live)
         } else {
-            vec![]
+            (book.dated_prices(security, today), vec![])
         };
         let mode = if raw.is_empty() {
             PriceMode::Line
@@ -144,27 +145,19 @@ pub(super) async fn series(
         } else {
             indices(visible, focus - start)
         };
-        let mut sources = if candles || visible.is_empty() {
-            BTreeMap::new()
-        } else {
-            let samples = indices.iter().map(|&i| visible[i]).collect::<Vec<_>>();
-            history::sample_sources(c, &id, binding.as_ref(), &samples)
-                .map_err(|e| e.to_string())?
-        };
         for i in indices {
             let (day, price) = visible[i];
             let group = bars.get(&day);
-            let mut source = sources.remove(&day.to_string());
-            if source.as_deref() != Some("manual")
-                && let Some(g) = group.filter(|g| g.close == price)
-            {
-                source = Some(g.provider.unwrap_or("mixed").into());
-            }
+            let source = match group {
+                Some(g) => g.provider.unwrap_or("mixed"),
+                None if binding.is_some() => "tencent",
+                None => "manual",
+            };
             let index = start + i;
             points.push(ValuationSample {
                 day: day.to_string(),
                 price_scaled: price.to_string(),
-                source,
+                source: Some(source.into()),
                 previous: index.checked_sub(1).map(|j| values[j].0.to_string()),
                 next: values.get(index + 1).map(|v| v.0.to_string()),
                 bar: group.map(|c| navi_extensions::ValuationBar {
@@ -176,11 +169,13 @@ pub(super) async fn series(
                     volume: c.volume.map(|v| v.to_string()),
                     fetched_at: c.fetched_at.to_string(),
                 }),
-                bucket: group.filter(|g| g.versions == 0).map(|c| PriceBucket {
-                    first: c.first.to_string(),
-                    sessions: c.sessions,
-                    partial: c.partial,
-                }),
+                bucket: group
+                    .filter(|_| matches!(mode, PriceMode::Week | PriceMode::Month))
+                    .map(|c| PriceBucket {
+                        first: c.first.to_string(),
+                        sessions: c.sessions,
+                        partial: c.partial,
+                    }),
                 versions: group.map_or(0, |g| g.versions),
             });
         }

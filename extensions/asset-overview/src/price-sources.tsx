@@ -22,13 +22,19 @@ const PAGE = 6;
 type Bar = NaviExtension.ValuationBar;
 type Change = NaviExtension.ValuationChange;
 
-/** One saved bar's source. Its open, high, low and close stand by the chart. */
+export function chartSource(provider: string | null): string {
+  if (provider === "tencent:live") {
+    return tr("腾讯行情 · 暂定");
+  }
+  return provider === "mixed" ? tr("多个行情源") : formatValuationSource(provider);
+}
+
 function BarSource(props: { bar: Bar; close?: string }): JSX.Element {
   return () => {
     const { bar, close } = props;
     return (
       <InfoRow
-        label={bar.provider === "mixed" ? tr("多个行情源") : formatValuationSource(bar.provider)}
+        label={chartSource(bar.provider)}
         subtitle={[
           formatObservedTime(bar.fetched_at),
           close && bar.volume !== null ? tr("成交量 %{v}", { v: bar.volume }) : "",

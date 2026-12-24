@@ -25,7 +25,7 @@ import { signal } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
 import { tr } from "./i18n";
-import { PriceSources } from "./price-sources";
+import { chartSource, PriceSources } from "./price-sources";
 import { type PriceCursor, PriceView, type PriceWindow, usePriceCursor } from "./price-view";
 
 type Detail = NaviExtension.HoldingDetailResult;
@@ -143,7 +143,7 @@ function HoldingPage(props: {
 
   const caption = () => {
     const { binding, currency } = holding();
-    const point = props.cursor.inspected();
+    const point = props.cursor.point();
     const source = point ? point.source : holding().quote_source;
     return [
       binding?.market === "us_stock" ? "" : binding?.symbol,
@@ -159,9 +159,9 @@ function HoldingPage(props: {
       .join(" · ");
   };
   const quote = () => {
-    const p = props.cursor.inspected();
+    const p = props.cursor.point();
     if (p) {
-      return `${formatValuationSource(p.source)} · ${dated(p.day)}`;
+      return `${chartSource(p.source)} · ${dated(p.day)}`;
     }
     const { quote_day: day, quote_source: source } = holding();
     if (day === null) {

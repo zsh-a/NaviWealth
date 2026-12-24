@@ -167,9 +167,11 @@ function Quote(props: {
             : tr("较 %{date}", { date: civilDate(start.day, undefined, false, true) }),
       };
     }
-    if (inspected) {
-      const before = points[points.indexOf(inspected) - 1];
-      return before && { ...priceChange(before.price_scaled, inspected.price_scaled), label: "" };
+    if (end && (inspected || end.day !== holding.quote_day || holding.quote_source === "manual")) {
+      const before = points[points.indexOf(end) - 1];
+      return (
+        before && { ...priceChange(before.price_scaled, end.price_scaled), label: dayLabel(end) }
+      );
     }
     const { previous_close: previous, price_scaled: price, quote_day: day } = holding;
     return previous && price
@@ -181,8 +183,8 @@ function Quote(props: {
   };
   const price = () =>
     props.inspected?.price_scaled ??
-    props.holding.price_scaled ??
-    props.data?.points.at(-1)?.price_scaled;
+    props.data?.points.at(-1)?.price_scaled ??
+    props.holding.price_scaled;
   const bar = () => (props.inspected ?? props.data?.points.at(-1))?.bar;
   const candles = () => !!props.data && props.data.mode !== "line";
   const sideBySide = () => !narrowReadout() && fontScale() <= 1.2;
@@ -237,6 +239,7 @@ function Quote(props: {
               }}
               {() => {
                 const { inspected, holding } = props;
+                const date = props.data?.points.at(-1)?.day ?? holding.quote_day;
                 return inspected ? (
                   <DesignText
                     fit
@@ -249,7 +252,7 @@ function Quote(props: {
                   </DesignText>
                 ) : (
                   <DesignText fit variant="subhead" tone="muted">
-                    {change()?.label || (holding.quote_day ? civilDate(holding.quote_day) : "")}
+                    {change()?.label || (date ? civilDate(date) : "")}
                   </DesignText>
                 );
               }}
@@ -323,7 +326,12 @@ export function PriceView(props: {
     const last = data()?.points.at(-1);
     return last?.next ? undefined : last;
   };
-  const quoted = () => props.holding.quote_day;
+  const quoted = () =>
+    line()
+      ? newest()?.day
+      : props.holding.quote_source === "manual"
+        ? null
+        : props.holding.quote_day;
   function request(changes: Partial<PriceWindow>) {
     props.focus.set({ ...props.focus(), mode: mode(), ...changes });
   }
@@ -438,7 +446,7 @@ export function PriceView(props: {
           pending={props.series.previous()}
           marks={props.marks}
           cost={props.cost}
-          price={(quoted() ?? "") >= (newest()?.day ?? "") ? props.holding.price_scaled : null}
+          price={newest()?.price_scaled ?? null}
           load={(cursor) => {
             if (cursor !== props.focus().cursor) {
               request({ cursor });

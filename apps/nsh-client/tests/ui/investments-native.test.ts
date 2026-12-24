@@ -227,6 +227,9 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
     stable();
   };
   const height = app.layout("id:price-toolbar")?.height;
+  // The manual mark is 4.38. All chart modes follow the 4.42 snapshot.
+  const marketPrice = "id:price-value >> text:/4\\.42/";
+  await app.waitFor(marketPrice);
   await app.screenshot(".nsh/price-daily.png");
   await inspect("daily");
   // A candle drag pans; a long press reads. A new granularity clears the old reading.
@@ -244,18 +247,21 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
   expect(app.shows(weekly)).toBe(false);
   expect(app.layout("id:price-toolbar")?.height).toBe(height);
   await app.wait(350);
+  await app.waitFor(marketPrice);
   await app.screenshot(".nsh/price-line-week.png");
   await inspect("line-week");
   await tap(toggle);
   await app.waitUntil(() => app.accessibility(weekly)?.selected === true);
   expect(app.shows(seven)).toBe(false);
   await app.wait(350);
+  await app.waitFor(marketPrice);
   await app.screenshot(".nsh/price-weekly.png");
   await inspect("weekly");
   const monthly = "id:extension-control-price-mode-month";
   await tap(monthly);
   await app.waitUntil(() => app.accessibility(monthly)?.selected === true);
   await app.wait(350);
+  await app.waitFor(marketPrice);
   await inspect("monthly");
   await tap(toggle);
   await app.waitUntil(() => app.accessibility(seven)?.selected === true);
@@ -264,6 +270,7 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
   await tap("id:extension-action-price-sources");
   await app.waitFor("id:price-sources");
   await app.wait(450);
+  await app.waitFor("text:腾讯行情 · 暂定");
   await app.screenshot(".nsh/price-sources-sheet.png");
   await tap("id:extension-action-close-price-sources");
   await app.waitFor("id:price-sources", { state: "gone" });

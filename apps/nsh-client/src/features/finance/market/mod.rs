@@ -3,9 +3,7 @@ use crate::{
     features::finance::ledger as finance,
     infrastructure::{clock, database as db, diagnostics::Operation},
 };
-use market_data_rs::{
-    FetchOptions, MarketData, Symbol, Tencent, cache::NoCache, transport::HttpClient,
-};
+use market_data_rs::transport::HttpClient;
 use navi_finance::{
     catalog,
     currency::Currency,
@@ -15,7 +13,7 @@ use navi_finance::{
 use nsh_core::prelude::*;
 use std::{
     sync::{
-        Arc, OnceLock,
+        OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -177,6 +175,7 @@ impl PriceSources {
 }
 pub(super) fn publish_loaded(quotes: Vec<MarketQuote>) {
     batch(|| {
+        global::<LiveBars>().set(LiveBars::default());
         publish_quotes(quotes);
         provenance_changed();
     });
@@ -214,7 +213,7 @@ pub(crate) fn reload_prices() -> Result<(), String> {
 
 pub(crate) struct Client {
     pub(crate) runtime: tokio::runtime::Runtime,
-    service: MarketData,
+    service: HttpClient,
     pub(crate) http: reqwest::Client,
 }
 /// Whether quotes and exchange rates may come from the public providers.
@@ -254,12 +253,10 @@ pub(crate) fn client() -> Result<&'static Client, String> {
                 .user_agent("NaviWealth/0.6")
                 .build()
                 .map_err(|_| "market transport unavailable".to_owned())?;
-            let service = MarketData::builder()
-                .register(Tencent)
-                .cache(Arc::new(NoCache))
-                .http(Arc::new(HttpClient::with_client(http.clone())))
-                .build()
-                .map_err(|_| "market provider unavailable".to_owned())?;
+            let service = HttpClient::with_client(http.clone());
+            service
+                .register("tencent", Default::default())
+                .map_err(|e| e.to_string())?;
             drop(_guard);
             Ok(Client {
                 runtime,
@@ -270,126 +267,106 @@ pub(crate) fn client() -> Result<&'static Client, String> {
         .as_ref()
         .map_err(Clone::clone)
 }
-type QuoteResult = (catalog::SecurityBinding, Result<MarketQuote, String>);
+type QuoteResult = (
+    catalog::SecurityBinding,
+    Result<market::Observation, String>,
+);
+
 fn fetch(bindings: Vec<catalog::SecurityBinding>) -> Result<Vec<QuoteResult>, String> {
     let client = client()?;
     client.runtime.block_on(async {
         let mut out = Vec::new();
-        // SDK enforces batches, quotas, retries and per-symbol failures.
+        // One Tencent snapshot supplies both the mark and the live candle.
+        // Preserve the SDK's shared rate limit, retries and body limit.
         for batch in bindings.chunks(100) {
-            let mut valid = Vec::new();
+            let mut requested = Vec::new();
             for b in batch {
-                if b.market != "cn_a" {
-                    let code = match b.market.as_str() {
-                        "hk_stock" => format!(
-                            "hk{}",
-                            market::hong_kong_code(&b.symbol).unwrap_or_default()
-                        ),
-                        "us_stock" => format!("us{}", b.symbol),
-                        _ => {
-                            out.push((b.clone(), Err("unsupported market".into())));
-                            continue;
-                        }
-                    };
-                    let result = async {
-                        b.validate().map_err(|_| "unsupported binding".to_owned())?;
-                        let response = client
-                            .http
-                            .get(format!("https://qt.gtimg.cn/q={code}"))
-                            .timeout(Duration::from_secs(12))
-                            .send()
-                            .await
-                            .map_err(|_| "quote request failed")?
-                            .error_for_status()
-                            .map_err(|_| "quote request rejected")?;
-                        let bytes = response
-                            .bytes()
-                            .await
-                            .map_err(|_| "quote response failed")?;
-                        if bytes.len() > 16384 {
-                            return Err("quote response too large".into());
-                        }
-                        market::parse_tencent(
-                            b,
-                            &String::from_utf8_lossy(&bytes),
-                            jiff::Timestamp::now(),
-                        )
-                        .map_err(|_| "quote identity invalid".into())
-                    }
-                    .await;
-                    out.push((b.clone(), result));
-                    continue;
-                }
-                match b.symbol.parse::<Symbol>() {
-                    Ok(s) => valid.push((b.clone(), s)),
-                    Err(_) => out.push((b.clone(), Err("unsupported symbol".into()))),
+                match navi_finance::history_provider::request_symbol(b) {
+                    Ok(code) => requested.push((b, code)),
+                    Err(_) => out.push((b.clone(), Err("unsupported binding".into()))),
                 }
             }
-            if valid.is_empty() {
+            if requested.is_empty() {
                 continue;
             }
-            let results = client
+            let codes = requested
+                .iter()
+                .map(|(_, code)| code.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+                .join(",");
+            let response = client
                 .service
-                .quotes(
-                    valid.iter().map(|(_, s)| s.clone()).collect(),
-                    FetchOptions {
-                        refresh: true,
-                        allow_stale: false,
-                    },
-                )
+                .get("tencent", "https://qt.gtimg.cn/", &[("q", codes)], &[])
                 .await;
-            match results {
-                Err(_) => {
-                    for (b, _) in valid {
-                        out.push((b, Err("quote refresh failed".into())));
-                    }
-                }
-                Ok(results) => {
-                    for ((binding, symbol), outcome) in valid.into_iter().zip(results) {
-                        if outcome.symbol != symbol {
-                            out.push((binding, Err("quote identity invalid".into())));
-                            continue;
-                        }
-                        let result = outcome
-                            .result
-                            .map_err(|_| "quote unavailable".to_owned())
-                            .and_then(|data| {
-                                if data.data.validate(&symbol).is_err() || data.source != "tencent"
-                                {
-                                    return Err("quote identity invalid".into());
-                                }
-                                let price =
-                                    holdings::parse_units(&data.data.price.normalize().to_string())
-                                        .filter(|p| *p > 0)
-                                        .ok_or("quote price invalid")?;
-                                Ok(MarketQuote {
-                                    security: binding.security.clone(),
-                                    symbol: data.data.symbol.to_string(),
-                                    currency: data.data.currency,
-                                    provider: data.source,
-                                    price,
-                                    observed_at: data
-                                        .data
-                                        .observed_at
-                                        .to_rfc3339()
-                                        .parse()
-                                        .map_err(|_| "quote time invalid")?,
-                                    fetched_at: data
-                                        .fetched_at
-                                        .to_rfc3339()
-                                        .parse()
-                                        .map_err(|_| "fetch time invalid")?,
-                                    previous_close_only: data.data.previous_close_only,
-                                })
-                            });
-                        out.push((binding, result));
-                    }
-                }
+            let fetched = jiff::Timestamp::now();
+            let body = response
+                .as_ref()
+                .ok()
+                .map(|bytes| String::from_utf8_lossy(bytes));
+            let rows = body
+                .as_deref()
+                .unwrap_or_default()
+                .split_inclusive(';')
+                .filter_map(|row| Some((row.trim().strip_prefix("v_")?.split_once('=')?.0, row)))
+                .collect::<std::collections::HashMap<_, _>>();
+            for (binding, code) in requested {
+                let result = rows
+                    .get(code.as_str())
+                    .ok_or_else(|| "quote unavailable".to_owned())
+                    .and_then(|row| {
+                        market::observation(binding, row, fetched).map_err(|e| e.to_string())
+                    });
+                out.push((binding.clone(), result));
             }
         }
         Ok(out)
     })
 }
+
+// Ephemeral by design: never treat a changing session as a saved close or
+// export it as part of the owner's history.
+#[derive(Default, Clone, PartialEq)]
+struct LiveBars(std::collections::BTreeMap<String, navi_finance::history::DailyBar>);
+
+pub(crate) fn live_bar(id: &str) -> Option<navi_finance::history::DailyBar> {
+    global::<LiveBars>().with_untracked(|bars| bars.0.get(id).cloned())
+}
+
+pub(crate) fn chart_inputs(
+    id: &str,
+) -> (Vec<MarketQuote>, Option<navi_finance::history::DailyBar>) {
+    let marks =
+        global::<Quotes>().with(|s| s.0.iter().filter(|q| q.security == id).cloned().collect());
+    (marks, live_bar(id))
+}
+
+/// Only a quote accepted by the ledger may replace the session's OHLC.
+pub(crate) fn save_observations(
+    observations: impl Iterator<Item = market::Observation>,
+    now: jiff::Timestamp,
+) -> (bool, usize) {
+    let (received, bars): (Vec<_>, Vec<_>) = observations.map(|o| (o.quote, o.live)).unzip();
+    let saved = db::with(|c| market::save_all(c, &received, now)).unwrap_or_default();
+    let changed = saved.iter().any(|result| matches!(result, Ok(true)));
+    if changed {
+        global::<LiveBars>().update(|cache| {
+            for ((quote, bar), result) in received.iter().zip(bars).zip(&saved) {
+                if matches!(result, Ok(true)) {
+                    if let Some(bar) = bar {
+                        cache.0.insert(quote.security.clone(), bar);
+                    } else {
+                        cache.0.remove(&quote.security);
+                    }
+                }
+            }
+        });
+    }
+    let accepted = saved.iter().filter(|result| result.is_ok()).count();
+    (changed, accepted)
+}
+
 /// Keep successful observations even when a different provider is unavailable.
 async fn update(
     fetch_rates: FetchRates,
@@ -410,11 +387,11 @@ async fn update(
         let requested = quotes.len();
         match blocking(move || fetch(quotes)).await {
             Ok(Ok(rows)) if generation() == epoch => {
-                let received: Vec<_> = rows.into_iter().filter_map(|(_, q)| q.ok()).collect();
-                let saved = db::with(|c| market::save_all(c, &received, jiff::Timestamp::now()))
-                    .unwrap_or_default();
-                changed = saved.iter().any(|result| matches!(result, Ok(true)));
-                let accepted = saved.iter().filter(|result| result.is_ok()).count();
+                let (updated, accepted) = save_observations(
+                    rows.into_iter().filter_map(|(_, q)| q.ok()),
+                    jiff::Timestamp::now(),
+                );
+                changed = updated;
                 quote_result = Some(if accepted == requested {
                     QuoteRefresh::Ready
                 } else {
@@ -470,7 +447,7 @@ mod tests {
             currency: currency.into(),
         });
         for (binding, result) in fetch(bindings.into()).unwrap() {
-            let q = result.expect("valid foreign quote");
+            let q = result.expect("valid foreign quote").quote;
             q.validate(&binding, jiff::Timestamp::now()).unwrap();
             assert_eq!(q.currency, binding.currency);
         }
@@ -496,7 +473,11 @@ mod tests {
         };
         let rows = fetch(vec![binding.clone()]).expect("public request completes");
         assert_eq!(rows.len(), 1);
-        let q = rows[0].1.as_ref().expect("provider returns a valid quote");
+        let q = &rows[0]
+            .1
+            .as_ref()
+            .expect("provider returns a valid quote")
+            .quote;
         q.validate(&binding, jiff::Timestamp::now()).unwrap();
         assert_eq!(q.symbol, "510300.SH");
         assert!(q.price > 0);

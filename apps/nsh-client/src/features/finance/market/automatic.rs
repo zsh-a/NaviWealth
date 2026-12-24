@@ -9,7 +9,7 @@ use jiff::{
     civil::{Date, Weekday},
     tz::TimeZone,
 };
-use navi_finance::catalog::SecurityBinding;
+use navi_finance::{catalog::SecurityBinding, market::Session};
 use nsh_core::{platform::Lifecycle, prelude::*};
 use std::{collections::BTreeMap, time::Duration};
 
@@ -37,6 +37,7 @@ struct Plan {
     quote_retry: u64,
     day: Date,
     quote_visible: bool,
+    detail: Option<String>,
     quotes: Vec<SecurityBinding>,
     currencies: Vec<Currency>,
     history: Option<HistoryPlan>,
@@ -47,14 +48,35 @@ struct Plan {
 struct HistoryPlan {
     day: Date,
     market_days: clock::MarketDays,
+    watched: Vec<String>,
     bindings: Vec<SecurityBinding>,
     currencies: Vec<Currency>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+impl HistoryPlan {
+    // MarketDays changes at each exchange midnight. Until then the next
+    // close is the only event that advances a security's history window.
+    fn next_close(&self, now: i64) -> Option<i64> {
+        self.bindings
+            .iter()
+            .filter_map(|b| {
+                let session = Session::for_market(&b.market)?;
+                let day = self.market_days.for_currency(Currency::parse(&b.currency)?);
+                if matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) {
+                    return None;
+                }
+                let close = session.close(day).as_millisecond();
+                (close > now).then_some(close)
+            })
+            .min()
+    }
+}
+
+#[derive(Clone, PartialEq)]
 pub(crate) struct MarketView {
     pub show_rates: bool,
     pub quote_visible: bool,
+    pub detail: Option<String>,
 }
 
 impl Plan {
@@ -66,6 +88,7 @@ impl Plan {
         let MarketView {
             show_rates,
             quote_visible,
+            detail,
         } = view;
         let needs = |currency| {
             accounts
@@ -80,6 +103,7 @@ impl Plan {
         let history = (!bindings.is_empty() || !currencies.is_empty()).then(|| HistoryPlan {
             day,
             market_days: clock::market_days(),
+            watched: catalog::watched(),
             bindings: bindings.clone(),
             currencies: currencies.clone(),
         });
@@ -88,6 +112,7 @@ impl Plan {
             quote_retry: global::<QuoteRetries>().get().0,
             day,
             quote_visible,
+            detail,
             history,
             quotes,
             currencies,
@@ -98,7 +123,8 @@ impl Plan {
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
-const QUOTE_VISIBLE: i64 = 5 * MINUTE;
+const QUOTE_DETAIL: i64 = 30_000;
+const QUOTE_VISIBLE: i64 = MINUTE;
 const QUOTE_QUIET: i64 = HOUR;
 const QUOTE_CLOSED: i64 = 6 * HOUR;
 const FX_INTERVAL: i64 = 6 * HOUR;
@@ -106,14 +132,14 @@ const FX_INTERVAL: i64 = 6 * HOUR;
 /// Regular weekday sessions, including a short post-close provider delay.
 /// No exchange holiday calendar is bundled: holidays can still be polled,
 /// but a long lunch break, overnight and weekends use the slower cadence.
-fn next_quote_at(market: &str, last: i64, visible: bool) -> i64 {
-    let (zone, sessions): (&str, &[(i8, i8, i8, i8)]) = match market {
-        "cn_a" => ("Asia/Shanghai", &[(9, 30, 11, 35), (13, 0, 15, 5)]),
-        "hk_stock" => ("Asia/Hong_Kong", &[(9, 30, 12, 5), (13, 0, 16, 15)]),
-        "us_stock" => ("America/New_York", &[(9, 30, 16, 5)]),
-        _ => return last.saturating_add(QUOTE_CLOSED),
+fn next_quote_at(market: &str, last: i64, cadence: i64) -> i64 {
+    let Some(Session {
+        zone,
+        windows: sessions,
+    }) = Session::for_market(market)
+    else {
+        return last.saturating_add(QUOTE_CLOSED);
     };
-    let zone = TimeZone::get(zone).expect("bundled market timezone");
     let Ok(at) = Timestamp::from_millisecond(last) else {
         return last.saturating_add(QUOTE_CLOSED);
     };
@@ -144,8 +170,7 @@ fn next_quote_at(market: &str, last: i64, visible: bool) -> i64 {
             let due = if last < open {
                 open
             } else {
-                last.saturating_add(if visible { QUOTE_VISIBLE } else { QUOTE_QUIET })
-                    .min(close)
+                last.saturating_add(cadence).min(close)
             };
             next = next.min(due);
         }
@@ -201,6 +226,7 @@ struct Attempts {
     fx: BTreeMap<Currency, Attempt>,
     history: Option<HistoryPlan>,
     valuation: Option<(Date, Attempt)>,
+    history_deadline: Option<i64>,
 }
 
 #[derive(Default)]
@@ -239,7 +265,14 @@ impl Attempts {
                     .get(&quote_key(b))
                     .filter(|a| epoch && self.quote_retry == plan.quote_retry && a.at <= now);
                 let at = last.map_or(now, |a| {
-                    let next = next_quote_at(&b.market, a.at, plan.quote_visible);
+                    let cadence = if plan.detail.as_ref() == Some(&b.security) {
+                        QUOTE_DETAIL
+                    } else if plan.quote_visible {
+                        QUOTE_VISIBLE
+                    } else {
+                        QUOTE_QUIET
+                    };
+                    let next = next_quote_at(&b.market, a.at, cadence);
                     if a.failed {
                         // Retry a failed close within an hour even when the
                         // regular closed-session cadence has slowed to 6h.
@@ -265,7 +298,10 @@ impl Attempts {
                     work.currencies.push(*c);
                 }
             }
-            if !epoch || self.history != plan.history {
+            if !epoch
+                || self.history != plan.history
+                || self.history_deadline.is_some_and(&mut ready)
+            {
                 work.history = plan.history.clone();
             }
         }
@@ -415,7 +451,10 @@ fn start_with(view: fn() -> MarketView, fetch_rates: super::FetchRates) {
                             .checked_sub(jiff::Span::new().days(30))
                             .unwrap_or(current.day);
                         history::request_default(from, current.day, &history_plan.currencies);
-                        attempts.update(|cache| cache.history = Some(history_plan));
+                        attempts.update(|cache| {
+                            cache.history_deadline = history_plan.next_close(now);
+                            cache.history = Some(history_plan);
+                        });
                     } else if !super::live_enabled() {
                         attempts.update(|cache| cache.history = current.history);
                     }
@@ -583,6 +622,7 @@ mod tests {
             quote_retry: 0,
             day: jiff::civil::date(2026, 11, 23),
             quote_visible: true,
+            detail: None,
             quotes: vec![SecurityBinding {
                 security: "fund".into(),
                 market: "cn_a".into(),
@@ -596,6 +636,12 @@ mod tests {
         let now = local_ms("2026-11-23T10:00:00", "Asia/Shanghai");
         let work = cache.due(&plan, now, true).0;
         cache.begin(&plan, &work, now);
+        plan.detail = Some("fund".into());
+        assert!(cache.due(&plan, now + 29_999, true).0.quotes.is_empty());
+        assert_eq!(cache.due(&plan, now + 30_000, true).0.quotes, plan.quotes);
+        plan.detail = None;
+        assert!(cache.due(&plan, now + 30_000, true).0.quotes.is_empty());
+        assert_eq!(cache.due(&plan, now + MINUTE, true).0.quotes, plan.quotes);
         plan.quotes[0].symbol = "510500".into();
         plan.currencies.push(Currency::HKD);
         let next = cache.due(&plan, now + 100, true).0;
@@ -644,26 +690,41 @@ mod tests {
     fn quote_deadlines_follow_visible_sessions_and_post_close_observation() {
         let cn = |time| local_ms(time, "Asia/Shanghai");
         let during = cn("2026-11-23T10:00:00");
-        assert_eq!(next_quote_at("cn_a", during, true), during + QUOTE_VISIBLE);
-        assert_eq!(next_quote_at("cn_a", during, false), during + QUOTE_QUIET);
+        assert_eq!(
+            next_quote_at("cn_a", during, QUOTE_VISIBLE),
+            during + QUOTE_VISIBLE
+        );
+        assert_eq!(
+            next_quote_at("cn_a", during, QUOTE_QUIET),
+            during + QUOTE_QUIET
+        );
         let close = cn("2026-11-23T15:05:00");
         assert_eq!(
-            next_quote_at("cn_a", cn("2026-11-23T14:59:00"), false),
+            next_quote_at("cn_a", cn("2026-11-23T14:59:00"), QUOTE_QUIET),
             close
         );
-        assert_eq!(next_quote_at("cn_a", close, true), close + QUOTE_CLOSED);
+        assert_eq!(
+            next_quote_at("cn_a", close, QUOTE_VISIBLE),
+            close + QUOTE_CLOSED
+        );
         let lunch = cn("2026-11-23T11:35:00");
         assert_eq!(
-            next_quote_at("cn_a", lunch, true),
+            next_quote_at("cn_a", lunch, QUOTE_VISIBLE),
             cn("2026-11-23T13:00:00")
         );
         let weekend = cn("2026-11-21T10:00:00");
-        assert_eq!(next_quote_at("cn_a", weekend, true), weekend + QUOTE_CLOSED);
+        assert_eq!(
+            next_quote_at("cn_a", weekend, QUOTE_VISIBLE),
+            weekend + QUOTE_CLOSED
+        );
         let ny = |time: &str| local_ms(time, "America/New_York");
         for day in ["2026-03-06", "2026-03-09"] {
             // Regular local session remains correct across the US DST transition.
             let before = ny(&format!("{day}T09:29:00"));
-            assert_eq!(next_quote_at("us_stock", before, true), before + MINUTE);
+            assert_eq!(
+                next_quote_at("us_stock", before, QUOTE_VISIBLE),
+                before + MINUTE
+            );
         }
     }
 
@@ -685,6 +746,7 @@ mod tests {
             quote_retry: 0,
             day: jiff::civil::date(2026, 11, 23),
             quote_visible: false,
+            detail: None,
             quotes: vec![],
             currencies: vec![],
             history: None,

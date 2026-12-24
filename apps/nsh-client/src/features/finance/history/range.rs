@@ -124,6 +124,7 @@ pub(super) fn resolve(scope: HistoryScope, period: Period, epoch: u64) -> Vec<Jo
 pub(super) fn default_jobs(period: Period, rates: &[Currency], epoch: u64) -> Vec<Job> {
     let book = finance::holdings_snapshot();
     let mut jobs = Vec::new();
+    let watched = crate::features::finance::catalog::watched();
     for binding in crate::features::finance::catalog::bindings() {
         if let Some(first) = book
             .trades
@@ -131,6 +132,7 @@ pub(super) fn default_jobs(period: Period, rates: &[Currency], epoch: u64) -> Ve
             .filter(|t| t.security == binding.security)
             .map(|t| t.at.date())
             .min()
+            .or_else(|| watched.contains(&binding.security).then_some(period.from))
             .filter(|d| *d <= period.to)
         {
             jobs.push(Job {

@@ -1,6 +1,48 @@
 //! Read-only calendar candles derived from the latest local revision per session.
-use super::CloseGroup;
+use super::{CloseGroup, DailyBar};
+use crate::{
+    catalog::SecurityBinding,
+    market::{self, MarketQuote},
+};
 use jiff::{Timestamp, civil::Date};
+use std::collections::BTreeMap;
+
+/// A sampled mark can supply a line point but never invent an OHLC range.
+/// A finalized close supersedes both projections for the same session.
+pub fn timeline(
+    binding: &SecurityBinding,
+    through: Date,
+    mut bars: Vec<CloseGroup>,
+    marks: &[MarketQuote],
+    live: Option<DailyBar>,
+) -> (BTreeMap<Date, i64>, Vec<CloseGroup>) {
+    let symbol = market::canonical_binding(binding);
+    let mut prices = BTreeMap::new();
+    for q in marks.iter().filter(|q| {
+        q.security == binding.security
+            && Some(&q.symbol) == symbol.as_ref()
+            && q.currency == binding.currency
+            && !q.previous_close_only
+            && q.day() <= through
+    }) {
+        prices.insert(q.day(), q.price);
+    }
+    if let Some(bar) = live
+        && bar.market == binding.market
+        && Some(&bar.symbol) == symbol.as_ref()
+        && bar.currency == binding.currency
+        && bar.provider == "tencent:live"
+        && prices.last_key_value() == Some((&bar.day, &bar.close))
+        && bars.last().is_none_or(|row| row.latest.day < bar.day)
+    {
+        bars.push(CloseGroup {
+            latest: bar,
+            version_count: 0,
+        });
+    }
+    prices.extend(bars.iter().map(|row| (row.latest.day, row.latest.close)));
+    (prices, bars)
+}
 
 #[derive(Clone, Copy)]
 pub enum Interval {
@@ -84,6 +126,10 @@ pub fn candles(rows: &[CloseGroup], interval: Interval) -> impl Iterator<Item = 
                     weekdays += 1;
                 }
             }
+            if last.provider == "tencent:live" {
+                result.provider = Some(&last.provider);
+                result.partial = true;
+            }
             let mut day = start;
             loop {
                 if day.weekday().to_monday_zero_offset() < 5 {
@@ -94,7 +140,7 @@ pub fn candles(rows: &[CloseGroup], interval: Interval) -> impl Iterator<Item = 
                 }
                 day = day.tomorrow().expect("date precedes interval end");
             }
-            result.partial = weekdays < 0;
+            result.partial |= weekdays < 0;
             result
         })
 }

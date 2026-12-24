@@ -621,28 +621,35 @@ pub(crate) fn market_view() -> crate::features::finance::market::MarketView {
         }),
         _ => false,
     };
+    let mut detail = None;
     let quote_visible = match routes.last() {
         None => matches!(tab(), Tab::Assets | Tab::Review),
+        Some(Route::Holding(id)) => {
+            detail = Some(id.clone());
+            true
+        }
         Some(
             Route::Account(_)
-            | Route::Holding(_)
             | Route::ExchangeRates
             | Route::SecuritySearch
             | Route::AssetHistory { .. },
         ) => true,
         Some(Route::ExtensionFeature {
-            extension, route, ..
+            extension,
+            route,
+            params,
         }) => {
             use navi_extensions::EntryPointKind::*;
             crate::extension_host::get(extension).is_some_and(|ext| {
-                [
-                    AccountDetail,
-                    HoldingDetail,
-                    ValuationMaintenance,
-                    AssetHistory,
-                ]
-                .into_iter()
-                .any(|kind| ext.manifest().entry_point(kind) == Some(route.as_str()))
+                if ext.manifest().entry_point(HoldingDetail) == Some(route.as_str()) {
+                    if let Some(navi_extensions::RouteParam::Text(id)) = params.get("id") {
+                        detail = Some(id.clone());
+                    }
+                    return true;
+                }
+                [AccountDetail, ValuationMaintenance, AssetHistory]
+                    .into_iter()
+                    .any(|kind| ext.manifest().entry_point(kind) == Some(route.as_str()))
             })
         }
         _ => false,
@@ -651,5 +658,6 @@ pub(crate) fn market_view() -> crate::features::finance::market::MarketView {
     crate::features::finance::market::MarketView {
         show_rates,
         quote_visible,
+        detail,
     }
 }

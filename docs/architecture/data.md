@@ -43,6 +43,8 @@ Migration 12 separates local occurrence time from capture time. Meals and weight
 
 One price refresh commits as a batch and checks the resulting valuations once; a rejected quote does not hold back the others. Daily valuations and that check [move forward](../../crates/navi-finance/src/holdings.rs) through trades and prices, applying each one once. Never replay the whole history for every day.
 
+[Market charts](../../crates/navi-finance/src/history/chart.rs) use the current listing's raw closes and dated observations. A valid Tencent snapshot supplies a price and, when available, an in-memory OHLC range. A provisional bar has zero saved versions and cannot enter the close archive. The [exchange schedule](../../crates/navi-finance/src/market.rs) gates publication by local time, including the provider delay. An archived close replaces the snapshot on that day for every interval. A manual price still takes precedence for valuation.
+
 [Portfolio performance](../../crates/navi-finance/src/performance.rs) uses integer minor units and fixed-point daily returns. Day-start deposits and day-end withdrawals exclude settlement cash from the securities portfolio. Rates and prices use observations no later than the valuation date. XIRR uses actual days and a 365-day year for conventional cash flows. Only the chart is sampled.
 
 ### Reminders

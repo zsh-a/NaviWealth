@@ -219,6 +219,23 @@ pub(super) fn seed_investments(with_bars: bool) {
             history::save_bars(c, &binding, &bars, now).unwrap();
         })
         .unwrap();
+        // The market and the owner's manual valuation intentionally differ.
+        // Feed the same snapshot parser and commit path as a foreground poll.
+        let mut fields = vec![""; 35];
+        let observed = format!("{}100000", day.plus_days(-1).0.to_string().replace('-', ""));
+        fields[2] = "510300";
+        fields[3] = "4.42";
+        fields[4] = "4.38";
+        fields[5] = "4.39";
+        fields[6] = "7100";
+        fields[30] = &observed;
+        fields[33] = "4.45";
+        fields[34] = "4.36";
+        let raw = format!("v_sh510300=\"{}\";", fields.join("~"));
+        let snapshot = navi_finance::market::observation(&binding, &raw, now).unwrap();
+        let (_, accepted) =
+            crate::features::finance::market::save_observations(std::iter::once(snapshot), now);
+        assert_eq!(accepted, 1);
         crate::features::finance::market::reload_prices().unwrap();
     }
 }
