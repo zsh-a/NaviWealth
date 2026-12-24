@@ -769,10 +769,14 @@ fn pair(label: &'static str, value: i64, currency: Currency) -> impl IntoElement
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct CreateAccountOpen(bool);
+struct CreateAccountOpen(Option<AccountPurpose>);
 
 pub(crate) fn open_create_account() {
-    global::<CreateAccountOpen>().set(CreateAccountOpen(true));
+    global::<CreateAccountOpen>().set(CreateAccountOpen(Some(AccountPurpose::Bank)));
+}
+
+pub(crate) fn open_create_debt() {
+    global::<CreateAccountOpen>().set(CreateAccountOpen(Some(AccountPurpose::Loan)));
 }
 
 fn purpose_placeholder(purpose: AccountPurpose) -> &'static str {
@@ -789,17 +793,17 @@ fn purpose_placeholder(purpose: AccountPurpose) -> &'static str {
 pub(crate) fn create_account_host() -> AnyElement {
     let open = global::<CreateAccountOpen>();
     retained_after_close(
-        move || open.get().0.then_some(()),
-        move |_| {
+        move || open.get().0,
+        move |initial_purpose| {
             crate::ui::toast::clear_notice();
             untracked(move || {
                 let name = signal(String::new());
-                let purpose = signal(AccountPurpose::Bank);
+                let purpose = signal(initial_purpose);
                 let currency = signal(Currency::CNY);
                 let opening = signal(String::new());
                 let error = signal(None::<String>);
                 let focus = initial_focus();
-                let close_now = move || open.set(CreateAccountOpen(false));
+                let close_now = move || open.set(CreateAccountOpen(None));
                 let dirty = move || {
                     !name.get_untracked().trim().is_empty()
                         || !opening.get_untracked().trim().is_empty()
@@ -931,7 +935,7 @@ pub(crate) fn create_account_host() -> AnyElement {
                     );
 
                 task_sheet(
-                    move || open.get().0,
+                    move || open.get().0.is_some(),
                     close,
                     || SheetMode::Compact,
                     header,

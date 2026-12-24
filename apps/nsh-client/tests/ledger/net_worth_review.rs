@@ -50,7 +50,7 @@ fn current_finance(app: &mut Headless) -> Result<(), String> {
 fn history(app: &mut Headless) -> Result<(), String> {
     app.press_ready("label:Assets")?;
     common::tab::press(app, "pane-assets", "id:extension-action-hero-full-history")?;
-    app.wait_for("text:Net worth history")
+    app.wait_for("text:Asset analysis")
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn disjoint_missing_currency_ranges_open_their_own_dates() -> Result<(), String>
         action(&mut app, &format!("history-gap-{index}"))?;
         app.wait_for(&format!("text:Missing rate · {span}"))?;
         app.press_ready("label:Back")?;
-        app.wait_for("text:Net worth history")?;
+        app.wait_for("text:Asset analysis")?;
     }
     Ok(())
 }

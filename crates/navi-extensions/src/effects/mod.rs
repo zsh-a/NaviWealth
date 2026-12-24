@@ -727,6 +727,9 @@ pub enum WatchTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum AssetTool {
+    BuySecurity,
+    CreateDebt,
+    RefreshQuotes,
     NewEntry,
     Transfer,
     CreateAccount,

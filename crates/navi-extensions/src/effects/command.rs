@@ -243,7 +243,10 @@ impl Command {
             {
                 return Err("asset question requires the current assets tab and end date".into());
             }
-            Command::RetryPortfolioQuotes {}
+            Command::OpenAssetTool {
+                tool: AssetTool::RefreshQuotes,
+            }
+            | Command::RetryPortfolioQuotes {}
             | Command::OpenMissingPortfolioRate { .. }
             | Command::WatchAction { .. } => {
                 if !matches!(

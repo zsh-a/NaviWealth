@@ -10,13 +10,15 @@ import { QueryContent, Screen, TabQueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
+import { categories, emptyPortfolio } from "./categories";
 import { type HeroPeriod, heroHistory, heroQuery } from "./history";
 import { HoldingScreen } from "./holding";
-import type { Order } from "./holdings";
 import { tr } from "./i18n";
+import { usePortfolioLayout } from "./layout";
 import { type Convention, ConventionContext } from "./movement";
 import { NetWorthHistoryScreen, SnapshotScreen } from "./net-worth-history";
-import { assetTools, createAccount, emptyPortfolio, PortfolioPage } from "./portfolio";
+import { PortfolioPage } from "./portfolio";
+import { addTools, assetTools } from "./toolbar";
 
 type Feature = Extract<NaviExtension.Scope, { type: "feature" }>;
 const EXT = "asset-overview";
@@ -37,7 +39,8 @@ function Overview(
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
-  const order = signal<Order>("value");
+  const { settings, update } = usePortfolioLayout(() => props.scope, native.error.set);
+  const order = computed(() => settings().order);
   const request = (
     kind: "accounts" | "holdings" | "debts",
     page: NaviExtension.PageRequest,
@@ -68,9 +71,16 @@ function Overview(
     (data) => data.debts,
     (page) => request("debts", page),
   );
+  const sections = computed(() => categories(portfolio.display()));
+  const section = computed(
+    () =>
+      sections().find((item) => item.value === settings().section)?.value ??
+      sections()[0]?.value ??
+      "",
+  );
   const headerHeight = signal(48);
-  const analysis = signal(false);
   const period = signal<HeroPeriod>("month");
+  const hidden = signal(false);
   const history = useQuery<NaviExtension.PortfolioHistory | NaviExtension.AssetHistoryResult>(
     EXT,
     () => props.scope,
@@ -78,7 +88,7 @@ function Overview(
       const day = portfolio.display()?.day;
       return day && props.canHistory ? heroQuery(period(), day) : null;
     },
-    active,
+    () => active() && !hidden() && !!portfolio.display()?.has_values,
     () => "hero-history",
   );
   const heroTrend = computed(() => heroHistory(history.display(), period()));
@@ -97,31 +107,9 @@ function Overview(
           }
         : null;
     },
-    () => props.active !== false,
+    () => active() && !hidden() && !!portfolio.display()?.has_values,
   );
-  // A display choice for this overview, not a change to detail pages.
-  const hidden = signal(false);
-  const breakdown = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
-    EXT,
-    () => props.scope,
-    () => {
-      const data = portfolio.display();
-      return data &&
-        props.canComplete &&
-        props.canHistory &&
-        analysis() &&
-        !hidden() &&
-        data.has_values
-        ? {
-            type: "asset-history-breakdown",
-            period: period(),
-            end: data.day,
-            page: { offset: 0, limit: 1 },
-          }
-        : null;
-    },
-    active,
-  );
+
   const convention = ConventionContext();
   const changing = signal(false);
   async function cycleConvention() {
@@ -142,8 +130,9 @@ function Overview(
   }
   const toolbarTools = computed<ToolbarItem[]>(() => {
     const data = portfolio.display();
+    const from = heroTrend()?.from;
     if (!data || emptyPortfolio(data)) {
-      return [assetTools(data)];
+      return data?.watchlist?.length ? [addTools("all"), assetTools(data)] : [assetTools(data)];
     }
     return [
       {
@@ -152,19 +141,30 @@ function Overview(
         icon: hidden() ? ("eye" as const) : ("eye-off" as const),
         run: () => hidden.set(!hidden()),
       },
-      createAccount,
-      assetTools(data, {
-        label:
-          convention() === "red"
-            ? tr("切换为绿涨红跌")
-            : convention() === "green"
-              ? tr("切换为单色涨跌")
-              : tr("切换为红涨绿跌"),
-        id: "change-convention",
-        icon: "chart",
-        disabled: changing() || props.preference.data() === undefined,
-        run: () => void cycleConvention(),
-      }),
+      addTools(section()),
+      assetTools(
+        data,
+        {
+          label:
+            convention() === "red"
+              ? tr("切换为绿涨红跌")
+              : convention() === "green"
+                ? tr("切换为单色涨跌")
+                : tr("切换为红涨绿跌"),
+          id: "change-convention",
+          icon: "settings",
+          disabled: changing() || props.preference.data() === undefined,
+          run: () => void cycleConvention(),
+        },
+        from && from < data.day && props.canComplete && !hidden()
+          ? {
+              label: tr("解读变动"),
+              id: "ask-asset-change",
+              icon: "sparkle",
+              run: { type: "ask-asset-change", from, to: data.day },
+            }
+          : undefined,
+      ),
     ];
   });
   return actionOwner(props, native, () => (
@@ -174,13 +174,13 @@ function Overview(
         render={(data) => (
           <PortfolioPage
             headerHeight={headerHeight()}
-            breakdown={breakdown.data()}
-            breakdownError={breakdown.error()}
-            retryBreakdown={breakdown.retry}
-            analysis={analysis()}
-            toggleAnalysis={() => analysis.set(!analysis())}
             order={order()}
-            changeOrder={order.set}
+            changeOrder={(order) => void update({ order })}
+            sections={sections()}
+            section={section()}
+            select={(section) => void update({ section })}
+            position={settings().position}
+            move={(position) => void update({ position })}
             hidden={hidden()}
             data={data()}
             history={heroTrend()}
@@ -282,6 +282,7 @@ function Content(input: {
       <NetWorthHistoryScreen
         scope={props.scope}
         active={props.active}
+        canPortfolio={props.granted.includes("read-portfolio")}
         canEstimated={props.granted.includes("read-asset-history")}
         canSnapshots={props.granted.includes("read-valuation-snapshots")}
       />

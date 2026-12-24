@@ -175,7 +175,8 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     app.wait_for("text:Missing USD rates. Affected balances stay in their original currencies and are excluded from totals.")?;
     app.wait_for("text:US$1,000.00")?;
     assert!(!app.shows("text:Convertible liabilities"));
-    assert!(!app.shows("id:extension-action-open-allocation"));
+    assert!(!app.shows("id:native-assets-allocation"));
+    app.wait_for("id:extension-action-hero-full-history")?;
     action(&mut app, "missing-rate-usd")?;
     selected_pair(&mut app, "usd")?;
     app.wait_for("text:Dollar bank")?;

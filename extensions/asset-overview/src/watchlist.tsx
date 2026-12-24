@@ -1,4 +1,4 @@
-import { ActionRow, AssetActions, Stack } from "naviwealth-sdk/assets/ui";
+import { AssetActions, Stack } from "naviwealth-sdk/assets/ui";
 import { Sparkline } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import { chartMillionths, displayPrice, formatMillionths, priceChange } from "naviwealth-sdk/money";
@@ -197,9 +197,6 @@ export function Watchlist(props: { data: NaviExtension.PortfolioSummary }): JSX.
   const open = signal<string | null>(null);
   return (
     <Stack gap={6}>
-      <If when={rows().length > 0}>
-        <DesignText variant="headline">{tr("自选")}</DesignText>
-      </If>
       <Stack gap={0} testID="watched-securities">
         <Each of={rows()} key={(row) => row.id}>
           {(row, index) => (
@@ -219,12 +216,6 @@ export function Watchlist(props: { data: NaviExtension.PortfolioSummary }): JSX.
             </Stack>
           )}
         </Each>
-        <ActionRow
-          id="watchlist"
-          label={tr("添加自选")}
-          icon="plus"
-          run={{ type: "open-asset-tool", tool: "watchlist" }}
-        />
       </Stack>
     </Stack>
   );

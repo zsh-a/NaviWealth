@@ -326,6 +326,7 @@ export function Contribution(props){
     app.wait_for("id:extension-action-holding-trade-0 >> text:Sell")?;
     app.press_ready("label:Back")?;
     app.wait_for("Long-term index")?;
+    app.press_ready("id:extension-control-asset-section-holdings")?;
     action(&mut app, "closed-holdings")?;
     app.wait_for("Closed fund")?;
     action(&mut app, "closed-holding-0")?;

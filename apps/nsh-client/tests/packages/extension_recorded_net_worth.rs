@@ -144,7 +144,7 @@ fn recorded_net_worth_keeps_immutable_details_across_navigation() -> Result<(), 
     assert_eq!(db.query_row("SELECT count(*) FROM ext_grants WHERE ext='asset-overview' AND permission='read-valuation-snapshots'",[], |r| r.get::<_, i64>(0)).unwrap(),0);
     app.press_ready("label:Assets")?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:Net worth history")?;
+    app.wait_for("text:Asset analysis")?;
     app.wait_for("id:extension-sparkline")?;
     app.wait_for("label:CNY 1,622.70")?;
     action(&mut app, "history-daily")?;

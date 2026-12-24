@@ -59,7 +59,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.waitFor("id:extension-sparkline");
   await app.waitFor("id:trend-inspector");
   const stable = chartFrame(app, "id:trend-inspector");
-  const stableHeader = chartFrame(app, "id:extension-action-asset-analysis");
+  const stableHeader = chartFrame(app, "id:asset-list");
   const chart = app.layout("id:trend-inspector");
   expect(chart?.width).toBeGreaterThan(100);
   // The default point is the latest valuation. A horizontal scrub visits the
@@ -71,7 +71,8 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   stable();
   await app.waitFor("text:Start of range");
   expect(!!app.layout("id:extension-action-hero-comparison")).toBe(false);
-  await app.waitFor("id:asset-current >> text:Current assets");
+  await app.waitFor("id:asset-list >> text:Current accounts");
+  await app.waitFor("id:asset-list >> text:Native test wallet");
   stableHeader();
   await app.press("id:extension-action-hero-full-history");
   await app.waitFor("id:native-asset-history");
@@ -101,12 +102,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.press("id:extension-action-trend-reset");
   await app.waitFor("label:CNY 200.00");
   expect(app.shows("id:extension-action-hero-week")).toBe(false);
-  await app.scroll("id:pane-assets", 180);
-  await app.press("id:extension-action-asset-analysis");
-  await app.waitFor("id:asset-attribution");
   expect(app.shows("id:native-assets-allocation")).toBe(false);
-  await app.press("id:extension-action-asset-analysis");
-  await app.waitUntil(() => !app.shows("id:asset-attribution"));
   await app.press("id:extension-action-account-0");
   await app.waitFor("id:native-assets-account");
   await app.waitFor("text:Native test wallet");

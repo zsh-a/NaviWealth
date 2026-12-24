@@ -156,7 +156,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("id:extension-sparkline")?;
     assert!(!app.shows("id:extension-action-hero-week"));
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:Net worth history")?;
+    app.wait_for("text:Asset analysis")?;
     ready(&mut app, "label:Period: Last 7 days")?;
     app.wait_for("text:8 of 8 days")?;
     app.wait_for("label:CNY 840.00")?;
@@ -176,7 +176,7 @@ fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     app.wait_for("text:Nov 30 – Dec 5")?;
     common::review::press(&mut app, "id:extension-action-open-finance")?;
     action(&mut app, "open-trend")?;
-    app.wait_for("text:Net worth history")?;
+    app.wait_for("text:Asset analysis")?;
     app.wait_for("text:7 of 7 days")?;
     app.wait_for("text:/.*40[.]00.*/")?;
     action(&mut app, "source-adjustment")?;
@@ -255,6 +255,7 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
     }
     let (mut app, _) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
+    app.press_ready("id:extension-control-asset-section-accounts")?;
     action(&mut app, "archived-accounts")?;
     app.wait_for("id:extension-action-archived-account-0 >> text:Archived 0")?;
     action(&mut app, "archived-accounts-more")?;
@@ -273,6 +274,7 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
             .iter()
             .any(|a| a.name() == "Archived 8")
     );
+    app.press_ready("id:extension-control-asset-section-holdings")?;
     action(&mut app, "closed-holdings")?;
     app.wait_for("id:extension-action-closed-holding-0 >> text:Closed 8")?;
     action(&mut app, "closed-holdings-more")?;
@@ -363,7 +365,7 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
             .unwrap();
         }
     }
-    let (mut app, _) = start_fixed(dir.path(), Vec::new());
+    let (mut app, storage) = start_fixed(dir.path(), Vec::new());
     app.press_ready("label:Assets")?;
     app.press_ready("id:asset-display-unit")?;
     app.press_ready("id:asset-unit-USD")?;
@@ -371,18 +373,14 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
     app.press_ready("id:asset-display-unit")?;
     app.press_ready("id:asset-unit-CNY")?;
     app.wait_for("id:asset-display-unit >> text:CNY")?;
-    action(&mut app, "asset-analysis")?;
-    app.wait_for("id:asset-attribution >> text:Sources of change")?;
-    assert!(!app.shows("id:asset-attribution >> text:Net worth change"));
-    assert!(!app.shows("id:extension-action-event-2026-12-02"));
-    common::tab::press(
-        &mut app,
-        "pane-assets",
-        "id:extension-control-allocation-mode-member",
-    )?;
+    action(&mut app, "hero-full-history")?;
+    app.wait_for("text:Sources of change")?;
+    app.press_ready("id:extension-control-analysis-allocation")?;
+    app.press_ready("id:extension-control-allocation-mode-member")?;
     app.wait_for("text:/黄金 ETF · CNY/")?;
+    app.press_ready("label:Back")?;
     action(&mut app, "hide-amounts")?;
-    app.wait_for_gone("id:asset-attribution", GONE)?;
+    app.wait_for_gone("id:extension-action-hero-full-history", GONE)?;
     assert!(!app.shows("id:asset-balance-sheet"));
     assert!(!app.shows("id:trend-inspector"));
     action(&mut app, "show-amounts")?;
@@ -407,14 +405,42 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
         )?;
         app.wait_for(&format!("id:extension-action-holding-0 >> text:{first}"))?;
     }
+    app.press_ready("id:extension-action-asset-add")?;
+    app.press_ready("id:extension-action-tool-buy")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Record a purchase of ")
+    );
+    app.press_ready("label:Back")?;
+    app.wait_for("id:holding-metrics-toggle")?;
+    app.press_ready("id:holding-metrics-toggle")?;
+    app.wait_for("label:Show position gains and losses")?;
+    drop(app);
+    let (mut app, _) = start_fixed(dir.path(), storage.entries().into_iter().collect());
+    app.press_ready("label:Assets")?;
+    for selector in [
+        "id:extension-control-asset-section-holdings",
+        "id:extension-control-holding-order-return",
+    ] {
+        app.wait_until(selector, GONE, |screen| {
+            screen
+                .accessibility(Some(selector))
+                .ok()
+                .flatten()
+                .is_some_and(|node| node.selected)
+        })?;
+    }
+    app.wait_for("label:Show position gains and losses")?;
+    app.wait_for("id:extension-action-holding-0 >> text:沪深 300")?;
     common::tab::press(
         &mut app,
         "pane-assets",
         "id:extension-control-hero-period-week",
     )?;
-    app.wait_for("id:asset-attribution >> text:Sources of change")?;
+    action(&mut app, "asset-tools")?;
     assert!(!app.shows("id:extension-action-event-2026-12-02"));
-    action(&mut app, "ask-asset-change")?;
+    app.press_ready("id:extension-action-ask-asset-change")?;
     app.wait_for("label:Message")?;
     let screen = app.screen();
     let question = screen.input_text("label:Message")?.unwrap_or_default();

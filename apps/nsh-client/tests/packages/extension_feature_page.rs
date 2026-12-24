@@ -190,17 +190,15 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 4,200.00")?;
     app.wait_for("label:CNY 1,000.00")?;
+    press_asset_action(&mut app, "id:extension-action-group-debts")?;
     press_asset_action(&mut app, "id:extension-action-debts-more")?;
     app.wait_for("Debt 09")?;
     app.wait_for("label:CNY 4,200.00")?;
-    // One convertible currency: the bar has nothing to open into.
-    app.wait_for("label:/^Allocation /")?;
     assert!(!app.shows("id:native-assets-allocation"));
-    // A group folds to its heading and back.
-    press_asset_action(&mut app, "id:extension-action-group-accounts")?;
-    app.wait_for_gone("id:extension-action-account-0", GONE)?;
-    press_asset_action(&mut app, "id:extension-action-group-accounts")?;
+    press_asset_action(&mut app, "id:extension-control-asset-section-accounts")?;
     app.wait_for("id:extension-action-account-0")?;
+    app.wait_for_gone("id:extension-action-debt-0", GONE)?;
+    press_asset_action(&mut app, "id:extension-control-asset-section-debts")?;
     // The last loaded liability can be outside
     // the virtual list's mounted window.
     common::tab::scroll_until(
@@ -210,7 +208,13 @@ fn asset_provider_discloses_missing_fx_and_opens_exact_native_objects() -> Resul
         nsh_core::geometry::Points(450.0),
         5,
     )?;
-    press_asset_action(&mut app, "id:extension-action-tool-create-account")?;
+    app.press_ready("id:extension-action-asset-add")?;
+    app.press_ready("id:extension-action-tool-debt")?;
+    app.wait_for("label:Account type, Loan")?;
+    app.press_ready("task-sheet >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("id:extension-action-asset-add")?;
+    app.press_ready("id:extension-action-tool-create-account")?;
     app.wait_for("text:New account")?;
     app.press_ready("text:Add stock or holding via AI")?;
     app.wait_for("label:Message")?;
@@ -303,6 +307,8 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     app.wait_for("label:CNY 4,440.00")?;
     app.wait_for("Paging account 01")?;
     assert!(!app.shows("Paging account 34"));
+    assert!(!app.shows("Paging account 04"));
+    press_asset_action(&mut app, "id:extension-action-group-accounts")?;
     let more = "id:extension-action-accounts-more";
     let button = app.screen().id(more)?;
     for page in 1..=4 {
@@ -313,6 +319,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
     }
     app.wait_for("Paging account 34")?;
     app.wait_for("label:CNY 4,440.00")?;
+    press_asset_action(&mut app, "id:extension-control-asset-section-holdings")?;
     app.wait_for("Paging holding 01")?;
     let more = "id:extension-action-holdings-more";
     let button = app.screen().id(more)?;
@@ -323,39 +330,12 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         app.wait_for("label:CNY 4,440.00")?;
     }
     app.wait_for("Paging holding 34")?;
-    common::tab::scroll_until(
-        &mut app,
-        "id:pane-assets",
-        "text:Paging account 34",
-        nsh_core::geometry::Points(-600.0),
-        12,
-    )?;
-    common::tab::scroll_until(
-        &mut app,
-        "id:pane-assets",
-        "text:Paging holding 34",
-        nsh_core::geometry::Points(600.0),
-        12,
-    )?;
     app.wait_for("label:CNY 4,440.00")?;
     press_asset_action(&mut app, "text:Paging holding 34")?;
     app.wait_for("id:extension-action-holding-record")?;
     app.press_ready("label:Back")?;
     app.wait_for("Paging holding 34")?;
-    common::tab::scroll_until(
-        &mut app,
-        "id:pane-assets",
-        "text:Paging account 34",
-        nsh_core::geometry::Points(-600.0),
-        12,
-    )?;
-    press_asset_action(&mut app, "id:extension-action-open-allocation")?;
-    app.wait_for("id:native-assets-allocation >> text:¥4,100.00")?;
-    press_asset_action(&mut app, "id:extension-control-allocation-mode-currency")?;
-    app.wait_for("id:native-assets-allocation >> text:¥3,740.00")?;
-    press_asset_action(&mut app, "id:extension-action-asset-analysis")?;
-    app.wait_for_gone("id:native-assets-allocation", GONE)?;
-    app.wait_for("label:CNY 4,440.00")?;
+    press_asset_action(&mut app, "id:extension-control-asset-section-accounts")?;
     common::tab::scroll_until(
         &mut app,
         "id:pane-assets",
@@ -363,6 +343,7 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         nsh_core::geometry::Points(600.0),
         12,
     )?;
+    press_asset_action(&mut app, "id:extension-control-asset-section-holdings")?;
     common::tab::scroll_until(
         &mut app,
         "id:pane-assets",
@@ -371,8 +352,14 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         12,
     )?;
     press_asset_action(&mut app, "id:extension-action-hero-full-history")?;
+    app.press_ready("id:extension-control-analysis-allocation")?;
+    app.wait_for("id:native-assets-allocation >> text:¥4,100.00")?;
+    app.press_ready("id:extension-control-allocation-mode-currency")?;
+    app.wait_for("id:native-assets-allocation >> text:¥3,740.00")?;
+    app.press_ready("id:extension-control-analysis-trend")?;
+    app.wait_for_gone("id:native-assets-allocation", GONE)?;
     // Unified net-worth history is bundled inside asset-overview.
-    app.wait_for("text:Net worth history")?;
+    app.wait_for("text:Asset analysis")?;
     app.wait_for("id:extension-action-history-gap-0 >> text:Missing USD rate")?;
     app.wait_for(&format!(
         "id:extension-action-history-gap-0 >> text:{}",

@@ -222,6 +222,7 @@ fn closed_history_orders_sales_and_a_security_without_trades_can_be_reused() -> 
         None,
     );
     app.press_ready("label:Assets")?;
+    app.press_ready("id:extension-control-asset-section-holdings")?;
     // Closed positions wait behind one row with their count; at a large text size on a
     // narrow screen the row stays within the width.
     app.wait_for("id:extension-action-asset-tools")?;
@@ -597,7 +598,11 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
     app.press_ready("label:Assets")?;
     app.wait_for("text:QQQ")?;
     app.wait_for("text:TQQQ")?;
+    assert!(!app.shows("id:watched-securities"));
+    app.press_ready("id:extension-control-asset-section-watch")?;
     app.wait_for("id:watched-securities >> text:QLD")?;
+    app.press_ready("id:extension-control-asset-section-holdings")?;
+    app.wait_for("text:TQQQ")?;
     assert!(!app.shows("text:Invesco QQQ Trust, Series 1"));
     app.scroll("id:pane-assets", Points(260.0))?;
     holding(&mut app, "TQQQ")?;

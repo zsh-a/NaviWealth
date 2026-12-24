@@ -22,9 +22,8 @@ test("Contributions and daily profit", async () => {
   const { app, tap } = await portfolio("investments");
   await tap("id:extension-action-hero-full-history");
   await tap("id:extension-control-history-period-week");
-  await tap("id:extension-action-performance");
+  await tap("id:extension-control-analysis-performance");
   await app.waitFor("id:extension-control-returns-impact");
-  await app.scroll("id:native-asset-history", 490);
   await app.wait(350);
   await app.waitFor("text:时间加权收益率");
   await app.screenshot(".nsh/returns.png");
@@ -45,11 +44,10 @@ test("Contributions and daily profit", async () => {
 
 test("Allocation target validation and drift", async () => {
   const { app, tap } = await portfolio("investment-bars");
-  await tap("id:extension-action-asset-analysis");
-  await app.waitFor("id:extension-action-targets");
-  await app.scroll("id:pane-assets", 490);
-  await app.wait(350);
-  await tap("id:extension-action-targets");
+  await tap("id:extension-action-hero-full-history");
+  await tap("id:extension-control-analysis-allocation");
+  await app.waitFor("id:targets");
+  await app.screenshot(".nsh/allocation.png");
   await tap("id:extension-action-target-edit");
   await app.waitFor("id:target-cn_a");
   const weight = "id:target-us_stock";
@@ -63,8 +61,9 @@ test("Allocation target validation and drift", async () => {
   await app.waitFor("text:/目标 80.0%/");
   await app.waitFor("text:/目标 20.0%/");
   await app.screenshot(".nsh/targets.png");
-  await tap("id:extension-action-targets");
-  await tap("id:extension-action-targets");
+  await app.back();
+  await tap("id:extension-action-hero-full-history");
+  await tap("id:extension-control-analysis-allocation");
   await app.waitFor("text:/目标 80.0%/");
 }, 150000);
 
@@ -78,7 +77,7 @@ test("The selected movement convention follows the holding chart", async () => {
     await tap(change);
     await app.waitFor(change, { state: "gone" });
   }
-  await app.scroll("id:pane-assets", 360);
+  await app.screenshot(".nsh/assets-overview.png");
   await app.wait(350);
   await tap("id:extension-action-holding-0");
   await app.waitFor("id:price-bar");

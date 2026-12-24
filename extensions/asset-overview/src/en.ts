@@ -188,8 +188,6 @@ export const en: Readonly<Record<string, string>> = {
   f6it8b: "This asset page is unavailable.",
   // 今日
   u2by7c: "Today",
-  // 查看净资产历史
-  "1gb86l2": "Net worth history",
   // 可折算净资产
   jkasuc: "Convertible net worth",
   // 净资产
@@ -257,8 +255,6 @@ export const en: Readonly<Record<string, string>> = {
   // 合计含未核对账户的账面变动。核对余额后估算更准确。
   "1qvrjs9":
     "Total includes ledger movements from unchecked accounts. Check balances for a better estimate.",
-  // 自选证券
-  "1afs9hp": "Watchlist",
   // 证券组合表现
   "1xxrajc": "Portfolio performance",
   // 区间盈亏（含汇率）
@@ -277,8 +273,6 @@ export const en: Readonly<Record<string, string>> = {
   "17j2beo": "Portfolio vs. price change",
   // 余额走势
   "1xfqe3e": "Balance trend",
-  // 历史
-  m67vtd: "History",
   // %{n}/%{total} 天
   "1pnlu07": "%{n} of %{total} days",
   // 正在更新 · 显示上次结果
@@ -291,8 +285,6 @@ export const en: Readonly<Record<string, string>> = {
   "13fkcm3": "No quote",
   // 自选
   "10moboc": "Watchlist",
-  // 投资
-  syns64: "Investments",
   // 已清仓
   "1o3q3mh": "Closed",
   // 当日
@@ -448,20 +440,10 @@ export const en: Readonly<Record<string, string>> = {
   "1c6uody": "By currency",
   // 交易
   "1bhml0g": "Trade",
-  // 净资产变动
-  "13oxc0y": "Net worth change",
-  // 本期没有变动
-  gqere: "No changes this period",
-  // 缺少可比估值，暂时无法拆分。
-  v71t1g: "No comparable valuations for this period.",
   // 解读变动
   "1xfhms3": "Explain changes",
   // 区间事件
   "1cnh8xe": "Period activity",
-  // 重新分析
-  seqtfi: "Retry analysis",
-  // 正在读取变动…
-  "638zxb": "Loading changes…",
   // 切换为绿涨红跌
   r8iz0z: "Use green for gains",
   // 切换为红涨绿跌
@@ -524,8 +506,6 @@ export const en: Readonly<Record<string, string>> = {
   "17rfv10": "Current %{actual} · Target %{target}",
   // %{n} 个百分点
   "1bte00h": "%{n} pp",
-  // 设置目标占比
-  "16ismf2": "Set target weights",
   // 未设
   y6bjg9: "None",
   // 收起
@@ -536,4 +516,36 @@ export const en: Readonly<Record<string, string>> = {
   h3ojnt: "More metrics",
   // 区间不足一年，年化收益率可能放大短期波动。
   "1eul18p": "Annualizing periods under a year can magnify short-term moves.",
+  // 查看资产分析
+  "75z1i6": "View asset analysis",
+  // 投资表现
+  "1gc6aro": "Performance",
+  // 刷新行情
+  "3521ql": "Refresh quotes",
+  // 新增负债
+  ut2pu2: "Add debt",
+  // 分布合计
+  "1wfyg89": "Allocated",
+  // 区间内暂无投资表现数据
+  "1acnt7j": "No investment performance for this period.",
+  // 暂无可分配的资产
+  "1yhy1jy": "No assets to show yet.",
+  // 新增资产
+  n8zw2u: "Add asset",
+  // 资产趋势
+  "1sjklj2": "Trend",
+  // 买入证券
+  "11ww0y7": "Buy a security",
+  // 资产分析
+  "95p6sa": "Asset analysis",
+  // 标的
+  "1vzubpi": "Security",
+  // 编辑
+  qreyeg: "Edit",
+  // 当前账户
+  "1lj52bm": "Current accounts",
+  // 当前负债
+  "1oimet0": "Current debts",
+  // 当前持仓
+  odoep1: "Current holdings",
 };

@@ -294,7 +294,9 @@ export function Choice<T extends string>(props: {
     </View>
   );
 }
-export type ToolbarItem = ActionProps | { menu: ActionProps[]; label: string; id: string };
+export type ToolbarItem =
+  | ActionProps
+  | { menu: ActionProps[]; label: string; id: string; icon?: IconName };
 export function Page(
   props: Children & {
     title: string;
@@ -312,7 +314,7 @@ export function Page(
       actions={props.toolbar?.map((item) =>
         "menu" in item ? (
           <IconMenu
-            icon="more"
+            icon={item.icon ?? "more"}
             id={item.id}
             label={item.label}
             items={item.menu.map((entry) => ({ ...entry, run: () => action(entry.run) }))}
@@ -329,71 +331,6 @@ export function Page(
     >
       {props.children}
     </Screen>
-  );
-}
-
-const allocationColor = (colors: readonly string[], index: number) => colors[index % colors.length];
-
-/** Shares at a glance: one bar and its named parts, opening the breakdown below it. */
-export function DistributionBar(props: {
-  label: string;
-  id: string;
-  run: AssetIntent;
-  /** Absent when there is nothing to open. */
-  expanded?: boolean;
-  items: { label: string; value: number; share: string }[];
-}) {
-  const p = palette();
-  const action = AssetActions();
-  return (
-    <Button
-      testID={`extension-action-${props.id}`}
-      accessibilityLabel={[props.label, ...props.items.map((i) => `${i.label} ${i.share}`)].join(
-        " · ",
-      )}
-      accessibilityState={{ expanded: props.expanded }}
-      disabled={props.expanded === undefined}
-      onPress={() => action(props.run)}
-      activeStyle={pressed("row")}
-      style={{ minHeight: p().touch, paddingVertical: 6, gap: 8, backgroundColor: "transparent" }}
-    >
-      <View style={{ flexDirection: "row", gap: 3 }}>
-        {props.items.map((item, i) => (
-          <View
-            style={{
-              flexGrow: Math.max(0, item.value),
-              flexBasis: 0,
-              minWidth: 0,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: allocationColor(p().allocation, i),
-            }}
-          />
-        ))}
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 }}>
-          {props.items.map((item, i) => (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <View
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: 4,
-                  backgroundColor: allocationColor(p().allocation, i),
-                }}
-              />
-              <DesignText variant="caption" tone="muted">
-                {item.label} {item.share}
-              </DesignText>
-            </View>
-          ))}
-        </View>
-        <If when={props.expanded !== undefined}>
-          <DisclosureChevron expanded={props.expanded} size={15} />
-        </If>
-      </View>
-    </Button>
   );
 }
 

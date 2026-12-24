@@ -24,6 +24,7 @@ import {
 import type { JSX, Signal } from "nsh";
 import { computed, signal, View } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
+import { BalanceSheet } from "./balance-sheet";
 import {
   Comparison,
   type HeroHistory,
@@ -187,7 +188,7 @@ export function PortfolioTotals(
   });
   return (
     <View ref={settle}>
-      <FocusBand gap={8}>
+      <FocusBand gap={4}>
         {known() ? (
           <Stack gap={2}>
             <View
@@ -267,7 +268,7 @@ export function PortfolioTotals(
                 </If>
                 <Button
                   testID="extension-action-hero-full-history"
-                  accessibilityLabel={tr("查看净资产历史")}
+                  accessibilityLabel={tr("查看资产分析")}
                   onPress={() =>
                     action(
                       past()
@@ -290,7 +291,7 @@ export function PortfolioTotals(
                 >
                   <View sharedBounds="asset:history">
                     <DesignText variant="subhead" tone="accent">
-                      {tr("历史")}
+                      {tr("分析")}
                     </DesignText>
                   </View>
                   <DesignIcon icon="chevron" size={15} tone="muted" />
@@ -371,11 +372,14 @@ export function PortfolioTotals(
         {data().has_values && !known() && (
           <ActionRow
             sharedTitle="asset:history"
-            label={tr("查看净资产历史")}
+            label={tr("查看资产分析")}
             id="hero-full-history"
             run={historyRange(props.period, data().day)}
           />
         )}
+        <If when={data().has_values && (data().debt_minor !== "0" || data().debts.total > 0)}>
+          <BalanceSheet data={data()} historical={!!past()} />
+        </If>
         {unverified() && (
           <Caption text={tr("合计含未核对账户的账面变动。核对余额后估算更准确。")} />
         )}

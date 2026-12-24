@@ -4,6 +4,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ContinuousList,
   DesignText,
+  glassStyle,
   Hairline,
   palette,
   pressed,
@@ -18,6 +19,7 @@ import {
   type JSX,
   reduceMotion,
   signal,
+  untracked,
   View,
 } from "nsh";
 import { Button } from "nsh/base";
@@ -198,6 +200,10 @@ function HoldingRow(
 
 export function Holdings(props: {
   holdings: AssetPages<Holding>;
+  summary: boolean;
+  stickyTop: number;
+  position: number;
+  move: (position: number) => void;
   count: number;
   today: string;
   hidden: boolean;
@@ -207,7 +213,7 @@ export function Holdings(props: {
   const action = AssetActions();
   const p = palette();
   // React only to the resting position. The native graph drives every frame.
-  const progress = signal(0);
+  const progress = () => props.position;
   const width = signal(1);
   const x = createAnimatedValue(0);
   const offset = computed(() =>
@@ -224,7 +230,7 @@ export function Holdings(props: {
     }
     selectionHaptic();
     const next = progress() < 0.5 ? 1 : 0;
-    progress.set(next);
+    props.move(next);
     const target = -next * width();
     if (reduceMotion()) {
       x.set(target);
@@ -236,8 +242,8 @@ export function Holdings(props: {
   async function release(position: number, velocity: number) {
     const span = width();
     const bounded = Math.max(-span, Math.min(0, position));
-    progress.set(-bounded / span);
     if (bounded !== position || reduceMotion() || Math.abs(velocity) < 80) {
+      props.move(-bounded / span);
       x.set(bounded);
       return;
     }
@@ -245,13 +251,14 @@ export function Holdings(props: {
     if (result.finished) {
       const end = await x.getValue();
       if (enabled() && width() === span) {
-        progress.set(Math.max(0, Math.min(1, -end / span)));
+        props.move(Math.max(0, Math.min(1, -end / span)));
       }
     }
   }
   effect(() => {
-    if (!enabled()) {
-      progress.set(0);
+    if (enabled()) {
+      x.set(-untracked(progress) * width());
+    } else {
       x.set(0);
     }
   });
@@ -277,8 +284,19 @@ export function Holdings(props: {
         void release(position, event.cancelled ? 0 : event.velocity.x);
       }}
     >
-      <If when={enabled()}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: p().touch }}>
+      <If when={enabled() && !(props.summary && props.count === 1)}>
+        <View
+          style={{
+            position: "sticky",
+            top: props.stickyTop,
+            zIndex: 2,
+            ...glassStyle(p(), "pinned"),
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            minHeight: p().touch,
+          }}
+        >
           <Button
             testID="holding-metrics-toggle"
             accessibilityLabel={progress() >= 0.5 ? tr("查看持仓盈亏") : tr("查看行情和成本")}
@@ -295,7 +313,7 @@ export function Holdings(props: {
             }}
           >
             <DesignText variant="label" tone="muted">
-              {tr("持仓")}
+              {tr("标的")}
             </DesignText>
             <View
               style={{ width: 32, height: 3, borderRadius: 2, backgroundColor: p().lineStrong }}
@@ -342,9 +360,9 @@ export function Holdings(props: {
         </View>
       </If>
       <ContinuousList
-        items={props.holdings.items()}
+        items={props.summary ? props.holdings.items().slice(0, 3) : props.holdings.items()}
         keyExtractor={(item) => item.id}
-        resource={props.holdings}
+        resource={props.summary ? undefined : props.holdings}
         autoLoad={false}
         testID="holdings"
       >

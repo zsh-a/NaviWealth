@@ -303,6 +303,9 @@ export type Command =
   | { type: "record-utility"; target: RecordUtilityTarget }
   | { type: "private-transaction"; operations: PrivateOperation[] };
 export type AssetTool =
+  | "buy-security"
+  | "create-debt"
+  | "refresh-quotes"
   | "new-entry"
   | "transfer"
   | "create-account"

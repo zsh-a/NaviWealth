@@ -101,7 +101,7 @@ fn accounts_balances_rename_and_net_worth_survive_restart() -> Result<(), String
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 750.00")?;
     action(&mut app, "hero-full-history")?;
-    app.wait_for("text:Net worth history")?;
+    app.wait_for("text:Asset analysis")?;
     app.press_ready("label:Back")?;
     app.wait_for("label:CNY 750.00")?;
     let c = rusqlite::Connection::open(database_in(dir.path())).unwrap();
@@ -498,10 +498,10 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     app.press_ready("label:Assets")?;
     app.wait_for("id:asset-net-worth >> text:¥3,000.00")?;
     assert!(!app.shows("id:asset-balance-sheet"));
-    assert!(!app.shows("id:extension-action-open-allocation"));
-    action(&mut app, "asset-analysis")?;
-    app.wait_for("id:asset-attribution")?;
     assert!(!app.shows("id:native-assets-allocation"));
+    action(&mut app, "hero-full-history")?;
+    app.press_ready("id:extension-control-analysis-allocation")?;
+    app.wait_for("id:native-assets-allocation >> text:¥3,000.00")?;
     assert!(!app.shows("id:extension-control-allocation-mode"));
     drop(app);
 
@@ -597,29 +597,19 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
         None,
     );
     app.press_ready("label:Assets")?;
-    app.wait_for("text:Brokerage cash 40.0%")?;
-    action(&mut app, "open-allocation")?;
-    app.wait_for("id:native-assets-allocation >> text:Brokerage cash · 40.0%")?;
     app.wait_for("id:asset-balance-sheet >> text:¥1,500.00")?;
-    common::tab::press(
-        &mut app,
-        "pane-assets",
-        "id:extension-control-allocation-mode-currency",
-    )?;
+    action(&mut app, "hero-full-history")?;
+    app.press_ready("id:extension-control-analysis-allocation")?;
+    app.wait_for("id:native-assets-allocation >> text:Brokerage cash")?;
+    app.wait_for("id:native-assets-allocation >> text:40.0%")?;
+    app.press_ready("id:extension-control-allocation-mode-currency")?;
     app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
-    action(&mut app, "total-assets")?;
+    app.wait_for("id:native-assets-allocation >> text:60.0%")?;
+    app.press_ready("label:Back")?;
     app.wait_for_gone("id:native-assets-allocation", GONE)?;
-    app.wait_for("text:CNY 60.0%")?;
-    action(&mut app, "open-allocation")?;
-    app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
-    action(&mut app, "asset-analysis")?;
-    app.wait_for_gone("id:native-assets-allocation", GONE)?;
-    action(&mut app, "total-assets")?;
-    app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
-    // The excluded rate is named with the total, and each group its share.
     app.wait_for("text:/^Missing HKD rates[.]/")?;
-    app.wait_for("id:extension-action-group-accounts >> text:70.0%")?;
-    app.wait_for("id:extension-action-group-holdings >> text:30.0%")?;
+    app.wait_for("id:extension-action-group-accounts >> text:¥7,000.00")?;
+    app.wait_for("id:extension-action-group-holdings >> text:¥3,000.00")?;
     app.wait_for("id:extension-action-group-debts >> text:¥1,500.00")?;
     action(&mut app, "asset-tools")?;
     app.wait_for("id:extension-action-tool-statement-import")?;

@@ -4,16 +4,18 @@ import {
   ActionRow,
   ASSET_PERIODS,
   Caption,
+  Choice,
   HistoryDisclosure,
   InfoRow,
   Section,
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
+import { ChartRange } from "naviwealth-sdk/charts/range";
 import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import { formatNativeAmount } from "naviwealth-sdk/money";
-import { useInfiniteQuery, usePageGroup } from "naviwealth-sdk/queries";
+import { useInfiniteQuery, usePageGroup, useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ContinuousList,
@@ -24,6 +26,7 @@ import {
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, effect, signal, untracked, View } from "nsh";
+import { AllocationOverview } from "./allocation";
 import type { AssetPages } from "./continuous";
 import { HistoryPage, interval, periodStart, selectedDay } from "./history";
 import { tr } from "./i18n";
@@ -311,14 +314,33 @@ function openedRange(from: unknown, to: unknown): HistoryPeriod {
 }
 
 export function NetWorthHistoryScreen(
-  props: AssetPageProps & { canEstimated: boolean; canSnapshots: boolean },
+  props: AssetPageProps & { canEstimated: boolean; canSnapshots: boolean; canPortfolio: boolean },
 ): JSX.Element {
   const scope = untracked(() => props.scope);
   const params = scope.type === "feature" ? scope.params : {};
   const native = useCommand(EXT, props);
+  const modes = [
+    ...(props.canEstimated ? [{ value: "trend", label: tr("资产趋势") }] : []),
+    ...(props.canPortfolio ? [{ value: "allocation", label: tr("资产分布") }] : []),
+    ...(props.canEstimated ? [{ value: "performance", label: tr("投资表现") }] : []),
+  ];
+  const mode = signal(modes[0]?.value ?? "");
   const period = signal<HistoryPeriod>(openedRange(params.from, params.to));
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
+  const trend = () => active() && mode() === "trend";
+  const allocation = useQuery<NaviExtension.PortfolioSummary>(
+    EXT,
+    () => props.scope,
+    () => {
+      if (mode() !== "allocation") {
+        return null;
+      }
+      const one = { offset: 0, limit: 1 };
+      return { type: "portfolio", accounts: one, holdings: one, debts: one, order: "value" };
+    },
+    active,
+  );
   // The first envelope owns the chart, period and main list. Secondary
   // pages follow the displayed period, not the still-pending selector.
   const points = useInfiniteQuery(
@@ -326,7 +348,7 @@ export function NetWorthHistoryScreen(
     () => props.scope,
     (page) =>
       props.canEstimated ? { type: "asset-history", period: period(), page, gaps: first } : null,
-    active,
+    () => active() && mode() !== "allocation",
     PAGE_SIZE,
     (value: NaviExtension.AssetHistoryResult) => value.points,
     () => "history",
@@ -340,7 +362,7 @@ export function NetWorthHistoryScreen(
         ? { type: "asset-history", period: shown.period, page: first, gaps: page }
         : null;
     },
-    active,
+    trend,
     PAGE_SIZE,
     (value: NaviExtension.AssetHistoryResult) => value.gaps,
   );
@@ -359,7 +381,7 @@ export function NetWorthHistoryScreen(
           }
         : null;
     },
-    active,
+    trend,
     PAGE_SIZE,
     (value: NaviExtension.SnapshotHistoryResult) => value.page,
     () => "snapshots",
@@ -371,33 +393,74 @@ export function NetWorthHistoryScreen(
     typeof params.day === "string" ? { day: params.day, key: "all" } : null,
   );
   return actionOwner(props, native, () => (
-    <If
-      when={props.canEstimated}
-      else={
-        <StatusBanner
-          tone="muted"
-          title={tr("需要读取完整资产估算历史权限")}
-          detail={tr("请在扩展管理中开启「读取完整资产估算历史」后查看重算趋势与变动来源。")}
+    <Stack gap={16}>
+      <If when={modes.length > 1}>
+        <Choice
+          controlKey="analysis"
+          label={tr("资产分析")}
+          options={modes}
+          value={mode()}
+          onChange={mode.set}
         />
-      }
-    >
-      <QueryContent
-        query={points}
-        render={(data) => (
-          <EstimatedHistoryView
-            changePeriod={period.set}
-            data={data()}
-            requested={period()}
-            points={points}
-            gaps={gaps}
-            snapshots={snapshots}
-            saved={saved()}
-            scope={props.scope}
-            active={active()}
-            inspection={inspection}
+      </If>
+      <If when={mode() === "allocation"}>
+        <QueryContent
+          query={allocation}
+          render={(data) => <AllocationOverview scope={props.scope} data={data()} />}
+        />
+      </If>
+      <If when={mode() === "performance"}>
+        <ChartRange
+          controlKey="history-period"
+          label={tr("期间")}
+          value={period()}
+          options={ASSET_PERIODS}
+          onChange={period.set}
+        />
+        <QueryContent
+          query={points}
+          render={(data) => (
+            <ChangeSources
+              performance
+              scope={props.scope}
+              active={active()}
+              period={data().period}
+              start={data().baseline?.day ?? data().from}
+              end={data().latest?.day ?? data().to}
+            />
+          )}
+        />
+      </If>
+      <If when={mode() === "trend" || !modes.length}>
+        <If
+          when={props.canEstimated}
+          else={
+            <StatusBanner
+              tone="muted"
+              title={tr("需要读取完整资产估算历史权限")}
+              detail={tr("请在扩展管理中开启「读取完整资产估算历史」后查看重算趋势与变动来源。")}
+            />
+          }
+        >
+          <QueryContent
+            query={points}
+            render={(data) => (
+              <EstimatedHistoryView
+                changePeriod={period.set}
+                data={data()}
+                requested={period()}
+                points={points}
+                gaps={gaps}
+                snapshots={snapshots}
+                saved={saved()}
+                scope={props.scope}
+                active={active()}
+                inspection={inspection}
+              />
+            )}
           />
-        )}
-      />
-    </If>
+        </If>
+      </If>
+    </Stack>
   ));
 }

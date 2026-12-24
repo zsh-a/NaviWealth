@@ -1082,7 +1082,7 @@ fn generated_advanced_finance_scrolls_exact_details_and_opens_native_objects() -
     app.wait_for("text:Finances")?;
     app.wait_for("text:+¥5,470.00")?;
     ready(&mut app, "id:extension-action-open-trend")?;
-    app.wait_for("text:Net worth history")?;
+    app.wait_for("text:Asset analysis")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Finances")?;
     app.press_ready("label:Back")?;

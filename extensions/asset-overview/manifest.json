@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "1.0.53",
+  "version": "1.0.55",
   "api": "4",
   "slots": [
     "extension-page"
@@ -48,8 +48,8 @@
     },
     {
       "id": "history",
-      "title": "净资产历史",
-      "title_en": "Net worth history",
+      "title": "资产分析",
+      "title_en": "Asset analysis",
       "params": {
         "from": "text",
         "to": "text"
@@ -57,8 +57,8 @@
     },
     {
       "id": "history-at",
-      "title": "净资产历史",
-      "title_en": "Net worth history",
+      "title": "资产分析",
+      "title_en": "Asset analysis",
       "params": {
         "day": "day"
       }

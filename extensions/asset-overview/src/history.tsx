@@ -193,7 +193,7 @@ export function HistoryOverview(props: {
           <View sharedBounds="asset:trend" sharedResize="scale">
             <InteractiveTrend
               label={tr("净资产走势")}
-              height={164}
+              height={112}
               points={chart()}
               compact
               sparse
@@ -209,7 +209,7 @@ export function HistoryOverview(props: {
         )}
       </If>
       {props.loading && !props.available && (
-        <View style={{ height: 164 + 4 + 24, justifyContent: "center", alignItems: "center" }}>
+        <View style={{ height: 112 + 4 + 24, justifyContent: "center", alignItems: "center" }}>
           {loading() && <Caption text={tr("正在读取趋势…")} />}
         </View>
       )}

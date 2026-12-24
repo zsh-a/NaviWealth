@@ -45,6 +45,7 @@ test("一句话选好提醒，触发一次，暂停和删除都能撤回", async
   await app.waitFor("text:已记下支出");
   await tap("label:资产");
   await app.screenshot(".nsh/watch-empty.png");
+  await tap("id:extension-action-asset-add");
   await tap("id:extension-action-watchlist");
   await app.waitFor("id:security-search");
   await app.waitFor("text:证券目录暂不可用");
@@ -91,12 +92,12 @@ test("从持仓加入自选并记录投资笔记", async () => {
   await tap("label:返回");
   await tap("id:extension-action-hero-full-history");
   await tap("id:extension-control-history-period-week");
-  await tap("id:extension-action-performance");
+  await tap("id:extension-control-analysis-performance");
   await app.waitFor("text:时间加权收益率");
   await app.screenshot(".nsh/investment-performance.png");
 }, 120000);
 
-test("资产分布原地展开分析，转账和导入收进更多菜单", async () => {
+test("资产分布进入独立分析页，转账和导入收进更多菜单", async () => {
   const app = await open("../..", {
     locale: "zh-CN",
     colorScheme: "light",
@@ -110,7 +111,7 @@ test("资产分布原地展开分析，转账和导入收进更多菜单", async
     await app.waitFor(id);
     await app.press(id);
   };
-  const analysis = "id:extension-action-asset-analysis";
+  const analysis = "id:extension-action-hero-full-history";
   const byMarket = "id:extension-control-allocation-mode-market";
   await tap("label:资产");
   await app.waitFor(analysis);
@@ -127,17 +128,19 @@ test("资产分布原地展开分析，转账和导入收进更多菜单", async
   await tap("id:asset-display-unit");
   await tap("id:asset-unit-CNY");
   await app.waitFor("id:asset-display-unit >> text:CNY");
-  await tap("id:extension-action-open-allocation");
+  await tap(analysis);
+  await app.waitFor("id:native-asset-history");
+  await tap("id:extension-control-analysis-allocation");
   await app.waitFor(byMarket);
   expect(app.accessibility(byMarket)?.selected).toBe(true);
   expect(app.shows("id:extension-control-allocation-mode-type")).toBe(false);
-  await app.waitFor("id:asset-attribution");
+  expect(app.shows("id:native-asset-history")).toBe(false);
   await app.wait(350);
   await app.screenshot(".nsh/portfolio-analysis.png");
   await tap("id:extension-control-allocation-mode-member");
   await app.waitFor("text:/^QQQ · USD/");
   await app.screenshot(".nsh/portfolio-member.png");
-  await tap(analysis);
+  await app.back();
   await app.waitFor(byMarket, { state: "gone" });
   await tap("id:extension-action-hide-amounts");
   await app.waitFor(analysis, { state: "gone" });
@@ -169,7 +172,7 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   const gain = "id:extension-control-holding-order-gain";
   const first = "id:extension-action-holding-0";
   await app.waitFor(first + " >> text:沪深300ETF");
-  await app.scroll("id:pane-assets", 240);
+  await app.waitFor("id:holding-metrics-toggle");
   await app.wait(400);
   const second = "id:extension-action-holding-1";
   const toggle = "id:holding-metrics-toggle";

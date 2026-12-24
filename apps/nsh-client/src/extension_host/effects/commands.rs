@@ -259,6 +259,18 @@ pub(in crate::extension_host) fn command(
         }
         Command::OpenAssetTool { tool } => {
             nav::push(match tool {
+                AssetTool::BuySecurity => {
+                    assistant::ui::ask(&assistant::copy("Record a purchase of ", "记录买入证券："));
+                    return Ok(CommandOutcome::Native);
+                }
+                AssetTool::CreateDebt => {
+                    crate::features::finance::ui::assets::open_create_debt();
+                    return Ok(CommandOutcome::Native);
+                }
+                AssetTool::RefreshQuotes => {
+                    crate::features::finance::market::retry_quotes();
+                    return Ok(CommandOutcome::Native);
+                }
                 AssetTool::NewEntry => {
                     Open::NewAsset.present();
                     return Ok(CommandOutcome::Native);

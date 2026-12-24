@@ -1,26 +1,11 @@
-import {
-  Caption,
-  Choice,
-  DistributionBar,
-  HistoryDisclosure,
-  InfoRow,
-  Stack,
-} from "naviwealth-sdk/assets/ui";
+import { Caption, InfoRow, Stack } from "naviwealth-sdk/assets/ui";
+import { ChartRange } from "naviwealth-sdk/charts/range";
 import { displayAmount } from "naviwealth-sdk/money";
 import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import {
-  Action,
-  DesignText,
-  DisclosureChevron,
-  fieldStyle,
-  Note,
-  palette,
-  pressed,
-} from "naviwealth-sdk/ui";
-import type { JSX } from "nsh";
+import { Action, DesignText, fieldStyle, Note, palette } from "naviwealth-sdk/ui";
 import { Canvas, computed, signal, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Input } from "nsh/base";
 import { tr } from "./i18n";
 
 const LABELS: Partial<Record<string, string>> = {
@@ -41,107 +26,64 @@ export function shareLabel(tenths: number): string {
   return tenths === 1000 ? "100%" : `${(tenths / 10).toFixed(1)}%`;
 }
 
-function Metric(props: { label: string; value: string }) {
-  return (
-    <Stack gap={3}>
-      <DesignText tone="muted" variant="caption">
-        {props.label}
-      </DesignText>
-      <DesignText numeric variant="callout">
-        {props.value}
-      </DesignText>
-    </Stack>
-  );
-}
-
-/** The debt ratio uses all assets, not the positive-only distribution below. */
-function BalanceSheet(props: {
-  data: NaviExtension.PortfolioSummary;
-  interactive: boolean;
-  open: boolean;
-  toggle: () => void;
-}) {
-  const total = () => displayAmount(props.data.assets_minor, "CNY");
-  const ratio = () => {
-    const assets = BigInt(props.data.assets_minor);
-    if (assets <= 0n || props.data.missing_currencies.length) {
-      return "—";
-    }
-    const debt = BigInt(props.data.debt_minor);
-    const tenths = ((debt < 0n ? -debt : debt) * 1000n + assets / 2n) / assets;
-    return `${debt < 0n ? "−" : ""}${tenths / 10n}.${tenths % 10n}%`;
-  };
-  return (
-    <View
-      testID="asset-balance-sheet"
-      style={{
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: 12,
-      }}
-    >
-      <If when={props.interactive} else={<Metric label={tr("总资产")} value={total()} />}>
-        <Button
-          testID="extension-action-total-assets"
-          accessibilityLabel={`${tr("总资产")} ${total()} · ${tr("资产分布")}`}
-          accessibilityState={{ expanded: props.open }}
-          onPress={props.toggle}
-          activeStyle={pressed("row")}
-          style={{ minHeight: 48, justifyContent: "center", backgroundColor: "transparent" }}
-        >
-          <Metric label={tr("总资产")} value={total()} />
-        </Button>
-      </If>
-      <Metric label={tr("总负债")} value={displayAmount(props.data.debt_minor, "CNY")} />
-      <Metric label={tr("负债率")} value={ratio()} />
-    </View>
-  );
-}
-
 function AllocationRing(props: { slices: NaviExtension.PortfolioAllocationSlice[] }) {
   const p = palette();
   const color = (index: number) => p().allocation[index % p().allocation.length];
   return (
     <View
       style={{
-        flexDirection: "row",
         alignItems: "center",
-        flexWrap: "wrap",
-        gap: 20,
+        gap: 16,
         paddingVertical: 12,
       }}
     >
-      <Canvas
-        accessibilityElementsHidden
-        style={{ width: 108, height: 108 }}
-        draw={(cx) => {
-          let angle = -Math.PI / 2;
-          props.slices.forEach((slice, index) => {
-            const sweep = (Math.PI * 2 * slice.share_tenths) / 1000;
-            if (!sweep) {
-              return;
-            }
-            const gap = Math.min(0.025, sweep / 5);
-            cx.beginPath();
-            cx.arc(54, 54, 44, angle + gap, angle + sweep - gap);
-            cx.lineWidth = 14;
-            cx.strokeStyle = color(index);
-            cx.stroke();
-            angle += sweep;
-          });
-        }}
-      />
-      <View style={{ flex: 1, minWidth: 142, gap: 10 }}>
+      <If when={props.slices.length > 1}>
+        <View style={{ width: 184, height: 184, alignItems: "center", justifyContent: "center" }}>
+          <Canvas
+            accessibilityElementsHidden
+            style={{ position: "absolute", width: 184, height: 184 }}
+            draw={(cx) => {
+              let angle = -Math.PI / 2;
+              props.slices.forEach((slice, index) => {
+                const sweep = (Math.PI * 2 * slice.share_tenths) / 1000;
+                if (!sweep) {
+                  return;
+                }
+                const gap = Math.min(0.025, sweep / 5);
+                cx.beginPath();
+                cx.arc(92, 92, 82, angle + gap, angle + sweep - gap);
+                cx.lineWidth = 14;
+                cx.strokeStyle = color(index);
+                cx.stroke();
+                angle += sweep;
+              });
+            }}
+          />
+          <View style={{ width: 130, alignItems: "center", gap: 4 }}>
+            <DesignText variant="caption" tone="muted">
+              {tr("分布合计")}
+            </DesignText>
+            <DesignText numeric fit variant="headline">
+              {displayAmount(
+                String(props.slices.reduce((sum, item) => sum + BigInt(item.minor), 0n)),
+                "CNY",
+              )}
+            </DesignText>
+          </View>
+        </View>
+      </If>
+      <View style={{ width: "100%", gap: 14 }}>
         <Each of={props.slices} key={(slice) => slice.key}>
           {(slice, i) => (
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
               <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color(i()) }} />
-              <View style={{ flex: 1, gap: 2 }}>
-                <DesignText variant="caption" tone="muted">
-                  {sliceLabel(slice().key)} · {shareLabel(slice().share_tenths)}
-                </DesignText>
+              <View style={{ flex: 1 }}>
+                <DesignText variant="body">{sliceLabel(slice().key)}</DesignText>
+              </View>
+              <DesignText numeric variant="subhead" tone="muted">
+                {shareLabel(slice().share_tenths)}
+              </DesignText>
+              <View style={{ minWidth: 102, alignItems: "flex-end" }}>
                 <DesignText numeric variant="callout">
                   {displayAmount(slice().minor, "CNY")}
                 </DesignText>
@@ -159,115 +101,49 @@ const sliceLabel = (key: string) => LABELS[key] ?? key.replace(/^[1-6]:/, "");
 export function AllocationOverview(props: {
   scope: NaviExtension.Scope;
   data: NaviExtension.PortfolioSummary;
-  expanded: boolean;
-  toggle: () => void;
-  canAnalyze: boolean;
-  historical: boolean;
-}): JSX.Element {
-  const p = palette();
+}) {
   const allocation = () => props.data.allocation;
-  const hasDebt = () =>
-    props.data.debt_minor !== "0" ||
-    (props.data.debts.total > 0 && props.data.missing_currencies.length > 0);
   const dimensions = computed(() => {
     const a = allocation();
-    return [
+    const available = [
       { value: "type", label: tr("按类型"), slices: a.by_type },
       { value: "market", label: tr("按市场"), slices: a.by_market ?? [] },
       { value: "currency", label: tr("按币种"), slices: a.by_currency },
       { value: "member", label: tr("按单项"), slices: a.by_member ?? [] },
-    ].filter((dimension) => dimension.slices.length > 1);
+    ];
+    const split = available.filter((d) => d.slices.length > 1);
+    return split.length ? split : available.filter((d) => d.slices.length).slice(0, 1);
   });
   const choice = signal("");
   const current = computed(() => dimensions().find((d) => d.value === choice()) ?? dimensions()[0]);
-  const canExpand = () => !!current() || props.canAnalyze;
   return (
-    <Stack gap={8}>
-      <If when={canExpand()}>
-        <Button
-          testID="extension-action-asset-analysis"
-          accessibilityLabel={tr("分析")}
-          accessibilityState={{ expanded: props.expanded }}
-          onPress={props.toggle}
-          activeStyle={pressed("row")}
-          style={{
-            minHeight: p().touch,
-            minWidth: p().touch,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 4,
-            backgroundColor: "transparent",
-          }}
-        >
-          <View testID={props.historical ? "asset-current" : undefined}>
-            <DesignText variant="headline">
-              {props.historical
-                ? tr("当前资产")
-                : current() || hasDebt()
-                  ? tr("资产分布")
-                  : tr("净资产变动")}
-            </DesignText>
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <DesignText variant="subhead" tone="accent">
-              {tr("分析")}
-            </DesignText>
-            <DisclosureChevron expanded={props.expanded} size={15} />
-          </View>
-        </Button>
-      </If>
-      <If when={hasDebt()}>
-        <BalanceSheet
-          data={props.data}
-          open={props.expanded}
-          toggle={props.toggle}
-          interactive={canExpand()}
-        />
-      </If>
+    <Stack gap={12} testID="native-assets-allocation">
       <If when={props.data.missing_currencies.length > 0}>
         <Caption text={tr("合计仅含可折算部分")} />
       </If>
-      <If when={current()}>
+      <If when={current()} else={<Caption text={tr("暂无可分配的资产")} />}>
         {(dimension) => (
-          <If
-            when={props.expanded}
-            else={
-              <DistributionBar
+          <Stack gap={12}>
+            <If when={dimensions().length > 1}>
+              <ChartRange
+                controlKey="allocation-mode"
                 label={tr("资产分布")}
-                id="open-allocation"
-                expanded={false}
-                run={props.toggle}
-                items={dimension().slices.map((slice) => ({
-                  label: sliceLabel(slice.key),
-                  value: slice.share_tenths,
-                  share: shareLabel(slice.share_tenths),
-                }))}
+                options={dimensions()}
+                value={dimension().value}
+                onChange={choice.set}
               />
-            }
-          >
-            <Stack gap={4} testID="native-assets-allocation">
-              <If when={dimensions().length > 1}>
-                <Choice
-                  controlKey="allocation-mode"
-                  label={tr("资产分布")}
-                  options={dimensions()}
-                  value={dimension().value}
-                  onChange={choice.set}
-                />
-              </If>
-              <If
-                when={dimension().value !== "member" && !allocation().excluded_currencies.length}
-                else={<AllocationRing slices={dimension().slices} />}
-              >
-                <Each of={[dimension()]} key={(d) => d.value}>
-                  {(item) => (
-                    <Targets scope={props.scope} dimension={item().value} slices={item().slices} />
-                  )}
-                </Each>
-              </If>
-            </Stack>
-          </If>
+            </If>
+            <If
+              when={dimension().value !== "member" && !allocation().excluded_currencies.length}
+              else={<AllocationRing slices={dimension().slices} />}
+            >
+              <Each of={[dimension()]} key={(d) => d.value}>
+                {(item) => (
+                  <Targets scope={props.scope} dimension={item().value} slices={item().slices} />
+                )}
+              </Each>
+            </If>
+          </Stack>
         )}
       </If>
       <If when={allocation().negative_asset_accounts > 0}>
@@ -312,7 +188,6 @@ function Targets(props: {
   const preference = `allocation-targets-${props.dimension}`;
   const source = usePreference("asset-overview", () => props.scope, preference);
   const saved = computed(() => targets(source.data()));
-  const open = signal(false);
   const pending = signal(false);
   const error = signal("");
   const edit = signal<{ original: NaviExtension.Json; values: Record<string, string> } | null>(
@@ -371,15 +246,30 @@ function Targets(props: {
   }
   return (
     <>
-      <If when={!open() || !edit()}>
+      <If when={!edit()}>
         <AllocationRing slices={props.slices} />
       </If>
-      <HistoryDisclosure
-        title={tr("配置目标")}
-        id="targets"
-        expanded={open()}
-        toggle={() => open.set(!open())}
-      >
+      <Stack gap={4} testID="targets">
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            minHeight: 44,
+          }}
+        >
+          <DesignText variant="headline">{tr("配置目标")}</DesignText>
+          <If when={!edit()}>
+            <Action
+              id="target-edit"
+              label={tr("编辑")}
+              size="compact"
+              variant="inline"
+              disabled={source.data() === undefined}
+              run={start}
+            />
+          </If>
+        </View>
         <Stack gap={6}>
           <If
             when={!edit()}
@@ -451,19 +341,12 @@ function Targets(props: {
                 );
               }}
             </Each>
-            <Action
-              id="target-edit"
-              label={tr("设置目标占比")}
-              variant="inline"
-              disabled={source.data() === undefined}
-              run={start}
-            />
           </If>
           <If when={error() || source.error()}>
             <Note error>{error() || source.error()}</Note>
           </If>
         </Stack>
-      </HistoryDisclosure>
+      </Stack>
     </>
   );
 }

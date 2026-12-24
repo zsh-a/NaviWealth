@@ -2,7 +2,8 @@
 //! details and balance observations use the same journal as Today/Records.
 mod editor;
 pub(crate) use editor::{
-    create_account_host, open_create_account, open_repay_account, repay_account_host,
+    create_account_host, open_create_account, open_create_debt, open_repay_account,
+    repay_account_host,
 };
 mod lifecycle;
 
