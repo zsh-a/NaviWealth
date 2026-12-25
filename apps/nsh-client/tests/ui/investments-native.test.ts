@@ -223,9 +223,13 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   await app.waitFor("label:查看持仓盈亏");
   await app.wait(300);
   await tap(second);
-  await app.waitFor("text:Invesco QQQ Trust, Series 1");
+  await app.waitFor("id:native-assets-holding");
+  expect(app.shows("text:Invesco QQQ Trust, Series 1")).toBe(false);
   await app.wait(350);
   await app.screenshot(".nsh/holding-us-detail.png");
+  await tap("id:extension-action-holding-more");
+  await tap("id:extension-action-price-sources");
+  await app.waitFor("text:Invesco QQQ Trust, Series 1");
 }, 120000);
 
 test("标的图表切换保留走势区间和 K 线粒度", async () => {
@@ -312,7 +316,7 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
   await tap("id:extension-action-price-sources");
   await app.waitFor("id:price-sources");
   await app.wait(450);
-  await app.waitFor("text:腾讯行情 · 暂定");
+  await app.waitFor("text:/腾讯行情 · 暂定/");
   await app.screenshot(".nsh/price-sources-sheet.png");
   await tap("id:extension-action-close-price-sources");
   await app.waitFor("id:price-sources", { state: "gone" });

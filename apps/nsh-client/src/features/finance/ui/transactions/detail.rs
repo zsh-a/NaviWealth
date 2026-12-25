@@ -172,10 +172,8 @@ pub(super) fn body(
             copy("Corrected", "已修正分类")
         } else if proof.as_ref().is_some_and(|p| p.mode == "auto") {
             copy("Auto-categorized", "自动分类")
-        } else if matches!(entry.source, Source::Manual) {
-            ""
         } else {
-            copy("Confirmed", "已确认分类")
+            ""
         };
         facts.push(
             fact(
@@ -213,7 +211,7 @@ pub(super) fn body(
     }
     if let Some(proof) = proof {
         let mut value = channel(&proof.channel).to_string();
-        if !proof.method.is_empty() {
+        if !proof.method.is_empty() && proof.method != value {
             value = format!("{value} · {}", proof.method)
         }
         facts.push(fact(copy("Payment evidence", "支付依据"), value).into_element());

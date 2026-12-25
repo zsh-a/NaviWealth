@@ -4,7 +4,7 @@ use crate::{
     extension_host as extensions,
     extension_host::capabilities::{integrations, integrations::Owner},
     features::settings::ui::{
-        connections::{connection_task_page, secure_field, status},
+        connections::{connection_task_page, secure_field},
         kit as settings_kit,
     },
     i18n::catalog::copy,
@@ -84,7 +84,7 @@ pub fn credentials_page(owner: Owner) -> NavPage {
             view(),
         );
     };
-    let name = ext.manifest().name.clone();
+    let name = stored(ext.manifest().name.clone());
     let credential = signal(spec.credential);
     let owner = signal(owner);
     let current = computed(move || integrations::current(&owner.get()));
@@ -158,8 +158,12 @@ pub fn credentials_page(owner: Owner) -> NavPage {
     connection_task_page(title,back,when(move||current.get(),move||{
         settings_kit::groups()
             .child(view().gap_2()
-            .child(detail_kit::identity(Icon::Bolt,name.clone(),copy("Authorized extension service","已授权扩展服务").into()))
-            .child(status(move||{let value=state.get();if connecting.get(){copy("Connecting","正在连接").into()}else if value.error.is_some(){copy("Connection issue","连接异常").into()}else if value.connected{copy("Connected","已连接").into()}else{copy("Not connected","未连接").into()}},move||if state.get().error.is_some(){color::danger()}else if state.get().connected{color::positive()}else{color::muted()}))
+            .child(dynamic(move || {
+                let label = if connecting.get() { copy("Connecting","正在连接") }
+                    else if state.get().connected { copy("Connected","已连接") }
+                    else { copy("Authorized extension service","已授权扩展服务") };
+                detail_kit::identity(Icon::Bolt, name.get(), label.into())
+            }))
             .child(dynamic(move||{
                 let value=state.get();
                 view().children(value.last_success_ms.map(|ms|detail_kit::fact(copy("Last synced","上次同步"),format!("{} {}",clock::day_of(ms),clock::time_label(ms)))))
@@ -171,7 +175,7 @@ pub fn credentials_page(owner: Owner) -> NavPage {
                     .child(secure_field(move || SharedString::from(credential.with(|c| c.label.clone())), key, show,
                         move || credential.with(|c| c.placeholder.clone()),
                         move || state.get().error.as_deref() == Some("key-rejected"))))
-                    .child(note(move || Some(credential.with(|c| c.hint.clone()).into()), || false))
+                    .child(note(move || credential.with(|c| (!c.hint.trim().is_empty()).then(|| c.hint.clone().into())), || false))
             }))
             .child(when(move||state.get().connected&&!needs_key(),move||Btn::ghost().label(||copy("Replace key","更换密钥").into()).disabled(move||connecting.get()).on_press(move||replacing.set(true))))
             .child(when(move||state.get().connected,move||view().gap_1()

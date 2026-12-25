@@ -96,24 +96,7 @@ pub(crate) fn guarded_back(
             exit();
             return;
         }
-        dismiss_keyboard();
-        asking.set(true);
-        spawn(async move {
-            let discard = crate::ui::confirm::destructive(
-                s().discard_title,
-                crate::i18n::catalog::copy(
-                    "Changes in this form have not been saved.",
-                    "此表单中的修改尚未保存。",
-                ),
-                s().keep_editing,
-                s().discard,
-            )
-            .await;
-            asking.try_set(false);
-            if discard {
-                exit();
-            }
-        });
+        crate::ui::feedback::confirm_discard(asking, exit);
     }
 }
 

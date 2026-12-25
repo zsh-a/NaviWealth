@@ -246,8 +246,6 @@ pub(super) static STRINGS: Strings = Strings {
     restore_confirm: "Replace and restore",
     restored: "Backup restored",
     no_backups: "No backups in this folder yet.",
-    discard_title: "Discard unsaved changes?",
-    discard_body: "Your saved meal will stay unchanged.",
     discard: "Discard",
     keep_editing: "Keep editing",
     try_again: "Try again",

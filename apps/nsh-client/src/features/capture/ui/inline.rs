@@ -256,34 +256,39 @@ fn editor(
                                 .text_color(color::accent_ink()),
                             )
                             .child(when(
-                                move || choosing.get().is_none(),
+                                move || choosing.get().is_none() && !assistant::busy(),
                                 move || {
-                                    view().child(
-                                        Btn::ghost()
-                                            .size(Size::Small)
-                                            .label(move || {
-                                                let count = draft.with(|d| d.records.len());
-                                                if count > 1 {
-                                                    format!(
-                                                        "{} ({count})",
-                                                        copy("Discard draft", "放弃草稿")
-                                                    )
-                                                    .into()
-                                                } else {
-                                                    copy("Discard draft", "放弃草稿").into()
-                                                }
-                                            })
-                                            .disabled(assistant::busy)
-                                            .on_press(move || {
-                                                error.set(
-                                                    assistant::discard_capture(
-                                                        &draft.get_untracked().id,
-                                                    )
-                                                    .err(),
-                                                )
-                                            })
-                                            .px_1()
-                                            .min_h(px(48.0)),
+                                    use std::rc::Rc;
+                                    crate::ui::toolbar::more_menu(
+                                        "draft-options",
+                                        vec![
+                                            (
+                                                Icon::Pencil,
+                                                copy("Edit in chat", "用对话修改"),
+                                                "draft-edit",
+                                                Rc::new(move || {
+                                                    error.try_set(
+                                                        assistant::edit_capture(
+                                                            &draft.get_untracked().id,
+                                                        )
+                                                        .err(),
+                                                    );
+                                                }),
+                                            ),
+                                            (
+                                                Icon::Trash,
+                                                copy("Discard draft", "放弃草稿"),
+                                                "draft-discard",
+                                                Rc::new(move || {
+                                                    error.try_set(
+                                                        assistant::discard_capture(
+                                                            &draft.get_untracked().id,
+                                                        )
+                                                        .err(),
+                                                    );
+                                                }),
+                                            ),
+                                        ],
                                     )
                                 },
                             ))
@@ -413,69 +418,30 @@ fn editor(
                                 }))
                         })
                     }))
-                    .child(hairline(0.0))
                     .child(
-                        view()
-                            .flex_row()
-                            .gap_2()
-                            .style_when(
-                                || {
-                                    let threshold =
-                                        if s().lang == navi_health::recognition::Lang::Zh {
-                                            312.0
-                                        } else {
-                                            370.0
-                                        };
-                                    window().width.0 / font_scale() < threshold
-                                },
-                                |s| s.flex_col(),
-                            )
-                            .child(
-                                Btn::ghost()
-                                    .size(Size::Small)
-                                    .label(|| copy("Edit in chat", "用对话修改").into())
-                                    .disabled(assistant::busy)
-                                    .on_press(move || {
-                                        error.set(
-                                            assistant::edit_capture(&draft.get_untracked().id)
-                                                .err(),
-                                        )
+                        Btn::primary()
+                            .label(move || {
+                                let count = draft.with(|d| d.records.len());
+                                if count > 1 {
+                                    format!("{} ({count})", copy("Confirm and save", "确认保存"))
+                                        .into()
+                                } else {
+                                    copy("Confirm and save", "确认保存").into()
+                                }
+                            })
+                            .disabled(move || {
+                                assistant::busy()
+                                    || draft.with(|d| {
+                                        d.needs_day_choice(requested.get()) || !capture::ready(d)
                                     })
-                                    .px_2()
-                                    .min_h(px(48.0)),
-                            )
-                            .child(
-                                Btn::primary()
-                                    .size(Size::Small)
-                                    .label(move || {
-                                        let count = draft.with(|d| d.records.len());
-                                        if count > 1 {
-                                            format!(
-                                                "{} ({count})",
-                                                copy("Confirm and save", "确认保存")
-                                            )
-                                            .into()
-                                        } else {
-                                            copy("Confirm and save", "确认保存").into()
-                                        }
-                                    })
-                                    .disabled(move || {
-                                        assistant::busy()
-                                            || draft.with(|d| {
-                                                d.needs_day_choice(requested.get())
-                                                    || !capture::ready(d)
-                                            })
-                                    })
-                                    .on_save(move || {
-                                        let result =
-                                            assistant::confirm_capture(&draft.get_untracked());
-                                        let saved = result.is_ok();
-                                        error.try_set(result.err());
-                                        saved
-                                    })
-                                    .flex_grow(1.0)
-                                    .min_h(px(48.0)),
-                            ),
+                            })
+                            .on_save(move || {
+                                let result = assistant::confirm_capture(&draft.get_untracked());
+                                let saved = result.is_ok();
+                                error.try_set(result.err());
+                                saved
+                            })
+                            .w_full(),
                     )
             },
         ))

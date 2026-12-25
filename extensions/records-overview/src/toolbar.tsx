@@ -1,8 +1,7 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ActionRow, IconMenu, type IconName } from "naviwealth-sdk/ui";
+import { ActionRow, IconMenu, type IconName, TaskSheet } from "naviwealth-sdk/ui";
 import { tr } from "./i18n";
 import type { Kind } from "./queries";
-import { RecordSheet } from "./sheets";
 
 export function RecordTools(props: {
   focused: boolean;
@@ -51,16 +50,18 @@ export function RecordTools(props: {
   };
   if (props.focused) {
     return (
-      <RecordSheet
+      <TaskSheet
+        closeLabel={tr("关闭")}
+        mode="compact"
         id="record-tools-panel"
-        title={props.addLabel}
+        title={tr("更多记录操作")}
         open={props.open}
         close={props.close}
       >
         <Each of={tools()} key={(item) => item.id}>
           {(item) => <ActionRow id={item().id} label={item().label} run={() => item().run()} />}
         </Each>
-      </RecordSheet>
+      </TaskSheet>
     );
   }
   return <IconMenu icon="plus" label={tr("更多记录操作")} id="record-tools" items={tools()} />;

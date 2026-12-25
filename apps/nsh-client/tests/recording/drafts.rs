@@ -53,6 +53,7 @@ fn a_discarded_draft_can_be_brought_back() -> Result<(), String> {
     app.press_ready("label:Send message")?;
     wait_card(&mut app)?;
     let before = records(dir.path(), "capture_drafts");
+    app.press_ready("id:draft-options")?;
     app.press_ready("text:Discard draft")?;
     app.wait_for("text:/^Draft discarded/")?;
     assert!(records(dir.path(), "capture_drafts").is_empty());

@@ -9,7 +9,7 @@ mod photo;
 
 use std::time::Duration;
 
-use nsh_base::{alert_dialog, nav_page};
+use nsh_base::nav_page;
 use nsh_core::{
     element::{AnimatedValue, NavPage},
     prelude::*,
@@ -21,7 +21,7 @@ use self::{
 };
 use crate::{
     features::health::{meals, ui::today::slot_name},
-    i18n::{format, s},
+    i18n::s,
     shell::{components::parts::status_bar, nav},
     ui::{
         Btn, Icon, IconBtn, Size, Type, Typo, Variant, color, motion, radius,
@@ -30,7 +30,7 @@ use crate::{
         theme::size,
     },
 };
-use navi_health::{meal::MealSlot, nutrition::total};
+use navi_health::meal::MealSlot;
 
 /// The saved meal `id`, to correct.
 pub fn edit_meal_page(id: &str) -> NavPage {
@@ -66,7 +66,14 @@ fn page(draft: Draft) -> NavPage {
             }
         });
     }
-    let back = move || request_back(draft);
+    let back = crate::shell::components::parts::guarded_back(
+        move || draft.has_unsaved_work(),
+        || false,
+        move || {
+            draft.dirty.set(false);
+            nav::pop();
+        },
+    );
     let scroll_y = animated_value(0.0);
     // Over the photo, the top bar frosts in once
     // the panel slides under it, and clears when the photo comes back: two
@@ -135,7 +142,7 @@ fn page(draft: Draft) -> NavPage {
                             Btn::primary()
                                 .size(Size::Large)
                                 .icon(Icon::Check)
-                                .label(move || save_label(draft))
+                                .label(|| s().save_meal.into())
                                 .disabled(move || !draft.can_save())
                                 .on_save(move || draft.save()),
                         ),
@@ -232,42 +239,6 @@ fn chrome(
     })
 }
 
-/// Keep the primary action on one line. The foods section also shows the total.
-fn save_label(draft: Draft) -> SharedString {
-    if window().width.0 / font_scale() < 300.0 {
-        return s().save_meal.into();
-    }
-    let kcal = draft.foods.with(|foods| total(foods).kcal);
-    if kcal > 0.0 {
-        format!("{} · {} {}", s().save_meal, format::kcal(kcal), s().kcal).into()
-    } else {
-        s().save_meal.into()
-    }
-}
-
 fn title() -> &'static str {
     s().edit_meal
-}
-
-/// Back: straight away when nothing would be lost, else after asking.
-fn request_back(draft: Draft) {
-    if !untracked(|| draft.has_unsaved_work()) {
-        nav::pop();
-        return;
-    }
-    let answer = alert_dialog()
-        .title(s().discard_title)
-        .description(s().discard_body)
-        .cancel("keep", s().keep_editing)
-        .destructive("discard", s().discard)
-        .show();
-    spawn(async move {
-        if answer
-            .await
-            .is_ok_and(|answer| answer.action.as_deref() == Some("discard"))
-        {
-            draft.dirty.set(false);
-            nav::pop();
-        }
-    });
 }

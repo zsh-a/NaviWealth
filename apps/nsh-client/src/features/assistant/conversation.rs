@@ -1168,7 +1168,15 @@ fn draft_session(draft: &Draft) -> Session {
         session.attachments = draft.staged_images();
     } else {
         // Preserve corrections and questions as messages without replaying tool calls.
-        for turn in &draft.transcript {
+        for (index, turn) in draft.transcript.iter().enumerate() {
+            // The live card below already represents the final proposal. Keep
+            // earlier proposals and real questions in their original order.
+            if index + 1 == draft.transcript.len()
+                && !draft.records.is_empty()
+                && matches!(turn, Turn::Assistant { questions, .. } if questions.is_empty())
+            {
+                continue;
+            }
             let (role, text, images) = match turn {
                 Turn::Owner { text, images, .. } => (Role::User, text.clone(), images.clone()),
                 Turn::ToolAnswer {

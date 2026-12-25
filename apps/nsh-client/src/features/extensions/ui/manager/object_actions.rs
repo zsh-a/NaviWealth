@@ -3,17 +3,12 @@
 use super::*;
 use crate::{
     features::finance::{self, ledger, portfolio::account as account_data},
-    ui::{
-        Lift,
-        theme::{shadow, size},
-        toolbar::ToolbarIcon,
-    },
+    ui::toolbar::{ToolbarIcon, more_menu},
 };
 use navi_extensions::{
     AccountAction, AssetHistoryAction, AssetHistoryPeriod, Command, HoldingAction, HoldingPeriod,
     RecordTrade, Scope,
 };
-use nsh_base::{MenuPresentation, menu, menu_item};
 use std::rc::Rc;
 
 pub(super) fn run_object(owner: &str, scope: Scope, command: Command) {
@@ -51,43 +46,6 @@ fn holding_runner(
         let id = id.clone();
         run_object(&owner, scope.clone(), Command::HoldingAction { id, target })
     }
-}
-
-type Row = (Icon, &'static str, &'static str, Rc<dyn Fn()>);
-
-/// Rare actions of a detail page, behind one button in its title bar.
-fn more_menu(test_id: &'static str, rows: Vec<Row>) -> AnyElement {
-    menu()
-        .presentation(MenuPresentation::Popover)
-        .align(nsh_core::overlay::Align::End)
-        .offset(px(6.0))
-        .margin(px(12.0))
-        .popup_style(|s| {
-            crate::ui::material::dialog_finish(s)
-                .min_w(px(208.0))
-                .p(px(6.0))
-                .rounded(px(18.0))
-                .lift(&shadow::FLOAT)
-        })
-        .trigger(
-            ToolbarIcon::new(Icon::More, || copy("More actions", "更多操作").into())
-                .on_press(|| {})
-                .test_id(test_id),
-        )
-        .children(rows.into_iter().map(|(glyph, label, test_id, run)| {
-            menu_item()
-                .test_id(test_id)
-                .accessibility_label(Some(label.into()))
-                .on_select(move || run())
-                .min_h(px(size::TOUCH))
-                .flex_row()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .child(crate::ui::icon(glyph, 18.0, color::muted()))
-                .child(text(label).typo(Type::Body).text_color(color::ink()))
-        }))
-        .into_element()
 }
 
 /// Units held today, and whether the security was ever traded.

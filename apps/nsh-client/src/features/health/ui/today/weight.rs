@@ -115,29 +115,17 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
         .items_center()
         .gap_3()
         .child(nested.then(|| sheet_back(|| s().back.into(), move || leave(false))))
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap(px(2.0))
-                .child(
-                    text(move || {
-                        if existing.is_some() {
-                            s().edit_weight
-                        } else {
-                            s().log_weight
-                        }
-                    })
-                    .typo(Type::Title)
-                    .text_color(color::ink())
-                    .role(AccessibilityRole::Header),
-                )
-                .child(
-                    text(move || s().short_date(day))
-                        .typo(Type::Subhead)
-                        .text_color(color::muted()),
-                ),
-        )
+        .child(crate::ui::sheet::header_title(
+            move || {
+                if existing.is_some() {
+                    s().edit_weight
+                } else {
+                    s().log_weight
+                }
+                .into()
+            },
+            Some(Box::new(move || s().short_date(day).into())),
+        ))
         .child((!nested).then(|| sheet_close(|| s().close.into(), move || leave(false))));
     let kg_focus = crate::ui::sheet::initial_focus();
     let body = view()

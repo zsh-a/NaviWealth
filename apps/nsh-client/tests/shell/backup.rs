@@ -29,9 +29,9 @@ fn incomplete_settings_explain_what_is_missing_without_saving_them() -> Result<(
     let (mut app, storage) = start(vec![], None);
     open_backup(&mut app)?;
     app.press_ready("label:/^WebDAV folder, /")?;
-    app.wait_for(
-        "text:Fill in the folder, account, password and a passphrase of at least 8 characters.",
-    )?;
+    app.wait_for("text:Set backup passphrase")?;
+    app.wait_for("text:Required for backups")?;
+    assert!(!app.screen().enabled("text:Save and back up")?);
     assert!(!storage.entries().contains_key("nw.1.backup"));
     Ok(())
 }
@@ -78,7 +78,7 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     assert!(!app.screen().enabled("text:Save and back up")?);
     app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Remove".into()));
     app.press_ready("text:Remove WebDAV configuration")?;
-    app.wait_for("text:Not set up")?;
+    app.wait_for_gone("text:Remove WebDAV configuration", GONE)?;
     assert!(
         !storage
             .entries()

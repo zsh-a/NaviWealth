@@ -4,7 +4,6 @@ import {
   Contributions,
   assetDate as dated,
   formatObservedTime,
-  formatValuationSource,
   KeyValueGrid,
   Section,
   Stack,
@@ -143,7 +142,7 @@ function HoldingPage(props: {
     const point = props.cursor.point();
     const source = point ? point.source : holding().quote_source;
     return [
-      binding?.market === "us_stock" ? "" : binding?.symbol,
+      binding?.market === "us_stock" || binding?.symbol === holding().name ? "" : binding?.symbol,
       binding ? (MARKETS[binding.market] ?? binding.market) : currency,
       source === "manual" ? tr("手动") : "",
       refresh()?.state === "loading"
@@ -166,7 +165,7 @@ function HoldingPage(props: {
     }
     const obs = data().quote_observation;
     return [
-      formatValuationSource(source),
+      chartSource(source),
       obs?.previous_close ? tr("前收盘价") : "",
       dated(day),
       obs?.earlier ? tr("较早报价") : "",
@@ -242,6 +241,11 @@ function HoldingPage(props: {
         instrument={props.series.display()?.instrument}
         point={props.cursor.point()}
         summary={quote()}
+        name={
+          holding().binding?.market === "us_stock" && holding().name !== holding().binding?.symbol
+            ? holding().name
+            : undefined
+        }
       />
     </>
   );

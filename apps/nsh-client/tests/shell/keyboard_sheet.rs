@@ -40,7 +40,7 @@ fn the_saved_weight_editor_meets_the_keyboard_in_its_dialog() -> Result<(), Stri
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
     app.press_ready("label:Edit weight")?;
-    app.wait_for("label:Weight")?;
+    app.wait_for("task-body-scroll >> label:Weight")?;
     let resting = bottom(&app, "task-sheet");
     assert!(
         (resting - HEIGHT).abs() <= 1.0,
@@ -76,7 +76,7 @@ fn the_sheet_fits_a_tall_keyboard_using_actual_overlap() -> Result<(), String> {
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
     app.press_ready("label:Edit weight")?;
-    app.wait_for("label:Weight")?;
+    app.wait_for("task-body-scroll >> label:Weight")?;
     let keyboard_height = 480.0;
     keyboard(&mut app, keyboard_height)?;
     let keyboard_top = HEIGHT - keyboard_height;
@@ -101,7 +101,7 @@ fn compact_weight_editor_fits_the_available_surface_even_without_keyboard_overla
     app.wait_for("id:extension-action-body")?;
     app.press_ready("id:extension-action-body")?;
     app.press_ready("label:Edit weight")?;
-    app.wait_for("label:Weight")?;
+    app.wait_for("task-body-scroll >> label:Weight")?;
     // Keep the navigation inset constant while changing only the viewport.
     keyboard(&mut app, 0.0)?;
     let resting = node(&app, "task-sheet").bounds;
@@ -117,7 +117,7 @@ fn compact_weight_editor_fits_the_available_surface_even_without_keyboard_overla
         resized.size.height.0 < short * 0.7,
         "a single value should fit its content, {resized:?}"
     );
-    for selector in ["label:Weight", "text:Save weight"] {
+    for selector in ["task-body-scroll >> label:Weight", "text:Save weight"] {
         let layout = app.screen().layout(selector)?.unwrap();
         assert!(!layout.clipped && !layout.hidden, "{selector}: {layout:?}");
     }

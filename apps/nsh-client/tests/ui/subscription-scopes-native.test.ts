@@ -93,6 +93,9 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.waitFor("text:Fixed expenses");
     await reveal(app, "text:Fixed expenses", 360);
     await snap("account");
+    await app.press("id:extension-action-account-plans");
+    await app.waitFor("text:Renewal service");
+    await snap("account-expanded");
     await app.press("label:Back");
     await app.press("label:Today");
     await app.press("label:Settings");

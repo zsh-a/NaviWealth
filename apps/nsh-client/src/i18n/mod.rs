@@ -267,8 +267,6 @@ pub struct Strings {
     pub restore_confirm: &'static str,
     pub restored: &'static str,
     pub no_backups: &'static str,
-    pub discard_title: &'static str,
-    pub discard_body: &'static str,
     pub discard: &'static str,
     pub keep_editing: &'static str,
     pub try_again: &'static str,

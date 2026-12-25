@@ -362,8 +362,8 @@ export const en: Readonly<Record<string, string>> = {
   "185shfv": "Swipe left or hold for actions",
   // 添加自选
   "1m7zmtb": "Follow a security",
-  // 没有更多记录。
-  "1oa0jg0": "No other records.",
+  // 获取于 %{time}
+  "1rydkb2": "Fetched %{time}",
   // 余额核对
   "41nxv4": "Balance checks",
   // 重试

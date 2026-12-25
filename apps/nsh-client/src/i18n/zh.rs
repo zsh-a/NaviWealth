@@ -246,8 +246,6 @@ pub(super) static STRINGS: Strings = Strings {
     restore_confirm: "替换并恢复",
     restored: "已恢复备份",
     no_backups: "这个文件夹里还没有备份。",
-    discard_title: "放弃未保存的更改？",
-    discard_body: "原有餐食记录不会更改。",
     discard: "放弃",
     keep_editing: "继续编辑",
     try_again: "重试",

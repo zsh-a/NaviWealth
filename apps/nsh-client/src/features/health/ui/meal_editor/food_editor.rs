@@ -37,32 +37,14 @@ const PORTIONS: [(f64, &str); 6] = [
     (2.0, "2×"),
 ];
 
-/// Fixed-header, fixed-footer `task_sheet` hosting the food editor so Done/Cancel
-/// never scroll behind the keyboard when nutrition details expand.
 pub fn food_editor_sheet(draft: Draft) -> impl IntoElement {
     crate::ui::sheet::retained(
         move || draft.editing.get(),
-        move |editing| {
-            let open = move || draft.editing.with(Option::is_some);
-            let close = move || {
-                dismiss_keyboard();
-                draft.editing.set(None);
-            };
-            let (header, body, actions) = food_editor_parts(draft, editing);
-            crate::ui::sheet::task_sheet(
-                open,
-                close,
-                || crate::ui::sheet::SheetMode::Editor,
-                header,
-                body,
-                actions,
-            )
-            .into_element()
-        },
+        move |editing| food_editor(draft, editing).into_element(),
     )
 }
 
-fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
+fn food_editor(draft: Draft, editing: Editing) -> impl IntoElement {
     let original = match editing {
         Editing::Food(id) => draft
             .foods
@@ -108,6 +90,22 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
         field_number(base.grams)
     });
     let fields = initial.clone().map(signal);
+    let snapshot = move || {
+        (
+            name.get_untracked(),
+            grams.get_untracked(),
+            fields.map(|v| v.get_untracked()),
+        )
+    };
+    let start = stored(snapshot());
+    let close = crate::shell::components::parts::guarded_back(
+        move || start.with(|initial| *initial != snapshot()),
+        || false,
+        move || {
+            dismiss_keyboard();
+            draft.editing.set(None);
+        },
+    );
     let details_open = signal(is_new);
     let extras_open = signal(!is_new && base.per_100g.extra.is_some());
     let attempted = signal(false);
@@ -266,9 +264,11 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
     let header = view()
         .flex_row()
         .items_center()
-        .justify_between()
+        .gap_2()
         .child(
             text(move || if is_new { s().add_food } else { s().edit_food })
+                .flex_1()
+                .min_w(px(0.))
                 .typo(Type::Title)
                 .text_color(color::ink())
                 .role(AccessibilityRole::Header),
@@ -282,7 +282,8 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
                     draft.remove_food(food_id);
                     draft.editing.set(None);
                 })
-        }));
+        }))
+        .child(crate::ui::sheet::sheet_close(|| s().close.into(), close));
 
     let body = view()
         .gap_5()
@@ -461,25 +462,14 @@ fn food_editor_parts(draft: Draft, editing: Editing) -> (View, View, View) {
             .text_color(color::muted()),
         );
 
-    let actions = view()
-        .flex_row()
-        .gap_3()
-        .child(
-            Btn::secondary()
-                .label(|| s().cancel.into())
-                .on_press(move || {
-                    dismiss_keyboard();
-                    draft.editing.set(None);
-                })
-                .flex_1(),
-        )
-        .child(
-            Btn::primary()
-                .label(|| s().done.into())
-                .on_press(done)
-                .flex_1(),
-        );
-    (header, body, actions)
+    crate::ui::sheet::task_sheet(
+        move || draft.editing.with(Option::is_some),
+        close,
+        || crate::ui::sheet::SheetMode::Editor,
+        header,
+        body,
+        Btn::primary().label(|| s().done.into()).on_press(done),
+    )
 }
 
 fn nutrient(

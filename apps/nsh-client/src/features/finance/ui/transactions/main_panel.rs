@@ -99,7 +99,7 @@ pub(super) fn fields(
                                     "新建现金账户 · CNY",
                                 )
                             };
-                            field(label, name.label(label)).into_element()
+                            crate::ui::field::inline_field(label, name, None).into_element()
                         } else {
                             picker_row(
                                 move || {

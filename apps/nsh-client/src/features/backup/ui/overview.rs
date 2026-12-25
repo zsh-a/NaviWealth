@@ -557,11 +557,9 @@ pub fn encryption_page() -> NavPage {
     settings_kit::form_page(
         || s().backup_passphrase, back,
         settings_kit::groups()
-            .child(crate::features::settings::ui::connections::status(
-                move || if saved.get() && !dirty() { copy("Backup passphrase saved", "备份口令已保存").into() }
-                    else if backup::has_passphrase() { s().backup_passphrase_kept.to_owned() } else { s().not_set_up.to_owned() },
-                || if backup::has_passphrase() { color::positive() } else { color::muted() },
-            ))
+            .child(when(move || saved.get() && !dirty(), || crate::features::settings::ui::connections::status(
+                || copy("Backup passphrase saved", "备份口令已保存").into(), color::positive,
+            )))
             .child(settings_kit::form_group()
                 .child(secure_field(|| s().backup_passphrase, passphrase, signal(false), || {
                     if backup::has_passphrase() { copy("New passphrase", "新口令").to_owned() } else { String::new() }
@@ -569,8 +567,8 @@ pub fn encryption_page() -> NavPage {
                 .child(note(|| Some(s().backup_passphrase_note.into()), short))
                 .child(secure_field(|| copy("Confirm backup passphrase", "确认备份口令"), repeated, signal(false), String::new, mismatch))
                 .child(note(move || mismatch().then(|| copy("The passphrases do not match.", "两次输入的口令不一致。").into()), || true)))
-            .child(text(|| copy("Changing the passphrase affects future backups only. Older backups still need their original passphrase.",
-                "更改口令仅影响之后的备份。旧备份仍需使用当时的口令。")).typo(Type::Subhead).text_color(color::muted())),
+            .child(when(|| backup::last_backup_ms().is_some() || backup::last_export_ms().is_some(), || text(|| copy("Changing the passphrase affects future backups only. Older backups still need their original passphrase.",
+                "更改口令仅影响之后的备份。旧备份仍需使用当时的口令。")).typo(Type::Subhead).text_color(color::muted()))),
         task_footer(view().gap_2()
             .child(note(move || error.get().map(Into::into), || true))
             .child(Btn::primary().label(|| copy("Save passphrase", "保存口令").into())
@@ -635,18 +633,14 @@ pub fn webdav_page() -> NavPage {
     settings_kit::form_page(
         || s().webdav_url, back,
         settings_kit::groups()
-            .child(crate::features::settings::ui::connections::status(
-                || if backup::has_folder() { copy("Configured", "已配置").into() } else { s().not_set_up.to_owned() },
-                color::muted,
-            ))
-            .child(settings_kit::form_section(|| copy("Connection", "连接配置"), view()
+            .child(settings_kit::form_group()
                 .child(form_field(|| s().webdav_url, destination_input(url).border(px(0.)).min_h(px(44.))
                     .label(|| s().webdav_url)
                     .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
                     .keyboard_type(KeyboardType::Url).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
                 .child(inline_field(|| s().webdav_user, destination_input(username).auto_capitalize(AutoCapitalize::None).auto_correct(false), None))
-                .child(secure_field(|| s().webdav_password, password, signal(false), String::new, || false))))
-                .child(note(move || (!snapshot().is_complete() || !backup::has_passphrase()).then(|| s().backup_not_configured.into()), || false))
+                .child(secure_field(|| s().webdav_password, password, signal(false), String::new, || false)))
+                .child(note(move || (dirty() && !snapshot().is_complete() && backup::has_passphrase()).then(|| copy("Enter the folder, account and app password.", "请填写文件夹、账号和应用密码。").into()), || false))
             .child(when(|| !backup::has_passphrase(), || view().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || copy("Set backup passphrase", "设置备份口令"),
                     || copy("Required for backups", "备份需要口令").into(), color::caution,

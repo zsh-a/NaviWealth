@@ -11,13 +11,13 @@ import {
   IconAction,
   MonthTile,
   QueryContent,
+  TaskSheet,
 } from "naviwealth-sdk/ui";
 import { computed, locale, signal, View } from "nsh";
 import type { Money } from "./filters";
 import { tr } from "./i18n";
 import { monthsEn } from "./presentation";
 import { ID, type Kind, queryKinds } from "./queries";
-import { RecordSheet } from "./sheets";
 
 function monthName(month: number) {
   return locale().toLowerCase().startsWith("zh") ? `${month + 1}月` : monthsEn[month];
@@ -110,7 +110,14 @@ export function RecordYear(props: {
     year.set(year() + by);
   }
   return (
-    <RecordSheet open title={tr("年度热力图")} id="year" close={props.close}>
+    <TaskSheet
+      closeLabel={tr("关闭")}
+      mode="editor"
+      open
+      title={tr("年度热力图")}
+      id="year"
+      close={props.close}
+    >
       <View testID="record-year" style={{ gap: 8, paddingVertical: 8 }}>
         <View
           style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
@@ -197,6 +204,6 @@ export function RecordYear(props: {
           )}
         />
       </View>
-    </RecordSheet>
+    </TaskSheet>
   );
 }

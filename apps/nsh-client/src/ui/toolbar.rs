@@ -80,3 +80,59 @@ impl ToolbarIcon {
         control.child(icon(glyph, 19.0, || super::theme::active().ink))
     }
 }
+
+pub(crate) type MenuRow = (Icon, &'static str, &'static str, Rc<dyn Fn()>);
+
+/// Secondary actions on a detail page or inline review card.
+pub(crate) fn more_menu(test_id: &'static str, rows: Vec<MenuRow>) -> AnyElement {
+    use super::{
+        Lift, color,
+        theme::{shadow, size},
+    };
+    use crate::i18n::catalog::copy;
+    use nsh_base::{MenuPresentation, menu, menu_item};
+    menu()
+        .presentation(MenuPresentation::Popover)
+        .align(nsh_core::overlay::Align::End)
+        .offset(px(6.0))
+        .margin(px(12.0))
+        .popup_style(|s| {
+            crate::ui::material::dialog_finish(s)
+                .min_w(px(208.0))
+                .p(px(6.0))
+                .rounded(px(18.0))
+                .lift(&shadow::FLOAT)
+        })
+        .trigger(
+            ToolbarIcon::new(Icon::More, || copy("More actions", "更多操作").into())
+                .on_press(|| {})
+                .test_id(test_id),
+        )
+        .children(rows.into_iter().map(|(glyph, label, test_id, run)| {
+            let danger = matches!(glyph, Icon::Trash);
+            menu_item()
+                .test_id(test_id)
+                .accessibility_label(Some(label.into()))
+                .on_select(move || run())
+                .min_h(px(size::TOUCH))
+                .flex_row()
+                .items_center()
+                .gap_3()
+                .px_3()
+                .child(icon(
+                    glyph,
+                    18.0,
+                    if danger {
+                        color::danger()
+                    } else {
+                        color::muted()
+                    },
+                ))
+                .child(text(label).typo(Type::Body).text_color(if danger {
+                    color::danger()
+                } else {
+                    color::ink()
+                }))
+        }))
+        .into_element()
+}

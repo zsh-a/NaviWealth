@@ -554,7 +554,7 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
     let form = view().gap_2()
         .child(settings_kit::form_group().child(profile_name).child(protocol))
         .child(settings_kit::form_group().child(url).child(key).child(model_field).child(window_field))
-        .child(text(||s().key_note).typo(Type::Subhead).text_color(color::muted()))
+        .child(when(move || api_key.with(|v| !v.is_empty()), || text(||s().key_note).typo(Type::Subhead).text_color(color::muted())))
         .child(crate::ui::surface::reveal(
             help,
             text(|| copy("One request checks the model ID and tool calling. No tools run and no records or photos are sent. Image support is not tested.", "发送一次请求，核对模型 ID 和工具调用。不会执行工具或发送个人记录、照片，也不测试图片识别。"))
@@ -688,32 +688,18 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
         back,
         settings_kit::groups()
             .child(when(
-                move || !dirty() && saved().is_some_and(|p| !p.is_ready() || active()),
+                move || saved().is_some_and(|p| dirty() || !p.is_ready()),
                 move || {
                     status(
                         move || {
-                            if saved().is_some_and(|p| !p.is_ready()) {
+                            if dirty() {
+                                copy("Unsaved changes", "尚未保存").into()
+                            } else {
                                 copy("Needs setup", "需完善").into()
-                            } else {
-                                copy("Current default", "当前默认").into()
                             }
                         },
-                        move || {
-                            if saved().is_some_and(|p| !p.is_ready()) {
-                                color::caution()
-                            } else {
-                                color::muted()
-                            }
-                        },
+                        color::caution,
                     )
-                },
-            ))
-            .child(when(
-                move || dirty() && saved().is_some(),
-                || {
-                    text(|| copy("Unsaved changes", "尚未保存"))
-                        .typo(Type::Subhead)
-                        .text_color(color::caution())
                 },
             ))
             .child(form)

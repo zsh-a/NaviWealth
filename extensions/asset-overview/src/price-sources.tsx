@@ -11,9 +11,8 @@ import { displayPrice } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { FeatureInput } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline, IconAction, palette } from "naviwealth-sdk/ui";
-import { type JSX, Scroll, safeArea, signal, View } from "nsh";
-import { Sheet } from "nsh/base";
+import { ContinuousList, DesignText, Hairline, TaskSheet } from "naviwealth-sdk/ui";
+import { type JSX, signal, View } from "nsh";
 import { tr } from "./i18n";
 import type { Sample } from "./price-view";
 
@@ -29,7 +28,7 @@ export function chartSource(provider: string | null): string {
   return provider === "mixed" ? tr("多个行情源") : formatValuationSource(provider);
 }
 
-function BarSource(props: { bar: Bar; close?: string }): JSX.Element {
+function BarSource(props: { bar: Bar; close: string }): JSX.Element {
   return () => {
     const { bar, close } = props;
     return (
@@ -37,11 +36,11 @@ function BarSource(props: { bar: Bar; close?: string }): JSX.Element {
         label={chartSource(bar.provider)}
         subtitle={[
           formatObservedTime(bar.fetched_at),
-          close && bar.volume !== null ? tr("成交量 %{v}", { v: bar.volume }) : "",
+          bar.volume !== null ? tr("成交量 %{v}", { v: bar.volume }) : "",
         ]
           .filter(Boolean)
           .join(" · ")}
-        value={close ?? (bar.volume === null ? undefined : tr("成交量 %{v}", { v: bar.volume }))}
+        value={close}
       />
     );
   };
@@ -88,9 +87,9 @@ export function PriceSources(props: {
   instrument: NaviExtension.ValuationInstrument | undefined;
   point: Sample | undefined;
   summary: string;
+  name?: string;
   input?: FeatureInput;
 }): JSX.Element {
-  const p = palette();
   const dismissed = signal(0);
   const open = () =>
     props.active && props.input?.action === "more" && props.input.revision !== dismissed();
@@ -129,120 +128,86 @@ export function PriceSources(props: {
   );
   const currency = () => props.instrument?.currency ?? "";
   return (
-    <Sheet
+    <TaskSheet
+      id="price-sources"
+      title={tr("价格来源与历史")}
+      closeLabel={tr("关闭")}
+      mode="detail"
       open={open()}
-      accessibilityLabel={tr("价格来源与历史")}
-      onOpenChange={({ open }) => {
-        if (!open) {
-          close();
-        }
-      }}
-      closeOnSwipe
-      detents={["medium", "large"]}
-      grabber
-      grabberContent={
-        <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: p().lineStrong }} />
-      }
-      grabberStyle={{ height: 20, alignItems: "center", justifyContent: "center" }}
-      backdropStyle={{ backgroundColor: "#00000055" }}
-      popupStyle={{
-        backgroundColor: p().surface,
-        borderTopLeftRadius: p().sheetRadius,
-        borderTopRightRadius: p().sheetRadius,
-      }}
+      close={close}
     >
-      <View
-        style={{
-          paddingHorizontal: p().gutter,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-        }}
-      >
-        <View style={{ flex: 1, gap: 3 }}>
-          <DesignText variant="headline">{tr("价格来源与历史")}</DesignText>
-          <Caption text={props.summary} />
-        </View>
-        <IconAction icon="close" id="close-price-sources" label={tr("关闭")} run={close} />
-      </View>
-      <Scroll
-        testID="price-sources"
-        style={{ flex: 1 }}
-        contentStyle={{
-          paddingHorizontal: p().gutter,
-          paddingTop: 12,
-          paddingBottom: safeArea().bottom + 20,
-        }}
-      >
-        <Stack gap={12}>
-          {() => {
-            const p = props.point;
-            return p?.bar ? (
-              <Stack gap={8}>
-                <BarSource bar={p.bar} />
-                {p.bucket && (
-                  <Caption
-                    text={[
-                      tr("根据 %{n} 个交易日汇总", { n: p.bucket.sessions }),
-                      p.bucket.partial ? tr("本期数据可能不完整") : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  />
-                )}
-              </Stack>
-            ) : null;
-          }}
-          <If when={!props.point?.bar && changes.total() === 0}>
-            <Caption text={tr("没有更多记录。")} />
-          </If>
-          <If when={group() !== null}>
-            <HistoryDisclosure
-              id="price-versions"
-              title={tr("收盘价版本")}
-              value={String(props.point?.versions ?? 0)}
-              expanded={versionsOpen()}
-              toggle={() => versionsOpen.set(!versionsOpen())}
-            >
-              <ContinuousList
-                items={versions.items()}
-                keyExtractor={(bar) => JSON.stringify([bar.provider, bar.fetched_at])}
-                resource={versions}
-                autoLoad={false}
-                testID="close-versions"
-              >
-                {(bar, index) => (
-                  <View testID={`close-version-${index()}`}>
-                    {index() > 0 && <Hairline />}
-                    <BarSource bar={bar()} close={displayPrice(bar().close_scaled, currency())} />
-                  </View>
-                )}
-              </ContinuousList>
-            </HistoryDisclosure>
-          </If>
-          <If when={(changes.total() ?? 0) > 0}>
-            <Stack gap={4}>
-              <DesignText variant="subhead" tone="muted">
-                {tr("修改记录")}
-              </DesignText>
-              <ContinuousList
-                items={changes.items()}
-                keyExtractor={(row) => row.id}
-                resource={changes}
-                autoLoad={false}
-                testID="changes"
-              >
-                {(row, index) => (
-                  <Stack gap={0} testID={`valuation-change-${index()}`}>
-                    {index() > 0 && <Hairline />}
-                    <ChangeRow row={row()} previous={changes.items()[index() - 1]} />
-                  </Stack>
-                )}
-              </ContinuousList>
+      <Stack gap={12}>
+        <If when={props.name}>{(name) => <Caption text={name()} />}</If>
+        {() => {
+          const p = props.point;
+          return p?.bar ? (
+            <Stack gap={8}>
+              <InfoRow
+                label={props.summary}
+                subtitle={tr("获取于 %{time}", { time: formatObservedTime(p.bar.fetched_at) })}
+                value={p.bar.volume === null ? undefined : tr("成交量 %{v}", { v: p.bar.volume })}
+              />
+              {p.bucket && (
+                <Caption
+                  text={[
+                    tr("根据 %{n} 个交易日汇总", { n: p.bucket.sessions }),
+                    p.bucket.partial ? tr("本期数据可能不完整") : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                />
+              )}
             </Stack>
-          </If>
-        </Stack>
-      </Scroll>
-    </Sheet>
+          ) : (
+            <InfoRow label={props.summary} />
+          );
+        }}
+        <If when={group() !== null}>
+          <HistoryDisclosure
+            id="price-versions"
+            title={tr("收盘价版本")}
+            value={String(props.point?.versions ?? 0)}
+            expanded={versionsOpen()}
+            toggle={() => versionsOpen.set(!versionsOpen())}
+          >
+            <ContinuousList
+              items={versions.items()}
+              keyExtractor={(bar) => JSON.stringify([bar.provider, bar.fetched_at])}
+              resource={versions}
+              autoLoad={false}
+              testID="close-versions"
+            >
+              {(bar, index) => (
+                <View testID={`close-version-${index()}`}>
+                  {index() > 0 && <Hairline />}
+                  <BarSource bar={bar()} close={displayPrice(bar().close_scaled, currency())} />
+                </View>
+              )}
+            </ContinuousList>
+          </HistoryDisclosure>
+        </If>
+        <If when={(changes.total() ?? 0) > 0}>
+          <Stack gap={4}>
+            <DesignText variant="subhead" tone="muted">
+              {tr("修改记录")}
+            </DesignText>
+            <ContinuousList
+              items={changes.items()}
+              keyExtractor={(row) => row.id}
+              resource={changes}
+              autoLoad={false}
+              testID="changes"
+            >
+              {(row, index) => (
+                <Stack gap={0} testID={`valuation-change-${index()}`}>
+                  {index() > 0 && <Hairline />}
+                  <ChangeRow row={row()} previous={changes.items()[index() - 1]} />
+                </Stack>
+              )}
+            </ContinuousList>
+          </Stack>
+        </If>
+      </Stack>
+    </TaskSheet>
   );
 }

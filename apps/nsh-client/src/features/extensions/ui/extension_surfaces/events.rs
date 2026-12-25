@@ -269,14 +269,29 @@ fn kind_form(
     let error = signal(None::<String>);
     let existing_spec = existing.as_ref().map(|k| k.kind.value.clone());
     let name_editable = existing.as_ref().is_none_or(|k| k.custom);
-    let cancel_to = extension.clone();
-    let back = move || {
-        if from_page {
-            close()
-        } else {
-            manage_event_kinds(cancel_to.clone())
-        }
+    let cancel_to = stored(extension.clone());
+    let snapshot = move || {
+        (
+            name.get_untracked(),
+            kind_type.get_untracked(),
+            unit.get_untracked(),
+            step.get_untracked(),
+            pinned.get_untracked(),
+            archived.get_untracked(),
+        )
     };
+    let initial = stored(snapshot());
+    let back = crate::shell::components::parts::guarded_back(
+        move || initial.with(|start| *start != snapshot()),
+        || false,
+        move || {
+            if from_page {
+                close()
+            } else {
+                manage_event_kinds(cancel_to.get())
+            }
+        },
+    );
     let save_to = extension.clone();
     let original = existing.clone();
     let submit = move || {
@@ -475,25 +490,15 @@ fn kind_form(
                     .then(|| switch_row(archived, || copy("Archive tracker", "归档追踪").into())),
             )
             .child(note(move || error.get().map(Into::into), || true));
-    let actions = view()
-        .gap_2()
-        .child(
-            Btn::primary()
-                .label(|| copy("Save tracker", "保存追踪").into())
-                .on_save(submit)
-                .w_full(),
-        )
-        .child(
-            Btn::ghost()
-                .label(|| s().cancel.into())
-                .on_press(back.clone())
-                .w_full(),
-        );
+    let actions = Btn::primary()
+        .label(|| copy("Save tracker", "保存追踪").into())
+        .on_save(submit)
+        .w_full();
     task_sheet(
         || active().with(|a| a.0.is_some()),
-        back.clone(),
+        back,
         || SheetMode::Compact,
-        sheet_header(move || title.into(), None, || s().cancel.into(), back),
+        sheet_header(move || title.into(), None, || s().close.into(), back),
         body,
         actions,
     )
@@ -709,9 +714,10 @@ pub fn event_host() -> impl IntoElement {
                     });
                 let name = event.name.clone();
                 let when = format!(
-                    "{} {}",
+                    "{} {} · {}",
                     s().short_date(event.day),
-                    clock::time_label(event.at_ms)
+                    clock::time_label(event.at_ms),
+                    event.extension_name
                 );
                 let body = view()
                     .gap_4()
@@ -724,10 +730,6 @@ pub fn event_host() -> impl IntoElement {
                         .typo(Type::Display)
                         .text_color(color::ink()),
                     )
-                    .child(detail_kit::facts(
-                        "",
-                        vec![(copy("Source", "来源").into(), event.extension_name.clone())],
-                    ))
                     .child(event_review_action(event.clone()))
                     .child(record_extensions(&event));
                 let delete = detail_kit::menu_delete(

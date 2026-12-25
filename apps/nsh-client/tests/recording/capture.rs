@@ -503,6 +503,7 @@ fn natural_correction_shows_previous_values_and_saves_mixed_batch_atomically() -
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "Lunch, noodles and today's weight")?;
     wait_card(&mut app)?;
+    app.press_ready("id:draft-options")?;
     app.press_ready("text:Edit in chat")?;
     send(&mut app, "Use Cash; amount is 32 yuan")?;
     wait_card(&mut app)?;
@@ -724,6 +725,7 @@ fn review_controls_fit_width_and_large_text() -> Result<(), String> {
         for (width, scale) in [(390.0, 1.0), (320.0, 1.0), (390.0, 1.35)] {
             app.set_viewport(Size::new(Points(width), Points(844.0)))?;
             app.set_environment("text", |e| e.font_scale = scale)?;
+            app.press_ready("id:draft-options")?;
             for label in ["Edit in chat", "Confirm and save", "Discard draft"] {
                 let nodes = app.screen().layout_nodes();
                 let text = nodes
@@ -735,6 +737,8 @@ fn review_controls_fit_width_and_large_text() -> Result<(), String> {
                         && text.bounds.origin.x.0 + text.bounds.size.width.0 <= width + 0.5
                 );
             }
+            app.back()?;
+            app.wait_for_gone("id:draft-discard", GONE)?;
         }
     }
     Ok(())

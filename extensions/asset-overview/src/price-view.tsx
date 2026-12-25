@@ -344,16 +344,6 @@ export function PriceView(props: {
       testID="price-explorer"
       readout={
         <Stack gap={2}>
-          <If
-            when={
-              props.holding.binding?.market === "us_stock" &&
-              props.holding.name !== props.holding.binding.symbol
-            }
-          >
-            <DesignText variant="body" tone="body">
-              {props.holding.name}
-            </DesignText>
-          </If>
           <DesignText fit variant="caption" tone="muted">
             {props.caption}
           </DesignText>

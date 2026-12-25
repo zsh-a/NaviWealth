@@ -311,6 +311,9 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     common::tab::press(&mut app, "pane-assets", "text:Renewal card")?;
     app.wait_for("text:Fixed expenses")?;
     app.wait_for("text:Monthly average: ¥32.00")?;
+    assert!(!app.shows("text:Scoped renewal"));
+    app.press_ready("id:extension-action-account-plans")?;
+    app.wait_for("text:Scoped renewal")?;
     assert!(!app.shows("text:Other subscription"));
     app.press_ready("label:Back")?;
     app.wait_for("text:Other card")?;

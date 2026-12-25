@@ -170,7 +170,7 @@ pub(super) fn detail_body(
         .child(dynamic(move || {
             view().children(pair_section(pairs.get(), error))
         }));
-    let version_label = stored(version_title(&ext));
+    let version_label = version_title(&ext);
     let package_body = view()
         .gap_3()
         .child(if custom { open_page.take() } else { None })
@@ -227,10 +227,6 @@ pub(super) fn detail_body(
                 (
                     copy("Host API", "宿主 API").into(),
                     format!("v{}", manifest.api),
-                ),
-                (
-                    copy("Version", "版本").into(),
-                    version_label.get(),
                 ),
             ],
         ))
@@ -351,7 +347,7 @@ pub(super) fn detail_body(
                         )
                 }))
                 .child(
-                    text(version_label.get())
+                    text(version_label)
                         .typo(Type::Subhead)
                         .tabular_nums()
                         .text_color(color::muted()),
@@ -466,7 +462,7 @@ pub(super) fn detail_body(
         body = body.child(slot.element());
     }
     body.child(assistant)
-        .child(detail_kit::group(copy("Advanced", "高级设置"), management))
+        .child(crate::ui::surface::group().child(management))
         .into_element()
 }
 

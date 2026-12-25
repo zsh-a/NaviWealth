@@ -358,6 +358,12 @@ fn more_nutrition_edits_save_and_persist() -> Result<(), String> {
     app.press_ready("text:Oats")?;
     app.press_ready("text:More nutrition")?;
     app.type_ready("label:Fiber", "10.1")?;
+    app.on_dialog(|dialog| {
+        assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
+        nsh_testing::DialogAnswer::Press("Keep editing".into())
+    });
+    app.press_ready("task-header >> label:Close")?;
+    app.wait_for("label:Fiber")?;
     app.type_ready("label:Sugars", "1")?;
     app.type_ready("label:Sodium", "6")?;
     app.type_ready("label:Sat. fat", "1.1")?;

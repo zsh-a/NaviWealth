@@ -1,4 +1,5 @@
 import { NativePages } from "naviwealth/native";
+import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
@@ -22,7 +23,6 @@ import {
   Metric,
   Note,
   PillSwitch,
-  Section,
   SettingsGroup,
   Tabs,
   useLoadingHint,
@@ -176,7 +176,7 @@ function OpenPlans(props: { extension: string; label: string; subtitle?: string;
   );
 }
 
-function detail(b: Bill) {
+function detail(b: Bill, scoped = false) {
   const status =
     b.status === "overlap"
       ? tr("商户计划重叠")
@@ -201,7 +201,7 @@ function detail(b: Bill) {
           ? tr("从预算预留")
           : "",
     cadence(b.cycle),
-    b.account ? accountName(b.account) : "",
+    !scoped && b.account ? accountName(b.account) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -631,12 +631,26 @@ function Summary(props: Props) {
       return cashFlow(report().active, props.data.today, 30, a ? [a] : []);
     });
     const bills = computed(() => [...report().active, ...report().pending, ...report().history]);
+    const expanded = signal(false);
+    const gap = () => projection().projections.find((p) => p.gap > 0n);
     return (
       <If when={bills().length > 0}>
-        <Section title={tr("固定支出")}>
-          <If when={report().active.length > 0}>
-            <Note>{tr("月均 %{v}", { v: yuan(report().monthly) })}</Note>
-          </If>
+        <HistoryDisclosure
+          title={tr("固定支出")}
+          id="account-plans"
+          value={
+            report().active.length
+              ? tr("月均 %{v}", { v: yuan(report().monthly) })
+              : String(bills().length)
+          }
+          subtitle={
+            !expanded() && gap()
+              ? tr("%{date} 预计缺口 %{gap}", { date: gap()?.lowDay, gap: yuan(gap()?.gap ?? 0n) })
+              : undefined
+          }
+          expanded={expanded()}
+          toggle={() => expanded.set(!expanded())}
+        >
           <If when={projection().projections.length > 0}>
             <Note>{tr("未来 %{days} 天", { days: 30 })}</Note>
             <Outlook flow={projection()} />
@@ -645,13 +659,13 @@ function Summary(props: Props) {
             {(bill) => (
               <InfoRow
                 label={bill().name}
-                subtitle={report().history.includes(bill()) ? tr("此前扣款") : detail(bill())}
+                subtitle={report().history.includes(bill()) ? tr("此前扣款") : detail(bill(), true)}
                 value={yuan(bill().minor)}
               />
             )}
           </Each>
           <OpenPlans extension={props.extension} label={tr("管理固定支出")} />
-        </Section>
+        </HistoryDisclosure>
       </If>
     );
   }

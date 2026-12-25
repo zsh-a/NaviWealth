@@ -10,12 +10,12 @@ import {
   Note,
   PillSwitch,
   palette,
+  TaskSheet,
 } from "naviwealth-sdk/ui";
-import { cleanup, computed, effect, safeArea, signal, View } from "nsh";
+import { cleanup, computed, effect, fontScale, signal, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import { tr } from "./i18n";
 import { ID, type Kind, queryKinds } from "./queries";
-import { RecordSheet } from "./sheets";
 
 export const HISTORY_DAYS = 3660;
 export type Money = NonNullable<Extract<NaviExtension.Query, { type: "records" }>["money"]>;
@@ -137,8 +137,9 @@ export function FilterSheet(props: {
     high.set("");
     currency.set(undefined);
   }
+  const stacked = () => windowSize().width / fontScale() < 330;
   const field = (id: string, label: string, value: typeof low, numeric = false) => (
-    <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+    <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 6 }}>
       <DesignText variant="subhead" tone="muted">
         {label}
       </DesignText>
@@ -155,7 +156,9 @@ export function FilterSheet(props: {
     </View>
   );
   return (
-    <RecordSheet
+    <TaskSheet
+      closeLabel={tr("关闭")}
+      mode={props.kind === "all" || props.kind === "transaction" ? "editor" : "compact"}
       id="filter-panel"
       open
       title={tr("筛选")}
@@ -163,9 +166,6 @@ export function FilterSheet(props: {
       footer={
         <View
           style={{
-            paddingHorizontal: p().gutter,
-            paddingTop: 8,
-            paddingBottom: safeArea().bottom + 12,
             flexDirection: "row",
             gap: 12,
             alignItems: "center",
@@ -242,7 +242,7 @@ export function FilterSheet(props: {
       {(props.kind === "all" || props.kind === "transaction") && (
         <>
           <DesignText variant="headline">{tr("收支筛选")}</DesignText>
-          <View style={{ flexDirection: "row", gap: 12 }}>
+          <View style={{ flexDirection: stacked() ? "column" : "row", gap: 12 }}>
             {field("account", tr("账户"), account)}
             {field("category", tr("分类"), category)}
           </View>
@@ -265,7 +265,7 @@ export function FilterSheet(props: {
               }
             }}
           />
-          <View style={{ flexDirection: "row", gap: 12 }}>
+          <View style={{ flexDirection: stacked() ? "column" : "row", gap: 12 }}>
             {field("min", tr("最低金额"), low, true)}
             {field("max", tr("最高金额"), high, true)}
           </View>
@@ -275,6 +275,6 @@ export function FilterSheet(props: {
         </>
       )}
       {matches.error() && <Note error>{matches.error()}</Note>}
-    </RecordSheet>
+    </TaskSheet>
   );
 }

@@ -83,7 +83,8 @@ fn discarded_batch_restores_atomically_and_preserves_new_composer_input() -> Res
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Personal Agent")?;
-    app.press_ready("text:Discard draft (2)")?;
+    app.press_ready("id:draft-options")?;
+    app.press_ready("text:Discard draft")?;
     app.wait_for("Restore draft")?;
     assert!(stored_draft(&db).is_none());
     assert_eq!(session(&db)["record_actions"][0]["status"], "discarded");
@@ -166,6 +167,7 @@ fn opening_an_old_pending_card_loads_and_scrolls_to_it_then_returns_to_latest() 
         "target card is in the viewport: {:?}",
         card.bounds
     );
+    app.press_ready("id:draft-options")?;
     app.press_ready("text:Edit in chat")?;
     app.wait_for("id:conversation-composer >> text:/72.3 kg/")?;
     app.press_ready("text:Locate")?;

@@ -56,7 +56,7 @@ fn general_events_quick_log_joins_today_records_and_review() -> Result<(), Strin
     event_records(&mut app)?;
     app.wait_for("text:咖啡")?;
     ready(&mut app, "text:咖啡")?;
-    app.wait_for("task-sheet >> text:Source")?;
+    app.wait_for("task-header >> text:/日常追踪/")?;
     // The extension worker can open native confirmation after the press
     // step returns. Observe the actual dialog before answering it.
     app.answer_dialogs_myself();
@@ -520,6 +520,16 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     app.press_ready("id:extension-action-new-tracker")?;
     action(&mut app, "template-reading")?;
     app.wait_for("label:Tracker name")?;
+    assert!(!app.shows("task-actions >> text:Cancel"));
+    app.type_ready("label:Tracker name", " test")?;
+    app.on_dialog(|dialog| {
+        assert_eq!(dialog.title.as_deref(), Some("Discard unsaved changes?"));
+        nsh_testing::DialogAnswer::Press("Keep editing".into())
+    });
+    app.press_ready("task-header >> label:Close")?;
+    app.wait_for("text:Reading test")?;
+    app.clear_ready("label:Tracker name")?;
+    app.type_ready("label:Tracker name", "Reading")?;
     app.press_ready("text:Save tracker")?;
     app.wait_for("text:Reading")?;
     app.press_ready("text:Reading")?;

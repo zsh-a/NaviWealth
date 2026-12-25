@@ -191,7 +191,7 @@ pub(super) fn options(
                     close,
                 ),
                 body,
-                Btn::tonal().label(|| s().cancel.into()).on_press(close),
+                view(),
             )
             .into_element()
         },

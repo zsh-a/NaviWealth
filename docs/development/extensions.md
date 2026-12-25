@@ -46,6 +46,10 @@ For transaction-only `records` and `record-days`, pass the same optional `money`
 
 An unsearched timeline with day-index, transaction and meal access may return a transaction’s `linked_meal` reference for an exclusive same-day single-diner link. Present the pair together only when both rows are loaded. Keep the original rows for pagination, counts, actions and totals.
 
+### Task sheets
+
+Use `TaskSheet` from `naviwealth-sdk/ui` for a task that should keep the underlying page mounted. Pass `id`, `open`, `title`, a localized `closeLabel` and one `close` handler. Choose `mode="compact"` for short choices, `"detail"` for expandable reading and `"editor"` for longer forms. The sheet owns the scroll container and footer insets. Put actions in `footer` instead of scrolling them with the inputs. See the [Records filters](../../extensions/records-overview/src/filters.tsx) and [price sources](../../extensions/asset-overview/src/price-sources.tsx).
+
 ### Interactive charts
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/charts/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.

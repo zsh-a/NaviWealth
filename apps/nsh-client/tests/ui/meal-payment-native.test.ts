@@ -11,6 +11,13 @@ test("A meal draft can reuse one of two same-amount purchases", async () => {
   });
   const choose = "text:Link a payment · 1 diner";
   await app.waitFor(choose);
+  expect(app.shows("text:Prepared 1 record")).toBe(false);
+  await app.press("id:draft-options");
+  await app.waitFor("id:draft-edit");
+  await app.waitFor("id:draft-discard");
+  await app.screenshot(".nsh/draft-options.png");
+  await app.back();
+  await app.waitFor("id:draft-discard", { state: "gone" });
   expect(app.shows("text:Remove payment link")).toBe(false);
   await app.press(choose);
   await app.waitFor("text:/Company canteen/");
@@ -39,6 +46,14 @@ test("A meal draft can reuse one of two same-amount purchases", async () => {
   await app.press("label:Record type: Meal");
   await app.waitFor("text:Rice");
   expect(app.shows("text:Coffee shop")).toBe(false);
+  await app.press("id:extension-action-toggle-filters");
+  await app.press("id:extension-action-toggle-record-period");
+  await app.waitFor("id:extension-action-period-7");
+  await app.screenshot(".nsh/records-filters-compact.png");
+  await app.press("id:extension-action-period-7");
+  await app.press("id:extension-action-apply-filters");
+  await app.waitFor("text:Rice");
+  await app.press("id:extension-action-clear-record-filters");
   await app.press("label:Record type: All");
   await app.press("id:extension-action-record-tools");
   await app.waitFor("id:extension-action-log-weight");

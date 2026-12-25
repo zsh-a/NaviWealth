@@ -372,6 +372,7 @@ pub fn confirm_discard(asking: Signal<bool>, leave: impl FnOnce() + 'static) {
     if asking.get_untracked() {
         return;
     }
+    dismiss_keyboard();
     asking.set(true);
     let s = crate::i18n::s();
     let answer = nsh_base::alert_dialog()
@@ -383,8 +384,7 @@ pub fn confirm_discard(asking: Signal<bool>, leave: impl FnOnce() + 'static) {
         let discard = answer
             .await
             .is_ok_and(|a| a.action.as_deref() == Some("discard"));
-        asking.set(false);
-        if discard {
+        if asking.try_set(false) && discard {
             leave();
         }
     });
