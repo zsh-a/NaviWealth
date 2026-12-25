@@ -317,6 +317,9 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
     .unwrap();
     repository::save(&db, &transaction).unwrap();
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    use nsh_core::{Points, Size};
+    let viewport = Size::new(Points(390.0), Points(844.0));
+    app.set_viewport(viewport)?;
     app.press_ready("label:Records")?;
     record(&mut app, "Lunch payment")?;
     app.wait_for("task-sheet >> text:Spending")?;
@@ -329,7 +332,7 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
         .find(|n| n.test_id.as_deref() == Some("task-sheet"))
         .unwrap();
     assert!(
-        detail.bounds.size.height.0 > 400.0,
+        (detail.bounds.origin.y.0 + detail.bounds.size.height.0 - viewport.height.0).abs() <= 1.0,
         "read-only details use the screen without reserving a keyboard: {:?}",
         detail.bounds
     );

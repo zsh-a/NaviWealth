@@ -606,7 +606,6 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
     app.press_ready("id:extension-control-asset-section-holdings")?;
     app.wait_for("text:TQQQ")?;
     assert!(!app.shows("text:Invesco QQQ Trust, Series 1"));
-    app.scroll("id:pane-assets", Points(260.0))?;
     holding(&mut app, "TQQQ")?;
     app.wait_for("id:native-assets-holding")?;
     app.wait_for("text:TQQQ")?;
