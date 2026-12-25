@@ -172,7 +172,7 @@ fn missing_fx_and_stored_provider_rates_are_visible_without_update_controls() ->
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), Some(stub()));
     app.press_ready("label:Assets")?;
     app.wait_for("id:asset-net-worth >> text:No convertible asset or liability amounts yet.")?;
-    app.wait_for("text:Missing USD rates. Affected balances stay in their original currencies and are excluded from totals.")?;
+    app.wait_for("text:Missing USD rates. Excluded from totals.")?;
     app.wait_for("text:US$1,000.00")?;
     assert!(!app.shows("text:Convertible liabilities"));
     assert!(!app.shows("id:native-assets-allocation"));

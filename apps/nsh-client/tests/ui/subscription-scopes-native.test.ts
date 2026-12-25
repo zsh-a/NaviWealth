@@ -85,8 +85,10 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.press("label:Back");
     await app.press("label:Assets");
     await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
-    await app.waitFor("text:/^Total includes ledger movements/");
-    await app.waitFor("text:/.*Ledger change · Unchecked/");
+    await app.waitFor("text:Estimated net worth");
+    expect(app.shows("text:/Ledger change · Unchecked/")).toBe(false);
+    expect(app.accessibility("id:extension-action-account-0")?.label).toContain("Other card · Ledger change · Unchecked");
+    expect(app.accessibility("id:extension-action-account-1")?.label).toBe("Renewal card");
     await snap("balances");
     await reveal(app, "id:extension-action-account-1", 500);
     await app.press("id:extension-action-account-1");

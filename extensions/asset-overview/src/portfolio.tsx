@@ -36,7 +36,6 @@ function GettingStarted() {
   return (
     <FocusBand testID="asset-net-worth" gap={14}>
       <DesignText variant="title">{tr("从账户余额开始")}</DesignText>
-      <Caption text={tr("添加账户并确认余额，或导入账单。净资产会随记录更新。")} />
       <ActionButton {...entryTools[0]} variant="primary" />
       <ActionButton {...entryTools[1]} variant="inline" />
     </FocusBand>
@@ -101,15 +100,15 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
             gap: 4,
           }}
         >
-          <Caption text={unavailable > 0 ? tr("已知未实现盈亏") : tr("浮动盈亏")} />
+          <DesignText variant="subhead" tone="muted">
+            {unavailable > 0 ? tr("已知未实现盈亏") : tr("浮动盈亏")}
+          </DesignText>
           <DesignText variant="callout" tone={movement(minor)}>
             {minor === null ? "—" : displayAmount(minor, "CNY", true)}
           </DesignText>
         </View>
         {unavailable > 0 && (
-          <Caption
-            text={tr("%{unavailable} 个持仓缺少可用报价或汇率，未计入盈亏。", { unavailable })}
-          />
+          <Caption text={tr("%{unavailable} 项缺报价或汇率，未计入盈亏", { unavailable })} />
         )}
       </Stack>
     );
@@ -119,23 +118,12 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
 function AccountRow(props: { row: Account; index: number; hidden: boolean }): JSX.Element {
   return () => {
     const { row, index } = props;
-    const purposes: Record<NaviExtension.AccountPurpose, string> = {
-      cash: tr("现金"),
-      wallet: tr("电子钱包"),
-      bank: tr("银行账户"),
-      brokerage: tr("证券资金"),
-      credit: tr("消费信用"),
-      loan: tr("借款"),
-    };
+    const unchecked = row.balance_minor !== null && !row.checked_day;
+    const missingRate = row.currency !== "CNY" && !row.fx_day && row.balance_minor !== null;
     const details = [
-      row.purpose ? purposes[row.purpose] : "",
       row.archived ? tr("已归档") : "",
-      row.balance_minor === null || row.checked_day ? "" : tr("账面变动 · 未核对"),
-      row.currency !== "CNY" && !row.fx_day && row.balance_minor !== null
-        ? tr("缺少汇率")
-        : row.currency === "CNY"
-          ? ""
-          : row.currency,
+      missingRate ? tr("缺少汇率") : "",
+      row.currency !== "CNY" && (row.balance_minor === null || props.hidden) ? row.currency : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -143,6 +131,7 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
       <ActionRow
         label={row.name}
         sharedTitle={`asset:account:${row.id}`}
+        accessibilityLabel={unchecked ? [row.name, tr("账面变动 · 未核对")].join(" · ") : row.name}
         subtitle={details || undefined}
         value={
           row.balance_minor === null
@@ -209,6 +198,21 @@ export function PortfolioPage(
   const closed = () => data().closed_holding_count ?? 0;
   const summary = () => props.section === "all";
   const show = (key: string) => props.section === key || (summary() && key !== "watch");
+  // A single category in the base currency would repeat the headline figure.
+  const onlyGroup = computed(
+    () =>
+      [data().accounts, data().holdings, data().debts].filter((group) => group.total > 0).length ===
+      1,
+  );
+  const subtotal = (value: NaviExtension.PortfolioSubtotal) => {
+    const repeatsTotal =
+      onlyGroup() &&
+      !historical() &&
+      !value.missing_currencies.length &&
+      !Object.keys(data().display_rates ?? {}).length &&
+      value.minor === data().net_minor;
+    return hidden() || repeatsTotal ? null : value;
+  };
   const categoryHeight = signal(48);
   const settle = reflowOnChange(() => `${hidden()}:${data().quote_refresh}`);
   return (
@@ -250,7 +254,7 @@ export function PortfolioPage(
             <Caption
               text={
                 data().quote_refresh === "failed"
-                  ? tr("刷新失败，已有价格仍按原观测日期显示。")
+                  ? tr("刷新失败，显示上次报价")
                   : tr("正在刷新价格…")
               }
             />
@@ -294,7 +298,7 @@ export function PortfolioPage(
             id="holdings"
             title={historical() ? tr("当前持仓") : tr("持仓")}
             select={summary() ? () => props.select("holdings") : undefined}
-            value={hidden() ? null : data().holdings_subtotal}
+            value={subtotal(data().holdings_subtotal)}
           >
             {!hidden() &&
               ((!summary() && data().holdings.total > 1) ||
@@ -327,7 +331,7 @@ export function PortfolioPage(
             id="accounts"
             title={historical() ? tr("当前账户") : tr("账户")}
             select={summary() ? () => props.select("accounts") : undefined}
-            value={hidden() ? null : data().cash_subtotal}
+            value={subtotal(data().cash_subtotal)}
           >
             <ContinuousList
               items={summary() ? props.accounts.items().slice(0, 3) : props.accounts.items()}
@@ -364,7 +368,7 @@ export function PortfolioPage(
             select={summary() ? () => props.select("debts") : undefined}
             id="debts"
             title={historical() ? tr("当前负债") : tr("负债")}
-            value={hidden() ? null : data().debt_subtotal}
+            value={subtotal(data().debt_subtotal)}
           >
             <ContinuousList
               items={summary() ? props.debts.items().slice(0, 3) : props.debts.items()}

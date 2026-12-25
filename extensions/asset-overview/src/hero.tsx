@@ -1,11 +1,4 @@
-import {
-  ActionRow,
-  ASSET_PERIODS,
-  AssetActions,
-  Caption,
-  MoneyMetric,
-  Stack,
-} from "naviwealth-sdk/assets/ui";
+import { ActionRow, AssetActions, Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
 import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
@@ -147,11 +140,6 @@ export function PortfolioTotals(
             baseline: start.minor,
             day: end.day,
             currency: data().currency,
-            // Name the range only when it is fully observed and still current.
-            label:
-              !past() && props.history?.period !== "all" && start.day === props.history?.from
-                ? ASSET_PERIODS.find((item) => item.value === props.history?.period)?.label
-                : undefined,
           };
     }
     const row = data().comparison;
@@ -167,7 +155,7 @@ export function PortfolioTotals(
   });
   const change = () => {
     const value = comparison();
-    return value ? <Comparison {...value} /> : null;
+    return value ? <Comparison {...value} compact={!past() && hasTrend()} /> : null;
   };
   const action = AssetActions();
   const p = palette();
@@ -201,12 +189,14 @@ export function PortfolioTotals(
               }}
             >
               <View style={{ flex: 1, minWidth: 0 }}>
-                <DesignText fit variant="label" tone="muted">
+                <DesignText fit variant="subhead" tone="body">
                   {past() && !rate()
                     ? tr("历史估算净资产")
                     : partial()
                       ? tr("可折算净资产")
-                      : tr("净资产")}
+                      : unverified()
+                        ? tr("估算净资产")
+                        : tr("净资产")}
                 </DesignText>
               </View>
               <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
@@ -316,7 +306,7 @@ export function PortfolioTotals(
                   <DesignText fit={!narrowReadout()} variant="subhead" tone="muted">
                     {past()
                       ? `${tr("历史估算净资产")} · ${data().currency}`
-                      : tr("按 %{day} 汇率折算 · 走势与变动以人民币计", { day: quote().day })}
+                      : tr("%{day} 汇率 · 走势与变动按人民币计", { day: quote().day })}
                   </DesignText>
                 </ReadoutSlot>
               )}
@@ -380,12 +370,9 @@ export function PortfolioTotals(
         <If when={data().has_values && (data().debt_minor !== "0" || data().debts.total > 0)}>
           <BalanceSheet data={data()} historical={!!past()} />
         </If>
-        {unverified() && (
-          <Caption text={tr("合计含未核对账户的账面变动。核对余额后估算更准确。")} />
-        )}
         {partial() && (
           <Caption
-            text={tr("缺少 %{v} 汇率，相关金额按原币展示，暂不计入合计。", {
+            text={tr("缺少 %{v} 汇率，未计入合计", {
               v: data().missing_currencies.join(tr("、")),
             })}
           />

@@ -117,6 +117,8 @@ test("资产分布进入独立分析页，转账和导入收进更多菜单", as
   await app.waitFor(analysis);
   expect(app.shows("id:asset-balance-sheet")).toBe(false);
   await app.wait(350);
+  expect(app.shows("id:holdings >> text:/1,000 份/")).toBe(false);
+  expect(app.shows("id:holdings >> text:/510300/")).toBe(false);
   await app.screenshot(".nsh/portfolio-summary.png");
   await tap("id:asset-display-unit");
   await app.waitFor("id:asset-unit-USD");
@@ -209,7 +211,8 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   await app.waitUntil(() => scrollPercent() === 0);
   await tap(value);
   await app.waitFor(first + " >> text:QQQ");
-  await app.waitFor(first + " >> text:1 股");
+  expect(app.shows(first + " >> text:1 股")).toBe(false);
+  expect(app.accessibility(first)?.label).toContain("1 股");
   expect(app.shows(first + " >> text:/Invesco/")).toBe(false);
   await app.waitFor("label:持仓排序: 市值 · 升序");
   await app.wait(350);

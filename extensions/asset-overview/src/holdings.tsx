@@ -26,7 +26,15 @@ import { Button } from "nsh/base";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
-import { Move, quote, rowStyle, SecurityName, Shape, subtitle, title } from "./watchlist";
+import {
+  Move,
+  quote,
+  rowStyle,
+  SecurityName,
+  Shape,
+  securityDescription,
+  title,
+} from "./watchlist";
 
 type Holding = NaviExtension.PortfolioHolding;
 export type Order = NonNullable<Extract<NaviExtension.Query, { type: "portfolio" }>["order"]>;
@@ -62,7 +70,7 @@ function HoldingOrder(props: { order: Order; changeOrder: (order: Order) => void
               backgroundColor: "transparent",
             }}
           >
-            <DesignText variant="label" tone={selected() ? "accent" : "muted"}>
+            <DesignText variant="subhead" tone={selected() ? "accent" : "muted"}>
               {label}
               {selected() ? (props.order === ascending ? " ↑" : " ↓") : ""}
             </DesignText>
@@ -127,7 +135,7 @@ function HoldingRow(
   const label = () =>
     [
       title(props.row),
-      subtitle(props.row, true, props.hidden),
+      securityDescription(props.row, true, props.hidden),
       ...(props.hidden
         ? [value()]
         : [
@@ -150,7 +158,7 @@ function HoldingRow(
       activeStyle={pressed("row")}
       style={{ ...rowStyle, gap: 6, backgroundColor: "transparent" }}
     >
-      <SecurityName row={props.row} held hidden={props.hidden} />
+      <SecurityName row={props.row} held />
       <If when={!props.hidden} else={<DesignText variant="callout">{value()}</DesignText>}>
         <Metrics
           offset={props.offset}
@@ -160,13 +168,13 @@ function HoldingRow(
                 <Shape row={props.row} />
               </If>
               <View style={column}>
-                <DesignText variant="callout" numeric>
+                <DesignText variant="body" numeric>
                   {value()}
                 </DesignText>
                 <If when={gain()} else={<Move row={props.row} today={props.today} />}>
                   {(text) => (
                     <DesignText
-                      variant="caption"
+                      variant="subhead"
                       numeric
                       tone={movement(props.row.unrealized_minor)}
                     >
@@ -312,7 +320,7 @@ export function Holdings(props: {
               backgroundColor: "transparent",
             }}
           >
-            <DesignText variant="label" tone="muted">
+            <DesignText variant="subhead" tone="muted">
               {tr("标的")}
             </DesignText>
             <View
@@ -343,7 +351,7 @@ export function Holdings(props: {
                 />
               ) : (
                 <View style={{ alignItems: "flex-end" }}>
-                  <DesignText variant="label" tone="muted">
+                  <DesignText variant="subhead" tone="muted">
                     {tr("市值")}
                   </DesignText>
                 </View>
@@ -351,7 +359,7 @@ export function Holdings(props: {
             }
             market={[tr("最新价"), tr("总成本")].map((text) => (
               <View style={column}>
-                <DesignText variant="label" tone="muted">
+                <DesignText variant="subhead" tone="muted">
                   {text}
                 </DesignText>
               </View>

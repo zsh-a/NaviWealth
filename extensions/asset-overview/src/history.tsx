@@ -116,7 +116,7 @@ function percentChange(change: string, baseline: string): string | null {
   const tenths = (magnitude * 1000n + base / 2n) / base;
   return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${tenths / 10n}.${tenths % 10n}%`;
 }
-export function Comparison(props: PeriodComparison) {
+export function Comparison(props: PeriodComparison & { compact?: boolean }) {
   const p = palette();
   const movement = useMovement();
   const tone = () => movement(props.value);
@@ -136,24 +136,26 @@ export function Comparison(props: PeriodComparison) {
           })}
         >
           {/* Color the signed change, not the date it is measured from. */}
-          {props.label
-            ? `${props.label} `
-            : tr("较 %{v}：%{v1}", {
-                v: civilDate(
-                  props.from,
-                  undefined,
-                  false,
-                  props.day.slice(0, 4) !== props.from.slice(0, 4),
-                ),
-                v1: "",
-              })}
+          {props.compact
+            ? null
+            : props.label
+              ? `${props.label} `
+              : tr("较 %{v}：%{v1}", {
+                  v: civilDate(
+                    props.from,
+                    undefined,
+                    false,
+                    props.day.slice(0, 4) !== props.from.slice(0, 4),
+                  ),
+                  v1: "",
+                })}
           <Text style={{ color: toneColor(p(), tone()) }}>
             {displayAmount(props.value, props.currency, true)}
           </Text>
         </DesignText>
       </View>
       {percent() && (
-        <DesignText variant="caption" tone={tone()}>
+        <DesignText variant="subhead" numeric tone={tone()}>
           {percent()}
         </DesignText>
       )}

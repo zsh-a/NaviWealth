@@ -71,7 +71,7 @@ export function Move(props: { row: Holding; today: string }) {
           backgroundColor: tone === "muted" ? p().well : `${p()[tone].slice(0, 7)}1f`,
         }}
       >
-        <DesignText variant="caption" numeric tone={tone}>
+        <DesignText variant="subhead" numeric tone={tone}>
           {text}
         </DesignText>
       </View>
@@ -87,7 +87,16 @@ export function title(row: Holding): string {
   return row.binding?.market === "us_stock" ? row.binding.symbol : row.name;
 }
 
-export function subtitle(row: Holding, held: boolean, hidden = false): string {
+function valuationWarning(row: Holding) {
+  return [
+    row.basis === "cost" ? tr("成本估值") : "",
+    row.currency !== "CNY" && !row.fx_day ? tr("缺少汇率") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export function securityDescription(row: Holding, held: boolean, hidden = false): string {
   const binding = row.binding;
   const quantity = () => {
     const v = formatMillionths(row.quantity_scaled, true);
@@ -97,26 +106,26 @@ export function subtitle(row: Holding, held: boolean, hidden = false): string {
   };
   return [
     binding?.symbol !== title(row) ? binding?.symbol : "",
-    held && row.basis === "cost" ? tr("成本估值") : "",
-    row.currency !== "CNY" && !row.fx_day && held ? tr("缺少汇率") : "",
+    held ? valuationWarning(row) : "",
     held && !hidden ? quantity() : "",
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
-export function SecurityName(props: { row: Holding; held: boolean; hidden?: boolean }) {
+export function SecurityName(props: { row: Holding; held: boolean }) {
   const p = palette();
+  const warning = () => (props.held ? valuationWarning(props.row) : "");
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
       <View sharedBounds={`asset:holding:${props.row.id}`}>
-        <Text style={{ ...textStyle("callout"), color: p().ink, numberOfLines: 2 }}>
+        <Text style={{ ...textStyle("body"), color: p().ink, numberOfLines: 2 }}>
           {title(props.row)}
         </Text>
       </View>
-      <If when={subtitle(props.row, props.held, props.hidden)}>
+      <If when={warning()}>
         {(text) => (
-          <DesignText variant="caption" tone="muted">
+          <DesignText variant="subhead" tone="muted">
             {text()}
           </DesignText>
         )}
@@ -165,7 +174,9 @@ function WatchRow(props: {
   return (
     <SwipeActions
       id={`extension-action-watched-${props.index}`}
-      label={[title(props.row), subtitle(props.row, false), price()].filter(Boolean).join(" · ")}
+      label={[title(props.row), securityDescription(props.row, false), price()]
+        .filter(Boolean)
+        .join(" · ")}
       hint={tr("左滑或长按显示操作")}
       actions={actions()}
       open={props.open}

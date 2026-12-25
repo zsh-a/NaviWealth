@@ -8,7 +8,7 @@ import { tr } from "./i18n";
 function Metric(props: { label: string; value: string }) {
   return (
     <Stack gap={3}>
-      <DesignText tone="muted" variant="caption">
+      <DesignText tone="muted" variant="subhead">
         {props.label}
       </DesignText>
       <DesignText numeric variant="callout">

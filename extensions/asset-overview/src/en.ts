@@ -1,7 +1,5 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
-  // 刷新失败，已有价格仍按原观测日期显示。
-  jyx2no: "Refresh failed. Saved prices keep their original dates.",
   // 腾讯行情 · 暂定
   "1cetbek": "Tencent · Provisional",
   // 隐藏金额
@@ -198,8 +196,6 @@ export const en: Readonly<Record<string, string>> = {
   "1qww6yj": "View %{currency} rate",
   // 已知未实现盈亏
   hycr91: "Known unrealized P&L",
-  // %{unavailable} 个持仓缺少可用报价或汇率，未计入盈亏。
-  "6gdyet": "Holdings without a usable quote or rate, left out of P&L: %{unavailable}.",
   // 已归档
   "1gje7de": "Archived",
   // 缺少汇率
@@ -210,9 +206,6 @@ export const en: Readonly<Record<string, string>> = {
   s8vz6j: "Retry price refresh",
   // 从账户余额开始
   ur9vnl: "Start with an account balance",
-  // 添加账户并确认余额，或导入账单。净资产会随记录更新。
-  "17tbxwg":
-    "Add an account and confirm its balance, or import a statement. Net worth updates with your records.",
   // 本期间可用估值不足两天。
   "1u8pdoi": "Fewer than two dated values in this period.",
   // 历史估算净资产
@@ -225,9 +218,6 @@ export const en: Readonly<Record<string, string>> = {
   "1n23vyf": "Comparison unavailable",
   // 区间起点
   ardeiv: "Start of range",
-  // 缺少 %{v} 汇率，相关金额按原币展示，暂不计入合计。
-  mp084y:
-    "Missing %{v} rates. Affected balances stay in their original currencies and are excluded from totals.",
   // 合计仅含可折算部分
   z1n35g: "Total excludes unconverted amounts",
   // 实测余额 · %{day}
@@ -252,9 +242,6 @@ export const en: Readonly<Record<string, string>> = {
   "1flamx1": "Balance based on %{day}",
   // 未核对，不用于缺口预测
   x0vfl1: "Unchecked · Excluded from shortfall forecasts",
-  // 合计含未核对账户的账面变动。核对余额后估算更准确。
-  "1qvrjs9":
-    "Total includes ledger movements from unchecked accounts. Check balances for a better estimate.",
   // 证券组合表现
   "1xxrajc": "Portfolio performance",
   // 区间盈亏（含汇率）
@@ -402,8 +389,6 @@ export const en: Readonly<Record<string, string>> = {
   vx7o07: "Candles to %{date}",
   // 切换净资产显示币种
   bjfl4n: "Switch net worth currency",
-  // 按 %{day} 汇率折算 · 走势与变动以人民币计
-  "16ql7o0": "FX on %{day} · Trend and changes in CNY",
   // 转账
   "1dtxcd3": "Transfer",
   // 分析
@@ -548,4 +533,14 @@ export const en: Readonly<Record<string, string>> = {
   "1oimet0": "Current debts",
   // 当前持仓
   odoep1: "Current holdings",
+  // 估算净资产
+  "1939qw9": "Estimated net worth",
+  // 刷新失败，显示上次报价
+  "1w45s9h": "Refresh failed. Showing last quotes.",
+  // %{unavailable} 项缺报价或汇率，未计入盈亏
+  "1wlsigg": "P&L excludes %{unavailable} missing quotes or rates.",
+  // 缺少 %{v} 汇率，未计入合计
+  "1nifv52": "Missing %{v} rates. Excluded from totals.",
+  // %{day} 汇率 · 走势与变动按人民币计
+  "2ygnwa": "FX on %{day} · Trend and changes in CNY",
 };
