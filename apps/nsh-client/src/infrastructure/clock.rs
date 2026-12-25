@@ -187,11 +187,27 @@ pub(crate) fn market_days() -> MarketDays {
     global::<MarketDays>().get()
 }
 
+/// The existing foreground clock also wakes deferred local observations.
+/// It never schedules a background alarm or a model request.
+#[derive(Clone, Copy, PartialEq)]
+struct ForegroundTime(i64);
+
+impl Default for ForegroundTime {
+    fn default() -> Self {
+        Self(now_ms())
+    }
+}
+
+pub(crate) fn foreground_ms() -> i64 {
+    global::<ForegroundTime>().get().0
+}
+
 /// Refresh the device and market dates on resume and at day boundaries.
 fn tick() {
     let now = now_ms();
     batch(|| {
         global::<CurrentDay>().set(CurrentDay(day_of(now)));
+        global::<ForegroundTime>().set(ForegroundTime(now));
         global::<MarketDays>().set(MarketDays::at(now));
     });
 }

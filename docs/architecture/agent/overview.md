@@ -35,7 +35,7 @@ Chat scales the shared budget with the configured context window: 8–32 request
 
 Each segment can keep five waiting drafts. An unresolved edit to a saved record pauses delivery just like a new record draft. Recheck destination and consent at delivery. A failed or stopped run, unresolved proposal, restart or restore pauses delivery. Only the live process holds delivery permission.
 
-**Continue** prepares an editable follow-up under the interrupted task. Only sending it starts a new turn with a fresh budget. Manual retry creates an attempt under the same task. Use the matching `history_start`, delivered corrections and original `request_images`. A queued draft is not a correction. Keep the replaced attempt for inspection without replaying it as continuation. Deleting a thread leaves confirmed records and approved memories intact.
+**Continue** prepares an editable follow-up under the interrupted task. Only sending it starts a new turn with a fresh budget. Manual retry creates an attempt under the same task. Use the matching `history_start`, delivered corrections and original `request_images`. A queued draft is not a correction. Keep the replaced attempt for inspection without replaying it as continuation. Deleting a thread leaves confirmed records, personal goals and approved memories intact.
 
 ## Single text calls
 

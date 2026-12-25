@@ -343,6 +343,49 @@ pub enum RecordKind {
 }
 
 impl RecordKind {
+    pub(crate) fn relevant_goal(self, goal: &crate::features::goals::Goal, day: Day) -> bool {
+        let spec = &goal.plan.spec;
+        self.metrics().contains(&spec.metric)
+            && goal.plan.active(day)
+            && goal.plan.active(crate::infrastructure::clock::today())
+            && goal.effective.is_none_or(|d| d <= day)
+            && spec.available()
+            && !(self == Self::Meal
+                && spec.metric == crate::features::metrics::Metric::Spending
+                && spec
+                    .expense_category
+                    .as_ref()
+                    .is_none_or(|a| a.name() != "餐饮"))
+    }
+    pub(crate) fn metrics(self) -> &'static [crate::features::metrics::Metric] {
+        use crate::features::metrics::Metric::*;
+        match self {
+            Self::Meal => &[
+                Energy,
+                Protein,
+                Carbs,
+                Fat,
+                PersonalCost,
+                CostPerMeal,
+                DeliveryCost,
+                Coverage,
+                Spending,
+            ],
+            Self::Receipt => &[Spending, Income, Savings, Budget],
+            Self::Trade => &[NetWorth, Allocation, Profit, Return, Drawdown],
+            Self::Activity => &[
+                Steps,
+                Sleep,
+                Weight,
+                WeightTrend,
+                BodyFat,
+                Energy,
+                Protein,
+                Frequency,
+            ],
+        }
+    }
+
     pub fn label(self) -> String {
         match self {
             Self::Meal => super::copy("Meal", "餐食"),
@@ -358,6 +401,16 @@ impl RecordKind {
 pub enum ContextSource {
     Skill(super::studio::skills::Run),
     Records(RecordKind, Day),
+    RecordRange(crate::features::metrics::Span),
+    Metrics {
+        span: crate::features::metrics::Span,
+        metrics: Vec<crate::features::metrics::Metric>,
+    },
+    Insights(Day),
+    Goal {
+        id: String,
+        revision: u32,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

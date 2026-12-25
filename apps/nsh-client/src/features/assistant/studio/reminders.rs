@@ -10,16 +10,7 @@ pub struct ReminderCard {
     pub before: Option<Reminder>,
     /// None removes it.
     pub after: Option<Reminder>,
-    pub receipt: ReminderReceipt,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReminderReceipt {
-    Pending,
-    Dismissed,
-    Completed,
-    Undone,
+    pub receipt: CardReceipt,
 }
 
 impl ReminderCard {
@@ -35,7 +26,7 @@ impl ReminderCard {
     }
     pub fn label(&self) -> String {
         use reminders::State;
-        let done = self.receipt == ReminderReceipt::Completed;
+        let done = self.receipt == CardReceipt::Completed;
         match (&self.before, &self.after) {
             (_, None) if done => copy("Reminder removed", "提醒已删除"),
             (_, None) => copy("Remove this reminder?", "删除这条提醒？"),
@@ -61,7 +52,7 @@ pub fn propose_reminder(
     let card = ReminderCard {
         before,
         after,
-        receipt: ReminderReceipt::Pending,
+        receipt: CardReceipt::Pending,
     };
     if !card.valid() {
         return Err("reminder_unchanged".into());
@@ -69,7 +60,7 @@ pub fn propose_reminder(
     let mut s = running(session)?;
     // A repeated tool call carries a new id for the same new rule.
     let same = |old: &ReminderCard| {
-        old.receipt == ReminderReceipt::Pending
+        old.receipt == CardReceipt::Pending
             && old.before == card.before
             && old.after.as_ref().map(|r| (&r.rule, r.state, r.resume_on))
                 == card.after.as_ref().map(|r| (&r.rule, r.state, r.resume_on))
@@ -114,7 +105,7 @@ pub fn adjust_reminder(message: &str, rule: Rule) -> Result<(), String> {
     change(message, |card, _| {
         rule.check()?;
         let next = card.after.as_mut().ok_or("reminder_missing")?;
-        if card.receipt != ReminderReceipt::Pending {
+        if card.receipt != CardReceipt::Pending {
             return Err("invalid_edit".into());
         }
         next.rule = rule;
@@ -124,19 +115,19 @@ pub fn adjust_reminder(message: &str, rule: Rule) -> Result<(), String> {
 
 /// Turn on, dismiss, or undo. Each checks that the saved reminder is still
 /// the one this card was built from.
-pub fn decide_reminder(message: &str, next: ReminderReceipt) -> Result<(), String> {
+pub fn decide_reminder(message: &str, next: CardReceipt) -> Result<(), String> {
     let data = Data::capture();
     change(message, |card, tx| {
         let (expected, target) = match (card.receipt, next) {
-            (ReminderReceipt::Pending, ReminderReceipt::Dismissed) => {
+            (CardReceipt::Pending, CardReceipt::Dismissed) => {
                 card.receipt = next;
                 return Ok(false);
             }
-            (ReminderReceipt::Pending, ReminderReceipt::Completed) => (&card.before, &card.after),
-            (ReminderReceipt::Completed, ReminderReceipt::Undone) => (&card.after, &card.before),
+            (CardReceipt::Pending, CardReceipt::Completed) => (&card.before, &card.after),
+            (CardReceipt::Completed, CardReceipt::Undone) => (&card.after, &card.before),
             _ => return Err("invalid_edit".into()),
         };
-        reminders::apply_change(tx, expected, target, &data, next == ReminderReceipt::Undone)?;
+        reminders::apply_change(tx, expected, target, &data, next == CardReceipt::Undone)?;
         card.receipt = next;
         Ok(true)
     })

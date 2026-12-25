@@ -260,6 +260,14 @@ pub(crate) fn memories_page(revision: Option<String>) -> NavPage {
                                 .pb_safe_area_plus(px(24.0))
                                 .gap_3()
                                 .child(when(
+                                    move || {
+                                        !page.inactive.get()
+                                            && !page.searching.get()
+                                            && page.inspecting.with(Option::is_none)
+                                    },
+                                    super::learning::panel,
+                                ))
+                                .child(when(
                                     move || !page.open.get() && page.detail.with(Option::is_none),
                                     move || page.problem(),
                                 ))

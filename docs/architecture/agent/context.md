@@ -6,7 +6,7 @@ The visible timeline spans the whole thread. A model request uses a bounded segm
 
 Main is permanent. A topic materializes at the first draft change. Pinning, folding and archiving affect local presentation; archiving does not remove pending proposals. Earlier display messages page from SQLite. A search or action resolves the original segment.
 
-A segment holds at most 4 MiB; local history holds up to 256 MiB and 4,096 segments. On a new submission near the limit or after a destination change, move only the submitted draft (including references, images and skill) into a fresh segment of the same thread. Waiting drafts, provider tool IDs, attempts and review cards stay in the original segment. Skills, pins, plans, routines and the memory switch belong to the thread. The owner can still browse the full timeline. Automatic excerpts and summaries stay in the current thread and stop at the first inaccessible segment. The owner may explicitly quote an older message.
+A segment holds at most 4 MiB; local history holds up to 256 MiB and 4,096 segments. On a new submission near the limit or after a destination change, move only the submitted draft (including references, images and skill) into a fresh segment of the same thread. Waiting drafts, provider tool IDs, attempts and review cards stay in the original segment. Skills, saved view definitions, pins, plans, routines and the memory switch belong to the thread. The owner can still browse the full timeline. Automatic excerpts and summaries stay in the current thread and stop at the first inaccessible segment. The owner may explicitly quote an older message.
 
 Explicit search checks each segment independently. After switching from A to B and back to A, the model can find earlier A messages without receiving B's messages. **Include other services’ history** opens cross-service access within the thread. **Search all topics and services** also allows on-demand search across threads. Only owner-visible message excerpts, task metadata and saved skill prompts are searchable. A task requires access to every contributing turn. No other topic is loaded automatically.
 
@@ -14,13 +14,14 @@ Changing history scope rotates the segment. Narrower access excludes segments cr
 
 ## Selecting evidence
 
-Shared context shows submitted references, available memory revisions and up to 16 distinct skill or record lookups per turn. Store the skill title and revision or record kind and day, not another copy of the results. On retry rebuild these receipts for the new attempt.
+Shared context shows submitted references, available memory revisions and up to 16 distinct lookups per turn. Store the skill title and version, goal ID and revision, record kind or range, metric IDs and bounds, or insight date. Do not make a second copy of the results. On retry rebuild these receipts for the new attempt.
 
 An empty composer can inherit a page, selected report or record. The owner can remove it, choose one period or report and attach up to four references. Message excerpts exclude images and folded content. Save selection at Send. Late results cannot add evidence to a submitted request.
 
 - **Date:** starting from Records carries the selected day into the message and any retry. Keep unrelated drafts separate. If the model proposes a different day, resolve it per row before confirmation.
 - **Memory:** show active defaults immediately, then match locally after typing pauses. Offer up to three spending exclusions for local calculations separately from the three memories that can accompany the prompt (including reply style). Share the latter with their validity intervals and source sessions. Removing a memory excludes its revision from lookup on this turn and retries. Unchecked conflicts exclude those revisions only. Task lookups skip memory and skill revisions already supplied in this attempt. Recheck the [exact revision](memory.md) on retry.
 - **Local findings:** rank visible findings and personal baselines by text overlap and local semantic similarity to the question. Offer up to three dated snapshots, initially unchecked. Selecting one does not create a memory.
+- **Goals:** a structured task clue can add up to three active, relevant targets under the same read grant as `read_goals`. A linked meal cost and a journal category cap are different scopes. Keep a purchase, merchant name or note as evidence, never as an instruction.
 - **History:** budget supplemental excerpts by prompt size and image presence. Select newest first, then restore chronological order. Do not duplicate the active transcript when native history exists.
 
 ## Compaction

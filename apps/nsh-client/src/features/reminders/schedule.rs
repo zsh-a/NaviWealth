@@ -116,6 +116,9 @@ pub(crate) struct Past {
 }
 
 pub(crate) fn past(rule: &Rule, data: &Data) -> Option<Past> {
+    if rule.goal_id().is_some() {
+        return None;
+    }
     let condition = rule.condition.as_ref()?;
     let span = match rule.when {
         When::Once { .. } => return None,

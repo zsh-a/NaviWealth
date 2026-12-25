@@ -199,15 +199,28 @@ pub struct MealCoverage {
     earliest: Option<jiff::civil::Time>,
     latest: Option<jiff::civil::Time>,
     untimed: bool,
+    estimated: bool,
 }
 
 impl MealCoverage {
+    fn index(slot: MealSlot) -> Option<usize> {
+        match slot {
+            MealSlot::Breakfast => Some(0),
+            MealSlot::Lunch => Some(1),
+            MealSlot::Dinner => Some(2),
+            MealSlot::Snack => None,
+        }
+    }
+
+    /// Whether this particular main meal was logged. A snack does not
+    /// establish coverage for breakfast, lunch or dinner.
+    pub fn recorded(self, slot: MealSlot) -> bool {
+        Self::index(slot).is_some_and(|i| self.slots[i])
+    }
+
     pub fn record(&mut self, slot: MealSlot, occurrence: Occurrence) {
-        let index = match slot {
-            MealSlot::Breakfast => 0,
-            MealSlot::Lunch => 1,
-            MealSlot::Dinner => 2,
-            MealSlot::Snack => return,
+        let Some(index) = Self::index(slot) else {
+            return;
         };
         self.slots[index] = true;
         if let Occurrence::At(time) = occurrence {
@@ -216,6 +229,11 @@ impl MealCoverage {
         } else {
             self.untimed = true;
         }
+    }
+
+    /// Includes a model-estimated nutrient profile or an unadjusted estimate.
+    pub fn includes_estimates(self) -> bool {
+        self.estimated
     }
 
     pub fn three_meals(self) -> bool {
@@ -235,6 +253,13 @@ impl DaySummary {
         self.total += meal.total();
         self.meals += 1;
         self.coverage.record(meal.slot, meal.occurrence);
+        self.coverage.estimated |= meal.foods.iter().any(|food| {
+            use crate::nutrition::FoodSource;
+            matches!(
+                food.source,
+                FoodSource::Estimate | FoodSource::ExtensionEstimate
+            ) || food.estimated_grams == Some(food.grams)
+        });
     }
 }
 

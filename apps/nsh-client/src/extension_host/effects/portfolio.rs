@@ -8,7 +8,7 @@ use crate::{
         catalog, ledger as finance, market,
         market::{PriceSource, PriceSources, QuoteRefresh},
         portfolio::{
-            allocation::{Allocation, AllocationSlice, SliceKey, TypeBucket},
+            allocation::{Allocation, AllocationSlice},
             current, holding,
             window::Window,
         },
@@ -129,14 +129,6 @@ pub(super) fn account_row(
     }
 }
 
-pub(super) fn quote_source(source: &PriceSource) -> String {
-    match source {
-        PriceSource::Manual => "manual".into(),
-        PriceSource::Close(provider) => provider.clone(),
-        PriceSource::Sampled { .. } => "tencent".into(),
-    }
-}
-
 pub(super) fn holding_row(
     security: &Security,
     position: &Position,
@@ -174,7 +166,7 @@ pub(super) fn holding_row(
                 day: day.to_string(),
                 price_scaled: price.to_string(),
             }),
-        quote_source: source.as_ref().map(quote_source),
+        quote_source: source.as_ref().map(PriceSource::provider),
         basis: if quoted { "quote" } else { "cost" }.into(),
         fx_day,
         fx_source,
@@ -584,25 +576,12 @@ fn project_current(
     })
 }
 
-fn slice_key(key: &SliceKey) -> &str {
-    match key {
-        SliceKey::Named(name) => name,
-        SliceKey::Type(TypeBucket::Holdings) => "holdings",
-        SliceKey::Type(TypeBucket::Bank) => "bank",
-        SliceKey::Type(TypeBucket::Wallet) => "wallet",
-        SliceKey::Type(TypeBucket::Cash) => "cash",
-        SliceKey::Type(TypeBucket::Brokerage) => "brokerage",
-        SliceKey::Type(TypeBucket::UnclassifiedCash) => "unclassified-cash",
-        SliceKey::Currency(currency) => currency.code(),
-    }
-}
-
 fn project_slices(slices: &[AllocationSlice]) -> Result<Vec<PortfolioAllocationSlice>, String> {
     slices
         .iter()
         .map(|slice| {
             Ok(PortfolioAllocationSlice {
-                key: slice_key(&slice.key).into(),
+                key: slice.key.id().into(),
                 minor: slice.cny_amount.to_string(),
                 share_tenths: slice.share_tenths,
                 member_count: count(slice.members)?,

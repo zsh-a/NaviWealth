@@ -55,6 +55,9 @@ pub struct Settings {
     pub insight_options: Option<crate::features::assistant::studio::insights::Options>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_kcal: Option<f64>,
+    /// Meal/food references already reviewed by the owner, never suggestion text.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub portion_responses: BTreeMap<String, Day>,
     pub ledger: LedgerDefaults,
     pub topics: TopicOrder,
     pub providers: BTreeMap<ProviderKey, String>,
@@ -162,11 +165,43 @@ fn write_metadata(value: &Settings) -> Result<(), String> {
         .map_err(|_| error())
 }
 
+pub(crate) fn targets(value: &Settings) -> (Option<i64>, Option<i64>) {
+    (
+        value.goal_kcal.map(|v| v.round() as i64),
+        value.goal_kg.map(|v| (v * 10.).round() as i64),
+    )
+}
+
+pub(crate) fn sync_targets(
+    tx: &rusqlite::Transaction<'_>,
+    before: (Option<i64>, Option<i64>),
+    after: (Option<i64>, Option<i64>),
+) -> Result<(), String> {
+    use crate::features::goals::{Native, sync_native};
+    sync_native(tx, Native::Energy, before.0, after.0)?;
+    sync_native(tx, Native::Weight, before.1, after.1)
+}
+
 fn commit(next: Settings) -> Result<(), String> {
     if settings().with_untracked(|current| *current == next) {
         return Ok(());
     }
-    write_metadata(&next)?;
+    let before = settings().with_untracked(targets);
+    let after = targets(&next);
+    if before == after {
+        write_metadata(&next)?;
+    } else {
+        let error =
+            || crate::i18n::catalog::copy("Could not save preferences", "偏好保存失败").to_owned();
+        db::with(|c| -> Result<(), String> {
+            let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+            sync_targets(&tx, before, after)?;
+            persistence::write(&tx, &next)?;
+            tx.commit().map_err(|e| e.to_string())
+        })
+        .ok_or_else(error)?
+        .map_err(|_| error())?;
+    }
     publish(next);
     Ok(())
 }

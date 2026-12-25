@@ -23,8 +23,10 @@ test("A meal draft can reuse one of two same-amount purchases", async () => {
   await app.waitFor("id:draft-edit");
   await app.waitFor("id:draft-discard");
   await app.screenshot(".nsh/draft-options.png");
-  await app.back();
+  // These menus are popovers. Back pops the screen on desktop.
+  await app.press("id:draft-options");
   await app.waitFor("id:draft-discard", { state: "gone" });
+  await app.waitFor(choose);
   expect(app.shows("text:Remove payment link")).toBe(false);
   await app.press(choose);
   await app.waitFor("text:/Company canteen/");
@@ -65,7 +67,8 @@ test("A meal draft can reuse one of two same-amount purchases", async () => {
   await app.press("id:extension-action-record-tools");
   await app.waitFor("id:extension-action-log-weight");
   await app.screenshot(".nsh/records-tools.png");
-  await app.back();
+  await app.press("id:extension-action-record-tools");
+  await app.waitFor("id:extension-action-log-weight", { state: "gone" });
   await app.press("id:extension-action-toggle-filters");
   await app.waitFor("id:extension-action-toggle-record-period");
   await app.press("id:extension-action-toggle-record-period");

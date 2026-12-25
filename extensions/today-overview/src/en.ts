@@ -113,14 +113,6 @@ export const en: Readonly<Record<string, string>> = {
   "12249mv": "Check before saving",
   // 收起
   gk08uy: "Show less",
-  // 还没记早饭
-  "1wg8z0w": "Breakfast not logged",
-  // 还没记午饭
-  l2jimd: "Lunch not logged",
-  // 还没记晚饭
-  "1wywfvf": "Dinner not logged",
-  // 补记
-  "1dm0h68": "Log it",
   // 尚未记录
   e8tgq6: "Not logged yet",
   // 摄入

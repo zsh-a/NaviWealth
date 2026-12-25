@@ -1,3 +1,4 @@
+import { DesignReviewTools } from "naviwealth/native";
 import { command } from "naviwealth-sdk/commands";
 import { Contribution } from "naviwealth-sdk/contributions";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
@@ -95,7 +96,12 @@ export function Page(props: NativePageProps) {
       testID="native-review-overview"
       pinTitle
       tab="review"
-      control={headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}
+      control={
+        <>
+          {headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}
+          <DesignReviewTools />
+        </>
+      }
     >
       {body()}
     </Screen>

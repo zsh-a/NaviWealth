@@ -19,7 +19,7 @@ An exact target name loads only that definition. Otherwise use keywords or brows
 find_actions({"scope":"tools","query":"propose_record","task":"公司食堂 称重午餐","related":{"kind":"meal","merchant":"公司食堂"}})
 ```
 
-A validated `related` filter can trigger skill and memory retrieval even without a separate `task`, including on a photo-only turn. With `read_records` offered, `related_records` returns same-day leads (`day` defaults to the selected record day, otherwise today). Meals exclude linked purchases and include a separate page of saved meals with their payment IDs. Receipts include linked purchases but no meal list. Supply a known local `time` (HH:MM) to rank nearby purchases before pagination. Match an optional merchant substring or exact major-unit `amount` with `currency`. For `trade`, supply a security ID, name or bound ticker. Each list returns at most six entries plus its total. For `activity`, compare logged meal totals, weight and wearable observations. Do not infer identity from timing or turn missing readings into zero.
+A validated `related` filter can trigger skill and memory retrieval even without a separate `task`, including on a photo-only turn. When offered, `query_metrics` supplies relevant metric names and `read_goals` supplies up to three applicable active targets. A plain catalog lookup shares neither records nor goals. With `read_records` offered, `related_records` returns same-day leads (`day` defaults to the selected record day, otherwise today). Meals exclude linked purchases and include a separate page of saved meals with their payment IDs. Receipts include linked purchases but no meal list. Supply a known local `time` (HH:MM) to rank nearby purchases before pagination. Match an optional merchant substring or exact major-unit `amount` with `currency`. For `trade`, supply a security ID, name or bound ticker. Each list returns at most six entries plus its total. For `activity`, compare logged meal totals, weight and wearable observations. Do not infer identity from timing or turn missing readings into zero.
 
 Use `ask_user` for ambiguous matches. On a meal, `existing_payment` references a saved ID, diner count and delivery flag. For single-diner, wholly weighed dine-in food, `weighed_portion` can omit amount and use the purchase snapshot. Include currency, price and basis grams. If using a shared price, cite its `memory_revision` from this attempt. The host rejects unknown citations and keeps the calculation inputs and original estimates on the draft. Removing a payment restores estimates only when the payment supplied the amount. Manual gram changes clear the calculation. For delivery, shared bills or mixed prices, supply the actual weighed food charge, no more than the owner's share. A link is only committed with the meal after confirmation and a fresh payment check.
 
@@ -31,6 +31,7 @@ Use `ask_user` for ambiguous matches. On a meal, `existing_payment` references a
 | Create records | `propose_record` stages one batch of 1–10 records. Group foods in a meal. Link `capture_drafts` to the message atomically. Reject model-supplied approval and treat inferred accounts as unconfirmed. |
 | Revise a draft | `revise_record` targets the exact offered snapshot. Reject concurrent edits. Repeating a relative correction returns its prior outcome. |
 | Correct saved records | `propose_record_changes` stages up to 50 distinct transactions, meals, weights and daily notes together. Review the originals, edit fields inline and select which rows to apply. |
+| Set or adjust goals | `propose_goals` previews up to six versioned targets. The owner can edit or drop individual changes. The remaining goals, original settings and receipt commit together. |
 | Remember a preference | `propose_memory` requires separate [approval](memory.md). |
 | Generate an extension | Validate inert manifest and script, sign locally and present for [installation review](../extensions.md). Never run code for the preview. |
 
@@ -172,7 +173,7 @@ All conversations, including skills and retries, use the same live tool registry
 
 Open a saved skill in Plans and choose **Improve with AI**. For an earlier response, use its message menu to turn the request into a skill or improve the skill used for that turn. Add feedback in the composer before sending. If you rewrote a saved skill before running it, **Review my last wording** opens those instructions for local editing without a model call.
 
-`inspect_workspace` returns stable skill IDs, titles, prompts, versions, pin state and the Today layout. For a new skill, send just the title and prompt to `propose_skill`. Both are editable in the preview. To revise a saved skill, include its ID and current version:
+`inspect_workspace` returns stable skill IDs, titles, prompts, versions, pin state and the Today layout and saved view definitions for this topic. For a new skill, send just the title and prompt to `propose_skill`. Both are editable in the preview. To revise a saved skill, include its ID and current version:
 
 ```json
 {"title":"Lunch comparison","prompt":"Compare lunch costs with last week. Show the linked meals.",
@@ -181,21 +182,48 @@ Open a saved skill in Plans and choose **Improve with AI**. For an earlier respo
 
 The owner reviews the original, reason and editable replacement. A stale proposal cannot overwrite a later edit. Saving writes the accepted wording on the exact suggestion card in the same transaction as the new version. The Today pin follows the skill ID. Keep the five most recent prior versions. A run refers to its original version even after a rename. Only wording that differs from that version counts as an owner edit. In **Version history**, restoring a version opens it in the editor. Saving creates a new version.
 
-## Build a live view for Today
+## Set a goal
 
-Choose **Settings → Today view** or ask the Agent to combine spending and health in one view. Each reading shows its scope and coverage. Tap the figure or chart to inspect the source records. A question opens an editable draft in the same conversation.
+Ask whether a meal limit applies to food-category spending on payment dates or personal shares on meal dates. Use `read_goals` for current IDs, revisions, target units and confirmed progress. `include_inactive` adds paused, completed, upcoming, expired and archived goals. A specific `id` selects one.
+
+Pass the following arguments to `propose_goals`. Values are decimal **display units**, not minor units. The host converts them once, computes a starting value when possible and checks the same sources again on confirmation.
 
 ```json
-{"title":"Meals and spending","blocks":[
-  {"kind":"reading","group":"day","days":7,"style":"trend","currency":"CNY"},
-  {"kind":"reading","group":"protein","days":7,"style":"comparison"},
-  {"kind":"ask","label":"What changed?","prompt":"Compare this week’s linked lunches with last week."}
+{"goals":[
+  {"reading":{"metric":"body.weight"},"kind":"reach","cycle":"once","initial":"66.3","target":"63"},
+  {"reading":{"metric":"nutrition.protein"},"kind":"minimum","cycle":"day","target":"130"},
+  {"reading":{"metric":"dining.personal_cost","currency":"CNY"},"kind":"limit","cycle":"month","target":"1500"}
 ]}
 ```
 
-`compose_view` accepts one to six ordered blocks with at least one reading. Choose a metric, comparison, breakdown or daily trend. The host computes figures from confirmed records. Windows end today and compare with the preceding equal number of days. The trend shows the latest seven calendar slots without filling gaps. Health averages use observed days, including partially recorded intake days. Use `summarize_health` for three-meal coverage.
+- Add `title`, inclusive `start` and `deadline` as needed. An optional `initial` on a one-time weight, body fat, net worth or allocation target sets its direction. It does not create a measurement. Use the same reading and its `id` to revise a target. A state-only change uses `{"goals":[{"id":"monthly-budget","state":"paused"}]}`. Only one-time goals can be completed. An expired goal needs a new deadline before reactivation.
+- A range requires `upper` in the same unit. An exact daily allocation (equal bounds) edits the original allocation percentage; a wider band monitors the share independently. A frequency target uses `activity.frequency` with the exact `event` extension and tracker IDs.
+- An unfiltered monthly CNY spending cap, daily energy limit and one-time weight target reference the original budget or body setting. Pausing monitoring leaves that setting intact. A new goal never enables notifications.
 
-The conversation keeps the dated results. Use `{{a.current}}`, `{{b.previous}}` or `{{a.coverage}}` in prose; letters count readings, not questions. **Pin view to Today** saves the layout in this conversation. Today recalculates locally when records or the date change. **Adapt with AI** prepares a request for an alternative layout. Replacing or removing the pin does not change past messages or run any tools.
+## Build a live view for Today
+
+Ask the Agent to combine readings. `compose_view` accepts one to six ordered blocks, including at least one data block. Supply a goal ID returned by `read_goals`:
+
+```json
+{"title":"Meals and spending","period":{"kind":"rolling_days","days":30},"blocks":[
+  {"kind":"metrics","style":"trend","readings":[{"metric":"body.weight"}]},
+  {"kind":"metrics","readings":[{"metric":"nutrition.protein"},{"metric":"nutrition.energy"}]},
+  {"kind":"metrics","style":"comparison","readings":[
+    {"metric":"dining.delivery_cost","currency":"CNY"},
+    {"metric":"dining.personal_cost","currency":"CNY","onsite_merchant":"公司食堂"}
+  ]},
+  {"kind":"progress","goal_id":"monthly-budget"},
+  {"kind":"reading","group":"merchant","days":30,"style":"ranking","currency":"CNY"},
+  {"kind":"ask","label":"What changed?","prompt":"Compare this week's linked lunches with last week."}
+]}
+```
+
+- `metrics` displays one to four registered readings. Choose `metric`, `comparison` or `insight`; `trend` and `table` take one daily-capable reading and show the latest 90 calendar slots at most. A missing day breaks the line. Drag or select a date to open its records.
+- `reading` uses the grouped report engine. Choose `metric`, `comparison`, `breakdown`, `ranking` (non-daily groups) or `trend` (seven daily slots). Health group averages include partial intake days.
+- A view period overrides the individual report's `days`. Choose `rolling_days`, `current_week`, `last_week`, `current_month`, `last_month` or `dates` with inclusive `from` and `to`. Without a period, typed metrics follow the first report's duration or 30 days. `progress` always uses the goal's own cycle.
+- A question prefills an editable message. Use `{{a.current}}`, `{{b.2.current}}` or `{{d.target}}` in prose; letters count data blocks, not questions.
+
+The conversation keeps the dated snapshot. **Open view** recalculates locally; change its period or **Name and filters**, then **Save to Review**. Each topic can save 24 definitions and pin one view to Today. Replacing a stored definition or a different pin asks for confirmation. A disabled source or archived goal makes its own block unavailable. Use `inspect_workspace` before revising the layout. **Adapt with AI** only prepares a draft.
 
 ## Search authorized history
 
@@ -246,6 +274,27 @@ In a record proposal, a meal row may include `"existing_payment":{"id":"lunch-pa
 
 ## Reports and calculations
 
+For a few readings across domains, discover `query_metrics` and request them together. For example, compare dining-category spending with personal meal shares and protein over the last seven days:
+
+```json
+{
+  "metrics": ["finance.spending", "dining.personal_cost", "nutrition.protein"],
+  "expense_category": "支出:餐饮",
+  "currency": "CNY",
+  "days": 7
+}
+```
+
+Use either rolling `days`, calendar `period` and optional `back` (default: current month), or inclusive `from` and `to`. Set `as_of` to a past local date to shift the cutoff; `calculated_on` remains the actual calculation day. The [shared calendar](../../../apps/nsh-client/src/features/metrics/period.rs) compares rolling and explicit ranges with the preceding equal-length interval. Current calendar periods compare elapsed days; completed ones compare full periods. Read the returned bounds before comparing. Review also keeps the full prior period for its health detail.
+
+Discover IDs, units and scopes through `find_actions({"scope":"metrics"})`. The [metric catalog](../../../apps/nsh-client/src/features/metrics/catalog.rs) defines 23 readings. `query_metrics` returns them in request order, with source, unit, aggregation and coverage. Supply one native currency only when requesting journal flows or linked meal costs. An exact expense account filters spending alone. Journal totals use posting dates, while meal costs use the owner's share on the meal date. An observed net zero is `"0"` minor units; an absent observation is `null`. Detailed finance reports retain zero totals with explicit record counts and category presence flags.
+
+Use `group_by:"day"` for up to 90 current days and 180 daily values across metrics marked `by_day`. The query never changes the selected report. Each period exposes availability, estimation, coverage and staleness separately. Check `comparison_available` before describing a change.
+
+- Net worth is a recalculated CNY closing value. Missing FX suppresses the affected value. Check cost fallbacks, quote sources and dates. `portfolio.allocation` requires `allocation` with a dimension and key, e.g. `{"dimension":"currency","key":"USD"}`. It measures positive assets, not net wealth. Securities returns distinguish net flow and profit. Percentages use tenths of a percent.
+- `body.weight` selects the last measurement in range. `body.weight_trend` requires three measurements over the trailing seven days. Body fat comparisons require matching algorithms. Steps and sleep use observed days; event counts use visible confirmed entries in one tracker.
+- Energy and nutrients average over logged days. Check three-meal coverage before interpreting differences. `onsite_merchant` filters personal and per-meal costs by **exact** non-delivery payee. An unlinked meal never establishes a merchant.
+
 Use `read_records` for pages. For whole periods of up to 3,660 days use `summarize_finances` and `summarize_health`, never a sum of visible rows. Keep currencies separate. For recorded intake, `average_per_three_meal_day` uses days with breakfast, lunch and dinner coverage. `average_per_logged_day` also includes partial logs. Report `three_meal_days`, `partial_days` and `unknown_days`; compare intake only if every day of both periods has three-meal coverage. Missing observations never count as zero.
 
 For meal-cost questions, pass `dining_currency` to `summarize_health`, for example `{"period":"week","dining_currency":"CNY"}`. Without it, a health request returns no payment data. With it, use current and previous linked meal counts, means and slot groups from the same projection as Review. Current daily evidence is limited to the latest 31 linked days, with an omission count; period totals use the entire requested span. Delivery requires an explicit flag. A missing link is not a free meal. Do not infer causation from an association.
@@ -266,7 +315,8 @@ For an investment review, `summarize_finances` includes the same securities-only
 `propose_reminder` prepares one card from a typed [rule](../../../apps/nsh-client/src/features/reminders/rule.rs): when to look, an optional condition and what happens afterwards. For example, `{"action":"set","rule":{"title":"还信用卡","when":{"kind":"monthly","day":8,"time":"09:00"},"condition":{"kind":"compare","value":{"source":"balance","account":"负债:信用卡"},"op":"ne","than":"0"}}}`. The host words the rule, reads current figures and counts how often it would have fired before. The model supplies only the title. `read_reminders` returns the exact IDs needed to change, pause or remove one.
 
 - The owner turns a card on, adjusts it with its own buttons or dismisses it. Saving commits the rule and receipt together. Undo works only while the saved reminder still matches the card.
-- Refuse a rule that lacks data and name what is missing. Do not substitute a similar measure. A judgement that would need a model at check time is not a rule; offer a computable condition.
+- `{"kind":"goal","goal_id":"monthly-budget"}` as the sole condition follows that goal's current threshold. An active target can be monitored before data arrives. Only known deviations can fire. Never extrapolate today's observation into future days or back-test old days against a new target.
+- For numeric comparisons, refuse a rule that lacks data and name what is missing. Do not substitute a similar measure. A judgement that would need a model at check time is not a rule; offer a computable condition.
 - To add a source, extend `Value` with its label, unit, validation and reading, plus the tool schema. Previews, notices and history then work unchanged.
 
 ## Review plans
@@ -279,7 +329,9 @@ A condition compares the preceding report with its prior period using exact tota
 
 ## Local insights
 
-The foreground worker publishes only its latest result. Today shows one eligible finding. Opening its source or dismissing it clears the slot for that day. Due follow-ups and preferred topics come first, then feedback breaks ties. A budget running ahead of pace is visible in Insights; it qualifies for an automatic notice only above the owner's limit. Switching insights off stops new calculations. Calculated patterns never become saved memories.
+The foreground worker publishes only its latest result. Today gives pending work priority, then a missing meal, explicit conditions and actionable changes. Review lists the remaining eligible findings. Read up to eight at a time with `read_insights`; filter by `kind` or continue with `next_offset`. Results include evidence, an action hint and whether the observation is descriptive. Local insights do not run a model or schedule notifications.
+
+A meal gap requires a recurring slot on at least three of the preceding seven days. An existing draft or matching reminder suppresses the duplicate. A spending cap can be exceeded mid-period; incomplete nutrition logs do not count as failures. Missing quotes or FX take precedence over unreliable allocation conclusions. The owner can defer a finding for two hours, ignore its current occurrence or hide the topic. A change to a number alone does not clear that choice.
 
 Health baselines compare the last seven calendar days before today with the previous 28, requiring at least three and seven observed days respectively. For an automatic notice, compare at least three days with their usual weekdays. The median shift must agree with the average change and exceed the typical variation in those weekdays. A single spike can appear in Insights without a reminder.
 

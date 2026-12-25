@@ -551,6 +551,31 @@ pub(crate) fn historical_receipt(segment: &str, id: &str) -> Result<store::Recor
         .ok_or_else(|| copy("This receipt is no longer available", "这张凭证已不可用"))
 }
 
+/// Resolve only the receipt behind this meal. Edits to saved food or weight
+/// invalidate the calculation; deleting the thread leaves no second copy.
+pub(crate) fn saved_portion(meal: &navi_health::meal::Meal) -> Option<Box<PortionBasis>> {
+    let (batch, index) = meal.id.rsplit_once('-')?;
+    let index = index.parse::<usize>().ok()?;
+    if index >= 10 || capture::record_id(batch, index) != meal.id {
+        return None;
+    }
+    let action = local(|c| {
+        for id in store::session_ids_for_capture(c, batch)? {
+            if let Some(action) = store::record_action(c, &id, batch)? {
+                return Ok(Some(action));
+            }
+        }
+        Ok(None)
+    })
+    .ok()??;
+    match action.records.into_iter().nth(index)? {
+        crate::features::capture::model::Record::Meal {
+            estimate, portion, ..
+        } if action.status == store::RecordStatus::Saved && estimate.foods == meal.foods => portion,
+        _ => None,
+    }
+}
+
 pub fn saved_target(action: &store::RecordAction) -> Result<SavedTarget, String> {
     if action.status != store::RecordStatus::Saved {
         return Err("saved_record_missing".into());
@@ -911,7 +936,7 @@ pub(crate) fn propose_records(
     value: &Value,
     target: Option<&str>,
     resolver: &recall::Resolver,
-    can_read: bool,
+    available: &[navi_assistant::ToolSpec],
 ) -> Result<Value, String> {
     let mut session = state()
         .with_untracked(|s| s.sessions.iter().find(|v| v.id == session_id).cloned())
@@ -1015,11 +1040,18 @@ pub(crate) fn propose_records(
     // Only a new, valid draft requires context before it can end the turn.
     // Tool discovery for a different task is not a meal lookup. A photo alone
     // has no reliable merchant or timestamp to match before the model sees it.
-    if can_read && explicit_target.is_none() && !owner.images.is_empty() {
+    if available.iter().any(|t| t.name == "read_records")
+        && explicit_target.is_none()
+        && !owner.images.is_empty()
+    {
         for record in &draft.records {
             if let crate::features::capture::model::Record::Meal { day, .. } = record
                 && !resolver.checked_meal(*day)
                 && (resolver.needs_task
+                    || (available.iter().any(|t| t.name == "read_goals")
+                        && crate::features::goals::all()?
+                            .iter()
+                            .any(|g| super::model::RecordKind::Meal.relevant_goal(g, *day)))
                     || crate::features::dining::purchases(
                         &crate::features::finance::ledger::transactions_snapshot(),
                         *day,

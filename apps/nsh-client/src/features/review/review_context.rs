@@ -66,7 +66,7 @@ impl Context {
     }
 
     pub(crate) fn lens(self) -> crate::features::assistant::studio::Lens {
-        use crate::features::assistant::reports::Span;
+        use crate::features::metrics::Span;
         crate::features::assistant::studio::Lens {
             source: "review".into(),
             label: copy("Review", "回顾").into(),

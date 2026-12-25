@@ -136,6 +136,9 @@ pub(in crate::extension_host) fn reset() {
 #[derive(Clone, Default, PartialEq)]
 struct StorageVersions(std::collections::HashMap<String, u64>);
 
+pub(in crate::extension_host) fn observe_storage(id: &str) {
+    global::<StorageVersions>().with(|v| v.0.get(id).copied());
+}
 pub(in crate::extension_host) fn storage_version(id: String) -> Memo<u64> {
     computed(move || {
         global::<StorageVersions>().with(|v| v.0.get(&id).copied().unwrap_or_default())
@@ -342,7 +345,7 @@ pub(in crate::extension_host) fn published_facts(
 }
 // A single live publisher can contribute the two parts of a reserve.
 // Never add competing forecasts for the same month's payments together.
-pub(in crate::extension_host) fn budget_reserve() -> (i128, i128) {
+pub(crate) fn budget_reserve() -> (i128, i128) {
     cache().with(|c| {
         let mut providers = c.0.iter().filter_map(|p| {
             if p.slot != Slot::TodayCards || p.scope != Scope::Today || p.pending || p.failed {

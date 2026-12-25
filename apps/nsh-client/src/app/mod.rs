@@ -98,6 +98,8 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
     crate::extension_host::load_startup(extensions);
     #[cfg(debug_assertions)]
     match fixture.as_deref() {
+        Some("personal") => fixtures::seed_personal()?,
+        Some("lunch-draft") => fixtures::seed_lunch_draft()?,
         Some("meal-payment") => fixtures::seed_meal_payment(),
         Some("plans") => fixtures::seed_subscription_scopes(),
         Some("rules") => fixtures::seed_rules(),

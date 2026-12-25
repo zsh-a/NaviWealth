@@ -1,3 +1,4 @@
+import { DesignAllocationGoals } from "naviwealth/native";
 import { Caption, Stack } from "naviwealth-sdk/assets/ui";
 import { ChartRange } from "naviwealth-sdk/charts/range";
 import { displayAmount } from "naviwealth-sdk/money";
@@ -493,6 +494,7 @@ function Targets(props: {
         slices={props.slices}
         targets={saved()}
       />
+      <DesignAllocationGoals dimension={props.dimension} />
       <If when={props.editing()}>
         <TaskSheet
           open

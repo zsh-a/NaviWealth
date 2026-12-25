@@ -7,6 +7,7 @@
 - [自动记账与账单导入](guides/recording.md) · 让常用付款自动入账，核对重复凭证，补记餐食和体重。
 - [账户与资产](guides/assets.md) · 设置起始余额，弄清净资产变化，查看持仓和历史估值。
 - [周报与月报](guides/review.md) · 从图表找到某天的记录，读懂平均值和预算进度。
+- [目标与洞察](guides/review.md#设定和调整目标) · 跟踪进度、核对提醒，查看保存的视图。
 
 ## 个性化与数据
 
@@ -20,6 +21,6 @@
 
 [开发指南](development/index.md) · [系统架构](architecture/index.md) · [产品原则](product.md) · [真机验收](acceptance.md)
 
-[产品设计草案：个人上下文、目标、主动助手与动态视图](roadmap/personal-intelligence.md)
+[个人智能设计：上下文、目标、主动助手与动态视图](roadmap/personal-intelligence.md)
 
 [项目主页](../README.md) · [English](../README.en.md)

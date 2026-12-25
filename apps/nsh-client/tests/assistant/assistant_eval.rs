@@ -973,6 +973,14 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
             json!({"title":"食堂称重餐食","prompt":skill}),
         ),
         Reply::Text("Review skill."),
+        Reply::Tool(
+            "targets",
+            "propose_goals",
+            json!({"goals":[
+                {"reading":{"metric":"nutrition.protein"},"kind":"minimum","cycle":"day","target":"130"},
+                {"reading":{"metric":"portfolio.net_worth"},"kind":"reach","cycle":"once","target":"1000000"}
+            ]}),
+        ),
         Reply::Tool("premature", "propose_record", proposal.clone()),
         Reply::Tool(
             "discover",
@@ -1001,6 +1009,21 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
             "find_actions",
             json!({"scope":"tools","query":"read_records","related":{"kind":"activity"}}),
         ),
+        Reply::Tool(
+            "metrics",
+            "query_metrics",
+            json!({
+                "days":1,"currency":"CNY","expense_category":"支出:餐饮","metrics":["finance.spending","dining.personal_cost",
+                    "dining.cost_per_meal","nutrition.energy","nutrition.protein","body.weight_trend",
+                    "activity.steps","activity.sleep","portfolio.net_worth","finance.income"]
+            }),
+        ),
+        Reply::Tool("progress", "read_goals", json!({})),
+        Reply::Tool(
+            "onsite",
+            "query_metrics",
+            json!({"days":2,"currency":"CNY","onsite_merchant":"公司食堂","group_by":"day","metrics":["dining.personal_cost","nutrition.protein"]}),
+        ),
         Reply::Text("Checked records."),
     ]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
@@ -1015,6 +1038,9 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     app.wait_for_gone("text:Stop", GONE)?;
     app.press_ready("text:Save skill")?;
     app.wait_for("text:Saved in Plans")?;
+    send(&mut app, "Track my protein and net worth.")?;
+    app.press_ready("id:goal-confirm")?;
+    app.wait_for("text:Goals saved")?;
     picks_a_photo(&mut app);
     app.press_ready("label:Add to conversation")?;
     app.press_ready("text:Add photos")?;
@@ -1022,24 +1048,31 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     app.press_ready("label:Send message")?;
     app.wait_for("Review before saving")?;
     let requests = provider.requests();
-    assert_eq!(requests.len(), 9);
+    assert_eq!(requests.len(), 10);
     assert!(
-        requests[5]["messages"]
+        requests[6]["messages"]
             .to_string()
             .contains("call_find_actions_with_related_meal_and_day")
     );
     assert!(
-        requests[8]["messages"]
+        requests[9]["messages"]
             .to_string()
             .contains("payment_already_in_batch")
     );
-    let discovery = requests[6]["messages"]
+    let discovery = requests[7]["messages"]
         .as_array()
         .unwrap()
         .iter()
         .find(|m| m["role"] == "tool" && m["tool_call_id"] == "discover")
         .unwrap();
     let result: Value = serde_json::from_str(discovery["content"].as_str().unwrap()).unwrap();
+    assert_eq!(result["related_goals"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        result["related_goals"][0]["reading"]["metric"],
+        "nutrition.protein"
+    );
+    assert!(result["related_goals"][0]["progress"]["observation"]["value"].is_null());
+    app.wait_for("text:After saving · Protein 9 g / 130 g")?;
     assert_eq!(result["related_records"]["total"], 1);
     let meal = &result["related_records"]["purchases"][0];
     assert_eq!(meal["id"], "cafeteria");
@@ -1047,7 +1080,7 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     assert_eq!(meal["can_link"], true);
     assert_eq!(result["related_skill"]["prompt"], skill);
     assert_eq!(result["related_memories"][0]["text"], memory);
-    let repeated = requests[7]["messages"]
+    let repeated = requests[8]["messages"]
         .as_array()
         .unwrap()
         .iter()
@@ -1084,14 +1117,46 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     app.wait_for("Checked records.")?;
     let requests = provider.requests();
     let last = requests.last().unwrap()["messages"].as_array().unwrap();
-    let related = |id: &str| {
+    let output = |id: &str| {
         let msg = last
             .iter()
             .find(|m| m["role"] == "tool" && m["tool_call_id"] == id)
             .unwrap();
-        let result: Value = serde_json::from_str(msg["content"].as_str().unwrap()).unwrap();
-        result["related_records"].clone()
+        let content = msg["content"].as_str().unwrap();
+        serde_json::from_str::<Value>(content).unwrap_or_else(|_| panic!("{id}: {content}"))
     };
+    let related = |id| output(id)["related_records"].clone();
+    let metrics = output("metrics");
+    let progress = output("progress");
+    let protein = progress["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["reading"]["metric"] == "nutrition.protein")
+        .unwrap();
+    assert_eq!(protein["progress"]["observation"]["value"], 9.);
+    assert!(
+        protein["progress"]["meets_threshold"].is_null(),
+        "partial intake is not a failed day"
+    );
+    let onsite = output("onsite");
+    let daily = &onsite["readings"][0]["daily"];
+    assert!(daily[0]["value"].is_null());
+    assert_eq!(daily[1]["value"], "1800");
+    assert_eq!(onsite["readings"][1]["daily"][1]["value"], 9.);
+    let rows = metrics["readings"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert_eq!(rows[0]["current"]["value"], "3600");
+    assert_eq!(rows[0]["currency"], "CNY");
+    assert_eq!(rows[1]["current"]["value"], "1800");
+    assert_eq!(rows[2]["current"]["value"], "1800");
+    assert_eq!(rows[3]["current"]["value"], 405.0);
+    assert_eq!(rows[4]["current"]["three_meal_days"], 0);
+    for i in [5, 6, 7, 9] {
+        assert!(rows[i]["current"]["value"].is_null());
+    }
+    assert_eq!(rows[8]["current"]["value"], "-3600");
+    assert!(rows.iter().all(|row| row["previous"]["value"].is_null()));
     let receipts = related("receipts");
     assert_eq!(receipts["total"], 2);
     assert!(
@@ -1111,6 +1176,17 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     assert_eq!(activity["recorded_kcal"], 405.0);
     assert_eq!(activity["weight_kg"], Value::Null);
     assert_eq!(activity["total_burned_kcal"], Value::Null);
+    let sent = provider.requests().len();
+    app.conversation_home()?;
+    app.press_ready("label:Records")?;
+    app.press_ready("text:Lunch")?;
+    app.press_ready("id:record-more")?;
+    app.wait_for("text:/18.00 ÷ .*4.00 × 100 g = 450 g/")?;
+    app.wait_for("id:record-menu >> text:/Protein/")?;
+    app.back()?;
+    app.press_ready("id:ask-meal")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(provider.requests().len(), sent);
     Ok(())
 }
 

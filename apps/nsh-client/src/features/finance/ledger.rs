@@ -82,10 +82,24 @@ pub(crate) fn publish_budget(value: Option<i64>) {
     }
 }
 
+pub(crate) fn write_budget(
+    tx: &rusqlite::Transaction<'_>,
+    value: Option<i64>,
+) -> Result<(), String> {
+    use crate::features::goals::{Native, sync_native};
+    let before = repository::monthly_budget(tx).map_err(|e| e.to_string())?;
+    repository::set_monthly_budget(tx, value).map_err(|e| e.to_string())?;
+    sync_native(tx, Native::Budget, before, value)
+}
+
 pub fn set_monthly_budget(value: Option<i64>) -> Result<(), String> {
-    db::with(|c| repository::set_monthly_budget(c, value))
-        .and_then(Result::ok)
-        .ok_or_else(|| crate::i18n::s().error_transaction_storage.to_owned())?;
+    db::with(|c| -> Result<(), String> {
+        let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+        write_budget(&tx, value)?;
+        tx.commit().map_err(|e| e.to_string())
+    })
+    .and_then(Result::ok)
+    .ok_or_else(|| crate::i18n::s().error_transaction_storage.to_owned())?;
     publish_budget(value);
     Ok(())
 }

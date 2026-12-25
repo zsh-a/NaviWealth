@@ -8,4 +8,4 @@ mod inline;
 pub(crate) use inline::{inline_receipt, inline_review};
 pub(crate) mod receipt;
 mod summary;
-pub(crate) use summary::record_brief;
+pub(crate) use summary::{portion_formula, record_brief};

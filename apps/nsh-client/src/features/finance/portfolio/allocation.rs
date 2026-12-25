@@ -38,6 +38,21 @@ pub(crate) enum SliceKey {
     Currency(Currency),
 }
 
+impl SliceKey {
+    pub(crate) fn id(&self) -> &str {
+        match self {
+            SliceKey::Named(name) => name,
+            SliceKey::Type(TypeBucket::Holdings) => "holdings",
+            SliceKey::Type(TypeBucket::Bank) => "bank",
+            SliceKey::Type(TypeBucket::Wallet) => "wallet",
+            SliceKey::Type(TypeBucket::Cash) => "cash",
+            SliceKey::Type(TypeBucket::Brokerage) => "brokerage",
+            SliceKey::Type(TypeBucket::UnclassifiedCash) => "unclassified-cash",
+            SliceKey::Currency(currency) => currency.code(),
+        }
+    }
+}
+
 /// How many assets share a bucket, and their exact sum.
 #[derive(Default)]
 struct Bucket {

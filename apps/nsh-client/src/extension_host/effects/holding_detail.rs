@@ -34,7 +34,7 @@ fn price_point(quote: &Quote, source: Option<&PriceSource>) -> HoldingPricePoint
     HoldingPricePoint {
         day: quote.day.to_string(),
         price_scaled: quote.price.to_string(),
-        source: source.map(super::portfolio::quote_source),
+        source: source.map(PriceSource::provider),
     }
 }
 

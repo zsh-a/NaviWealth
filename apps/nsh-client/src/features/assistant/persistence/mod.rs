@@ -112,6 +112,12 @@ fn valid_message_shape(message: &Message) -> bool {
         || message.retrieved.len() > 16
         || (!message.retrieved.is_empty() && message.role != Role::User)
         || message.retrieved.iter().any(|v| matches!(v, super::model::ContextSource::Skill(run) if !run.valid() || run.source.is_none()))
+        || message.retrieved.iter().any(|v| match v {
+            super::model::ContextSource::Goal{id,..} => !valid_id(id),
+            super::model::ContextSource::RecordRange(span)=> span.from>span.to,
+            super::model::ContextSource::Metrics{span,metrics}=>span.from>span.to || metrics.is_empty() || metrics.len()>crate::features::metrics::Metric::ALL.len(),
+            _=>false,
+        })
         || message.recalled.iter().any(|id| !valid_id(id))
         || message
             .lens

@@ -344,6 +344,24 @@ const CATALOG: &[Definition] = &[
         "管理记忆",
         Page(|| Route::SavedMemories(None)),
     ),
+    (
+        "review.goals",
+        "My goals",
+        "我的目标",
+        Page(|| Route::Goals(None)),
+    ),
+    (
+        "review.views",
+        "Saved views",
+        "已存视图",
+        Page(|| Route::SavedViews(None)),
+    ),
+    (
+        "review.insights",
+        "Insights",
+        "洞察",
+        Page(|| Route::Insights),
+    ),
     ("settings", "Settings", "设置", Today(TodayAction::Settings)),
     (
         "settings.model",

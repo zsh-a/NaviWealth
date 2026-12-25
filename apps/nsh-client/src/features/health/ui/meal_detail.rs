@@ -85,6 +85,7 @@ pub(crate) fn host() -> impl IntoElement {
                     move || {
                         view()
                             .gap_1()
+                            .child(saved_calculation(&id))
                             .child(favorite_action(id.clone()))
                             .child(delete_section(id.clone(), close))
                     },
@@ -98,8 +99,29 @@ pub(crate) fn host() -> impl IntoElement {
     )
 }
 
+// Keep receipt lookups off the sheet's entry transition.
+fn saved_calculation(id: &str) -> Option<impl IntoElement> {
+    let meal = meals::get(id)?;
+    let basis = crate::features::assistant::conversation::saved_portion(&meal)?;
+    let formula = crate::features::capture::ui::portion_formula(&basis);
+    let grams = format::grams(meal.foods.iter().map(|f| f.grams).sum());
+    Some(detail_kit::group(
+        copy("Original portion calculation", "保存时的分量依据"),
+        text(format!("{formula} = {grams} g"))
+            .test_id("saved-portion")
+            .typo(Type::Body)
+            .tabular_nums()
+            .text_color(color::ink()),
+    ))
+}
+
 fn body(meal: Meal, active: Signal<Active>) -> impl IntoElement {
     let total = meal.total();
+    let lens = crate::features::assistant::studio::Lens::object(
+        "meal",
+        format!("{} · {}", meal.day, meal_title(&meal)),
+        meal.id.clone(),
+    );
     let source = if let Some(origin) = &meal.extension_origin {
         Some(format!(
             "{} · {} v{}",
@@ -141,6 +163,22 @@ fn body(meal: Meal, active: Signal<Active>) -> impl IntoElement {
                 })
                 .collect(),
         ))
+        .child(
+            crate::ui::Btn::ghost()
+                .icon(Icon::Conversation)
+                .label(|| copy("Ask about this meal", "问问这餐").into())
+                .on_press(move || {
+                    active.set(Active(None));
+                    if let Err(err) =
+                        crate::features::assistant::ui::ask_context(String::new(), lens.clone())
+                    {
+                        show_toast(err, None);
+                    }
+                })
+                .self_start()
+                .px_0()
+                .test_id("ask-meal"),
+        )
         .child(record_extensions(meal.id.clone(), active))
 }
 

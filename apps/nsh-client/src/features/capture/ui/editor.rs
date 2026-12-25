@@ -274,8 +274,11 @@ pub(super) fn edit_value(
                             error.set(Some(format!("{} · {}", food.name, s().error_grams)));
                             return;
                         };
-                        changed_grams |= food.grams != grams;
-                        food.grams = grams;
+                        if food.grams != grams {
+                            changed_grams = true;
+                            food.confidence = None;
+                            food.grams = grams;
+                        }
                     }
                     if changed_grams {
                         *portion = None;

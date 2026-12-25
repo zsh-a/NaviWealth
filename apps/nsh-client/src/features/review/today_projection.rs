@@ -3,7 +3,11 @@ use crate::features::{
     health::{body_metrics, measurements, weights},
     settings::preferences as settings,
 };
-use navi_health::{meal::Day, weight::records::Weight};
+use navi_extensions::TodayMeal;
+use navi_health::{
+    meal::{Day, MealSlot},
+    weight::records::Weight,
+};
 
 pub(crate) fn first_use() -> bool {
     !crate::features::records::record_projection::has_records()
@@ -183,4 +187,61 @@ pub(crate) fn today_body(day: Day) -> Option<navi_extensions::TodayBody> {
             .as_ref()
             .map(|metrics| metrics.body_fat_percent),
     })
+}
+
+/// Only a habit makes an absence worth mentioning: three of the last seven days.
+pub(crate) fn missing_meal(
+    now: jiff::civil::Time,
+    logged: impl Fn(i32, MealSlot) -> bool,
+) -> Option<TodayMeal> {
+    [
+        (21, 30, MealSlot::Dinner, TodayMeal::Dinner),
+        (14, 30, MealSlot::Lunch, TodayMeal::Lunch),
+        (10, 30, MealSlot::Breakfast, TodayMeal::Breakfast),
+    ]
+    .into_iter()
+    .filter(|(hour, minute, ..)| (now.hour(), now.minute()) >= (*hour, *minute))
+    .find(|(_, _, slot, _)| !logged(0, *slot) && (1..=7).filter(|n| logged(*n, *slot)).count() >= 3)
+    .map(|(.., meal)| meal)
+}
+
+pub(crate) struct MealGap {
+    pub meal: TodayMeal,
+    pub recorded: usize,
+}
+
+pub(crate) fn meal_gap(day: Day) -> Option<MealGap> {
+    use crate::features::{
+        capture::{model::Record, workflow},
+        health::meals,
+    };
+    let log = meals::summaries_snapshot();
+    let logged = |ago, slot| {
+        log.get(&day.plus_days(-ago))
+            .is_some_and(|item| item.coverage.recorded(slot))
+    };
+    let meal = missing_meal(clock_time(), logged)?;
+    let slot = match meal {
+        TodayMeal::Breakfast => MealSlot::Breakfast,
+        TodayMeal::Lunch => MealSlot::Lunch,
+        TodayMeal::Dinner => MealSlot::Dinner,
+    };
+    if workflow::project(|drafts| {
+        drafts.iter().any(|d| {
+            d.records
+                .iter()
+                .any(|r| matches!(r,Record::Meal{slot:s,day:d,..} if *s==slot && *d==day))
+        })
+    }) {
+        return None;
+    }
+    Some(MealGap {
+        meal,
+        recorded: (1..=7).filter(|ago| logged(*ago, slot)).count(),
+    })
+}
+
+fn clock_time() -> jiff::civil::Time {
+    use crate::infrastructure::clock;
+    clock::zoned(clock::foreground_ms()).time()
 }

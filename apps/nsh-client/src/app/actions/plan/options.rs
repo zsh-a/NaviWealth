@@ -255,13 +255,16 @@ impl Setting {
             if repository::monthly_budget(tx).map_err(|_| stale())? != budget(before)? {
                 return Err(stale());
             }
-            return repository::set_monthly_budget(tx, budget(after)?).map_err(|_| stale());
+            return crate::features::finance::ledger::write_budget(tx, budget(after)?)
+                .map_err(|_| stale());
         }
         preferences::edit_in(tx, |s| {
             if self.read(s) != before {
                 return Err(stale());
             }
-            self.assign(s, after)
+            let initial = preferences::targets(s);
+            self.assign(s, after)?;
+            preferences::sync_targets(tx, initial, preferences::targets(s))
         })
     }
 }

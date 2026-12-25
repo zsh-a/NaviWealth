@@ -18,6 +18,7 @@ Paths beginning with `src/` below are relative to [the client](../apps/nsh-clien
 
 | Task | Start here | Verify |
 |---|---|---|
+| Metrics, goals and saved views | [Metric catalog](../apps/nsh-client/src/features/metrics/catalog.rs), [goals](../apps/nsh-client/src/features/goals/), [generated views](../apps/nsh-client/src/features/assistant/studio/views.rs) | [Owner flows](../apps/nsh-client/tests/assistant/personal_intelligence.rs), [Android](../apps/nsh-client/tests/ui/personal-native.test.ts) |
 | Conversation, tools or memory | [Implementation map](architecture/agent/overview.md#implementation-map), [evaluation](development/evaluation.md#change-routing) | Loopback fixtures, cancellation, approval, retrieval and replay |
 | Package or shared capability | [Authoring](../extensions/README.md), [SDK](../extensions/sdk/contracts/), [validation](../crates/navi-extensions/src/), `src/extension_host/` | Tooling, signature, grants, stale results and mixed flows |
 | File or receipt import | [Readers](../extensions/statement-importers/), [OCR](../crates/navi-ocr/), `src/platform/incoming.rs`, `src/features/import/` | Parser fixtures, duplicate review, automatic posting, Undo and Android host |

@@ -1,5 +1,6 @@
 //! Installed native packages, owner grants, lifecycle and capability registry.
 pub(crate) mod access;
+pub(crate) mod allocation_targets;
 pub(crate) mod bridge;
 pub(crate) mod capabilities;
 mod effects;
@@ -60,6 +61,22 @@ pub use crate::extension_host::{
         },
     },
 };
+
+/// Counts use visible, confirmed events in the selected owner namespace only.
+pub(crate) fn event_dates(
+    extension: &str,
+    tracker: &str,
+    from: navi_health::meal::Day,
+    to: navi_health::meal::Day,
+) -> Vec<navi_health::meal::Day> {
+    storage::events::visible_snapshot()
+        .iter()
+        .filter(|e| {
+            e.extension_id == extension && e.kind_id == tracker && (from..=to).contains(&e.day)
+        })
+        .map(|e| e.day)
+        .collect()
+}
 
 /// Local civil marks for enabled event kinds without cloning event bodies.
 pub(crate) fn event_days(
@@ -611,12 +628,15 @@ pub fn uninstall(id: &str, keep_data: bool) -> Result<(), String> {
 }
 
 fn storage(id: &str) -> Result<Map<String, Value>, String> {
-    let body: Option<String> = with_db(|c| {
-        c.query_row("SELECT body FROM ext_storage WHERE ext=?1", [id], |r| {
+    db::with(|c| storage_in(c, id)).ok_or("database unavailable")?
+}
+fn storage_in(c: &rusqlite::Connection, id: &str) -> Result<Map<String, Value>, String> {
+    let body: Option<String> = c
+        .query_row("SELECT body FROM ext_storage WHERE ext=?1", [id], |r| {
             r.get(0)
         })
         .optional()
-    })?;
+        .map_err(|e| e.to_string())?;
     body.map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
         .unwrap_or_else(|| Ok(Map::new()))
 }

@@ -553,3 +553,106 @@ fn settings_search_exports_data_only_and_reports_scope() -> Result<(), String> {
     assert_eq!(kept["full_export_ms"], full);
     Ok(())
 }
+
+#[test]
+fn restore_reopens_personal_views_without_replaying_pending_goals() -> Result<(), String> {
+    use common::provider::{Provider, Reply, send};
+
+    let source = tempfile::tempdir().unwrap();
+    let model = Provider::new(vec![
+        Reply::Tool(
+            "goals",
+            "propose_goals",
+            json!({"goals":[
+                {"reading":{"metric":"finance.spending","currency":"CNY"},"kind":"limit","cycle":"month","target":"1500"}
+            ]}),
+        ),
+        Reply::Tool(
+            "view",
+            "compose_view",
+            json!({"title":"At lunch","period":{"kind":"rolling_days","days":7},
+                "blocks":[
+                    {"kind":"metrics","readings":[{"metric":"nutrition.protein"}],"style":"trend"},
+                    {"kind":"progress","goal_id":"monthly-budget"}
+                ]
+            }),
+        ),
+        Reply::Text("Your weekly view."),
+        Reply::Tool(
+            "pause",
+            "propose_goals",
+            json!({"goals":[{"id":"monthly-budget","state":"paused"}]}),
+        ),
+    ]);
+    let mut entries = model.account();
+    entries.extend(pasta_today());
+    entries.extend(kept(PASSPHRASE));
+    let (mut app, _) = start_backup(source.path(), entries);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Set a monthly spending cap")?;
+    app.press_ready("id:goal-confirm")?;
+    app.wait_for("text:Goals saved")?;
+    send(&mut app, "Add a weekly view of my budget and protein")?;
+    app.press_ready("id:pin-view")?;
+    app.wait_for("text:Unpin from Today")?;
+    app.press_ready("id:open-live-view")?;
+    app.press_ready("id:save-live-view")?;
+    app.wait_for_gone("id:save-live-view", GONE)?;
+    app.press_ready("label:Back")?;
+    send(&mut app, "Pause my budget")?;
+    app.wait_for("id:goal-confirm")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.conversation_home()?;
+    app.call_fake(SHARE, "answer", &[json!({"action":"shared"})])?;
+    open_backup(&mut app)?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Data only".into()));
+    app.press_ready("Export backup file")?;
+    app.wait_for("text:Backup file exported")?;
+    let file = std::fs::read(&exports(source.path())[0]).unwrap();
+    drop(app);
+
+    let target = tempfile::tempdir().unwrap();
+    let (mut app, storage) = start_backup(target.path(), kept(PASSPHRASE));
+    open_backup(&mut app)?;
+    pick_backup(&mut app, file);
+    app.press_ready("Restore from file…")?;
+    app.press_ready("text:Verify backup")?;
+    app.wait_for_within("id:restore-review", Duration::from_secs(30))?;
+    app.press_ready("text:I understand the data on this phone will be replaced")?;
+    app.press_ready("text:Replace and restore")?;
+    app.wait_for_within("text:/^Backup restored/", Duration::from_secs(30))?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:today-view >> text:At lunch")?;
+    app.press_ready("id:expand-today-view")?;
+    app.wait_for("id:today-view >> text:12 g")?;
+    app.wait_for("id:view-progress >> text:/1,500/")?;
+    drop(app);
+
+    let (mut app, _) = start_backup(target.path(), storage.entries().into_iter().collect());
+    app.press_ready("label:Review")?;
+    app.press_ready("id:review-tools")?;
+    app.press_ready("id:review-views")?;
+    app.press_ready("id:saved-view")?;
+    app.wait_for("id:view-trend")?;
+    app.wait_for("id:view-progress >> text:/1,500/")?;
+    let db = rusqlite::Connection::open(database_in(target.path())).unwrap();
+    let states: String = db
+        .query_row(
+            "SELECT group_concat(json_extract(body,'$.plan.state')) FROM personal_goal_versions",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(states, "active");
+    let pending: i64 = db
+        .query_row(
+            "SELECT count(*) FROM assistant_edit_receipts WHERE status='pending'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(pending, 1);
+    assert_eq!(model.requests().len(), 4);
+    Ok(())
+}

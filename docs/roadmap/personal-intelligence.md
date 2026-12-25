@@ -1,6 +1,6 @@
 # NaviWealth 个人智能设计
 
-**状态：产品设计草案。** 本文定义下一阶段的产品行为、技术边界和验收顺序。当前可用功能见[个人助理](../guides/personal-agent.md)、[自动记账](../guides/recording.md)与[回顾](../guides/review.md)。
+**状态：首版已实现。** 本文保留产品行为、技术边界和验收场景。操作步骤见[个人助理](../guides/personal-agent.md)、[自动记账](../guides/recording.md)与[回顾](../guides/review.md)。
 
 用户说一次自己在意什么，应用就能在后续记录中选取相关事实、持续计算进度，并在值得关注时提供下一步操作。保留[四个固定标签页和一个 Personal Agent](../product.md)，不为每种能力增设入口。
 
@@ -34,20 +34,19 @@
 | 活动 | 步数、睡眠、运动次数 | 区分有效观测、缺失与重复同步 |
 | 餐食与费用 | 个人分摊、餐均费用、外卖费用、关联覆盖率 | 按用餐日和个人份额统计，区别于按付款日计算的餐饮净支出 |
 
-指标声明单位、允许的聚合方式、日期语义、筛选和分组维度、比较条件及下钻入口。首批只注册实际有调用方的指标。以下标识和结构用于说明设计，正式字段由实现及 SDK 合同维护。
+指标声明单位、允许的聚合方式、日期语义、筛选和分组维度、比较条件及下钻入口。首批只注册实际有调用方的指标。以下是 `query_metrics` 可直接使用的参数，更多示例见[工具合同](../architecture/agent/tools.md#reports-and-calculations)。
 
 ```json
 {
-  "metric": "finance.spending",
-  "period": { "kind": "current_month" },
-  "filters": { "category": "餐饮" },
+  "metrics": ["finance.spending", "dining.personal_cost"],
+  "period": "month",
+  "expense_category": "支出:餐饮",
   "currency": "CNY",
-  "group_by": "day",
-  "compare": "previous_period_to_date"
+  "group_by": "day"
 }
 ```
 
-查询支持自然周期、滚动窗口、自定义区间和历史截至日。返回实际起止日期、计算时点、带单位的值、比较基线、覆盖情况和可核对的来源。金额用整数最小货币单位，跨接口用十进制字符串传输。例：人民币 1,086 元表示为 `{"minor":"108600","currency":"CNY"}`。
+查询支持自然周期、滚动窗口、自定义区间和历史截至日。返回实际起止日期、计算时点、带单位的值、比较基线、覆盖情况和可核对的来源。金额用整数最小货币单位，跨接口用十进制字符串传输。例如人民币 1,086 元在查询结果中对应 `currency: "CNY"`、`unit: "minor"` 和 `current.value: "108600"`。
 
 分别记录数值是否可用、是否估算、覆盖是否完整、来源是否过期。只在影响判断时提示。缺少关键汇率时，不用部分资产计算配置偏差；样本不足时不显示达标率或变化结论。相同查询在相同数据版本下必须返回相同结果。
 
@@ -100,7 +99,7 @@
 
 「今天」只突出一条，其余收在待处理数量或回顾中。没有合适候选就留空。支持查看依据、处理、稍后提醒、忽略或关闭同类提示。条件解除时撤下事项并取消对应待发通知。用户忽略不等于修改目标或保存记忆。
 
-本地负责检测、排序、去重和过期。模型仅按授权解释复杂变化或提出调整方案。探索性发现默认不推送；系统通知沿用已有授权，后台模型调用必须单独启用并说明发送范围。
+本地负责检测、排序、去重和过期。模型仅按授权解释复杂变化或提出调整方案。探索性发现默认不推送；系统通知沿用已有授权，当前版本不在后台调用模型。若后续支持后台调用，必须单独启用并说明发送范围。
 
 ## Generative UI：对话保留快照，固定视图随数据更新
 
@@ -108,15 +107,17 @@
 
 首批组件包括单指标、指标组、趋势、对比、分布、排名、目标进度、明细表、洞察和操作。只组合已注册组件，不接受任意脚本、SQL、像素定位或未经注册的动作。
 
+例如，先用 `read_goals` 取得实际的蛋白质目标 ID，再填入 `compose_view` 的最后一项：
+
 ```json
 {
   "title": "饮食与体重",
   "period": { "kind": "rolling_days", "days": 30 },
   "blocks": [
-    { "type": "trend", "metric": "body.weight" },
-    { "type": "metric_group", "metrics": ["nutrition.protein", "nutrition.energy", "dining.cost_per_meal"] },
-    { "type": "comparison", "metric": "dining.personal_cost", "group_by": "delivery" },
-    { "type": "progress", "goal_id": "goal_protein" }
+    { "kind": "metrics", "style": "trend", "readings": [{"metric": "body.weight"}] },
+    { "kind": "metrics", "readings": [{"metric": "nutrition.protein"}, {"metric": "nutrition.energy"}, {"metric": "dining.cost_per_meal", "currency": "CNY"}] },
+    { "kind": "metrics", "style": "comparison", "readings": [{"metric": "dining.delivery_cost", "currency": "CNY"}, {"metric": "dining.personal_cost", "currency": "CNY", "onsite_merchant": "公司食堂"}] },
+    { "kind": "progress", "goal_id": "goal-protein" }
   ]
 }
 ```
@@ -160,5 +161,7 @@
 | P1.1 | 动态视图 | 对话生成并固定视图，离线切换周期和下钻；更新记录后固定视图刷新，历史回答不变 |
 | P1.2 | 主动助手 | 午餐缺失只出现一次，补记后撤下；忽略后不重复推送，缺少数据不误报 |
 | P1.3 | 统一体验与学习 | 重复修正可形成待确认建议；切换模型、撤权、重启和恢复备份后无越权读取或重复写入 |
+
+回归入口：[合成场景](../../apps/nsh-client/tests/assistant/personal_intelligence.rs)覆盖目标、视图、提醒与份量修正；[Android 交互](../../apps/nsh-client/tests/ui/personal-native.test.ts)覆盖离线编辑、切换周期、下钻、配置目标双向更新和修正建议；[加密恢复](../../apps/nsh-client/tests/backup_file.rs)检查已存视图、目标修订及待确认状态。
 
 先用[合成回放](../development/evaluation.md)验证工具调用、数值、召回和未确认写入，再用 Android 模拟器核对实际交互与保存结果。真实模型识别率需单独授权评测；后台通知、耗电、系统权限与升级恢复按[真机验收清单](../acceptance.md)留证。

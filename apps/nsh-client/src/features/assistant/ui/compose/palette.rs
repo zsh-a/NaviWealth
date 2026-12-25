@@ -138,7 +138,7 @@ fn suggestions(mark: char, q: &str, balances: Option<&Balances>) -> Vec<Choice> 
     ] {
         if matches(label) {
             let mut lens = work::Lens::object("period", label.into(), String::new());
-            lens.current = Some(assistant::reports::Span {
+            lens.current = Some(crate::features::metrics::Span {
                 from: today.plus_days(1 - days),
                 to: today,
             });

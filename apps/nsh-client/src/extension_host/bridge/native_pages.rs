@@ -901,7 +901,7 @@ impl NativePages {
             crate::extension_host::storage::publications::storage_changed(&extension);
             return Err("This extension setting has changed".into());
         }
-        storage.insert(key, value);
+        storage.insert(key.clone(), value);
         if serde_json::to_vec(&storage)
             .map_err(|error| error.to_string())?
             .len()
@@ -912,6 +912,13 @@ impl NativePages {
         let body = serde_json::to_string(&storage).map_err(|error| error.to_string())?;
         crate::extension_host::with_db(|connection| {
             let tx = connection.unchecked_transaction()?;
+            crate::extension_host::allocation_targets::sync_preference(
+                &tx,
+                &extension,
+                &key,
+                &expected,
+                &storage[&key],
+            )?;
             tx.execute("INSERT INTO ext_storage VALUES(?1,?2) ON CONFLICT(ext) DO UPDATE SET body=excluded.body",rusqlite::params![extension,body])?;
             crate::extension_host::append_audit(&tx, &extension, "control-changed")?;
             tx.commit()

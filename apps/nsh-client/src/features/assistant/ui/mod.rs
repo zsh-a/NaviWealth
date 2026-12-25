@@ -1268,6 +1268,7 @@ fn message_row(
                     ) => Icon::Chart,
                     Some(work::Exhibit::Portfolio(_)) => Icon::Wallet,
                     Some(work::Exhibit::Reminder(_)) => Icon::Bell,
+                    Some(work::Exhibit::Goals(_)) => Icon::Target,
                     Some(work::Exhibit::Skill(_) | work::Exhibit::SkillChange(_)) => Icon::Bolt,
                     _ => Icon::Pencil,
                 }),
@@ -1641,6 +1642,7 @@ use compose::composer;
 mod approvals;
 use approvals::pending;
 
+mod learning;
 mod saved;
 pub(crate) use saved::memories_page;
 fn delete_confirmation(

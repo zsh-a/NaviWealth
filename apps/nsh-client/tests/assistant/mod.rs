@@ -4,5 +4,6 @@ mod assistant_flow;
 mod assistant_ui;
 mod model_profiles;
 mod personal_agent;
+mod personal_intelligence;
 mod reminders;
 mod responses;

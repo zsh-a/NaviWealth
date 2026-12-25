@@ -18,7 +18,7 @@ const MAX_QUESTIONS: usize = 3;
 /// The most tap-first answers one question may offer.
 const MAX_OPTIONS: usize = 4;
 
-/// The host's actual inputs, not a model explanation. Kept only with the draft.
+/// The host’s actual inputs. The confirmed receipt retains the draft’s calculation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortionBasis {
@@ -131,6 +131,8 @@ impl Record {
         }
         for (food, grams) in estimate.foods.iter_mut().zip(&basis.original_grams) {
             food.grams = *grams;
+            // Undoing an automatic allocation is not a personal correction.
+            food.estimated_grams = Some(*grams);
         }
         *portion = None;
         true

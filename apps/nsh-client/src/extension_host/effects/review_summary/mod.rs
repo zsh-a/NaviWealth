@@ -4,6 +4,7 @@ use crate::{
     features::{
         finance::ledger as finance,
         health::{meals, wearable, weights},
+        metrics::{Calendar, ComparedCategory, ComparedFlow},
         review::{notes, review_facts::change_label},
         settings::preferences as settings,
     },
@@ -24,7 +25,7 @@ use navi_finance::{
     currency::{Currency, FxRate},
     holdings::Book,
     journal::{Source, Transaction},
-    review::{self as finance_review, FlowKind, FlowTotals},
+    review::{self as finance_review, FlowKind},
 };
 use navi_health::{
     meal::{Day, DaySummary},
@@ -189,33 +190,21 @@ struct Periods {
 }
 impl Periods {
     fn new(selection: ReviewSelection, today: Day, week_start: WeekStart) -> Self {
-        let period = selection_period(selection);
-        let days = selection_days(selection, today, week_start);
-        let previous_days = health_review::period_days_starting(
-            period,
+        let calendar = Calendar::new(
+            selection_period(selection),
             today,
-            i32::from(selection.back) + 1,
+            i32::from(selection.back),
             week_start,
         );
-        let (from, to) = (days[0], days[days.len() - 1]);
-        let (previous_from, previous_to) =
-            (previous_days[0], previous_days[previous_days.len() - 1]);
-        let full_end = match period {
-            Period::Week => from.plus_days(6),
-            Period::Month => Day(from.0.last_of_month()),
-        };
-        let comparable_to = Day(finance_review::comparison_end(
-            from.0,
-            full_end.0,
-            previous_from.0,
-            previous_to.0,
-            today.0,
-        ));
+        let current = calendar.current();
+        let previous = calendar.previous();
+        let previous_from = previous.from;
+        let previous_to = calendar.previous_days[calendar.previous_days.len() - 1];
         Self {
-            days,
-            previous_days,
-            current: (from, to),
-            previous: (previous_from, comparable_to),
+            days: calendar.days,
+            previous_days: calendar.previous_days,
+            current: (current.from, current.to),
+            previous: (previous.from, previous.to),
             previous_full: (previous_from, previous_to),
         }
     }
@@ -451,11 +440,6 @@ fn review_currency(value: Currency) -> ReviewCurrency {
     }
 }
 
-struct ComparedCategory {
-    account: String,
-    current: Option<i128>,
-    previous: Option<i128>,
-}
 impl ComparedCategory {
     fn summary(&self) -> ReviewCategory {
         ReviewCategory {
@@ -476,44 +460,7 @@ impl ComparedCategory {
     }
 }
 
-struct ComparedFlow {
-    current: FlowTotals,
-    previous: FlowTotals,
-}
 impl ComparedFlow {
-    fn categories(&self) -> Vec<ComparedCategory> {
-        let current: BTreeMap<_, _> = self
-            .current
-            .categories
-            .iter()
-            .map(|(name, amount)| (name, *amount))
-            .collect();
-        let previous: BTreeMap<_, _> = self
-            .previous
-            .categories
-            .iter()
-            .map(|(name, amount)| (name, *amount))
-            .collect();
-        // Preserve native ordering; prior-only categories follow current
-        // categories, including observed net-zero amounts.
-        self.current
-            .categories
-            .iter()
-            .map(|(name, _)| name)
-            .chain(
-                self.previous
-                    .categories
-                    .iter()
-                    .map(|(name, _)| name)
-                    .filter(|name| !current.contains_key(name)),
-            )
-            .map(|name| ComparedCategory {
-                account: name.clone(),
-                current: current.get(name).copied(),
-                previous: previous.get(name).copied(),
-            })
-            .collect()
-    }
     fn summary(&self, lang: Lang) -> ReviewFlow {
         let categories = self.categories();
         let category_count = count(categories.len());
@@ -658,13 +605,13 @@ impl FinanceSnapshot {
         previous: (Day, Day),
         kind: FlowKind,
     ) -> ComparedFlow {
-        let flow = |(from, to): (Day, Day)| {
-            finance_review::flow_in(&self.entries, from.0, to.0, selected, kind)
-        };
-        ComparedFlow {
-            current: flow(current),
-            previous: flow(previous),
-        }
+        ComparedFlow::new(
+            &self.entries,
+            selected,
+            current.into(),
+            previous.into(),
+            kind,
+        )
     }
 
     fn drivers(

@@ -1,5 +1,6 @@
 //! Owner-managed memories and explicit updates.
 use super::*;
+pub(crate) mod learning;
 pub(crate) mod model;
 mod temporal;
 use self::model::{Operation, Version};

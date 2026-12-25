@@ -81,7 +81,7 @@ fn choice(
 }
 mod skills;
 pub(super) use skills::improve_prompt;
-mod views;
+pub(crate) mod views;
 
 pub(super) fn context_bar(error: Signal<Option<String>>) -> impl IntoElement {
     let ws = assistant::reads().workspace;
@@ -1308,6 +1308,12 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 Exhibit::SkillChange(change) => {
                     skills::preview(id, change.next.clone(), Some(*change), history).into_element()
                 }
+                Exhibit::Goals(card) if card.receipt == work::CardReceipt::Dismissed => {
+                    return None;
+                }
+                Exhibit::Goals(card) => {
+                    crate::features::goals::ui::proposal(id, card, history).into_element()
+                }
                 Exhibit::View(board) => views::card(board, history).into_element(),
                 Exhibit::Portfolio(p) => reports::portfolio(*p).into_element(),
                 Exhibit::Report(r) | Exhibit::HealthOverview(r) => {
@@ -1315,7 +1321,7 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                 }
                 Exhibit::Edit(e) if e.receipt == work::EditState::Discarded => return None,
                 Exhibit::Edit(e) => edits(id, e, history).into_element(),
-                Exhibit::Reminder(c) if c.receipt == work::ReminderReceipt::Dismissed => {
+                Exhibit::Reminder(c) if c.receipt == work::CardReceipt::Dismissed => {
                     return None;
                 }
                 Exhibit::Reminder(c) => {
@@ -1386,12 +1392,15 @@ use reports::analysis;
 mod edits;
 use edits::edits;
 
-mod insights;
+pub(crate) mod insights;
 pub(crate) use insights::today_insight;
 pub(crate) use views::{can_personalize_today, today_view_row};
 /// What the owner pinned to Today.
 pub(crate) fn today_view() -> impl IntoElement {
-    view().child(views::today()).child(skills::today())
+    view()
+        .child(crate::features::goals::ui::today())
+        .child(views::today())
+        .child(skills::today())
 }
 
 fn shortcuts(items: Vec<crate::app::actions::Shortcut>) -> impl IntoElement {

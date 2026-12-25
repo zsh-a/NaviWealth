@@ -38,8 +38,6 @@ fn snapshot() -> Snapshot {
         today: "2026-12-28".parse().unwrap(),
         zh: false,
         entries: Default::default(),
-        book: Default::default(),
-        rates: Default::default(),
         meals: Default::default(),
         dining: None,
         wearable: Default::default(),
@@ -245,4 +243,92 @@ fn a_single_spike_stays_in_the_report_and_follow_up_respects_its_window() {
     assert_eq!(options.ranked(&findings, today.plus_days(3), true).len(), 1);
     options.respond(Kind::Energy, Feedback::Reset, today);
     assert!(options.rules.is_empty());
+}
+
+#[test]
+fn changed_recurring_amount_requires_a_contiguous_pattern() {
+    let mut data = snapshot();
+    let day = data.today;
+    data.entries = Arc::new(vec![
+        spend(day.plus_days(-60), "Service", 1990),
+        spend(day.plus_days(-30), "Service", 1990),
+        spend(day, "Service", 2290),
+    ]);
+    let result = data.analyze();
+    let item = result
+        .findings
+        .iter()
+        .find(|f| f.kind == Kind::ChargeChange)
+        .unwrap();
+    assert_eq!(item.evidence.len(), 3);
+    let mut data = snapshot();
+    data.entries = Arc::new(vec![
+        spend(day.plus_days(-60), "Service", 1990),
+        spend(day.plus_days(-3), "Service", 1990),
+        spend(day, "Service", 2290),
+    ]);
+    assert!(
+        data.analyze()
+            .findings
+            .iter()
+            .all(|f| f.kind != Kind::ChargeChange)
+    );
+}
+
+#[test]
+fn a_single_wallet_decline_gets_one_explanation_and_no_zero_components() {
+    let day = snapshot().today;
+    let cash = Account::new(AccountKind::Assets, "Cash").unwrap();
+    let opening = journal::opening(
+        Entry {
+            id: "opening".into(),
+            at: day.plus_days(-10).0.at(7, 0, 0, 0),
+            payee: "Opening".into(),
+            note: String::new(),
+            source: Source::Manual,
+        },
+        &cash,
+        100000,
+    )
+    .unwrap();
+    let result = AssetSnapshot {
+        today: day,
+        zh: false,
+        book: Default::default(),
+        rates: Default::default(),
+        entries: Arc::new(vec![opening, spend(day, "Lunch", 2400)]),
+    }
+    .analyze();
+    assert!(!result.findings.iter().any(|f| f.kind == Kind::Balance));
+    let net = result
+        .findings
+        .iter()
+        .find(|f| f.kind == Kind::Worth)
+        .unwrap();
+    assert!(net.basis.contains("Net savings"));
+    assert!(!net.basis.contains("FX"));
+}
+
+#[test]
+fn ignoring_a_closed_day_suppresses_that_revision_on_the_day_it_is_shown() {
+    let mut opts = Options::default();
+    let day = snapshot().today;
+    let yesterday = day.plus_days(-1);
+    let item = Finding {
+        kind: Kind::Goal,
+        notice: true,
+        title: "Protein".into(),
+        detail: String::new(),
+        basis: String::new(),
+        evidence: vec![],
+        target: Target::Goal {
+            id: "goal-protein".into(),
+            revision: 1,
+            from: yesterday,
+            through: yesterday,
+        },
+    };
+    opts.defer(&item, day, 10, true);
+    assert!(opts.quiet[&item.key()].active(day, 11));
+    assert!(!opts.quiet[&item.key()].active(day.plus_days(1), 11));
 }

@@ -87,6 +87,38 @@ pub(super) fn menu(
                         source.version
                     )
                 }
+                ContextSource::RecordRange(span) => {
+                    format!("{} · {}", copy("Records", "记录"), span.label())
+                }
+                ContextSource::Metrics { span, metrics } => format!(
+                    "{} · {}",
+                    span.label(),
+                    metrics
+                        .iter()
+                        .map(|m| m.title())
+                        .collect::<Vec<_>>()
+                        .join("、")
+                ),
+                ContextSource::Insights(day) => {
+                    format!("{} · {day}", copy("Local insights", "本机洞察"))
+                }
+                ContextSource::Goal { id, revision } => {
+                    let Some(goal) = crate::features::goals::all().ok().and_then(|goals| {
+                        goals
+                            .into_iter()
+                            .find(|g| &g.id == id && g.revision == *revision)
+                    }) else {
+                        continue;
+                    };
+                    if !goal.plan.active(clock::today()) || !goal.plan.spec.available() {
+                        continue;
+                    }
+                    format!(
+                        "{} · {} · v{revision}",
+                        copy("Goal", "目标"),
+                        goal.plan.label()
+                    )
+                }
                 ContextSource::Records(kind, day) => {
                     format!("{} · {} · {day}", copy("Checked", "已查询"), kind.label())
                 }

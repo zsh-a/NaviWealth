@@ -9,6 +9,7 @@ pub(crate) const STORES: &[Store] = &[
     features::review::notes::STORE,
     features::reminders::STORE,
     features::dining::STORE,
+    features::goals::STORE,
     features::settings::preferences::STORE,
     features::capture::workflow::STORE,
     features::import::statement_import::STORE,

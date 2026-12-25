@@ -864,7 +864,7 @@ fn commit_in(
                     return Err("duplicate budget".into());
                 }
                 undo.budget = Some((repository::monthly_budget(&tx)?, *monthly));
-                repository::set_monthly_budget(&tx, *monthly)?;
+                finance::write_budget(&tx, *monthly)?;
             }
             Record::Note { day, text } => {
                 if !crate::features::review::notes::valid(text) {
@@ -958,7 +958,7 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
         if repository::monthly_budget(&tx)? != after {
             return Err("budget changed".into());
         }
-        repository::set_monthly_budget(&tx, before)?;
+        finance::write_budget(&tx, before)?;
     }
     if dependent_checks(&tx, &receipt.balance_days)? != receipt.balance_checks {
         return Err("a subsequent balance check depends on this batch".into());

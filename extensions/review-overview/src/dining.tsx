@@ -1,3 +1,4 @@
+import { DesignGoalAction } from "naviwealth/native";
 import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
@@ -94,6 +95,7 @@ export function DiningStory(props: {
           <Footnote>
             {tr("按用餐日统计。原付款先按人数、再按关联餐食均分，不扣退款。未关联的餐食不计入。")}
           </Footnote>
+          <DesignGoalAction metric="dining.personal_cost" currency={props.selection.currency} />
           <Rows topHairline items={model().rows} />
           <DesignText variant="headline">{tr("按日核对")}</DesignText>
           <Rows items={model().links} />

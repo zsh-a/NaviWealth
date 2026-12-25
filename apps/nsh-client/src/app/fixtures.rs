@@ -287,3 +287,154 @@ pub(super) fn seed_meal_payment() {
     workflow::put(draft).unwrap();
     assistant::ui::open_capture_session(&id).unwrap();
 }
+
+/// A week of actual postings with the paired, confirmed lunches supplied
+/// by the renderer test. The learning flow must use the same links as Review.
+#[cfg(debug_assertions)]
+fn lunch_week() -> Result<(), String> {
+    use crate::features::{
+        dining::PaymentProposal,
+        health::{meals, weights},
+    };
+    use crate::infrastructure::database;
+    use navi_finance::{
+        account::{Account, defaults},
+        journal::{self, Entry, Source},
+    };
+    let day = clock::today();
+    let cash = Account::parse("资产:日常钱包").unwrap();
+    let entry = |id: &str, offset: i32, hour: i8, payee: &str| Entry {
+        id: id.to_owned(),
+        at: day.plus_days(-offset).0.at(hour, 0, 0, 0),
+        payee: payee.to_owned(),
+        note: String::new(),
+        source: Source::Manual,
+    };
+    finance::save(
+        journal::opening(entry("opening", 15, 8, "期初余额"), &cash, 2_856_000).unwrap(),
+    )?;
+    for (offset, payee, category, minor) in [
+        (0, "晨光咖啡", "餐饮", 2200),
+        (1, "书店", "购物", 8600),
+        (3, "花店", "购物", 6400),
+        (5, "地铁", "交通", 2800),
+    ] {
+        finance::save(
+            journal::spend(
+                entry(payee, offset, 10, payee),
+                &cash,
+                &defaults::expense(category),
+                minor,
+            )
+            .unwrap(),
+        )?;
+    }
+    let meals = meals::snapshot();
+    for (offset, minor) in [3800, 2000, 1600, 2400, 1800, 1800, 2100]
+        .into_iter()
+        .enumerate()
+    {
+        let meal = meals
+            .iter()
+            .find(|meal| meal.day == day.plus_days(-(offset as i32)))
+            .ok_or("missing test lunch")?;
+        let id = format!("lunch-{offset}");
+        finance::save(
+            journal::spend(
+                entry(&id, offset as i32, 12, "公司食堂"),
+                &cash,
+                &defaults::expense("餐饮"),
+                minor,
+            )
+            .unwrap(),
+        )?;
+        let payment = PaymentProposal::prepare(&id, 1, false)?;
+        database::with(|c| {
+            let tx = c.unchecked_transaction()?;
+            payment.link(&tx, &meal.id)?;
+            tx.commit()
+        })
+        .ok_or("database unavailable")?
+        .map_err(|e| e.to_string())?;
+    }
+    for (days, kg) in [(6, 66.8), (4, 66.6), (2, 66.5), (0, 66.3)] {
+        assert!(weights::set(day.plus_days(-days), kg));
+    }
+    Ok(())
+}
+
+#[cfg(debug_assertions)]
+pub(super) fn seed_lunch_draft() -> Result<(), String> {
+    use crate::features::{
+        assistant,
+        capture::{record_proposal, workflow},
+    };
+    use navi_finance::{
+        account::Account,
+        journal::{self, Entry, Source},
+    };
+    let cash = Account::parse("资产:日常钱包").unwrap();
+    let opening = Entry {
+        id: "opening".into(),
+        at: clock::today().plus_days(-15).0.at(8, 0, 0, 0),
+        payee: "期初余额".into(),
+        note: String::new(),
+        source: Source::Manual,
+    };
+    finance::save(journal::opening(opening, &cash, 2_856_000).unwrap())?;
+    use crate::features::goals;
+    let targets = goals::tools::proposal(&serde_json::json!({"goals":[protein_goal()]}))?;
+    for target in targets {
+        goals::manual(target)?;
+    }
+    let mut draft = workflow::new();
+    let text = "午餐 36 元，吃了一碗番茄牛肉面。";
+    let proposal = serde_json::json!({"text":text,"records":[
+        {"kind":"money","day":clock::today(),"money":{
+            "kind":"expense","amount":"36.00","currency":"CNY","payee":"午餐","note":"",
+            "account":"资产:日常钱包","other_account":null,"category":"支出:餐饮","time":null
+        }},
+        {"kind":"meal","day":clock::today(),"slot":"lunch","meal":{
+            "title":"番茄牛肉面",
+            "foods":[{"name":"番茄牛肉面","grams":400,"per_100g":{"kcal":150,"protein":8,"carbs":20,"fat":4}}]
+        }}
+    ]});
+    record_proposal::apply_with_images(&proposal, &mut draft, &[], text)?;
+    let id = draft.id.clone();
+    workflow::put(draft)?;
+    assistant::ui::open_capture_session(&id)
+}
+
+#[cfg(debug_assertions)]
+fn protein_goal() -> serde_json::Value {
+    serde_json::json!({"reading":{"metric":"nutrition.protein"},"kind":"minimum","cycle":"day","target":"130"})
+}
+
+#[cfg(debug_assertions)]
+pub(super) fn seed_personal() -> Result<(), String> {
+    use crate::features::{
+        assistant::studio::{self, views},
+        goals,
+    };
+    use serde_json::json;
+    lunch_week()?;
+    let changes = goals::tools::proposal(&json!({"goals":[
+        protein_goal(),
+        {"reading":{"metric":"dining.personal_cost","currency":"CNY"},"kind":"limit","cycle":"month","target":"1500"},
+        {"reading":{"metric":"body.weight"},"kind":"reach","cycle":"once","target":"63","deadline":clock::today().plus_days(90)}
+    ]}))?;
+    let protein = changes[0].after.id.clone();
+    for change in changes {
+        goals::manual(change)?;
+    }
+    let layout: views::Layout = serde_json::from_value(json!({"title":"饮食与体重","period":{"kind":"rolling_days","days":7},"blocks":[
+        {"kind":"metrics","style":"trend","readings":[{"metric":"nutrition.energy"}]},
+        {"kind":"metrics","readings":[{"metric":"body.weight"},{"metric":"dining.cost_per_meal","currency":"CNY"}]},
+        {"kind":"progress","goal_id":protein},
+        {"kind":"metrics","style":"table","readings":[{"metric":"nutrition.protein"}]}
+    ]})).map_err(|e|e.to_string())?;
+    studio::configure(|w| {
+        w.today_view = Some(layout.clone());
+        w.saved_views.push(layout);
+    })
+}

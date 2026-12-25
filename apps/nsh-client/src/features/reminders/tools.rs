@@ -143,7 +143,11 @@ pub(super) fn draft(
     if before.is_none() && rows.iter().filter(|r| r.state != State::Done).count() >= MAX_ACTIVE {
         return Err("too_many_reminders".into());
     }
-    if let Some(condition) = &rule.condition
+    if let Some(id) = rule.goal_id() {
+        if data.goal(id).is_none() {
+            return Err("goal_changed".into());
+        }
+    } else if let Some(condition) = &rule.condition
         && let Err(reason) = data.holds(condition, data.now)
         && past(&rule, data).is_none_or(|p| p.known == 0)
     {
@@ -199,7 +203,7 @@ pub(crate) fn schema() -> Value {
                 "days":{"type":"array","items":{"type":"integer","minimum":1,"maximum":7},"description":"Ascending, Monday is 1."},
                 "day":{"type":"integer","minimum":1,"maximum":31}
             }},
-            "condition":{"oneOf":[compare,group(inner.clone()),streak(json!({"oneOf":[compare,group(compare.clone())]}))]},
+            "condition":{"oneOf":[{"type":"object","additionalProperties":false,"required":["kind","goal_id"],"description":"Only when currently outside a confirmed active goal. Follow the current setting; never notify on unavailable readings. Rechecked locally, no future measurements assumed.","properties":{"kind":{"type":"string","enum":["goal"]},"goal_id":{"type":"string","description":"ID from read_goals."}}},compare,group(inner.clone()),streak(json!({"oneOf":[compare,group(compare.clone())]}))]},
             "once":{"type":"boolean"},
             "until":{"type":"string","description":"Last day, YYYY-MM-DD."},
             "silent":{"type":"boolean","description":"Keep inside the app without a system notification."}

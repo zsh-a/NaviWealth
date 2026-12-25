@@ -11,6 +11,7 @@ struct Visits {
     prior: usize,
     last_month: usize,
     amounts: BTreeMap<i128, Vec<Day>>,
+    payments: Vec<(Day, i128)>,
 }
 
 impl Snapshot {
@@ -78,6 +79,7 @@ impl Snapshot {
             v.prior += usize::from((7..14).contains(&age));
             v.last_month += usize::from((1..=28).contains(&age));
             v.amounts.entry(net).or_default().push(day);
+            v.payments.push((day, net));
         }
         let recent = format!("{} – {}", today.plus_days(-6), today);
         if let Some((name, v)) = visits
@@ -236,6 +238,48 @@ impl Snapshot {
                 ),
             });
         }
+        // Report the observed price change, not a claim that the merchant
+        // has a subscription. Only contiguous, same-cadence visits qualify.
+        for (name, v) in &visits {
+            let [.., (a, first), (b, second), (c, last)] = v.payments.as_slice() else {
+                continue;
+            };
+            if first != second
+                || second == last
+                || today.days_since(*c) >= 7
+                || !super::super::explain::regular(&[*a, *b, *c])
+            {
+                continue;
+            }
+            out.findings.push(Finding {
+                kind: Kind::ChargeChange,
+                notice: true,
+                title: format!(
+                    "{} · {name}",
+                    say("Recurring amount changed", "周期付款金额有变化")
+                ),
+                detail: format!("{} → {}", money(*second), money(*last)),
+                basis: say(
+                    "Three purchases at a similar interval. Check the receipts.",
+                    "同一商户连续三次付款间隔相近，请核对账单。",
+                )
+                .into(),
+                evidence: vec![
+                    (*c, money(*last)),
+                    (*b, money(*second)),
+                    (*a, money(*first)),
+                ],
+                target: self.report(
+                    Dimension::Day,
+                    today,
+                    100,
+                    Spending {
+                        merchant: Some(name.to_string()),
+                        ..Default::default()
+                    },
+                ),
+            });
+        }
         let recurring = visits
             .iter()
             .flat_map(|(name, v)| v.amounts.iter().map(move |(amt, days)| (*name, *amt, days)))
@@ -275,10 +319,11 @@ impl Snapshot {
                 ),
             });
         }
-        self.closings(out);
     }
+}
 
-    fn closings(&self, out: &mut Overview) {
+impl AssetSnapshot {
+    pub(super) fn closings(&self, out: &mut Overview) {
         let end = self.today;
         let start = end.plus_days(-7);
         let n = self.entries.partition_point(|t| t.at.date() <= start.0);
@@ -286,6 +331,11 @@ impl Snapshot {
             return;
         }
         let period = format!("{start} → {end}");
+        let worth =
+            match attribution::attribute(&self.book, &self.entries, &self.rates, start.0, end.0) {
+                Ok(Outcome::Complete(a)) if a.start > 0 && a.change() != 0 => Some(a),
+                _ => None,
+            };
         let m = self.entries.partition_point(|t| t.at.date() <= end.0);
         if let (Ok(before), Ok(after)) = (
             journal::own_balances_checked(&self.entries[..n]),
@@ -302,7 +352,14 @@ impl Snapshot {
                     i128::from(*after.get(acc).unwrap_or(&0)),
                 )
             })
-            .filter(|(_, a, b)| a > b)
+            .filter(|(account, a, b)| {
+                a > b
+                // When this account is the whole balance sheet, the net-worth
+                // breakdown already explains the same movement.
+                && !worth.as_ref().is_some_and(|w| i128::from(w.start)==*a && i128::from(w.end)==*b)
+                && !out.findings.iter().any(|f|f.kind == Kind::Shortfall &&
+                    matches!(&f.target,Target::Account(id) if id==account.as_str()))
+            })
             .max_by_key(|(_, a, b)| a - b)
         {
             out.findings.push(Finding {
@@ -318,11 +375,25 @@ impl Snapshot {
                 target: Target::Account(account.to_string()),
             });
         }
-        if let Ok(Outcome::Complete(a)) =
-            attribution::attribute(&self.book, &self.entries, &self.rates, start.0, end.0)
-            && a.start > 0
-            && a.change() != 0
-        {
+        if let Some(a) = worth {
+            let breakdown = [
+                (
+                    self.words("Net savings", "收支结余"),
+                    i128::from(a.income) + i128::from(a.spending),
+                ),
+                (
+                    self.words("Investment", "投资盈亏"),
+                    i128::from(a.investment),
+                ),
+                (self.words("FX", "汇率"), i128::from(a.exchange)),
+                (self.words("Opening", "期初"), i128::from(a.openings)),
+                (self.words("Adjustments", "调整"), i128::from(a.adjustments)),
+            ]
+            .into_iter()
+            .filter(|(_, n)| *n != 0)
+            .map(|(title, n)| format!("{title} {}", delta(n)))
+            .collect::<Vec<_>>()
+            .join(" · ");
             out.findings.push(Finding {
                 kind: Kind::Worth,
                 notice: false,
@@ -332,13 +403,7 @@ impl Snapshot {
                     delta(a.change().into())
                 ),
                 detail: format!("{} → {}", money(a.start.into()), money(a.end.into())),
-                basis: format!(
-                    "{period} · {}",
-                    self.words(
-                        "Local closing valuations; missing prices use cost.",
-                        "本机收盘估值，缺少报价时按成本计。"
-                    )
-                ),
+                basis: format!("{period}\n{breakdown}"),
                 evidence: vec![],
                 target: Target::Assets,
             });

@@ -68,6 +68,9 @@ impl Favorite {
                 .iter()
                 .map(|food| Food {
                     id: food_id(),
+                    // This is the new serving's starting point. Reusing one
+                    // correction is not a series of independent corrections.
+                    estimated_grams: food.estimated_grams.map(|_| food.grams),
                     ..food.clone()
                 })
                 .collect(),
@@ -188,6 +191,17 @@ mod tests {
         assert_eq!(logged.foods[0].id, 99, "foods get fresh ids");
         assert_eq!(logged.foods[0].grams, 50.0);
         assert_eq!(logged.model.as_deref(), Some("vision-1"));
+        assert!(logged.is_valid());
+    }
+
+    #[test]
+    fn logging_an_adjusted_favorite_starts_from_the_accepted_serving() {
+        let mut source = meal();
+        source.foods[0].estimated_grams = Some(100.);
+        let favorite = Favorite::from_meal(&source, "f1".into(), 20);
+        let logged = favorite.to_meal("m2".into(), source.day, MealSlot::Lunch, 30, || 99);
+        assert_eq!(logged.foods[0].estimated_grams, Some(50.));
+        assert_eq!(favorite.foods[0].estimated_grams, Some(100.));
         assert!(logged.is_valid());
     }
 

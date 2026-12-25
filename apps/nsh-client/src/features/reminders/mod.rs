@@ -276,12 +276,22 @@ pub(crate) struct Due {
 /// Today's unanswered reminders, latest first and one per rule (tracked).
 pub(crate) fn outstanding() -> Vec<Due> {
     let today = clock::today().0;
+    let current = std::cell::OnceCell::new();
     let mut due: Vec<_> = all()
         .into_iter()
         .filter(|r| r.state != State::Paused && r.muted_on != Some(today))
         .filter_map(|r| {
             let last = history(&r.id).into_iter().next()?;
-            (last.state == "shown" && last.at.date() == today).then(|| Due {
+            if last.state != "shown" || last.at.date() != today {
+                return None;
+            }
+            if let Some(condition) = &r.rule.condition {
+                let data = current.get_or_init(Data::capture);
+                if data.holds(condition, data.now) != Ok(true) {
+                    return None;
+                }
+            }
+            Some(Due {
                 title: r.rule.heading(),
                 id: r.id,
                 at: last.at,
@@ -331,29 +341,39 @@ fn check(
     let mut urgent = Vec::new();
     for row in rows.iter_mut().filter(|r| r.state != State::Done) {
         let timed = row.rule.when.time().is_some();
-        if !timed
-            && let Some(condition) = &row.rule.condition
-            // A missing observation neither fires nor re-arms a rule.
-            && let Ok(matched) = data.holds(condition, now)
-            && matched != row.matched
-        {
-            row.matched = matched;
-            tx.execute(
-                "UPDATE reminders SET matched=?2 WHERE id=?1",
-                params![row.id, matched],
-            )?;
-            if matched && row.awake(now.date()) {
-                let at = schedule::after_quiet(second);
-                let notice = schedule::notice(row, data, now, at);
+        if !timed && let Some(condition) = &row.rule.condition {
+            let result = data.holds(condition, now);
+            // A resolved condition must not speak later just because it
+            // originally crossed during quiet hours.
+            if result != Ok(true) {
+                moved |= tx.execute(
+                    "DELETE FROM reminder_events WHERE reminder=?1 AND state='planned'",
+                    [&row.id],
+                )? > 0;
+            }
+            // Missing data does not re-arm a rule.
+            if let Ok(matched) = result
+                && matched != row.matched
+            {
+                row.matched = matched;
                 tx.execute(
-                    "INSERT OR IGNORE INTO reminder_events(reminder,at,state,text) VALUES(?1,?2,?3,?4)",
-                    params![row.id, at.to_string(), if at > second { "planned" } else { "shown" }, notice.text],
+                    "UPDATE reminders SET matched=?2 WHERE id=?1",
+                    params![row.id, matched],
                 )?;
-                if at == second {
-                    urgent.push(notice);
+                if matched && row.awake(now.date()) {
+                    let at = schedule::after_quiet(second);
+                    let notice = schedule::notice(row, data, now, at);
+                    let state = if at > second { "planned" } else { "shown" };
+                    tx.execute(
+                        "INSERT OR IGNORE INTO reminder_events(reminder,at,state,text) VALUES(?1,?2,?3,?4)",
+                        params![row.id, at.to_string(), state, notice.text],
+                    )?;
+                    if at == second {
+                        urgent.push(notice);
+                        spoke.insert(row.id.clone());
+                    }
+                    moved = true;
                 }
-                spoke.insert(row.id.clone());
-                moved = true;
             }
         }
         let over = row.rule.until.is_some_and(|d| d < now.date())
@@ -440,10 +460,16 @@ fn answered(c: &Connection, log: &[Answer]) -> rusqlite::Result<bool> {
     Ok(moved > 0)
 }
 
-fn deliver(rows: &[Reminder], notices: Vec<Notice>) {
+fn deliver(rows: &[Reminder], notices: Vec<Notice>, data: Option<&Data>) {
     let live: HashSet<&str> = rows
         .iter()
-        .filter(|r| r.state != State::Paused)
+        .filter(|r| {
+            r.state != State::Paused
+                && r.rule
+                    .condition
+                    .as_ref()
+                    .is_none_or(|c| data.is_some_and(|d| d.holds(c, d.now) == Ok(true)))
+        })
         .map(|r| r.id.as_str())
         .collect();
     let plan = json!({
@@ -479,13 +505,22 @@ fn watch() {
             // Clear Android's plan once, then cost nothing until a rule exists.
             if !idle.get() {
                 idle.set(true);
-                untracked(|| deliver(&rows, Vec::new()));
+                untracked(|| deliver(&rows, Vec::new(), None));
             }
             return;
         }
         idle.set(false);
         clock::today();
         let data = Data::capture();
+        // Subscribe to the current goal (including its provider, dates and
+        // revisions) before entering the non-reactive write transaction.
+        for id in rows
+            .iter()
+            .filter(|r| r.state == State::On)
+            .filter_map(|r| r.rule.goal_id())
+        {
+            data.goal(id);
+        }
         let result = untracked(|| db::with(|c| check(c, &mut rows, &data)));
         let Some(Ok((notices, moved))) = result else {
             log::error!("reminders: the check was not saved");
@@ -501,7 +536,7 @@ fn watch() {
             let timeout = set_timeout(Duration::from_secs(wait), changed);
             cleanup(move || timeout.cancel());
         }
-        untracked(|| deliver(&rows, notices));
+        untracked(|| deliver(&rows, notices, Some(&data)));
         if moved {
             tasks::spawn_app(async { changed() });
         }
@@ -536,6 +571,27 @@ pub(crate) fn apply_change(
     }
     match target {
         Some(row) => {
+            if row.state == State::On
+                && let Some(id) = row.rule.goal_id()
+            {
+                if data.goal(id).is_none() {
+                    return Err(copy("The goal is not active.", "目标未启用。"));
+                }
+                if load(tx)
+                    .map_err(|_| "assistant_storage")?
+                    .iter()
+                    .any(|other| {
+                        other.id != row.id
+                            && other.state == State::On
+                            && other.rule.goal_id() == Some(id)
+                    })
+                {
+                    return Err(copy(
+                        "This goal already has a reminder.",
+                        "这个目标已有提醒。",
+                    ));
+                }
+            }
             if row.state != State::Done
                 && expected.as_ref().is_none_or(|old| old.state == State::Done)
                 && load(tx)

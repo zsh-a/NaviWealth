@@ -5,7 +5,7 @@ use super::{
     upcoming,
 };
 use crate::{
-    features::assistant::{self, studio, studio::ReminderReceipt as Receipt},
+    features::assistant::{self, studio, studio::CardReceipt as Receipt},
     i18n::catalog::copy,
     infrastructure::{clock, database as db, tasks},
     ui::{
@@ -108,6 +108,82 @@ fn offer(title: &str, when: When, condition: Condition) -> Rule {
         until: None,
         silent: false,
     }
+}
+
+fn preview(rule: Rule) {
+    match studio::offer_reminder(rule) {
+        Ok(()) => crate::shell::nav::push(crate::shell::nav::Route::Assistant),
+        Err(reason) => show_toast(reason, None),
+    }
+}
+
+pub(crate) fn goal_action(goal: &crate::features::goals::Goal) -> impl IntoElement + use<> {
+    let id = goal.id.clone();
+    let title = goal.plan.label().chars().take(40).collect::<String>();
+    dynamic(move || {
+        let id = id.clone();
+        let title = title.clone();
+        let exists = all()
+            .iter()
+            .any(|r| r.state != State::Done && r.rule.goal_id() == Some(&id));
+        Btn::link()
+            .icon(Icon::Bell)
+            .label(move || {
+                if exists {
+                    copy("Manage reminder", "管理提醒")
+                } else {
+                    copy("Set a reminder", "设置提醒")
+                }
+                .into()
+            })
+            .disabled(assistant::busy)
+            .on_press(move || {
+                if exists {
+                    open()
+                } else {
+                    preview(offer(
+                        &title,
+                        When::Daily {
+                            time: time_of(21, 0),
+                        },
+                        Condition::Goal {
+                            goal_id: id.clone(),
+                        },
+                    ));
+                }
+            })
+            .test_id("goal-reminder")
+    })
+}
+
+pub(crate) fn meal_action(meal: navi_extensions::TodayMeal) -> impl IntoElement {
+    use navi_extensions::TodayMeal::*;
+    use navi_health::meal::MealSlot;
+    let (slot, title, hour) = match meal {
+        Breakfast => (MealSlot::Breakfast, copy("Log breakfast", "记一下早餐"), 10),
+        Lunch => (MealSlot::Lunch, copy("Log lunch", "记一下午餐"), 14),
+        Dinner => (MealSlot::Dinner, copy("Log dinner", "记一下晚餐"), 21),
+    };
+    Btn::link()
+        .label(|| copy("Daily reminder", "每天提醒").into())
+        .disabled(assistant::busy)
+        .on_press(move || {
+            preview(offer(
+                title,
+                When::Daily {
+                    time: time_of(hour, 30),
+                },
+                compare(
+                    Value::Meals {
+                        period: Period::Today,
+                        slot: Some(slot),
+                    },
+                    Op::Eq,
+                    "0",
+                ),
+            ));
+        })
+        .test_id("remind-missing-meal")
 }
 
 fn holding_offers(security: &Security) -> Vec<Rule> {

@@ -10,8 +10,8 @@ use crate::{
     },
     infrastructure::clock,
 };
-use navi_extensions::{TodayMeal, TodayNutrition, TodaySummary, TodayWearable, WearableDayInput};
-use navi_health::meal::{Day, MealSlot};
+use navi_extensions::{TodayNutrition, TodaySummary, TodayWearable, WearableDayInput};
+use navi_health::meal::Day;
 
 use std::sync::Arc;
 
@@ -70,11 +70,7 @@ impl TodaySnapshot {
             spending_count: 0,
             spending: Vec::new(),
             nutrition,
-            missing_meal: missing_meal(clock::zoned(clock::now_ms()).time(), |ago, slot| {
-                meals::on(day.plus_days(-ago))
-                    .iter()
-                    .any(|meal| meal.slot == slot)
-            }),
+            missing_meal: today::meal_gap(day).map(|gap| gap.meal),
             goal_kcal: settings::goal(),
             body: today::today_body(day),
             garmin: TodayWearable {
@@ -122,22 +118,6 @@ impl TodaySnapshot {
     }
 }
 
-/// Only a habit makes an absence worth mentioning: three of the last seven days.
-fn missing_meal(
-    now: jiff::civil::Time,
-    logged: impl Fn(i32, MealSlot) -> bool,
-) -> Option<TodayMeal> {
-    [
-        (21, 30, MealSlot::Dinner, TodayMeal::Dinner),
-        (14, 30, MealSlot::Lunch, TodayMeal::Lunch),
-        (10, 30, MealSlot::Breakfast, TodayMeal::Breakfast),
-    ]
-    .into_iter()
-    .filter(|(hour, minute, ..)| (now.hour(), now.minute()) >= (*hour, *minute))
-    .find(|(_, _, slot, _)| !logged(0, *slot) && (1..=7).filter(|n| logged(*n, *slot)).count() >= 3)
-    .map(|(.., meal)| meal)
-}
-
 #[cfg(test)]
 fn snapshot() -> TodaySummary {
     let mut captured = TodaySnapshot::current();
@@ -157,11 +137,13 @@ mod tests {
         infrastructure::{database as db, tasks},
     };
     use navi_extensions::RecordDaySpending;
+    use navi_extensions::TodayMeal;
     use navi_finance::{
         account::{Account, AccountKind},
         currency::Currency,
         journal::{self, Entry, Source},
     };
+    use navi_health::meal::MealSlot;
     use navi_health::{
         bodycomp::BodyMetrics,
         meal::Meal,
@@ -171,6 +153,7 @@ mod tests {
     use nsh_core::prelude::*;
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
+    use today::missing_meal;
 
     fn at(day: Day) -> i64 {
         day.0

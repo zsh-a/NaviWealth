@@ -17,7 +17,7 @@ NaviWealth 把收支、餐食和体重放在同一条时间线上。付款后可
 <p align="center">
   <a href="docs/assets/readme/today.png"><img src="docs/assets/readme/today.png" width="31%" alt="今天：两笔支出共 60 元，一餐 644 千卡"></a>
   <a href="docs/assets/readme/records.png"><img src="docs/assets/readme/records.png" width="31%" alt="记录：按日期查看支出、体重和餐食"></a>
-  <a href="docs/assets/readme/review.png"><img src="docs/assets/readme/review.png" width="31%" alt="本周支出 334 元，日均摄入 732 千卡，体重 68.6 千克"></a>
+  <a href="docs/assets/readme/review.png"><img src="docs/assets/readme/review.png" width="31%" alt="本周支出 334 元，6 餐关联付款，个人餐费 134 元"></a>
 </p>
 
 [1.0.6](https://github.com/zsh-a/NaviWealth/releases/tag/nsh-v1.0.6) 起，可以在「设置 → 外观」切换[视觉效果](docs/guides/getting-started.md#选择视觉效果)：选「简洁」用实色背景，选「磨砂」保留毛玻璃，默认的「通透」还会增加高光和折射。
@@ -30,12 +30,13 @@ NaviWealth 把收支、餐食和体重放在同一条时间线上。付款后可
 - **[修改记录](docs/guides/recording.md#修改一条记录)**　在「今天」或「记录」左滑或长按一条记录，直接展开可用操作。
 - **[核对资产](docs/guides/assets.md)**　查看余额、负债和持仓，分清净资产变化来自收支还是行情。给别人看概览时，点眼睛图标就能隐藏金额。
 - **[回顾这一周](docs/guides/review.md)**　点日期跳到想看的周或月，从图表打开某天的明细。还可以引用周报追问：「餐饮多花了钱，是次数多了，还是每次更贵了？」
+- **[跟踪目标](docs/guides/review.md#设定和调整目标)**　在「回顾 → ··· → 我的目标」设置餐费上限或蛋白质目标。也可以让助理生成视图，确认后固定到「今天」，以后离线查看。
 
 <details>
 <summary>查看个人助理、资产和扩展管理</summary>
 
 <p align="center">
-  <a href="docs/assets/readme/assistant.png"><img src="docs/assets/readme/assistant.png" width="31%" alt="待确认的 36 元午餐卡片，日常钱包为推断账户"></a>
+  <a href="docs/assets/readme/assistant.png"><img src="docs/assets/readme/assistant.png" width="31%" alt="待确认的 36 元午餐和番茄牛肉面，预览保存后蛋白质 32 克，日常钱包为推断账户"></a>
   <a href="docs/assets/readme/assets.png"><img src="docs/assets/readme/assets.png" width="31%" alt="净资产走势与日常钱包余额"></a>
   <a href="docs/assets/readme/extensions.png"><img src="docs/assets/readme/extensions.png" width="31%" alt="已安装页面直接列出六项内置功能"></a>
 </p>

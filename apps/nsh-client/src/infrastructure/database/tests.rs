@@ -3342,3 +3342,65 @@ fn condition_alerts_become_reminders_with_their_history() {
         "alert-12026-12-01T00:00:00,alert-32026-12-02T00:00:00"
     );
 }
+
+#[test]
+fn personal_goals_migrate_and_reject_invalid_history_before_restore() {
+    use crate::features::goals::{Goal, Native};
+    let mut source = navi_storage::memory(&MIGRATIONS[..18]).unwrap();
+    navi_finance::repository::set_monthly_budget(&source, Some(150_000)).unwrap();
+    migrate(&mut source).unwrap();
+    let dest = memory_for_tests();
+    let id = Native::Budget.id();
+    let goal = Goal {
+        id: id.clone(),
+        revision: 1,
+        effective: Some("2026-11-30".parse().unwrap()),
+        plan: Native::Budget.plan(150_000),
+    };
+    let raw = serde_json::to_string(&goal).unwrap();
+    source
+        .execute(
+            "INSERT INTO personal_goal_versions VALUES(?1,1,?2)",
+            [&id, &raw],
+        )
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("goals.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    restore_file(&dest, &path).unwrap();
+    let body = || {
+        dest.query_row(
+            "SELECT body FROM personal_goal_versions WHERE goal_id=?1",
+            [&id],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(body(), raw);
+    assert_eq!(
+        navi_finance::repository::monthly_budget(&dest).unwrap(),
+        Some(150_000)
+    );
+    let tampered = Connection::open(&path).unwrap();
+    tampered
+        .execute(
+            "UPDATE personal_goal_versions SET body=json_set(body,'$.plan.value',-1)",
+            [],
+        )
+        .unwrap();
+    navi_finance::repository::set_monthly_budget(&dest, Some(123_400)).unwrap();
+    assert!(restore_file(&dest, &path).is_err());
+    assert_eq!(body(), raw);
+    assert_eq!(
+        navi_finance::repository::monthly_budget(&dest).unwrap(),
+        Some(123_400)
+    );
+    tampered
+        .execute(
+            "UPDATE personal_goal_versions SET revision=3,body=json_set(?1,'$.revision',3)",
+            [raw.as_str()],
+        )
+        .unwrap();
+    assert!(restore_file(&dest, &path).is_err());
+    assert_eq!(body(), raw);
+}

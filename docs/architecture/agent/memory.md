@@ -44,6 +44,12 @@ A worker indexes current heads with FTS5 and 256-dimensional [Model2Vec embeddin
 
 Tool discovery can retrieve context independently of the composer, including for image-only turns. The phone combines task terms, owner text, selected page titles and validated related-record filters, then adds the matched skill title, if any, and applies the suggestion threshold to approved text memories. The resolver keeps the running topic and exclusions even when the owner switches topics. It omits revisions already supplied to this attempt. An explicit search still returns a stable, paginated result, and a retry rebuilds context from the submitted selection. Pausing memory disables this lookup.
 
+## Portion corrections
+
+[Local suggestions](../../../apps/nsh-client/src/features/assistant/memory/learning.rs) use confirmed meals with one linked payment, one diner, one meal on the bill and no delivery. Match an exact payee, meal slot and food. Within 90 days, five of the last six samples must change in the same direction to the same portion. Reusing a favorite starts a new serving; reversing price allocation is not a correction.
+
+Only Review and the memory manager request this projection. Recheck the examples and memory switch on acceptance. Commit the approved text and one handled meal/food reference together. Ignoring only saves that reference. No sample log, images, conversations, draft observations or unconfirmed suggestions enter the retrieval index.
+
 ## Defaults and overlaps
 
 Only selected, unexpired rules apply. Topic-specific reply style outranks the global default. The composer offers spending exclusions regardless of the wording of the question. The host applies them when calculating a new spending report or proposing a plan with spending steps. It does not automatically send their memory text with every question. A selected report keeps its displayed filters. Explicit `exclude` or `reset` overrides defaults. Search alone cannot change a calculation. Manually editing the text removes its rule.

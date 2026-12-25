@@ -4,9 +4,9 @@ use super::*;
 use crate::{
     app::Tab,
     features::{
-        assistant::reports::{Span, Spans},
         finance::ledger as finance,
         health::{meals, wearable},
+        metrics::{Span, Spans},
     },
 };
 use navi_extensions::{Query, ReviewPeriod};
@@ -38,10 +38,20 @@ pub use changes::{
     Edit, EditState, MAX_EDITS, Patch, apply, can_undo_edit, duplicate, propose_changes,
     propose_expense_batch, undo_edit,
 };
+pub(crate) mod goals;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardReceipt {
+    Pending,
+    Dismissed,
+    Completed,
+    Undone,
+}
+
 mod reminders;
 pub use reminders::{
-    ReminderCard, ReminderReceipt, adjust_reminder, decide_reminder, offer_reminder,
-    propose_reminder,
+    ReminderCard, adjust_reminder, decide_reminder, offer_reminder, propose_reminder,
 };
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -157,7 +167,7 @@ impl Lens {
         self.source == "records"
             && self.current.is_some_and(|s| {
                 s.from
-                    .plus_days(crate::features::assistant::reports::MAX_REPORT_DAYS - 1)
+                    .plus_days(crate::features::metrics::MAX_REPORT_DAYS - 1)
                     <= s.to
             })
     }
@@ -258,6 +268,8 @@ pub struct Workspace {
     pub skills: Vec<skills::Saved>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub today_view: Option<views::Layout>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saved_views: Vec<views::Layout>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub today_skill: Option<String>,
 }
@@ -291,6 +303,13 @@ impl Workspace {
         let mut ids = std::collections::HashSet::new();
         let mut skills = std::collections::HashSet::new();
         if self.today_view.as_ref().is_some_and(|v| !v.valid())
+            || self.saved_views.len() > views::MAX_SAVED
+            || self.saved_views.iter().enumerate().any(|(i, v)| {
+                !v.valid()
+                    || self.saved_views[..i]
+                        .iter()
+                        .any(|prior| prior.title == v.title)
+            })
             || self
                 .today_skill
                 .as_ref()
@@ -485,6 +504,7 @@ fn append_in(
         Exhibit::Actions(_) => copy("Open in app", "在应用中打开"),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),
         Exhibit::Reminder(card) => card.label(),
+        Exhibit::Goals(card) => card.label(),
     };
     if s.messages.is_empty() && !s.context.named {
         s.title = text.clone();

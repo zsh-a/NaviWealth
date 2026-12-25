@@ -1,3 +1,4 @@
+import { DesignGoalAction } from "naviwealth/native";
 import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
 import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { useQuery } from "naviwealth-sdk/queries";
@@ -279,6 +280,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
                   ]}
                 />
               )}
+              <DesignGoalAction metric="nutrition.protein" />
             </Panel>
           );
           const weightPanel = (

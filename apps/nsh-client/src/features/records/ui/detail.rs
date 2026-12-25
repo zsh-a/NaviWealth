@@ -151,6 +151,10 @@ impl RecordTools {
                                 move || self.panel.set(Panel::Links),
                             )
                         }))
+                        .child(self.dining.map(|link| {
+                            let (source, day) = link.get();
+                            crate::features::goals::ui::related::menu(source, day, close)
+                        }))
                         .child(menu())
                 },
             ))

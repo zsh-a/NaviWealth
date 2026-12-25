@@ -10,6 +10,7 @@ pub(crate) struct Resolver {
     excluded: Vec<String>,
     included: Vec<String>,
     meal_days: Vec<Day>,
+    goals: Vec<crate::features::goals::Goal>,
     selected_day: Option<Day>,
     skills: Vec<studio::skills::Revision>,
     pub needs_task: bool,
@@ -40,6 +41,7 @@ impl Resolver {
             excluded,
             included: Vec::new(),
             meal_days: Vec::new(),
+            goals: Vec::new(),
             selected_day: owner.record_day,
             skills: owner
                 .skill
@@ -110,6 +112,11 @@ impl Resolver {
             }
             let (records, source, topic) = assistant_tools::related::lookup(request)?;
             page["related_records"] = records;
+            if let ContextSource::Records(kind, _) = &source
+                && tools.iter().any(|t| t.name == "query_metrics")
+            {
+                page["related_metrics"] = json!(kind.metrics());
+            }
             sources.push(source);
             query.push(' ');
             query.push_str(topic.trim());
@@ -177,6 +184,45 @@ impl Resolver {
                 .search(session, Lookup::Task(query), generation, cancel)
                 .await?;
         }
+        // Read only active targets that match the structured task. Never
+        // attach a private progress report merely for a catalog lookup.
+        if tools.iter().any(|t| t.name == "read_goals")
+            && let Some((kind, day)) = sources.iter().find_map(|s| match s {
+                ContextSource::Records(kind, day) => Some((*kind, *day)),
+                _ => None,
+            })
+        {
+            let mut targets = Vec::new();
+            let mut windows = crate::features::metrics::Windows::default();
+            let mut goals = crate::features::goals::all()?;
+            goals.sort_by_key(|g| {
+                kind.metrics()
+                    .iter()
+                    .position(|m| *m == g.plan.spec.metric)
+                    .unwrap_or(usize::MAX)
+            });
+            for goal in goals {
+                if !kind.relevant_goal(&goal, day) || self.goals.contains(&goal) {
+                    continue;
+                }
+                targets.push(crate::features::goals::tools::describe(
+                    &goal,
+                    day,
+                    &mut windows,
+                ));
+                self.goals.push(goal.clone());
+                sources.push(ContextSource::Goal {
+                    id: goal.id,
+                    revision: goal.revision,
+                });
+                if targets.len() == MAX_RELATED {
+                    break;
+                }
+            }
+            if !targets.is_empty() {
+                page["related_goals"] = json!(targets);
+            }
+        }
         for source in &sources {
             if let ContextSource::Records(super::super::model::RecordKind::Meal, day) = source
                 && !self.meal_days.contains(day)
@@ -184,6 +230,12 @@ impl Resolver {
                 self.meal_days.push(*day);
             }
         }
+        self.record(session, sources);
+        self.needs_task = false;
+        Ok(page)
+    }
+
+    pub fn record(&self, session: &str, sources: impl IntoIterator<Item = ContextSource>) {
         mutate_session(session, |s| {
             if let Some(m) = s.messages.iter_mut().rev().find(|m| m.id == self.owner) {
                 for source in sources {
@@ -193,8 +245,6 @@ impl Resolver {
                 }
             }
         });
-        self.needs_task = false;
-        Ok(page)
     }
 
     pub async fn search(

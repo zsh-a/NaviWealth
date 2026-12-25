@@ -10,10 +10,11 @@ fn feedback(kind: Kind, choice: Feedback) {
 }
 
 fn response_controls(
-    kind: Kind,
-    expanded: Signal<Option<Kind>>,
+    item: Stored<Finding>,
+    expanded: Signal<Option<String>>,
     opened: Signal<bool>,
 ) -> impl IntoElement {
+    let kind = item.with(|v| v.kind);
     when(
         move || opened.get(),
         move || {
@@ -28,6 +29,33 @@ fn response_controls(
             view()
                 .gap_1()
                 .child(hairline(0.))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .child(
+                            Btn::link()
+                                .label(|| copy("In 2 hours", "两小时后再看").into())
+                                .on_press(move || {
+                                    expanded.set(None);
+                                    show(settings::edit_insight_options(|o| {
+                                        o.defer(&item.get(), clock::today(), clock::now_ms(), false)
+                                    }));
+                                })
+                                .test_id("insight-later"),
+                        )
+                        .child(
+                            Btn::quiet()
+                                .label(|| copy("Ignore this", "忽略这条").into())
+                                .on_press(move || {
+                                    expanded.set(None);
+                                    show(settings::edit_insight_options(|o| {
+                                        o.defer(&item.get(), clock::today(), clock::now_ms(), true)
+                                    }));
+                                })
+                                .test_id("insight-ignore"),
+                        ),
+                )
                 .child(
                     view().flex_row().flex_wrap().children(
                         [
@@ -82,12 +110,25 @@ fn dismiss_today() {
 
 fn open_source(target: &Target, home: bool) {
     match target {
+        Target::MissingMeal { day, meal } => {
+            let label = match meal {
+                navi_extensions::TodayMeal::Breakfast => copy("Breakfast", "早餐"),
+                navi_extensions::TodayMeal::Lunch => copy("Lunch", "午餐"),
+                navi_extensions::TodayMeal::Dinner => copy("Dinner", "晚餐"),
+            };
+            match work::start_question(format!("{day} {label}: ")) {
+                Ok(()) => nav::push(Route::Assistant),
+                Err(e) => show_toast(e, None),
+            }
+            return;
+        }
+        Target::Goal { id, .. } => return crate::features::goals::ui::open(id.clone()),
         Target::Report(r) => {
             if let Err(e) = work::local_report(r.clone()) {
                 show_toast(e, None);
                 return;
             }
-            if home {
+            if home || matches!(nav::open().last(), Some(Route::Insights)) {
                 nav::push(Route::Assistant);
             } else {
                 nav::pop();
@@ -105,10 +146,12 @@ fn open_source(target: &Target, home: bool) {
     }
 }
 
-fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoElement + use<> {
+fn row(item: &Finding, home: bool, expanded: Signal<Option<String>>) -> impl IntoElement + use<> {
     let kind = item.kind;
-    let active = move || expanded.get() == Some(kind);
-    let toggle = move || expanded.update(|s| *s = if *s == Some(kind) { None } else { Some(kind) });
+    let key = stored(item.key());
+    let active = move || expanded.with(|s| s.as_ref() == Some(&key.get()));
+    let toggle = move || expanded.set((!active()).then(|| key.get()));
+    let subject = stored(item.clone());
     let follow_up = settings::insight_options()
         .rules
         .get(&kind)
@@ -125,7 +168,16 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
         .px_0()
         .min_h(px(56.))
         .gap_2()
-        .child(icon(Icon::Chart, 18., color::accent_ink()))
+        .child(icon(
+            match kind {
+                Kind::MissingMeal => Icon::Utensils,
+                Kind::Goal => Icon::Target,
+                Kind::Shortfall | Kind::Valuation => Icon::Alert,
+                _ => Icon::Chart,
+            },
+            18.,
+            color::accent_ink(),
+        ))
         .child(
             view()
                 .flex_1()
@@ -176,10 +228,18 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
             let limit = signal(4usize);
             let feedback_open = signal(false);
             let action_label = match target {
+                Target::MissingMeal { .. } => copy("Log meal", "补记餐食"),
+                Target::Goal { .. } => copy("View goal", "查看目标"),
                 Target::Report(_) => copy("Explore report", "查看报告"),
                 Target::Assets => copy("View assets", "查看资产"),
                 Target::Account(_) => copy("View account", "查看账户"),
                 Target::Days => copy("Done", "看完了"),
+            };
+            let daily = match &target {
+                Target::MissingMeal { meal, .. } => {
+                    Some(crate::features::reminders::ui::meal_action(*meal))
+                }
+                _ => None,
             };
             let target = target.clone();
             // The report owns the full statistical evidence. Keep non-report
@@ -252,6 +312,7 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
                                 open_source(&target, home)
                             }),
                         )
+                        .child(daily)
                         .child(
                             Btn::quiet()
                                 .label(|| copy("Feedback", "反馈").into())
@@ -259,7 +320,7 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<Kind>>) -> impl IntoE
                                 .expanded(move || Some(feedback_open.get())),
                         ),
                 )
-                .child(response_controls(kind, expanded, feedback_open))
+                .child(response_controls(subject, expanded, feedback_open))
         }))
 }
 
@@ -268,8 +329,9 @@ pub(crate) fn today_insight(
     count: impl Fn(usize) + 'static,
 ) -> impl IntoElement {
     let summary = watch();
-    let expanded = signal(None::<Kind>);
+    let expanded = signal(None::<String>);
     let first = computed(move || {
+        clock::foreground_ms();
         settings::insight_options()
             .ranked(&summary.get().findings, clock::today(), true)
             .first()
@@ -286,9 +348,10 @@ pub(crate) fn today_insight(
 
 pub(super) fn studio_panel() -> impl IntoElement {
     let summary = watch();
-    let expanded = signal(None::<Kind>);
+    let expanded = signal(None::<String>);
     dynamic(move || {
         let overview = summary.get();
+        clock::foreground_ms();
         let today = clock::today();
         let options = settings::insight_options();
         let ranked = options.ranked(&overview.findings, today, false);
@@ -298,30 +361,44 @@ pub(super) fn studio_panel() -> impl IntoElement {
             .test_id("insight-profile")
             .child(disabled.then(|| heading(copy("Local insights off", "本机洞察已关闭"))));
         if !disabled {
-            let description = copy(
-                "Health: averages on logged days in the 28 days before the latest full week. Unlogged days are excluded.",
-                "健康基线取最近 7 个完整日之前的 28 天，仅按有记录的日期计算。",
-            );
-            panel = panel
-                .children(ranked.into_iter().map(|f| row(f, false, expanded)))
-                .child(hairline(0.))
-                .child(heading(copy("Personal baseline", "个人基线")))
-                .child(note(description.into()))
-                .children(overview.profile.iter().map(|(_, line)| {
-                    text(line.clone())
-                        .typo(Type::Subhead)
-                        .text_color(color::body())
-                        .tabular_nums()
-                }))
-                .child(overview.profile.is_empty().then(|| {
-                    note(
-                        copy(
-                            "More recorded days are needed.",
-                            "记录天数不足，暂不作比较。",
-                        )
-                        .into(),
+            let empty = ranked.is_empty();
+            panel = panel.children(ranked.into_iter().map(|f| row(f, false, expanded)));
+            if !overview.profile.is_empty() {
+                panel = panel
+                    .child((!empty).then(|| hairline(0.)))
+                    .child(heading(copy("Personal baseline", "个人基线")))
+                    .child(
+                        overview
+                            .profile
+                            .iter()
+                            .any(|(kind, _)| {
+                                matches!(
+                                    kind,
+                                    Kind::Energy
+                                        | Kind::Protein
+                                        | Kind::Weight
+                                        | Kind::Sleep
+                                        | Kind::Steps
+                                )
+                            })
+                            .then(|| {
+                                note(copy(
+                            "Health: recorded days in the 28 days before the latest full week.",
+                            "健康基线取最近 7 个完整日之前的 28 天，仅按有记录的日期计算。",
+                        ).into())
+                            }),
                     )
-                }));
+                    .children(overview.profile.iter().map(|(_, line)| {
+                        text(line.clone())
+                            .typo(Type::Subhead)
+                            .text_color(color::body())
+                            .tabular_nums()
+                    }));
+            } else if empty {
+                panel = panel.child(note(
+                    copy("No changes to review.", "暂无需要关注的变化。").into(),
+                ));
+            }
         }
         if !disabled && options.dismissed == Some(today) {
             panel = panel.child(action(
@@ -379,4 +456,28 @@ pub(super) fn studio_panel() -> impl IntoElement {
             move || show(settings::edit_insight_options(|s| s.disabled = !disabled)),
         ))
     })
+}
+
+pub(crate) fn page() -> NavPage {
+    use crate::shell::components::parts::{status_bar, top_bar};
+    use crate::ui::{
+        space,
+        surface::{form_scroll, viewport},
+    };
+    let title = || copy("Insights", "洞察").into();
+    nsh_base::nav_page()
+        .title(title)
+        .header_visible(false)
+        .status_bar(status_bar)
+        .child(
+            viewport().child(top_bar(title, nav::pop, None)).child(
+                form_scroll().test_id("insights-scroll").flex_1().child(
+                    view()
+                        .px(px(space::GUTTER))
+                        .pb_safe_area_plus(px(24.))
+                        .child(super::super::learning::panel())
+                        .child(studio_panel()),
+                ),
+            ),
+        )
 }

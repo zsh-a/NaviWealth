@@ -17,6 +17,7 @@ use navi_health::{
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct Snapshot {
+    days: std::ops::RangeInclusive<Day>,
     meals: Arc<Vec<Meal>>,
     journal: Arc<Vec<Transaction>>,
     bills: BTreeMap<String, Bill>,
@@ -27,13 +28,14 @@ impl Snapshot {
         super::observe_changes();
         let bills = super::bills_in_window(from, to)?;
         Ok(Self {
+            days: from..=to,
             bills,
             meals: meals::snapshot(),
             journal: ledger::transactions_snapshot(),
         })
     }
 
-    fn linked(&self, currency: Currency) -> HashMap<&str, (i64, bool)> {
+    fn linked(&self, currency: Currency) -> HashMap<&str, (i64, bool, &str)> {
         let mut linked = HashMap::new();
         if self.bills.is_empty() {
             return linked;
@@ -52,11 +54,52 @@ impl Snapshot {
                 if let Some(cost) =
                     navi_finance::money::shared_cost(amount, bill.diners, bill.meals.len(), i)
                 {
-                    linked.insert(id.as_str(), (cost, bill.delivery));
+                    linked.insert(id.as_str(), (cost, bill.delivery, entry.payee.trim()));
                 }
             }
         }
         linked
+    }
+
+    /// Bills can fall in the window by payment date alone. Restrict the
+    /// selection to meals actually eaten in it, after dividing the whole bill.
+    fn visit(&self, currency: Currency, mut accept: impl FnMut(Day, Option<(i64, bool, &str)>)) {
+        let linked = self.linked(currency);
+        for meal in self.meals.iter().filter(|m| self.days.contains(&m.day)) {
+            accept(meal.day, linked.get(meal.id.as_str()).copied());
+        }
+    }
+
+    pub(crate) fn onsite_names(&self, currency: Currency) -> Vec<String> {
+        let mut names = std::collections::BTreeSet::new();
+        self.visit(currency, |_, link| {
+            if let Some((_, false, name)) = link
+                && !name.is_empty()
+                && name.chars().count() <= 100
+                && !name.chars().any(char::is_control)
+            {
+                names.insert(name.to_owned());
+            }
+        });
+        names.into_iter().collect()
+    }
+
+    pub(crate) fn costs(&self, currency: Currency, onsite: Option<&str>) -> Costs {
+        let mut total = Costs::default();
+        self.visit(currency, |_, link| total.add(link, onsite));
+        total
+    }
+
+    pub(crate) fn daily_costs(
+        &self,
+        currency: Currency,
+        onsite: Option<&str>,
+    ) -> BTreeMap<Day, Costs> {
+        let mut days = BTreeMap::<Day, Costs>::new();
+        self.visit(currency, |day, link| {
+            days.entry(day).or_default().add(link, onsite)
+        });
+        days
     }
 
     /// Absent days have no linked meal, not a confirmed absence of delivery.
@@ -67,7 +110,7 @@ impl Snapshot {
             return days;
         }
         for meal in self.meals.iter() {
-            if let Some(&(cost, delivery)) = linked.get(meal.id.as_str()) {
+            if let Some(&(cost, delivery, _)) = linked.get(meal.id.as_str()) {
                 let day = days.entry(meal.day).or_insert((false, 0));
                 if delivery {
                     day.0 = true;
@@ -78,16 +121,14 @@ impl Snapshot {
         days
     }
 
-    pub(crate) fn review(
+    fn periods(
         &self,
         current: (Day, Day),
         previous: (Day, Day),
         currency: Currency,
-    ) -> Option<ReviewDining> {
+        with_days: bool,
+    ) -> (Period, Period, BTreeMap<Day, Group>) {
         let linked = self.linked(currency);
-        if linked.is_empty() {
-            return None;
-        }
         let mut daily = BTreeMap::<Day, Group>::new();
         let mut now = Period::default();
         let mut prior = Period::default();
@@ -101,7 +142,7 @@ impl Snapshot {
                 continue;
             };
             period.logged += 1;
-            let Some(&(cost, delivery)) = linked.get(meal.id.as_str()) else {
+            let Some(&(cost, delivery, _)) = linked.get(meal.id.as_str()) else {
                 continue;
             };
             let total = meal.total();
@@ -118,10 +159,20 @@ impl Snapshot {
                 MealSlot::Snack => 3,
             };
             period.slots[slot].add(cost, total);
-            if active {
+            if active && with_days {
                 daily.entry(meal.day).or_default().add(cost, total);
             }
         }
+        (now, prior, daily)
+    }
+
+    pub(crate) fn review(
+        &self,
+        current: (Day, Day),
+        previous: (Day, Day),
+        currency: Currency,
+    ) -> Option<ReviewDining> {
+        let (now, prior, daily) = self.periods(current, previous, currency, true);
         if now.all.count == 0 && prior.all.count == 0 {
             return None;
         }
@@ -140,6 +191,41 @@ impl Snapshot {
 }
 
 #[derive(Default)]
+pub(crate) struct Costs {
+    pub logged: u32,
+    pub linked: u32,
+    pub delivered: i128,
+    pub matched: u32,
+    pub amount: i128,
+}
+
+impl Costs {
+    fn add(&mut self, link: Option<(i64, bool, &str)>, onsite: Option<&str>) {
+        self.logged += 1;
+        let Some((amount, delivery, merchant)) = link else {
+            return;
+        };
+        self.linked += 1;
+        if onsite.is_some_and(|name| delivery || name != merchant) {
+            return;
+        }
+        self.matched += 1;
+        self.amount += i128::from(amount);
+        if delivery {
+            self.delivered += i128::from(amount);
+        }
+    }
+    pub fn mean(&self) -> Option<i128> {
+        mean_cost(self.amount, self.matched)
+    }
+}
+
+fn mean_cost(amount: i128, count: u32) -> Option<i128> {
+    let n = i128::from(count);
+    (n > 0).then(|| (amount + n / 2) / n)
+}
+
+#[derive(Default)]
 struct Group {
     count: u32,
     cost: i128,
@@ -152,13 +238,13 @@ impl Group {
         self.nutrients += total;
     }
     fn finish(self) -> ReviewDiningGroup {
-        let n = i128::from(self.count);
         ReviewDiningGroup {
             meals: self.count,
             minor: self.cost.to_string(),
-            mean_minor: (n > 0).then(|| ((self.cost + n / 2) / n).to_string()),
-            mean_kcal: (n > 0).then(|| self.nutrients.kcal / f64::from(self.count)),
-            mean_protein_g: (n > 0).then(|| self.nutrients.protein / f64::from(self.count)),
+            mean_minor: mean_cost(self.cost, self.count).map(|n| n.to_string()),
+            mean_kcal: (self.count > 0).then(|| self.nutrients.kcal / f64::from(self.count)),
+            mean_protein_g: (self.count > 0)
+                .then(|| self.nutrients.protein / f64::from(self.count)),
         }
     }
 }

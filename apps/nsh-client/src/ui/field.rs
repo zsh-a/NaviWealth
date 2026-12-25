@@ -90,13 +90,14 @@ pub(crate) fn form_field(
         .child(control)
 }
 
-pub(crate) fn form_picker<T: Copy + PartialEq + 'static, const N: usize>(
+pub(crate) fn form_picker<T: Clone + PartialEq + 'static>(
     label: impl Fn() -> &'static str + Copy + 'static,
-    choices: [T; N],
+    choices: impl Into<Vec<T>>,
     current: impl Fn() -> T + Copy + 'static,
     title: impl Fn(T) -> SharedString + Copy + 'static,
     choose: impl Fn(T) + 'static,
 ) -> SelectElement {
+    let choices = stored(choices.into());
     select_surface()
         .trigger(
             view()
@@ -129,29 +130,33 @@ pub(crate) fn form_picker<T: Copy + PartialEq + 'static, const N: usize>(
         )
         .accessibility_label(move || Some(label().into()))
         .items(move || {
-            choices
-                .iter()
-                .enumerate()
-                .map(|(i, v)| nsh_base::SelectItem::new(i.to_string(), title(*v)))
-                .collect::<Vec<_>>()
+            choices.with(|choices| {
+                choices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| nsh_base::SelectItem::new(i.to_string(), title(v.clone())))
+                    .collect::<Vec<_>>()
+            })
         })
         .value(move || {
-            choices
-                .iter()
-                .position(|v| *v == current())
-                .map(|i| SharedString::from(i.to_string()))
+            choices.with(|choices| {
+                choices
+                    .iter()
+                    .position(|v| *v == current())
+                    .map(|i| SharedString::from(i.to_string()))
+            })
         })
         .on_change(move |v: &Option<SharedString>| {
             if let Some(choice) = v
                 .as_deref()
                 .and_then(|v| v.parse::<usize>().ok())
-                .and_then(|i| choices.get(i))
+                .and_then(|i| choices.with(|rows| rows.get(i).cloned()))
             {
-                choose(*choice);
+                choose(choice);
             }
         })
         .render_item(move |entry: &nsh_base::SelectEntry| {
-            let choice = choices[entry.index as usize];
+            let choice = choices.with(|rows| rows[entry.index as usize].clone());
             view()
                 .flex_row()
                 .items_center()

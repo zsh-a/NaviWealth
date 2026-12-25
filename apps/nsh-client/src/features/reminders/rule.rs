@@ -57,6 +57,10 @@ pub enum When {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Condition {
+    /// Follow the current confirmed target. Never copy a threshold into a rule.
+    Goal {
+        goal_id: String,
+    },
     Compare {
         value: Value,
         op: Op,
@@ -563,6 +567,7 @@ fn currency_unit(currency: Currency) -> String {
 impl Condition {
     pub fn visit(&self, f: &mut impl FnMut(&Value, Op, &str)) {
         match self {
+            Self::Goal { .. } => {}
             Self::Compare { value, op, than } => f(value, *op, than),
             Self::All { of } | Self::Any { of } => of.iter().for_each(|c| c.visit(f)),
             Self::Streak { of, .. } => of.visit(f),
@@ -571,6 +576,7 @@ impl Condition {
 
     pub fn values_mut(&mut self, f: &mut impl FnMut(&mut Value)) {
         match self {
+            Self::Goal { .. } => {}
             Self::Compare { value, .. } => f(value),
             Self::All { of } | Self::Any { of } => of.iter_mut().for_each(|c| c.values_mut(f)),
             Self::Streak { of, .. } => of.values_mut(f),
@@ -580,6 +586,12 @@ impl Condition {
     fn valid(&self, depth: usize) -> bool {
         depth <= 3
             && match self {
+                Self::Goal { goal_id } => {
+                    depth == 0
+                        && !goal_id.is_empty()
+                        && goal_id.len() <= 160
+                        && !goal_id.chars().any(char::is_control)
+                }
                 Self::Compare { value, than, .. } => {
                     value.valid() && than.len() <= 24 && decimal(than).is_some()
                 }
@@ -593,6 +605,11 @@ impl Condition {
     pub fn label(&self) -> String {
         let zh = crate::i18n::catalog::is_zh();
         match self {
+            Self::Goal { .. } => copy(
+                "outside the active goal with sufficient data",
+                "有足够记录且偏离当前目标",
+            )
+            .into(),
             Self::Compare { value, op, than } => {
                 let than = decimal(than).unwrap_or_default();
                 match (value, op) {
@@ -642,6 +659,35 @@ fn join(of: &[Condition], with: &str) -> String {
 
 impl Rule {
     /// A closed shape: anything that cannot be evaluated is refused with a reason.
+    pub fn goal_id(&self) -> Option<&str> {
+        match &self.condition {
+            Some(Condition::Goal { goal_id }) => Some(goal_id),
+            _ => None,
+        }
+    }
+    pub(crate) fn meal_gap(&self) -> Option<MealSlot> {
+        let Some(Condition::Compare {
+            value:
+                Value::Meals {
+                    period: Period::Today,
+                    slot,
+                },
+            op,
+            than,
+        }) = &self.condition
+        else {
+            return None;
+        };
+        if matches!(
+            (op, decimal(than)?),
+            (Op::Eq | Op::Lte, 0) | (Op::Lt, SCALE)
+        ) {
+            *slot
+        } else {
+            None
+        }
+    }
+
     pub fn check(&self) -> Result<(), &'static str> {
         let clean = |t: &str| t.chars().count() <= 40 && !t.chars().any(char::is_control);
         if !clean(&self.title) || (self.title.trim().is_empty() && self.condition.is_none()) {

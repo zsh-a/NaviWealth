@@ -791,6 +791,7 @@ fn reload_restored() -> Result<(), String> {
     crate::app::projections::reload_records()?;
     crate::features::finance::catalog::load()?;
     crate::extension_host::resume_after_restore()?;
+    crate::features::goals::changed();
     crate::features::finance::history::clear_attempts();
     crate::features::finance::valuation::invalidate();
     if edit(|s| s.kept.last_backup_day = Some(clock::today().to_string())).is_err() {

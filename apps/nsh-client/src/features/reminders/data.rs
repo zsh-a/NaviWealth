@@ -32,10 +32,16 @@ use std::{cell::RefCell, collections::HashMap, collections::HashSet, sync::Arc};
 
 const SCALE: i128 = 1_000_000;
 const CENTS: i128 = SCALE / 100;
-/// Weekends and short holidays are normal; an older price is not a signal.
-const FRESH_DAYS: i64 = 4;
+use crate::features::metrics::FRESH_DAYS;
 
 pub(super) type Reading = Result<i128, String>;
+
+#[derive(Clone)]
+pub(super) struct GoalCheck {
+    met: Option<bool>,
+    label: String,
+    reading: String,
+}
 
 pub(crate) struct Data {
     pub now: DateTime,
@@ -55,6 +61,7 @@ pub(crate) struct Data {
     delivered: HashSet<String>,
     balances: RefCell<HashMap<(Account, Date), Reading>>,
     positions: RefCell<HashMap<(String, Date), Option<Position>>>,
+    goals: RefCell<HashMap<String, Option<GoalCheck>>>,
 }
 
 fn missing(en: &'static str, zh: &'static str) -> String {
@@ -100,6 +107,7 @@ impl Data {
             delivered,
             balances: RefCell::default(),
             positions: RefCell::default(),
+            goals: RefCell::default(),
         }
     }
 
@@ -485,8 +493,47 @@ impl Data {
     }
 
     /// Three-valued: a known answer wins over a missing part that cannot change it.
+    /// Resolve only the goals used by this check. The preview, schedule
+    /// and notification then share one dated reading and source permission.
+    pub(super) fn goal(&self, id: &str) -> Option<GoalCheck> {
+        if let Some(check) = self.goals.borrow().get(id) {
+            return check.clone();
+        }
+        let day = Day(self.now.date());
+        let check = crate::features::goals::all()
+            .ok()?
+            .into_iter()
+            .find(|g| g.id == id && g.plan.active(day) && g.plan.spec.available())
+            .map(|g| {
+                let progress = g.progress(day);
+                let current = progress
+                    .as_ref()
+                    .map_or_else(|| "—".to_owned(), |r| r.point.display(g.plan.spec.unit()));
+                GoalCheck {
+                    label: g.plan.label(),
+                    reading: format!("{} · {}", current, g.plan.condition()),
+                    met: progress.and_then(|r| r.met),
+                }
+            });
+        self.goals.borrow_mut().insert(id.to_owned(), check.clone());
+        check
+    }
+
     pub fn holds(&self, condition: &Condition, at: DateTime) -> Result<bool, String> {
         match condition {
+            Condition::Goal { goal_id } => {
+                // Only today's actual data is known. A future check will run
+                // again on publication, resume or the next local day.
+                if at.date() != self.now.date() {
+                    return Err(missing("No reading yet.", "暂无读数。"));
+                }
+                self.goal(goal_id)
+                    .and_then(|g| g.met)
+                    .map(|v| !v)
+                    .ok_or_else(|| {
+                        missing("No reliable reading for this goal.", "目标暂无可靠读数。")
+                    })
+            }
             Condition::Compare { value, op, than } => {
                 let than = decimal(than).ok_or("invalid_condition")?;
                 Ok(op.holds(self.read(value, at)?, than))
@@ -523,6 +570,15 @@ impl Data {
 
     /// Current figures behind a rule, computed here and never by the model.
     pub fn facts(&self, rule: &Rule, at: DateTime) -> Vec<(String, String)> {
+        if let Some(id) = rule.goal_id() {
+            return vec![match self.goal(id) {
+                Some(g) => (g.label, g.reading),
+                None => (
+                    copy("Goal", "目标").into(),
+                    copy("Inactive or unavailable", "已停用或不可用").into(),
+                ),
+            }];
+        }
         let mut rows: Vec<(String, String)> = Vec::new();
         if let Some(condition) = &rule.condition {
             condition.visit(&mut |value, _, _| {
@@ -561,6 +617,7 @@ impl Data {
             delivered: HashSet::new(),
             balances: RefCell::default(),
             positions: RefCell::default(),
+            goals: RefCell::default(),
         }
     }
     pub(super) fn ledger(mut self, entries: Vec<Transaction>, checks: Vec<BalanceCheck>) -> Self {

@@ -153,7 +153,9 @@ fn awaiting_review(session: &Session) -> bool {
                 Some(studio::Exhibit::Edit(edit)) if edit.receipt == studio::EditState::Pending
             ) || matches!(
                 m.exhibit.as_deref(),
-                Some(studio::Exhibit::Reminder(card)) if card.receipt == studio::ReminderReceipt::Pending
+                Some(studio::Exhibit::Reminder(card)) if card.receipt == studio::CardReceipt::Pending
+            ) || matches!(
+                m.exhibit.as_deref(), Some(studio::Exhibit::Goals(card)) if card.receipt==studio::CardReceipt::Pending
             )
         })
 }

@@ -7,7 +7,6 @@ import { useQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, section } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
-  ActionRow,
   DesignText,
   IconAction,
   Note,
@@ -87,22 +86,6 @@ export function Page(props: NativePageProps) {
     };
   });
   const hasBody = computed(() => !!body().body || hasGarminFigures());
-  const missing = computed(() => {
-    const summary = data.display();
-    if (!summary?.account_ready) {
-      return null;
-    }
-    switch (summary.missing_meal) {
-      case "breakfast":
-        return tr("还没记早饭");
-      case "lunch":
-        return tr("还没记午饭");
-      case "dinner":
-        return tr("还没记晚饭");
-      default:
-        return null;
-    }
-  });
   const content = () => (
     <View
       testID="native-today-overview"
@@ -196,15 +179,6 @@ export function Page(props: NativePageProps) {
             action={action}
             actions={actions}
           />
-          {missing() && (
-            <ActionRow
-              label={missing() ?? ""}
-              value={tr("补记")}
-              valueTone="accent"
-              id="missing-meal"
-              run={() => action("new-entry")}
-            />
-          )}
         </View>
       )}
       {hasBody() && (

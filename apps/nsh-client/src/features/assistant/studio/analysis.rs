@@ -282,6 +282,7 @@ pub enum Exhibit {
     HealthOverview(Report),
     Edit(Edit),
     Reminder(Box<ReminderCard>),
+    Goals(goals::Card),
 }
 impl Evidence {
     fn daily(day: Day, value: i64, key: String) -> Self {
@@ -316,6 +317,7 @@ impl Exhibit {
             Self::Actions(items) => crate::app::actions::valid(items),
             Self::Edit(edit) => edit.valid(),
             Self::Reminder(card) => card.valid(),
+            Self::Goals(card) => card.valid(),
         }
     }
 }
@@ -389,7 +391,7 @@ pub(super) fn periods(args: &Value) -> Result<Spans, String> {
 impl Request {
     pub(super) fn valid(&self) -> bool {
         [self.current, self.previous].iter().all(|s| {
-            s.from <= s.to && s.to.days_since(s.from) < super::super::reports::MAX_REPORT_DAYS
+            s.from <= s.to && s.to.days_since(s.from) < crate::features::metrics::MAX_REPORT_DAYS
         }) && self.previous.to < self.current.from
             && self
                 .reduce_percent

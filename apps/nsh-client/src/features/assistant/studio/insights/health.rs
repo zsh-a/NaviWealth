@@ -94,16 +94,12 @@ impl Snapshot {
                 out.profile.push((
                     kind,
                     format!(
-                        "{label} · {} · n={}{}",
+                        "{label} · {} · {} {}{}",
                         fmt(mean(&prior, kind)),
                         prior.len(),
+                        say("recorded days", "天记录"),
                         suffix
                     ),
-                ));
-            } else if let Some(g) = goal {
-                out.profile.push((
-                    kind,
-                    format!("{label} · {} {}", say("goal", "目标"), fmt(g)),
                 ));
             }
             // Partial logs are not evidence of a gap in logging.

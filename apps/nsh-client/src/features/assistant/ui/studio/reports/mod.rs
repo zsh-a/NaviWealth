@@ -17,7 +17,7 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
         match style {
             Style::Metric => vec![],
             Style::Comparison => vec![Block::Comparison],
-            Style::Breakdown => vec![Block::Groups],
+            Style::Breakdown | Style::Ranking => vec![Block::Groups],
             Style::Trend => vec![Block::Trend],
         }
     } else if r.blocks.is_empty() {
@@ -234,9 +234,15 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
             )
     });
     let charted = trend.is_some();
+    let ranked = style == Some(Style::Ranking);
+    let mut groups = r.groups;
+    if ranked {
+        groups.retain(|g| g.now.count > 0);
+        groups.sort_by_key(|g| std::cmp::Reverse(g.now.value));
+    }
     let bar_rows = view()
         .gap_1()
-        .children(r.groups.into_iter().enumerate().map(move |(i, g)| {
+        .children(groups.into_iter().enumerate().map(move |(i, g)| {
             let mut line = g.now.figure(&request);
             if matches!(request.group, Dimension::Repeat | Dimension::Paired) {
                 line = format!(
@@ -249,7 +255,10 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
                     }
                 );
             }
-            let name = request.group.group_label(&g.key);
+            let mut name = request.group.group_label(&g.key);
+            if ranked {
+                name = format!("{}. {name}", i + 1);
+            }
             let amount = magnitude(&g.now) as f32 / scale as f32;
             let percent = relative(amount);
             let name_key = g.key.clone();

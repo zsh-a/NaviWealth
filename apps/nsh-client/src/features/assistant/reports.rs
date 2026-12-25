@@ -1,17 +1,17 @@
 //! Read-only Review calculations for the assistant. Totals use complete local
 //! snapshots; only the explanatory category/holding lists are bounded.
-use std::collections::BTreeMap;
+use crate::features::metrics::{self, ComparedFlow, Span, Spans, shift};
 
 use navi_finance::{
     attribution::{self, Outcome},
     currency::{self, Currency, FxRate},
     holdings::Book,
     journal::Transaction,
-    review as financial_review,
+    review::FlowKind,
 };
 use navi_health::{
     meal::{Day, DaySummary},
-    review::{self, Period, WeekStart},
+    review,
     wearable::WearableDay,
     weight::records::{self as weight, Weight},
 };
@@ -36,17 +36,9 @@ pub(crate) enum Summary {
     Finances,
     Health,
 }
-// Native comparisons materialize daily series for both periods.
-pub(crate) const MAX_REPORT_DAYS: i32 = 3660;
-
 impl Summary {
     pub(super) fn parameters(self) -> Value {
-        let mut properties = json!({
-            "period":{"type":"string","enum":["week","month"],"description":"Defaults to month; cannot combine with from/to."},
-            "back":{"type":"integer","minimum":0,"maximum":120,"description":"Completed calendar periods ago; only with period or the default month."},
-            "from":{"type":"string","description":format!("Inclusive YYYY-MM-DD; requires to, at most {MAX_REPORT_DAYS} days.")},
-            "to":{"type":"string","description":"Inclusive YYYY-MM-DD; requires from."}
-        });
+        let mut properties = metrics::period_properties();
         if self == Self::Health {
             properties["dining_currency"] = json!({"type":"string","enum":["CNY","USD","HKD"],"description":"For meal costs, habits and deliveries. Only owner-linked shares by meal date. One native currency; no FX conversion."});
         }
@@ -132,120 +124,6 @@ impl Summary {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Span {
-    pub from: Day,
-    pub to: Day,
-}
-impl Span {
-    fn days(self) -> i32 {
-        self.to.days_since(self.from) + 1
-    }
-    fn contains(self, day: Day) -> bool {
-        day >= self.from && day <= self.to
-    }
-    fn json(self) -> Value {
-        json!({"from":self.from,"to":self.to,"calendar_days":self.days()})
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Spans {
-    pub current: Span,
-    pub previous: Span,
-    basis: &'static str,
-}
-
-fn shift(day: Day, days: i32) -> Result<Day, String> {
-    day.0
-        .checked_add(jiff::Span::new().days(days))
-        .map(Day)
-        .map_err(|_| "invalid_date".into())
-}
-
-impl Spans {
-    pub(crate) fn parse(args: &Value, today: Day, week_start: WeekStart) -> Result<Self, String> {
-        let object = args.as_object().ok_or("invalid_tool_arguments")?;
-        if object
-            .keys()
-            .any(|key| !["period", "back", "from", "to"].contains(&key.as_str()))
-        {
-            return Err("invalid_tool_arguments".into());
-        }
-        if object.contains_key("from") || object.contains_key("to") {
-            if object.contains_key("period") || object.contains_key("back") {
-                return Err("invalid_tool_arguments".into());
-            }
-            let date = |key| -> Result<Day, String> {
-                args.get(key)
-                    .and_then(Value::as_str)
-                    .ok_or("invalid_date")?
-                    .parse()
-                    .map_err(|_| "invalid_date".into())
-            };
-            let current = Span {
-                from: date("from")?,
-                to: date("to")?,
-            };
-            if current.from > current.to || current.days() > MAX_REPORT_DAYS || current.to > today {
-                return Err("date_range_limit".into());
-            }
-            let previous = Span {
-                from: shift(current.from, -current.days())?,
-                to: shift(current.from, -1)?,
-            };
-            return Ok(Self {
-                current,
-                previous,
-                basis: "preceding equal-length inclusive interval",
-            });
-        }
-        let period = match args.get("period") {
-            None => Period::Month,
-            Some(Value::String(s)) if s == "month" => Period::Month,
-            Some(Value::String(s)) if s == "week" => Period::Week,
-            _ => return Err("invalid_tool_arguments".into()),
-        };
-        let back = match args.get("back") {
-            None => 0,
-            Some(value) => value
-                .as_u64()
-                .filter(|&v| v <= 120)
-                .ok_or("invalid_tool_arguments")? as i32,
-        };
-        let current_days = review::period_days_starting(period, today, back, week_start);
-        let previous_days = review::period_days_starting(period, today, back + 1, week_start);
-        let current = Span {
-            from: current_days[0],
-            to: *current_days.last().ok_or("invalid_date")?,
-        };
-        let full_end = match period {
-            Period::Month => current.from.0.last_of_month(),
-            Period::Week => shift(current.from, 6)?.0,
-        };
-        let previous = Span {
-            from: previous_days[0],
-            to: Day(financial_review::comparison_end(
-                current.from.0,
-                full_end,
-                previous_days[0].0,
-                previous_days.last().ok_or("invalid_date")?.0,
-                today.0,
-            )),
-        };
-        // Explicitly reject arithmetic boundaries instead of accepting Day's
-        // saturating convenience behavior at the limits of the calendar.
-        if previous.to >= current.from || previous.from > previous.to {
-            return Err("invalid_date".into());
-        }
-        Ok(Self {
-            current,
-            previous,
-            basis: "Review calendar periods; current partial period compares equal elapsed days, completed periods compare their full predecessor",
-        })
-    }
-}
-
 fn finances(
     entries: &[Transaction],
     book: &Book,
@@ -253,17 +131,25 @@ fn finances(
     spans: Spans,
     price_sources: Option<&PriceSources>,
 ) -> Result<Value, String> {
-    let currencies: Vec<_> = Currency::ALL.into_iter().map(|currency| {
-        let spending = |span: Span| financial_review::spending_in(entries, span.from.0, span.to.0, currency);
-        let income = |span: Span| financial_review::income_in(entries, span.from.0, span.to.0, currency);
-        let (current, previous) = (spending(spans.current), spending(spans.previous));
-        let (earned, before) = (income(spans.current), income(spans.previous));
-        json!({
-            "currency":currency.code(),
-            "spending":flow(current.total, current.records, &current.categories, previous.total, previous.records, &previous.categories),
-            "income":flow(earned.total, earned.records, &earned.categories, before.total, before.records, &before.categories)
+    let currencies: Vec<_> = Currency::ALL
+        .into_iter()
+        .map(|currency| {
+            let compare = |kind| {
+                flow(ComparedFlow::new(
+                    entries,
+                    currency,
+                    spans.current,
+                    spans.previous,
+                    kind,
+                ))
+            };
+            json!({
+                "currency":currency.code(),
+                "spending": compare(FlowKind::Spending),
+                "income": compare(FlowKind::Income)
+            })
         })
-    }).collect();
+        .collect();
     Ok(json!({
         "source":"complete confirmed local journal; navi-finance Review and attribution calculations",
         "current":spans.current.json(),"previous":spans.previous.json(),"comparison_basis":spans.basis,
@@ -274,38 +160,26 @@ fn finances(
     }))
 }
 
-fn flow(
-    current: i64,
-    current_records: usize,
-    current_categories: &[(String, i64)],
-    previous: i64,
-    previous_records: usize,
-    previous_categories: &[(String, i64)],
-) -> Value {
-    let mut categories = BTreeMap::<&str, (i64, i64)>::new();
-    for (name, value) in current_categories {
-        categories.entry(name).or_default().0 = *value;
-    }
-    for (name, value) in previous_categories {
-        categories.entry(name).or_default().1 = *value;
-    }
+fn flow(pair: ComparedFlow) -> Value {
+    let mut categories = pair.categories();
     let category_count = categories.len();
-    let mut categories: Vec<_> = categories.into_iter().collect();
-    categories.sort_by(|(a, (ac, ap)), (b, (bc, bp))| {
-        (i128::from(*bc) - i128::from(*bp))
+    categories.sort_by(|a, b| {
+        b.change()
             .abs()
-            .cmp(&(i128::from(*ac) - i128::from(*ap)).abs())
-            .then(a.cmp(b))
+            .cmp(&a.change().abs())
+            .then(a.account.cmp(&b.account))
     });
-    let categories: Vec<_> = categories.into_iter().take(DETAIL_LIMIT).map(|(account,(now,before))| json!({
-        "account":account,"current_minor_units":now.to_string(),"previous_minor_units":before.to_string(),
-        "change_minor_units":(i128::from(now)-i128::from(before)).to_string()
+    let categories: Vec<_> = categories.into_iter().take(DETAIL_LIMIT).map(|row| json!({
+        "account":row.account, "current_minor_units":row.current.unwrap_or_default().to_string(),
+        "previous_minor_units":row.previous.unwrap_or_default().to_string(),
+        "current_present":row.current.is_some(), "previous_present":row.previous.is_some(),
+        "change_minor_units":row.change().to_string()
     })).collect();
     json!({
-        "current_minor_units":current.to_string(),"current_records":current_records,
-        "previous_minor_units":previous.to_string(),"previous_records":previous_records,
-        "change_minor_units":(current_records > 0 && previous_records > 0).then(|| (i128::from(current)-i128::from(previous)).to_string()),
-        "comparison_available":current_records > 0 && previous_records > 0,
+        "current_minor_units":pair.current.total.to_string(),"current_records":pair.current.records,
+        "previous_minor_units":pair.previous.total.to_string(),"previous_records":pair.previous.records,
+        "change_minor_units":pair.change().map(|n| n.to_string()),
+        "comparison_available":pair.change().is_some(),
         "categories":categories,"category_count":category_count,"omitted_categories":category_count.saturating_sub(DETAIL_LIMIT),
         "detail_order":"largest absolute recorded category change first; missing category postings mean recorded zero, not proof of no activity"
     })
@@ -446,6 +320,7 @@ mod tests {
         journal::{Posting, Source},
     };
     use navi_health::nutrition::Nutrients;
+    use navi_health::review::WeekStart;
 
     fn day(value: &str) -> Day {
         value.parse().unwrap()
@@ -588,6 +463,33 @@ mod tests {
     }
 
     #[test]
+    fn agent_flow_preserves_wide_sums_and_distinguishes_absence_from_zero() {
+        let range = spans(json!({"from":"2026-11-02","to":"2026-11-02"}), "2026-11-02");
+        let mut entries = vec![
+            entry(0, "2026-11-02", Currency::CNY, i64::MAX),
+            entry(1, "2026-11-02", Currency::CNY, 1),
+        ];
+        let read = |rows: &[Transaction]| {
+            flow(ComparedFlow::new(
+                rows,
+                Currency::CNY,
+                range.current,
+                range.previous,
+                FlowKind::Spending,
+            ))
+        };
+        let result = read(&entries);
+        assert_eq!(result["current_minor_units"], "9223372036854775808");
+        assert_eq!(result["categories"][0]["previous_present"], false);
+        assert!(result["change_minor_units"].is_null());
+        entries.push(entry(2, "2026-11-01", Currency::CNY, 25));
+        entries.push(entry(3, "2026-11-01", Currency::CNY, -25));
+        let result = read(&entries);
+        assert_eq!(result["categories"][0]["previous_present"], true);
+        assert_eq!(result["change_minor_units"], "9223372036854775808");
+    }
+
+    #[test]
     fn net_worth_contributions_match_review_and_names_are_only_bounded_in_details() {
         let range = spans(json!({"from":"2026-11-01","to":"2026-11-02"}), "2026-11-27");
         let entries = vec![entry(0, "2026-11-01", Currency::CNY, 3500)];
@@ -600,7 +502,19 @@ mod tests {
             "-3500"
         );
         let categories: Vec<_> = (0..30).map(|n| (format!("category{n}"), 100)).collect();
-        let result = flow(3000, 30, &categories, 0, 0, &[]);
+        use navi_finance::review::FlowTotals;
+        let result = flow(ComparedFlow {
+            current: FlowTotals {
+                total: 3000,
+                records: 30,
+                categories,
+            },
+            previous: FlowTotals {
+                total: 0,
+                records: 0,
+                categories: vec![],
+            },
+        });
         assert_eq!(result["current_minor_units"], "3000");
         assert_eq!(result["categories"].as_array().unwrap().len(), DETAIL_LIMIT);
         assert_eq!(result["omitted_categories"], 10);

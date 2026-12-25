@@ -23,7 +23,9 @@ impl Dispatch<'_> {
     }
 
     pub async fn execute(&mut self, name: &str, args: &Value) -> Result<Value, String> {
+        use crate::features::assistant::model::ContextSource;
         self.check()?;
+        let mut sources = Vec::new();
         let result = match assistant_tools::handler(name) {
             Handler::MemorySearch => {
                 self.resolver
@@ -35,7 +37,31 @@ impl Dispatch<'_> {
                     )
                     .await
             }
-            Handler::ReadRecords => assistant_tools::read(args, self.cancel).await,
+            Handler::ReadGoals => {
+                let (page, rows) = crate::features::goals::tools::read(args)?;
+                sources.extend(rows.into_iter().map(|g| ContextSource::Goal {
+                    id: g.id,
+                    revision: g.revision,
+                }));
+                Ok(page)
+            }
+            Handler::ReadMetrics => {
+                let (page, span, metrics) = crate::features::metrics::query::execute(args)?;
+                sources.push(ContextSource::Metrics { span, metrics });
+                Ok(page)
+            }
+            Handler::ReadInsights => {
+                let page = studio::insights::read(args).await?;
+                if page.get("insights").is_some() {
+                    sources.push(ContextSource::Insights(clock::today()))
+                }
+                Ok(page)
+            }
+            Handler::ReadRecords => {
+                let (page, span) = assistant_tools::read(args, self.cancel).await?;
+                sources.push(ContextSource::RecordRange(span));
+                Ok(page)
+            }
             Handler::History => search_thread_history(self.segment.into(), args).await,
             Handler::FindActions => {
                 self.resolver
@@ -62,7 +88,7 @@ impl Dispatch<'_> {
                     proposal,
                     target,
                     &self.resolver,
-                    self.tools.iter().any(|t| t.name == "read_records"),
+                    &self.tools,
                 )
             }
             Handler::Local(run) => run(self.segment, args),
@@ -99,6 +125,9 @@ impl Dispatch<'_> {
             Handler::WebSearch | Handler::WebFetch | Handler::Plan => Err("unknown_tool".into()),
         };
         self.check()?;
+        if !sources.is_empty() {
+            self.resolver.record(self.segment, sources);
+        }
         result
     }
 }

@@ -94,6 +94,16 @@ pub enum PriceSource {
     },
 }
 
+impl PriceSource {
+    pub(crate) fn provider(&self) -> String {
+        match self {
+            Self::Manual => "manual".into(),
+            Self::Close(provider) => provider.clone(),
+            Self::Sampled { .. } => "tencent".into(),
+        }
+    }
+}
+
 impl PriceSources {
     pub fn current() -> Self {
         price_provenance_revision();

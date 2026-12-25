@@ -212,7 +212,88 @@ pub fn records(
                     .child(editable.then(|| super::evidence::field_sources(sources))),
             )
         }))
+        .children(meal_progress(draft))
         .into_element()
+}
+
+/// A preview is not a booking. Sum every meal of a batch once per day, using
+/// the very same confirmed-day reading as the goal page.
+fn meal_progress(draft: &Draft) -> Vec<AnyElement> {
+    use crate::{
+        features::{
+            goals,
+            metrics::{Metric, Sample},
+        },
+        i18n::catalog::copy,
+    };
+    use navi_health::nutrition::{Nutrients, total};
+    if draft.status != Status::Ready || draft.pending_ask_user().is_some() {
+        return Vec::new();
+    }
+    let mut days = std::collections::BTreeMap::new();
+    for record in &draft.records {
+        if let Record::Meal { day, estimate, .. } = record {
+            *days.entry(*day).or_insert(Nutrients::ZERO) += total(&estimate.foods);
+        }
+    }
+    let Some((&first, _)) = days.first_key_value() else {
+        return Vec::new();
+    };
+    let with_year = days.keys().any(|day| day.0.year() != first.0.year());
+    let mut rows = Vec::new();
+    for current in goals::all().unwrap_or_default() {
+        let metric = current.plan.spec.metric;
+        // Existing calorie feedback has its own place on Today.
+        if !matches!(metric, Metric::Protein | Metric::Carbs | Metric::Fat) {
+            continue;
+        }
+        let versions = if current.revision > 1 && current.effective.is_some_and(|d| first < d) {
+            goals::history(&current.id).unwrap_or_default()
+        } else {
+            vec![current]
+        };
+        for (&day, &nutrients) in &days {
+            let Some(g) = goals::daily_on(&versions, day) else {
+                continue;
+            };
+            let p = &g.plan;
+            let Some(extra) = metric.nutrient(nutrients) else {
+                continue;
+            };
+            let Some(progress) = g.progress(day) else {
+                continue;
+            };
+            let used = match progress.point.value {
+                Some(Sample::Observed(n)) => n,
+                None => 0.,
+                _ => continue,
+            };
+            let unit = p.spec.unit();
+            let Some(value) = Sample::Observed(used + extra).scaled(unit) else {
+                continue;
+            };
+            let after = copy("After saving", "保存后");
+            let prefix = if days.len() > 1 {
+                format!("{after} · {}", s().axis_date(day, with_year))
+            } else {
+                after.into()
+            };
+            rows.push(
+                text(format!(
+                    "{prefix} · {} {} / {}",
+                    p.label(),
+                    unit.display(value),
+                    p.target()
+                ))
+                .typo(Type::Callout)
+                .tabular_nums()
+                .text_color(color::accent_ink())
+                .test_id("meal-goal-preview")
+                .into_element(),
+            );
+        }
+    }
+    rows
 }
 
 fn photo_links(
@@ -275,6 +356,22 @@ fn photo_links(
     )
 }
 
+pub(crate) fn portion_formula(basis: &crate::features::capture::model::PortionBasis) -> String {
+    use crate::features::finance::ui::currency;
+    let amount = |n| {
+        basis.currency.map_or_else(
+            || navi_finance::money::format(n),
+            |unit| currency::format(n, unit),
+        )
+    };
+    format!(
+        "{} ÷ {} × {} g",
+        amount(basis.amount),
+        amount(basis.price),
+        basis.basis_grams
+    )
+}
+
 fn portion_review(
     basis: &crate::features::capture::model::PortionBasis,
     index: usize,
@@ -283,25 +380,14 @@ fn portion_review(
     error: Signal<Option<String>>,
 ) -> AnyElement {
     use crate::{
-        features::{assistant, finance::ui::currency},
+        features::assistant,
         i18n::catalog::copy,
         shell::nav::{self, Route},
         ui::{Btn, Size, surface},
     };
     let expected = basis.clone();
     let open = signal(false);
-    let amount = |n| {
-        basis.currency.map_or_else(
-            || navi_finance::money::format(n),
-            |unit| currency::format(n, unit),
-        )
-    };
-    let calculation = format!(
-        "{} ÷ {} × {} g",
-        amount(basis.amount),
-        amount(basis.price),
-        basis.basis_grams
-    );
+    let calculation = portion_formula(basis);
     let revision = basis.memory_revision.clone();
     let body = view()
         .gap_1()

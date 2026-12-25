@@ -382,6 +382,23 @@ fn life_of_a_rule() {
         1
     );
 
+    assert!(
+        run(&next(1)).is_empty(),
+        "resolved before quiet hours ended"
+    );
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM reminder_events WHERE state='planned'"
+        ),
+        0
+    );
+    assert_eq!(
+        run(&next(2))[0].at,
+        morning,
+        "a new crossing may be scheduled"
+    );
+
     // Paused rules stay quiet and do not catch up when they return.
     let mut row = load(&c).unwrap().remove(0);
     row.state = State::Paused;

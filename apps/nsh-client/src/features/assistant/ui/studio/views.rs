@@ -1,5 +1,8 @@
 use super::*;
-use work::views::{self, Board, Tile};
+use work::views::{self, Board, Layout, Snapshot, Tile};
+mod library;
+mod readings;
+pub(crate) use library::page;
 
 fn ask(prompt: String, today: bool) {
     match work::start_question(prompt) {
@@ -8,24 +11,49 @@ fn ask(prompt: String, today: bool) {
     }
 }
 
-fn content(board: Board, today: bool, historical: bool) -> impl IntoElement {
+fn content(board: Board, today: bool, historical: bool, library: bool) -> impl IntoElement {
+    let Ok(spans) = board.spans() else {
+        return view().child(note(copy("View unavailable", "视图暂不可用").into()));
+    };
     let mut reports = board.reports.into_iter();
+    let mut snapshots = board.snapshots.into_iter();
     let mut body = view().gap_2();
     for (index, tile) in board.layout.blocks.iter().enumerate() {
+        if index > 0 && !matches!(tile, Tile::Ask { .. }) {
+            body = body.child(hairline(0.));
+        }
         match tile {
             Tile::Reading(spec) => {
-                if let Some(r) = reports.next() {
-                    if index > 0 {
-                        body = body.child(hairline(0.));
+                let report = reports.next().flatten();
+                let provider = board.provider.clone();
+                let style = spec.style;
+                body = body.child(dynamic(move || match report.as_ref() {
+                    Some(r)
+                        if !views::wearable(r.request.group)
+                            || (provider.is_some() && provider == views::health_provider()) =>
+                    {
+                        reports::reading(r.clone(), style).into_element()
                     }
-                    body = body.child(reports::reading(r, spec.style));
+                    _ => readings::unavailable(Route::Extensions),
+                }));
+            }
+            Tile::Metrics { readings, style } => {
+                if let Some(Snapshot::Metrics(rows)) = snapshots.next() {
+                    for (spec, row) in readings.iter().zip(rows) {
+                        body = body.child(readings::observation(spec.clone(), row, *style, spans));
+                    }
+                }
+            }
+            Tile::Progress { .. } => {
+                if let Some(Snapshot::Progress(p)) = snapshots.next() {
+                    body = body.child(readings::progress(p))
                 }
             }
             Tile::Ask { label, prompt } if !historical => {
                 let prompt = prompt.clone();
                 let label = label.clone();
                 body = body.child(
-                    Btn::tonal()
+                    Btn::link()
                         .label(move || label.clone().into())
                         .disabled(assistant::busy)
                         .on_press(move || ask(prompt.clone(), today)),
@@ -34,7 +62,7 @@ fn content(board: Board, today: bool, historical: bool) -> impl IntoElement {
             Tile::Ask { .. } => {}
         }
     }
-    if historical {
+    if historical || library {
         return body;
     }
     let layout = stored(board.layout);
@@ -52,25 +80,37 @@ fn content(board: Board, today: bool, historical: bool) -> impl IntoElement {
             .into()
         })
         .disabled(assistant::busy)
-        .on_press(move || show(views::toggle(&layout.get())))
+        .on_press(move || library::pin(layout.get()))
         .test_id("pin-view");
+    let detail = Btn::link()
+        .size(Size::Small)
+        .label(|| copy("Open view", "打开视图").into())
+        .on_press(move || nav::push(Route::SavedViews(Some(layout.get()))))
+        .test_id("open-live-view");
     let adapt = today.then(|| {
         let prompt = copy(
             "Review my pinned Today view against my recent records and goals. Propose a revised view and explain the changes.",
             "结合近期记录和我的目标，看看固定到今天的视图是否合适。请提出新版视图，并说明调整原因。",
         );
-        action(copy("Adapt with AI", "让 AI 调整").into(), move || {
-            ask(prompt.into(), true)
-        })
+        action(copy("Adapt with AI", "让 AI 调整").into(), move || ask(prompt.into(), true))
     });
-    body.child(view().flex_row().flex_wrap().child(pin).child(adapt))
+    body.child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .child(detail)
+            .child(pin)
+            .child(adapt),
+    )
 }
 
 pub(super) fn card(board: Board, history: bool) -> impl IntoElement {
+    let span = board.spans().ok().map(|s| s.current.label());
     crate::ui::surface::card()
         .p_3()
         .test_id("agent-view")
-        .child(content(board, false, history))
+        .child(span.map(note))
+        .child(content(board, false, history, false))
 }
 
 fn pinned() -> Option<views::Layout> {
@@ -115,25 +155,7 @@ pub(super) fn today() -> impl IntoElement {
                 }
             };
             let title = board.layout.title.clone();
-            let first = &board.reports[0];
-            let request = &first.request;
-            let days = request.current.to.days_since(request.current.from) + 1;
-            let span = if days == 1 {
-                copy("Today", "今天").to_owned()
-            } else {
-                format!("{} {days} {}", copy("Last", "近"), copy("days", "天"))
-            };
-            let mut summary = format!("{span} · {}", request.reading_title());
-            if matches!(
-                request.group,
-                Dimension::Nutrition | Dimension::Protein | Dimension::Paired
-            ) {
-                summary.push_str(copy(" · includes partial days", " · 含部分记录日"));
-            }
-            if let Some(filter) = request.spending.summary() {
-                summary.push_str(&format!(" · {filter}"));
-            }
-            let figure = first.now.figure(request);
+            let (summary, figure) = library::summary(&board);
             crate::ui::surface::card()
                 .p_3()
                 .test_id("today-view")
@@ -164,7 +186,7 @@ pub(super) fn today() -> impl IntoElement {
                 )
                 .child(when(
                     move || open.get(),
-                    move || content(board.clone(), true, false),
+                    move || content(board.clone(), true, false, false),
                 ))
                 .into_element()
         })
