@@ -136,25 +136,49 @@ pub(super) fn holding_menu(owner: String, scope: Scope, id: String) -> AnyElemen
 }
 
 pub(super) fn history_menu(owner: String, scope: Scope) -> AnyElement {
-    more_menu(
-        "extension-action-history-more",
-        vec![(
-            Icon::Refresh,
-            copy("Fill price history", "补全历史行情"),
-            "extension-action-history-refresh",
+    let mut rows: Vec<crate::ui::toolbar::MenuRow> = Vec::new();
+    if let Scope::Feature { route, params } = &scope
+        && extensions::get(&owner).is_some_and(|ext| {
+            ext.granted
+                .contains(&navi_extensions::Permission::ReadPortfolio)
+                && ext
+                    .manifest()
+                    .route(route, params)
+                    .is_ok_and(|page| page.toolbar.contains(&navi_extensions::ToolbarAction::More))
+        })
+    {
+        let id = owner.clone();
+        let origin = scope.clone();
+        rows.push((
+            Icon::Chart,
+            copy("Allocation targets", "配置目标"),
+            "extension-action-target-edit",
             Rc::new(move || {
-                run_object(
-                    &owner,
-                    scope.clone(),
-                    Command::AssetHistoryAction {
-                        target: AssetHistoryAction::Refresh {
-                            period: AssetHistoryPeriod::All,
-                        },
-                    },
+                extensions::bridge::native_pages::feature_input(
+                    &id,
+                    &origin,
+                    navi_extensions::ToolbarAction::More,
                 )
             }),
-        )],
-    )
+        ));
+    }
+    rows.push((
+        Icon::Refresh,
+        copy("Fill price history", "补全历史行情"),
+        "extension-action-history-refresh",
+        Rc::new(move || {
+            run_object(
+                &owner,
+                scope.clone(),
+                Command::AssetHistoryAction {
+                    target: AssetHistoryAction::Refresh {
+                        period: AssetHistoryPeriod::All,
+                    },
+                },
+            )
+        }),
+    ));
+    more_menu("extension-action-history-more", rows)
 }
 
 /// Allow both actions to grow to the same height if a long label wraps.

@@ -151,7 +151,7 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
     app.wait_for("text:vs Mar 12: ¥0.00")?;
-    app.wait_for("text:Mar 12 – Mar 16, 2026")?;
+    app.wait_for("label:Sources of change · Mar 12 – Mar 16, 2026")?;
     Ok(())
 }
 
@@ -197,7 +197,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.wait_for("id:history-days >> text:Missing rates: USD")?;
     // Only days with a saved snapshot open anything.
     assert!(!app.shows("id:extension-action-history-day-4"));
-    app.wait_for("text:Mar 12 – Mar 16, 2026")?;
+    app.wait_for("label:Sources of change · Mar 12 – Mar 16, 2026")?;
     app.wait_for("text:+¥14.00")?;
     Ok(())
 }

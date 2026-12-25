@@ -242,8 +242,6 @@ export const en: Readonly<Record<string, string>> = {
   "1flamx1": "Balance based on %{day}",
   // 未核对，不用于缺口预测
   x0vfl1: "Unchecked · Excluded from shortfall forecasts",
-  // 证券组合表现
-  "1xxrajc": "Portfolio performance",
   // 区间盈亏（含汇率）
   "1qfaj5o": "Profit including FX",
   // 净投入
@@ -419,10 +417,6 @@ export const en: Readonly<Record<string, string>> = {
   "114bsxr": "Total debt",
   // 负债率
   "1kphoo1": "Debt ratio",
-  // 按类型
-  s2fcs2: "By type",
-  // 按币种
-  "1c6uody": "By currency",
   // 交易
   "1bhml0g": "Trade",
   // 解读变动
@@ -435,10 +429,6 @@ export const en: Readonly<Record<string, string>> = {
   cp8kzv: "Use red for gains",
   // 切换为单色涨跌
   "1wyurwh": "Use neutral P&L colors",
-  // 按市场
-  f50w8o: "Market",
-  // 按单项
-  uab8u: "Asset",
   // 未绑定市场
   "96lw7q": "Unlisted or unlinked",
   // 其他资产
@@ -465,10 +455,6 @@ export const en: Readonly<Record<string, string>> = {
   "1e61uhn": "Last 62 days at most. Blank days have no relevant price, FX update or trade.",
   // 其余标的合计
   hb0bo0: "Other holdings",
-  // 收益率
-  "1rp7ie2": "Returns",
-  // 日历
-  "1x9w9hu": "Calendar",
   // 期末集中度
   "12h95d8": "Largest closing weights",
   // 按期末证券市值计算，列出占比最高的三项。
@@ -485,10 +471,6 @@ export const en: Readonly<Record<string, string>> = {
   wk5ri1: "Allocation targets",
   // 保存
   "1c3mapc": "Save",
-  // 取消
-  "1589w37": "Cancel",
-  // 当前 %{actual} · 目标 %{target}
-  "17rfv10": "Current %{actual} · Target %{target}",
   // %{n} 个百分点
   "1bte00h": "%{n} pp",
   // 未设
@@ -503,30 +485,22 @@ export const en: Readonly<Record<string, string>> = {
   "1eul18p": "Annualizing periods under a year can magnify short-term moves.",
   // 查看资产分析
   "75z1i6": "View asset analysis",
-  // 投资表现
-  "1gc6aro": "Performance",
   // 刷新行情
   "3521ql": "Refresh quotes",
   // 新增负债
   ut2pu2: "Add debt",
-  // 分布合计
-  "1wfyg89": "Allocated",
   // 区间内暂无投资表现数据
   "1acnt7j": "No investment performance for this period.",
   // 暂无可分配的资产
   "1yhy1jy": "No assets to show yet.",
   // 新增资产
   n8zw2u: "Add asset",
-  // 资产趋势
-  "1sjklj2": "Trend",
   // 买入证券
   "11ww0y7": "Buy a security",
   // 资产分析
   "95p6sa": "Asset analysis",
   // 标的
   "1vzubpi": "Security",
-  // 编辑
-  qreyeg: "Edit",
   // 当前账户
   "1lj52bm": "Current accounts",
   // 当前负债
@@ -543,4 +517,22 @@ export const en: Readonly<Record<string, string>> = {
   "1nifv52": "Missing %{v} rates. Excluded from totals.",
   // %{day} 汇率 · 走势与变动按人民币计
   "2ygnwa": "FX on %{day} · Trend and changes in CNY",
+  // 分布
+  iitrwu: "Allocation",
+  // 币种
+  "1ypqs7n": "Currency",
+  // 市场
+  "1w8wkbx": "Market",
+  // 目标 %{target}
+  usv5ge: "Target %{target}",
+  // 类型
+  anh4cj: "Type",
+  // 表现
+  "1hglns5": "Performance",
+  // 趋势
+  "1e1n4mn": "Trend",
+  // 需要可折算的分类资产才能设置目标。
+  ubybgx: "Targets require a category with complete exchange rates.",
+  // 区间无变化
+  "60fwwn": "No changes in this period",
 };

@@ -1,11 +1,30 @@
-import { Caption, InfoRow, Stack } from "naviwealth-sdk/assets/ui";
+import { Caption, Stack } from "naviwealth-sdk/assets/ui";
 import { ChartRange } from "naviwealth-sdk/charts/range";
 import { displayAmount } from "naviwealth-sdk/money";
 import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText, fieldStyle, Note, palette } from "naviwealth-sdk/ui";
-import { Canvas, computed, signal, View } from "nsh";
-import { Input } from "nsh/base";
+import {
+  Action,
+  DesignText,
+  fieldStyle,
+  Note,
+  palette,
+  pressed,
+  selectionHaptic,
+  TaskSheet,
+} from "naviwealth-sdk/ui";
+import {
+  Canvas,
+  computed,
+  effect,
+  fontScale,
+  Loading,
+  type Signal,
+  signal,
+  View,
+  windowSize,
+} from "nsh";
+import { Button, Input } from "nsh/base";
 import { tr } from "./i18n";
 
 const LABELS: Partial<Record<string, string>> = {
@@ -26,70 +45,187 @@ export function shareLabel(tenths: number): string {
   return tenths === 1000 ? "100%" : `${(tenths / 10).toFixed(1)}%`;
 }
 
-function AllocationRing(props: { slices: NaviExtension.PortfolioAllocationSlice[] }) {
+type Slice = NaviExtension.PortfolioAllocationSlice;
+const turn = Math.PI * 2;
+const size = 220;
+const center = size / 2;
+const radius = center - 16;
+
+function AllocationRing(props: { slices: Slice[]; targets?: TargetWeights }) {
   const p = palette();
+  const selected = signal<string | null>(null);
+  const total = computed(() => props.slices.reduce((sum, s) => sum + BigInt(s.minor), 0n));
   const color = (index: number) => p().allocation[index % p().allocation.length];
+  const active = computed(() => props.slices.find((s) => s.key === selected()));
+  const arcs = computed(() => {
+    let angle = 0;
+    return props.slices.map((slice, i) => {
+      const start = angle;
+      // Use the exact amounts, not rounded percentage labels, for hit testing.
+      angle += total() ? (Number((BigInt(slice.minor) * 1000000n) / total()) / 1000000) * turn : 0;
+      return { start, end: i === props.slices.length - 1 ? turn : angle, key: slice.key };
+    });
+  });
+  const choose = (key: string | null) => {
+    selectionHaptic();
+    selected.set(key === selected() ? null : key);
+  };
+  const rows = computed(() => {
+    const missing = Object.keys(props.targets ?? {}).filter(
+      (key) => !props.slices.some((s) => s.key === key),
+    );
+    return [
+      ...props.slices,
+      ...missing.map((key) => ({ key, minor: "0", share_tenths: 0, member_count: 0 })),
+    ];
+  });
   return (
-    <View
-      style={{
-        alignItems: "center",
-        gap: 16,
-        paddingVertical: 12,
-      }}
-    >
+    <View style={{ alignItems: "center", gap: 16, paddingVertical: 8 }}>
       <If when={props.slices.length > 1}>
-        <View style={{ width: 184, height: 184, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
           <Canvas
+            testID="allocation-ring"
             accessibilityElementsHidden
-            style={{ position: "absolute", width: 184, height: 184 }}
+            style={{ position: "absolute", width: size, height: size }}
+            onPress={({ position }) => {
+              const x = position.x - center,
+                y = position.y - center;
+              const distance = Math.hypot(x, y);
+              if (distance < radius - 22) {
+                if (active()) {
+                  choose(null);
+                }
+                return;
+              }
+              if (distance > radius + 22) {
+                return;
+              }
+              const angle = (Math.atan2(y, x) + Math.PI / 2 + turn) % turn;
+              const hit = arcs().find((a) => a.start <= angle && angle < a.end);
+              if (hit) {
+                choose(hit.key);
+              }
+            }}
             draw={(cx) => {
-              let angle = -Math.PI / 2;
-              props.slices.forEach((slice, index) => {
-                const sweep = (Math.PI * 2 * slice.share_tenths) / 1000;
-                if (!sweep) {
+              const focus = active()?.key;
+              arcs().forEach(({ start, end, key }, index) => {
+                if (end <= start) {
                   return;
                 }
-                const gap = Math.min(0.025, sweep / 5);
+                const gap = Math.min(0.023, (end - start) / 5);
                 cx.beginPath();
-                cx.arc(92, 92, 82, angle + gap, angle + sweep - gap);
-                cx.lineWidth = 14;
-                cx.strokeStyle = color(index);
+                cx.arc(center, center, radius, start - Math.PI / 2 + gap, end - Math.PI / 2 - gap);
+                cx.lineWidth = key === focus ? 23 : 16;
+                cx.strokeStyle =
+                  focus && key !== focus ? `${color(index).slice(0, 7)}45` : color(index);
                 cx.stroke();
-                angle += sweep;
               });
             }}
           />
-          <View style={{ width: 130, alignItems: "center", gap: 4 }}>
-            <DesignText variant="caption" tone="muted">
-              {tr("分布合计")}
-            </DesignText>
-            <DesignText numeric fit variant="headline">
-              {displayAmount(
-                String(props.slices.reduce((sum, item) => sum + BigInt(item.minor), 0n)),
-                "CNY",
+          <View style={{ pointerEvents: "none", width: 148, alignItems: "center", gap: 5 }}>
+            <If when={active()}>
+              {(item) => (
+                <DesignText fit tone="muted" variant="subhead">
+                  {sliceLabel(item().key)}
+                </DesignText>
               )}
+            </If>
+            <DesignText numeric fit variant="title">
+              {displayAmount(active()?.minor ?? String(total()), "CNY")}
             </DesignText>
+            <If when={active()}>
+              {(item) => (
+                <DesignText numeric variant="headline">
+                  {shareLabel(item().share_tenths)}
+                </DesignText>
+              )}
+            </If>
           </View>
         </View>
       </If>
-      <View style={{ width: "100%", gap: 14 }}>
-        <Each of={props.slices} key={(slice) => slice.key}>
-          {(slice, i) => (
-            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-              <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color(i()) }} />
-              <View style={{ flex: 1 }}>
-                <DesignText variant="body">{sliceLabel(slice().key)}</DesignText>
-              </View>
-              <DesignText numeric variant="subhead" tone="muted">
-                {shareLabel(slice().share_tenths)}
-              </DesignText>
-              <View style={{ minWidth: 102, alignItems: "flex-end" }}>
-                <DesignText numeric variant="callout">
-                  {displayAmount(slice().minor, "CNY")}
-                </DesignText>
-              </View>
-            </View>
-          )}
+      <View style={{ width: "100%", gap: 2 }}>
+        <Each of={rows()} key={(s) => s.key}>
+          {(slice, i) => {
+            const label = () => sliceLabel(slice().key);
+            const amount = () => displayAmount(slice().minor, "CNY");
+            const ratio = () => shareLabel(slice().share_tenths);
+            const focused = () => active()?.key === slice().key;
+            const target = () => props.targets?.[slice().key];
+            const drift = () => {
+              const v = target();
+              if (v === undefined) {
+                return "";
+              }
+              const gap = slice().share_tenths - v;
+              return [
+                tr("目标 %{target}", { target: shareLabel(v) }),
+                tr("%{n} 个百分点", { n: (gap > 0 ? "+" : "") + (gap / 10).toFixed(1) }),
+              ].join(" · ");
+            };
+            const stack = () => windowSize().width / fontScale() < 345 || amount().length > 14;
+            return (
+              <Button
+                testID={`allocation-slice-${i()}`}
+                accessibilityLabel={[label(), ratio(), amount(), drift()]
+                  .filter(Boolean)
+                  .join(" · ")}
+                disabled={i() >= props.slices.length || props.slices.length === 1}
+                accessibilityState={{ selected: focused() }}
+                onPress={() => choose(slice().key)}
+                activeStyle={pressed("row")}
+                style={{
+                  minHeight: 52,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  borderRadius: 14,
+                  gap: 4,
+                  justifyContent: "center",
+                  backgroundColor: focused() ? p().accentSoft : "transparent",
+                }}
+              >
+                <View
+                  style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+                >
+                  <View
+                    style={{
+                      width: 9,
+                      height: 9,
+                      borderRadius: 5,
+                      backgroundColor: i() < props.slices.length ? color(i()) : p().lineStrong,
+                    }}
+                  />
+                  <View style={{ flex: 1, minWidth: 70 }}>
+                    <DesignText variant="body" tone={focused() ? "accent" : "ink"}>
+                      {label()}
+                    </DesignText>
+                  </View>
+                  <DesignText numeric variant="callout" tone={focused() ? "accent" : "muted"}>
+                    {ratio()}
+                  </DesignText>
+                  <View
+                    style={{
+                      minWidth: 102,
+                      ...(stack() ? { width: "100%" as const } : {}),
+                      alignItems: "flex-end",
+                    }}
+                  >
+                    <DesignText numeric variant="headline">
+                      {amount()}
+                    </DesignText>
+                  </View>
+                </View>
+                <If when={drift()}>
+                  {(text) => (
+                    <View style={{ paddingLeft: 17 }}>
+                      <DesignText variant="subhead" tone="muted">
+                        {text()}
+                      </DesignText>
+                    </View>
+                  )}
+                </If>
+              </Button>
+            );
+          }}
         </Each>
       </View>
     </View>
@@ -99,6 +235,7 @@ function AllocationRing(props: { slices: NaviExtension.PortfolioAllocationSlice[
 const sliceLabel = (key: string) => LABELS[key] ?? key.replace(/^[1-6]:/, "");
 
 export function AllocationOverview(props: {
+  editing: Signal<boolean>;
   scope: NaviExtension.Scope;
   data: NaviExtension.PortfolioSummary;
 }) {
@@ -106,16 +243,26 @@ export function AllocationOverview(props: {
   const dimensions = computed(() => {
     const a = allocation();
     const available = [
-      { value: "type", label: tr("按类型"), slices: a.by_type },
-      { value: "market", label: tr("按市场"), slices: a.by_market ?? [] },
-      { value: "currency", label: tr("按币种"), slices: a.by_currency },
-      { value: "member", label: tr("按单项"), slices: a.by_member ?? [] },
+      { value: "type", label: tr("类型"), slices: a.by_type },
+      { value: "market", label: tr("市场"), slices: a.by_market ?? [] },
+      { value: "currency", label: tr("币种"), slices: a.by_currency },
+      { value: "member", label: tr("标的"), slices: a.by_member ?? [] },
     ];
     const split = available.filter((d) => d.slices.length > 1);
     return split.length ? split : available.filter((d) => d.slices.length).slice(0, 1);
   });
   const choice = signal("");
   const current = computed(() => dimensions().find((d) => d.value === choice()) ?? dimensions()[0]);
+  const editable = () =>
+    !allocation().excluded_currencies.length && dimensions().some((d) => d.value !== "member");
+  effect(() => {
+    if (props.editing() && current()?.value === "member" && editable()) {
+      const first = dimensions().find((d) => d.value !== "member");
+      if (first) {
+        choice.set(first.value);
+      }
+    }
+  });
   return (
     <Stack gap={12} testID="native-assets-allocation">
       <If when={props.data.missing_currencies.length > 0}>
@@ -133,18 +280,36 @@ export function AllocationOverview(props: {
                 onChange={choice.set}
               />
             </If>
-            <If
-              when={dimension().value !== "member" && !allocation().excluded_currencies.length}
-              else={<AllocationRing slices={dimension().slices} />}
-            >
-              <Each of={[dimension()]} key={(d) => d.value}>
-                {(item) => (
-                  <Targets scope={props.scope} dimension={item().value} slices={item().slices} />
-                )}
-              </Each>
-            </If>
+            <Each of={[dimension()]} key={(d) => d.value}>
+              {(item) => (
+                <If
+                  when={item().value !== "member" && editable()}
+                  else={<AllocationRing slices={item().slices} />}
+                >
+                  <Targets
+                    scope={props.scope}
+                    dimension={item().value}
+                    label={item().label}
+                    slices={item().slices}
+                    editing={props.editing}
+                  />
+                </If>
+              )}
+            </Each>
           </Stack>
         )}
+      </If>
+      <If when={props.editing() && !editable()}>
+        <TaskSheet
+          mode="compact"
+          id="targets-unavailable"
+          title={tr("配置目标")}
+          closeLabel={tr("关闭")}
+          open
+          close={() => props.editing.set(false)}
+        >
+          <Note>{tr("需要可折算的分类资产才能设置目标。")}</Note>
+        </TaskSheet>
       </If>
       <If when={allocation().negative_asset_accounts > 0}>
         <Caption
@@ -181,6 +346,8 @@ function targets(value: NaviExtension.Json | undefined): TargetWeights {
 }
 
 function Targets(props: {
+  label: string;
+  editing: Signal<boolean>;
   dimension: string;
   scope: NaviExtension.Scope;
   slices: NaviExtension.PortfolioAllocationSlice[];
@@ -207,6 +374,19 @@ function Targets(props: {
       original,
       values: Object.fromEntries(Object.entries(saved()).map(([k, v]) => [k, String(v / 10)])),
     });
+    error.set("");
+  }
+  effect(() => {
+    if (props.editing() && !edit() && source.data() !== undefined) {
+      start();
+    }
+  });
+  function close() {
+    if (pending()) {
+      return;
+    }
+    props.editing.set(false);
+    edit.set(null);
     error.set("");
   }
   async function save() {
@@ -236,6 +416,7 @@ function Targets(props: {
     pending.set(true);
     try {
       await setPreference("asset-overview", props.scope, preference, next, draft.original);
+      props.editing.set(false);
       edit.set(null);
       error.set("");
     } catch {
@@ -246,107 +427,61 @@ function Targets(props: {
   }
   return (
     <>
-      <If when={!edit()}>
-        <AllocationRing slices={props.slices} />
-      </If>
-      <Stack gap={4} testID="targets">
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            minHeight: 44,
-          }}
-        >
-          <DesignText variant="headline">{tr("配置目标")}</DesignText>
-          <If when={!edit()}>
+      <AllocationRing slices={props.slices} targets={saved()} />
+      <If when={props.editing()}>
+        <TaskSheet
+          open
+          mode="compact"
+          id="targets"
+          title={`${tr("配置目标")} · ${props.label}`}
+          closeLabel={tr("关闭")}
+          close={close}
+          footer={
             <Action
-              id="target-edit"
-              label={tr("编辑")}
-              size="compact"
-              variant="inline"
-              disabled={source.data() === undefined}
-              run={start}
+              id="target-save"
+              label={tr("保存")}
+              primary
+              disabled={!edit() || pending()}
+              run={() => void save()}
             />
-          </If>
-        </View>
-        <Stack gap={6}>
+          }
+        >
           <If
-            when={!edit()}
-            else={
-              <Stack gap={6}>
-                <Each of={keys()} key={(key) => key}>
-                  {(key) => (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <View style={{ flex: 1 }}>
-                        <DesignText>{sliceLabel(key())}</DesignText>
-                        <DesignText variant="caption" tone="muted">
-                          {shareLabel(current(key()))}
-                        </DesignText>
-                      </View>
-                      <Input
-                        testID={`target-${key()}`}
-                        accessibilityLabel={`${sliceLabel(key())} %`}
-                        placeholder={tr("未设")}
-                        maxLength={5}
-                        value={edit()?.values[key()] ?? ""}
-                        onChange={(e) => {
-                          const old = edit();
-                          if (old && !pending()) {
-                            edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
-                          }
-                        }}
-                        keyboardType="decimal-pad"
-                        style={{ ...fieldStyle(p(), true), width: 96 }}
-                      />
-                      <DesignText>%</DesignText>
-                    </View>
-                  )}
-                </Each>
-                <View style={{ flexDirection: "row", gap: 12 }}>
-                  <Action
-                    id="target-save"
-                    label={tr("保存")}
-                    variant="primary"
-                    size="compact"
-                    disabled={pending()}
-                    run={() => void save()}
-                  />
-                  <Action
-                    label={tr("取消")}
-                    disabled={pending()}
-                    run={() => {
-                      edit.set(null);
-                      error.set("");
-                    }}
-                  />
-                </View>
-              </Stack>
-            }
+            when={edit()}
+            else={source.error() ? <Note error>{source.error()}</Note> : <Loading />}
           >
-            <Each of={Object.keys(saved())} key={(key) => key}>
-              {(key) => {
-                const gap = () => current(key()) - saved()[key()];
-                return (
-                  <InfoRow
-                    label={sliceLabel(key())}
-                    subtitle={tr("当前 %{actual} · 目标 %{target}", {
-                      actual: shareLabel(current(key())),
-                      target: shareLabel(saved()[key()]),
-                    })}
-                    value={tr("%{n} 个百分点", {
-                      n: (gap() > 0 ? "+" : "") + (gap() / 10).toFixed(1),
-                    })}
+            <Each of={keys()} key={(key) => key}>
+              {(key) => (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <DesignText>{sliceLabel(key())}</DesignText>
+                    <DesignText variant="caption" tone="muted">
+                      {shareLabel(current(key()))}
+                    </DesignText>
+                  </View>
+                  <Input
+                    testID={`target-${key()}`}
+                    accessibilityLabel={`${sliceLabel(key())} %`}
+                    placeholder={tr("未设")}
+                    maxLength={5}
+                    value={edit()?.values[key()] ?? ""}
+                    onChange={(e) => {
+                      const old = edit();
+                      if (old && !pending()) {
+                        edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
+                      }
+                    }}
+                    keyboardType="decimal-pad"
+                    style={{ ...fieldStyle(p(), true), width: 96 }}
                   />
-                );
-              }}
+                  <DesignText>%</DesignText>
+                </View>
+              )}
             </Each>
           </If>
-          <If when={error() || source.error()}>
-            <Note error>{error() || source.error()}</Note>
-          </If>
-        </Stack>
-      </Stack>
+          <If when={error()}>{(message) => <Note error>{message()}</Note>}</If>
+        </TaskSheet>
+      </If>
     </>
   );
 }

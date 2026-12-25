@@ -9,6 +9,7 @@ test("asset history and snapshot visual hierarchy", async () => {
       locale: "zh-CN",
       width: colorScheme === "light" ? 390 : 360,
       height: 844,
+      fontScale: colorScheme === "dark" ? 1.25 : 1,
       colorScheme,
       reducedMotion: true,
       network: {},
@@ -18,7 +19,14 @@ test("asset history and snapshot visual hierarchy", async () => {
     await app.waitFor("id:native-asset-history");
     await app.waitFor("id:extension-control-history-period-all");
     await app.waitFor("id:extension-sparkline");
+    await app.waitFor("text:变化来源");
     await snap("history");
+    await app.press("id:extension-control-analysis-allocation");
+    await app.waitFor("id:allocation-slice-0");
+    await app.press("id:allocation-slice-0");
+    await snap("distribution");
+    await app.press("id:extension-control-analysis-trend");
+    await app.waitFor("id:native-asset-history");
     await app.press("id:extension-control-history-period-month");
     await app.waitFor("text:变化来源");
     await app.waitFor("id:extension-action-source-holding");

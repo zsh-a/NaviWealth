@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "1.0.58",
+  "version": "1.0.60",
   "api": "4",
   "slots": [
     "extension-page"
@@ -50,6 +50,7 @@
       "id": "history",
       "title": "资产分析",
       "title_en": "Asset analysis",
+      "toolbar": ["more"],
       "params": {
         "from": "text",
         "to": "text"
@@ -59,6 +60,7 @@
       "id": "history-at",
       "title": "资产分析",
       "title_en": "Asset analysis",
+      "toolbar": ["more"],
       "params": {
         "day": "day"
       }

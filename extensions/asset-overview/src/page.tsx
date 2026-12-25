@@ -280,6 +280,7 @@ function Content(input: {
   if (scope.type === "feature" && ["history", "history-at"].includes(scope.route)) {
     return (
       <NetWorthHistoryScreen
+        input={props.input}
         scope={props.scope}
         active={props.active}
         canPortfolio={props.granted.includes("read-portfolio")}

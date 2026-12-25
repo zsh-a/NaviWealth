@@ -198,7 +198,10 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.press_ready("id:trend-inspector")?;
     let day = today().plus_days(-1).0;
     app.wait_for(&format!("label:{day}"))?;
-    app.wait_for(&format!("text:{}", history_interval(start_day, day)))?;
+    app.wait_for(&format!(
+        "label:Sources of change · {}",
+        history_interval(start_day, day)
+    ))?;
     app.wait_for_gone("text:Correction", GONE)?;
     app.wait_for("text:−¥2.50")?;
     Ok(())

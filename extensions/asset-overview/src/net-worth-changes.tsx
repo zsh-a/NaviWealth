@@ -3,7 +3,6 @@ import {
   Caption,
   HistoryDisclosure,
   InfoRow,
-  Section,
   Stack,
   StatusBanner,
 } from "naviwealth-sdk/assets/ui";
@@ -11,13 +10,13 @@ import { civilDate } from "naviwealth-sdk/format";
 import { displayAmount } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action } from "naviwealth-sdk/ui";
+import { Action, DesignText } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
-import { cleanup, effect, signal, untracked, View } from "nsh";
+import { cleanup, effect, Loading, signal, untracked, View } from "nsh";
 import type { AssetPages } from "./continuous";
+import { Contribution, peak } from "./contribution-row";
 import { interval } from "./history";
 import { tr } from "./i18n";
-import { useMovement } from "./movement";
 import { PerformanceDetails } from "./performance";
 
 const PAGE_SIZE = 8;
@@ -41,7 +40,6 @@ function Sources(props: {
   type Kind = NaviExtension.AssetHistoryDetail["kind"];
   const open = signal<Kind | null>(null);
 
-  const _movement = useMovement();
   const showEvents = signal(false);
   function sources() {
     const value = props.data.contributions;
@@ -54,17 +52,29 @@ function Sources(props: {
       [tr("余额调整"), value?.adjustments_minor, "adjustment"],
       [tr("汇率"), value?.exchange_minor],
     ];
+    if (
+      props.data.status === "complete" &&
+      !details.length &&
+      !Object.keys(props.data.events ?? {}).length &&
+      totals.every(([, minor]) => minor === "0")
+    ) {
+      return <Caption text={tr("区间无变化")} />;
+    }
+    const scale = peak(totals.map(([, minor]) => minor ?? "0"));
     return totals.map(([title, minor, kind]) => {
       const rows = details.filter(({ row }) => row.kind === kind);
-      const amount = minor === undefined ? undefined : displayAmount(minor, "CNY", true);
-      if (!kind || rows.length === 0) {
-        return minor && minor !== "0" ? <InfoRow label={title} value={amount} /> : null;
+
+      if (!kind || rows.length === 0 || minor === undefined) {
+        return minor && minor !== "0" ? (
+          <Contribution label={title} minor={minor} peak={scale} />
+        ) : null;
       }
       return (
         <Stack gap={0}>
-          <HistoryDisclosure
-            title={title}
-            value={amount}
+          <Contribution
+            label={title}
+            minor={minor}
+            peak={scale}
             id={`source-${kind}`}
             expanded={open() === kind}
             toggle={() => open.set(open() === kind ? null : kind)}
@@ -106,14 +116,19 @@ function Sources(props: {
                 );
               })}
             </View>
-          </HistoryDisclosure>
+          </Contribution>
         </Stack>
       );
     });
   }
   return (
-    <Section title={tr("变化来源")}>
-      <Caption text={interval(props.data.from, props.data.to)} />
+    <Stack gap={8}>
+      <DesignText
+        variant="headline"
+        accessibilityLabel={`${tr("变化来源")} · ${interval(props.data.from, props.data.to)}`}
+      >
+        {tr("变化来源")}
+      </DesignText>
       <If when={props.data.status === "missing-fx"}>
         <StatusBanner
           tone="caution"
@@ -155,20 +170,19 @@ function Sources(props: {
           </Each>
         </HistoryDisclosure>
       </If>
-    </Section>
+    </Stack>
   );
 }
 
 /** Follows the chart's cursor, but reads only where the finger rests. */
 export function ChangeSources(props: {
-  performance?: boolean;
+  range?: () => JSX.Element;
   scope: NaviExtension.Scope;
   active: boolean;
   period: NaviExtension.AssetHistoryPeriod;
   start: string;
   end: string;
 }): JSX.Element {
-  const movement = useMovement();
   const target = () => ({ period: props.period, end: props.end });
   const rest = signal(untracked(target));
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -191,40 +205,55 @@ export function ChangeSources(props: {
     (value: NaviExtension.AssetHistoryBreakdownResult) => value.details,
     () => "sources",
   );
+  const pending = () =>
+    rest().end !== props.end || rest().period !== props.period || details.previous();
   return (
-    <If
-      when={props.end > props.start}
-      else={props.performance ? <Caption text={tr("区间内暂无投资表现数据")} /> : null}
-    >
-      <If when={details.error()}>
-        {(error) => (
-          <Stack gap={4}>
-            <Caption text={error()} />
-            <Action label={tr("重试")} run={details.retry} variant="ghost" />
-          </Stack>
-        )}
+    <Stack gap={8}>
+      <If when={props.range && (!details.display()?.performance || props.end <= props.start)}>
+        {props.range?.()}
       </If>
-      <If when={details.display()}>
-        {(data) => (
-          <If
-            when={props.performance}
-            else={<Sources data={data()} period={rest().period} details={details} />}
-          >
-            <If when={data().performance} else={<Caption text={tr("区间内暂无投资表现数据")} />}>
-              {(result) => (
-                <Stack gap={12}>
-                  <InfoRow
-                    label={tr("区间盈亏（含汇率）")}
-                    value={displayAmount(result().profit_minor, "CNY", true)}
-                    valueTone={movement(result().profit_minor)}
-                  />
-                  <PerformanceDetails data={result()} from={data().from} to={data().to} />
-                </Stack>
-              )}
-            </If>
-          </If>
-        )}
+      <If
+        when={props.end > props.start}
+        else={props.range ? <Caption text={tr("区间内暂无投资表现数据")} /> : null}
+      >
+        <If when={details.error()}>
+          {(error) => (
+            <Stack gap={4}>
+              <Caption text={error()} />
+              <Action label={tr("重试")} run={details.retry} variant="ghost" />
+            </Stack>
+          )}
+        </If>
+        <If when={!details.display() && !details.error()}>
+          <Loading />
+        </If>
+        <If when={details.display()}>
+          {(data) => (
+            <View
+              style={{ opacity: pending() ? 0.55 : 1, pointerEvents: pending() ? "none" : "auto" }}
+            >
+              <If
+                when={!!props.range}
+                else={<Sources data={data()} period={rest().period} details={details} />}
+              >
+                <If
+                  when={data().performance}
+                  else={<Caption text={tr("区间内暂无投资表现数据")} />}
+                >
+                  {(result) => (
+                    <PerformanceDetails
+                      data={result()}
+                      from={data().from}
+                      to={data().to}
+                      range={props.range}
+                    />
+                  )}
+                </If>
+              </If>
+            </View>
+          )}
+        </If>
       </If>
-    </If>
+    </Stack>
   );
 }

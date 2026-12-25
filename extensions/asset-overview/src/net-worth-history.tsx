@@ -16,6 +16,7 @@ import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { civilDate } from "naviwealth-sdk/format";
 import { formatNativeAmount } from "naviwealth-sdk/money";
 import { useInfiniteQuery, usePageGroup, useQuery } from "naviwealth-sdk/queries";
+import type { FeatureInput } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ContinuousList,
@@ -314,17 +315,32 @@ function openedRange(from: unknown, to: unknown): HistoryPeriod {
 }
 
 export function NetWorthHistoryScreen(
-  props: AssetPageProps & { canEstimated: boolean; canSnapshots: boolean; canPortfolio: boolean },
+  props: AssetPageProps & {
+    input?: FeatureInput;
+    canEstimated: boolean;
+    canSnapshots: boolean;
+    canPortfolio: boolean;
+  },
 ): JSX.Element {
   const scope = untracked(() => props.scope);
   const params = scope.type === "feature" ? scope.params : {};
   const native = useCommand(EXT, props);
   const modes = [
-    ...(props.canEstimated ? [{ value: "trend", label: tr("资产趋势") }] : []),
-    ...(props.canPortfolio ? [{ value: "allocation", label: tr("资产分布") }] : []),
-    ...(props.canEstimated ? [{ value: "performance", label: tr("投资表现") }] : []),
+    ...(props.canEstimated ? [{ value: "trend", label: tr("趋势") }] : []),
+    ...(props.canPortfolio ? [{ value: "allocation", label: tr("分布") }] : []),
+    ...(props.canEstimated ? [{ value: "performance", label: tr("表现") }] : []),
   ];
   const mode = signal(modes[0]?.value ?? "");
+  const editingTargets = signal(false);
+  let handled = 0;
+  effect(() => {
+    const input = props.input;
+    if (props.canPortfolio && input?.action === "more" && input.revision !== handled) {
+      handled = input.revision;
+      mode.set("allocation");
+      editingTargets.set(true);
+    }
+  });
   const period = signal<HistoryPeriod>(openedRange(params.from, params.to));
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
@@ -400,28 +416,34 @@ export function NetWorthHistoryScreen(
           label={tr("资产分析")}
           options={modes}
           value={mode()}
-          onChange={mode.set}
+          onChange={(value) => {
+            editingTargets.set(false);
+            mode.set(value);
+          }}
         />
       </If>
       <If when={mode() === "allocation"}>
         <QueryContent
           query={allocation}
-          render={(data) => <AllocationOverview scope={props.scope} data={data()} />}
+          render={(data) => (
+            <AllocationOverview scope={props.scope} data={data()} editing={editingTargets} />
+          )}
         />
       </If>
       <If when={mode() === "performance"}>
-        <ChartRange
-          controlKey="history-period"
-          label={tr("期间")}
-          value={period()}
-          options={ASSET_PERIODS}
-          onChange={period.set}
-        />
         <QueryContent
           query={points}
           render={(data) => (
             <ChangeSources
-              performance
+              range={() => (
+                <ChartRange
+                  controlKey="history-period"
+                  label={tr("期间")}
+                  value={period()}
+                  options={ASSET_PERIODS}
+                  onChange={period.set}
+                />
+              )}
               scope={props.scope}
               active={active()}
               period={data().period}
