@@ -21,7 +21,7 @@ use crate::{
     shell::components::{detail_kit, rows},
     ui::{
         Btn, Icon, Type, Typo, chip, color,
-        field::{field, note, number_input, text_input},
+        field::{field, inline_field, note, number_input, text_input},
         icon,
         sheet::{SheetMode, retained, sheet_header, task_sheet},
         surface::{card, hairline, row_button},
@@ -391,11 +391,10 @@ fn kind_form(
         view()
             .gap_4()
             .child(if name_editable {
-                field(
-                    copy("Name", "名称"),
-                    text_input(name)
-                        .label(|| copy("Tracker name", "追踪名称"))
-                        .max_length(40),
+                inline_field(
+                    || copy("Tracker name", "追踪名称"),
+                    text_input(name).max_length(40),
+                    None,
                 )
                 .into_element()
             } else {
@@ -451,11 +450,10 @@ fn kind_form(
                     .child(when(
                         move || kind_type.get() == KindType::Quantity,
                         move || {
-                            field(
-                                copy("Unit", "单位"),
-                                text_input(unit)
-                                    .label(|| copy("Quantity unit", "数量单位"))
-                                    .max_length(12),
+                            inline_field(
+                                || copy("Quantity unit", "数量单位"),
+                                text_input(unit).max_length(12),
+                                None,
                             )
                         },
                     ))
@@ -720,7 +718,7 @@ pub fn event_host() -> impl IntoElement {
                     event.extension_name
                 );
                 let body = view()
-                    .gap_4()
+                    .gap_3()
                     .child(
                         text(if value.is_empty() {
                             copy("Recorded", "已记录").into()
@@ -728,6 +726,7 @@ pub fn event_host() -> impl IntoElement {
                             value
                         })
                         .typo(Type::Display)
+                        .tabular_nums()
                         .text_color(color::ink()),
                     )
                     .child(event_review_action(event.clone()))

@@ -6,12 +6,13 @@ import {
   DesignText,
   FocusBand,
   fieldStyle,
+  Hairline,
   Note,
   outcomeHaptic,
   palette,
   Tabs,
 } from "naviwealth-sdk/ui";
-import { signal, View } from "nsh";
+import { fontScale, signal, View, windowSize } from "nsh";
 import { Input } from "nsh/base";
 import { tr } from "./i18n";
 import {
@@ -64,6 +65,28 @@ export function Editor(
   const candidate = bill?.status === "candidate";
   const inactive = bill?.state === "paused" || bill?.state === "ignored";
   const title = !bill ? tr("新增计划") : candidate ? tr("确认固定支出") : tr("编辑计划");
+  const attempted = signal(false);
+  const nameInvalid = () =>
+    !name().trim() || name().trim().length > 80 || /\p{Cc}/u.test(name().trim());
+  const unchanged = () =>
+    bill?.status === "active" &&
+    name().trim() === bill.name &&
+    parseMinor(amount()) === bill.minor &&
+    cycle() === bill.cycle &&
+    due() === bill.due &&
+    anchor() === bill.anchor &&
+    account() === bill.account &&
+    kind() === (bill.kind ?? "expense") &&
+    (kind() === "expense" && reserve()) === (bill.reserve ?? false);
+  const narrow = () => windowSize().width / fontScale() < 350;
+  const input = (numeric = false) => ({
+    ...fieldStyle(p(), numeric),
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 0,
+    backgroundColor: "transparent",
+    textAlign: numeric || !narrow() ? ("right" as const) : ("left" as const),
+  });
   function failed(message: string) {
     outcomeHaptic(false);
     problem.set(message);
@@ -99,16 +122,10 @@ export function Editor(
   function save() {
     const label = name().trim();
     const minor = parseMinor(amount());
-    if (!label || label.length > 80 || /\p{Cc}/u.test(label)) {
-      failed(tr("请填写名称，最多 80 个字符。"));
-      return;
-    }
-    if (minor === null) {
-      failed(tr("请输入大于零的人民币金额，最多两位小数。"));
-      return;
-    }
-    if (due() < data.today) {
-      failed(tr("请选择今天或之后的收付日。"));
+    attempted.set(true);
+    problem.set("");
+    if (nameInvalid() || minor === null || due() < data.today) {
+      outcomeHaptic(false);
       return;
     }
     const existing = readPlans(data);
@@ -203,28 +220,50 @@ export function Editor(
           )}
         </FocusBand>
       )}
-      <View style={{ gap: 6 }}>
-        <Note>{tr("名称")}</Note>
-        <Input
-          accessibilityLabel={tr("计划名称")}
-          value={name()}
-          maxLength={80}
-          placeholder={tr("例如房租、工资、信用卡")}
-          onChange={(e) => name.set(e.value)}
-          style={fieldStyle(p())}
-        />
-      </View>
-      <View style={{ gap: 6 }}>
-        <Note>{tr("每次金额（元）")}</Note>
-        <Input
-          accessibilityLabel={tr("每次金额")}
-          value={amount()}
-          maxLength={16}
-          placeholder="0.00"
-          onChange={(e) => amount.set(e.value)}
-          keyboardType="decimal-pad"
-          style={fieldStyle(p(), true)}
-        />
+      <View style={{ gap: 4 }}>
+        <View
+          style={{
+            flexDirection: narrow() ? "column" : "row",
+            alignItems: narrow() ? "stretch" : "center",
+            columnGap: 10,
+          }}
+        >
+          <DesignText tone="muted">{tr("名称")}</DesignText>
+          <Input
+            accessibilityLabel={tr("计划名称")}
+            value={name()}
+            maxLength={80}
+            placeholder={tr("例如房租、工资、信用卡")}
+            onChange={(e) => {
+              name.set(e.value);
+              problem.set("");
+            }}
+            style={{ ...input(), flex: narrow() ? undefined : 1 }}
+          />
+        </View>
+        <Hairline />
+        <If when={attempted() && nameInvalid()}>
+          <Note error>{tr("请填写名称，最多 80 个字符。")}</Note>
+        </If>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <DesignText tone="muted">{tr("每次金额（元）")}</DesignText>
+          <Input
+            accessibilityLabel={tr("每次金额")}
+            value={amount()}
+            maxLength={16}
+            placeholder="0.00"
+            onChange={(e) => {
+              amount.set(e.value);
+              problem.set("");
+            }}
+            keyboardType="decimal-pad"
+            style={input(true)}
+          />
+        </View>
+        <Hairline />
+        <If when={attempted() && parseMinor(amount()) === null}>
+          <Note error>{tr("请输入大于零的人民币金额，最多两位小数。")}</Note>
+        </If>
       </View>
       {!bill?.payee && (
         <View style={{ gap: 4 }}>
@@ -306,6 +345,9 @@ export function Editor(
             anchor.set(Number(date.slice(8)));
           }}
         />
+        <If when={attempted() && due() < data.today}>
+          <Note error>{tr("请选择今天或之后的收付日。")}</Note>
+        </If>
         {bill && !candidate && (
           <Action
             label={due() < data.today ? tr("顺延至下期") : tr("本期已处理，顺延一次")}
@@ -332,7 +374,7 @@ export function Editor(
         feedback="none"
         id="save-plan"
         label={candidate ? tr("确认加入") : inactive ? tr("恢复计划") : tr("保存计划")}
-        disabled={busy()}
+        disabled={busy() || unchanged()}
         run={save}
       />
       {bill &&

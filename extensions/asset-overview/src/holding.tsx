@@ -18,7 +18,7 @@ import {
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import type { FeatureInput } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ContinuousList, FocusBand, Hairline, QueryContent } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, Hairline, QueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { signal } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -93,9 +93,9 @@ function Position(props: { data: Detail }): JSX.Element {
     ];
   };
   return (
-    <FocusBand testID="asset-holding-value">
+    <Stack testID="asset-holding-value" gap={0}>
       <KeyValueGrid items={items()} />
-    </FocusBand>
+    </Stack>
   );
 }
 
@@ -179,6 +179,7 @@ function HoldingPage(props: {
       <Stack testID="native-assets-holding" gap={20}>
         <PriceView
           holding={holding()}
+          observations={data().prices.total}
           caption={caption()}
           today={data().day}
           series={props.series}
@@ -198,6 +199,18 @@ function HoldingPage(props: {
         </If>
         <If when={data().trades.total > 0}>
           <Position data={data()} />
+        </If>
+        <If
+          when={
+            holding().price_scaled === null &&
+            (BigInt(holding().quantity_scaled) > 0n || !data().trades.total)
+          }
+        >
+          <ActionRow
+            id="holding-first-price"
+            label={tr("录入价格")}
+            run={() => props.run({ type: "update-price", day: data().day })}
+          />
         </If>
         <If when={!holding().binding}>
           <ActionRow
@@ -270,7 +283,8 @@ export function HoldingScreen(
     (page) => ({
       type: "holding-detail",
       id: props.id,
-      period: "month",
+      // Count all observed days separately from the selected chart window.
+      period: "all",
       trades: page,
       prices: { offset: 0, limit: 1 },
     }),

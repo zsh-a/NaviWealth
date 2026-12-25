@@ -61,7 +61,7 @@ export function nativePrice(scaled: string, currency: string): string {
 export function percentTenths(tenths: string): string {
   const amount = BigInt(tenths);
   const magnitude = amount < 0n ? -amount : amount;
-  return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${magnitude / 10n}.${magnitude % 10n}%`;
+  return `${amount < 0n ? "−" : amount > 0n ? "+" : ""}${magnitude / 10n}${magnitude % 10n ? `.${magnitude % 10n}` : ""}%`;
 }
 
 /** The exact move between two observed prices; percentages keep two decimals. */

@@ -115,32 +115,13 @@ fn body(meal: Meal, active: Signal<Active>) -> impl IntoElement {
     };
     view()
         .gap_3()
-        .child(
-            view()
-                .flex_row()
-                .items_baseline()
-                .flex_wrap()
-                .gap_2()
-                .child(
-                    text(format::kcal(total.kcal))
-                        .typo(Type::Display)
-                        .style_when(
-                            || window().width.0 / font_scale() < 300.0,
-                            |s| s.typo(Type::Lead),
-                        )
-                        .tabular_nums()
-                        .text_color(color::ink()),
-                )
-                .child(
-                    text(|| s().kcal)
-                        .typo(Type::Headline)
-                        .text_color(color::muted()),
-                ),
-        )
+        .child(detail_kit::measurement(format::kcal(total.kcal), || {
+            s().kcal
+        }))
         .child(source.map(|source| text(source).typo(Type::Subhead).text_color(color::muted())))
         .child(detail_kit::group(
             copy("Nutrition", "营养构成"),
-            view().py_3().child(macro_ribbon(
+            view().py_1().child(macro_ribbon(
                 [|| s().protein, || s().carbs, || s().fat],
                 move || total,
                 || true,

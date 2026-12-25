@@ -46,5 +46,10 @@ test("asset history and snapshot visual hierarchy", async () => {
     await app.press("id:extension-action-history-day-0");
     await app.waitFor("text:快照明细");
     await snap("snapshot-detail");
+    const position = "id:holdings >> text:沪深300ETF";
+    await app.waitFor(position);
+    await app.press(position);
+    await app.waitFor("text:估值来源");
+    await snap("snapshot-valuation");
   }
 }, 180000);

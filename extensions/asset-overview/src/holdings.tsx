@@ -96,10 +96,11 @@ function Metrics(props: Slide & { position: JSX.Element; market: JSX.Element }) 
           transform: [{ translateX: props.offset }],
         }}
       >
-        <View style={{ width: "100%", flexShrink: 0 }}>{props.position}</View>
+        <View style={{ width: "100%", flexShrink: 0, paddingLeft: 6 }}>{props.position}</View>
         <View
           style={{
             width: "100%",
+            paddingLeft: 12,
             flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",

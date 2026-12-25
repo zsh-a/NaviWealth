@@ -575,6 +575,7 @@ fn numeric_field(
 ) -> View {
     let field = input
         .label(accessibility_label)
+        .text_right()
         .flex_1()
         .min_w(px(0.0))
         .min_h(px(size::MEDIUM))

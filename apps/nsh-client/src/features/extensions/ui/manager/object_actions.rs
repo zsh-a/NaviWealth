@@ -181,18 +181,34 @@ pub(super) fn history_menu(owner: String, scope: Scope) -> AnyElement {
     more_menu("extension-action-history-more", rows)
 }
 
+// The page scrolls above this safe-area inset, never behind the buttons.
+fn asset_footer(content: impl IntoElement) -> AnyElement {
+    view()
+        .flex_shrink_0()
+        .px(px(space::GUTTER))
+        .pt_2()
+        .pb_safe_area_plus(px(12.0))
+        .child(
+            view()
+                .p_1()
+                .rounded_full()
+                .style_with(crate::ui::material::floating)
+                .child(content),
+        )
+        .into_element()
+}
+
 /// Allow both actions to grow to the same height if a long label wraps.
 fn footer_pair(first: nsh_base::ButtonElement, second: nsh_base::ButtonElement) -> AnyElement {
     let side = |button: nsh_base::ButtonElement| button.flex_1().min_w(px(0.0)).px_2().py_2();
-    task_footer(
+    asset_footer(
         view()
             .flex_row()
             .items_stretch()
-            .gap_3()
+            .gap_2()
             .child(side(first))
             .child(side(second)),
     )
-    .into_element()
 }
 
 pub(super) fn holding_footer(owner: String, scope: Scope, id: String) -> AnyElement {
@@ -209,7 +225,7 @@ pub(super) fn holding_footer(owner: String, scope: Scope, id: String) -> AnyElem
         })
         .test_id("extension-action-holding-record");
     if units <= 0 {
-        return task_footer(buying).into_element();
+        return asset_footer(buying);
     }
     footer_pair(
         buying,

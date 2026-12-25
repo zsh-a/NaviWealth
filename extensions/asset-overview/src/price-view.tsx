@@ -224,6 +224,9 @@ function Quote(props: {
             >
               {() => {
                 const value = change();
+                if (!value && !props.inspected && !candles()) {
+                  return null;
+                }
                 return (
                   <View style={{ minWidth: 0, flexShrink: 1 }}>
                     <DesignText
@@ -235,7 +238,7 @@ function Quote(props: {
                       )}
                       testID="price-change"
                     >
-                      {value ? `${value.amount} ${value.percent}` : "—"}
+                      {value ? `${value.amount} ${value.percent}` : ""}
                     </DesignText>
                   </View>
                 );
@@ -302,6 +305,7 @@ function Quote(props: {
 }
 
 export function PriceView(props: {
+  observations: number;
   holding: NaviExtension.PortfolioHolding;
   caption: string;
   today: string;
@@ -316,6 +320,8 @@ export function PriceView(props: {
   const data = () => props.series.display();
   const mode = () => props.focus().mode ?? data()?.mode ?? "line";
   const line = () => mode() === "line";
+  const chartAvailable = () =>
+    !!data()?.has_bars || props.observations > 1 || (data()?.total ?? 0) > 1;
   const lastCandle = signal<CandleMode>("day");
   function changeMode(next: Mode) {
     const current = mode();
@@ -366,7 +372,7 @@ export function PriceView(props: {
         </Stack>
       }
       toolbar={
-        <If when={props.holding.price_scaled !== null || (data()?.total ?? 0) > 0}>
+        <If when={chartAvailable()}>
           <View
             testID="price-toolbar"
             style={{ flexDirection: "row", alignItems: "center", marginTop: -6 }}
@@ -406,7 +412,7 @@ export function PriceView(props: {
       <If
         when={(data()?.points.length ?? 0) > 1}
         else={
-          <If when={props.holding.price_scaled !== null}>
+          <If when={props.series.error() || chartAvailable()}>
             <View
               style={{
                 // The plot takes over this space, so the page below never jumps.
@@ -426,6 +432,23 @@ export function PriceView(props: {
                       : tr("行情不足两根 K 线。"))
                 }
               />
+              <If
+                when={
+                  !props.series.error() &&
+                  data() &&
+                  line() &&
+                  props.observations > 1 &&
+                  props.focus().period !== "all" &&
+                  !props.series.previous()
+                }
+              >
+                <Action
+                  id="price-show-all"
+                  label={tr("查看全部行情")}
+                  variant="inline"
+                  run={() => request({ period: "all", cursor: null })}
+                />
+              </If>
               {props.series.error() && (
                 <Action label={tr("重试趋势")} run={props.series.retry} variant="ghost" />
               )}

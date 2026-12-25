@@ -229,6 +229,8 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   await app.waitFor("id:native-assets-holding");
   expect(app.shows("text:Invesco QQQ Trust, Series 1")).toBe(false);
   await app.wait(350);
+  expect(app.shows("id:price-toolbar")).toBe(false);
+  expect(app.shows("text:/本期报价不足/")).toBe(false);
   await app.screenshot(".nsh/holding-us-detail.png");
   await tap("id:extension-action-holding-more");
   await tap("id:extension-action-price-sources");

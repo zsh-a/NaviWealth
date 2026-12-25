@@ -8,7 +8,6 @@ import {
   DesignIcon,
   DesignText,
   DisclosureChevron,
-  FocusBand,
   Hairline,
   palette,
   pressed,
@@ -176,7 +175,7 @@ export function PortfolioTotals(
   });
   return (
     <View ref={settle}>
-      <FocusBand gap={4}>
+      <Stack gap={4}>
         {known() ? (
           <Stack gap={2}>
             <View
@@ -393,7 +392,7 @@ export function PortfolioTotals(
               ))}
           </Stack>
         )}
-      </FocusBand>
+      </Stack>
     </View>
   );
 }

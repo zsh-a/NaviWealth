@@ -450,23 +450,13 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
         move || url_error().then(|| s().error_url.into()),
         || true,
     ));
-    let model_field = form_field(
+    let model_field = inline_field(
         || s().model,
-        view()
-            .flex_row()
-            .items_center()
-            .child(
-                text_input(model)
-                    .border(px(0.))
-                    .min_h(px(44.))
-                    .flex_1()
-                    .min_w(px(0.))
-                    .label(|| s().model)
-                    .auto_capitalize(AutoCapitalize::None)
-                    .auto_correct(false)
-                    .placeholder(|| s().model_placeholder.to_owned()),
-            )
-            .child(model_picker(model, normalized)),
+        text_input(model)
+            .auto_capitalize(AutoCapitalize::None)
+            .auto_correct(false)
+            .placeholder(|| s().model_placeholder.to_owned()),
+        Some(model_picker(model, normalized).into_element()),
     )
     .style_when(model_error, |s| s.border_color(color::danger()))
     .child(note(
@@ -924,10 +914,34 @@ fn service_access(account: ModelAccount) -> impl IntoElement {
             }
         },
     );
-    let help = || {
-        copy(
-            "Models at this address share access. Reviews send selected figures and events. Chat adds messages, photos, memories and records. History stays within a thread unless you allow all topics. That lets this service search messages, tasks and saved skills across services. Choose Ask to revoke.",
-            "同一协议和地址下的模型共用授权。复盘发送所选汇总或事件；对话还可发送消息、照片、相关记忆和记录。默认仅使用当前主题。选择所有主题后，此服务可跨服务检索各主题的消息、任务和已保存技能。选择「首次使用时询问」可撤销授权。",
+    let help = move || {
+        let scope = match current.get() {
+            Access::Ask => copy("Ask before sending data.", "发送前先询问。"),
+            Access::Reviews => copy("Only review data is shared.", "仅允许发送复盘数据。"),
+            Access::Chat => copy(
+                "History is limited to this topic and service.",
+                "仅使用当前主题内本服务的历史。",
+            ),
+            Access::Shared => copy(
+                "This topic may include history from other services.",
+                "当前主题可带入其他服务的历史。",
+            ),
+            Access::AllTopics => copy(
+                "This service can search messages, tasks and saved skills across all topics and services.",
+                "可跨主题和服务检索消息、任务及已保存技能。",
+            ),
+        };
+        let revoke = if current.get() == Access::Ask {
+            ""
+        } else {
+            copy(" Choose Ask to revoke.", "选「首次使用时询问」即可撤销。")
+        };
+        format!(
+            "{}{scope}{revoke}",
+            copy(
+                "Models with this protocol and address share access. Reviews send selected figures and events. Chat can also send messages, photos, relevant memories and records. ",
+                "同一协议和地址的模型共用授权。复盘发送所选数据和事件，对话还可发送消息、照片、相关记忆和记录。",
+            )
         )
     };
     view()

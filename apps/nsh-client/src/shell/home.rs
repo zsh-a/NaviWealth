@@ -276,7 +276,8 @@ pub fn home_page() -> NavPage {
                                 if crate::features::extensions::ui::extension_surfaces::event_sheet_open() {
                                     return true;
                                 }
-                                sheets.finance.get().is_some()
+                                crate::features::health::ui::meal_detail::overlay_open()
+                                    || sheets.finance.get().is_some()
                                     || sheets.body.get().is_some()
                                     || sheets.weight.get().is_some()
                             },

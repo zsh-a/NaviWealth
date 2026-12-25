@@ -4,6 +4,26 @@ use nsh_core::prelude::*;
 
 use crate::ui::{Btn, Icon, Type, Typo, color, icon, surface::hairline};
 
+/// Present the number and unit on one baseline; let them wrap at large text sizes.
+pub(crate) fn measurement(value: String, unit: impl IntoReactive<SharedString>) -> View {
+    view()
+        .flex_row()
+        .items_baseline()
+        .flex_wrap()
+        .gap_2()
+        .child(
+            text(value)
+                .typo(Type::Display)
+                .style_when(
+                    || window().width.0 / font_scale() < 300.0,
+                    |s| s.typo(Type::Lead),
+                )
+                .tabular_nums()
+                .text_color(color::ink()),
+        )
+        .child(text(unit).typo(Type::Headline).text_color(color::muted()))
+}
+
 /// Use the same line glyph as the row that opened this detail.
 pub fn identity(glyph: Icon, title: String, sub: String) -> impl IntoElement {
     view()
@@ -133,7 +153,7 @@ pub fn fact(label: impl Into<String>, value: String) -> View {
         .justify_between()
         .gap_3()
         .style_when(stacked, |s| s.flex_col().items_start().gap_1())
-        .min_h(px(44.0))
+        .min_h(px(38.0))
         .py_1()
         .child(
             text(label.into())
@@ -176,8 +196,8 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
 /// A section header and its contents on the common sheet reading plane.
 pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement {
     view()
-        .gap_2()
-        .pt_3()
+        .gap_1()
+        .pt_1()
         .child(hairline(0.0))
         .child((!title.is_empty()).then(|| {
             text(title)

@@ -101,9 +101,9 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
           }}
         >
           <DesignText variant="subhead" tone="muted">
-            {unavailable > 0 ? tr("已知未实现盈亏") : tr("浮动盈亏")}
+            {unavailable > 0 ? tr("已知未实现盈亏") : tr("浮盈")}
           </DesignText>
-          <DesignText variant="callout" tone={movement(minor)}>
+          <DesignText variant="callout" numeric tone={movement(minor)}>
             {minor === null ? "—" : displayAmount(minor, "CNY", true)}
           </DesignText>
         </View>
@@ -224,12 +224,12 @@ export function PortfolioPage(
         <If
           when={!hidden()}
           else={
-            <FocusBand gap={4}>
+            <Stack gap={4}>
               <DesignText variant="headline" tone="body">
                 {tr("净资产")}
               </DesignText>
               <DesignText variant="title">••••••</DesignText>
-            </FocusBand>
+            </Stack>
           }
         >
           <PortfolioTotals

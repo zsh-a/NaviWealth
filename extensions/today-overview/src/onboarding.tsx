@@ -1,9 +1,9 @@
 import {
   Action,
+  ActionRow,
   DesignIcon,
   DesignText,
   FocusBand,
-  Hairline,
   Note,
   palette,
 } from "naviwealth-sdk/ui";
@@ -91,57 +91,54 @@ function Notebook() {
   );
 }
 
-/** The first screen: every way to start, in one place. */
+/** Keep local recording independent of model setup. */
 export function Guide(
   props: TodayActions & { ready: boolean; goal: number | null; weigh: boolean },
 ) {
   return (
-    <FocusBand gap={12}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
-          <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
-          <Note>
-            {props.ready
-              ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
-              : tr("输入金额就能记支出。用文字或照片记录，请先设置模型。")}
-          </Note>
+    <View style={{ gap: 8 }}>
+      <FocusBand gap={12}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+            <DesignText variant="title">{tr("从第一条记录开始")}</DesignText>
+            <Note>
+              {props.ready
+                ? tr("说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。")
+                : tr("输入金额记支出，或导入已有账单。")}
+            </Note>
+          </View>
+          {wideMetrics() && <Notebook />}
         </View>
-        {wideMetrics() && <Notebook />}
-      </View>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
-        <Action
-          primary
-          label={tr("快捷支出")}
-          id="quick-expense"
-          run={() => props.action("quick-expense")}
-        />
-        {props.ready ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+          <Action
+            primary
+            label={tr("快捷支出")}
+            id="quick-expense"
+            run={() => props.action("quick-expense")}
+          />
           <Action
             variant="inline"
-            label={tr("开始记录")}
-            id="new-entry"
-            run={() => props.action("new-entry")}
+            label={tr("导入账单")}
+            id="statement-file"
+            run={() => props.action("statement-file")}
           />
-        ) : (
-          <Action
-            variant="link"
-            label={tr("设置模型")}
-            id="setup-model"
-            run={() => props.action("model-settings")}
-          />
-        )}
-        <Action
-          variant="inline"
-          label={tr("导入账单")}
-          id="statement-file"
-          run={() => props.action("statement-file")}
+        </View>
+      </FocusBand>
+      {props.ready ? (
+        <ActionRow label={tr("开始记录")} id="new-entry" run={() => props.action("new-entry")} />
+      ) : (
+        <ActionRow
+          label={tr("文字和照片记账")}
+          value={tr("设置模型")}
+          id="setup-model"
+          run={() => props.action("model-settings")}
         />
-      </View>
-      <Hairline />
+      )}
+
       <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 16 }}>
         {props.weigh && <LogWeight action={props.action} />}
         <IntakeGoal goal={props.goal} action={props.action} />
       </View>
-    </FocusBand>
+    </View>
   );
 }

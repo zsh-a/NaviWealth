@@ -170,9 +170,10 @@ pub(super) fn detail_body(
         .child(dynamic(move || {
             view().children(pair_section(pairs.get(), error))
         }));
-    let version_label = version_title(&ext);
+    let version_label = stored(version_title(&ext));
     let package_body = view()
         .gap_3()
+        .child(text(move || version_label.get()).typo(Type::Subhead).text_color(color::muted()))
         .child(if custom { open_page.take() } else { None })
         .child(
             view()
@@ -345,13 +346,7 @@ pub(super) fn detail_body(
                                 status_tint(&status_extension)
                             },
                         )
-                }))
-                .child(
-                    text(version_label)
-                        .typo(Type::Subhead)
-                        .tabular_nums()
-                        .text_color(color::muted()),
-                ),
+                })),
         )
         .child(
             Btn::ghost()
@@ -440,7 +435,7 @@ pub(super) fn detail_body(
         .child(setting_details_row(
             Icon::Archive,
             || copy("Package", "扩展包"),
-            String::new,
+            move || version_label.get(),
             color::muted,
             disclosures.package,
             package_body,

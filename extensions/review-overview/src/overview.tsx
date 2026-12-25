@@ -9,17 +9,17 @@ import {
   DesignIcon,
   DesignText,
   DisclosureChevron,
-  FocusBand,
   Metric,
   pressed,
   Reveal,
   reflowOnChange,
+  Stack,
   seriesSelection,
   TabQueryContent,
   Tabs,
   type Tone,
 } from "naviwealth-sdk/ui";
-import { type Accessor, computed, type Signal, signal, View } from "nsh";
+import { type Accessor, computed, type JSX, type Signal, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { DailyPlot, dayIndex, type Observation } from "./daily";
 
@@ -181,11 +181,12 @@ function cards({ finance, health, selection, previous: priorSpan }: MetricSummar
 function Metrics(props: {
   summary: MetricSummary;
   hasJournal: boolean;
+  journal: (featured: boolean) => JSX.Element;
   open: Open;
   run: PageProps["run"];
 }) {
   const choice = signal("");
-  const expanded = signal(false);
+  const expanded = seriesSelection(() => props.summary.current.from, false);
   const all = computed(() => cards(props.summary));
   const singleDay = () => props.summary.current.from === props.summary.current.to;
   const series = computed(() => all().filter((c) => c.value && c.points?.length));
@@ -255,7 +256,7 @@ function Metrics(props: {
         </View>
       </If>
       <If when={!!lead()}>
-        <FocusBand gap={8}>
+        <Stack gap={10}>
           <Button
             testID={`extension-action-${lead()?.action}`}
             accessibilityLabel={[
@@ -318,8 +319,8 @@ function Metrics(props: {
           >
             {(summary) => <Footnote>{summary()}</Footnote>}
           </If>
-        </FocusBand>
-        <View style={{ height: 8 }} />
+        </Stack>
+        <View style={{ height: 16 }} />
       </If>
       <If when={lead()?.id === "spending" ? props.summary.finance : null}>
         {(finance) => (
@@ -347,8 +348,8 @@ function Metrics(props: {
         )}
       </If>
       <Highlights summary={props.summary} open={props.open} featured={!lead()} />
-      <If when={inactive().length === 1 ? inactive()[0] : undefined}>{(card) => row(card)}</If>
-      <If when={inactive().length > 1}>
+      {props.journal(!lead() && !listed().length)}
+      <If when={inactive().length > 0}>
         <View>
           {inactive().length === all().length &&
             !props.hasJournal &&
@@ -476,7 +477,7 @@ function Highlights(props: { summary: MetricSummary; open: Open; featured: boole
       return rows;
     }
     return props.featured ? (
-      <FocusBand>{rows}</FocusBand>
+      rows
     ) : (
       <Panel title={props.summary.selection.period === "week" ? tr("周报要点") : tr("月报要点")}>
         {rows}
@@ -486,6 +487,7 @@ function Highlights(props: { summary: MetricSummary; open: Open; featured: boole
 }
 
 function Journal(props: {
+  featured: boolean;
   summary: Summary;
   open: Open;
   run: PageProps["run"];
@@ -493,29 +495,57 @@ function Journal(props: {
 }) {
   const events = section(() => props.summary.events?.items ?? []);
   const recorded = computed(() => events().filter((item) => Number(item.current) !== 0));
+  const summary = computed(() =>
+    short(
+      recorded()
+        .slice(0, 3)
+        .map((item) => `${item.name} ${eventAmount(item.current, item.unit)}`)
+        .join(" · "),
+      150,
+    ),
+  );
   return (
     <>
       <Notes summary={props.summary} run={props.run} composing={props.composing} />
       <If when={events().length > 0}>
-        <ActionRow
-          id="open-events"
-          label={tr("事件")}
-          accessibilityLabel={tr("全部事件")}
-          subtitle={
-            recorded().length
-              ? short(
-                  recorded()
-                    .slice(0, 3)
-                    .map((item) => `${item.name} ${eventAmount(item.current, item.unit)}`)
-                    .join(" · "),
-                  150,
-                )
-              : undefined
+        <If
+          when={props.featured && recorded().length === 1 ? recorded()[0] : undefined}
+          else={
+            <ActionRow
+              id="open-events"
+              label={tr("事件")}
+              accessibilityLabel={[tr("全部事件"), summary() || tr("未记录")].join(" · ")}
+              subtitle={recorded().length > 1 ? summary() : undefined}
+              value={recorded().length > 1 ? undefined : summary() || tr("未记录")}
+              valueTone="muted"
+              run={() => props.open("events")}
+            />
           }
-          value={recorded().length ? undefined : tr("未记录")}
-          valueTone="muted"
-          run={() => props.open("events")}
-        />
+        >
+          {(item) => (
+            <Button
+              testID="extension-action-open-events"
+              accessibilityLabel={[tr("全部事件"), summary()].join(" · ")}
+              activeStyle={pressed("row")}
+              onPress={() => props.open("events")}
+              style={{
+                backgroundColor: "transparent",
+                flexDirection: "row",
+                alignItems: "center",
+                paddingVertical: 12,
+                gap: 10,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <DesignText variant="body" tone="muted">
+                  {item().name}
+                </DesignText>
+                <Metric scale="report" value={eventAmount(item().current, item().unit)} />
+              </View>
+              <DesignIcon icon="chevron" size={16} tone="muted" />
+            </Button>
+          )}
+        </If>
       </If>
     </>
   );
@@ -589,6 +619,15 @@ export function Overview(
           return (
             <PageStack>
               <Metrics
+                journal={(featured) => (
+                  <Journal
+                    featured={featured}
+                    summary={value()}
+                    open={open}
+                    run={props.run}
+                    composing={composing}
+                  />
+                )}
                 summary={metrics()}
                 open={open}
                 run={props.run}
@@ -597,7 +636,7 @@ export function Overview(
                   !!value().events?.items.some((e) => Number(e.current) !== 0)
                 }
               />
-              <Journal summary={value()} open={open} run={props.run} composing={composing} />
+
               <ReadingOverview
                 {...props}
                 reading={preview}

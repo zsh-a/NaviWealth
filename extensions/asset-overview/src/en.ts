@@ -154,8 +154,6 @@ export const en: Readonly<Record<string, string>> = {
   "2dlv89": "Net worth",
   // 按成本计值
   qk7dal: "Valued at cost",
-  // 数量 %{v} · %{v1}（%{v2}%{v3}）
-  f4d5gq: "Quantity %{v} · %{v1} (%{v2}%{v3})",
   // 成本
   xhbzdl: "Cost",
   // 账户
@@ -433,8 +431,6 @@ export const en: Readonly<Record<string, string>> = {
   "96lw7q": "Unlisted or unlinked",
   // 其他资产
   amdhwk: "Other assets",
-  // 浮动盈亏
-  "1807dle": "Unrealized P&L",
   // 最新价
   dubxoe: "Price",
   // 总成本
@@ -548,4 +544,10 @@ export const en: Readonly<Record<string, string>> = {
   "1plcphr": "%{n} pp below",
   // 高 %{n} 个百分点
   "1te6d3l": "%{n} pp above",
+  // 估值来源
+  "1tccza4": "Valuation source",
+  // 录入价格
+  "1s5ys58": "Enter price",
+  // 查看全部行情
+  mimdf2: "Show all prices",
 };

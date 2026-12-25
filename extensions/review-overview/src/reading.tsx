@@ -317,49 +317,49 @@ export function ReadingOverview(
   const idle = () => reading.display()?.status.status === "idle";
   return (
     <View style={{ gap: 4 }}>
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: 8,
-          minHeight: 32,
-        }}
-      >
-        <DesignIcon icon="sparkle" tone="accent" size={16} />
-        <View style={{ flexGrow: 1 }}>
-          <DesignText variant="headline">{tr("本期解读")}</DesignText>
-        </View>
-        {idle() && (
-          <IconAction
-            icon="info"
-            id="open-reading"
-            label={tr("解读说明")}
-            disabled={!reading.data()}
-            run={open}
-          />
-        )}
-        {idle() ? (
-          <Action
-            label={tr("生成解读")}
-            variant="primary"
-            size="compact"
-            disabled={!reading.data()}
-            id="generate-reading"
-            run={() => execute({ type: "generate" })}
-          />
-        ) : (
-          <Action
-            label={done() ? tr("展开全文") : inProgress() ? tr("期末可用") : tr("解读说明")}
-            variant="inline"
-            size="compact"
-            disabled={!reading.data()}
-            id="open-reading"
-            run={open}
-          />
-        )}
-      </View>
       <If when={!inProgress()}>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 8,
+            minHeight: 32,
+          }}
+        >
+          <DesignIcon icon="sparkle" tone="accent" size={16} />
+          <View style={{ flexGrow: 1 }}>
+            <DesignText variant="headline">{tr("本期解读")}</DesignText>
+          </View>
+          {idle() && (
+            <IconAction
+              icon="info"
+              id="open-reading"
+              label={tr("解读说明")}
+              disabled={!reading.data()}
+              run={open}
+            />
+          )}
+          {idle() ? (
+            <Action
+              label={tr("生成解读")}
+              variant="primary"
+              size="compact"
+              disabled={!reading.data()}
+              id="generate-reading"
+              run={() => execute({ type: "generate" })}
+            />
+          ) : (
+            <Action
+              label={done() ? tr("展开全文") : tr("解读说明")}
+              variant="inline"
+              size="compact"
+              disabled={!reading.data()}
+              id="open-reading"
+              run={open}
+            />
+          )}
+        </View>
         <QueryContent
           compact
           query={reading}
@@ -380,8 +380,12 @@ export function ReadingOverview(
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "space-between",
+          columnGap: 8,
         }}
       >
+        <If when={inProgress()}>
+          <IconAction icon="info" label={tr("期末可用")} id="open-reading" run={open} />
+        </If>
         {props.writeNote && (
           <Action
             label={tr("写笔记")}

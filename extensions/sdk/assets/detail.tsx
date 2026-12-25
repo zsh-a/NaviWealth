@@ -1,7 +1,7 @@
 import { fontScale, View } from "nsh";
 import type { JSX } from "nsh/types";
 import { ChartRange, type ChartRangeProps } from "../charts/range";
-import { FocusBand, IconMenu, type IconName, Stack, type Tone } from "../ui";
+import { IconMenu, type IconName, Stack, type Tone } from "../ui";
 import { ActionPair, type ActionProps, AssetActions, KeyValueGrid } from "./ui";
 
 export type DetailShortcut = Omit<ActionProps, "icon"> & { icon: IconName };
@@ -25,7 +25,7 @@ export function DetailPage<T extends string>(props: {
   const action = AssetActions();
   return (
     <Stack testID={props.testID} gap={20}>
-      <FocusBand gap={10}>
+      <Stack gap={10}>
         {props.summary}
         {props.chart}
         <If when={props.range}>
@@ -40,7 +40,7 @@ export function DetailPage<T extends string>(props: {
           )}
         </If>
         {props.notes}
-      </FocusBand>
+      </Stack>
       <If when={(props.facts?.length ?? 0) > 0}>
         <KeyValueGrid items={props.facts ?? []} />
       </If>

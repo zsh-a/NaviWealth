@@ -221,7 +221,9 @@ fn message_elements(inline: bool) -> impl IntoElement {
                     .items_center()
                     .gap_3()
                     .min_h(px(48.0))
-                    .pb_2()
+                    .border_t(px(crate::ui::surface::HAIRLINE))
+                    .border_color(color::line())
+                    .py_1()
                     .pointer_events(PointerEvents::BoxNone)
                     .child(
                         text(initial.text)

@@ -149,19 +149,7 @@ pub fn body_overview(
         let change = weights::weekly_change(d.weight).map(|v| s().week_change(v));
         view()
             .gap_3()
-            .child(
-                view()
-                    .flex_row()
-                    .items_baseline()
-                    .gap_2()
-                    .child(
-                        text(s().kg(d.weight.kg))
-                            .typo(Type::Display)
-                            .tabular_nums()
-                            .text_color(color::ink()),
-                    )
-                    .child(text("kg").typo(Type::Headline).text_color(color::muted())),
-            )
+            .child(detail_kit::measurement(s().kg(d.weight.kg), "kg"))
             .child(
                 text(change.map_or_else(|| source.to_owned(), |c| format!("{source} · {c}")))
                     .typo(Type::Subhead)

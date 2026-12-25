@@ -198,7 +198,7 @@ test("rapid Review switches keep the chart mounted and show only matching readin
   expect(app.shows("id:review-metric-intake >> text:400 kcal")).toBe(true);
   expect(app.shows("id:review-daily-plot >> label:2026-12-04")).toBe(true);
   expect(app.shows("id:extension-action-generate-reading")).toBe(false);
-  await app.waitFor("text:Available at period end");
+  await app.waitFor("label:Available at period end");
   expect(app.layout(plot)!.width).toBe(initial.width);
 }, 60000);
 

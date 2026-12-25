@@ -1,7 +1,5 @@
 /** English copy, keyed by `messageId(中文源文)` (naviwealth-sdk/i18n); the source is the comment above each entry. */
 export const en: Readonly<Record<string, string>> = {
-  // 输入金额就能记支出。用文字或照片记录，请先设置模型。
-  "15mr16m": "Enter an amount to log an expense. For text or photos, set up a model.",
   // 快捷支出
   "19s0urq": "Quick expense",
   // 核对草稿
@@ -151,4 +149,8 @@ export const en: Readonly<Record<string, string>> = {
   "1etojgu": "Expense",
   // 记饮食
   "1ra4w2s": "Meal",
+  // 文字和照片记账
+  nlof2d: "Text and photo entry",
+  // 输入金额记支出，或导入已有账单。
+  "17bvktp": "Enter an amount or import a statement.",
 };

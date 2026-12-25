@@ -3,7 +3,7 @@ import { ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
-import { displayAmount, percentTenths as signedPercent } from "naviwealth-sdk/money";
+import { displayAmount, percentTenths } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -23,10 +23,6 @@ import { interval } from "./history";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
 import type { AnalysisState } from "./net-worth-changes";
-
-function percentTenths(value: string) {
-  return signedPercent(value).replace(".0%", "%");
-}
 
 function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
   const selected = props.state.benchmark;
