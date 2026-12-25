@@ -58,7 +58,6 @@ function EventSeries(props: {
         {[
           item().owner_name,
           props.row.archived ? tr("已归档 · 可查看历史记录") : props.row.pinned ? tr("已固定") : "",
-          item().unit,
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -71,16 +70,15 @@ function EventSeries(props: {
           v: eventAmount(item().previous, item().unit),
         })}
       />
-      <If when={!monthly()}>
+      <If when={!monthly() && days().length > 1 && observed().length > 0 && safe()}>
         <Trend
           label={tr("每日事件计数")}
           unit={short(item().unit.trim(), 12) || tr("次数")}
-          points={safe() && days().length >= 2 ? points() : []}
-          status={safe() && days().length >= 2 ? null : tr("所选期间暂无可绘制的事件计数。")}
+          points={points()}
           selectionKey={JSON.stringify([identity(), summary().selection])}
         />
       </If>
-      {safe() && monthly() && (
+      {safe() && monthly() && observed().length > 0 && (
         <Heatmap
           label={tr("月度事件分布")}
           actionPrefix="event-day"
@@ -142,13 +140,9 @@ export function EventsPage(props: PageProps) {
     () => "event-kinds",
   );
   const rows = query.items;
-  const compare = () => {
-    const result = query.display();
-    return result ? tr("前期完整区间：%{v}", { v: span(result.previous_full) }) : undefined;
-  };
   return (
     <PageStack>
-      <Period selection={selection()} query={query} compare={compare()} onChange={selection.set} />
+      <Period selection={selection()} query={query} comparison="full" onChange={selection.set} />
       <QueryContent
         query={query}
         render={(result) => {
@@ -158,7 +152,7 @@ export function EventsPage(props: PageProps) {
           };
           return (
             <PageStack>
-              <Panel focus title={tr("事件类型")}>
+              <Panel first title={tr("事件类型")}>
                 {rows().length ? (
                   <Stack gap={8}>
                     <ContinuousList

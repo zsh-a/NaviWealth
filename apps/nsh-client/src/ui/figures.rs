@@ -121,10 +121,13 @@ pub fn stat(
 pub fn macro_ribbon(
     labels: [fn() -> &'static str; 3],
     total: impl Fn() -> Nutrients + Copy + 'static,
-    logged: impl Fn() -> bool + Copy + 'static,
-) -> impl IntoElement {
+) -> View {
     let p = super::theme::active();
     let tints = [p.protein, p.carbs, p.fat];
+    let split = computed(move || {
+        let energy = total().energy_split();
+        (energy.shares(), energy.percents())
+    });
     let stacked = || font_scale() > 1.2 || window().width.0 / font_scale() < 345.0;
     view()
         .gap(px(10.0))
@@ -138,13 +141,7 @@ pub fn macro_ribbon(
                 .bg(color::track())
                 .accessibility_elements_hidden(true)
                 .children((0..3).map(move |part| {
-                    let share = move || {
-                        if logged() {
-                            total().energy_split().shares()[part] as f32
-                        } else {
-                            0.0
-                        }
-                    };
+                    let share = move || split.get().0[part] as f32;
                     view().h_full().w(px(0.0)).flex_grow(share).bg(tints[part])
                 })),
         )
@@ -158,7 +155,7 @@ pub fn macro_ribbon(
                         let t = total();
                         [t.protein, t.carbs, t.fat][part]
                     };
-                    let percent = move || total().energy_split().percents()[part];
+                    let percent = move || split.get().1[part];
                     view()
                         .flex_1()
                         .min_w(px(0.0))
@@ -192,31 +189,19 @@ pub fn macro_ribbon(
                                 .gap(px(4.0))
                                 .flex_wrap()
                                 .child(
-                                    text(move || {
-                                        if logged() {
-                                            format!("{} g", format::grams(grams()))
-                                        } else {
-                                            "—".into()
-                                        }
-                                    })
-                                    .typo(Type::Subhead)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .tabular_nums()
-                                    .text_color(color::ink())
-                                    .number_of_lines(1),
+                                    text(move || format!("{} g", format::grams(grams())))
+                                        .typo(Type::Subhead)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .tabular_nums()
+                                        .text_color(color::ink())
+                                        .number_of_lines(1),
                                 )
                                 .child(
-                                    text(move || {
-                                        if logged() {
-                                            format::percent(percent())
-                                        } else {
-                                            String::new()
-                                        }
-                                    })
-                                    .typo(Type::Caption)
-                                    .tabular_nums()
-                                    .text_color(color::muted())
-                                    .number_of_lines(1),
+                                    text(move || format::percent(percent()))
+                                        .typo(Type::Caption)
+                                        .tabular_nums()
+                                        .text_color(color::muted())
+                                        .number_of_lines(1),
                                 ),
                         )
                 })),

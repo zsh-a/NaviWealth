@@ -216,7 +216,8 @@ fn scale_context_shows_on_today_in_the_editor_in_review_and_records() -> Result<
     app.wait_for("Save weight")?;
     app.wait_for("text:BMI 22.9")?;
     assert!(!app.shows("text:/Muscle 76/"));
-    app.press_ready("Save weight")?;
+    assert!(!app.screen().enabled("text:Save weight")?);
+    app.press_ready("label:Back")?;
 
     app.press_ready("label:Close")?;
 

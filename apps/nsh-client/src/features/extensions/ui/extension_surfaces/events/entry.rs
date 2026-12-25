@@ -57,6 +57,10 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
     });
     let error = signal(None::<String>);
     let editing = original.is_some();
+    let dirty = crate::shell::components::parts::changes_since_open(move || {
+        (day.get(), time.get(), number.get())
+    });
+    let back = crate::shell::components::parts::guarded_back(dirty, || false, close);
     let title = format!(
         "{} · {}",
         if editing {
@@ -67,6 +71,10 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
         kind.kind.name
     );
     let save = Rc::new(move || {
+        if editing && !untracked(dirty) {
+            dismiss_keyboard();
+            return true;
+        }
         let stamp = if day.get_untracked() == initial && time.get_untracked() == initial_time {
             Some(at)
         } else {
@@ -166,9 +174,16 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
             .into_element(),
         ),
     };
-    sheet(
-        SheetMode::Compact,
-        title,
+    task_sheet(
+        || active().with(|a| a.0.is_some()),
+        back,
+        || SheetMode::Compact,
+        sheet_header(
+            move || title.clone().into(),
+            None,
+            || s().close.into(),
+            back,
+        ),
         view()
             .gap_4()
             .child(amount)
@@ -197,7 +212,9 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
                 }
                 .into()
             })
+            .disabled(move || editing && !dirty())
             .on_save(move || save())
             .w_full(),
     )
+    .into_element()
 }

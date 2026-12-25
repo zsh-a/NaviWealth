@@ -72,6 +72,7 @@ fn webdav_credentials_save_independently_and_can_be_removed_without_the_file_key
     assert!(!storage.entries()["nw.1.backup"].contains("secret-pass"));
     app.press_ready("label:/^WebDAV folder, /")?;
     app.type_ready("label:Account", "-new")?;
+    app.wait_for("text:Enter the app password for this account.")?;
     assert!(!app.screen().enabled("text:Save and back up")?);
     app.type_ready("label:App password", "replacement")?;
     app.type_ready("label:WebDAV folder", "/other")?;

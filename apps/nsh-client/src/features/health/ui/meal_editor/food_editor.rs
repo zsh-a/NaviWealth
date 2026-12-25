@@ -90,16 +90,10 @@ fn food_editor(draft: Draft, editing: Editing) -> impl IntoElement {
         field_number(base.grams)
     });
     let fields = initial.clone().map(signal);
-    let snapshot = move || {
-        (
-            name.get_untracked(),
-            grams.get_untracked(),
-            fields.map(|v| v.get_untracked()),
-        )
-    };
-    let start = stored(snapshot());
+    let snapshot = move || (name.get(), grams.get(), fields.map(|v| v.get()));
+    let changed_since_open = crate::shell::components::parts::changes_since_open(snapshot);
     let close = crate::shell::components::parts::guarded_back(
-        move || start.with(|initial| *initial != snapshot()),
+        changed_since_open,
         || false,
         move || {
             dismiss_keyboard();
@@ -185,6 +179,10 @@ fn food_editor(draft: Draft, editing: Editing) -> impl IntoElement {
 
     let base_for_done = base.clone();
     let done = move || {
+        if !is_new && !untracked(changed_since_open) {
+            close();
+            return;
+        }
         attempted.set(true);
         let clean = clean_name(&name.get_untracked());
         let grams_value = untracked(parsed_grams).filter(|g| valid_grams(*g));

@@ -191,6 +191,7 @@ fn generated_review_reading_uses_scoped_facts_and_explicit_native_consent() -> R
         1,
         "Back and reopening do not replay the reading"
     );
+    app.wait_for("text:Follow-up questions")?;
     app.press_ready("text:How does this compare?")?;
     app.wait_for("label:Message")?;
     let follow_up = app

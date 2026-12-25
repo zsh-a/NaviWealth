@@ -80,6 +80,15 @@ pub(crate) fn task_footer(content: impl IntoElement) -> View {
         .child(content)
 }
 
+/// Share a reactive baseline between Save, keyboard submission and guarded Back.
+/// Restoring the original values also restores the clean state.
+pub(crate) fn changes_since_open<T: PartialEq + 'static>(
+    snapshot: impl Fn() -> T + Copy + 'static,
+) -> impl Fn() -> bool + Copy {
+    let initial = stored(untracked(snapshot));
+    move || initial.with(|saved| *saved != snapshot())
+}
+
 /// Explicit-save forms share the same Back path for their header and system.
 /// The dialog is scoped to this page; repeated presses cannot queue dialogs.
 pub(crate) fn guarded_back(

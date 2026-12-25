@@ -60,7 +60,6 @@ fn summary(draft: Draft) -> impl IntoElement {
             .child(macro_ribbon(
                 [|| s().protein, || s().carbs, || s().fat],
                 move || sum.get(),
-                || true,
             ))
             .child(when(
                 move || sum.get().extra.is_some(),

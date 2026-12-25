@@ -40,5 +40,22 @@ test("shared visual system across tabs and asset details", async () => {
     await app.waitFor("id:extension-action-show-weight");
     expect(app.layout("label:回顾")?.clipped).toBe(false);
     await app.screenshot(`.nsh/design-system-review-${colorScheme}.png`);
+    await app.press("id:extension-action-show-intake");
+    await app.waitFor("id:extension-action-open-intake");
+    await app.press("id:extension-action-open-intake");
+    await app.waitFor("id:extension-action-open-calorie-goal");
+    await app.screenshot(`.nsh/review-body-${colorScheme}.png`);
+    await app.press("id:review-choose-period");
+    await app.waitFor("text:/^前期完整区间/");
+    await app.press("id:review-choose-period");
+    await app.back();
+    await app.waitFor("id:extension-action-show-spending");
+    await app.press("id:extension-action-show-spending");
+    await app.waitFor("id:extension-action-open-finance");
+    await app.press("id:extension-action-open-finance");
+    await app.waitFor("id:extension-action-open-spending-categories");
+    await app.screenshot(`.nsh/review-finance-${colorScheme}.png`);
+    await app.press("id:review-choose-period");
+    await app.waitFor("text:/^对比期间/");
   }
 }, 180000);

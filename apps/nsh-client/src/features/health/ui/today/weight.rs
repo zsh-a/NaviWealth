@@ -72,7 +72,6 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
         .as_ref()
         .map(|entry| field_number(entry.kg))
         .unwrap_or_default();
-    let initial = stored(start.clone());
     let value = signal(start);
     let asking = signal(false);
     let close = move |whole: bool| {
@@ -82,9 +81,10 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
             overview.set(None);
         }
     };
-    let dirty = move || value.with_untracked(|v| initial.with(|start| v != start));
+    let dirty = crate::shell::components::parts::changes_since_open(move || value.get());
+    let editing = existing.is_some();
     let leave = move |whole: bool| {
-        if dirty() {
+        if untracked(dirty) {
             crate::ui::feedback::confirm_discard(asking, move || close(whole));
         } else {
             close(whole);
@@ -98,6 +98,10 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
     let save = move || {
         if open.get_untracked() != Some(day) || asking.get_untracked() {
             return false;
+        }
+        if editing && !untracked(dirty) {
+            dismiss_keyboard();
+            return true;
         }
         attempted.set(true);
         if let Some(kg) = untracked(parsed).filter(|kg| valid_kg(*kg)) {
@@ -152,13 +156,14 @@ fn editor(day: Day, open: Signal<Option<Day>>, overview: Signal<Option<Day>>) ->
         .child(
             (!nested && day == crate::infrastructure::clock::today()).then(move || {
                 when(
-                    move || value.with(|v| initial.with(|start| v == start)),
+                    move || !dirty(),
                     move || super::body::scale_links(move || close(true)),
                 )
             }),
         );
     let actions = Btn::primary()
         .label(|| s().save_weight.into())
+        .disabled(move || asking.get() || (editing && !dirty()))
         .on_save(save);
     task_sheet(
         move || open.get().is_some(),

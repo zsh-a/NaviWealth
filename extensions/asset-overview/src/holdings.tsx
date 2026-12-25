@@ -21,6 +21,7 @@ import {
   signal,
   untracked,
   View,
+  windowSize,
 } from "nsh";
 import { Button } from "nsh/base";
 import type { AssetPages } from "./continuous";
@@ -133,6 +134,11 @@ function HoldingRow(
       .filter(Boolean)
       .join(" · ");
   };
+  // Give wide numbers the sparkline's space before reducing legibility.
+  const crowded = () => {
+    const characters = Math.max(value().length, gain()?.length ?? 0);
+    return characters * 8 * fontScale() + 68 > ((windowSize().width - 40) * metricsWidth) / 100;
+  };
   const label = () =>
     [
       title(props.row),
@@ -165,7 +171,7 @@ function HoldingRow(
           offset={props.offset}
           position={
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <If when={fontScale() <= 1.15 && (props.row.recent?.length ?? 0) > 1}>
+              <If when={!crowded() && fontScale() <= 1.15 && (props.row.recent?.length ?? 0) > 1}>
                 <Shape row={props.row} />
               </If>
               <View style={column}>
@@ -230,6 +236,13 @@ export function Holdings(props: {
   );
   const enabled = () => !props.hidden && props.count > 0;
   let dragged = false;
+  // Fade the edge in only while values pass under the pinned name column.
+  const edge = computed(() =>
+    x.interpolate({
+      inputRange: [-width(), -width() * 0.9, -width() * 0.1, 0],
+      outputRange: [0, 1, 1, 0],
+    }),
+  );
   const indicator = computed(() =>
     x.interpolate({ inputRange: [-width(), 0], outputRange: [16, 0] }),
   );
@@ -346,6 +359,7 @@ export function Holdings(props: {
                   order={props.order}
                   changeOrder={(key) => {
                     if (!dragged) {
+                      selectionHaptic();
                       props.changeOrder(key);
                     }
                   }}
@@ -393,6 +407,21 @@ export function Holdings(props: {
           </View>
         )}
       </ContinuousList>
+      <If when={enabled()}>
+        <View
+          accessibilityElementsHidden
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            right: `${metricsWidth}%`,
+            width: 1,
+            backgroundColor: p().lineStrong,
+            opacity: edge(),
+            pointerEvents: "none",
+          }}
+        />
+      </If>
     </View>
   );
 }

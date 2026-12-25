@@ -25,7 +25,7 @@ import { DailyPlot, dayIndex, type Observation } from "./daily";
 
 import { DiningStory } from "./dining";
 import { eventAmount } from "./event-format";
-import { short, span, weight } from "./format";
+import { short, weight } from "./format";
 import { comparableIntake, coverage } from "./health-format";
 import { tr } from "./i18n";
 import { Notes } from "./notes";
@@ -188,6 +188,7 @@ function Metrics(props: {
   const choice = signal("");
   const expanded = seriesSelection(() => props.summary.current.from, false);
   const all = computed(() => cards(props.summary));
+  const facts = computed(() => highlights(props.summary, props.open));
   const singleDay = () => props.summary.current.from === props.summary.current.to;
   const series = computed(() => all().filter((c) => c.value && c.points?.length));
   const lead = computed(() => series().find((c) => c.id === choice()) ?? series()[0]);
@@ -347,8 +348,8 @@ function Metrics(props: {
           />
         )}
       </If>
-      <Highlights summary={props.summary} open={props.open} featured={!lead()} />
-      {props.journal(!lead() && !listed().length)}
+      <Highlights summary={props.summary} items={facts()} featured={!lead()} />
+      {props.journal(!lead() && !listed().length && !facts().length)}
       <If when={inactive().length > 0}>
         <View>
           {inactive().length === all().length &&
@@ -455,8 +456,8 @@ function highlights(summary: MetricSummary, open: Open): Highlight[] {
   return items;
 }
 
-function Highlights(props: { summary: MetricSummary; open: Open; featured: boolean }) {
-  const items = computed(() => highlights(props.summary, props.open));
+function Highlights(props: { summary: MetricSummary; items: Highlight[]; featured: boolean }) {
+  const items = () => props.items;
   return () => {
     if (!items().length) {
       return null;
@@ -473,10 +474,7 @@ function Highlights(props: { summary: MetricSummary; open: Open; featured: boole
         }))}
       />
     );
-    if (!props.featured && items().length === 1) {
-      return rows;
-    }
-    return props.featured ? (
+    return props.featured || items().length === 1 ? (
       rows
     ) : (
       <Panel title={props.summary.selection.period === "week" ? tr("周报要点") : tr("月报要点")}>
@@ -572,12 +570,6 @@ export function Overview(
     (last?: NaviExtension.ReviewReading) =>
       readingForPeriod(summary.display(), reading.display(), last),
   );
-  const compare = () => {
-    const result = summary.display();
-    return result?.selection.back === 0
-      ? tr("对比期间：%{v}", { v: span(result.previous) })
-      : undefined;
-  };
   const preview = {
     ...reading,
     display: displayed,
@@ -592,8 +584,7 @@ export function Overview(
         headerSwitch={props.headerSwitch}
         selection={props.selection}
         query={summary}
-        compare={compare()}
-        compactComparison
+        comparison="matched"
         onChange={props.onChange}
       />
       <TabQueryContent

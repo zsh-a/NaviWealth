@@ -186,9 +186,13 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
     group(
         title,
         view().children(rows.into_iter().enumerate().map(|(i, (label, value))| {
-            view()
-                .child((i > 0).then(|| hairline(0.0)))
-                .child(fact(label, value))
+            let row = fact(label, value);
+            if i == 0 {
+                row
+            } else {
+                row.border_t(|| px(crate::ui::surface::HAIRLINE.max(pixel_ratio().recip())))
+                    .border_color(color::line())
+            }
         })),
     )
 }
@@ -197,8 +201,9 @@ pub fn facts(title: &'static str, rows: Vec<(String, String)>) -> impl IntoEleme
 pub fn group(title: &'static str, content: impl IntoElement) -> impl IntoElement {
     view()
         .gap_1()
-        .pt_1()
-        .child(hairline(0.0))
+        .pt_2()
+        .border_t(|| px(crate::ui::surface::HAIRLINE.max(pixel_ratio().recip())))
+        .border_color(color::line())
         .child((!title.is_empty()).then(|| {
             text(title)
                 .typo(Type::Subhead)

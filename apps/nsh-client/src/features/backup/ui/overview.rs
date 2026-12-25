@@ -602,6 +602,32 @@ pub fn webdav_page() -> NavPage {
     // reactive to successful save or removal as well as to the typed fields.
     let saved = signal(untracked(backup::folder));
     let dirty = move || snapshot() != saved.get();
+    let invalid_url = move || {
+        let folder = snapshot();
+        !folder.url.is_empty() && folder.base().is_none()
+    };
+    let missing = move || {
+        if !dirty() || !backup::has_passphrase() || invalid_url() {
+            return None;
+        }
+        let folder = snapshot();
+        let hint = if folder.url.is_empty() {
+            copy("Enter the WebDAV folder URL.", "请填写 WebDAV 文件夹地址。")
+        } else if folder.username.is_empty() {
+            copy(
+                "Enter the account for this folder.",
+                "请填写该文件夹的账号。",
+            )
+        } else if folder.password.is_empty() {
+            copy(
+                "Enter the app password for this account.",
+                "请填写该账号的应用密码。",
+            )
+        } else {
+            return None;
+        };
+        Some(SharedString::from(hint))
+    };
     let back = guarded_back(dirty, || false, nav::pop);
     let save_folder = move || {
         let folder = untracked(snapshot);
@@ -637,10 +663,12 @@ pub fn webdav_page() -> NavPage {
                 .child(form_field(|| s().webdav_url, destination_input(url).border(px(0.)).min_h(px(44.))
                     .label(|| s().webdav_url)
                     .placeholder(|| "https://dav.jianguoyun.com/dav/NaviWealth".to_owned())
-                    .keyboard_type(KeyboardType::Url).auto_capitalize(AutoCapitalize::None).auto_correct(false)))
+                    .keyboard_type(KeyboardType::Url).auto_capitalize(AutoCapitalize::None).auto_correct(false))
+                    .style_when(invalid_url, |s| s.border_color(color::danger())))
+                .child(note(move || invalid_url().then(|| copy("Use an HTTPS folder URL without credentials, parameters or fragments.", "请输入不含账号、密码、参数或片段的 HTTPS 文件夹地址。").into()), || true))
                 .child(inline_field(|| s().webdav_user, destination_input(username).auto_capitalize(AutoCapitalize::None).auto_correct(false), None))
                 .child(secure_field(|| s().webdav_password, password, signal(false), String::new, || false)))
-                .child(note(move || (dirty() && !snapshot().is_complete() && backup::has_passphrase()).then(|| copy("Enter the folder, account and app password.", "请填写文件夹、账号和应用密码。").into()), || false))
+                .child(note(missing, || false))
             .child(when(|| !backup::has_passphrase(), || view().overflow_hidden()
                 .child(entry_list_row(Icon::Lock, || copy("Set backup passphrase", "设置备份口令"),
                     || copy("Required for backups", "备份需要口令").into(), color::caution,

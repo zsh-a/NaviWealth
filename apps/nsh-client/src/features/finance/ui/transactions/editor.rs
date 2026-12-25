@@ -228,6 +228,9 @@ fn editor(
         last_expense.get_untracked(),
         last_income.get_untracked(),
     ));
+    let changed = move || {
+        initial.with(|(saved, _, _)| *saved != form.values() || expense_type.get() != original_type)
+    };
     let error = signal(None::<String>);
     let mut tools =
         crate::features::records::ui::detail::RecordTools::new("transaction", existing.id.clone());
@@ -270,11 +273,7 @@ fn editor(
                 panel.set(Panel::Detail);
             });
         };
-        if untracked(|| {
-            initial.with(|(saved, _, _)| {
-                *saved == form.values() && expense_type.get() == original_type
-            })
-        }) {
+        if !untracked(changed) {
             leave_edit();
         } else {
             crate::ui::feedback::confirm_discard(asking, leave_edit);
@@ -283,7 +282,7 @@ fn editor(
     let kept = stored(existing);
     let delete = move || confirm_delete(kept.with(|t| t.clone()), open, error, asking);
     let save = move || {
-        if !editable {
+        if !editable || asking.get_untracked() || !untracked(changed) {
             return false;
         }
         let (id, source) = kept.with(|t| (t.id.clone(), t.source.clone()));
@@ -564,7 +563,7 @@ fn editor(
                 move || {
                     Btn::primary()
                         .label(|| s().save_transaction.into())
-                        .disabled(move || !editable || asking.get())
+                        .disabled(move || !editable || asking.get() || !changed())
                         .on_save(save)
                 },
             )

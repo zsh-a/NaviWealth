@@ -101,21 +101,31 @@ fn contextual_slot(
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     let visible = computed(move || extensions::has_enabled_slot(slot) && active());
+    // Cleanup can run after the detail's signals have been disposed. Consult
+    // only the live registry; a detail without a contribution never mutates it.
+    let remove = move || {
+        let mounts = contextual_mounts();
+        if mounts.with_untracked(|list| list.0.iter().any(|mount| mount.id == id)) {
+            mounts.update(|list| list.0.retain(|mount| mount.id != id));
+        }
+    };
     effect(move || {
-        let mount = visible.get().then(|| ContextualMount {
+        if !visible.get() {
+            remove();
+            return;
+        }
+        let mount = ContextualMount {
             id,
             slot,
             scope: scope(),
-        });
+        };
         contextual_mounts().update(|mounts| {
             mounts.0.retain(|current| current.id != id);
-            mounts.0.extend(mount);
+            mounts.0.push(mount);
             mounts.0.sort_by_key(|mount| mount.id);
         });
     });
-    cleanup(move || {
-        contextual_mounts().update(|mounts| mounts.0.retain(|mount| mount.id != id));
-    });
+    cleanup(remove);
     when(
         move || {
             visible.get()

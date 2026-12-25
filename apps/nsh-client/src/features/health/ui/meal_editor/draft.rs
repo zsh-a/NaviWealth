@@ -26,7 +26,8 @@ pub struct Draft {
     prompt_version: Stored<Option<String>>,
     extension_origin: Stored<Option<navi_health::meal::MealExtensionOrigin>>,
     pub photo: Signal<Option<ImageSrc>>,
-    pub dirty: Signal<bool>,
+    original: Stored<(Day, MealSlot, Vec<Food>)>,
+    pub leaving: Signal<bool>,
     pub editing: Signal<Option<Editing>>,
     pub choosing_day: Signal<bool>,
 }
@@ -49,7 +50,8 @@ impl Draft {
                 move || crate::features::records::attachments::cover("meal", &id),
                 photos::MediaSize::Detail,
             ),
-            dirty: signal(false),
+            original: stored((meal.day, meal.slot, meal.foods.clone())),
+            leaving: signal(false),
             editing: signal(None),
             choosing_day: signal(false),
         }
@@ -61,7 +63,6 @@ impl Draft {
                 foods.push(food);
             }
         });
-        self.dirty.set(true);
     }
 
     pub fn update_food(self, food: Food) {
@@ -70,24 +71,28 @@ impl Draft {
                 *kept = food;
             }
         });
-        self.dirty.set(true);
     }
 
     pub fn remove_food(self, id: u64) {
         self.foods
             .update(|foods| foods.retain(|food| food.id != id));
-        self.dirty.set(true);
     }
 
     pub fn can_save(&self) -> bool {
-        self.meal_id.with(|id| meals::get(id).is_some())
+        self.has_unsaved_work()
+            && self.meal_id.with(|id| meals::get(id).is_some())
             && self
                 .foods
                 .with(|foods| !foods.is_empty() && foods.iter().all(|food| food.validate().is_ok()))
     }
 
     pub fn has_unsaved_work(&self) -> bool {
-        self.dirty.get()
+        !self.leaving.get()
+            && self.original.with(|(day, slot, foods)| {
+                self.day.get() != *day
+                    || self.slot.get() != *slot
+                    || self.foods.with(|edited| edited != foods)
+            })
     }
 
     pub fn save(self) -> bool {
@@ -110,7 +115,7 @@ impl Draft {
             crate::ui::feedback::show_storage_error(error);
             return false;
         }
-        self.dirty.set(false);
+        self.leaving.set(true);
         nav::pop();
         true
     }

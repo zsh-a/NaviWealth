@@ -22,6 +22,7 @@ import { MAX_BACK, periodJump, periodLabel, type Selection } from "./selection";
 type Summary = {
   selection: Selection;
   current: NaviExtension.ReviewSpan;
+  previous: NaviExtension.ReviewSpan;
   previous_full: NaviExtension.ReviewSpan;
 };
 
@@ -61,8 +62,7 @@ export function PeriodSwitch(props: {
 export function Period(props: {
   selection: Selection;
   query: QueryResource<Summary>;
-  compare?: string;
-  compactComparison?: boolean;
+  comparison: "full" | "matched";
   onChange: (selection: Selection) => void;
   headerSwitch?: boolean;
   currencies?: boolean;
@@ -195,11 +195,11 @@ export function Period(props: {
                       />
                     ))}
                   </View>
-                  {props.compactComparison && props.compare && (
-                    <DesignText variant="caption" tone="muted">
-                      {props.compare}
-                    </DesignText>
-                  )}
+                  <DesignText variant="subhead" tone="muted">
+                    {props.comparison === "full"
+                      ? tr("前期完整区间：%{v}", { v: span(read().previous_full) })
+                      : tr("对比期间：%{v}", { v: span(read().previous) })}
+                  </DesignText>
                   <DateField
                     testID="review-jump-date"
                     label={tr("按日期跳转")}
@@ -215,11 +215,6 @@ export function Period(props: {
           </If>
         }
       />
-      {!props.compactComparison && props.compare && (
-        <DesignText variant="caption" tone="muted">
-          {props.compare}
-        </DesignText>
-      )}
       {(!props.headerSwitch || props.currencies) && (
         <View
           style={{

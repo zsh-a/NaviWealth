@@ -46,6 +46,11 @@ fn saved_meal_counts_toward_today_and_slot_can_be_edited() -> Result<(), String>
     app.wait_for("task-sheet >> text:/^Breakfast · /")?;
     app.press_ready("id:record-edit")?;
     app.wait_for("Edit meal")?;
+    assert!(!app.screen().enabled("text:/^Save meal/")?);
+    app.press_ready("text:Dinner")?;
+    assert!(app.screen().enabled("text:/^Save meal/")?);
+    app.press_ready("text:Breakfast")?;
+    assert!(!app.screen().enabled("text:/^Save meal/")?);
     app.press_ready("text:Dinner")?;
     app.press_ready("text:/^Save meal/")?;
     app.wait_for_gone("text:/^Save meal/", GONE)?;

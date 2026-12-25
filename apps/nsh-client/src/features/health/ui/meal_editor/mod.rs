@@ -70,7 +70,7 @@ fn page(draft: Draft) -> NavPage {
         move || draft.has_unsaved_work(),
         || false,
         move || {
-            draft.dirty.set(false);
+            draft.leaving.set(true);
             nav::pop();
         },
     );
@@ -180,7 +180,6 @@ fn content(draft: Draft, immersive: impl Fn() -> bool + Copy + 'static) -> impl 
             move || draft.slot.get(),
             move |slot| {
                 draft.slot.set(slot);
-                draft.dirty.set(true);
             },
         ))
         .child(foods::foods_section(draft))

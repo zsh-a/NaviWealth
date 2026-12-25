@@ -5,6 +5,7 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
   ContinuousList,
+  DesignText,
   Metric,
   palette,
   QueryContent,
@@ -69,21 +70,30 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
           />
         }
       >
-        <Metric
-          scale="lead"
-          value={money(finance.budget_minor, "CNY")}
-          caption={`${diff < 0n ? tr("已超预算") : tr("预算剩余")} ${money((diff < 0n ? -diff : diff).toString(), "CNY")}`}
-        />
-        <Footnote>
-          {tr("预算使用")} · {`${pct}%`}
-        </Footnote>
+        <Metric scale="lead" value={money(finance.budget_minor, "CNY")} />
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "baseline",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <DesignText variant="callout" numeric tone={diff < 0n ? "danger" : "body"}>
+            {`${diff < 0n ? tr("已超预算") : tr("预算剩余")} ${money((diff < 0n ? -diff : diff).toString(), "CNY")}`}
+          </DesignText>
+          <DesignText variant="subhead" tone="muted" numeric>
+            {tr("预算使用")} · {`${pct}%`}
+          </DesignText>
+        </View>
         <View style={{ height: 4, borderRadius: 2, backgroundColor: p().track }}>
           <View
             style={{
               height: 4,
               borderRadius: 2,
               width: `${geometry / 100}%`,
-              backgroundColor: p().accent,
+              backgroundColor: diff < 0n ? p().danger : p().accent,
             }}
           />
         </View>
@@ -102,7 +112,7 @@ function Budget(props: { summary: NaviExtension.ReviewSummary; open: () => void 
 }
 
 function NetWorth(props: {
-  focus?: boolean;
+  first?: boolean;
   net: NaviExtension.ReviewNetWorth;
   breakdown: (kind: FinanceKind) => void;
   utility: (target: FinanceTarget) => void;
@@ -111,7 +121,7 @@ function NetWorth(props: {
     const net = props.net;
     if (net.status !== "complete") {
       return (
-        <Panel focus={props.focus} title={tr("净资产变化（CNY）")}>
+        <Panel first={props.first} title={tr("净资产变化（CNY）")}>
           <Label>
             {net.status === "missing-rates"
               ? tr("缺少汇率：%{v}", { v: net.currencies.join(tr("、")) })
@@ -188,7 +198,7 @@ function NetWorth(props: {
     ]);
     return (
       <Panel
-        focus={props.focus}
+        first={props.first}
         title={tr("净资产变化（CNY）")}
         trailing={
           <MoreLink
@@ -224,7 +234,7 @@ function NetWorth(props: {
 }
 
 function CategoryFlow(props: {
-  focus?: boolean;
+  first?: boolean;
   title: string;
   spending: boolean;
   flow: NaviExtension.ReviewFlow;
@@ -247,7 +257,7 @@ function CategoryFlow(props: {
         };
   return (
     <Panel
-      focus={props.focus}
+      first={props.first}
       title={props.title}
       trailing={
         <MoreLink
@@ -505,17 +515,13 @@ export function FinancePage(props: PageProps & { netFirst: boolean }) {
       props.run({ type: "open-review-finance", selection: result.selection, target });
     }
   };
-  const compare = () => {
-    const result = query.display();
-    return result ? tr("对比期间：%{v}", { v: span(result.previous) }) : undefined;
-  };
   return (
     <PageStack>
       <Period
         currencies
         selection={selection()}
         query={query}
-        compare={compare()}
+        comparison="matched"
         onChange={selection.set}
       />
       <QueryContent
@@ -537,7 +543,7 @@ export function FinancePage(props: PageProps & { netFirst: boolean }) {
                   )}
                 {props.netFirst && (
                   <NetWorth
-                    focus
+                    first
                     net={report().net_worth}
                     breakdown={breakdown}
                     utility={utility}
@@ -546,7 +552,7 @@ export function FinancePage(props: PageProps & { netFirst: boolean }) {
                 {(report().spending.current_records > 0 ||
                   report().spending.previous_records > 0) && (
                   <CategoryFlow
-                    focus={!props.netFirst}
+                    first={!props.netFirst}
                     title={tr("已记录支出")}
                     spending
                     flow={report().spending}

@@ -13,7 +13,7 @@ import {
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View, windowSize } from "nsh";
 import { DailyPlot, DayLink } from "./daily";
-import { dated, measured, span, weight } from "./format";
+import { dated, measured, weight } from "./format";
 import { chartable, comparableIntake, coverage, intake, oneDecimal, sleep } from "./health-format";
 import { tr } from "./i18n";
 import { ID, type PageProps } from "./page-types";
@@ -209,13 +209,9 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
       props.run({ type: "open-review-body", selection: result.selection, target });
     }
   };
-  const compare = () => {
-    const result = query.display();
-    return result ? tr("前期完整区间：%{v}", { v: span(result.previous_full) }) : undefined;
-  };
   return (
     <PageStack>
-      <Period selection={selection()} query={query} compare={compare()} onChange={selection.set} />
+      <Period selection={selection()} query={query} comparison="full" onChange={selection.set} />
       <QueryContent
         query={query}
         render={(summary) => {
@@ -233,7 +229,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
           const single = () => observations().length === 1 && current().weight_change_kg === null;
           const meals = (
             <Panel
-              focus={!props.weightFirst}
+              first={!props.weightFirst}
               title={tr("饮食与摄入")}
               trailing={
                 <MoreLink
@@ -248,12 +244,14 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
                 />
               }
             >
-              <Metric
-                scale="lead"
-                label={current().three_meal_days ? tr("三餐覆盖日均摄入") : tr("记录日均摄入")}
-                value={intake(current())}
-                caption={coverage(current(), health().daily.length)}
-              />
+              <If when={current().logged_days > 0}>
+                <Metric
+                  scale="lead"
+                  label={current().three_meal_days ? tr("三餐覆盖日均摄入") : tr("记录日均摄入")}
+                  value={intake(current())}
+                  caption={coverage(current(), health().daily.length)}
+                />
+              </If>
               <If when={comparableIntake(health(), summary().previous)}>
                 <Footnote>
                   {tr("前期三餐覆盖 %{days} 天 · %{value}", {
@@ -284,7 +282,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
             </Panel>
           );
           const weightPanel = (
-            <Panel focus={props.weightFirst} title={tr("体重与身体成分")}>
+            <Panel first={props.weightFirst} title={tr("体重与身体成分")}>
               {observations().length > 0 && (
                 <Metric
                   scale="lead"

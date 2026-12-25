@@ -289,7 +289,6 @@ pub(crate) fn links(
     let limit = signal(8usize);
     dynamic(move || {
         super::observe_changes();
-        let entries = ledger::transactions_snapshot();
         let from_meal = matches!(source, Detail::Meal(_));
         let Some(Ok(linked)) = db::with(|c| match &source {
             Detail::Meal(id) => super::for_meal(c, id),
@@ -297,6 +296,10 @@ pub(crate) fn links(
         }) else {
             return hint(copy("Could not load links", "无法读取关联")).into_element();
         };
+        if !manage && linked.is_none() {
+            return view().into_element();
+        }
+        let entries = ledger::transactions_snapshot();
         let mut pairs = Vec::<Pair>::new();
         let mut candidates = Vec::<Pair>::new();
         let day = date.get();

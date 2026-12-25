@@ -111,7 +111,7 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
             &usd,
             &cny,
             10000,
-            70000,
+            65000,
         )
         .unwrap(),
     )
@@ -125,18 +125,22 @@ fn cross_currency_transfer_records_both_explicit_amounts() -> Result<(), String>
     app.press_ready("id:record-edit")?;
     app.wait_for("label:Amount")?;
     app.press_ready("label:Swap accounts")?;
-    assert_eq!(app.screen().input_text("label:Amount")?, Some("700.00"));
+    assert_eq!(app.screen().input_text("label:Amount")?, Some("650.00"));
     app.press_ready("label:Swap accounts")?;
     app.press_ready("To account")?;
     assert!(!app.shows("label:Dollar bank, Asset account · USD"));
     app.press_ready("Swap accounts")?;
-    assert_eq!(app.screen().input_text("label:Amount")?, Some("700.00"));
+    assert_eq!(app.screen().input_text("label:Amount")?, Some("650.00"));
     assert_eq!(
         app.screen().input_text("label:Amount received")?,
         Some("100.00")
     );
     app.press_ready("From account")?;
     app.press_ready("Swap accounts")?;
+    // Two swaps restore both legs. Saving requires an actual correction.
+    assert!(!app.screen().enabled("text:Save transaction")?);
+    app.clear_ready("label:Amount received")?;
+    app.type_ready("label:Amount received", "700.00")?;
     app.press_ready("Save transaction")?;
     app.wait_for_gone("Save transaction", GONE)?;
     // Transfers now lay out each currency on its own baseline. Both exact

@@ -121,23 +121,20 @@ fn body(meal: Meal, active: Signal<Active>) -> impl IntoElement {
         .child(source.map(|source| text(source).typo(Type::Subhead).text_color(color::muted())))
         .child(detail_kit::group(
             copy("Nutrition", "营养构成"),
-            view().py_1().child(macro_ribbon(
-                [|| s().protein, || s().carbs, || s().fat],
-                move || total,
-                || true,
-            )),
+            macro_ribbon([|| s().protein, || s().carbs, || s().fat], move || total).py_1(),
         ))
         .child(detail_kit::facts(
             copy("Foods", "食物"),
             meal.foods
-                .iter()
+                .into_iter()
                 .map(|f| {
+                    let kcal = f.amount().kcal;
                     (
-                        f.name.clone(),
+                        f.name,
                         format!(
                             "{} g · {} {}",
                             format::kcal(f.grams),
-                            format::kcal(f.amount().kcal),
+                            format::kcal(kcal),
                             s().kcal
                         ),
                     )

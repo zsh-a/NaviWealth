@@ -272,17 +272,17 @@ fn kind_form(
     let cancel_to = stored(extension.clone());
     let snapshot = move || {
         (
-            name.get_untracked(),
-            kind_type.get_untracked(),
-            unit.get_untracked(),
-            step.get_untracked(),
-            pinned.get_untracked(),
-            archived.get_untracked(),
+            name.get(),
+            kind_type.get(),
+            unit.get(),
+            step.get(),
+            pinned.get(),
+            archived.get(),
         )
     };
-    let initial = stored(snapshot());
+    let dirty = crate::shell::components::parts::changes_since_open(snapshot);
     let back = crate::shell::components::parts::guarded_back(
-        move || initial.with(|start| *start != snapshot()),
+        dirty,
         || false,
         move || {
             if from_page {
@@ -488,7 +488,9 @@ fn kind_form(
                     .then(|| switch_row(archived, || copy("Archive tracker", "归档追踪").into())),
             )
             .child(note(move || error.get().map(Into::into), || true));
+    let editing = existing.is_some();
     let actions = Btn::primary()
+        .disabled(move || editing && !dirty())
         .label(|| copy("Save tracker", "保存追踪").into())
         .on_save(submit)
         .w_full();

@@ -497,7 +497,10 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:extension-action-toggle-unrecorded")?;
     assert!(!app.shows("id:review-metric-spending"));
     ready(&mut app, "id:extension-action-open-finance")?;
+    app.wait_for("id:extension-action-currency-CNY")?;
+    app.press_ready("id:review-choose-period")?;
     app.wait_for("text:Compared with: Nov 23 – 28, 2026")?;
+    app.press_ready("id:review-choose-period")?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-0")?;
     app.wait_for("text:Nov 30 – Dec 5")?;

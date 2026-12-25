@@ -19,6 +19,7 @@ import {
 } from "naviwealth-sdk/ui";
 import { computed, fontScale, signal, View } from "nsh";
 import { Input } from "nsh/base";
+import { dated } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
@@ -34,7 +35,11 @@ function askError(question: string): string | null {
   return note && [...note[2].trim()].length > 280 ? tr("笔记最长 280 字，请缩短后再发送。") : null;
 }
 
-type ReadingBlock = { index: number; row: NaviExtension.ReviewReadingRow };
+type ReadingBlock = {
+  index: number;
+  startsQuestions: boolean;
+  row: NaviExtension.ReviewReadingRow;
+};
 
 function readingBlocks(rows: readonly NaviExtension.ReviewReadingRow[]): ReadingBlock[] {
   const blocks: ReadingBlock[] = [];
@@ -43,7 +48,14 @@ function readingBlocks(rows: readonly NaviExtension.ReviewReadingRow[]): Reading
     if (prior?.row.type === "text" && row.type === "text" && prior.row.role === row.role) {
       prior.row = { ...prior.row, text: prior.row.text + row.text };
     } else {
-      blocks.push({ index, row });
+      blocks.push({
+        index,
+        row,
+        startsQuestions:
+          row.type === "follow-up" &&
+          row.kind === "question" &&
+          !(prior?.row.type === "follow-up" && prior.row.kind === "question"),
+      });
     }
   }
   return blocks;
@@ -58,24 +70,14 @@ function ReadingBlockView(props: {
     const { row, index } = props.block;
     if (row.type === "text") {
       return (
-        <Stack gap={4}>
-          {row.role === "highlight" && (
-            <DesignText variant="caption" tone="accent">
-              {tr("要点")}
-            </DesignText>
-          )}
-          {row.role === "note" && (
-            <DesignText variant="caption" tone="muted">
-              {tr("补充说明")}
-            </DesignText>
-          )}
+        <View style={{ paddingVertical: row.role === "highlight" ? 6 : 2 }}>
           <DesignText
             variant={row.role === "highlight" ? "headline" : "body"}
-            tone={row.role === "note" ? "muted" : "body"}
+            tone={row.role === "note" ? "muted" : row.role === "highlight" ? "ink" : "body"}
           >
             {row.text}
           </DesignText>
-        </Stack>
+        </View>
       );
     }
     if (row.type === "fact") {
@@ -90,12 +92,17 @@ function ReadingBlockView(props: {
       );
     }
     return (
-      <ActionRow
-        label={row.question}
-        id={`reading-follow-up-${index}`}
-        disabled={props.disabled}
-        run={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
-      />
+      <Stack gap={2}>
+        <If when={props.block.startsQuestions}>
+          <DesignText variant="headline">{tr("继续追问")}</DesignText>
+        </If>
+        <ActionRow
+          label={row.question}
+          id={`reading-follow-up-${index}`}
+          disabled={props.disabled}
+          run={() => props.execute({ type: "follow-up", kind: row.kind, index: row.index })}
+        />
+      </Stack>
     );
   };
 }
@@ -272,7 +279,7 @@ function ReadingContent(props: {
             )}
             <Footnote>
               {tr("%{date} · %{by}", {
-                date: status.generated_on,
+                date: dated(status.generated_on),
                 by: status.by,
               })}
             </Footnote>
@@ -529,8 +536,14 @@ export function ReadingPage(props: PageProps) {
   };
   return (
     <PageStack>
-      <Period currencies selection={selection()} query={reading} onChange={selection.set} />
-      <Panel title={tr("本期解读")} first>
+      <Period
+        currencies
+        comparison="matched"
+        selection={selection()}
+        query={reading}
+        onChange={selection.set}
+      />
+      <Panel first>
         <QueryContent
           query={reading}
           render={(value) => (
@@ -548,10 +561,12 @@ export function ReadingPage(props: PageProps) {
           ask={(question) => execute({ type: "ask", question })}
           disabled={!reading.data()}
         />
-        <QuestionCapsules
-          ask={(text) => execute({ type: "ask", question: text })}
-          disabled={!reading.data()}
-        />
+        <If when={!reading.items().some((row) => row.type === "follow-up")}>
+          <QuestionCapsules
+            ask={(text) => execute({ type: "ask", question: text })}
+            disabled={!reading.data()}
+          />
+        </If>
       </Stack>
     </PageStack>
   );

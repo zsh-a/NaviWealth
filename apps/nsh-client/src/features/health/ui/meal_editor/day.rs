@@ -49,7 +49,6 @@ pub fn day_sheet(draft: Draft) -> impl IntoElement {
         move |day| {
             if draft.day.get_untracked() != day {
                 draft.day.set(day);
-                draft.dirty.set(true);
             }
         },
     )

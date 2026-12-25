@@ -62,6 +62,11 @@ fn custom_provider_uses_the_reviewed_endpoint_and_new_key_only() -> Result<(), S
     app.press_ready("label:Search provider")?;
     app.press_ready("role:option[Custom]")?;
     assert_eq!(app.screen().input_text("label:API key")?, Some(""));
+    app.type_ready("label:Base URL", "https://example.org/find?key=ignored")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for("text:/^Enter an HTTPS URL/")?;
+    assert!(network.requests().is_empty());
+    app.clear_ready("label:Base URL")?;
     app.type_ready("label:Base URL", "https://example.org/find")?;
     app.type_ready("label:API key", "new-key")?;
     app.press_ready("label:Method")?;

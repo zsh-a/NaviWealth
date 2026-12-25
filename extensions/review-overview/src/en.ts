@@ -132,8 +132,6 @@ export const en: Readonly<Record<string, string>> = {
   hr4o7l: "Daily event count",
   // 次数
   fotggk: "Count",
-  // 所选期间暂无可绘制的事件计数。
-  "10v9xao": "No event counts to plot in this period.",
   // 月度事件分布
   dsaav9: "Monthly event distribution",
   // 计数超出图形精确范围，以下保留实际计数。
@@ -374,10 +372,6 @@ export const en: Readonly<Record<string, string>> = {
   km7nud: "Anything notable this period?",
   // 笔记最长 280 字，请缩短后再发送。
   "1s4orb3": "Notes can be at most 280 characters; shorten it before sending.",
-  // 要点
-  hjgttb: "Key points",
-  // 补充说明
-  "1q9ilsd": "More detail",
   // 正在准备扩展汇总数字…
   ftkbrm: "Preparing summary figures…",
   // 比较这一期与上一期，用几句话说清哪里变了。
@@ -602,4 +596,6 @@ export const en: Readonly<Record<string, string>> = {
   hmdmte: "Intake",
   // 期末可用
   "17lobl4": "Available at period end",
+  // 继续追问
+  t5nlfi: "Follow-up questions",
 };
