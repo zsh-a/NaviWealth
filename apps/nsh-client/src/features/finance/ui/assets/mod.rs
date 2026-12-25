@@ -125,18 +125,21 @@ pub(crate) fn balance_entry(t: Transaction, open: Signal<Option<String>>) -> Any
                 .typo(Type::Body)
                 .text_color(color::muted()),
         );
-    let delete = crate::shell::components::detail_kit::menu_delete(
-        || s().revoke_balance.into(),
-        move || asking.get(),
-        move || {
-            crate::features::finance::ui::transactions::confirm_delete(
-                removed.clone(),
-                open,
-                error,
-                asking,
-            )
-        },
-    );
+    let delete = move || {
+        let removed = removed.clone();
+        crate::shell::components::detail_kit::menu_delete(
+            || s().revoke_balance.into(),
+            move || asking.get(),
+            move || {
+                crate::features::finance::ui::transactions::confirm_delete(
+                    removed.clone(),
+                    open,
+                    error,
+                    asking,
+                )
+            },
+        )
+    };
     let action = crate::ui::field::note(move || error.get().map(Into::into), || true);
     crate::ui::sheet::track_record_scroll();
     crate::ui::sheet::task_sheet(

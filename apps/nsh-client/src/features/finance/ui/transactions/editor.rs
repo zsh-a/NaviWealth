@@ -427,11 +427,13 @@ fn editor(
             Panel::Detail => tools
                 .body(
                     super::detail::body(kept.get(), open, panel),
-                    crate::shell::components::detail_kit::menu_delete(
-                        || s().delete_transaction.into(),
-                        move || asking.get(),
-                        delete,
-                    ),
+                    move || {
+                        crate::shell::components::detail_kit::menu_delete(
+                            || s().delete_transaction.into(),
+                            move || asking.get(),
+                            delete,
+                        )
+                    },
                     close,
                 )
                 .into_element(),

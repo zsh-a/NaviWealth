@@ -1,4 +1,4 @@
-//! Frost the background of each independent surface, never its text or children.
+//! Only floating chrome samples the backdrop. Moving task surfaces stay opaque.
 use nsh_core::{GlassEffect, prelude::*};
 
 use super::theme::{self, material, shadow};
@@ -276,9 +276,7 @@ pub fn effect_bar<E: Styled>(element: E, effect: VisualEffects) -> E {
 }
 
 pub fn dialog_finish<E: Styled>(element: E) -> E {
-    finish(frost(element, material::SHEET_BLUR, || {
-        reading_tint(theme::active().surface, material::SHEET_OPACITY)
-    }))
+    finish(element.bg(|| theme::active().surface))
 }
 
 #[cfg(test)]

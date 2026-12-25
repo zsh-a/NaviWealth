@@ -82,10 +82,12 @@ pub(crate) fn host() -> impl IntoElement {
                 header,
                 tools.body(
                     body(meal, active),
-                    view()
-                        .gap_1()
-                        .child(favorite_action(id.clone()))
-                        .child(delete_section(id, close)),
+                    move || {
+                        view()
+                            .gap_1()
+                            .child(favorite_action(id.clone()))
+                            .child(delete_section(id.clone(), close))
+                    },
                     close,
                 ),
                 view(),

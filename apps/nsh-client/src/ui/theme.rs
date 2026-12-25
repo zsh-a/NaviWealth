@@ -624,7 +624,6 @@ pub mod material {
 
     pub const DATE_BLUR: f32 = 12.0;
     pub const PANEL_BLUR: f32 = 18.0;
-    pub const SHEET_BLUR: f32 = 32.0;
     /// Local blur for the floating composer and dock.
     pub const GLASS_BLUR: f32 = 24.0;
     /// Readable even over an entirely white photo, with or without blur.
@@ -640,7 +639,6 @@ pub mod material {
     /// The timeline's reading plane, below its fading top.
     pub const JOURNAL_OPACITY: f32 = 0.92;
     pub const DATE_OPACITY: f32 = 0.94;
-    pub const SHEET_OPACITY: f32 = 0.95;
 }
 
 /// Text roles.

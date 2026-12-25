@@ -177,7 +177,7 @@ Use one vertical reading column on the phone. Work in 4 pt steps with 20 pt page
 - Use 24 pt blur with just 5% canvas tint to let the light continue through page titles at rest. Once content passes beneath, ease to a 94% tint over 160 ms, match it across the status inset and fade the lower 12 pt so rows never meet a hard edge. Sticky dates use 12 pt blur and the same 94% tint. On Records the wash stays behind the title and settles into a neutral 92% reading plane above the first date, so dates and filters show no band until rows pass beneath them. Enable live sampling as a date approaches the pinned strip. Only overlays need to sample moving entries.
 - Floating controls: use one diffuse shadow under each dock surface. Other floating controls pair a narrow contact shadow with a wider, softer shadow. Use 24 pt blur and 74% surface tint on the composer and frosted dock. Keep a separate media mask behind white controls on photos.
 - On Android 13 and above, reserve refraction for the dock, assistant button and toolbar controls. Use a single sample: refracted controls need no second blur. Refract the moving backdrop without stretching the entire bar on press. Give the held lens its own rim and contact shadow without sampling again. Disable interactive refraction under reduced motion.
-- Sheets and pickers: 32 pt blur, 95% tint above the scrim. On Android 8–11 keep the panel tint over the fixed page wash and use opaque overlays above scrolling content.
+- Sheets, pickers and menus: use the opaque theme surface above the scrim in every effects mode. Keep the rim and continuous corners without sampling the page during motion. Mount record menu controls only when More opens.
 
 ## Shapes
 

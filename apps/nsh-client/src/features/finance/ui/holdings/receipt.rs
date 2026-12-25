@@ -110,39 +110,42 @@ pub(crate) fn trade_receipt(
     let body = view()
         .gap_3()
         .child(crate::shell::components::detail_kit::facts("", rows));
-    let delete = crate::shell::components::detail_kit::menu_delete(
-        || s().remove_trade.into(),
-        move || asking.get(),
-        move || {
-            if asking.get_untracked() {
-                return;
-            }
-            asking.set(true);
-            let removed = for_delete.clone();
-            spawn(async move {
-                if crate::ui::confirm::destructive(
-                    s().holding_delete_title,
-                    s().holding_delete_body,
-                    s().cancel,
-                    s().remove_trade,
-                )
-                .await
-                {
-                    match finance::remove_trade(&removed.id) {
-                        Ok(files) => {
-                            close();
-                            offer_trade_undo(removed, files, false);
-                        }
-                        Err(e) => {
-                            log::error!("holdings: delete failed: {e}");
-                            error.set(Some(failure(&e).into()));
+    let delete = move || {
+        let for_delete = for_delete.clone();
+        crate::shell::components::detail_kit::menu_delete(
+            || s().remove_trade.into(),
+            move || asking.get(),
+            move || {
+                if asking.get_untracked() {
+                    return;
+                }
+                asking.set(true);
+                let removed = for_delete.clone();
+                spawn(async move {
+                    if crate::ui::confirm::destructive(
+                        s().holding_delete_title,
+                        s().holding_delete_body,
+                        s().cancel,
+                        s().remove_trade,
+                    )
+                    .await
+                    {
+                        match finance::remove_trade(&removed.id) {
+                            Ok(files) => {
+                                close();
+                                offer_trade_undo(removed, files, false);
+                            }
+                            Err(e) => {
+                                log::error!("holdings: delete failed: {e}");
+                                error.set(Some(failure(&e).into()));
+                            }
                         }
                     }
-                }
-                asking.try_set(false);
-            });
-        },
-    );
+                    asking.try_set(false);
+                });
+            },
+        )
+    };
     let action = note(move || error.get().map(Into::into), || true);
     task_sheet(
         move || open.get(),

@@ -104,10 +104,10 @@ impl RecordTools {
             ))
     }
 
-    pub fn body(
+    pub fn body<M: IntoElement + 'static>(
         self,
         content: impl IntoElement,
-        menu: impl IntoElement,
+        menu: impl Fn() -> M + 'static,
         close: impl Fn() + Copy + 'static,
     ) -> impl IntoElement {
         let done = move || self.panel.set(Panel::Read);
@@ -129,28 +129,31 @@ impl RecordTools {
                     .child(content)
                     .child(links(false)),
             )
-            .child(
-                view()
-                    .test_id("record-menu")
-                    .gap_1()
-                    .style_when(move || self.panel.get() != Panel::More, |v| v.hidden())
-                    .child(detail_kit::menu_row(
-                        Btn::ghost()
-                            .icon(Icon::Photo)
-                            .label(move || self.photo_label().into()),
-                        move || self.panel.set(Panel::Photos),
-                    ))
-                    .child(self.dining.map(|link| {
-                        detail_kit::menu_row(
-                            Btn::ghost().icon(Icon::Link).label(move || {
-                                link.with(|(source, _)| dining::ui::manage_label(source))
-                                    .into()
-                            }),
-                            move || self.panel.set(Panel::Links),
-                        )
-                    }))
-                    .child(menu),
-            )
+            // Build menu-only controls and lookups on demand, not during sheet entry.
+            .child(when(
+                move || self.panel.get() == Panel::More,
+                move || {
+                    view()
+                        .test_id("record-menu")
+                        .gap_1()
+                        .child(detail_kit::menu_row(
+                            Btn::ghost()
+                                .icon(Icon::Photo)
+                                .label(move || self.photo_label().into()),
+                            move || self.panel.set(Panel::Photos),
+                        ))
+                        .child(self.dining.map(|link| {
+                            detail_kit::menu_row(
+                                Btn::ghost().icon(Icon::Link).label(move || {
+                                    link.with(|(source, _)| dining::ui::manage_label(source))
+                                        .into()
+                                }),
+                                move || self.panel.set(Panel::Links),
+                            )
+                        }))
+                        .child(menu())
+                },
+            ))
             .child(when(
                 move || self.panel.get() == Panel::Photos,
                 move || gallery::manage(self.kind, self.id.get(), done),

@@ -732,14 +732,17 @@ pub fn event_host() -> impl IntoElement {
                     )
                     .child(event_review_action(event.clone()))
                     .child(record_extensions(&event));
-                let delete = detail_kit::menu_delete(
-                    || copy("Delete record", "删除记录").into(),
-                    || false,
-                    move || {
-                        let record = detail.clone();
-                        spawn(delete_record(record, true));
-                    },
-                );
+                let delete = move || {
+                    let detail = detail.clone();
+                    detail_kit::menu_delete(
+                        || copy("Delete record", "删除记录").into(),
+                        || false,
+                        move || {
+                            let record = detail.clone();
+                            spawn(delete_record(record, true));
+                        },
+                    )
+                };
                 task_sheet(
                     move || state.with(|a| a.0.is_some()),
                     move || tools.back(close),

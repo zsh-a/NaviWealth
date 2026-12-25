@@ -93,6 +93,8 @@ set -o pipefail
 (cd apps/nsh-client && nsh test --target android --fps -v tests/ui/assets-native-mixed.test.ts 2>&1) | python3 tool/android-performance.py --nsh-log -
 ```
 
+For meal detail, substitute `tests/ui/meal-sheet-native.test.ts`. It opens one- and twelve-food meals three times each, with motion enabled. Compare the active samples between OPEN and CLOSE markers. The pauses separate transitions; do not treat idle FPS or test-driver elapsed time as animation performance.
+
 The parser retains only numeric samples from the verbose stream. Each sample reports FPS,
 refresh rate and p95 stage times in milliseconds. Idle periods can reduce FPS. Compare like
 interactions; these samples are separate from Android’s frame counters above.

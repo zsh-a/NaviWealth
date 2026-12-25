@@ -178,44 +178,46 @@ pub fn body_overview(
             }))
             .into_element()
     });
-    let delete = view()
-        .gap_1()
-        .child(when(
-            move || error.get(),
-            || {
-                text(|| s().error_transaction_delete)
-                    .typo(Type::Caption)
-                    .text_color(color::danger())
-            },
-        ))
-        .child(detail_kit::menu_delete(
-            || s().delete_weight.into(),
-            || false,
-            move || {
-                if let Some(removed) = weights::remove(day) {
-                    close();
-                    offer_undo(removed);
-                } else {
-                    error.set(true);
-                }
-            },
-        ));
-    let menu = view()
-        .child(when(
-            move || day < clock::today() && weights::on(clock::today()).is_none(),
-            move || {
-                detail_kit::menu_row(
-                    Btn::ghost()
-                        .icon(Icon::Conversation)
-                        .label(|| s().log_weight.into()),
-                    move || {
+    let menu = move || {
+        let delete = view()
+            .gap_1()
+            .child(when(
+                move || error.get(),
+                || {
+                    text(|| s().error_transaction_delete)
+                        .typo(Type::Caption)
+                        .text_color(color::danger())
+                },
+            ))
+            .child(detail_kit::menu_delete(
+                || s().delete_weight.into(),
+                || false,
+                move || {
+                    if let Some(removed) = weights::remove(day) {
                         close();
-                        log_weight();
-                    },
-                )
-            },
-        ))
-        .child(delete);
+                        offer_undo(removed);
+                    } else {
+                        error.set(true);
+                    }
+                },
+            ));
+        view()
+            .child(when(
+                move || day < clock::today() && weights::on(clock::today()).is_none(),
+                move || {
+                    detail_kit::menu_row(
+                        Btn::ghost()
+                            .icon(Icon::Conversation)
+                            .label(|| s().log_weight.into()),
+                        move || {
+                            close();
+                            log_weight();
+                        },
+                    )
+                },
+            ))
+            .child(delete)
+    };
     task_sheet(
         move || body_open.get().is_some(),
         move || tools.back(close),

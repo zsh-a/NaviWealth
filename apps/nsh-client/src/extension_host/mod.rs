@@ -321,6 +321,15 @@ fn observe() {
     });
 }
 
+/// Skip empty contribution hosts without cloning the installed packages.
+/// The bridge still checks grants and scope for every actual contribution.
+pub(crate) fn has_enabled_slot(slot: Slot) -> bool {
+    registry().with(|r| {
+        r.0.iter()
+            .any(|ext| ext.enabled && ext.manifest().slots.contains(&slot))
+    })
+}
+
 pub fn installed() -> Vec<Extension> {
     registry().get().0
 }

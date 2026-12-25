@@ -100,10 +100,9 @@ fn contextual_slot(
     };
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let active = std::rc::Rc::new(active);
-    let watch = active.clone();
+    let visible = computed(move || extensions::has_enabled_slot(slot) && active());
     effect(move || {
-        let mount = watch().then(|| ContextualMount {
+        let mount = visible.get().then(|| ContextualMount {
             id,
             slot,
             scope: scope(),
@@ -119,7 +118,7 @@ fn contextual_slot(
     });
     when(
         move || {
-            active()
+            visible.get()
                 && contextual_mounts()
                     .with(|mounts| mounts.0.last().is_some_and(|mount| mount.id == id))
         },
