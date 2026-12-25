@@ -475,8 +475,6 @@ export const en: Readonly<Record<string, string>> = {
   "1bte00h": "%{n} pp",
   // 未设
   y6bjg9: "None",
-  // 收起
-  gk08uy: "Collapse",
   // 对比标的
   "6hnyer": "Compare",
   // 更多指标
@@ -535,4 +533,12 @@ export const en: Readonly<Record<string, string>> = {
   ubybgx: "Targets require a category with complete exchange rates.",
   // 区间无变化
   "60fwwn": "No changes in this period",
+  // 剩余可分配 %{v}
+  "120x1e": "Remaining %{v}",
+  // 当前资产分布
+  sjcfwv: "Current allocation",
+  // 截至 %{day}
+  iqr3oz: "Through %{day}",
+  // 计算说明
+  "1e0sfgz": "Calculation notes",
 };

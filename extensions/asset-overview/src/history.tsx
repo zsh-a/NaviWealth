@@ -155,7 +155,7 @@ export function Comparison(props: PeriodComparison & { compact?: boolean }) {
         </DesignText>
       </View>
       {percent() && (
-        <DesignText variant="subhead" numeric tone={tone()}>
+        <DesignText variant="subhead" numeric tone="muted">
           {percent()}
         </DesignText>
       )}

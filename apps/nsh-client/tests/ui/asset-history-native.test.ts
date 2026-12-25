@@ -25,6 +25,9 @@ test("asset history and snapshot visual hierarchy", async () => {
     await app.waitFor("id:allocation-slice-0");
     await app.press("id:allocation-slice-0");
     await snap("distribution");
+    await app.press("id:extension-control-analysis-performance");
+    await app.waitFor("text:时间加权收益率");
+    await snap("performance");
     await app.press("id:extension-control-analysis-trend");
     await app.waitFor("id:native-asset-history");
     await app.press("id:extension-control-history-period-month");

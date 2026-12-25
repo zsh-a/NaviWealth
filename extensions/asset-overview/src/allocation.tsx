@@ -5,6 +5,7 @@ import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
+  ActionRow,
   DesignText,
   fieldStyle,
   Note,
@@ -51,9 +52,16 @@ const size = 220;
 const center = size / 2;
 const radius = center - 16;
 
-function AllocationRing(props: { slices: Slice[]; targets?: TargetWeights }) {
+type Selection = Signal<{ dimension: string; key: string } | null>;
+function AllocationRing(props: {
+  dimension: string;
+  selection: Selection;
+  slices: Slice[];
+  targets?: TargetWeights;
+}) {
   const p = palette();
-  const selected = signal<string | null>(null);
+  const selected = () =>
+    props.selection()?.dimension === props.dimension ? props.selection()?.key : null;
   const total = computed(() => props.slices.reduce((sum, s) => sum + BigInt(s.minor), 0n));
   const color = (index: number) => p().allocation[index % p().allocation.length];
   const active = computed(() => props.slices.find((s) => s.key === selected()));
@@ -68,7 +76,7 @@ function AllocationRing(props: { slices: Slice[]; targets?: TargetWeights }) {
   });
   const choose = (key: string | null) => {
     selectionHaptic();
-    selected.set(key === selected() ? null : key);
+    props.selection.set(!key || key === selected() ? null : { dimension: props.dimension, key });
   };
   const rows = computed(() => {
     const missing = Object.keys(props.targets ?? {}).filter(
@@ -117,7 +125,7 @@ function AllocationRing(props: { slices: Slice[]; targets?: TargetWeights }) {
                 cx.arc(center, center, radius, start - Math.PI / 2 + gap, end - Math.PI / 2 - gap);
                 cx.lineWidth = key === focus ? 23 : 16;
                 cx.strokeStyle =
-                  focus && key !== focus ? `${color(index).slice(0, 7)}45` : color(index);
+                  focus && key !== focus ? `${color(index).slice(0, 7)}92` : color(index);
                 cx.stroke();
               });
             }}
@@ -180,7 +188,7 @@ function AllocationRing(props: { slices: Slice[]; targets?: TargetWeights }) {
                   borderRadius: 14,
                   gap: 4,
                   justifyContent: "center",
-                  backgroundColor: focused() ? p().accentSoft : "transparent",
+                  backgroundColor: focused() ? `${p().accent.slice(0, 7)}11` : "transparent",
                 }}
               >
                 <View
@@ -209,7 +217,7 @@ function AllocationRing(props: { slices: Slice[]; targets?: TargetWeights }) {
                       alignItems: "flex-end",
                     }}
                   >
-                    <DesignText numeric variant="headline">
+                    <DesignText numeric variant="headline" tone={focused() ? "accent" : "ink"}>
                       {amount()}
                     </DesignText>
                   </View>
@@ -235,6 +243,9 @@ function AllocationRing(props: { slices: Slice[]; targets?: TargetWeights }) {
 const sliceLabel = (key: string) => LABELS[key] ?? key.replace(/^[1-6]:/, "");
 
 export function AllocationOverview(props: {
+  choice: Signal<string>;
+  selection: Selection;
+  historical: string;
   editing: Signal<boolean>;
   scope: NaviExtension.Scope;
   data: NaviExtension.PortfolioSummary;
@@ -251,20 +262,35 @@ export function AllocationOverview(props: {
     const split = available.filter((d) => d.slices.length > 1);
     return split.length ? split : available.filter((d) => d.slices.length).slice(0, 1);
   });
-  const choice = signal("");
+  const choice = props.choice;
   const current = computed(() => dimensions().find((d) => d.value === choice()) ?? dimensions()[0]);
   const editable = () =>
     !allocation().excluded_currencies.length && dimensions().some((d) => d.value !== "member");
-  effect(() => {
-    if (props.editing() && current()?.value === "member" && editable()) {
-      const first = dimensions().find((d) => d.value !== "member");
-      if (first) {
-        choice.set(first.value);
-      }
-    }
-  });
   return (
     <Stack gap={12} testID="native-assets-allocation">
+      <If when={props.historical}>
+        <Caption text={tr("当前资产分布")} />
+      </If>
+      <If when={props.editing() && current()?.value === "member" && editable()}>
+        <TaskSheet
+          mode="compact"
+          id="target-dimension"
+          title={tr("配置目标")}
+          closeLabel={tr("关闭")}
+          open
+          close={() => props.editing.set(false)}
+        >
+          <Each of={dimensions().filter((d) => d.value !== "member")} key={(d) => d.value}>
+            {(item) => (
+              <ActionRow
+                id={`target-dimension-${item().value}`}
+                label={item().label}
+                run={() => choice.set(item().value)}
+              />
+            )}
+          </Each>
+        </TaskSheet>
+      </If>
       <If when={props.data.missing_currencies.length > 0}>
         <Caption text={tr("合计仅含可折算部分")} />
       </If>
@@ -284,9 +310,16 @@ export function AllocationOverview(props: {
               {(item) => (
                 <If
                   when={item().value !== "member" && editable()}
-                  else={<AllocationRing slices={item().slices} />}
+                  else={
+                    <AllocationRing
+                      selection={props.selection}
+                      dimension={item().value}
+                      slices={item().slices}
+                    />
+                  }
                 >
                   <Targets
+                    selection={props.selection}
                     scope={props.scope}
                     dimension={item().value}
                     label={item().label}
@@ -346,6 +379,7 @@ function targets(value: NaviExtension.Json | undefined): TargetWeights {
 }
 
 function Targets(props: {
+  selection: Selection;
   label: string;
   editing: Signal<boolean>;
   dimension: string;
@@ -389,28 +423,27 @@ function Targets(props: {
     edit.set(null);
     error.set("");
   }
-  async function save() {
-    const draft = edit();
-    if (!draft || pending()) {
-      return;
-    }
-    const next: TargetWeights = {};
-    let sum = 0;
-    for (const [k, raw] of Object.entries(draft.values)) {
+  const validation = computed(() => {
+    const weights: TargetWeights = {};
+    let remaining = 1000;
+    for (const [k, raw] of Object.entries(edit()?.values ?? {})) {
       const v = raw.trim();
       if (!v) {
         continue;
       }
-      if (!/^\d{1,3}(\.\d)?$/.test(v)) {
-        error.set(tr("请输入百分比，最多一位小数"));
-        return;
+      if (!/^\d{1,3}(\.\d?)?$/.test(v)) {
+        return { error: tr("请输入百分比，最多一位小数") };
       }
       const [whole, part] = v.split(".");
-      next[k] = Number(whole) * 10 + Number(part ?? 0);
-      sum += next[k];
+      weights[k] = Number(whole) * 10 + Number(part ?? 0);
+      remaining -= weights[k];
     }
-    if (sum > 1000) {
-      error.set(tr("目标合计不能超过 100%"));
+    return remaining < 0 ? { error: tr("目标合计不能超过 100%") } : { weights, remaining };
+  });
+  async function save() {
+    const draft = edit();
+    const next = validation().weights;
+    if (!draft || !next || pending()) {
       return;
     }
     pending.set(true);
@@ -427,7 +460,12 @@ function Targets(props: {
   }
   return (
     <>
-      <AllocationRing slices={props.slices} targets={saved()} />
+      <AllocationRing
+        dimension={props.dimension}
+        selection={props.selection}
+        slices={props.slices}
+        targets={saved()}
+      />
       <If when={props.editing()}>
         <TaskSheet
           open
@@ -441,7 +479,7 @@ function Targets(props: {
               id="target-save"
               label={tr("保存")}
               primary
-              disabled={!edit() || pending()}
+              disabled={!edit() || pending() || !validation().weights}
               run={() => void save()}
             />
           }
@@ -468,6 +506,7 @@ function Targets(props: {
                     onChange={(e) => {
                       const old = edit();
                       if (old && !pending()) {
+                        error.set("");
                         edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
                       }
                     }}
@@ -479,7 +518,16 @@ function Targets(props: {
               )}
             </Each>
           </If>
-          <If when={error()}>{(message) => <Note error>{message()}</Note>}</If>
+          <If when={edit()}>
+            <If
+              when={validation().error || error()}
+              else={
+                <Note>{tr("剩余可分配 %{v}", { v: shareLabel(validation().remaining ?? 0) })}</Note>
+              }
+            >
+              {(message) => <Note error>{message()}</Note>}
+            </If>
+          </If>
         </TaskSheet>
       </If>
     </>

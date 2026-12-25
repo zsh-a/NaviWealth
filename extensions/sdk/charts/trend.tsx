@@ -114,7 +114,7 @@ function TrendMarks(props: {
             x="x"
             y="value"
             curve="linear"
-            style={{ stroke: p().caution, strokeWidth: 1.5 }}
+            style={{ stroke: p().caution, strokeWidth: 1.5, strokeDasharray: "5 3" }}
           />
         ))}
       {props.reference && (

@@ -10,7 +10,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import { displayAmount } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText } from "naviwealth-sdk/ui";
+import { Action, ActionRow as DesignRow, DesignText, FocusBand } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { cleanup, effect, Loading, signal, untracked, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -20,6 +20,23 @@ import { tr } from "./i18n";
 import { PerformanceDetails } from "./performance";
 
 const PAGE_SIZE = 8;
+
+type Kind = NaviExtension.AssetHistoryDetail["kind"];
+
+// The screen owns selections, so inactive panels can unmount without losing them.
+export function analysisState() {
+  return {
+    dimension: signal(""),
+    slice: signal<{ dimension: string; key: string } | null>(null),
+    daily: signal(false),
+    sources: signal<Kind[]>([]),
+    events: signal(false),
+    benchmark: signal(""),
+    panel: signal<"impact" | "days" | "metrics" | null>(null),
+    day: signal(""),
+  };
+}
+export type AnalysisState = ReturnType<typeof analysisState>;
 
 type Event = NonNullable<NaviExtension.AssetHistoryBreakdownResult["events"]>[string][number];
 const events: Record<Event, string> = {
@@ -33,14 +50,13 @@ const events: Record<Event, string> = {
 
 /** What moved the shown range: one row per source, opening into its records. */
 function Sources(props: {
+  state: AnalysisState;
   data: NaviExtension.AssetHistoryBreakdownResult;
   period: NaviExtension.AssetHistoryPeriod;
   details: AssetPages<NaviExtension.AssetHistoryDetail>;
 }): JSX.Element {
-  type Kind = NaviExtension.AssetHistoryDetail["kind"];
-  const open = signal<Kind | null>(null);
-
-  const showEvents = signal(false);
+  const open = props.state.sources;
+  const showEvents = props.state.events;
   function sources() {
     const value = props.data.contributions;
     const details = props.details.items().map((row, index) => ({ row, index }));
@@ -62,11 +78,12 @@ function Sources(props: {
     }
     const scale = peak(totals.map(([, minor]) => minor ?? "0"));
     return totals.map(([title, minor, kind]) => {
+      const neutral = kind === "opening" || kind === "adjustment";
       const rows = details.filter(({ row }) => row.kind === kind);
 
       if (!kind || rows.length === 0 || minor === undefined) {
         return minor && minor !== "0" ? (
-          <Contribution label={title} minor={minor} peak={scale} />
+          <Contribution label={title} minor={minor} peak={scale} neutral={neutral} />
         ) : null;
       }
       return (
@@ -75,9 +92,12 @@ function Sources(props: {
             label={title}
             minor={minor}
             peak={scale}
+            neutral={neutral}
             id={`source-${kind}`}
-            expanded={open() === kind}
-            toggle={() => open.set(open() === kind ? null : kind)}
+            expanded={open().includes(kind)}
+            toggle={() =>
+              open.set(open().includes(kind) ? open().filter((k) => k !== kind) : [...open(), kind])
+            }
           >
             <View style={{ paddingLeft: 16 }}>
               {rows.map(({ row, index }) => {
@@ -176,6 +196,9 @@ function Sources(props: {
 
 /** Follows the chart's cursor, but reads only where the finger rests. */
 export function ChangeSources(props: {
+  state: AnalysisState;
+  historical?: string;
+  reset?: () => void;
   range?: () => JSX.Element;
   scope: NaviExtension.Scope;
   active: boolean;
@@ -184,18 +207,22 @@ export function ChangeSources(props: {
   end: string;
 }): JSX.Element {
   const target = () => ({ period: props.period, end: props.end });
-  const rest = signal(untracked(target));
+  // Only trend scrubbing needs a dwell time. A range or reset tap is final.
+  const settled = signal(untracked(target));
+  const rest = props.range ? target : settled;
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
-  effect(() => {
-    const next = target();
-    clearTimeout(timer);
-    if (next.period !== untracked(rest).period) {
-      rest.set(next);
-    } else if (next.end !== untracked(rest).end) {
-      timer = setTimeout(() => rest.set(next), 200);
-    }
-  });
+  if (!props.range) {
+    effect(() => {
+      const next = target();
+      clearTimeout(timer);
+      if (next.period !== untracked(settled).period) {
+        settled.set(next);
+      } else if (next.end !== untracked(settled).end) {
+        timer = setTimeout(() => settled.set(next), 200);
+      }
+    });
+  }
   const details = useInfiniteQuery(
     "asset-overview",
     () => props.scope,
@@ -209,8 +236,28 @@ export function ChangeSources(props: {
     rest().end !== props.end || rest().period !== props.period || details.previous();
   return (
     <Stack gap={8}>
+      <If when={props.historical}>
+        {(day) => (
+          <DesignRow
+            id="performance-latest"
+            label={tr("截至 %{day}", { day: civilDate(day(), undefined, false, true) })}
+            value={tr("回到最新")}
+            run={() => props.reset?.()}
+          />
+        )}
+      </If>
       <If when={props.range && (!details.display()?.performance || props.end <= props.start)}>
-        {props.range?.()}
+        <If
+          when={!details.display() && !details.error() && props.end > props.start}
+          else={props.range?.()}
+        >
+          <FocusBand>
+            <View style={{ height: 320, justifyContent: "center" }}>
+              <Loading />
+            </View>
+            {props.range?.()}
+          </FocusBand>
+        </If>
       </If>
       <If
         when={props.end > props.start}
@@ -224,17 +271,27 @@ export function ChangeSources(props: {
             </Stack>
           )}
         </If>
-        <If when={!details.display() && !details.error()}>
+        <If when={!props.range && !details.display() && !details.error()}>
           <Loading />
         </If>
         <If when={details.display()}>
           {(data) => (
             <View
-              style={{ opacity: pending() ? 0.55 : 1, pointerEvents: pending() ? "none" : "auto" }}
+              style={{
+                opacity: pending() ? 0.55 : 1,
+                pointerEvents: !props.range && pending() ? "none" : "auto",
+              }}
             >
               <If
                 when={!!props.range}
-                else={<Sources data={data()} period={rest().period} details={details} />}
+                else={
+                  <Sources
+                    state={props.state}
+                    data={data()}
+                    period={rest().period}
+                    details={details}
+                  />
+                }
               >
                 <If
                   when={data().performance}
@@ -242,6 +299,7 @@ export function ChangeSources(props: {
                 >
                   {(result) => (
                     <PerformanceDetails
+                      state={props.state}
                       data={result()}
                       from={data().from}
                       to={data().to}

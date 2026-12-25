@@ -31,7 +31,7 @@ import { AllocationOverview } from "./allocation";
 import type { AssetPages } from "./continuous";
 import { HistoryPage, interval, periodStart, selectedDay } from "./history";
 import { tr } from "./i18n";
-import { ChangeSources } from "./net-worth-changes";
+import { type AnalysisState, analysisState, ChangeSources } from "./net-worth-changes";
 import { SnapshotDetailView, SnapshotRow } from "./net-worth-snapshots";
 
 const EXT = "asset-overview";
@@ -202,6 +202,7 @@ function EstimatedHistoryView(props: {
   requested: HistoryPeriod;
   changePeriod: (value: HistoryPeriod) => void;
   points: AssetPages<NaviExtension.PortfolioHistoryPoint>;
+  state: AnalysisState;
   inspection: Signal<Inspection | null>;
   gaps: AssetPages<NaviExtension.AssetHistoryGap>;
   snapshots: AssetPages<NaviExtension.SnapshotSummary>;
@@ -210,7 +211,7 @@ function EstimatedHistoryView(props: {
   scope: NaviExtension.Scope;
   active: boolean;
 }): JSX.Element {
-  const daily = signal(false);
+  const daily = props.state.daily;
   const start = () => props.data.baseline?.day ?? props.data.from;
   const end = () => selectedDay(props.data, props.inspection())?.day;
   const kept = () => props.snapshots.items().find((row) => row.day === end());
@@ -230,6 +231,7 @@ function EstimatedHistoryView(props: {
       resource={props.points}
     >
       <ChangeSources
+        state={props.state}
         scope={props.scope}
         active={props.active}
         period={props.data.period}
@@ -331,6 +333,7 @@ export function NetWorthHistoryScreen(
     ...(props.canEstimated ? [{ value: "performance", label: tr("表现") }] : []),
   ];
   const mode = signal(modes[0]?.value ?? "");
+  const state = analysisState();
   const editingTargets = signal(false);
   let handled = 0;
   effect(() => {
@@ -408,6 +411,11 @@ export function NetWorthHistoryScreen(
     null,
     typeof params.day === "string" ? { day: params.day, key: "all" } : null,
   );
+  const historical = () => {
+    const data = points.display();
+    const day = data && selectedDay(data, inspection())?.day;
+    return day && day !== data?.latest?.day ? day : "";
+  };
   return actionOwner(props, native, () => (
     <Stack gap={16}>
       <If when={modes.length > 1}>
@@ -426,7 +434,14 @@ export function NetWorthHistoryScreen(
         <QueryContent
           query={allocation}
           render={(data) => (
-            <AllocationOverview scope={props.scope} data={data()} editing={editingTargets} />
+            <AllocationOverview
+              choice={state.dimension}
+              selection={state.slice}
+              historical={historical()}
+              scope={props.scope}
+              data={data()}
+              editing={editingTargets}
+            />
           )}
         />
       </If>
@@ -435,6 +450,9 @@ export function NetWorthHistoryScreen(
           query={points}
           render={(data) => (
             <ChangeSources
+              state={state}
+              historical={historical()}
+              reset={() => inspection.set(null)}
               range={() => (
                 <ChartRange
                   controlKey="history-period"
@@ -448,7 +466,7 @@ export function NetWorthHistoryScreen(
               active={active()}
               period={data().period}
               start={data().baseline?.day ?? data().from}
-              end={data().latest?.day ?? data().to}
+              end={selectedDay(data(), inspection())?.day ?? data().to}
             />
           )}
         />
@@ -468,6 +486,7 @@ export function NetWorthHistoryScreen(
             query={points}
             render={(data) => (
               <EstimatedHistoryView
+                state={state}
                 changePeriod={period.set}
                 data={data()}
                 requested={period()}
