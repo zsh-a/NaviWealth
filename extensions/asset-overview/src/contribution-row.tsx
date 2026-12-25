@@ -7,7 +7,7 @@ import {
   Reveal,
   toneColor,
 } from "naviwealth-sdk/ui";
-import { fontScale, type JSX, View, windowSize } from "nsh";
+import { type JSX, View } from "nsh";
 import { Button } from "nsh/base";
 import { useMovement } from "./movement";
 
@@ -42,17 +42,16 @@ export function Contribution(props: {
   const movement = useMovement();
   const tone = () => (props.neutral ? "muted" : movement(props.minor));
   const amount = () => displayAmount(props.minor, "CNY", true);
-  const stacked = () => windowSize().width / fontScale() < 355 || amount().length > 14;
   const bar = () => (
     <View style={{ width: "100%", height: 12, justifyContent: "center" }}>
-      <View style={{ height: 1, backgroundColor: p().line }} />
+      <View style={{ height: 1, opacity: 0.55, backgroundColor: p().line }} />
       <View
         style={{
           position: "absolute",
           left: "50%",
           width: 1,
-          height: 12,
-          backgroundColor: p().lineStrong,
+          height: 10,
+          backgroundColor: p().line,
         }}
       />
       <View
@@ -61,22 +60,19 @@ export function Contribution(props: {
           ...(BigInt(props.minor) < 0n ? { right: "50%" as const } : { left: "50%" as const }),
           width: `${Number((magnitude(props.minor) * 5000n) / props.peak) / 100}%` as const,
           minWidth: BigInt(props.minor) === 0n ? 0 : 7,
-          height: 4,
-          borderRadius: 2,
+          height: 5,
+          borderRadius: 3,
           backgroundColor: toneColor(p(), tone()),
         }}
       />
     </View>
   );
   const row = () => (
-    <View style={{ gap: 3, minHeight: 50, justifyContent: "center", paddingVertical: 6 }}>
+    <View style={{ gap: 3, minHeight: 56, justifyContent: "center", paddingVertical: 6 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <View style={{ flex: 1, minWidth: 68 }}>
           <DesignText>{props.label}</DesignText>
         </View>
-        <If when={!stacked()}>
-          <View style={{ flex: 1.6 }}>{bar()}</View>
-        </If>
         <View style={{ minWidth: 102, alignItems: "flex-end" }}>
           <DesignText numeric variant="callout" tone={tone()}>
             {amount()}
@@ -86,7 +82,7 @@ export function Contribution(props: {
           {props.toggle && <DisclosureChevron expanded={props.expanded} />}
         </View>
       </View>
-      <If when={stacked()}>{bar()}</If>
+      {bar()}
     </View>
   );
   if (!props.toggle) {

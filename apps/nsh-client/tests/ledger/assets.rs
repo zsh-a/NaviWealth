@@ -601,10 +601,10 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     action(&mut app, "hero-full-history")?;
     app.press_ready("id:extension-control-analysis-allocation")?;
     app.wait_for("id:native-assets-allocation >> text:Brokerage cash")?;
-    app.wait_for("id:native-assets-allocation >> text:40.0%")?;
+    app.wait_for("id:native-assets-allocation >> text:40%")?;
     app.press_ready("id:extension-control-allocation-mode-currency")?;
     app.wait_for("id:native-assets-allocation >> text:¥6,000.00")?;
-    app.wait_for("id:native-assets-allocation >> text:60.0%")?;
+    app.wait_for("id:native-assets-allocation >> text:60%")?;
     app.press_ready("label:Back")?;
     app.wait_for_gone("id:native-assets-allocation", GONE)?;
     app.wait_for("text:/^Missing HKD rates[.]/")?;

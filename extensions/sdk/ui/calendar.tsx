@@ -77,10 +77,10 @@ export function Heatmap(props: {
                     flex: 1,
                     minHeight: 44,
                     borderWidth: props.selected === point.day ? 2 : 0,
-                    borderColor: colors().accentInk,
-                    borderRadius: 6,
+                    borderColor: colors().ink,
+                    borderRadius: 9,
                     padding: 0,
-                    backgroundColor: point.value === null ? colors().line : colors().accentSoft,
+                    backgroundColor: point.value === null ? "transparent" : colors().accentSoft,
                     alignItems: "center",
                     justifyContent: "center",
                   }}
@@ -92,7 +92,7 @@ export function Heatmap(props: {
                       right: 0,
                       bottom: 0,
                       left: 0,
-                      borderRadius: 6,
+                      borderRadius: 9,
                       backgroundColor: point.tone
                         ? toneColor(colors(), point.tone)
                         : point.caution ||
@@ -106,13 +106,13 @@ export function Heatmap(props: {
                             ? 0.15 +
                               Math.min(0.4, (Math.abs(point.value - props.goal) / props.goal) * 0.8)
                             : Math.min(
-                                0.55,
+                                0.34,
                                 (Math.abs(point.value) / Math.max(props.max, Number.EPSILON)) *
-                                  0.55,
+                                  0.34,
                               ),
                     }}
                   />
-                  <DesignText variant="subhead">
+                  <DesignText variant="subhead" tone={point.value === null ? "muted" : "ink"}>
                     {point.day.endsWith("-01") && point.day !== props.points[0].day
                       ? `${Number(point.day.slice(5, 7))}/1`
                       : Number(point.day.slice(-2))}

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { chartFrame } from "./chart-frame";
 
 async function portfolio(fixture: string) {
   const app = await open("../..", {
@@ -25,9 +26,10 @@ test("Contributions and daily profit", async () => {
   await tap("id:extension-control-analysis-performance");
   await app.waitFor("id:extension-action-returns-impact");
   await app.wait(350);
-  await app.waitFor("text:时间加权收益率");
+  await app.waitFor("label:时间加权收益率");
   expect(app.shows("text:期末集中度")).toBe(false);
   await app.waitFor("text:区间盈亏（含汇率）");
+  const stable = chartFrame(app, "id:trend-inspector");
   await app.screenshot(".nsh/returns.png");
   await tap("id:extension-control-analysis-trend");
   await app.waitFor("id:trend-inspector");
@@ -36,15 +38,17 @@ test("Contributions and daily profit", async () => {
   await tap("id:extension-control-analysis-performance");
   await app.waitFor("id:extension-action-performance-latest");
   await app.waitFor("text:+¥30.00");
+  stable();
   await app.screenshot(".nsh/returns-historical.png");
   await tap("id:extension-action-performance-latest");
   await app.waitFor("id:extension-action-performance-latest", { state: "gone" });
-  await app.waitFor("text:时间加权收益率");
+  await app.waitFor("label:时间加权收益率");
   const annualized = "text:资金加权年化收益率";
   expect(app.shows(annualized)).toBe(false);
   await tap("id:extension-action-performance-details");
   await app.waitFor(annualized);
   await app.waitFor("text:+¥180.00");
+  stable();
   expect(app.shows("text:期末集中度")).toBe(false);
   await tap("id:extension-action-performance-help");
   await app.waitFor("text:/同期单价涨跌/");
@@ -74,7 +78,7 @@ test("Allocation target validation and drift", async () => {
   expect(app.shows("id:targets")).toBe(false);
   await app.screenshot(".nsh/allocation.png");
   const row = "id:allocation-slice-0";
-  await app.press(ring, { position: { x: 204, y: 110 } });
+  await app.press(ring, { position: { x: 219, y: 118 } });
   await app.waitUntil(() => app.accessibility(row)?.selected === true);
   await app.screenshot(".nsh/allocation-selected.png");
   await tap(row);
@@ -86,14 +90,14 @@ test("Allocation target validation and drift", async () => {
   await app.waitFor("id:target-cn_a");
   const weight = "id:target-us_stock";
   await app.type("id:target-cn_a", "80");
-  await app.waitFor("text:剩余可分配 20.0%");
+  await app.waitFor("text:剩余可分配 20%");
   await app.type(weight, "25");
   await app.waitFor("text:目标合计不能超过 100%");
   await app.clear(weight);
   await app.type(weight, "20");
   await tap("id:extension-action-target-save");
-  await app.waitFor("text:/目标 80.0%/");
-  await app.waitFor("text:/目标 20.0%/");
+  await app.waitFor("text:/目标 80%/");
+  await app.waitFor("text:/目标 20%/");
   expect(app.shows("id:targets")).toBe(false);
   expect(app.count("text:A 股")).toBe(1);
   await app.screenshot(".nsh/targets.png");
@@ -110,7 +114,7 @@ test("Allocation target validation and drift", async () => {
   await app.back();
   await tap("id:extension-action-hero-full-history");
   await tap("id:extension-control-analysis-allocation");
-  await app.waitFor("text:/目标 80.0%/");
+  await app.waitFor("text:/目标 80%/");
 }, 150000);
 
 test("The selected movement convention follows the holding chart", async () => {

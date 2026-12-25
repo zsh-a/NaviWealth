@@ -73,14 +73,14 @@
       },
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.22",
+      "version": "1.0.23",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "garmin-health-1.0.22-7cd0208516040f9290841eda07925c29414f7aa6c021021f03db923f83717f1e.nshpkg",
-      "root": "dt0VVspLfcqJ5Y+3OStF7Rmcc3AIX4KwQRb7Q2BzBXQ=",
-      "bytes": 22009,
-      "sha256": "7cd0208516040f9290841eda07925c29414f7aa6c021021f03db923f83717f1e"
+      "package": "garmin-health-1.0.23-fe1337d44e5d7164c28e4bfe48ac26f6b12efe97d4a521f2676ea932fb750688.nshpkg",
+      "root": "/BCuoprKz/HcXHOUNG7Yv0hPTa9M3yrIfrQdWr8Mab8=",
+      "bytes": 22012,
+      "sha256": "fe1337d44e5d7164c28e4bfe48ac26f6b12efe97d4a521f2676ea932fb750688"
     },
     {
       "id": "subs",
@@ -103,14 +103,14 @@
       },
       "description_en": "Reserve upcoming charges in your budget and forecast cash flow from confirmed expenses, income and card repayments.",
       "description_zh": "按实际扣款日预留预算，结合收入和信用卡还款计划，查看未来 7 天或 30 天的现金流。",
-      "version": "1.0.18",
+      "version": "1.0.19",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "subs-1.0.18-fb7ec1b905f290e63b39ecc9c18378d1b2a69e621523020bf419253a384733dd.nshpkg",
-      "root": "Qh3oaTK7tmlMsdCZhwLKUdRs+l3MaSsL2lspfrk2UDs=",
-      "bytes": 22351,
-      "sha256": "fb7ec1b905f290e63b39ecc9c18378d1b2a69e621523020bf419253a384733dd"
+      "package": "subs-1.0.19-33972f10b3c10764329e327aa5eac5c24c45c24a674011999d5bb3ee8e1ac2dc.nshpkg",
+      "root": "tZticv35YYstOgOY1NFU9p9H8PwhKRs8T/yMa9YdVvw=",
+      "bytes": 22349,
+      "sha256": "33972f10b3c10764329e327aa5eac5c24c45c24a674011999d5bb3ee8e1ac2dc"
     }
   ]
 }

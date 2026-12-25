@@ -93,7 +93,7 @@ test("从持仓加入自选并记录投资笔记", async () => {
   await tap("id:extension-action-hero-full-history");
   await tap("id:extension-control-history-period-week");
   await tap("id:extension-control-analysis-performance");
-  await app.waitFor("text:时间加权收益率");
+  await app.waitFor("label:时间加权收益率");
   await app.screenshot(".nsh/investment-performance.png");
 }, 120000);
 

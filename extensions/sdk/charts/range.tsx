@@ -33,6 +33,7 @@ export function ChartRange<T extends string>(props: ChartRangeProps<T>) {
             height: 30,
             borderRadius: 9,
             backgroundColor: p().accentSoft,
+            opacity: 0.72,
             transform: [{ translateX: slot() * (index() + 0.5) - marker() / 2 }],
             transitionProperty: "transform",
             transitionDuration: duration("chart"),

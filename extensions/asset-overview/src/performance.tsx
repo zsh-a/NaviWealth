@@ -3,12 +3,12 @@ import { ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilDate } from "naviwealth-sdk/format";
-import { displayAmount, percentTenths } from "naviwealth-sdk/money";
+import { displayAmount, percentTenths as signedPercent } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
+  Action,
   DesignText,
   DisclosureChevron,
-  FocusBand,
   Heatmap,
   palette,
   pressed,
@@ -16,13 +16,17 @@ import {
   selectionHaptic,
   seriesSelection,
 } from "naviwealth-sdk/ui";
-import { computed, type JSX, signal, View } from "nsh";
+import { computed, createMotion, effect, fontScale, type JSX, signal, View, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Contribution, magnitude, peak } from "./contribution-row";
 import { interval } from "./history";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
 import type { AnalysisState } from "./net-worth-changes";
+
+function percentTenths(value: string) {
+  return signedPercent(value).replace(".0%", "%");
+}
 
 function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
   const selected = props.state.benchmark;
@@ -44,13 +48,29 @@ function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
       props.data.series[props.data.series.length - 1],
   );
   const movement = useMovement();
+  // Reserve the longest readout before scrubbing, never wrap in response to a quote.
+  const inline = computed(() => {
+    if (!benchmark()) {
+      return false;
+    }
+    const available = windowSize().width / fontScale() - 40;
+    const name = Array.from(benchmark()[0]).reduce(
+      (n, c) => n + (c.charCodeAt(0) > 127 ? 14 : 8),
+      0,
+    );
+    const digits = props.data.series.reduce(
+      (n, [, row]) => Math.max(n, row[0].length, row[index() + 1].length),
+      0,
+    );
+    return available >= 180 + name + digits * 16 + (props.data.comparisons.length > 1 ? 24 : 0);
+  });
   function legend(compare: boolean) {
     const value = () => reading()[1][compare ? index() + 1 : 0];
     const label = () =>
-      compare ? benchmark()?.[0] : cursor() ? civilDate(reading()[0]) : tr("时间加权收益率");
+      compare ? benchmark()?.[0] : cursor() ? civilDate(reading()[0]) : tr("组合");
     return (
       <ReadoutSlot variant="callout">
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
           <View style={{ flexDirection: "row", gap: 3 }}>
             {compare ? (
               [0, 1, 2].map(() => (
@@ -61,7 +81,11 @@ function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
             )}
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <DesignText fit variant="subhead">
+            <DesignText
+              fit
+              variant="subhead"
+              accessibilityLabel={compare || cursor() ? label() : tr("时间加权收益率")}
+            >
               {label()}
             </DesignText>
           </View>
@@ -77,37 +101,49 @@ function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
   }
   return (
     <Stack gap={4}>
-      {legend(false)}
-      <If when={benchmark()}>
-        <If when={props.data.comparisons.length > 1} else={legend(true)}>
-          <Button
-            testID="extension-action-compare-picker"
-            accessibilityLabel={tr("对比标的")}
-            accessibilityState={{ expanded: picking() }}
-            activeStyle={pressed("row")}
-            style={{ minHeight: 44, justifyContent: "center", backgroundColor: "transparent" }}
-            onPress={() => picking.set(!picking())}
-          >
-            {legend(true)}
-          </Button>
+      <View
+        style={{
+          flexDirection: inline() ? "row" : "column",
+          alignItems: inline() ? "center" : "stretch",
+          gap: inline() ? 18 : 4,
+        }}
+      >
+        <View style={{ width: inline() ? ("43%" as const) : undefined }}>{legend(false)}</View>
+        <If when={benchmark()}>
+          <View style={{ flex: inline() ? 1 : undefined, minWidth: 0 }}>
+            <If when={props.data.comparisons.length > 1} else={legend(true)}>
+              <Button
+                testID="extension-action-compare-picker"
+                accessibilityLabel={tr("对比标的")}
+                accessibilityState={{ expanded: picking() }}
+                activeStyle={pressed("row")}
+                style={{ minHeight: 44, justifyContent: "center", backgroundColor: "transparent" }}
+                onPress={() => picking.set(!picking())}
+              >
+                {legend(true)}
+              </Button>
+            </If>
+          </View>
         </If>
-      </If>
-      <InteractiveTrend
-        label={tr("组合与同期单价涨跌")}
-        sparse
-        compact
-        height={168}
-        connect_observed
-        selectionKey={key()}
-        headline={cursor}
-        points={props.data.series.map(([day, row]) => ({
-          day,
-          value: Number(row[0]),
-          comparison: benchmark() ? Number(row[index() + 1]) : undefined,
-          amount:
-            percentTenths(row[0]) + (benchmark() ? ` / ${percentTenths(row[index() + 1])}` : ""),
-        }))}
-      />
+      </View>
+      <View style={{ marginHorizontal: -6 }}>
+        <InteractiveTrend
+          label={tr("组合与同期单价涨跌")}
+          sparse
+          compact
+          height={168}
+          connect_observed
+          selectionKey={key()}
+          headline={cursor}
+          points={props.data.series.map(([day, row]) => ({
+            day,
+            value: Number(row[0]),
+            comparison: benchmark() ? Number(row[index() + 1]) : undefined,
+            amount:
+              percentTenths(row[0]) + (benchmark() ? ` / ${percentTenths(row[index() + 1])}` : ""),
+          }))}
+        />
+      </View>
       <If when={picking() && props.data.comparisons.length > 1}>
         <Each of={props.data.comparisons} key="index">
           {(item, i) => (
@@ -155,6 +191,21 @@ function ProfitRows(props: { rows: [string, string][]; total: string }) {
   );
 }
 
+function calendarSummary(data: Performance) {
+  let wins = 0,
+    losses = 0;
+  for (const row of data.daily) {
+    const amount = BigInt(row.profit_minor);
+    if (amount > 0n) {
+      wins++;
+    }
+    if (amount < 0n) {
+      losses++;
+    }
+  }
+  return tr("%{wins} 盈 · %{losses} 亏", { wins, losses });
+}
+
 function ProfitCalendar(props: {
   state: AnalysisState;
   data: Performance;
@@ -198,28 +249,30 @@ function ProfitCalendar(props: {
     <Stack gap={8}>
       <If when={current()}>
         {(row) => (
-          <Stack gap={2} testID="profit-selected">
-            <InfoRow
-              label={civilDate(row().day)}
-              value={displayAmount(row().profit_minor, "CNY", true)}
-              valueTone={tone(row().profit_minor)}
-            />
-          </Stack>
+          <View
+            testID="profit-selected"
+            style={{
+              flexDirection: "row",
+              alignItems: "baseline",
+              gap: 10,
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+            }}
+          >
+            <DesignText variant="headline">{civilDate(row().day)}</DesignText>
+            <DesignText numeric variant="title" tone={tone(row().profit_minor)}>
+              {displayAmount(row().profit_minor, "CNY", true)}
+            </DesignText>
+          </View>
         )}
       </If>
       <Heatmap
         actionPrefix="profit"
-        label={[
-          props.from < shiftDay(props.to, -62) ? interval(points()[0].day, props.to) : "",
-          tr("盈利 %{n} 天", {
-            n: points().filter((p) => BigInt(days().get(p.day)?.profit_minor ?? "0") > 0n).length,
-          }),
-          tr("亏损 %{n} 天", {
-            n: points().filter((p) => BigInt(days().get(p.day)?.profit_minor ?? "0") < 0n).length,
-          }),
-        ]
-          .filter(Boolean)
-          .join(" · ")}
+        label={
+          props.from < shiftDay(props.to, -62)
+            ? interval(points()[0].day, props.to)
+            : calendarSummary(props.data)
+        }
         unit=""
         points={points()}
         max={100}
@@ -241,6 +294,8 @@ function ProfitCalendar(props: {
 }
 
 export function PerformanceDetails(props: {
+  historical?: string;
+  reset?: () => void;
   state: AnalysisState;
   data: Performance;
   from: string;
@@ -248,6 +303,35 @@ export function PerformanceDetails(props: {
   range?: () => JSX.Element;
 }) {
   const open = props.state.panel;
+  const change = createMotion();
+  const amount = computed(() => props.data.profit_minor);
+  let previous = amount();
+  effect(() => {
+    if (amount() !== previous) {
+      previous = amount();
+      void change.play("fadeIn", { duration: 160 });
+    }
+  });
+  const leader = computed(() => {
+    const rows = props.data.contributors;
+    const first = rows.reduce<[string, string] | undefined>(
+      (best, row) => (!best || magnitude(row[1]) > magnitude(best[1]) ? row : best),
+      undefined,
+    );
+    if (!first || open() === "impact") {
+      return undefined;
+    }
+    const name = first[0];
+    if (name.length > 16) {
+      return undefined;
+    }
+    const summary = `${name}  ${displayAmount(first[1], "CNY", true)}`;
+    return (rows.length === 1 && first[1] === props.data.profit_minor) ||
+      summary.length > 23 ||
+      windowSize().width / fontScale() < 360
+      ? name
+      : summary;
+  });
   const help = signal(false);
   const toggle = (key: "impact" | "days" | "metrics") => open.set(open() === key ? null : key);
   const movement = useMovement();
@@ -260,13 +344,39 @@ export function PerformanceDetails(props: {
     ).replace(/^\+/, "");
   return (
     <Stack gap={8}>
-      <FocusBand gap={6}>
-        <DesignText tone="muted" variant="subhead">
-          {tr("区间盈亏（含汇率）")}
-        </DesignText>
-        <DesignText fit numeric variant="display" tone={movement(props.data.profit_minor)}>
-          {displayAmount(props.data.profit_minor, "CNY", true)}
-        </DesignText>
+      <Stack gap={8}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            minHeight: 48,
+            marginVertical: -10,
+            gap: 8,
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <DesignText tone="muted" variant="subhead" fit>
+              {props.historical
+                ? tr("截至 %{day}", { day: civilDate(props.historical, undefined, false, true) })
+                : tr("区间盈亏（含汇率）")}
+            </DesignText>
+          </View>
+          <If when={props.historical}>
+            <Action
+              id="performance-latest"
+              label={tr("回到最新")}
+              variant="inline"
+              size="compact"
+              run={() => props.reset?.()}
+            />
+          </If>
+        </View>
+        <View style={change.style}>
+          <DesignText fit numeric variant="display" tone={movement(props.data.profit_minor)}>
+            {displayAmount(props.data.profit_minor, "CNY", true)}
+          </DesignText>
+        </View>
         <If
           when={props.data.series.length > 0}
           else={
@@ -276,11 +386,12 @@ export function PerformanceDetails(props: {
           <ComparisonPlot state={props.state} data={props.data} />
         </If>
         {props.range?.()}
-      </FocusBand>
+      </Stack>
       <Stack gap={0}>
         <HistoryDisclosure
           id="returns-impact"
           title={tr("持仓贡献")}
+          value={leader()}
           expanded={open() === "impact"}
           toggle={() => toggle("impact")}
         >
@@ -299,6 +410,7 @@ export function PerformanceDetails(props: {
           <HistoryDisclosure
             id="returns-days"
             title={tr("盈亏日历")}
+            value={open() === "days" ? undefined : calendarSummary(props.data)}
             expanded={open() === "days"}
             toggle={() => toggle("days")}
           >
@@ -345,6 +457,7 @@ export function PerformanceDetails(props: {
             toggle={() => help.set(!help())}
           >
             <Caption text={interval(props.from, props.to)} />
+            <Caption text={tr("组合曲线为时间加权收益率，区间盈亏包含汇率影响。")} />
             <If when={props.data.comparisons.length > 0}>
               <Caption text={tr("同期单价涨跌 · 折合人民币，未复权")} />
             </If>

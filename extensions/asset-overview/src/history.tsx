@@ -1,4 +1,3 @@
-import { DetailPage } from "naviwealth-sdk/assets/detail";
 import { ASSET_PERIODS, Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
 import { ChartRange } from "naviwealth-sdk/charts/range";
 import { ReadoutSlot } from "naviwealth-sdk/charts/readout";
@@ -156,7 +155,7 @@ export function Comparison(props: PeriodComparison & { compact?: boolean }) {
       </View>
       {percent() && (
         <DesignText variant="subhead" numeric tone="muted">
-          {percent()}
+          {percent()?.replace(".0%", "%")}
         </DesignText>
       )}
     </View>
@@ -332,71 +331,67 @@ export function HistoryPage(props: {
     );
   };
   return (
-    <DetailPage
-      testID="native-asset-history"
-      summary={() => {
-        const point = current();
-        if (!point) {
-          return <Caption text={tr("本区间没有账本历史。")} />;
-        }
-        return (
-          <Stack gap={4}>
-            <DesignText
-              variant="subhead"
-              fit
-              testID="trend-date"
-              accessibilityLabel={point.day}
-              tone={historical() ? "accent" : "muted"}
-            >
-              {civilDate(point.day, undefined, false, true)}
-              {point.net_minor === null ? tr(" · 当日缺少估值") : ""}
-            </DesignText>
-            <View sharedBounds="asset:net-worth">
-              <ReadoutSlot variant="display">
-                <MoneyMetric
-                  minor={point.net_minor}
-                  currency="CNY"
-                  scale="display"
-                  testID="extension-trend-readout"
-                />
-              </ReadoutSlot>
-            </View>
-            <ReadoutSlot variant="subhead">{change()}</ReadoutSlot>
-          </Stack>
-        );
-      }}
-      chart={
-        <>
-          <If when={drawable()}>
-            <View sharedBounds="asset:trend" sharedResize="scale">
-              <InteractiveTrend
-                label={tr("资产估算趋势")}
-                height={200}
-                points={points()}
-                selectionKey={data().period}
-                headline={props.inspection}
-                compact
-                sparse
-              />
-            </View>
-          </If>
-          {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
-          <ChartRange
-            controlKey="history-period"
-            label={tr("期间")}
-            value={props.requested}
-            options={ASSET_PERIODS}
-            onChange={props.changePeriod}
-          />
-        </>
-      }
-      notes={
+    <Stack testID="native-asset-history" gap={20}>
+      <Stack gap={10}>
+        {() => {
+          const point = current();
+          if (!point) {
+            return <Caption text={tr("本区间没有账本历史。")} />;
+          }
+          return (
+            <Stack gap={4}>
+              <DesignText
+                variant="subhead"
+                fit
+                testID="trend-date"
+                accessibilityLabel={point.day}
+                tone={historical() ? "accent" : "muted"}
+              >
+                {historical() || !drawable()
+                  ? civilDate(point.day, undefined, false, true)
+                  : tr("净资产")}
+                {point.net_minor === null ? tr(" · 当日缺少估值") : ""}
+              </DesignText>
+              <View sharedBounds="asset:net-worth">
+                <ReadoutSlot variant="display">
+                  <MoneyMetric
+                    minor={point.net_minor}
+                    currency="CNY"
+                    scale="display"
+                    testID="extension-trend-readout"
+                  />
+                </ReadoutSlot>
+              </View>
+              <ReadoutSlot variant="subhead">{change()}</ReadoutSlot>
+            </Stack>
+          );
+        }}
+        <If when={drawable()}>
+          <View style={{ marginHorizontal: -6 }} sharedBounds="asset:trend" sharedResize="scale">
+            <InteractiveTrend
+              label={tr("资产估算趋势")}
+              height={200}
+              points={points()}
+              selectionKey={data().period}
+              headline={props.inspection}
+              compact
+              sparse
+            />
+          </View>
+        </If>
+        {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
+        <ChartRange
+          controlKey="history-period"
+          label={tr("期间")}
+          value={props.requested}
+          options={ASSET_PERIODS}
+          onChange={props.changePeriod}
+        />
         <If when={hint()}>
           <Caption text={tr("正在更新 · 显示上次结果")} />
         </If>
-      }
-    >
+      </Stack>
       {props.children}
-    </DetailPage>
+    </Stack>
   );
 }

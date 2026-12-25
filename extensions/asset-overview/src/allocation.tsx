@@ -17,9 +17,12 @@ import {
 import {
   Canvas,
   computed,
+  createAnimatedValue,
+  createMotion,
   effect,
   fontScale,
   Loading,
+  reduceMotion,
   type Signal,
   signal,
   View,
@@ -43,14 +46,14 @@ const LABELS: Partial<Record<string, string>> = {
   "unclassified-cash": tr("资金账户"),
 };
 export function shareLabel(tenths: number): string {
-  return tenths === 1000 ? "100%" : `${(tenths / 10).toFixed(1)}%`;
+  return `${tenths / 10}%`;
 }
 
 type Slice = NaviExtension.PortfolioAllocationSlice;
 const turn = Math.PI * 2;
-const size = 220;
+const size = 236;
 const center = size / 2;
-const radius = center - 16;
+const radius = center - 17;
 
 type Selection = Signal<{ dimension: string; key: string } | null>;
 function AllocationRing(props: {
@@ -74,8 +77,15 @@ function AllocationRing(props: {
       return { start, end: i === props.slices.length - 1 ? turn : angle, key: slice.key };
     });
   });
+  const readout = createMotion();
+  const weight = createAnimatedValue(25);
   const choose = (key: string | null) => {
     selectionHaptic();
+    void readout.play("fadeIn", { duration: 160 });
+    if (!reduceMotion() && key && key !== selected()) {
+      weight.set(20);
+      void weight.timing(25, { duration: 180, easing: "easeOut" });
+    }
     props.selection.set(!key || key === selected() ? null : { dimension: props.dimension, key });
   };
   const rows = computed(() => {
@@ -123,29 +133,42 @@ function AllocationRing(props: {
                 const gap = Math.min(0.023, (end - start) / 5);
                 cx.beginPath();
                 cx.arc(center, center, radius, start - Math.PI / 2 + gap, end - Math.PI / 2 - gap);
-                cx.lineWidth = key === focus ? 23 : 16;
+                cx.lineWidth = key === focus ? weight : 20;
                 cx.strokeStyle =
                   focus && key !== focus ? `${color(index).slice(0, 7)}92` : color(index);
                 cx.stroke();
               });
             }}
           />
-          <View style={{ pointerEvents: "none", width: 148, alignItems: "center", gap: 5 }}>
-            <If when={active()}>
-              {(item) => (
-                <DesignText fit tone="muted" variant="subhead">
-                  {sliceLabel(item().key)}
+          <View
+            style={{
+              ...readout.style,
+              pointerEvents: "none",
+              width: 154,
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
+            <If
+              when={active()}
+              else={
+                <DesignText numeric fit variant="lead">
+                  {displayAmount(String(total()), "CNY")}
                 </DesignText>
-              )}
-            </If>
-            <DesignText numeric fit variant="title">
-              {displayAmount(active()?.minor ?? String(total()), "CNY")}
-            </DesignText>
-            <If when={active()}>
+              }
+            >
               {(item) => (
-                <DesignText numeric variant="headline">
-                  {shareLabel(item().share_tenths)}
-                </DesignText>
+                <>
+                  <DesignText fit tone="muted" variant="subhead">
+                    {sliceLabel(item().key)}
+                  </DesignText>
+                  <DesignText numeric fit variant="lead">
+                    {shareLabel(item().share_tenths)}
+                  </DesignText>
+                  <DesignText numeric fit variant="callout">
+                    {displayAmount(item().minor, "CNY")}
+                  </DesignText>
+                </>
               )}
             </If>
           </View>
@@ -167,7 +190,11 @@ function AllocationRing(props: {
               const gap = slice().share_tenths - v;
               return [
                 tr("目标 %{target}", { target: shareLabel(v) }),
-                tr("%{n} 个百分点", { n: (gap > 0 ? "+" : "") + (gap / 10).toFixed(1) }),
+                gap === 0
+                  ? tr("已达标")
+                  : gap > 0
+                    ? tr("高 %{n} 个百分点", { n: gap / 10 })
+                    : tr("低 %{n} 个百分点", { n: -gap / 10 }),
               ].join(" · ");
             };
             const stack = () => windowSize().width / fontScale() < 345 || amount().length > 14;
@@ -493,10 +520,10 @@ function Targets(props: {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <View style={{ flex: 1 }}>
                     <DesignText>{sliceLabel(key())}</DesignText>
-                    <DesignText variant="caption" tone="muted">
-                      {shareLabel(current(key()))}
-                    </DesignText>
                   </View>
+                  <DesignText numeric variant="subhead" tone="muted">
+                    {shareLabel(current(key()))}
+                  </DesignText>
                   <Input
                     testID={`target-${key()}`}
                     accessibilityLabel={`${sliceLabel(key())} %`}

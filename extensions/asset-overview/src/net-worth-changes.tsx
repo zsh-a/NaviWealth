@@ -10,7 +10,7 @@ import { civilDate } from "naviwealth-sdk/format";
 import { displayAmount } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, ActionRow as DesignRow, DesignText, FocusBand } from "naviwealth-sdk/ui";
+import { Action, DesignText } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { cleanup, effect, Loading, signal, untracked, View } from "nsh";
 import type { AssetPages } from "./continuous";
@@ -236,12 +236,12 @@ export function ChangeSources(props: {
     rest().end !== props.end || rest().period !== props.period || details.previous();
   return (
     <Stack gap={8}>
-      <If when={props.historical}>
-        {(day) => (
-          <DesignRow
+      <If when={props.historical && (!details.display()?.performance || props.end <= props.start)}>
+        {() => (
+          <Action
+            variant="inline"
             id="performance-latest"
-            label={tr("截至 %{day}", { day: civilDate(day(), undefined, false, true) })}
-            value={tr("回到最新")}
+            label={tr("回到最新")}
             run={() => props.reset?.()}
           />
         )}
@@ -251,12 +251,12 @@ export function ChangeSources(props: {
           when={!details.display() && !details.error() && props.end > props.start}
           else={props.range?.()}
         >
-          <FocusBand>
+          <Stack gap={6}>
             <View style={{ height: 320, justifyContent: "center" }}>
               <Loading />
             </View>
             {props.range?.()}
-          </FocusBand>
+          </Stack>
         </If>
       </If>
       <If
@@ -299,6 +299,8 @@ export function ChangeSources(props: {
                 >
                   {(result) => (
                     <PerformanceDetails
+                      historical={props.historical}
+                      reset={props.reset}
                       state={props.state}
                       data={result()}
                       from={data().from}

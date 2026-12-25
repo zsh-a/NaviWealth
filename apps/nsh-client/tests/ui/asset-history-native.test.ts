@@ -11,11 +11,14 @@ test("asset history and snapshot visual hierarchy", async () => {
       height: 844,
       fontScale: colorScheme === "dark" ? 1.25 : 1,
       colorScheme,
-      reducedMotion: true,
+      reducedMotion: colorScheme === "dark",
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/asset-history-${colorScheme}-${name}.png`);
+    const snap = async (name: string) => {
+      if (colorScheme === "light") await app.wait(220);
+      await app.screenshot(`.nsh/asset-history-${colorScheme}-${name}.png`);
+    };
     await app.waitFor("id:native-asset-history");
     await app.waitFor("id:extension-control-history-period-all");
     await app.waitFor("id:extension-sparkline");
@@ -26,7 +29,7 @@ test("asset history and snapshot visual hierarchy", async () => {
     await app.press("id:allocation-slice-0");
     await snap("distribution");
     await app.press("id:extension-control-analysis-performance");
-    await app.waitFor("text:时间加权收益率");
+    await app.waitFor("label:时间加权收益率");
     await snap("performance");
     await app.press("id:extension-control-analysis-trend");
     await app.waitFor("id:native-asset-history");

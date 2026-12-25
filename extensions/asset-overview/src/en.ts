@@ -447,10 +447,6 @@ export const en: Readonly<Record<string, string>> = {
   "1ips9cu": "Contributors",
   // 盈亏日历
   "1je310j": "Daily P&L",
-  // 盈利 %{n} 天
-  jppwhg: "%{n} up days",
-  // 亏损 %{n} 天
-  qqqdx3: "%{n} down days",
   // 展示区间末尾最多 62 天。空白日无持仓报价、相关汇率更新或交易。
   "1e61uhn": "Last 62 days at most. Blank days have no relevant price, FX update or trade.",
   // 其余标的合计
@@ -471,8 +467,6 @@ export const en: Readonly<Record<string, string>> = {
   wk5ri1: "Allocation targets",
   // 保存
   "1c3mapc": "Save",
-  // %{n} 个百分点
-  "1bte00h": "%{n} pp",
   // 未设
   y6bjg9: "None",
   // 对比标的
@@ -541,4 +535,17 @@ export const en: Readonly<Record<string, string>> = {
   iqr3oz: "Through %{day}",
   // 计算说明
   "1e0sfgz": "Calculation notes",
+  // %{wins} 盈 · %{losses} 亏
+  "1rmunyb": "%{wins} gains · %{losses} losses",
+  // 已达标
+  "13rvr6": "On target",
+  // 组合
+  "1bvr8ch": "Portfolio",
+  // 组合曲线为时间加权收益率，区间盈亏包含汇率影响。
+  "1blwscb":
+    "The portfolio line shows time-weighted return. Period P&L includes currency movements.",
+  // 低 %{n} 个百分点
+  "1plcphr": "%{n} pp below",
+  // 高 %{n} 个百分点
+  "1te6d3l": "%{n} pp above",
 };

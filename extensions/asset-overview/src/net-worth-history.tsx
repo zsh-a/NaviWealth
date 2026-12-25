@@ -26,7 +26,7 @@ import {
   seriesSelection,
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, effect, signal, untracked, View } from "nsh";
+import { computed, createMotion, effect, signal, untracked, View } from "nsh";
 import { AllocationOverview } from "./allocation";
 import type { AssetPages } from "./continuous";
 import { HistoryPage, interval, periodStart, selectedDay } from "./history";
@@ -334,13 +334,20 @@ export function NetWorthHistoryScreen(
   ];
   const mode = signal(modes[0]?.value ?? "");
   const state = analysisState();
+  const content = createMotion();
+  function switchMode(next: string) {
+    if (mode() !== next) {
+      mode.set(next);
+      void content.play("fadeIn", { duration: 160 });
+    }
+  }
   const editingTargets = signal(false);
   let handled = 0;
   effect(() => {
     const input = props.input;
     if (props.canPortfolio && input?.action === "more" && input.revision !== handled) {
       handled = input.revision;
-      mode.set("allocation");
+      switchMode("allocation");
       editingTargets.set(true);
     }
   });
@@ -426,82 +433,84 @@ export function NetWorthHistoryScreen(
           value={mode()}
           onChange={(value) => {
             editingTargets.set(false);
-            mode.set(value);
+            switchMode(value);
           }}
         />
       </If>
-      <If when={mode() === "allocation"}>
-        <QueryContent
-          query={allocation}
-          render={(data) => (
-            <AllocationOverview
-              choice={state.dimension}
-              selection={state.slice}
-              historical={historical()}
-              scope={props.scope}
-              data={data()}
-              editing={editingTargets}
-            />
-          )}
-        />
-      </If>
-      <If when={mode() === "performance"}>
-        <QueryContent
-          query={points}
-          render={(data) => (
-            <ChangeSources
-              state={state}
-              historical={historical()}
-              reset={() => inspection.set(null)}
-              range={() => (
-                <ChartRange
-                  controlKey="history-period"
-                  label={tr("期间")}
-                  value={period()}
-                  options={ASSET_PERIODS}
-                  onChange={period.set}
-                />
-              )}
-              scope={props.scope}
-              active={active()}
-              period={data().period}
-              start={data().baseline?.day ?? data().from}
-              end={selectedDay(data(), inspection())?.day ?? data().to}
-            />
-          )}
-        />
-      </If>
-      <If when={mode() === "trend" || !modes.length}>
-        <If
-          when={props.canEstimated}
-          else={
-            <StatusBanner
-              tone="muted"
-              title={tr("需要读取完整资产估算历史权限")}
-              detail={tr("请在扩展管理中开启「读取完整资产估算历史」后查看重算趋势与变动来源。")}
-            />
-          }
-        >
+      <View style={content.style}>
+        <If when={mode() === "allocation"}>
           <QueryContent
-            query={points}
+            query={allocation}
             render={(data) => (
-              <EstimatedHistoryView
-                state={state}
-                changePeriod={period.set}
-                data={data()}
-                requested={period()}
-                points={points}
-                gaps={gaps}
-                snapshots={snapshots}
-                saved={saved()}
+              <AllocationOverview
+                choice={state.dimension}
+                selection={state.slice}
+                historical={historical()}
                 scope={props.scope}
-                active={active()}
-                inspection={inspection}
+                data={data()}
+                editing={editingTargets}
               />
             )}
           />
         </If>
-      </If>
+        <If when={mode() === "performance"}>
+          <QueryContent
+            query={points}
+            render={(data) => (
+              <ChangeSources
+                state={state}
+                historical={historical()}
+                reset={() => inspection.set(null)}
+                range={() => (
+                  <ChartRange
+                    controlKey="history-period"
+                    label={tr("期间")}
+                    value={period()}
+                    options={ASSET_PERIODS}
+                    onChange={period.set}
+                  />
+                )}
+                scope={props.scope}
+                active={active()}
+                period={data().period}
+                start={data().baseline?.day ?? data().from}
+                end={selectedDay(data(), inspection())?.day ?? data().to}
+              />
+            )}
+          />
+        </If>
+        <If when={mode() === "trend" || !modes.length}>
+          <If
+            when={props.canEstimated}
+            else={
+              <StatusBanner
+                tone="muted"
+                title={tr("需要读取完整资产估算历史权限")}
+                detail={tr("请在扩展管理中开启「读取完整资产估算历史」后查看重算趋势与变动来源。")}
+              />
+            }
+          >
+            <QueryContent
+              query={points}
+              render={(data) => (
+                <EstimatedHistoryView
+                  state={state}
+                  changePeriod={period.set}
+                  data={data()}
+                  requested={period()}
+                  points={points}
+                  gaps={gaps}
+                  snapshots={snapshots}
+                  saved={saved()}
+                  scope={props.scope}
+                  active={active()}
+                  inspection={inspection}
+                />
+              )}
+            />
+          </If>
+        </If>
+      </View>
     </Stack>
   ));
 }

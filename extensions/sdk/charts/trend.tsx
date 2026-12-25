@@ -80,7 +80,10 @@ function TrendMarks(props: {
         }
       }}
     >
-      <Grid y={guides()} style={{ stroke: p().line, strokeWidth: chartStroke.grid }} />
+      <Grid
+        y={guides()}
+        style={{ stroke: p().line, strokeWidth: chartStroke.grid, opacity: 0.62 }}
+      />
       {props.model.segments
         .filter((part) => part.length > 1)
         .map((part) => (
