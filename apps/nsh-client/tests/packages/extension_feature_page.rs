@@ -351,7 +351,15 @@ fn portfolio_provider_pages_complete_values_and_opens_history_recovery() -> Resu
         nsh_core::geometry::Points(600.0),
         12,
     )?;
-    press_asset_action(&mut app, "id:extension-action-hero-full-history")?;
+    // Return to the hero after paging, clear of the floating toolbar.
+    app.wheel(
+        "id:pane-assets",
+        nsh_core::geometry::Point {
+            x: nsh_core::Points(0.0),
+            y: nsh_core::Points(-10_000.0),
+        },
+    )?;
+    app.press_ready("id:extension-action-hero-full-history")?;
     app.press_ready("id:extension-control-analysis-allocation")?;
     app.wait_for("id:native-assets-allocation >> text:¥4,100.00")?;
     app.press_ready("id:extension-control-allocation-mode-currency")?;
