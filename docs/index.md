@@ -20,4 +20,6 @@
 
 [开发指南](development/index.md) · [系统架构](architecture/index.md) · [产品原则](product.md) · [真机验收](acceptance.md)
 
+[产品设计草案：个人上下文、目标、主动助手与动态视图](roadmap/personal-intelligence.md)
+
 [项目主页](../README.md) · [English](../README.en.md)
