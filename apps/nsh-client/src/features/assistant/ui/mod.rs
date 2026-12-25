@@ -256,7 +256,7 @@ pub(crate) fn page() -> NavPage {
     };
     let preview_photo = crate::features::records::ui::viewer::Viewer::new();
     provide_context(PreviewPhoto(preview_photo));
-    let selection = signal(None::<String>);
+    let selection = signal(None);
     provide_context(message_actions::TextSelection(selection));
     let shown = signal(40usize);
     let messages = ThreadView::new(shown);

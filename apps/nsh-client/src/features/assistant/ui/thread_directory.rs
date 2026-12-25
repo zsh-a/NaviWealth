@@ -469,7 +469,7 @@ pub(super) fn directory(
                                     assistant::memory_count,
                                     move || {
                                         panel.set(Panel::Chat);
-                                        nav::push(Route::SavedMemories)
+                                        nav::push(Route::SavedMemories(None))
                                     },
                                 ))
                                 .child(shortcut(

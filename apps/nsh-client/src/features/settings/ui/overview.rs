@@ -262,7 +262,7 @@ fn settings_results(
                         count => format!("{count} {}", copy("memories", "条")),
                     },
                     color::muted,
-                    || nav::push(Route::SavedMemories),
+                    || nav::push(Route::SavedMemories(None)),
                 )
                 .into_element()
             },

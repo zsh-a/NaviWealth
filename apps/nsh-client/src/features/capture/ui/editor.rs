@@ -254,7 +254,12 @@ pub(super) fn edit_value(
                         edited.push("payee");
                     }
                 }
-                Some(Record::Meal { estimate, slot, .. }) => {
+                Some(Record::Meal {
+                    estimate,
+                    slot,
+                    portion,
+                    ..
+                }) => {
                     estimate.title = (!written.is_empty()).then(|| written.to_owned());
                     if *slot != meal_slot.get_untracked() {
                         *slot = meal_slot.get_untracked();
@@ -273,6 +278,7 @@ pub(super) fn edit_value(
                         food.grams = grams;
                     }
                     if changed_grams {
+                        *portion = None;
                         edited.push("grams");
                     }
                 }

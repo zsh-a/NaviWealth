@@ -77,7 +77,7 @@ pub(crate) fn holding(action: HoldingChange, guard: impl Fn() -> bool + 'static)
 fn current_page() -> (String, ForegroundPage) {
     if let Some(route) = nav::open().last() {
         let page = match route {
-            Route::Assistant | Route::AssistantStudio | Route::SavedMemories => {
+            Route::Assistant | Route::AssistantStudio | Route::SavedMemories(_) => {
                 ForegroundPage::Assistant
             }
             Route::Settings

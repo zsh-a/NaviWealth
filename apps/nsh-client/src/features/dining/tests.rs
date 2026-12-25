@@ -146,3 +146,19 @@ fn shared_payment_straddles_periods_and_survives_undo() {
     app.press("exercise").unwrap();
     app.wait_for("saved").unwrap();
 }
+
+#[test]
+fn rank_before_limiting_and_never_use_placeholder_times() {
+    let day: Day = "2026-12-24".parse().unwrap();
+    let mut entries = vec![payment(day); 9];
+    for (i, entry) in entries.iter_mut().enumerate() {
+        entry.id = i.to_string();
+        entry.at = day.0.at(10 + i as i8, 0, 0, 0);
+    }
+    entries[1].time_unknown = true;
+    let ranked = payment_candidates(&entries, day, Some(day.0.at(11, 2, 0, 0).time()));
+    assert_eq!(ranked[0].id, "2");
+    assert_eq!(ranked.last().unwrap().id, "1");
+    assert_eq!(payment_candidates(&entries, day, None)[0].id, "8");
+    assert!(payment_candidates(&entries, day.plus_days(1), None).is_empty());
+}

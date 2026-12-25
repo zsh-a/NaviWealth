@@ -9,6 +9,8 @@ pub(crate) struct Resolver {
     owner: String,
     excluded: Vec<String>,
     included: Vec<String>,
+    meal_days: Vec<Day>,
+    selected_day: Option<Day>,
     skills: Vec<studio::skills::Revision>,
     pub needs_task: bool,
     text: Option<String>,
@@ -37,6 +39,8 @@ impl Resolver {
             owner: owner.id.clone(),
             excluded,
             included: Vec::new(),
+            meal_days: Vec::new(),
+            selected_day: owner.record_day,
             skills: owner
                 .skill
                 .iter()
@@ -53,11 +57,20 @@ impl Resolver {
         }
     }
 
+    pub fn shared(&self, revision: &str) -> bool {
+        self.memory && self.included.iter().any(|id| id == revision)
+    }
+
+    pub fn checked_meal(&self, day: Day) -> bool {
+        self.meal_days.contains(&day)
+    }
+
     pub fn include(&mut self, id: &str) {
         context::remember(&mut self.included, id);
     }
 
     pub fn redirect(&mut self, text: &str) {
+        self.meal_days.clear();
         if let Some(current) = &mut self.text {
             *current = text.trim().into();
             self.needs_task = true;
@@ -86,7 +99,12 @@ impl Resolver {
             None => String::new(),
         };
         let mut sources = Vec::new();
-        if let Some(request) = related {
+        if let Some(mut request) = related {
+            if let Some(day) = self.selected_day
+                && let Some(fields) = request.as_object_mut()
+            {
+                fields.entry("day").or_insert_with(|| json!(day));
+            }
             if !tools.iter().any(|t| t.name == "read_records") {
                 return Err("unknown_tool".into());
             }
@@ -158,6 +176,13 @@ impl Resolver {
             page["related_memories"] = self
                 .search(session, Lookup::Task(query), generation, cancel)
                 .await?;
+        }
+        for source in &sources {
+            if let ContextSource::Records(super::super::model::RecordKind::Meal, day) = source
+                && !self.meal_days.contains(day)
+            {
+                self.meal_days.push(*day);
+            }
         }
         mutate_session(session, |s| {
             if let Some(m) = s.messages.iter_mut().rev().find(|m| m.id == self.owner) {

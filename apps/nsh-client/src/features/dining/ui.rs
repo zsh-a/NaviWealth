@@ -30,22 +30,6 @@ fn hint(label: impl Into<SharedString>) -> impl IntoElement {
         .text_color(color::muted())
 }
 
-fn minutes(meal: &Meal, entry: &Transaction) -> i32 {
-    let logged = clock::zoned(meal.logged_at_ms);
-    let Some(at) = meal.occurrence.time(|| logged.time()) else {
-        return i32::MAX;
-    };
-    if entry.time_unknown
-        || (meal.occurrence == navi_health::meal::Occurrence::Logged && meal.day.0 != logged.date())
-        || meal.day.0 != entry.at.date()
-    {
-        return i32::MAX;
-    }
-    ((i32::from(at.hour()) - i32::from(entry.at.hour())) * 60 + i32::from(at.minute())
-        - i32::from(entry.at.minute()))
-    .abs()
-}
-
 #[derive(Clone)]
 struct Pair {
     meal: Meal,
@@ -319,7 +303,12 @@ pub(crate) fn links(
                         pairs.push(pair(t));
                     }
                 } else if manage {
-                    candidates.extend(super::purchases(&entries, day).map(pair));
+                    let at = (meal.day == day).then(|| super::meal_time(&meal)).flatten();
+                    candidates.extend(
+                        super::payment_candidates(&entries, day, at)
+                            .into_iter()
+                            .map(pair),
+                    );
                 }
             }
             Detail::Transaction(id) => {
@@ -349,7 +338,14 @@ pub(crate) fn links(
                 }
             }
         }
-        candidates.sort_by_key(|p| minutes(&p.meal, &p.payment));
+        if !from_meal {
+            candidates.sort_by_key(|p| {
+                let at = (p.meal.day.0 == p.payment.at.date())
+                    .then(|| super::meal_time(&p.meal))
+                    .flatten();
+                super::minutes_from((!p.payment.time_unknown).then(|| p.payment.at.time()), at)
+            });
+        }
 
         let mut content = view().gap_1();
         let row = |p: Pair, confirmed: bool| {

@@ -266,6 +266,23 @@ pub(super) fn seed_meal_payment() {
     let proposal = serde_json::json!({"text":"Rice for lunch","records":[{"kind":"meal","day":day,"slot":"lunch","meal":{"title":"Rice","foods":[
         {"name":"Rice","grams":150,"per_100g":{"kcal":130,"protein":2,"carbs":28,"fat":0}}]}}]});
     record_proposal::apply_with_images(&proposal, &mut draft, &[], "Rice for lunch").unwrap();
+    if let [
+        crate::features::capture::model::Record::Meal {
+            portion, estimate, ..
+        },
+    ] = draft.records.as_mut_slice()
+    {
+        *portion = Some(Box::new(crate::features::capture::model::PortionBasis {
+            amount: 1800,
+            from_payment: false,
+            price: 400,
+            currency: Some(navi_finance::currency::Currency::CNY),
+            basis_grams: 100,
+            memory_revision: None,
+            original_grams: vec![estimate.foods[0].grams],
+        }));
+        estimate.foods[0].grams = 450.;
+    }
     let id = draft.id.clone();
     workflow::put(draft).unwrap();
     assistant::ui::open_capture_session(&id).unwrap();

@@ -376,12 +376,21 @@ fn quality_summary(q: Quality, stats: Option<((usize, usize), Activity)>) -> imp
             copy("Reviewed & posted", "人工入账"),
             activity.reviewed
         ));
-        lines.push(format!(
-            "{} {} · {}",
+        let total = activity.auto + activity.reviewed;
+        let duplicates = format!(
+            "{} {}",
             copy("Duplicate receipts", "重复凭证"),
-            activity.duplicates,
-            copy("Since tracking began", "自开始统计起")
-        ));
+            activity.duplicates
+        );
+        lines.push(if total > 0 {
+            let rate = (activity.auto * 100 + total / 2) / total;
+            format!(
+                "{} {rate}% · {duplicates}",
+                copy("Auto-posted share", "自动入账占比")
+            )
+        } else {
+            duplicates
+        });
     }
     if q.manual > 0 {
         lines.push(format!(

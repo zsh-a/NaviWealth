@@ -11,6 +11,13 @@ test("A meal draft can reuse one of two same-amount purchases", async () => {
   });
   const choose = "text:Link a payment · 1 diner";
   await app.waitFor(choose);
+  await app.waitFor("text:585 kcal");
+  await app.press("text:Portion calculation");
+  await app.waitFor("text:Use original estimate");
+  await app.screenshot(".nsh/portion-basis.png");
+  await app.press("text:Use original estimate");
+  await app.waitFor("text:195 kcal");
+  expect(app.shows("text:Portion calculation")).toBe(false);
   expect(app.shows("text:Prepared 1 record")).toBe(false);
   await app.press("id:draft-options");
   await app.waitFor("id:draft-edit");

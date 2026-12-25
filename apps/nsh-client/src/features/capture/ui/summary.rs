@@ -169,6 +169,13 @@ pub fn records(
                     ))
                     .child(match record {
                         Record::Meal {
+                            portion: Some(basis),
+                            ..
+                        } if editable => Some(portion_review(basis, index, live, input, error)),
+                        _ => None,
+                    })
+                    .child(match record {
+                        Record::Meal {
                             payment: Some(link),
                             day,
                             ..
@@ -177,9 +184,12 @@ pub fn records(
                                 .into_element(),
                         ),
                         Record::Meal {
-                            day, payment: None, ..
+                            day,
+                            time,
+                            payment: None,
+                            ..
                         } if editable && !batch && draft.extension_origin.is_none() => {
-                            payment_picker(*day, live, input, error)
+                            payment_picker(*day, *time, live, input, error)
                         }
                         _ => None,
                     })
@@ -265,10 +275,95 @@ fn photo_links(
     )
 }
 
+fn portion_review(
+    basis: &crate::features::capture::model::PortionBasis,
+    index: usize,
+    live: Signal<Draft>,
+    input: Signal<String>,
+    error: Signal<Option<String>>,
+) -> AnyElement {
+    use crate::{
+        features::{assistant, finance::ui::currency},
+        i18n::catalog::copy,
+        shell::nav::{self, Route},
+        ui::{Btn, Size, surface},
+    };
+    let expected = basis.clone();
+    let open = signal(false);
+    let amount = |n| {
+        basis.currency.map_or_else(
+            || navi_finance::money::format(n),
+            |unit| currency::format(n, unit),
+        )
+    };
+    let calculation = format!(
+        "{} ÷ {} × {} g",
+        amount(basis.amount),
+        amount(basis.price),
+        basis.basis_grams
+    );
+    let revision = basis.memory_revision.clone();
+    let body = view()
+        .gap_1()
+        .child(
+            text(calculation)
+                .typo(Type::Body)
+                .tabular_nums()
+                .text_color(color::ink()),
+        )
+        .child(dynamic(move || {
+            let id = revision.clone()?;
+            let current = assistant::memories()
+                .into_iter()
+                .any(|m| m.receipt_id() == id);
+            Some(if current {
+                Btn::ghost()
+                    .size(Size::Small)
+                    .label(|| copy("Review pricing memory", "核对计价记忆").into())
+                    .on_press(move || nav::push(Route::SavedMemories(Some(id.clone()))))
+                    .self_start()
+                    .into_element()
+            } else {
+                text(copy(
+                    "Pricing memory changed. Check the portion.",
+                    "计价记忆已变更，请核对分量。",
+                ))
+                .typo(Type::Subhead)
+                .text_color(color::caution())
+                .into_element()
+            })
+        }))
+        .child(
+            Btn::ghost()
+                .size(Size::Small)
+                .label(|| copy("Use original estimate", "恢复原始估算").into())
+                .on_press(move || {
+                    let mut next = live.get_untracked();
+                    if next.status != Status::Ready || next.pending_ask_user().is_some() {
+                        return;
+                    }
+                    let Some(record) = next.records.get_mut(index) else { return; };
+                    if !matches!(record, Record::Meal {portion:Some(basis), ..} if **basis == expected)
+                        || !record.restore_estimate() { return; }
+                    next.mark_owner_field(index, "grams");
+                    next.correction = input.get_untracked();
+                    super::evidence::save_approval(next, live, error);
+                })
+                .self_start(),
+        );
+    surface::reveal(
+        open,
+        body,
+        surface::disclosure(open, || copy("Portion calculation", "份量依据").into()),
+    )
+    .into_element()
+}
+
 /// A local fallback when a photo or the conversation didn't identify a payment.
 /// Choosing edits only this single-meal draft; the save transaction rechecks the snapshot.
 fn payment_picker(
     day: navi_health::meal::Day,
+    at: Option<jiff::civil::Time>,
     live: Signal<Draft>,
     input: Signal<String>,
     error: Signal<Option<String>>,
@@ -283,73 +378,94 @@ fn payment_picker(
     };
     let entries = finance::transactions_snapshot();
     let bills = dining::bills_in_window(day, day).ok()?;
-    let mut available = dining::purchases(&entries, day)
-        .rev()
+    let available: Vec<_> = dining::payment_candidates(&entries, day, at)
+        .into_iter()
         .filter(|t| !bills.contains_key(&t.id))
-        .peekable();
-    available.peek()?;
+        .cloned()
+        .collect();
+    available.first()?;
     let open = signal(false);
-    let choices = view().children(available.take(6).map(|entry| {
-        let expected = entry.clone();
-        let (unit, paid) = entry.purchase().expect("purchase candidate");
-        let title = transaction_title(entry);
-        let label = if entry.time_unknown {
-            title
-        } else {
-            format!("{:02}:{:02} · {title}", entry.at.hour(), entry.at.minute())
-        };
-        surface::row_button(move || {
-            let mut next = live.get_untracked();
-            if next.status != Status::Ready
-                || next.pending_ask_user().is_some()
-                || next.extension_origin.is_some()
-            {
-                return;
-            }
-            let [
-                Record::Meal {
-                    day: current,
-                    payment,
-                    ..
-                },
-            ] = next.records.as_mut_slice()
-            else {
-                return;
-            };
-            if *current != day || payment.is_some() {
-                return;
-            }
-            let Some(link) = dining::PaymentProposal::prepare(&expected.id, 1, false)
-                .ok()
-                .filter(|p| p.entry == expected)
-            else {
-                error.set(Some(
-                    copy(
-                        "Payment changed. Review the payment again.",
-                        "付款已变更，请重新核对。",
-                    )
-                    .into(),
-                ));
-                return;
-            };
-            *payment = Some(link);
-            next.correction = input.get_untracked();
-            super::evidence::save_approval(next, live, error);
-        })
-        .min_h(px(48.))
-        .gap_2()
-        .child(
-            text(label)
-                .typo(Type::Callout)
-                .text_color(color::ink())
-                .flex_1(),
-        )
-        .child(
-            text(currency::format(paid, unit))
-                .typo(Type::Amount)
-                .text_color(color::accent_ink()),
-        )
-    }));
+    let limit = signal(6usize);
+    let choices = dynamic(move || {
+        let shown = limit.get();
+        view()
+            .children(available.iter().take(shown).map(|entry| {
+                let expected = entry.clone();
+                let (unit, paid) = entry.purchase().expect("purchase candidate");
+                let title = transaction_title(entry);
+                let label = if entry.time_unknown {
+                    title
+                } else {
+                    format!("{:02}:{:02} · {title}", entry.at.hour(), entry.at.minute())
+                };
+                surface::row_button(move || {
+                    let mut next = live.get_untracked();
+                    if next.status != Status::Ready
+                        || next.pending_ask_user().is_some()
+                        || next.extension_origin.is_some()
+                    {
+                        return;
+                    }
+                    let [
+                        Record::Meal {
+                            day: current,
+                            payment,
+                            portion,
+                            ..
+                        },
+                    ] = next.records.as_mut_slice()
+                    else {
+                        return;
+                    };
+                    if *current != day || payment.is_some() {
+                        return;
+                    }
+                    let Some(link) = dining::PaymentProposal::prepare(&expected.id, 1, false)
+                        .ok()
+                        .filter(|p| p.entry == expected)
+                    else {
+                        error.set(Some(
+                            copy(
+                                "Payment changed. Review the payment again.",
+                                "付款已变更，请重新核对。",
+                            )
+                            .into(),
+                        ));
+                        return;
+                    };
+                    if let Some(basis) = portion
+                        && (basis.amount > paid || basis.currency.is_some_and(|c| c != unit))
+                    {
+                        error.set(Some(copy(
+                            "The weighed charge does not fit this payment. Check the portion or choose another payment.",
+                            "称重金额与这笔付款不符，请核对份量或选择其他付款。",
+                        ).into()));
+                        return;
+                    }
+                    *payment = Some(link);
+                    next.correction = input.get_untracked();
+                    super::evidence::save_approval(next, live, error);
+                })
+                .min_h(px(48.))
+                .gap_2()
+                .child(
+                    text(label)
+                        .typo(Type::Callout)
+                        .text_color(color::ink())
+                        .flex_1(),
+                )
+                .child(
+                    text(currency::format(paid, unit))
+                        .typo(Type::Amount)
+                        .text_color(color::accent_ink()),
+                )
+            }))
+            .child((available.len() > shown).then(|| {
+                crate::ui::Btn::ghost()
+                    .label(|| copy("More payments", "更多付款").into())
+                    .on_press(move || limit.update(|n| *n += 6))
+            }))
+    });
     Some(
         surface::reveal(
             open,
@@ -429,6 +545,11 @@ fn payment_review(
                         return;
                     }
                     *payment = None;
+                    let record = &mut next.records[index];
+                    if matches!(record, Record::Meal {portion: Some(basis), ..} if basis.from_payment)
+                        && record.restore_estimate() {
+                        next.mark_owner_field(index, "grams");
+                    }
                     next.correction = input.get_untracked();
                     super::evidence::save_approval(next, live, error);
                 })

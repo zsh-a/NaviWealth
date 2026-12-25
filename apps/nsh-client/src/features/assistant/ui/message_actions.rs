@@ -63,6 +63,7 @@ pub(super) fn menu(
         .expect("conversation selection")
         .0;
     let mut sources = Vec::new();
+    let mut memories = Vec::new();
     if let Some(owner) = &owner {
         sources.extend(owner.references.iter().map(work::Lens::title));
         if let Some(lens) = &owner.lens {
@@ -92,11 +93,11 @@ pub(super) fn menu(
             });
         }
         if !owner.recalled.is_empty() {
-            sources.extend(
+            memories.extend(
                 assistant::memories()
                     .into_iter()
                     .filter(|m| owner.recalled.iter().any(|id| id == m.receipt_id()))
-                    .map(|m| m.text),
+                    .map(|m| (m.revision, m.text)),
             );
         }
     }
@@ -113,7 +114,7 @@ pub(super) fn menu(
     let mut sheet = Actions::new(copy("Message", "消息"))
         .action("copy", copy("Copy", "复制全文"))
         .action("select", copy("Select text", "选择文字"));
-    if !sources.is_empty() {
+    if !sources.is_empty() || !memories.is_empty() {
         sheet = sheet.action("sources", copy("Shared context", "查看引用内容"));
     }
     if assistant::can_compose() && !assistant::busy() {
@@ -162,8 +163,8 @@ pub(super) fn menu(
         match action {
             "hide" => report(error, fold(&item.message.id, true)),
             "copy" => copy_text(value),
-            "select" => selection.set(Some(value)),
-            "sources" => selection.set(Some(sources.join("\n\n"))),
+            "select" => selection.set(Some(Selection::Text(value))),
+            "sources" => selection.set(Some(Selection::Sources { sources, memories })),
             "skill" => {
                 let mut prompt=match skill {
                     Some(skill)=>studio::improve_prompt(&skill),
@@ -246,33 +247,71 @@ pub(super) fn menu(
     });
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct TextSelection(pub Signal<Option<String>>);
+#[derive(Clone, PartialEq)]
+pub(super) enum Selection {
+    Text(String),
+    Sources {
+        sources: Vec<String>,
+        memories: Vec<(String, String)>,
+    },
+}
 
-pub(super) fn selection_sheet(value: Signal<Option<String>>) -> impl IntoElement {
+#[derive(Clone, Copy)]
+pub(super) struct TextSelection(pub Signal<Option<Selection>>);
+
+pub(super) fn selection_sheet(value: Signal<Option<Selection>>) -> impl IntoElement {
     use crate::ui::sheet::{SheetMode, retained, sheet_header, task_sheet};
     let close = move || value.set(None);
     retained(
         move || value.get(),
-        move |content| {
+        move |selection| {
+            let (title, content, memories) = match selection {
+                Selection::Text(text) => (copy("Select text", "选择文字"), text, Vec::new()),
+                Selection::Sources { sources, memories } => (
+                    copy("Shared context", "查看引用内容"),
+                    sources.join("\n\n"),
+                    memories,
+                ),
+            };
+            let all = std::iter::once(&content)
+                .chain(memories.iter().map(|(_, text)| text))
+                .filter(|part| !part.is_empty())
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let body = view()
+                .gap_2()
+                .child((!content.is_empty()).then(|| {
+                    text(content)
+                        .typo(Type::Body)
+                        .text_color(color::ink())
+                        .selectable(true)
+                }))
+                .children(memories.into_iter().map(|(revision, value)| {
+                    crate::ui::surface::row_button(move || {
+                        close();
+                        nav::push(Route::SavedMemories(Some(revision.clone())));
+                    })
+                    .min_h(px(48.))
+                    .gap_2()
+                    .child(
+                        text(value)
+                            .typo(Type::Body)
+                            .text_color(color::ink())
+                            .flex_1(),
+                    )
+                    .child(icon(Icon::ChevronRight, 16., color::muted()))
+                }));
             task_sheet(
                 move || value.with(Option::is_some),
                 close,
                 || SheetMode::Detail,
-                sheet_header(
-                    || copy("Select text", "选择文字").into(),
-                    None,
-                    || s().close.into(),
-                    close,
-                ),
-                text(content.clone())
-                    .typo(Type::Body)
-                    .text_color(color::ink())
-                    .selectable(true),
+                sheet_header(move || title.into(), None, || s().close.into(), close),
+                body,
                 Btn::tonal()
                     .label(|| copy("Copy all", "复制全文").into())
                     .on_press(move || {
-                        copy_text(content.clone());
+                        copy_text(all.clone());
                         close();
                     }),
             )

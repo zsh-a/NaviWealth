@@ -18,6 +18,19 @@ const MAX_QUESTIONS: usize = 3;
 /// The most tap-first answers one question may offer.
 const MAX_OPTIONS: usize = 4;
 
+/// The host's actual inputs, not a model explanation. Kept only with the draft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortionBasis {
+    pub amount: i64,
+    pub price: i64,
+    pub currency: Option<Currency>,
+    pub basis_grams: u16,
+    pub memory_revision: Option<String>,
+    pub original_grams: Vec<f64>,
+    pub from_payment: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Record {
     Money {
@@ -36,6 +49,8 @@ pub enum Record {
         estimate: Recognition,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         payment: Option<Box<crate::features::dining::PaymentProposal>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        portion: Option<Box<PortionBasis>>,
     },
     Weight {
         day: Day,
@@ -101,6 +116,26 @@ pub fn parse_time(raw: &str) -> Option<jiff::civil::Time> {
 }
 
 impl Record {
+    pub(crate) fn restore_estimate(&mut self) -> bool {
+        let Self::Meal {
+            portion, estimate, ..
+        } = self
+        else {
+            return false;
+        };
+        let Some(basis) = portion.as_ref() else {
+            return false;
+        };
+        if basis.original_grams.len() != estimate.foods.len() {
+            return false;
+        }
+        for (food, grams) in estimate.foods.iter_mut().zip(&basis.original_grams) {
+            food.grams = *grams;
+        }
+        *portion = None;
+        true
+    }
+
     /// One-based positions in the draft's first-sent image list.
     pub fn image_numbers(&self) -> &[u8] {
         match self {
@@ -698,6 +733,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     slot,
                     estimate,
                     payment: None,
+                    portion: None,
                 }
             }
             Some("weight")

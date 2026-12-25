@@ -153,6 +153,21 @@ pub(crate) fn bills_in_window(
         .map_err(|e| e.to_string())
 }
 
+/// Only compare explicit local times on the same day. Order is not evidence of identity.
+pub(crate) fn minutes_from(a: Option<jiff::civil::Time>, b: Option<jiff::civil::Time>) -> i32 {
+    let minute = |t: jiff::civil::Time| i32::from(t.hour()) * 60 + i32::from(t.minute());
+    a.zip(b)
+        .map_or(i32::MAX, |(a, b)| (minute(a) - minute(b)).abs())
+}
+
+pub(crate) fn meal_time(meal: &navi_health::meal::Meal) -> Option<jiff::civil::Time> {
+    let logged = crate::infrastructure::clock::zoned(meal.logged_at_ms);
+    if meal.occurrence == navi_health::meal::Occurrence::Logged && meal.day.0 != logged.date() {
+        return None;
+    }
+    meal.occurrence.time(|| logged.time())
+}
+
 pub(crate) fn purchases(
     entries: &[Transaction],
     day: navi_health::meal::Day,
@@ -162,6 +177,22 @@ pub(crate) fn purchases(
     entries[start..end]
         .iter()
         .filter(|t| t.purchase().is_some())
+}
+
+/// Rank before limiting results, including when the relevant purchase is older
+/// than the last page of transactions. Ties keep newest first.
+pub(crate) fn payment_candidates(
+    entries: &[Transaction],
+    day: navi_health::meal::Day,
+    at: Option<jiff::civil::Time>,
+) -> Vec<&Transaction> {
+    let mut rows: Vec<_> = purchases(entries, day).rev().collect();
+    let dining = navi_finance::account::defaults::expense("餐饮");
+    rows.sort_by_key(|t| {
+        let distance = minutes_from((!t.time_unknown).then(|| t.at.time()), at);
+        (distance > 15, t.amount_in(&dining) <= 0, distance)
+    });
+    rows
 }
 
 /// Only the host supplies the transaction snapshot; a tool supplies an ID.

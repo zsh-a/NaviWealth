@@ -61,7 +61,8 @@ impl Dispatch<'_> {
                     self.segment,
                     proposal,
                     target,
-                    self.resolver.needs_task,
+                    &self.resolver,
+                    self.tools.iter().any(|t| t.name == "read_records"),
                 )
             }
             Handler::Local(run) => run(self.segment, args),

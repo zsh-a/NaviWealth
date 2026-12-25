@@ -450,7 +450,7 @@ pub(super) fn assemble(
                             resolver.include(m.receipt_id());
                             remember(&mut owner.recalled, m.receipt_id());
                         }
-                        json!({"text":m.text,"preference":m.preference,"valid_from":m.valid_from,"through":m.through,"source_session":m.source_session,"rule":m.rule})
+                        json!({"revision":m.receipt_id(),"text":m.text,"preference":m.preference,"valid_from":m.valid_from,"through":m.through,"source_session":m.source_session,"rule":m.rule})
                     }).collect())
             });
         }

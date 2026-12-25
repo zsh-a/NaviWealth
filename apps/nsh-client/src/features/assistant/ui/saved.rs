@@ -163,7 +163,12 @@ impl Page {
     }
 }
 
-pub(crate) fn memories_page() -> NavPage {
+pub(crate) fn memories_page(revision: Option<String>) -> NavPage {
+    let detail = revision.and_then(|id| {
+        assistant::memories()
+            .into_iter()
+            .find(|m| m.receipt_id() == id)
+    });
     // A dismissed sheet keeps its unsaved text in memory, never in storage.
     let form = global::<MemoryForm>();
     let previous = form.get_untracked();
@@ -173,7 +178,7 @@ pub(crate) fn memories_page() -> NavPage {
         query: signal(String::new()),
         lookup: history::Lookup::new(),
         paused: signal(Vec::new()),
-        detail: signal(None),
+        detail: signal(detail),
         inspecting: signal(None),
         error: signal(None),
         input: signal(previous.input),

@@ -667,6 +667,40 @@ pub fn possible_match(candidate: &Transaction, other: &Transaction) -> bool {
         || within_a_day(other.at, candidate.at) && same_posting(candidate, other)
 }
 
+/// A review hint only: equal and opposite simple legs on different accounts.
+/// Refunds, split categories and already balanced transfers are not candidates.
+pub fn possible_transfer(a: &Transaction, b: &Transaction) -> bool {
+    fn leg(t: &Transaction) -> Option<(&Account, i64)> {
+        if t.time_unknown
+            || t.postings.len() != 2
+            || matches!(t.source, Source::Investment { .. } | Source::BalanceCheck)
+        {
+            return None;
+        }
+        let own = t.own_postings().next()?;
+        let kind = if own.amount < 0 {
+            AccountKind::Expenses
+        } else {
+            AccountKind::Income
+        };
+        t.postings
+            .iter()
+            .any(|p| p.account.kind() == kind)
+            .then_some((&own.account, own.amount))
+    }
+    let (start, end) = payment_match::window(a.at);
+    if b.at < start || b.at > end {
+        return false;
+    }
+    let (Some((left, out)), Some((right, incoming))) = (leg(a), leg(b)) else {
+        return false;
+    };
+    left != right
+        && left.currency() == right.currency()
+        && out != 0
+        && out.checked_neg() == Some(incoming)
+}
+
 pub fn same_posting(candidate: &Transaction, other: &Transaction) -> bool {
     candidate.own_postings().any(|posting| {
         other
@@ -885,6 +919,38 @@ mod tests {
             !rules.methods["alipay"].contains_key("无效"),
             "only own accounts"
         );
+    }
+
+    #[test]
+    fn transfer_hints_require_distinct_accounts_and_known_opposite_legs() {
+        let entry = |id: &str| Entry {
+            id: id.into(),
+            at: "2026-07-02T10:00:00".parse().unwrap(),
+            payee: String::new(),
+            note: String::new(),
+            source: Source::Manual,
+        };
+        let bank = acct("资产:银行卡");
+        let cash = acct("资产:零钱");
+        let outgoing =
+            journal::spend(entry("out"), &bank, &defaults::other_expense(), 2000).unwrap();
+        let mut incoming =
+            journal::receive(entry("in"), &cash, &defaults::other_income(), 2000).unwrap();
+        assert!(possible_transfer(&outgoing, &incoming));
+        assert!(possible_transfer(&incoming, &outgoing));
+        let same = journal::receive(entry("same"), &bank, &defaults::other_income(), 2000).unwrap();
+        assert!(!possible_transfer(&same, &outgoing));
+        let mut refund =
+            journal::spend(entry("refund"), &cash, &defaults::other_expense(), 2000).unwrap();
+        for posting in &mut refund.postings {
+            posting.amount = -posting.amount;
+        }
+        assert!(!possible_transfer(&outgoing, &refund));
+        incoming.time_unknown = true;
+        assert!(!possible_transfer(&outgoing, &incoming));
+        incoming.time_unknown = false;
+        incoming.at = "2026-07-02T10:02:01".parse().unwrap();
+        assert!(!possible_transfer(&outgoing, &incoming));
     }
 
     #[test]

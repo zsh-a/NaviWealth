@@ -46,7 +46,7 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                             Route::EditMeal(id) => edit_meal_page(&id),
                             Route::Assistant => crate::features::assistant::ui::page(),
                             Route::AssistantStudio => crate::features::assistant::ui::studio::page(),
-                            Route::SavedMemories => crate::features::assistant::ui::memories_page(),
+                            Route::SavedMemories(revision) => crate::features::assistant::ui::memories_page(revision),
                             Route::Settings => settings_page(),
                             Route::BodyProfile => body_profile_page(),
                             Route::ModelSettings => model_page(),

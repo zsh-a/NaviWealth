@@ -40,7 +40,7 @@ pub enum Route {
     UpdateSettings,
     AssistantStudio,
     /// Confirmed local assistant memories.
-    SavedMemories,
+    SavedMemories(Option<String>),
     /// Credentials for a current authorized external integration.
     IntegrationCredentials(crate::extension_host::capabilities::integrations::Owner),
     /// Backup and restore, from Settings.

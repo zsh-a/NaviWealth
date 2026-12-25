@@ -10,10 +10,11 @@ const LIMIT: usize = 6;
 pub(super) fn schema() -> Value {
     json!({
         "type":"object","additionalProperties":false,"required":["kind"],
-        "description":"Same-day leads for a task. For meal photos or receipts supply visible merchant and total paid with currency if known. For trades use the security id, ticker or name and optional currency. For activity compare recorded intake, expenditure and weight. Defaults to today. Omit unknown clues.",
+        "description":"Same-day leads for a task. For meal photos or receipts supply visible merchant and total paid with currency if known. For trades use the security id, ticker or name and optional currency. For activity compare recorded intake, expenditure and weight. Defaults to the selected record day or today. Omit unknown clues.",
         "properties":{
             "kind":{"type":"string","enum":["meal","receipt","trade","activity"]},
             "day":{"type":"string","description":"YYYY-MM-DD"},
+            "time":{"type":"string","description":"Known local HH:MM for a meal or receipt. Ranks nearby payments first. Never guess from slot."},
             "merchant":{"type":"string","maxLength":100},
             "amount":{"type":"string","description":"Full purchase in major units, not the weighed portion"},
             "currency":{"type":"string","enum":["CNY","HKD","USD"]},
@@ -28,6 +29,7 @@ struct Request {
     kind: Kind,
     #[serde(default = "clock::today")]
     day: Day,
+    time: Option<String>,
     merchant: Option<String>,
     amount: Option<String>,
     currency: Option<Currency>,
@@ -52,6 +54,7 @@ pub(in crate::features::assistant) fn lookup(
     let Request {
         kind,
         day,
+        time,
         merchant,
         amount,
         currency,
@@ -59,8 +62,8 @@ pub(in crate::features::assistant) fn lookup(
     } = serde_json::from_value(request).map_err(|_| "invalid_tool_arguments")?;
     let merchant = clue(merchant)?.map(|m| m.to_lowercase());
     let security = clue(security)?;
-    let payment_filter = merchant.is_some() || amount.is_some();
-    let topic = format!(
+    let payment_filter = merchant.is_some() || amount.is_some() || time.is_some();
+    let mut topic = format!(
         "{kind:?} {} {}",
         kind.label(),
         merchant
@@ -68,8 +71,16 @@ pub(in crate::features::assistant) fn lookup(
             .or(security.as_ref())
             .map_or("", String::as_str)
     );
+    if matches!(kind, Kind::Meal) {
+        topic.push_str(" 餐食 份量 称重 单价 meal portion pricing");
+    }
     let records: Result<Value, String> = match kind {
         Kind::Meal | Kind::Receipt if security.is_none() => {
+            let at = time
+                .map(|t| {
+                    crate::features::capture::model::parse_time(&t).ok_or("invalid_tool_arguments")
+                })
+                .transpose()?;
             let paid = amount
                 .map(|s| {
                     money::parse(&s, false)
@@ -81,7 +92,18 @@ pub(in crate::features::assistant) fn lookup(
             let journal = finance::transactions_snapshot();
             let mut rows = Vec::new();
             let mut total = 0;
-            for t in dining::purchases(&journal, day).rev() {
+            let candidates = if matches!(kind, Kind::Meal) {
+                dining::payment_candidates(&journal, day, at)
+            } else {
+                let mut receipts: Vec<_> = dining::purchases(&journal, day).rev().collect();
+                if at.is_some() {
+                    receipts.sort_by_key(|t| {
+                        dining::minutes_from((!t.time_unknown).then(|| t.at.time()), at)
+                    });
+                }
+                receipts
+            };
+            for t in candidates {
                 let Some((unit, amount)) = t.purchase() else {
                     continue;
                 };
@@ -106,8 +128,31 @@ pub(in crate::features::assistant) fn lookup(
                     );
                 }
             }
+            if matches!(kind, Kind::Receipt) {
+                return Ok((
+                    json!({"day":day,"purchases":rows,"total":total,
+                    "basis":"Check merchant and amount, not timing alone. Read more if truncated."}),
+                    ContextSource::Records(kind, day),
+                    topic,
+                ));
+            }
+            let mut saved = meals::on(day);
+            if let Some(at) = at {
+                saved.sort_by_key(|meal| dining::minutes_from(Some(at), dining::meal_time(meal)));
+            }
+            let meal_count = saved.len();
+            let links: std::collections::HashMap<_, _> = bills
+                .values()
+                .flat_map(|b| b.meals.iter().map(move |id| (id, &b.payment)))
+                .collect();
+            let recorded: Vec<_> = saved.iter().take(LIMIT).map(|meal| json!({
+                "id":meal.id, "title":crate::features::health::meal_labels::meal_title(meal),
+                "slot":meal.slot, "time":dining::meal_time(meal).map(|t|t.to_string()),
+                "payment_id":links.get(&meal.id)
+            })).collect();
             Ok(json!({"day":day,"purchases":rows,"total":total,
-                "basis":"Confirmed purchases matching supplied clues. Same day alone is not evidence of identity. Check read_records if truncated or clues differ."}))
+                "recorded_meals":recorded,"meal_count":meal_count,
+                "basis":"Check both records before drafting. Nearby times rank first when supplied, not proof. Reuse a matching purchase; never duplicate an existing meal. Ask only about competing plausible matches. Read more if truncated."}))
         }
         Kind::Trade if !payment_filter => {
             let mut trades = entries("trades", day, day)?;

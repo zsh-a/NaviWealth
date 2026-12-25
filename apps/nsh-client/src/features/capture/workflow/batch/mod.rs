@@ -619,6 +619,16 @@ fn commit_in(
     if !payments.is_empty() {
         let journal = repository::transactions(&tx)?;
         for p in payments {
+            if draft.records.iter().any(|record| match record {
+                Record::Money { day, draft, .. } => p.matches_expense(*day, draft),
+                _ => false,
+            }) {
+                return Err(crate::i18n::catalog::copy(
+                    "A linked payment is also in this draft. Remove the duplicate expense.",
+                    "草稿里已有这笔关联付款，请移除重复支出。",
+                )
+                .into());
+            }
             if draft.extension_origin.is_some()
                 || !journal.contains(&p.entry)
                 || crate::features::dining::for_payment(&tx, &p.entry.id)?.is_some()

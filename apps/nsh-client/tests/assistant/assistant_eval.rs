@@ -864,6 +864,65 @@ fn dependent_calls_only_advance_on_success_and_a_replan_keeps_completed_work() -
 }
 
 #[test]
+fn meal_photo_checks_the_day_and_only_cites_shared_pricing() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    drop(start_in(Some(dir.path()), vec![], None));
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let memory = "食堂餐食称重每100克4元，按支出计算份量";
+    let body = json!({"id":"meal-price","revision":"price-v1","valid_from":"1970-01-01",
+        "updated_at_ms":1,"text":memory});
+    db.execute(
+        "INSERT INTO assistant_memory_versions(memory_id,version,operation,schema_version,body)
+        VALUES('meal-price',1,'create',1,?1)",
+        [body.to_string()],
+    )
+    .unwrap();
+    let proposal = json!({"text":"Lunch","records":[{
+        "kind":"meal","day":today(),"slot":"lunch","images":[1],
+        "weighed_portion":{"currency":"CNY","amount":"18","price":"4","basis_grams":100,"memory_revision":"price-v1"},
+        "meal":{"title":"Lunch","foods":[
+            {"name":"Rice","grams":150,"per_100g":{"kcal":130,"protein":2,"carbs":28,"fat":0}}
+        ]}
+    }]});
+    let mut invalid = proposal.clone();
+    invalid["records"][0]["weighed_portion"]["memory_revision"] = json!("not-shared");
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "lookup",
+            "find_actions",
+            json!({"scope":"tools","query":"propose_record","related":{"kind":"meal","time":"12:00"}}),
+        ),
+        Reply::Tool("invalid", "propose_record", invalid),
+        Reply::Tool("valid", "propose_record", proposal),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    picks_a_photo(&mut app);
+    app.press_ready("label:Add to conversation")?;
+    app.press_ready("text:Add photos")?;
+    app.wait_for("label:Remove photo")?;
+    app.press_ready("label:Send message")?;
+    app.wait_for("Review before saving")?;
+    let requests = provider.requests();
+    assert!(requests[1]["messages"].to_string().contains(memory));
+    assert!(
+        requests[2]["messages"]
+            .to_string()
+            .contains("unknown_pricing_memory")
+    );
+    app.press_ready("text:Portion calculation")?;
+    app.press_ready("text:Review pricing memory")?;
+    app.wait_for("text:Memory details")?;
+    app.wait_for(memory)?;
+    app.press_ready("label:Close")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:Portion calculation")?;
+    app.wait_for("text:585 kcal")?;
+    assert!(stored_meals(dir.path()).is_empty());
+    Ok(())
+}
+
+#[test]
 fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     use navi_finance::{
@@ -965,6 +1024,11 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     let requests = provider.requests();
     assert_eq!(requests.len(), 9);
     assert!(
+        requests[5]["messages"]
+            .to_string()
+            .contains("call_find_actions_with_related_meal_and_day")
+    );
+    assert!(
         requests[8]["messages"]
             .to_string()
             .contains("payment_already_in_batch")
@@ -994,6 +1058,9 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     assert!(page.get("related_skill").is_none());
     assert_eq!(page["related_memories"], json!([]));
     app.wait_for("text:/^450 g · /")?;
+    app.press_ready("text:Portion calculation")?;
+    app.wait_for("text:/18.00 ÷ .*4.00 × 100 g/")?;
+    app.press_ready("text:Portion calculation")?;
     app.wait_for("text:Remove payment link")?;
     let links = || {
         db.query_row(
@@ -1036,6 +1103,8 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     );
     let remaining = related("remaining");
     assert_eq!(remaining["total"], 1);
+    assert_eq!(remaining["meal_count"], 1);
+    assert_eq!(remaining["recorded_meals"][0]["payment_id"], "cafeteria");
     assert_eq!(remaining["purchases"][0]["id"], "other");
     let activity = related("activity");
     assert_eq!(activity["recorded_meals"], 1);
@@ -1709,6 +1778,14 @@ fn local_spending_defaults_do_not_crowd_out_or_leak_into_sleep_context() -> Resu
     assert!(request.contains("Short replies"));
     assert!(!request.contains("Leave my apartment out"));
     assert!(!request.contains("Skip flights"));
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.long_press("text:I have the target.")?;
+    app.press_ready("text:Shared context")?;
+    app.press_ready("text:Sleep target is eight hours")?;
+    app.wait_for("text:Memory details")?;
+    app.press_ready("text:Edit memory")?;
+    app.wait_for("text:Save memory")?;
+    assert_eq!(provider.requests().len(), 1);
     Ok(())
 }
 

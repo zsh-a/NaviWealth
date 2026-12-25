@@ -342,7 +342,7 @@ const CATALOG: &[Definition] = &[
         "assistant.memories",
         "Saved memories",
         "管理记忆",
-        Page(|| Route::SavedMemories),
+        Page(|| Route::SavedMemories(None)),
     ),
     ("settings", "Settings", "设置", Today(TodayAction::Settings)),
     (

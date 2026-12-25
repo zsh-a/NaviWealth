@@ -565,6 +565,28 @@ pub(super) fn edit_row(
             ));
         }
     }
+    if !d.receipt_batch
+        && c.status == Status::New
+        && let Some(t) = &c.transaction
+    {
+        let rows = data::rows();
+        let mut matches = rows
+            .iter()
+            .filter(|row| row.status == Status::New)
+            .filter_map(|row| row.transaction.as_ref())
+            .filter(|other| navi_finance::import::possible_transfer(t, other));
+        if let Some(other) = matches.next()
+            && matches.next().is_none()
+        {
+            body = body.child(detail_kit::group(
+                tr::copy("Possible transfer in this file", "同批可能的转账"),
+                comparisons(None, &[other]).child(text(tr::copy(
+                    "If these are two sides of one transfer, record one row as a transfer and deselect the other.",
+                    "若为同一笔转账，请将一行改为转账，取消勾选另一行。",
+                )).typo(Type::Subhead).text_color(color::caution())),
+            ));
+        }
+    }
     let mut fields = view().gap_3();
     if !d.receipt_batch && c.row.kind == Kind::Refund && c.transaction.is_some() {
         fields = fields.child(refund_choices(&d, i, error));

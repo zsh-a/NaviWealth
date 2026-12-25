@@ -51,3 +51,7 @@ Elapsed time covers the model loop, including host tools. First text is the firs
 | Review reading fact filling & validation | `apps/nsh-client/src/features/review/reading.rs`, `apps/nsh-client/src/features/review/review_facts.rs` | Fact-citation & no-digit validation tests |
 
 [Agent contracts](../architecture/agent/overview.md) · [Physical and model acceptance](../acceptance.md)
+
+## Photo-only meal regression
+
+Run `cargo test --locked --test headless -- meal_photo_checks photo_task_loads` in `apps/nsh-client`. These scripted provider cases verify task recovery, pricing recall without a skill, citation rejection, duplicate protection, payment linking and allocated grams. The Android `meal-payment-native.test.ts` flow also restores the original estimate before choosing between two same-amount payments. These checks measure host behavior, not real-model recognition accuracy.

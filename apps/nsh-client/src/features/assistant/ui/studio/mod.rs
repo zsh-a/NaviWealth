@@ -1206,7 +1206,7 @@ pub fn page() -> NavPage {
         }))
         .child(action(
             copy("Manage saved memories", "管理已保存的记忆").into(),
-            || nav::push(Route::SavedMemories),
+            || nav::push(Route::SavedMemories(None)),
         ));
     let plans = crate::features::settings::ui::kit::groups()
         .style_when(move || section.get() != Section::Plans, |s| s.hidden())
@@ -1370,7 +1370,7 @@ pub(super) fn content(message: ReadSignal<DisplayRow>) -> impl IntoElement {
                                 if answer.await.ok().and_then(|a| a.action).as_deref()
                                     == Some("manage")
                                 {
-                                    nav::push(Route::SavedMemories);
+                                    nav::push(Route::SavedMemories(None));
                                 }
                             });
                         },

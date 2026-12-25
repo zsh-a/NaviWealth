@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     features::capture::{
-        model::{AskAnswer, AskUser, Draft, Turn},
+        model::{AskAnswer, AskUser, Draft, PortionBasis, Turn},
         record_proposal, workflow as capture,
     },
     infrastructure::{backup::bundle as backup_bundle, photos},
@@ -761,7 +761,7 @@ fn weigh_portion(
     row: &mut Value,
     basis: Value,
     payment: Option<&crate::features::dining::PaymentProposal>,
-) -> Result<(), String> {
+) -> Result<PortionBasis, String> {
     use navi_finance::{currency::Currency, money};
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -770,6 +770,7 @@ fn weigh_portion(
         currency: Option<Currency>,
         price: String,
         basis_grams: u16,
+        memory_revision: Option<String>,
     }
     let basis: Basis = serde_json::from_value(basis).map_err(|_| "invalid_portion")?;
     if row["kind"] != "meal" || !(1..=1000).contains(&basis.basis_grams) {
@@ -813,7 +814,15 @@ fn weigh_portion(
     for (food, grams) in foods.iter_mut().zip(portions) {
         food["grams"] = json!(grams);
     }
-    Ok(())
+    Ok(PortionBasis {
+        amount: i64::try_from(amount).map_err(|_| "invalid_portion")?,
+        price: i64::try_from(price).map_err(|_| "invalid_portion")?,
+        currency: basis.currency,
+        basis_grams: basis.basis_grams,
+        memory_revision: basis.memory_revision,
+        original_grams: weights,
+        from_payment: supplied.is_none(),
+    })
 }
 
 fn apply_records(
@@ -821,6 +830,7 @@ fn apply_records(
     draft: &mut Draft,
     images: &[String],
     owner: &Message,
+    resolver: &recall::Resolver,
 ) -> Result<(), String> {
     use crate::features::{capture::model::Record, dining::PaymentProposal};
     #[derive(serde::Deserialize)]
@@ -832,6 +842,7 @@ fn apply_records(
     }
     let mut proposal = value.clone();
     let mut links = Vec::new();
+    let mut portions = Vec::new();
     let mut used = HashSet::new();
     for (i, row) in proposal["records"]
         .as_array_mut()
@@ -859,13 +870,27 @@ fn apply_records(
             None
         };
         if let Some(basis) = basis {
-            weigh_portion(row, basis, payment.as_deref())?;
+            let portion = weigh_portion(row, basis, payment.as_deref())?;
+            if portion
+                .memory_revision
+                .as_ref()
+                .is_some_and(|id| !resolver.shared(id))
+            {
+                return Err("unknown_pricing_memory".into());
+            }
+            portions.push((i, portion));
         }
         if let Some(link) = payment {
             links.push((i, link));
         }
     }
     record_proposal::apply_with_images(&proposal, draft, images, &owner.text)?;
+    for (i, basis) in portions {
+        let Some(Record::Meal { portion, .. }) = draft.records.get_mut(i) else {
+            return Err("invalid_tool_arguments".into());
+        };
+        *portion = Some(Box::new(basis));
+    }
     for (i, link) in links {
         if draft.records.iter().any(|record| match record {
             Record::Money { day, draft, .. } => link.matches_expense(*day, draft),
@@ -885,7 +910,8 @@ pub(crate) fn propose_records(
     session_id: &str,
     value: &Value,
     target: Option<&str>,
-    needs_task: bool,
+    resolver: &recall::Resolver,
+    can_read: bool,
 ) -> Result<Value, String> {
     let mut session = state()
         .with_untracked(|s| s.sessions.iter().find(|v| v.id == session_id).cloned())
@@ -954,7 +980,7 @@ pub(crate) fn propose_records(
         draft
     };
     let replaced = explicit_target.is_some().then(|| draft.records.clone());
-    apply_records(value, &mut draft, &images, owner)?;
+    apply_records(value, &mut draft, &images, owner, resolver)?;
     if explicit_target.is_none() {
         // A retry of the same submitted message never creates another batch.
         if let Some(existing) = capture::get(&draft.id) {
@@ -987,7 +1013,25 @@ pub(crate) fn propose_records(
     }
     // Invalid or already handled requests keep their original diagnostic.
     // Only a new, valid draft requires context before it can end the turn.
-    if needs_task {
+    // Tool discovery for a different task is not a meal lookup. A photo alone
+    // has no reliable merchant or timestamp to match before the model sees it.
+    if can_read && explicit_target.is_none() && !owner.images.is_empty() {
+        for record in &draft.records {
+            if let crate::features::capture::model::Record::Meal { day, .. } = record
+                && !resolver.checked_meal(*day)
+                && (resolver.needs_task
+                    || crate::features::dining::purchases(
+                        &crate::features::finance::ledger::transactions_snapshot(),
+                        *day,
+                    )
+                    .next()
+                    .is_some())
+            {
+                return Err("call_find_actions_with_related_meal_and_day".into());
+            }
+        }
+    }
+    if resolver.needs_task {
         return Err("call_find_actions_with_task_before_record".into());
     }
     if let Some(old) = replaced {
