@@ -121,7 +121,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.press("label:Assets");
   await app.waitFor("label:vs 2026-12-04: CNY +100.00");
 
-  await app.scroll("id:pane-assets", -180);
+  await app.waitFor("id:extension-action-hero-full-history");
   // Unified net-worth history (estimated + recorded snapshots) is bundled in asset-overview.
   await app.press("id:extension-action-hero-full-history");
   await app.waitFor("id:native-asset-history");
