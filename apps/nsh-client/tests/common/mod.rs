@@ -184,14 +184,15 @@ impl FlowActions for Headless {
         self.press_ready(&target)
     }
 
-    /// Open Records' compact tools menu and use its actual visible action.
+    /// Empty timelines expose shortcuts directly. Avoid opening a second copy in the menu.
     fn press_records_utility(&mut self, id: &str) -> Result<(), String> {
         self.wait_for("id:extension-action-record-tools")?;
-        if !self.screen().matches("id:extension-action-log-event")? {
+        let action = format!("id:extension-action-{id}");
+        if !self.screen().matches(&action)? {
             self.press_ready("id:extension-action-record-tools")?;
             self.wait_for("id:extension-action-log-event")?;
         }
-        self.press_ready(&format!("id:extension-action-{id}"))
+        self.press_ready(&action)
     }
 }
 

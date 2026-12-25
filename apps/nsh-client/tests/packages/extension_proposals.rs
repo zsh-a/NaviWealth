@@ -300,9 +300,21 @@ fn inspector_exposes_manifest_and_code_not_storage_or_contracts() -> Result<(), 
         .find(|message| message["role"] == "tool")
         .expect("tool result");
     let output: Value = serde_json::from_str(result["content"].as_str().unwrap()).unwrap();
-    assert_eq!(output["manifest"]["id"], "subs");
-    assert!(output["script"].is_string());
-    assert!(output.get("contracts").is_none() && output.get("storage").is_none());
+    let package = navi_extensions::Package::parse(navi_extensions::examples::SUBSCRIPTIONS)?;
+    let source = json!({"manifest": package.manifest, "script": package.script});
+    let encoded = source.to_string();
+    if encoded.len() > navi_assistant::MAX_TOOL_RESULT_BYTES {
+        // Only the first page is requested here. The continuation must start
+        // exactly after the bytes delivered to the model, even for UTF-8.
+        let next = output["next_offset"].as_u64().expect("next source page") as usize;
+        assert!(next > 0 && next < encoded.len());
+        assert_eq!(
+            output,
+            json!({"source_json_chunk": &encoded[..next], "next_offset": next})
+        );
+    } else {
+        assert_eq!(output, source);
+    }
     assert!(!result.to_string().contains("NEVER_SHARE_EXTENSION_STORAGE"));
     Ok(())
 }

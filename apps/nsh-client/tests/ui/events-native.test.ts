@@ -63,6 +63,10 @@ test("V5 native event and extension management surfaces", async () => {
     await app.waitFor("label:理发");
     const sort = "id:extension-action-sort-trackers";
     const handle = "id:tracker-drag-coffee";
+    await app.longPress("id:tracker-open-coffee");
+    await app.waitFor(handle);
+    await app.press(sort);
+    await app.waitFor("id:tracker-open-coffee");
     await app.press("id:extension-action-tracker-options");
     await app.waitFor(sort);
     await app.press(sort);

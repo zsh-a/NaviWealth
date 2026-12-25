@@ -86,9 +86,11 @@ fn us_quote_status_advances_at_new_york_midnight() -> Result<(), String> {
     app.press_ready("label:Assets")?;
     app.wait_for("id:extension-action-holding-0 >> text:US$75.98")?;
     holding(&mut app, "QLD")?;
-    app.wait_for("text:Ultra QQQ")?;
+    app.wait_for("id:native-assets-holding")?;
+    assert!(!app.shows("text:Ultra QQQ"));
     action(&mut app, "holding-more")?;
     app.press_ready("id:extension-action-price-sources")?;
+    app.wait_for("id:price-sources >> text:Ultra QQQ")?;
     app.wait_for("text:Tencent quote · Nov 17")?;
     assert!(!app.shows("text:/earlier quote/"));
 
@@ -606,7 +608,9 @@ fn renaming_a_holding_catches_a_shared_name_before_save() -> Result<(), String> 
     assert!(!app.shows("text:Invesco QQQ Trust, Series 1"));
     app.scroll("id:pane-assets", Points(260.0))?;
     holding(&mut app, "TQQQ")?;
-    app.wait_for("text:ProShares UltraPro QQQ")?;
+    app.wait_for("id:native-assets-holding")?;
+    app.wait_for("text:TQQQ")?;
+    assert!(!app.shows("text:ProShares UltraPro QQQ"));
     // 5. Rename sheet catches duplicate names live before Save.
     action(&mut app, "holding-more")?;
     action(&mut app, "holding-edit")?;

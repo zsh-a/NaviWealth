@@ -45,14 +45,14 @@
       },
       "description_en": "Track reading, water, coffee and other activities. Log in one tap or add past entries.",
       "description_zh": "一键记录喝水、阅读、咖啡等日常活动，补记过去的活动，回顾近期变化。",
-      "version": "1.0.13",
+      "version": "1.0.14",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "events-1.0.13-5a44172e6a250655424a823fd4231cc0a7c67d368cc5982f9bdd5efa198e2e08.nshpkg",
-      "root": "xjOZTD5nOjQXpVFF9iQV56nVBb7G9F7jD9QultJk1bc=",
-      "bytes": 13238,
-      "sha256": "5a44172e6a250655424a823fd4231cc0a7c67d368cc5982f9bdd5efa198e2e08"
+      "package": "events-1.0.14-c813d502078a9d6f25bb43a651ae57875d9ab3c4e46e4a7555dd46eba1fbdb03.nshpkg",
+      "root": "vnAfNpKqs/Ol/GbgcbF+9fdw8hT/7ECThB+mM1FdVKU=",
+      "bytes": 13268,
+      "sha256": "c813d502078a9d6f25bb43a651ae57875d9ab3c4e46e4a7555dd46eba1fbdb03"
     },
     {
       "id": "garmin-health",

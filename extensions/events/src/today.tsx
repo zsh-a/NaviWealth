@@ -17,7 +17,6 @@ import {
   selectionHaptic,
 } from "naviwealth-sdk/ui";
 import { cleanup, computed, signal, View, windowSize } from "nsh";
-import { Button } from "nsh/base";
 import { tr } from "./i18n";
 import { entries, type Snapshot, summary, type Tracker } from "./model";
 import { compactTrackers, moveTracker, orderedTrackers } from "./order";
@@ -214,7 +213,9 @@ function QuickRow(props: {
   });
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: ROW }}>
-      <Button
+      <View
+        accessible
+        role="button"
         testID={`tracker-open-${props.tracker.kind.id}`}
         accessibilityLabel={[tr("追踪"), props.tracker.kind.name, current() ?? tr("未记录")].join(
           " · ",
@@ -243,7 +244,7 @@ function QuickRow(props: {
             </DesignText>
           </View>
         )}
-      </Button>
+      </View>
       <View style={{ maxWidth: "40%" }}>
         <EventAction extension={props.extension} kind={props.tracker.kind.id} pin={false} />
       </View>
