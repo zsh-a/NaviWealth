@@ -438,11 +438,17 @@ fn daily_range_matches_individual_valuations_across_changes_gaps_and_overflow() 
     });
     let checks = std::cell::Cell::new(0);
     assert!(
-        book.valuation_range_until(&entries, &rates, day(1), day(15), || {
-            let count = checks.get() + 1;
-            checks.set(count);
-            count > 16
-        })
+        book.valuation_range_until(
+            &entries,
+            navi_finance::currency::Reporting::cny(&rates),
+            day(1),
+            day(15),
+            || {
+                let count = checks.get() + 1;
+                checks.set(count);
+                count > 16
+            }
+        )
         .is_none()
     );
     // Cover both first-entry clipping and the running balance at a mid-history start.
@@ -699,4 +705,194 @@ fn suggested_name_preserves_distinct_listings_disambiguates_collisions_and_fits_
         Some("s-goog")
     );
     assert!(book.find_by_name("   ").is_none());
+}
+
+#[test]
+fn only_the_identified_same_day_price_uses_pre_split_units() {
+    use navi_finance::{performance, valuation};
+    let c = db();
+    let sec = Security::new("etf", "ETF").unwrap();
+    let first = date(2026, 11, 1);
+    let day = date(2026, 11, 2);
+    store::add_trade(
+        &c,
+        Some(&sec),
+        &trade("a", Kind::Opening, "1000", "4.125", 0, 1),
+        day,
+    )
+    .unwrap();
+    let mark = Quote {
+        security: sec.id.clone(),
+        day,
+        price: 4_380_000,
+    };
+    for on in [first, day] {
+        store::set_quote(
+            &c,
+            &Quote {
+                day: on,
+                ..mark.clone()
+            },
+            day,
+        )
+        .unwrap();
+    }
+    let split = Trade {
+        cash: None,
+        ..trade(
+            "b",
+            Kind::Shares {
+                change: holdings::ShareChange::Split,
+                prior_price: Some(mark.price),
+            },
+            "1000",
+            "0",
+            0,
+            2,
+        )
+    };
+    let saved = store::add_trade(&c, None, &split, day).unwrap();
+    let book = store::load(&c).unwrap();
+    let position = book.position(&sec, day).unwrap();
+    assert_eq!(position.quote.as_ref(), Some(&mark));
+    assert_eq!(position.valuation_price(), Some(2_190_000));
+    assert_eq!(position.value, Some(438_000));
+    assert_eq!(position.unrealized(), Some(25_500));
+    assert_eq!(
+        performance::calculate(&book, &[], first, day)
+            .unwrap()
+            .profit_minor,
+        "0"
+    );
+    assert_eq!(
+        book.overview_with_rates(&saved.entries, day, &[])
+            .unwrap()
+            .snapshot
+            .net,
+        438_000
+    );
+    let snap = valuation::record_current(&c, day, "2026-11-02T12:00:00Z".parse().unwrap()).unwrap();
+    assert_eq!(snap.body.holdings[0].source, "share-adjusted");
+    assert_eq!(snap.body.holdings[0].value, 438_000);
+    // A corrected post-split mark on the very same date supersedes the basis.
+    let corrected = store::set_quote(
+        &c,
+        &Quote {
+            price: 2_200_000,
+            ..mark
+        },
+        day,
+    )
+    .unwrap();
+    let updated = corrected.book.position(&sec, day).unwrap();
+    assert_eq!(updated.quote_quantity, None);
+    assert_eq!(updated.value, Some(440_000));
+    assert_eq!(updated.valuation_price(), Some(2_200_000));
+    assert_eq!(valuation::detail(&c, snap.id).unwrap(), snap);
+    assert_eq!(corrected.entries, saved.entries);
+}
+
+#[test]
+fn share_changes_sustain_value_without_a_journal_or_a_fabricated_quote() {
+    use navi_finance::{performance, valuation};
+    let c = db();
+    let sec = Security::new("etf", "基金").unwrap();
+    let d = |day| date(2026, 11, day);
+    let today = d(9);
+    store::add_trade(
+        &c,
+        Some(&sec),
+        &trade("a", Kind::Opening, "10", "8", 0, 1),
+        today,
+    )
+    .unwrap();
+    let quote = Quote {
+        security: sec.id.clone(),
+        day: d(1),
+        price: 15 * holdings::SCALE,
+    };
+    store::set_quote(&c, &quote, today).unwrap();
+    let action = |id, kind, units, day| Trade {
+        cash: None,
+        ..trade(id, kind, units, "0", 0, day)
+    };
+    let split = action("b", holdings::ShareChange::Split.into(), "10", 2);
+    let entries = repository::transactions(&c).unwrap();
+    let after = store::add_trade(&c, None, &split, today).unwrap();
+    assert_eq!(after.entries, entries);
+    let p = after.book.position(&sec, today).unwrap();
+    assert_eq!(
+        (p.quantity, p.cost, p.average(), p.value),
+        (20_000_000, 8000, Some(4_000_000), Some(15000))
+    );
+    assert_eq!(p.quote.as_ref(), Some(&quote));
+    assert_eq!(p.valuation_price(), Some(7_500_000));
+    let snap =
+        valuation::record_current(&c, d(2), "2026-11-02T09:00:00Z".parse().unwrap()).unwrap();
+    assert_eq!(snap.body.holdings[0].source, "share-adjusted");
+    assert_eq!(snap.body.holdings[0].value, 15000);
+    assert_eq!(snap.body.quotes, std::slice::from_ref(&quote));
+    assert_eq!(valuation::detail(&c, snap.id).unwrap(), snap);
+    let bonus = action("c", holdings::ShareChange::Bonus.into(), "3", 3);
+    store::add_trade(&c, None, &bonus, today).unwrap();
+    let reverse = action("d", holdings::ShareChange::Consolidation.into(), "18", 4);
+    let adjusted = store::add_trade(&c, None, &reverse, today).unwrap();
+    let book = &adjusted.book;
+    assert_eq!(adjusted.entries, entries);
+    assert_eq!(book.position(&sec, today).unwrap().value, Some(15000));
+    assert_eq!(
+        book.position(&sec, today).unwrap().average(),
+        Some(16_000_000)
+    );
+    let perf = performance::calculate(book, &[], d(1), d(5)).unwrap();
+    assert_eq!(perf.profit_minor, "0");
+    for (day, v) in book.valuation_range(&entries, &[], d(1), d(5)) {
+        assert_eq!(v.unwrap().snapshot.net, 15000, "{day}");
+    }
+    assert!(store::remove_trade(&c, "b").is_err());
+    assert!(
+        store::update_trade(
+            &c,
+            &action("d", holdings::ShareChange::Consolidation.into(), "23", 4),
+            today
+        )
+        .is_err()
+    );
+    assert!(store::update_trade(&c, &trade("b", Kind::Buy, "10", "2", 0, 2), today).is_err());
+    assert!(
+        store::add_trade(
+            &c,
+            None,
+            &Trade {
+                cash: Some(cash()),
+                ..action("e", holdings::ShareChange::Bonus.into(), "1", 6)
+            },
+            today
+        )
+        .is_err()
+    );
+    let newest = Quote {
+        security: sec.id.clone(),
+        day: d(4),
+        price: 32_000_000,
+    };
+    let next = store::set_quote(&c, &newest, today).unwrap();
+    let p = next.book.position(&sec, today).unwrap();
+    assert_eq!(
+        (p.quote.as_ref(), p.quote_quantity, p.value),
+        (Some(&newest), None, Some(16000))
+    );
+    assert_eq!(
+        performance::calculate(&next.book, &[], d(1), d(5))
+            .unwrap()
+            .profit_minor,
+        "1000"
+    );
+    store::remove_trade(&c, "d").unwrap();
+    store::restore_trade(&c, &reverse, today).unwrap();
+    let sold =
+        store::add_trade(&c, None, &trade("f", Kind::Sell, "2", "32", 10, 5), today).unwrap();
+    let p = sold.book.position(&sec, today).unwrap();
+    assert_eq!((p.cost, p.realized), (4800, 3190));
+    store::validate(&c).unwrap();
 }

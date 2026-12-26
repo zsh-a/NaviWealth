@@ -639,12 +639,15 @@ fn metric(label: &'static str, figure: String) -> View {
 
 pub(super) fn portfolio(p: work::Portfolio) -> View {
     use crate::i18n::money_format::{format, format_wide};
-    let money = |v| format(v, Currency::CNY);
+    let money = |v| format(v, p.currency);
     let detail = signal(false);
     let mut card = view()
         .gap_3()
         .test_id("assistant-portfolio")
-        .child(note(format!("{} – {} · CNY", p.span.from, p.span.to)));
+        .child(note(format!(
+            "{} – {} · {}",
+            p.span.from, p.span.to, p.currency
+        )));
     if let Some(net) = p.net {
         card = card
             .child(
@@ -662,7 +665,7 @@ pub(super) fn portfolio(p: work::Portfolio) -> View {
                         copy("Change", "期间变化"),
                         p.opening
                             .map(|start| {
-                                format_wide(i128::from(net) - i128::from(start), Currency::CNY)
+                                format_wide(i128::from(net) - i128::from(start), p.currency)
                             })
                             .unwrap_or_else(|| "—".into()),
                     ))

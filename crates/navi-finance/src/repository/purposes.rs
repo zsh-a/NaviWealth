@@ -53,6 +53,14 @@ pub fn set_account_purpose(
     purpose: Option<AccountPurpose>,
 ) -> Result<(), Error> {
     validate(own, purpose)?;
+    if crate::plans::load(connection)?
+        .get(own)
+        .is_some_and(|plan| !plan.accepts(purpose))
+    {
+        return Err(Error::Invalid(
+            "remove the repayment plan before changing account purpose",
+        ));
+    }
     let changed = connection.execute(
         "UPDATE finance_accounts SET purpose=?2 WHERE name=?1",
         params![own.as_str(), purpose.map(AccountPurpose::code)],

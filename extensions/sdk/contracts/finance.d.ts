@@ -18,7 +18,7 @@ export type SpendingSummary = {
 export type PortfolioAccount = {
   id: string;
   name: string;
-  currency: string;
+  currency: CurrencyCode;
   /** Null if unused. Without checked_day this is ledger movement, not a known opening plus activity. */
   balance_minor: string | null;
   kind: "asset" | "liability";
@@ -48,10 +48,21 @@ export type AccountCheckRow = {
   | { status: "matched" | "unavailable"; correction: null }
   | { status: "adjusted"; correction: AccountCheckCorrection }
 );
+export type AccountPlan =
+  | { type: "reserve"; minor: string }
+  | {
+      type: "repayment";
+      due: string;
+      statement: string | null;
+      installments: number | null;
+      funding: string | null;
+      payment: { billed: string; paid: string; principal: string; interest: string } | null;
+    };
 /** Exact native-currency ledger/check evidence scoped to the account route. */
 export type AccountDetailResult = {
   day: string;
   account: PortfolioAccount;
+  plan?: AccountPlan;
   opening: { day: string; minor: string } | null;
   change_30d_minor: string | null;
   period: HoldingPeriod;
@@ -61,9 +72,32 @@ export type AccountDetailResult = {
   checks: Page<AccountCheckRow>;
 };
 export type AccountActionTarget =
-  | { type: "check-balance" | "backfill-opening" | "edit-account" | "record" }
+  | {
+      type:
+        | "check-balance"
+        | "backfill-opening"
+        | "edit-account"
+        | "record"
+        | "transfer"
+        | "manage-plan"
+        | "plan-reminder";
+    }
   | { type: "open-transaction"; id: string; day: string };
 export type PortfolioHolding = {
+  metrics?: {
+    currency: CurrencyCode;
+    value_minor: string | null;
+    gain_minor: string | null;
+    daily_minor: string | null;
+    lifetime_minor: string | null;
+    exchange_minor: string | null;
+    fees_minor: string | null;
+    average_scaled: string | null;
+    quote_quantity_scaled?: string;
+    adjusted_price_scaled?: string;
+    dividends_minor: string;
+    weight_tenths: number | null;
+  };
   id: string;
   name: string;
   currency: string;
@@ -89,7 +123,14 @@ export type PortfolioHolding = {
 };
 export type HoldingPeriod = "week" | "month" | "quarter" | "year-to-date" | "year" | "all";
 export type HoldingPrice = { day: string; price_scaled: string; source: string | null };
-export type HoldingTradeKind = "opening" | "buy" | "sell" | "dividend";
+export type HoldingTradeKind =
+  | "opening"
+  | "buy"
+  | "sell"
+  | "dividend"
+  | "split"
+  | "consolidation"
+  | "bonus";
 export type HoldingTrade = {
   id: string;
   day: string;
@@ -129,7 +170,7 @@ export type HoldingDetailResult = {
 export type HoldingMark = { day: string; kind: HoldingTradeKind };
 export type HoldingActionTarget =
   | { type: "record"; kind: "buy" | "sell" }
-  | { type: "alert" | "journal" | "edit-holding" | "bind-listing" }
+  | { type: "alert" | "share-change" | "journal" | "edit-holding" | "bind-listing" }
   | { type: "update-price"; day: string }
   | { type: "chart-mode"; mode: PriceMode }
   | { type: "open-trade"; id: string; day: string }
@@ -246,7 +287,20 @@ export type SnapshotSummary = SnapshotPoint & {
   captured_at: string;
   missing_currencies: ValuationRateCurrency[];
 };
+export type SnapshotDelta = {
+  field: "balance" | "debt" | "value" | "quantity" | "cost" | "price" | "rate";
+  name: string;
+  currency: CurrencyCode;
+  before: string | null;
+  after: string | null;
+};
+export type SnapshotDiffResult = {
+  before: SnapshotSummary;
+  after: SnapshotSummary;
+  page: Page<SnapshotDelta>;
+};
 export type SnapshotHistoryResult = {
+  range?: AssetRange;
   day: string;
   period: HoldingPeriod;
   from: string;
@@ -293,18 +347,28 @@ export type SnapshotDetailResult = {
   holdings: Page<SnapshotHolding>;
   rates: SnapshotRate[];
 };
-/** Complete CNY totals, independent of the paginated native-currency lists.
+/** Complete totals in the requested display currency, independent of the paginated native-currency lists.
  * Missing currencies are excluded from aggregates and explicitly reported. */
 export type PortfolioSummary = {
   display_rates?: Record<string, { day: string; rate_scaled: string; source: string }>;
   day: string;
-  currency: "CNY";
+  currency: CurrencyCode;
   net_minor: string;
   assets_minor: string;
   debt_minor: string;
   missing_currencies: string[];
   /** Native observations exist, even if missing FX prevents conversion. */
   has_values: boolean;
+  unchecked_count: number;
+  cost_count: number;
+  earlier_count: number;
+  stale_rates?: ValuationRateCurrency[];
+  liquidity?: {
+    cash_minor: string | null;
+    reserved_minor: string | null;
+    upcoming_minor: string | null;
+    available_minor: string | null;
+  };
   cash_subtotal: PortfolioSubtotal;
   holdings_subtotal: PortfolioSubtotal;
   debt_subtotal: PortfolioSubtotal;
@@ -353,6 +417,42 @@ export type PortfolioAllocationSummary = {
   by_market?: PortfolioAllocationSlice[];
   by_member?: PortfolioAllocationSlice[];
 };
+export type PortfolioDimension = "market" | "member" | "type" | "currency";
+export type AssetFilter =
+  | {
+      type: "allocation";
+      investments: boolean;
+      group?: { dimension: PortfolioDimension; key: string };
+    }
+  | { type: "search"; term: string }
+  | { type: "checks" | "commitments" };
+export type AssetDirectoryRow = {
+  kind: "account" | "holding" | "rate";
+  id: string;
+  name: string;
+  currency: CurrencyCode;
+  minor: string | null;
+  day: string | null;
+  issue:
+    | "movement"
+    | "unpriced"
+    | "earlier"
+    | "missing-rate"
+    | "earlier-rate"
+    | "archived"
+    | "closed"
+    | "watch"
+    | "reserve"
+    | "repayment"
+    | "unknown"
+    | null;
+};
+export type AssetDirectoryResult = {
+  currency: CurrencyCode;
+  day: string;
+  allocation: PortfolioAllocationSummary | null;
+  page: Page<AssetDirectoryRow>;
+};
 export type PortfolioHistoryPoint = {
   day: string;
   net_minor: string | null;
@@ -363,11 +463,12 @@ export type PortfolioHistoryPoint = {
 export type PortfolioHistory = {
   from: string;
   to: string;
-  currency: "CNY";
+  currency: CurrencyCode;
   basis: "estimated";
   points: PortfolioHistoryPoint[];
 };
 /** `day`: yesterday to today (the overview's change since yesterday). */
+export type AssetRange = { from: string; to: string };
 export type AssetHistoryPeriod = HoldingPeriod | "comparison" | "day";
 export type AssetHistoryGap = {
   kind: "missing-fx" | "unavailable";
@@ -376,12 +477,14 @@ export type AssetHistoryGap = {
   to: string;
 };
 export type AssetHistoryResult = {
+  currency: CurrencyCode;
   day: string;
   period: AssetHistoryPeriod;
   from: string;
   to: string;
   first_record: string | null;
   points: Page<PortfolioHistoryPoint>;
+  /** Up to 90 complete closes. Keep intervening null observations as line breaks. */
   trend: PortfolioHistoryPoint[];
   /** Exact, possibly incomplete, observation for the history-at cursor. */
   cursor?: PortfolioHistoryPoint;
@@ -392,13 +495,17 @@ export type AssetHistoryResult = {
   gaps: Page<AssetHistoryGap>;
 };
 export type AssetHistoryDetail = {
-  kind: "holding" | "opening" | "adjustment";
+  kind: "holding" | "opening" | "adjustment" | "income" | "spending";
   id: string | null;
   name: string;
   day: string | null;
   minor: string;
 };
+/** Display name, exact value and stable security ID. */
+export type PerformanceMetric = [string, string, string];
 export type AssetHistoryBreakdownResult = {
+  exchange_currencies?: string[];
+  currency: CurrencyCode;
   events?: Record<
     string,
     ("opening" | "adjustment" | "trade" | "dividend" | "income" | "spending")[]
@@ -407,14 +514,19 @@ export type AssetHistoryBreakdownResult = {
     net_flow_minor: string;
     profit_minor: string;
     twr_tenths: string;
-    contributors: [string, string][];
+    contributors: PerformanceMetric[];
     closing_minor: string;
-    largest: [string, string][];
-    daily: { day: string; profit_minor: string; leaders: [string, string][] }[];
+    largest: PerformanceMetric[];
+    daily: {
+      day: string;
+      profit_minor: string;
+      leaders: PerformanceMetric[];
+      traded: boolean;
+    }[];
     drawdown_tenths: string;
     xirr_tenths: string | null;
     series: [string, string[]][];
-    comparisons: [string, string][];
+    comparisons: PerformanceMetric[];
   } | null;
   from: string;
   to: string;
@@ -427,6 +539,8 @@ export type AssetHistoryBreakdownResult = {
   details: Page<AssetHistoryDetail>;
 };
 export type AssetHistoryAction =
+  | { type: "open-day"; period: AssetHistoryPeriod; end: string; day: string }
+  | { type: "exchange-rate"; period: AssetHistoryPeriod; end: string; currency: string }
   | { type: "refresh"; period: AssetHistoryPeriod }
   | {
       type: "historical-rate";

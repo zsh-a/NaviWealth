@@ -104,6 +104,7 @@ pub enum Route {
     ExchangeRates,
     /// Offline listing search with a star on every result.
     SecuritySearch,
+    BuySecurity,
     HistoricalRate {
         currency: navi_finance::currency::Currency,
         from: Day,
@@ -114,6 +115,7 @@ pub enum Route {
 /// Native editor workflow opened from a selected account detail provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccountTask {
+    ManagePlan,
     CheckBalance,
     BackfillOpening,
     EditAccount { proposed_name: Option<String> },
@@ -627,6 +629,7 @@ pub(crate) fn market_view() -> crate::features::finance::market::MarketView {
             Route::Account(_)
             | Route::ExchangeRates
             | Route::SecuritySearch
+            | Route::BuySecurity
             | Route::AssetHistory { .. },
         ) => true,
         Some(Route::ExtensionFeature {

@@ -176,6 +176,10 @@ fn payment_methods_section(
 
 fn message(error: &Error) -> &'static str {
     match error {
+        Error::Invalid("remove the repayment plan before changing account purpose") => copy(
+            "Remove the repayment plan before changing this account’s purpose.",
+            "请先移除原还款计划，再更改账户用途。",
+        ),
         Error::AccountExists => s().account_exists,
         Error::BalanceChanged => s().balance_changed,
         Error::Invalid("recognition running") => s().rename_running,
@@ -183,7 +187,7 @@ fn message(error: &Error) -> &'static str {
     }
 }
 
-fn guarded_close(
+pub(super) fn guarded_close(
     open: Signal<bool>,
     dirty: impl Fn() -> bool + Copy + 'static,
 ) -> impl Fn() + Copy {
@@ -964,197 +968,219 @@ pub(crate) fn repay_account_host() -> AnyElement {
         move |liability| {
             crate::ui::toast::clear_notice();
             untracked(move || {
-                let currency = liability.currency();
-                let current_balance = {
-                    let entries = finance::transactions_snapshot();
-                    let checks = finance::checks_snapshot();
-                    let today = clock::today().0;
-                    if super::account_data::observed(&liability, &entries, &checks, today) {
-                        let book: i64 = entries
-                            .iter()
-                            .filter(|t| t.at.date() <= today)
-                            .map(|t| t.amount_in(&liability))
-                            .sum();
-                        // Liability book balances are negative when money is owed.
-                        (-book).max(0)
-                    } else {
-                        0
-                    }
-                };
-                let sources: Vec<Account> = account_purpose::daily_accounts()
-                    .into_iter()
-                    .filter(|account| {
-                        account.kind() == AccountKind::Assets
-                            && account.currency() == currency
-                            && *account != liability
-                    })
-                    .collect();
-                let selected_source = signal(sources.first().cloned());
-                let amount = signal(String::new());
-                let error = signal(None::<String>);
-                let close_now = move || target.set(RepayAccountTarget(None));
-                let dirty = move || !amount.get_untracked().trim().is_empty();
-                let close = guarded(dirty, close_now);
-
-                let header_name = liability.name().to_owned();
-                let header = sheet_header(
-                    move || format!("{} · {header_name}", copy("Repay", "还款")).into(),
-                    None,
-                    || s().close.into(),
-                    close,
-                );
-
-                let source_chips = if sources.is_empty() {
-                    text(copy(
-                        "No active asset account in this currency. Create a bank or wallet account first.",
-                        "暂无同币种资产账户，请先新建银行账户或电子钱包。",
-                    ))
-                    .typo(Type::Subhead)
-                    .text_color(color::caution())
-                    .into_element()
-                } else {
-                    nsh_base::toggle_group()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .children(sources.into_iter().map(move |src| {
-                            let chip_src = src.clone();
-                            let active =
-                                computed(move || selected_source.get().as_ref() == Some(&chip_src));
-                            let label = src.name().to_owned();
-                            let pick_src = src.clone();
-                            crate::ui::button::suggestion_chip(
-                                move || label.clone().into(),
-                                move || active.get(),
-                                move || {
-                                    dismiss_keyboard();
-                                    error.set(None);
-                                    selected_source.set(Some(pick_src.clone()));
-                                },
-                            )
-                        }))
-                        .into_element()
-                };
-
-                let full_button = (current_balance > 0).then(|| {
-                    let formatted = crate::features::finance::ui::currency::format(current_balance, currency);
-                    let plain = format!(
-                        "{}.{:02}",
-                        current_balance / 100,
-                        (current_balance % 100).abs()
-                    );
-                    Btn::tonal()
-                        .label(move || {
-                            format!(
-                                "{} {}",
-                                copy("Pay full balance", "全额还清"),
-                                formatted
-                            )
-                            .into()
-                        })
-                        .on_press(move || {
-                            error.set(None);
-                            amount.set(plain.clone());
-                        })
-                });
-
-                let body = view()
-                    .gap_4()
-                    .child(field(
-                        || copy("Pay from", "转出账户"),
-                        source_chips,
-                    ))
-                    .child(
-                        view()
-                            .gap_2()
-                            .child(field(
-                                || copy("Repayment amount", "还款金额"),
-                                value_editor(
-                                    balance_input(amount)
-                                        .label(|| copy("Repayment amount", "还款金额"))
-                                        .placeholder("0.00"),
-                                    currency.code(),
-                                ),
-                            ))
-                            .child(full_button),
-                    )
-                    .child(note(move || error.get().map(Into::into), || true));
-
-                let liability_for_save = liability.clone();
-                let liability_for_ai = liability.clone();
-                let actions = view()
-                    .gap_2()
-                    .child(
-                        Btn::primary()
-                            .label(|| copy("Confirm repayment", "确认还款").into())
-                            .disabled(move || selected_source.get().is_none())
-                            .on_save(move || {
-                                dismiss_keyboard();
-                                let Some(from) = selected_source.get_untracked() else {
-                                    return false;
-                                };
-                                let raw = amount.get_untracked();
-                                let Some(minor) = money::parse(raw.trim(), false).filter(|v| *v > 0)
-                                else {
-                                    error.set(Some(
-                                        copy(
-                                            "Enter a positive amount with up to two decimal places.",
-                                            "请输入大于零的金额，最多保留两位小数。",
-                                        )
-                                        .to_owned(),
-                                    ));
-                                    return false;
-                                };
-                                let payee = format!(
-                                    "{}{}",
-                                    copy("Repay ", "还"),
-                                    liability_for_save.name()
-                                );
-                                let result = finance::record_transfer(
-                                    from,
-                                    liability_for_save.clone(),
-                                    minor,
-                                    payee,
-                                );
-                                let saved = result.is_ok();
-                                match result {
-                                    Ok(_) => {
-                                        close_now();
-                                        show_toast(
-                                            copy("Repayment recorded", "还款已记录"),
-                                            None,
-                                        );
-                                    }
-                                    Err(problem) => error.set(Some(message(&problem).to_owned())),
-                                }
-                                saved
-                            }),
-                    )
-                    .child(
-                        Btn::ghost()
-                            .label(|| copy("Record other entry via AI", "用 AI 记其他交易").into())
-                            .on_press(move || {
-                                dismiss_keyboard();
-                                close_now();
-                                crate::features::assistant::ui::ask(&format!(
-                                    "{} ",
-                                    liability_for_ai.name()
-                                ));
-                            }),
-                    );
-
-                task_sheet(
-                    move || target.get().0.is_some(),
-                    close,
-                    || SheetMode::Editor,
-                    header,
-                    body,
-                    actions,
-                )
-                .into_element()
+                repayment_form(liability, move || target.set(RepayAccountTarget(None)))
             })
         },
         || {},
+    )
+    .into_element()
+}
+
+fn repayment_form(liability: Account, close_now: impl Fn() + Copy + 'static) -> AnyElement {
+    let currency = liability.currency();
+    let entries = finance::transactions_snapshot();
+    let checks = finance::checks_snapshot();
+    let today = clock::today().0;
+    let plan = finance::plans_snapshot().get(&liability).cloned();
+    let current_balance = navi_finance::assets::balance_dates(&entries, &checks, today)
+        .contains_key(&liability)
+        .then(|| {
+            journal::balance_on_checked(&*entries, &liability, today)
+                .ok()?
+                .min(0)
+                .checked_neg()
+        })
+        .flatten()
+        .unwrap_or(0);
+    let scheduled = plan
+        .as_ref()
+        .and_then(|p| p.due(&liability, &entries, &checks, today))
+        .and_then(|due| due.amounts)
+        .filter(|p| p.principal > 0);
+    let loan = finance::account_purpose(&liability) == Some(AccountPurpose::Loan)
+        || plan
+            .as_ref()
+            .is_some_and(|p| matches!(p.terms, navi_finance::plans::Terms::Loan { .. }));
+    let sources = super::plan::sources(currency);
+    let preferred = plan.and_then(|p| p.funding);
+    let selected_source = signal(
+        preferred
+            .filter(|a| sources.contains(a))
+            .or_else(|| sources.first().cloned()),
+    );
+    let amount = signal(scheduled.map_or_else(String::new, |p| money::format(p.principal)));
+    let interest = signal(
+        scheduled
+            .filter(|p| p.interest != 0)
+            .map_or_else(String::new, |p| money::format(p.interest)),
+    );
+    let error = signal(None::<String>);
+    let draft = move || {
+        (
+            selected_source.get_untracked(),
+            amount.get_untracked(),
+            interest.get_untracked(),
+        )
+    };
+    let original = stored(draft());
+    let dirty = move || original.with(|seed| *seed != draft());
+    let close = guarded(dirty, close_now);
+
+    let header_name = liability.name().to_owned();
+    let header = sheet_header(
+        move || format!("{} · {header_name}", copy("Repay", "还款")).into(),
+        None,
+        || s().close.into(),
+        close,
+    );
+
+    let source_chips = if sources.is_empty() {
+        text(copy(
+            "No active asset account in this currency. Create a bank or wallet account first.",
+            "暂无同币种资产账户，请先新建银行账户或电子钱包。",
+        ))
+        .typo(Type::Subhead)
+        .text_color(color::caution())
+        .into_element()
+    } else {
+        super::plan::source_chips(sources, selected_source, false, move || error.set(None))
+            .into_element()
+    };
+
+    let full_button = (current_balance > 0).then(|| {
+        let formatted = crate::features::finance::ui::currency::format(current_balance, currency);
+        let plain = money::format(current_balance);
+        Btn::tonal()
+            .label(move || {
+                format!(
+                    "{} {}",
+                    if loan {
+                        copy("All principal", "全部本金")
+                    } else {
+                        copy("Pay full balance", "全额还清")
+                    },
+                    formatted
+                )
+                .into()
+            })
+            .on_press(move || {
+                error.set(None);
+                amount.set(plain.clone());
+            })
+    });
+
+    let label = move || {
+        if loan {
+            copy("Principal", "还款本金")
+        } else {
+            copy("Repayment amount", "还款金额")
+        }
+    };
+    let fee = move || {
+        if interest.get().trim().is_empty() {
+            Some(0)
+        } else {
+            money::parse(interest.get().trim(), false)
+        }
+    };
+    let body = view()
+        .gap_4()
+        .child(field(|| copy("Pay from", "转出账户"), source_chips))
+        .child(
+            view()
+                .gap_2()
+                .child(field(
+                    label,
+                    value_editor(
+                        balance_input(amount).label(label).placeholder("0.00"),
+                        currency.code(),
+                    ),
+                ))
+                .child(full_button),
+        )
+        .child(loan.then(|| {
+            field(
+                || copy("Interest", "本期利息"),
+                value_editor(
+                    balance_input(interest)
+                        .label(|| copy("Interest", "本期利息"))
+                        .placeholder("0.00"),
+                    currency.code(),
+                ),
+            )
+        }))
+        .child(loan.then(|| {
+            dynamic(move || {
+                money::parse(amount.get().trim(), false)
+                    .and_then(|p| p.checked_add(fee()?))
+                    .map(|total| pair(copy("Total debit", "合计扣款"), total, currency))
+            })
+        }))
+        .child(note(move || error.get().map(Into::into), || true));
+
+    let other_entry = stored(format!("{} ", liability.name()));
+    let actions = view()
+        .gap_2()
+        .child(
+            Btn::primary()
+                .label(|| copy("Confirm repayment", "确认还款").into())
+                .disabled(move || selected_source.get().is_none())
+                .on_save(move || {
+                    dismiss_keyboard();
+                    let Some(from) = selected_source.get_untracked() else {
+                        return false;
+                    };
+                    let raw = amount.get_untracked();
+                    let Some(minor) = money::parse(raw.trim(), false).filter(|v| *v > 0) else {
+                        error.set(Some(
+                            copy(
+                                "Enter a positive amount with up to two decimal places.",
+                                "请输入大于零的金额，最多保留两位小数。",
+                            )
+                            .to_owned(),
+                        ));
+                        return false;
+                    };
+                    let payee = format!("{}{}", copy("Repay ", "还"), liability.name());
+                    let Some(charge) = fee().filter(|v| minor.checked_add(*v).is_some()) else {
+                        error.set(Some(
+                            copy(
+                                "Check the interest and total amount.",
+                                "请核对利息和合计金额。",
+                            )
+                            .to_owned(),
+                        ));
+                        return false;
+                    };
+                    let result = finance::record_repayment(&from, &liability, minor, charge, payee);
+                    let saved = result.is_ok();
+                    match result {
+                        Ok(_) => {
+                            close_now();
+                            show_toast(copy("Repayment recorded", "还款已记录"), None);
+                        }
+                        Err(problem) => error.set(Some(message(&problem).to_owned())),
+                    }
+                    saved
+                }),
+        )
+        .child(
+            Btn::ghost()
+                .label(|| copy("Record other entry via AI", "用 AI 记其他交易").into())
+                .on_press(guarded(dirty, move || {
+                    dismiss_keyboard();
+                    close_now();
+                    crate::features::assistant::ui::ask(&other_entry.get());
+                })),
+        );
+
+    task_sheet(
+        move || global::<RepayAccountTarget>().with(|s| s.0.is_some()),
+        close,
+        || SheetMode::Compact,
+        header,
+        body,
+        actions,
     )
     .into_element()
 }

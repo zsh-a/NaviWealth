@@ -1,11 +1,54 @@
 //! Account views and balance reconciliation derived from the journal.
 use crate::currency::Currency;
+use crate::repository::BalanceCheck;
 use crate::{
     account::{Account, AccountKind},
     journal::{self, Transaction},
     money::{self, Minor},
 };
 use jiff::civil::Date;
+use std::collections::BTreeMap;
+
+/// Latest actual observation through this valuation day (future checks
+/// cannot turn an otherwise unused account into an observed zero).
+pub fn checked_days(checks: &[BalanceCheck], day: Date) -> BTreeMap<&Account, Date> {
+    checks.iter().filter(|check| check.day <= day).fold(
+        BTreeMap::<&Account, Date>::new(),
+        |mut days, check| {
+            days.entry(&check.account)
+                .and_modify(|day| *day = (*day).max(check.day))
+                .or_insert(check.day);
+            days
+        },
+    )
+}
+
+/// A running sum alone describes movement. Only an explicit opening or a
+/// dated balance check anchors it to an actual balance, including zero.
+pub fn balance_dates<'a>(
+    entries: &'a [Transaction],
+    checks: &'a [BalanceCheck],
+    day: Date,
+) -> BTreeMap<&'a Account, Date> {
+    let mut dates = checked_days(checks, day);
+    let opening = crate::account::defaults::opening();
+    for entry in entries.iter().filter(|t| t.at.date() <= day) {
+        if !entry.postings.iter().any(|p| {
+            p.account.kind() == opening.kind()
+                && p.account == opening.in_currency(p.account.currency())
+        }) {
+            continue;
+        }
+        for posting in entry.own_postings() {
+            let at = entry.at.date();
+            dates
+                .entry(&posting.account)
+                .and_modify(|d| *d = (*d).max(at))
+                .or_insert(at);
+        }
+    }
+    dates
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {

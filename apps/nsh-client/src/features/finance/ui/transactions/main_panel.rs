@@ -185,11 +185,12 @@ pub(super) fn fields(
                     if sent <= 0 || got <= 0 {
                         return None;
                     }
-                    let rate = got as f64 / sent as f64;
+                    let rate = (i128::from(got) * 10_000 + i128::from(sent) / 2) / i128::from(sent);
                     Some(format!(
-                        "1 {} ≈ {:.4} {}",
+                        "1 {} ≈ {}.{:04} {}",
                         from.currency().code(),
-                        rate,
+                        rate / 10_000,
+                        rate % 10_000,
                         to.currency().code()
                     ))
                 };

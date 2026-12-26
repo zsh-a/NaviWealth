@@ -55,12 +55,16 @@ export function periodStart(period: HeroPeriod, today: string): string | null {
 }
 
 /** A year or less is read daily; the complete history arrives sampled. */
-export function heroQuery(period: HeroPeriod, today: string): NaviExtension.Query {
+export function heroQuery(
+  period: HeroPeriod,
+  today: string,
+  currency: NaviExtension.CurrencyCode,
+): NaviExtension.Query {
   const one = { offset: 0, limit: 1 };
   const from = periodStart(period, today);
   return from === null
-    ? { type: "asset-history", period: "all", page: one, gaps: one }
-    : { type: "portfolio-history", from, to: today };
+    ? { type: "asset-history", currency, period: "all", page: one, gaps: one }
+    : { type: "portfolio-history", currency, from, to: today };
 }
 
 export function heroHistory(
@@ -164,6 +168,7 @@ export function Comparison(props: PeriodComparison & { compact?: boolean }) {
 
 export function HistoryOverview(props: {
   available: boolean;
+  currency: string;
   inspection: Signal<Inspection | null>;
   points: HistoryPoint[];
   period: HeroPeriod;
@@ -180,7 +185,7 @@ export function HistoryOverview(props: {
       day,
       value: minor === null ? null : chartValue(minor),
       exact: minor,
-      amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
+      amount: minor === null ? null : formatNativeAmount(minor, props.currency),
     })),
   );
   const safe = computed(() =>
@@ -254,10 +259,9 @@ export function selectedDay(data: HistoryData, cursor: Inspection | null) {
  * actual observation. Changing the cursor never changes the selected range. */
 export function HistoryPage(props: {
   children?: JSX.Element;
-  changePeriod: (value: NaviExtension.AssetHistoryPeriod) => void;
+  range: () => JSX.Element;
   data: HistoryData;
   inspection: Signal<Inspection | null>;
-  requested: NaviExtension.AssetHistoryPeriod;
   resource: AssetPages<unknown>;
 }) {
   const data = () => props.data;
@@ -278,7 +282,7 @@ export function HistoryPage(props: {
         day,
         value: chartValue(minor),
         exact: minor,
-        amount: minor === null ? null : formatNativeAmount(minor, "CNY"),
+        amount: minor === null ? null : formatNativeAmount(minor, d.currency),
       }));
   });
   const safe = computed(() => points().every((p) => p.amount === null || p.value !== null));
@@ -286,7 +290,7 @@ export function HistoryPage(props: {
   const drawable = computed(() => data().complete_days >= 2 && safe());
   const current = computed(() => selectedDay(data(), props.inspection()));
   const historical = () => current()?.day !== data().latest?.day;
-  /** The chosen day's own change, or the whole range while none is chosen. */
+  /** The same closing dates drive the readout, attribution and performance. */
   const change = () => {
     const start = data().baseline;
     const end = current();
@@ -296,11 +300,6 @@ export function HistoryPage(props: {
     if (start.day === end.day) {
       return <Caption text={tr("区间起点")} />;
     }
-    const before = points()[points().findIndex((point) => point.day === end.day) - 1];
-    const from =
-      historical() && before?.day === shiftDay(end.day, -1) && before.exact
-        ? { day: before.day, minor: before.exact, label: tr("当日") }
-        : { day: start.day, minor: start.net_minor, label: undefined };
     const { period, to } = data();
     const whole =
       !historical() &&
@@ -309,20 +308,19 @@ export function HistoryPage(props: {
       start.day === periodStart(period, to)
         ? ASSET_PERIODS.find((item) => item.value === period)?.label
         : undefined;
-    const delta =
-      from.label || historical()
-        ? (BigInt(end.net_minor) - BigInt(from.minor)).toString()
-        : data().change_minor;
+    const delta = historical()
+      ? (BigInt(end.net_minor) - BigInt(start.net_minor)).toString()
+      : data().change_minor;
     return delta === null ? (
       <Caption text={tr("完整金额保留，期间变动超出可计算范围。")} />
     ) : (
       <Comparison
         value={delta}
-        from={from.day}
-        baseline={from.minor}
+        from={start.day}
+        baseline={start.net_minor}
         day={end.day}
-        currency="CNY"
-        label={from.label ?? whole}
+        currency={data().currency}
+        label={whole}
       />
     );
   };
@@ -343,7 +341,7 @@ export function HistoryPage(props: {
                 accessibilityLabel={point.day}
                 tone={historical() ? "accent" : "muted"}
               >
-                {historical() || !drawable()
+                {historical() || !drawable() || data().to !== data().day
                   ? civilDate(point.day, undefined, false, true)
                   : tr("净资产")}
                 {point.net_minor === null ? tr(" · 当日缺少估值") : ""}
@@ -352,7 +350,7 @@ export function HistoryPage(props: {
                 <ReadoutSlot variant="display">
                   <MoneyMetric
                     minor={point.net_minor}
-                    currency="CNY"
+                    currency={data().currency}
                     scale="display"
                     testID="extension-trend-readout"
                   />
@@ -376,13 +374,7 @@ export function HistoryPage(props: {
           </View>
         </If>
         {!safe() && <Caption text={tr("金额超出图表的安全精度，原始金额见每日记录。")} />}
-        <ChartRange
-          controlKey="history-period"
-          label={tr("期间")}
-          value={props.requested}
-          options={ASSET_PERIODS}
-          onChange={props.changePeriod}
-        />
+        {props.range()}
         <If when={hint()}>
           <Caption text={tr("正在更新 · 显示上次结果")} />
         </If>

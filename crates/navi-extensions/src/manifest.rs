@@ -964,10 +964,15 @@ impl Manifest {
                     };
                     if !m.slots.contains(&Slot::ExtensionPage)
                         || !m.permissions.contains(&permission)
-                        || !m
-                            .routes
-                            .iter()
-                            .any(|route| route.id == entry.route && route.params == params)
+                        || !m.routes.iter().any(|route| {
+                            route.id == entry.route
+                                && (route.params == params
+                                    || (entry.kind == EntryPointKind::AssetHistoryAt
+                                        && route.params.len() == 2
+                                        && route.params.get("day") == Some(&RouteParamKind::Day)
+                                        && route.params.get("period")
+                                            == Some(&RouteParamKind::Text)))
+                        })
                     {
                         return Err(ManifestError::Invalid(
                             "history drill-down requires its matching grant and exact route".into(),

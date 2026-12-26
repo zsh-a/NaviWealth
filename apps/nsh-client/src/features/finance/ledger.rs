@@ -5,6 +5,7 @@ use crate::features::records::attachments;
 use navi_finance::{
     account::{Account, AccountPurpose},
     journal::Transaction,
+    plans::{self, Plan, Plans},
     repository,
 };
 use nsh_core::prelude::*;
@@ -48,6 +49,7 @@ pub(crate) struct Ledger {
     accounts: Arc<Vec<Account>>,
     archived: Arc<Vec<Account>>,
     purposes: Arc<BTreeMap<Account, AccountPurpose>>,
+    plans: Arc<Plans>,
     checks: Arc<Vec<repository::BalanceCheck>>,
     holdings: Arc<navi_finance::holdings::Book>,
     rates: Arc<Vec<navi_finance::currency::FxRate>>,
@@ -65,6 +67,7 @@ slice!(Transactions, Vec<Transaction>, transactions_snapshot);
 slice!(Accounts, Vec<Account>, accounts_snapshot);
 slice!(ArchivedAccounts, Vec<Account>, archived_accounts);
 slice!(Purposes, BTreeMap<Account,AccountPurpose>, purposes_snapshot);
+slice!(AccountPlans, Plans, plans_snapshot);
 slice!(Checks, Vec<repository::BalanceCheck>, checks_snapshot);
 slice!(Holdings, navi_finance::holdings::Book, holdings_snapshot);
 slice!(Rates, Vec<navi_finance::currency::FxRate>, rates_snapshot);
@@ -111,6 +114,7 @@ fn snapshot() -> Ledger {
         accounts: accounts_snapshot(),
         archived: archived_accounts(),
         purposes: purposes_snapshot(),
+        plans: plans_snapshot(),
         checks: checks_snapshot(),
         holdings: holdings_snapshot(),
         rates: rates_snapshot(),
@@ -135,6 +139,7 @@ fn publish(next: Ledger) {
         write!(Accounts, accounts);
         write!(ArchivedAccounts, archived);
         write!(Purposes, purposes);
+        write!(AccountPlans, plans);
         write!(Checks, checks);
         write!(Holdings, holdings);
         write!(Rates, rates);
@@ -197,6 +202,7 @@ fn read_snapshot(
                 accounts: repository::accounts(c)?.into(),
                 archived: repository::archived_accounts(c)?.into(),
                 purposes: repository::account_purposes(c)?.into(),
+                plans: plans::load(c)?.into(),
                 checks: repository::balance_checks(c)?.into(),
                 holdings: navi_finance::market::valued_book_with_quotes(c, book, &quotes)
                     .map_err(|_| repository::Error::Invalid("market quotes"))?
@@ -417,22 +423,35 @@ pub(crate) fn reflect_import(entries: &[Transaction], adding: bool) -> bool {
     .reflect(adding)
 }
 
-/// The production proposal path commits trades as part of a reviewed batch.
-/// Preview and unit fixtures can seed a standalone trade.
+/// Record a trade without changing an existing security's quote binding.
 pub fn add_trade(
     security: Option<&navi_finance::holdings::Security>,
     trade: &navi_finance::holdings::Trade,
 ) -> Result<(), navi_finance::holdings::Error> {
+    add_trade_bound(security, trade, None)
+}
+
+/// A new listing is first materialized in the same transaction as its trade.
+pub fn add_trade_bound(
+    security: Option<&navi_finance::holdings::Security>,
+    trade: &navi_finance::holdings::Trade,
+    binding: Option<&navi_finance::catalog::SecurityBinding>,
+) -> Result<(), navi_finance::holdings::Error> {
     let saved = db::with(|c| {
-        navi_finance::holdings::store::add_trade(
+        navi_finance::holdings::store::add_trade_bound(
             c,
             security,
             trade,
             crate::infrastructure::clock::today().0,
+            binding,
         )
     })
     .ok_or(navi_finance::holdings::Error::Invalid)??;
     reflect(saved);
+    if let Some(binding) = binding {
+        super::history::binding_changed(&binding.security);
+        super::catalog::watchlist_changed();
+    }
     {
         let expected = trade.clone();
         crate::extension_host::runtime::emissions::holding(
@@ -558,37 +577,41 @@ pub fn manual_quotes_for(security: &str) -> Vec<navi_finance::holdings::Quote> {
         .collect()
 }
 
-pub fn record_transfer(
-    from: Account,
-    to: Account,
-    amount_minor: i64,
+pub fn set_plan(own: &Account, plan: Option<Plan>) -> Result<(), repository::Error> {
+    db::with(|c| plans::save(c, own, plan.as_ref()))
+        .ok_or(repository::Error::Invalid("database unavailable"))??;
+    update(|next| {
+        let all = Arc::make_mut(&mut next.plans);
+        if let Some(plan) = plan {
+            all.insert(own.clone(), plan);
+        } else {
+            all.remove(own);
+        }
+    });
+    Ok(())
+}
+
+pub fn record_repayment(
+    from: &Account,
+    to: &Account,
+    principal: i64,
+    interest: i64,
     payee: String,
 ) -> Result<Transaction, repository::Error> {
-    if from == to || from.currency() != to.currency() || amount_minor <= 0 {
-        return Err(repository::Error::Invalid("invalid transfer"));
-    }
     let now = crate::infrastructure::clock::now_ms();
-    let entry = Transaction {
-        expense_type: Default::default(),
-        category_corrected: false,
-        original_at: None,
-        time_unknown: false,
-        id: format!("transfer:{now}:{}", std::process::id()),
-        at: crate::infrastructure::clock::zoned(now).datetime(),
-        payee,
-        note: String::new(),
-        source: navi_finance::journal::Source::Manual,
-        postings: vec![
-            navi_finance::journal::Posting {
-                account: from,
-                amount: -amount_minor,
-            },
-            navi_finance::journal::Posting {
-                account: to,
-                amount: amount_minor,
-            },
-        ],
-    };
+    let entry = navi_finance::journal::repay(
+        navi_finance::journal::Entry {
+            id: format!("transfer:{now}:{}", std::process::id()),
+            at: crate::infrastructure::clock::zoned(now).datetime(),
+            payee,
+            note: String::new(),
+            source: navi_finance::journal::Source::Manual,
+        },
+        from,
+        to,
+        principal,
+        interest,
+    )?;
     db::with(|c| -> Result<(), repository::Error> {
         let tx = c.unchecked_transaction()?;
         repository::save_in_transaction(&tx, &entry)?;
@@ -843,6 +866,15 @@ pub fn edit_account(
     .ok_or(repository::Error::Invalid("database unavailable"))??;
     update(|s| {
         replace_purpose(s, old, new, purpose);
+        let plans = Arc::make_mut(&mut s.plans);
+        if let Some(plan) = plans.remove(old) {
+            plans.insert(new.clone(), plan);
+        }
+        for plan in plans.values_mut() {
+            if plan.funding.as_ref() == Some(old) {
+                plan.funding = Some(new.clone());
+            }
+        }
         for a in Arc::make_mut(&mut s.accounts) {
             if a == old {
                 *a = new.clone();

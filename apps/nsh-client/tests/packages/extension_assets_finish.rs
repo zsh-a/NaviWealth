@@ -107,6 +107,53 @@ fn narrow_portfolio_keeps_signed_foreign_balances_on_one_line() -> Result<(), St
 }
 
 #[test]
+fn valuation_checks_and_private_search_reach_beyond_the_first_account_page() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let day = date(2026, 12, 5);
+    for i in 0..9 {
+        let name = format!("资产:Verified {i}");
+        let account = Account::parse(&name).unwrap();
+        repository::save(
+            &db,
+            &journal::opening(entry(&name, day), &account, 10_000).unwrap(),
+        )
+        .unwrap();
+    }
+    let account = Account::parse("资产:Travel").unwrap();
+    repository::save(
+        &db,
+        &journal::spend(
+            entry("ride", day),
+            &account,
+            &defaults::expense("交通"),
+            250,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let (mut app, _) = start_fixed(dir.path(), vec![]);
+    app.press_ready("label:Assets")?;
+    app.wait_for("id:asset-checks >> text:Estimated net worth")?;
+    assert!(!app.shows("text:Travel"));
+    app.press_ready("id:asset-checks")?;
+    let row = "id:extension-action-directory-account-0";
+    app.wait_for(&format!("{row} >> text:Travel"))?;
+    app.wait_for(&format!("{row} >> text:Ledger change · Unchecked"))?;
+    app.press_ready(row)?;
+    app.wait_for("id:native-assets-account")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("id:extension-action-hide-amounts")?;
+    action(&mut app, "asset-tools")?;
+    app.press_ready("id:extension-action-search-assets")?;
+    app.type_ready("id:asset-search", "tRaVeL")?;
+    app.wait_for(&format!("{row} >> text:Travel"))?;
+    app.wait_for(&format!("{row} >> text:••••"))?;
+    assert!(!app.shows("text:−¥2.50"));
+    Ok(())
+}
+
+#[test]
 fn estimated_history_exact_review_comparison_all_dates() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
@@ -287,6 +334,49 @@ fn archived_accounts_and_closed_holdings_follow_selected_assets_provider() -> Re
 }
 
 #[test]
+fn a_manual_purchase_creates_the_security_and_settles_only_on_save() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let cash = Account::parse("资产:Broker").unwrap();
+    let day = date(2026, 12, 5);
+    repository::save(
+        &db,
+        &journal::opening(entry("funding", day), &cash, 10_000).unwrap(),
+    )
+    .unwrap();
+    repository::set_account_purpose(
+        &db,
+        &cash,
+        Some(navi_finance::account::AccountPurpose::Brokerage),
+    )
+    .unwrap();
+    let (mut app, _) = start_fixed(dir.path(), vec![]);
+    app.press_ready("label:Assets")?;
+    app.press_ready("id:extension-action-asset-add")?;
+    app.press_ready("id:extension-action-tool-buy")?;
+    app.type_ready("id:security-search", "Local ETF")?;
+    app.press_ready("id:trade-manual")?;
+    app.type_ready("label:Quantity", "2.5")?;
+    app.type_ready("label:Unit price", "4.25")?;
+    app.type_ready("label:Fee (optional)", "0.05")?;
+    assert!(store::load(&db).unwrap().securities.is_empty());
+    assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+    app.press_ready("text:Save trade")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("id:extension-action-holding-0 >> text:Local ETF")?;
+    let book = store::load(&db).unwrap();
+    let security = book.find_by_name("Local ETF").unwrap();
+    let position = book.position(security, day).unwrap();
+    // Round the gross to ¥10.63 before adding the fee.
+    assert_eq!((position.quantity, position.cost), (2_500_000, 1_068));
+    let entries = repository::transactions(&db).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(journal::balance_on(&entries, &cash, day), 8_932);
+    assert_eq!(journal::balance_on(&entries, &security.account, day), 1_068);
+    Ok(())
+}
+
+#[test]
 fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let db = prepared_db(dir.path());
@@ -407,11 +497,13 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
     }
     app.press_ready("id:extension-action-asset-add")?;
     app.press_ready("id:extension-action-tool-buy")?;
-    app.wait_for("label:Message")?;
-    assert_eq!(
-        app.screen().input_text("label:Message")?,
-        Some("Record a purchase of ")
-    );
+    app.wait_for("id:security-search")?;
+    app.press_ready("id:trade-existing-broad")?;
+    app.wait_for("task-sheet >> text:Save trade")?;
+    let baseline = store::load(&db).unwrap();
+    app.press_ready("task-sheet >> label:Cancel")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    assert_eq!(store::load(&db).unwrap(), baseline);
     app.press_ready("label:Back")?;
     app.wait_for("id:holding-metrics-toggle")?;
     app.press_ready("id:holding-metrics-toggle")?;
@@ -448,5 +540,96 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
         question.contains("2026-11-28") && question.contains("2026-12-05"),
         "{question}"
     );
+    Ok(())
+}
+
+#[test]
+fn custom_closes_drill_to_receipts_and_compare_only_the_two_saved_observations()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let cash = Account::parse("资产:Reserve").unwrap();
+    let d = |day| date(2026, 12, day);
+    repository::save(
+        &db,
+        &journal::opening(entry("initial", d(1)), &cash, 10000).unwrap(),
+    )
+    .unwrap();
+    for day in 1..=4 {
+        if day == 3 {
+            repository::save(
+                &db,
+                &journal::receive(
+                    entry("Payroll", d(day)),
+                    &cash,
+                    &defaults::income("Salary"),
+                    50000,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        }
+        navi_finance::valuation::record_current(
+            &db,
+            d(day),
+            TimeZone::UTC.to_timestamp(d(day).at(12, 0, 0, 0)).unwrap(),
+        )
+        .unwrap();
+    }
+    use common::provider::{Provider, Reply};
+    use serde_json::{Value, json};
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "asset-view",
+            "summarize_finances",
+            json!({"use_selection":true}),
+        ),
+        Reply::Text("Selected closes verified."),
+    ]);
+    let (mut app, _) = start_fixed(dir.path(), provider.account());
+    app.press_ready("label:Assets")?;
+    action(&mut app, "hero-full-history")?;
+    action(&mut app, "history-custom")?;
+    app.press_ready("id:date-2026-12-02")?;
+    app.press_ready("id:date-2026-12-03")?;
+    action(&mut app, "apply-history-range")?;
+    app.wait_for("text:2 of 2 days")?;
+    action(&mut app, "source-income")?;
+    app.wait_for("id:extension-action-breakdown-income-0")?;
+    action(&mut app, "breakdown-income-0")?;
+    app.wait_for("task-sheet >> text:Payroll")?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    action(&mut app, "history-daily")?;
+    action(&mut app, "compare-snapshots")?;
+    app.wait_for("id:extension-action-compare-choice-1")?;
+    assert!(!app.shows("id:extension-action-compare-choice-2"));
+    action(&mut app, "compare-choice-0")?;
+    action(&mut app, "compare-choice-1")?;
+    app.wait_for("id:snapshot-changes >> text:Reserve · Balance")?;
+    app.wait_for("id:snapshot-changes >> text:¥600.00")?;
+    app.back()?;
+    app.wait_for_gone("id:compare-archive", GONE)?;
+    action(&mut app, "ask-history")?;
+    app.wait_for("label:Message")?;
+    assert!(
+        app.screen()
+            .input_text("label:Message")?
+            .is_some_and(|v| v.contains("2026-12-02") && v.contains("2026-12-03"))
+    );
+    assert!(provider.requests().is_empty());
+    app.press_ready("label:Send message")?;
+    app.wait_for("Selected closes verified.")?;
+    let requests = provider.requests();
+    let response = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["tool_call_id"] == "asset-view")
+        .unwrap();
+    let facts: Value = serde_json::from_str(response["content"].as_str().unwrap()).unwrap();
+    assert_eq!(facts["facts"]["start_close"], "2026-12-02");
+    assert_eq!(facts["facts"]["end_close"], "2026-12-03");
+    assert_eq!(facts["facts"]["change_minor_units"], "50000");
     Ok(())
 }

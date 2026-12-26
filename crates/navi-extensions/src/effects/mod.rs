@@ -63,7 +63,14 @@ pub struct HealthResult {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Query {
     TodaySummary {},
+    SnapshotDiff {
+        before: String,
+        after: String,
+        page: PageRequest,
+    },
     SnapshotHistory {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<crate::AssetRange>,
         period: HoldingPeriod,
         page: PageRequest,
         gaps: PageRequest,
@@ -101,6 +108,8 @@ pub enum Query {
         page: PageRequest,
     },
     HoldingDetail {
+        #[serde(default)]
+        currency: crate::ReviewCurrency,
         id: String,
         period: HoldingPeriod,
         trades: PageRequest,
@@ -140,6 +149,8 @@ pub enum Query {
     },
     /// Today's portfolio, not the balance at a historical Review date.
     Portfolio {
+        #[serde(default)]
+        currency: crate::ReviewCurrency,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         order: Option<HoldingOrder>,
         accounts: PageRequest,
@@ -147,13 +158,28 @@ pub enum Query {
         debts: PageRequest,
     },
     AssetHistory {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<crate::AssetRange>,
+        #[serde(default)]
+        currency: crate::ReviewCurrency,
         period: AssetHistoryPeriod,
         page: PageRequest,
         gaps: PageRequest,
     },
     AssetHistoryBreakdown {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<crate::AssetRange>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<crate::HistorySource>,
+        #[serde(default)]
+        currency: crate::ReviewCurrency,
         period: AssetHistoryPeriod,
         end: String,
+        page: PageRequest,
+    },
+    AssetDirectory {
+        currency: crate::ReviewCurrency,
+        filter: crate::AssetFilter,
         page: PageRequest,
     },
     AssetArchive {
@@ -161,6 +187,8 @@ pub enum Query {
         page: PageRequest,
     },
     PortfolioHistory {
+        #[serde(default)]
+        currency: crate::ReviewCurrency,
         from: String,
         to: String,
     },
@@ -215,6 +243,7 @@ pub enum Query {
 pub enum QueryKind {
     TodaySummary,
     SnapshotHistory,
+    SnapshotDiff,
     SnapshotDetail,
     ValuationRates,
     HistoricalRates,
@@ -234,6 +263,7 @@ pub enum QueryKind {
     AssetHistory,
     AssetHistoryBreakdown,
     AssetArchive,
+    AssetDirectory,
     Health,
     IntegrationStatus,
     Records,
@@ -244,12 +274,37 @@ pub enum QueryKind {
     ServiceCall,
 }
 
+/// Only identifiers and display choices cross the UI boundary. The host
+/// composes the question; a read tool later calculates any requested figures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum AssetQuestion {
+    Change {},
+    Holding {
+        id: String,
+    },
+    Reconcile {
+        id: String,
+    },
+    Repayment {
+        id: String,
+    },
+    Liquidity {},
+    Allocation {
+        dimension: crate::PortfolioDimension,
+    },
+}
+
 /// Owner-initiated operations. Budget changes still require native review;
 /// navigation requests target a currently existing native object.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
     AssetHistoryAction {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<crate::AssetRange>,
+        #[serde(default)]
+        currency: crate::ReviewCurrency,
         target: AssetHistoryAction,
     },
     ValuationAction {
@@ -288,7 +343,9 @@ pub enum Command {
         id: String,
         target: WatchTarget,
     },
-    AskAssetChange {
+    AskAsset {
+        question: AssetQuestion,
+        currency: crate::ReviewCurrency,
         from: String,
         to: String,
     },
@@ -367,14 +424,26 @@ pub enum AssetTool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingOrder {
+    pub field: HoldingMetric,
+    pub ascending: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum HoldingOrder {
+pub enum HoldingMetric {
     Value,
-    ValueAsc,
     Gain,
-    GainAsc,
     Return,
-    ReturnAsc,
+    Daily,
+    Price,
+    Quantity,
+    UnitCost,
+    Cost,
+    Weight,
+    Dividends,
+    Lifetime,
 }
 
 fn has(manifest: &Manifest, granted: &[Permission], permission: Permission) -> bool {

@@ -4,6 +4,7 @@ impl Query {
         match self {
             Self::TodaySummary {} => QueryKind::TodaySummary,
             Self::SnapshotHistory { .. } => QueryKind::SnapshotHistory,
+            Self::SnapshotDiff { .. } => QueryKind::SnapshotDiff,
             Self::SnapshotDetail { .. } => QueryKind::SnapshotDetail,
             Self::ValuationRates { .. } => QueryKind::ValuationRates,
             Self::HistoricalRates { .. } => QueryKind::HistoricalRates,
@@ -22,6 +23,7 @@ impl Query {
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::AssetHistory { .. } => QueryKind::AssetHistory,
             Self::AssetHistoryBreakdown { .. } => QueryKind::AssetHistoryBreakdown,
+            Self::AssetDirectory { .. } => QueryKind::AssetDirectory,
             Self::AssetArchive { .. } => QueryKind::AssetArchive,
             Self::Health { .. } => QueryKind::Health,
             Self::IntegrationStatus {} => QueryKind::IntegrationStatus,
@@ -61,7 +63,23 @@ impl Query {
                 civil(end).ok_or("invalid history breakdown day")?;
                 page.check()?;
             }
+            Self::AssetDirectory { filter, page, .. } => {
+                filter.check()?;
+                page.check()?;
+            }
             Self::AssetArchive { page, .. } => page.check()?,
+            Self::SnapshotDiff {
+                before,
+                after,
+                page,
+            } => {
+                check_snapshot_id(before)?;
+                check_snapshot_id(after)?;
+                if before == after {
+                    return Err("Choose two different snapshots".into());
+                }
+                page.check()?;
+            }
             Self::SnapshotHistory { page, gaps, .. } => {
                 page.check()?;
                 gaps.check()?;
@@ -185,6 +203,7 @@ impl Query {
             }
             Self::Portfolio {
                 order: _,
+                currency: _,
                 accounts,
                 holdings,
                 debts,
@@ -273,13 +292,34 @@ impl Query {
         self.kind().check_scope(manifest, granted, inputs)?;
         self.check_shape(manifest)?;
         match self {
+            Self::SnapshotHistory {
+                range: Some(range),
+                period,
+                ..
+            } => {
+                if *period != HoldingPeriod::All {
+                    return Err("An exact snapshot interval cannot change a preset".into());
+                }
+                range.dates(civil(&inputs.today).ok_or("invalid snapshot day")?)?;
+            }
             Self::SnapshotDetail { id, .. }
                 if snapshot_detail_id(manifest, &inputs.scope)
                     .is_some_and(|target| target != id) =>
             {
                 return Err("snapshot differs from selected identity".into());
             }
-            // Only preset windows ending today. Comparison remains feature scoped.
+            Self::AssetHistory { range: Some(_), .. }
+            | Self::AssetHistoryBreakdown { range: Some(_), .. }
+                if !matches!(inputs.scope, Scope::Feature { .. }) =>
+            {
+                return Err("custom ranges require analysis".into());
+            }
+            Self::AssetHistoryBreakdown {
+                source: Some(_), ..
+            } if !matches!(inputs.scope, Scope::Feature { .. }) => {
+                return Err("itemized contributions require the selected analysis".into());
+            }
+            // A cursor may shorten a preset on Assets; generic pages only read today.
             Self::AssetHistoryBreakdown { period, end, .. }
                 if matches!(
                     inputs.scope,
@@ -289,12 +329,14 @@ impl Query {
                         }
                 ) =>
             {
-                if end != &inputs.today
-                    || *period == AssetHistoryPeriod::Comparison
-                    || (matches!(inputs.scope, Scope::Page) && *period != AssetHistoryPeriod::Day)
+                let today = civil(&inputs.today).ok_or("invalid host day")?;
+                if matches!(inputs.scope, Scope::Page)
+                    && (*period != AssetHistoryPeriod::Day || end != &inputs.today)
+                    || *period == AssetHistoryPeriod::Day && end != &inputs.today
                 {
-                    return Err("overview requires a preset period ending today".into());
+                    return Err("day change requires today's close".into());
                 }
+                period.check_day(today, None, civil(end).ok_or("invalid breakdown day")?)?;
             }
             // The overview's own chart reads windows of a year or less through
             // portfolio history; only the complete range needs this query.
@@ -310,10 +352,19 @@ impl Query {
                     return Err("the overview reads only its complete history".into());
                 }
             }
-            Self::AssetHistory { period, .. } | Self::AssetHistoryBreakdown { period, .. } => {
+            Self::AssetHistory { period, range, .. }
+            | Self::AssetHistoryBreakdown { period, range, .. } => {
                 let today = civil(&inputs.today).ok_or("invalid history day")?;
                 let comparison = asset_history_scope(manifest, &inputs.scope, today)
                     .ok_or("asset history needs exact feature scope")?;
+                let comparison = if let Some(range) = range {
+                    if *period != AssetHistoryPeriod::Comparison {
+                        return Err("custom range cannot modify a preset".into());
+                    }
+                    Some(range.dates(today)?)
+                } else {
+                    comparison
+                };
                 if period.bounds(today, None, comparison).is_none() {
                     return Err("comparison requires exact history span".into());
                 }
@@ -363,7 +414,7 @@ impl Query {
         if let Self::Health { from, to } = self {
             check_health_interval(manifest, inputs, from, to)?;
         }
-        if let Self::PortfolioHistory { from, to } = self {
+        if let Self::PortfolioHistory { from, to, .. } = self {
             let (first, last) = portfolio_history_range(manifest, inputs)?;
             let from = civil(from).ok_or("invalid portfolio history start")?;
             let to = civil(to).ok_or("invalid portfolio history end")?;
@@ -411,14 +462,20 @@ impl QueryKind {
             Self::AssetHistory | Self::AssetHistoryBreakdown => {
                 Err("asset history requires read-asset-history".into())
             }
-            Self::AssetArchive if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
-            Self::AssetArchive => Err("asset archive requires read-portfolio".into()),
-            Self::SnapshotHistory | Self::SnapshotDetail
+            Self::AssetDirectory | Self::AssetArchive
+                if has(manifest, granted, Permission::ReadPortfolio) =>
+            {
+                Ok(())
+            }
+            Self::AssetDirectory | Self::AssetArchive => {
+                Err("asset lists require read-portfolio".into())
+            }
+            Self::SnapshotDiff | Self::SnapshotHistory | Self::SnapshotDetail
                 if has(manifest, granted, Permission::ReadValuationSnapshots) =>
             {
                 Ok(())
             }
-            Self::SnapshotHistory | Self::SnapshotDetail => {
+            Self::SnapshotDiff | Self::SnapshotHistory | Self::SnapshotDetail => {
                 Err("recorded net-worth history requires read-valuation-snapshots".into())
             }
             Self::ValuationRates | Self::HistoricalRates
@@ -598,14 +655,18 @@ impl QueryKind {
             // Its complete range; the query narrows it to `all`.
             Self::AssetHistory if matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
             Self::AssetHistory | Self::AssetHistoryBreakdown => Err("asset history requires exact semantic scope".into()),
+            Self::AssetDirectory if civil(&inputs.today).is_some_and(|today|
+                matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets })
+                || asset_history_scope(manifest, &inputs.scope, today).is_some()) => Ok(()),
+            Self::AssetDirectory => Err("asset directory requires an asset view".into()),
             Self::AssetArchive
                 if civil(&inputs.today).is_some()
                     && matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
             Self::AssetArchive => Err("asset archive belongs to the Assets page".into()),
             Self::SnapshotDetail if civil(&inputs.today).is_some() && snapshot_detail_id(manifest, &inputs.scope).is_some() => Ok(()),
-            Self::SnapshotHistory | Self::SnapshotDetail
+            Self::SnapshotDiff | Self::SnapshotHistory | Self::SnapshotDetail
                 if civil(&inputs.today).is_some_and(|today| snapshot_scope(manifest, &inputs.scope, today)) => Ok(()),
-            Self::SnapshotHistory | Self::SnapshotDetail => {
+            Self::SnapshotDiff | Self::SnapshotHistory | Self::SnapshotDetail => {
                 Err("recorded net-worth history requires exact asset-history feature scope".into())
             }
             Self::ValuationRates

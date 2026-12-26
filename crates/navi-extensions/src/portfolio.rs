@@ -88,11 +88,43 @@ pub struct PortfolioAccount {
     pub fx_source: Option<String>,
 }
 
+/// Value and returns use the requested currency. Cost, dividends and
+/// fees remain in the security's currency. No daily move is distinct from 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioMetrics {
+    pub currency: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub value_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub gain_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub daily_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub lifetime_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub exchange_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub fees_minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub average_scaled: Option<String>,
+    /// Quote-day equivalent shares and the per-share readout after a unit change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_quantity_scaled: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjusted_price_scaled: Option<String>,
+    pub dividends_minor: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub weight_tenths: Option<u16>,
+}
+
 /// Current native-currency position. Its value is either the dated quote
 /// valuation or the explicitly identified cost fallback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioHolding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metrics: Option<PortfolioMetrics>,
     pub id: String,
     pub name: String,
     pub currency: String,
@@ -131,7 +163,7 @@ pub struct PortfolioClose {
     pub price_scaled: String,
 }
 
-/// Today's aggregate CNY valuation and independent, paginated native rows.
+/// Today's aggregate reporting-currency valuation and independent, paginated native rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioResult {
@@ -153,6 +185,15 @@ pub struct PortfolioResult {
     pub holdings_subtotal: PortfolioSubtotal,
     pub debt_subtotal: PortfolioSubtotal,
     pub has_values: bool,
+    /// Across the complete portfolio, independently of the three pages.
+    pub unchecked_count: u32,
+    pub cost_count: u32,
+    pub earlier_count: u32,
+    /// Only FX observations used by the current conversion.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stale_rates: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liquidity: Option<PortfolioLiquidity>,
     pub allocation: PortfolioAllocationSummary,
     pub unrealized: PortfolioGain,
     pub archived_account_count: u32,
@@ -160,6 +201,15 @@ pub struct PortfolioResult {
     pub quote_refresh: PortfolioQuoteRefresh,
     #[serde(deserialize_with = "required_nullable")]
     pub comparison: Option<PortfolioComparison>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortfolioLiquidity {
+    pub cash_minor: Option<String>,
+    pub reserved_minor: Option<String>,
+    pub upcoming_minor: Option<String>,
+    pub available_minor: Option<String>,
 }
 
 /// Exact complete valuation endpoints, at most thirty calendar days apart.
@@ -198,8 +248,9 @@ pub struct PortfolioGain {
     pub unavailable_count: u32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PortfolioDimension {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PortfolioDimension {
     Market,
     Member,
     Type,
@@ -370,6 +421,47 @@ impl PortfolioHolding {
                 return Err("previous close disagrees with the current quote".into());
             }
         }
+        if let Some(m) = &self.metrics {
+            if !currency(&m.currency)
+                || m.weight_tenths.is_some_and(|n| n > 1000)
+                || m.exchange_minor.is_some() && m.lifetime_minor.is_none()
+                || [
+                    &m.value_minor,
+                    &m.gain_minor,
+                    &m.daily_minor,
+                    &m.lifetime_minor,
+                    &m.exchange_minor,
+                    &m.fees_minor,
+                    &m.average_scaled,
+                    &m.quote_quantity_scaled,
+                    &m.adjusted_price_scaled,
+                ]
+                .into_iter()
+                .flatten()
+                .any(|value| !exact_integer(value))
+                || m.quote_quantity_scaled.is_some() != m.adjusted_price_scaled.is_some()
+                || m.quote_quantity_scaled
+                    .as_ref()
+                    .is_some_and(|q| q.starts_with('-') || self.quote_day.is_none())
+                || amount(&m.dividends_minor)? < 0
+            {
+                return Err("invalid holding metrics".into());
+            }
+            if let Some(before) = &m.quote_quantity_scaled {
+                let shares = amount(&self.quantity_scaled)?;
+                let quote = amount(
+                    self.price_scaled
+                        .as_deref()
+                        .ok_or("missing original quote")?,
+                )?;
+                if shares <= 0
+                    || m.adjusted_price_scaled
+                        != Some(((amount(before)? * quote + shares / 2) / shares).to_string())
+                {
+                    return Err("share adjustment disagrees with the quoted units".into());
+                }
+            }
+        }
         if self.recent.len() > 31
             || self.recent.iter().any(|p| {
                 civil(&p.day).is_none_or(|d| d > day)
@@ -403,6 +495,95 @@ impl PortfolioSubtotal {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AllocationGroup {
+    pub dimension: PortfolioDimension,
+    pub key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum AssetFilter {
+    Allocation {
+        investments: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<AllocationGroup>,
+    },
+    Search {
+        term: String,
+    },
+    Checks {},
+    Commitments {},
+}
+
+impl AssetFilter {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Allocation { group: Some(g), .. } if !g.dimension.accepts_key(&g.key) => {
+                Err("invalid allocation group".into())
+            }
+            Self::Search { term }
+                if term.trim() != term
+                    || term.chars().count() > 80
+                    || term.chars().any(char::is_control) =>
+            {
+                Err("invalid asset search".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AssetKind {
+    Account,
+    Holding,
+    Rate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AssetIssue {
+    Movement,
+    Unpriced,
+    Earlier,
+    MissingRate,
+    EarlierRate,
+    Archived,
+    Closed,
+    Watch,
+    Reserve,
+    Repayment,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetDirectoryRow {
+    pub kind: AssetKind,
+    pub id: String,
+    pub name: String,
+    pub currency: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub minor: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub day: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub issue: Option<AssetIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetDirectoryResult {
+    pub currency: String,
+    pub day: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub allocation: Option<PortfolioAllocationSummary>,
+    pub page: Page<AssetDirectoryRow>,
 }
 
 impl PortfolioDimension {
@@ -519,6 +700,19 @@ impl PortfolioResult {
         let day = civil(&self.day)
             .filter(|_| self.day == today)
             .ok_or("portfolio response must be for the current day")?;
+        if let Some(l) = &self.liquidity
+            && [
+                &l.cash_minor,
+                &l.reserved_minor,
+                &l.upcoming_minor,
+                &l.available_minor,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|v| !exact_integer(v))
+        {
+            return Err("invalid liquidity projection".into());
+        }
         if self.display_rates.iter().any(|(code, point)| {
             !matches!(code.as_str(), "USD" | "HKD")
                 || !provenance_day(Some(&point.day), day)
@@ -528,7 +722,7 @@ impl PortfolioResult {
         }) {
             return Err("invalid portfolio display rate".into());
         }
-        if self.currency != "CNY"
+        if !currency(&self.currency)
             || !exact_integer(&self.net_minor)
             || !exact_integer(&self.assets_minor)
             || !exact_integer(&self.debt_minor)
@@ -574,6 +768,16 @@ impl PortfolioResult {
         self.holdings_subtotal.check()?;
         self.debt_subtotal.check()?;
         self.allocation.check()?;
+        if !missing_currencies(&self.stale_rates)
+            || self
+                .stale_rates
+                .iter()
+                .any(|c| !self.display_rates.contains_key(c))
+            || self.unchecked_count > self.accounts.total.saturating_add(self.debts.total)
+            || self.cost_count.saturating_add(self.earlier_count) > self.holdings.total
+        {
+            return Err("invalid portfolio valuation counts".into());
+        }
         if self.unrealized.unavailable_count > self.holdings.total
             || self.unrealized.minor.is_some()
                 != (self.holdings.total > self.unrealized.unavailable_count)
@@ -596,6 +800,13 @@ impl PortfolioResult {
         let mut holding_ids = BTreeSet::new();
         for holding in &self.holdings.items {
             holding.check(day)?;
+            if holding
+                .metrics
+                .as_ref()
+                .is_some_and(|m| m.currency != self.currency)
+            {
+                return Err("holding unit differs from portfolio".into());
+            }
             if !holding_ids.insert(&holding.id) {
                 return Err("duplicate portfolio holding identity".into());
             }
@@ -620,7 +831,7 @@ impl PortfolioHistoryResult {
         let (first, last) = civil(&self.from)
             .zip(civil(&self.to))
             .ok_or("invalid portfolio history interval")?;
-        if self.currency != "CNY"
+        if !currency(&self.currency)
             || self.basis != "estimated"
             || !(1..=366).contains(&self.points.len())
             || first > last
@@ -663,7 +874,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
 
     fn example() -> Value {
-        json!({
+        let mut value = json!({
             "day":"2026-12-06","currency":"CNY",
             "net_minor":"-9007199254740993","assets_minor":"1000","debt_minor":"9007199254741993",
             "missing_currencies":["HKD"],"archived_account_count":3,"closed_holding_count":1,"quote_refresh":"idle","comparison":null,
@@ -684,7 +895,11 @@ pub(crate) mod tests {
                 "quote_source":null,"previous_close":null,"basis":"quote","fx_day":"2026-12-05","fx_source":"provider"
             }]},
             "watchlist":[]
-        })
+        });
+        for field in ["unchecked_count", "cost_count", "earlier_count"] {
+            value[field] = json!(0);
+        }
+        value
     }
 
     #[test]
@@ -861,6 +1076,7 @@ pub(crate) mod tests {
         };
         let holdings = (0..16)
             .map(|index| PortfolioHolding {
+                metrics: None,
                 id: format!("hold-{}{:02}", "\"".repeat(170), index),
                 name: "🌿".repeat(80),
                 currency: "USD".into(),
@@ -915,7 +1131,7 @@ pub(crate) mod tests {
             accounts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("asset",index,"10")).collect()},
             holdings:Page{offset:0,limit:16,total:16,items:holdings},watchlist,
             debts:Page{offset:0,limit:16,total:16,items:(0..16).map(|index|account("liability",index,"5")).collect()},
-            cash_subtotal:subtotal("160"),holdings_subtotal:subtotal("320"),debt_subtotal:subtotal("80"),has_values:true,
+            cash_subtotal:subtotal("160"),holdings_subtotal:subtotal("320"),debt_subtotal:subtotal("80"),has_values:true,unchecked_count:0,cost_count:0,earlier_count:0,liquidity:None,stale_rates:vec![],
             allocation:serde_json::from_value(json!({"total_minor":"480","debt_minor":"80","excluded_currencies":[],"negative_asset_accounts":0,"negative_balances":{},
                 "by_type":[{"key":"bank","minor":"160","share_tenths":333,"member_count":16},{"key":"holdings","minor":"320","share_tenths":667,"member_count":16}],
                 "by_currency":[{"key":"USD","minor":"480","share_tenths":1000,"member_count":32}]})).unwrap(),
@@ -1018,7 +1234,7 @@ pub(crate) mod tests {
             assert!(parse(&changed).unwrap().check("2026-12-06").is_err());
         }
         for (path, bad) in [
-            ("/currency", json!("USD")),
+            ("/currency", json!("EUR")),
             ("/missing_currencies", json!(["CNY"])),
             ("/missing_currencies", json!(["HKD", "HKD"])),
             ("/holdings/items/0/currency", json!("EUR")),
@@ -1143,7 +1359,7 @@ pub(crate) mod tests {
             ("/points/2/missing_currencies", json!(["USD"])),
             ("/points/2/status", json!("unknown")),
             ("/to", json!("2026-12-07")),
-            ("/currency", json!("USD")),
+            ("/currency", json!("EUR")),
             ("/basis", json!("recorded")),
         ] {
             let mut changed = value.clone();

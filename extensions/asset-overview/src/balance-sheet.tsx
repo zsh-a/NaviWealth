@@ -20,7 +20,7 @@ function Metric(props: { label: string; value: string }) {
 
 /** The debt ratio uses all assets, not the positive-only distribution below. */
 export function BalanceSheet(props: { data: NaviExtension.PortfolioSummary; historical: boolean }) {
-  const total = () => displayAmount(props.data.assets_minor, "CNY");
+  const total = () => displayAmount(props.data.assets_minor, props.data.currency);
   const ratio = () => {
     const assets = BigInt(props.data.assets_minor);
     if (assets <= 0n || props.data.missing_currencies.length) {
@@ -44,7 +44,10 @@ export function BalanceSheet(props: { data: NaviExtension.PortfolioSummary; hist
       <View testID={props.historical ? "asset-current" : undefined}>
         <Metric label={props.historical ? tr("当前资产") : tr("总资产")} value={total()} />
       </View>
-      <Metric label={tr("总负债")} value={displayAmount(props.data.debt_minor, "CNY")} />
+      <Metric
+        label={tr("总负债")}
+        value={displayAmount(props.data.debt_minor, props.data.currency)}
+      />
       <Metric label={tr("负债率")} value={ratio()} />
     </View>
   );

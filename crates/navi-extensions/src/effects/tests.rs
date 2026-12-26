@@ -121,6 +121,7 @@ fn manifest() -> Manifest {
 
 fn portfolio_query() -> Query {
     Query::Portfolio {
+        currency: Default::default(),
         order: None,
         accounts: PageRequest {
             offset: 0,
@@ -551,6 +552,7 @@ fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
     manifest.inputs.portfolio_history_days = Some(100);
     assert!(manifest.check().is_ok());
     let query = |from: &str, to: &str| Query::PortfolioHistory {
+        currency: Default::default(),
         from: from.into(),
         to: to.into(),
     };
@@ -560,6 +562,7 @@ fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
     };
     assert_eq!(
         Query::PortfolioHistory {
+            currency: Default::default(),
             from: "2026-12-06".into(),
             to: "2026-12-06".into()
         }

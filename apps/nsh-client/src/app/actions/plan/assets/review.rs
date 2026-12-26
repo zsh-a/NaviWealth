@@ -2,12 +2,7 @@
 use super::*;
 
 fn side(k: Kind) -> String {
-    match k {
-        Kind::Opening => copy("Opening position", "期初持仓"),
-        Kind::Buy => copy("Buy", "买入"),
-        Kind::Sell => copy("Sell", "卖出"),
-        Kind::Dividend => copy("Dividend", "分红"),
-    }
+    crate::features::records::record_labels::holding_kind_label(k, crate::i18n::s()).to_owned()
 }
 
 impl Intent {
@@ -81,6 +76,14 @@ fn cash_suffix(account: Option<&Account>) -> String {
     account.map(|a| format!(" · {a}")).unwrap_or_default()
 }
 fn trade_label(t: &Trade) -> String {
+    if t.kind.changes_shares() {
+        return format!(
+            "{} · {} · {}",
+            side(t.kind),
+            t.at.date(),
+            format_units(t.quantity)
+        );
+    }
     let units = if t.kind == Kind::Dividend {
         money::format(t.amount)
     } else {

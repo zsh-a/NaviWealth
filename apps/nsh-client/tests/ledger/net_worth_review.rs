@@ -173,7 +173,7 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     app.wait_for("text:Sources of change")?;
     app.wait_for("text:−¥2.50")?;
     app.wait_for("text:−¥10.00")?;
-    assert!(!app.shows("id:extension-action-breakdown-row-0"));
+    assert!(!app.shows("id:extension-action-breakdown-adjustment-0"));
     action(&mut app, "history-events")?;
     app.wait_for(&format!(
         "id:extension-action-event-{}",
@@ -181,14 +181,14 @@ fn assets_explains_the_inspected_close_from_the_first_plotted_close() -> Result<
     ))?;
     action(&mut app, "history-events")?;
     action(&mut app, "source-adjustment")?;
-    let correction = "id:extension-action-breakdown-row-0";
+    let correction = "id:extension-action-breakdown-adjustment-0";
     app.wait_for(&format!("{correction} >> text:Correction"))?;
     app.wait_for(&format!(
         "{correction} >> text:{}",
         today().0.strftime("%b %-d, %Y")
     ))?;
     app.wait_for(&format!("{correction} >> text:−¥10.00"))?;
-    action(&mut app, "breakdown-row-0")?;
+    action(&mut app, "breakdown-adjustment-0")?;
     app.wait_for("text:Balance adjustment")?;
     app.press_ready("task-sheet >> label:Close")?;
     app.wait_for_gone("task-sheet", GONE)?;

@@ -60,7 +60,8 @@ pub(crate) fn trade_receipt(
     let tools = crate::features::records::ui::detail::RecordTools::new(
         "transaction",
         format!("trade:{}", t.id),
-    );
+    )
+    .photos_allowed(!kind.changes_shares());
     let for_edit = t.clone();
     let name = sec.name.clone();
     let when = format!("{} · {}", kind_label(kind), s().long_date(Day(t.at.date())));
@@ -80,7 +81,27 @@ pub(crate) fn trade_receipt(
         close,
     );
     let mut rows = Vec::new();
-    if t.kind == Kind::Dividend {
+    if kind.changes_shares() {
+        rows.push((
+            if kind.removes_shares() {
+                copy("Shares removed", "减少份额")
+            } else {
+                copy("Shares added", "增加份额")
+            }
+            .into(),
+            holdings::format_units(t.quantity),
+        ));
+        if let Kind::Shares {
+            prior_price: Some(price),
+            ..
+        } = kind
+        {
+            rows.push((
+                copy("Price before adjustment", "变动前手动价").into(),
+                crate::features::finance::ui::currency::unit_price(price, sec.currency()),
+            ));
+        }
+    } else if t.kind == Kind::Dividend {
         rows.push((
             s().dividend_amount.into(),
             crate::features::finance::ui::currency::format(t.amount, sec.currency()),

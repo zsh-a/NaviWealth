@@ -352,6 +352,38 @@ pub fn transfer(
     two(entry, into, from, amount)
 }
 
+/// A repayment reduces the liability by principal only. Record interest as a
+/// separate expense in the same balanced entry, not as an extra transfer.
+pub fn repay(
+    entry: Entry,
+    from: &Account,
+    debt: &Account,
+    principal: Minor,
+    interest: Minor,
+) -> Result<Transaction, JournalError> {
+    if debt.kind() != AccountKind::Liabilities
+        || !from.is_cash()
+        || from.kind() != AccountKind::Assets
+    {
+        return Err(JournalError::WrongKind);
+    }
+    if interest < 0 {
+        return Err(JournalError::NotPositive);
+    }
+    let mut payment = transfer(entry, from, debt, principal)?;
+    if interest > 0 {
+        payment.postings[1].amount = -principal
+            .checked_add(interest)
+            .ok_or(JournalError::NotPositive)?;
+        payment.postings.push(Posting {
+            account: defaults::expense("利息").in_currency(from.currency()),
+            amount: interest,
+        });
+    }
+    payment.validate()?;
+    Ok(payment)
+}
+
 /// Exchange explicitly stated amounts, balancing each currency against equity.
 pub fn exchange(
     entry: Entry,

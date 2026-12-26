@@ -1,5 +1,5 @@
 import { DesignAllocationGoals } from "naviwealth/native";
-import { Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
+import { ActionRow as AssetActionRow, Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
 import { ChartRange } from "naviwealth-sdk/charts/range";
 import { displayAmount } from "naviwealth-sdk/money";
 import { setPreference, usePreference } from "naviwealth-sdk/storage";
@@ -32,6 +32,7 @@ import {
   windowSize,
 } from "nsh";
 import { Button } from "nsh/base";
+import { DirectoryRows } from "./directory";
 import { tr } from "./i18n";
 
 const LABELS: Partial<Record<string, string>> = {
@@ -55,9 +56,14 @@ export function shareLabel(tenths: number): string {
 type Slice = NaviExtension.PortfolioAllocationSlice;
 const turn = Math.PI * 2;
 
-type Selection = Signal<{ dimension: string; key: string } | null>;
+type Dimension = NaviExtension.PortfolioDimension;
+type Selection = Signal<{ dimension: Dimension; key: string } | null>;
 function AllocationRing(props: {
-  dimension: string;
+  scope: NaviExtension.Scope;
+  investments: boolean;
+  totalLabel: string;
+  currency: NaviExtension.CurrencyCode;
+  dimension: Dimension;
   selection: Selection;
   slices: Slice[];
   targets?: TargetWeights;
@@ -166,7 +172,14 @@ function AllocationRing(props: {
               gap: 4,
             }}
           >
-            <If when={active()}>
+            <If
+              when={active()}
+              else={
+                <DesignText tone="muted" variant="subhead">
+                  {props.totalLabel}
+                </DesignText>
+              }
+            >
               {(item) => (
                 <>
                   <DesignText fit tone="muted" variant="subhead">
@@ -181,7 +194,7 @@ function AllocationRing(props: {
             <View class="text-center" style={{ width: "100%", flexDirection: "row" }}>
               <MoneyMetric
                 testID="allocation-value"
-                currency="CNY"
+                currency={props.currency}
                 minor={active()?.minor ?? String(total())}
                 scale={active() ? "compact" : "lead"}
               />
@@ -193,7 +206,7 @@ function AllocationRing(props: {
         <Each of={rows()} key={(s) => s.key}>
           {(slice, i) => {
             const label = () => sliceLabel(slice().key);
-            const amount = () => displayAmount(slice().minor, "CNY");
+            const amount = () => displayAmount(slice().minor, props.currency);
             const ratio = () => shareLabel(slice().share_tenths);
             const focused = () => active()?.key === slice().key;
             const target = () => props.targets?.[slice().key];
@@ -203,77 +216,101 @@ function AllocationRing(props: {
                 return "";
               }
               const gap = slice().share_tenths - v;
+              const delta = BigInt(slice().minor) - (total() * BigInt(v) + 500n) / 1000n;
+              const diff = displayAmount(String(delta < 0n ? -delta : delta), props.currency);
               return [
                 tr("目标 %{target}", { target: shareLabel(v) }),
-                gap === 0
+                gap > 0
+                  ? tr("高 %{n} 个百分点", { n: gap / 10 })
+                  : gap < 0
+                    ? tr("低 %{n} 个百分点", { n: -gap / 10 })
+                    : "",
+                delta === 0n
                   ? tr("已达标")
-                  : gap > 0
-                    ? tr("高 %{n} 个百分点", { n: gap / 10 })
-                    : tr("低 %{n} 个百分点", { n: -gap / 10 }),
-              ].join(" · ");
+                  : delta > 0n
+                    ? tr("超出 %{amount}", { amount: diff })
+                    : tr("少 %{amount}", { amount: diff }),
+              ]
+                .filter(Boolean)
+                .join(" · ");
             };
             const stack = () => windowSize().width / fontScale() < 345 || amount().length > 14;
             return (
-              <Button
-                testID={`allocation-slice-${i()}`}
-                accessibilityLabel={[label(), ratio(), amount(), drift()]
-                  .filter(Boolean)
-                  .join(" · ")}
-                disabled={i() >= props.slices.length || props.slices.length === 1}
-                accessibilityState={{ selected: focused() }}
-                onPress={() => choose(slice().key)}
-                activeStyle={pressed("row")}
-                style={{
-                  minHeight: 52,
-                  paddingHorizontal: 10,
-                  paddingVertical: 8,
-                  borderRadius: 14,
-                  gap: 4,
-                  justifyContent: "center",
-                  backgroundColor: focused() ? `${p().accent.slice(0, 7)}11` : "transparent",
-                }}
-              >
-                <View
-                  style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+              <Stack gap={0}>
+                <Button
+                  testID={`allocation-slice-${i()}`}
+                  accessibilityLabel={[label(), ratio(), amount(), drift()]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  disabled={i() >= props.slices.length}
+                  accessibilityState={{ selected: focused() }}
+                  onPress={() => choose(slice().key)}
+                  activeStyle={pressed("row")}
+                  style={{
+                    minHeight: 52,
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    borderRadius: 14,
+                    gap: 4,
+                    justifyContent: "center",
+                    backgroundColor: focused() ? `${p().accent.slice(0, 7)}11` : "transparent",
+                  }}
                 >
                   <View
-                    style={{
-                      width: 9,
-                      height: 9,
-                      borderRadius: 5,
-                      backgroundColor: i() < props.slices.length ? color(i()) : p().lineStrong,
-                    }}
-                  />
-                  <View style={{ flex: 1, minWidth: 70 }}>
-                    <DesignText variant="body" tone={focused() ? "accent" : "ink"}>
-                      {label()}
-                    </DesignText>
-                  </View>
-                  <DesignText numeric variant="callout" tone={focused() ? "accent" : "muted"}>
-                    {ratio()}
-                  </DesignText>
-                  <View
-                    style={{
-                      minWidth: 102,
-                      ...(stack() ? { width: "100%" as const } : {}),
-                      alignItems: "flex-end",
-                    }}
+                    style={{ flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" }}
                   >
-                    <DesignText numeric variant="headline" tone={focused() ? "accent" : "ink"}>
-                      {amount()}
-                    </DesignText>
-                  </View>
-                </View>
-                <If when={drift()}>
-                  {(text) => (
-                    <View style={{ paddingLeft: 17 }}>
-                      <DesignText variant="subhead" tone="muted">
-                        {text()}
+                    <View
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: 5,
+                        backgroundColor: i() < props.slices.length ? color(i()) : p().lineStrong,
+                      }}
+                    />
+                    <View style={{ flex: 1, minWidth: 70 }}>
+                      <DesignText variant="body" tone={focused() ? "accent" : "ink"}>
+                        {label()}
                       </DesignText>
                     </View>
-                  )}
+                    <DesignText numeric variant="callout" tone={focused() ? "accent" : "muted"}>
+                      {ratio()}
+                    </DesignText>
+                    <View
+                      style={{
+                        minWidth: 102,
+                        ...(stack() ? { width: "100%" as const } : {}),
+                        alignItems: "flex-end",
+                      }}
+                    >
+                      <DesignText numeric variant="headline" tone={focused() ? "accent" : "ink"}>
+                        {amount()}
+                      </DesignText>
+                    </View>
+                  </View>
+                  <If when={drift()}>
+                    {(text) => (
+                      <View style={{ paddingLeft: 17 }}>
+                        <DesignText variant="subhead" tone="muted">
+                          {text()}
+                        </DesignText>
+                      </View>
+                    )}
+                  </If>
+                </Button>
+                <If when={focused()}>
+                  <View style={{ paddingLeft: 26 }}>
+                    <DirectoryRows
+                      scope={props.scope}
+                      currency={props.currency}
+                      filter={{
+                        type: "allocation",
+                        investments: props.investments,
+                        group: { dimension: props.dimension, key: slice().key },
+                      }}
+                    />
+                  </View>
                 </If>
-              </Button>
+              </Stack>
             );
           }}
         </Each>
@@ -285,17 +322,20 @@ function AllocationRing(props: {
 const sliceLabel = (key: string) => LABELS[key] ?? key.replace(/^[1-6]:/, "");
 
 export function AllocationOverview(props: {
+  day: string;
   choice: Signal<string>;
   selection: Selection;
   historical: string;
   editing: Signal<boolean>;
   scope: NaviExtension.Scope;
-  data: NaviExtension.PortfolioSummary;
+  data: NaviExtension.PortfolioAllocationSummary;
+  currency: NaviExtension.CurrencyCode;
+  investments: Signal<boolean>;
 }) {
-  const allocation = () => props.data.allocation;
+  const allocation = () => props.data;
   const dimensions = computed(() => {
     const a = allocation();
-    const available = [
+    const available: { value: Dimension; label: string; slices: Slice[] }[] = [
       { value: "type", label: tr("类型"), slices: a.by_type },
       { value: "market", label: tr("市场"), slices: a.by_market ?? [] },
       { value: "currency", label: tr("币种"), slices: a.by_currency },
@@ -306,12 +346,33 @@ export function AllocationOverview(props: {
   });
   const choice = props.choice;
   const current = computed(() => dimensions().find((d) => d.value === choice()) ?? dimensions()[0]);
+  const totalLabel = () =>
+    props.investments() ? tr("当前持仓市值") : props.historical ? tr("当前正资产") : tr("正资产");
   const editable = () =>
-    !allocation().excluded_currencies.length && dimensions().some((d) => d.value !== "member");
+    !props.investments() &&
+    !allocation().excluded_currencies.length &&
+    dimensions().some((d) => d.value !== "member");
   return (
     <Stack gap={12} testID="native-assets-allocation">
-      <If when={props.historical}>
-        <Caption text={tr("当前资产分布")} />
+      <If
+        when={
+          props.investments() ||
+          (allocation().by_type.length > 1 &&
+            allocation().by_type.some((s) => s.key === "holdings"))
+        }
+        else={current()?.slices.length === 1 ? <Caption text={totalLabel()} /> : null}
+      >
+        <Action
+          id="allocation-scope"
+          variant="inline"
+          size="compact"
+          label={props.investments() ? tr("查看全部正资产") : tr("仅看持仓")}
+          run={() => {
+            props.selection.set(null);
+            props.choice.set("");
+            props.investments.set(!props.investments());
+          }}
+        />
       </If>
       <If when={props.editing() && current()?.value === "member" && editable()}>
         <TaskSheet
@@ -333,7 +394,7 @@ export function AllocationOverview(props: {
           </Each>
         </TaskSheet>
       </If>
-      <If when={props.data.missing_currencies.length > 0}>
+      <If when={props.data.excluded_currencies.length > 0}>
         <Caption text={tr("合计仅含可折算部分")} />
       </If>
       <If when={current()} else={<Caption text={tr("暂无可分配的资产")} />}>
@@ -354,6 +415,10 @@ export function AllocationOverview(props: {
                   when={item().value !== "member" && editable()}
                   else={
                     <AllocationRing
+                      totalLabel={totalLabel()}
+                      currency={props.currency}
+                      scope={props.scope}
+                      investments={props.investments()}
                       selection={props.selection}
                       dimension={item().value}
                       slices={item().slices}
@@ -361,6 +426,9 @@ export function AllocationOverview(props: {
                   }
                 >
                   <Targets
+                    totalLabel={totalLabel()}
+                    day={props.day}
+                    currency={props.currency}
                     selection={props.selection}
                     scope={props.scope}
                     dimension={item().value}
@@ -421,10 +489,13 @@ function targets(value: NaviExtension.Json | undefined): TargetWeights {
 }
 
 function Targets(props: {
+  totalLabel: string;
+  day: string;
+  currency: NaviExtension.CurrencyCode;
   selection: Selection;
   label: string;
   editing: Signal<boolean>;
-  dimension: string;
+  dimension: Dimension;
   scope: NaviExtension.Scope;
   slices: NaviExtension.PortfolioAllocationSlice[];
 }) {
@@ -521,11 +592,28 @@ function Targets(props: {
   return (
     <>
       <AllocationRing
+        totalLabel={props.totalLabel}
+        currency={props.currency}
+        scope={props.scope}
+        investments={false}
         dimension={props.dimension}
         selection={props.selection}
         slices={props.slices}
         targets={saved()}
       />
+      <If when={Object.keys(saved()).length > 0}>
+        <AssetActionRow
+          id="ask-allocation"
+          label={tr("解读配置偏离")}
+          run={{
+            type: "ask-asset",
+            question: { type: "allocation", dimension: props.dimension },
+            currency: props.currency,
+            from: props.day,
+            to: props.day,
+          }}
+        />
+      </If>
       <DesignAllocationGoals dimension={props.dimension} />
       <If when={props.editing()}>
         <TaskSheet

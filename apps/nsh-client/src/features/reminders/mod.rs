@@ -228,7 +228,9 @@ pub(crate) fn rename_account(
         let before = row.rule.clone();
         if let Some(condition) = &mut row.rule.condition {
             condition.values_mut(&mut |value| match value {
-                Value::Balance { account } if account == old => *account = new.clone(),
+                Value::Balance { account } | Value::Repayment { account } if account == old => {
+                    *account = new.clone()
+                }
                 _ => {}
             });
         }

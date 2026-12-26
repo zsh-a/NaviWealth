@@ -310,6 +310,8 @@ The host resolves references such as `{{current}}` or `{{a.current}}` against th
 
 ### Investment review and reminders
 
+When the owner opens a question from Assets, use `summarize_finances` with `{"use_selection":true}` alone. The [selected asset](../../../apps/nsh-client/src/features/assistant/studio/assets.rs) belongs to the submitted message. The caller cannot supply another ID. The tool uses the two selected closes and reporting currency for net-worth changes. Account checks and repayment estimates use native units. For holdings, separate native realized gains, unrealized gains and net dividends from the reporting-currency FX component. Fees are already included. Allocation gaps compare positive convertible assets to saved point targets. Opening the draft sends nothing and never creates a transaction.
+
 For an investment review, `summarize_finances` includes the same securities-only performance as net worth history. Read dated decision notes explicitly with `read_records` kind `investment_notes`. The note price is in millionths of the instrument currency. This read does not include images.
 
 `propose_reminder` prepares one card from a typed [rule](../../../apps/nsh-client/src/features/reminders/rule.rs): when to look, an optional condition and what happens afterwards. For example, `{"action":"set","rule":{"title":"还信用卡","when":{"kind":"monthly","day":8,"time":"09:00"},"condition":{"kind":"compare","value":{"source":"balance","account":"负债:信用卡"},"op":"ne","than":"0"}}}`. The host words the rule, reads current figures and counts how often it would have fired before. The model supplies only the title. `read_reminders` returns the exact IDs needed to change, pause or remove one.

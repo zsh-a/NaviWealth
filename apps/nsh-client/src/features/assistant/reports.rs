@@ -39,6 +39,9 @@ pub(crate) enum Summary {
 impl Summary {
     pub(super) fn parameters(self) -> Value {
         let mut properties = metrics::period_properties();
+        if self == Self::Finances {
+            properties["use_selection"] = json!({"type":"boolean","description":"Use true alone for the current message’s selected asset object, exact close dates and display currency."});
+        }
         if self == Self::Health {
             properties["dining_currency"] = json!({"type":"string","enum":["CNY","USD","HKD"],"description":"For meal costs, habits and deliveries. Only owner-linked shares by meal date. One native currency; no FX conversion."});
         }
@@ -46,6 +49,16 @@ impl Summary {
     }
 
     pub(crate) fn execute(self, session: Option<&str>, args: &Value) -> Result<Value, String> {
+        if self == Self::Finances
+            && let Some(id) = session
+            && let Some(facts) = super::studio::selected_assets(id, args)?
+        {
+            return if facts.to_string().len() <= OUTPUT_LIMIT {
+                Ok(facts)
+            } else {
+                Err("analysis_output_limit".into())
+            };
+        }
         let mut range = args.clone();
         let dining = if self == Self::Health {
             range
@@ -154,7 +167,7 @@ fn finances(
         "source":"complete confirmed local journal; navi-finance Review and attribution calculations",
         "current":spans.current.json(),"previous":spans.previous.json(),"comparison_basis":spans.basis,
         "currencies":currencies,
-        "net_worth":net_worth(entries, book, rates, spans.current, price_sources)?,
+        "net_worth":net_worth(entries, book, currency::Reporting::cny(rates), Span{from:shift(spans.current.from,-1)?,to:spans.current.to}, price_sources)?,
         "money_format":"exact integer minor units as strings; native currency totals are never added across currencies",
         "interpretation":"Totals describe recorded postings, not proof that all activity was recorded. Refunds reduce spending; income reversals reduce income. Category changes explain recorded differences, not their real-world cause. Income/spending account totals can include investment postings; net-worth attribution puts investment effects in its investment contribution."
     }))
@@ -185,35 +198,36 @@ fn flow(pair: ComparedFlow) -> Value {
     })
 }
 
-fn net_worth(
+pub(super) fn net_worth(
     entries: &[Transaction],
     book: &Book,
-    rates: &[FxRate],
+    report: currency::Reporting<'_>,
     span: Span,
     price_sources: Option<&PriceSources>,
 ) -> Result<Value, String> {
-    let start = shift(span.from, -1)?;
+    let start = span.from;
+    let rates = report.rates;
     if !entries.iter().any(|t| t.at.date() <= span.to.0) {
         return Ok(json!({"status":"no_records","start_close":start,"end_close":span.to}));
     }
-    let outcome = attribution::attribute(book, entries, rates, start.0, span.to.0)
+    let outcome = attribution::attribute_in(book, entries, report, start.0, span.to.0)
         .map_err(|_| "analysis_unavailable")?;
     let mut result = match outcome {
         Outcome::Missing(missing) => {
             json!({"status":"missing_rates","missing_currencies":missing.iter().map(|c|c.code()).collect::<Vec<_>>()})
         }
         Outcome::Complete(a) => json!({
-            "status":"complete","currency":"CNY","start_minor_units":a.start.to_string(),"end_minor_units":a.end.to_string(),"change_minor_units":a.change().to_string(),
+            "status":"complete","currency":report.unit,"start_minor_units":a.start.to_string(),"end_minor_units":a.end.to_string(),"change_minor_units":a.change().to_string(),
             "contributions_minor_units":{"income":a.income.to_string(),"spending":a.spending.to_string(),"investment":a.investment.to_string(),"openings":a.openings.to_string(),"adjustments":a.adjustments.to_string(),"exchange":a.exchange.to_string()},
             "investment_by_security":a.holdings.iter().take(DETAIL_LIMIT).map(|(id,amount)|json!({"security":id,"contribution_minor_units":amount.to_string()})).collect::<Vec<_>>(),
             "omitted_holdings":a.holdings.len().saturating_sub(DETAIL_LIMIT)
         }),
     };
-    result["securities_performance_cny"] = json!(navi_finance::performance::calculate(
-        book, rates, start.0, span.to.0
+    result["securities_performance"] = json!(navi_finance::performance::calculate_in(
+        book, report, start.0, span.to.0
     ));
     result["performance_basis"] = json!(
-        "Securities only, dated CNY FX, buys at day start, distributions/sales at close. Rates in tenths of a percent. XIRR annualized when unambiguous. Comparisons are unadjusted price changes including FX. Null means no exposure or insufficient data."
+        "Securities only, dated FX in reporting currency, buys at day start, distributions/sales at close. Rates in tenths of a percent. XIRR annualized when unambiguous. Comparisons are unadjusted price changes including FX. Null means no exposure or insufficient data."
     );
     result["start_close"] = json!(start);
     result["end_close"] = json!(span.to);

@@ -26,6 +26,7 @@ pub mod journal;
 pub mod market;
 pub mod money;
 pub mod performance;
+pub mod plans;
 pub mod recognition;
 pub mod repository;
 pub mod research;
@@ -45,5 +46,6 @@ pub const SCHEMA: &str = concat!(
     include_str!("payment_proofs.sql"),
     include_str!("spending_labels.sql"),
     include_str!("reconciliation.sql"),
-    include_str!("occurrence.sql")
+    include_str!("occurrence.sql"),
+    include_str!("account_plans.sql")
 );

@@ -1,14 +1,16 @@
 //! Securities only. A purchase contributes cash at the start of its day;
 //! proceeds and dividends leave at the close. No fallback to book cost.
 use crate::{
-    currency::{self, FxRate},
-    holdings::{Book, Kind, gross},
+    currency::{FxRate, Reporting},
+    holdings::{Book, Kind, Position, Security},
 };
 use jiff::civil::Date;
 use std::collections::BTreeMap;
 
 const ONE: i128 = 1_000_000_000_000;
-pub type DailyProfit = (String, String, Vec<(String, String)>);
+/// Display name, exact value and stable security identity.
+pub type SecurityMetric = (String, String, String);
+pub type DailyProfit = (String, String, Vec<SecurityMetric>);
 
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct Performance {
@@ -17,17 +19,106 @@ pub struct Performance {
     pub twr_tenths: String,
     pub drawdown_tenths: String,
     pub xirr_tenths: Option<String>,
-    /// Ranked by absolute CNY impact, including closed positions.
-    pub contributors: Vec<(String, String)>,
+    /// Ranked by absolute reporting-currency impact, including closed positions.
+    pub contributors: Vec<SecurityMetric>,
     /// Period-end market values, not cost. Weights use the full closing value.
     pub closing_minor: String,
-    pub largest: Vec<(String, String)>,
+    pub largest: Vec<SecurityMetric>,
     #[serde(skip)]
     pub daily: Vec<DailyProfit>,
-    pub comparisons: Vec<(String, String)>,
+    pub comparisons: Vec<SecurityMetric>,
     /// Columns: date, portfolio TWR and each benchmark in comparisons order.
     #[serde(skip)]
     pub series: Vec<(String, Vec<String>)>,
+}
+
+/// Converted gains for one security. Cash settlements are already net of fees.
+/// The FX term reconciles lifetime gain to the native gain at today's rate;
+/// a missing historical rate never substitutes today's rate.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PositionReturn {
+    pub value: Option<i64>,
+    pub unrealized: Option<i64>,
+    pub daily: Option<i64>,
+    pub lifetime: Option<i64>,
+    pub exchange: Option<i64>,
+    pub fees_native: Option<i64>,
+}
+
+pub fn position_return(
+    book: &Book,
+    security: &Security,
+    position: &Position,
+    day: Date,
+    report: Reporting<'_>,
+) -> PositionReturn {
+    let currency = security.currency();
+    let convert = |amount: i64, at: Date| {
+        if amount == 0 {
+            return Some(0);
+        }
+        report.rate(currency, at).ok()?.convert(amount).ok()
+    };
+    let closing = position.value.and_then(|v| convert(v, day)).map(i128::from);
+    let mut lifetime = closing;
+    let mut daily = closing;
+    let mut fees = 0_i128;
+    let mut updated = position
+        .quote
+        .as_ref()
+        .is_some_and(|quote| quote.day == day)
+        || (currency != report.unit
+            && report.rates.iter().any(|fx| {
+                fx.day == day && (fx.currency == currency || fx.currency == report.unit)
+            }));
+    for trade in book
+        .trades
+        .iter()
+        .filter(|t| t.security == security.id && t.at.date() <= day)
+    {
+        if trade.kind.changes_shares() {
+            updated |= trade.at.date() == day;
+            continue;
+        }
+        fees += i128::from(trade.fee);
+        let flow = trade
+            .kind
+            .settlement(trade.quantity, trade.price, trade.amount, trade.fee)
+            .ok()
+            .and_then(|value| convert(value, trade.at.date()))
+            .map(|amount| {
+                if matches!(trade.kind, Kind::Opening | Kind::Buy) {
+                    -i128::from(amount)
+                } else {
+                    i128::from(amount)
+                }
+            });
+        lifetime = lifetime.zip(flow).map(|(total, amount)| total + amount);
+        if trade.at.date() == day {
+            updated = true;
+            daily = daily.zip(flow).map(|(total, amount)| total + amount);
+        }
+    }
+    let daily = daily.filter(|_| updated).and_then(|net| {
+        let prior = day.yesterday().ok()?;
+        let start = book.position(security, prior).ok()?.value?;
+        i64::try_from(net - i128::from(convert(start, prior)?)).ok()
+    });
+    let lifetime = lifetime.and_then(|v| i64::try_from(v).ok());
+    let exchange = lifetime.and_then(|profit| {
+        let native = i128::from(position.unrealized()?)
+            + i128::from(position.realized)
+            + i128::from(position.dividends);
+        profit.checked_sub(convert(i64::try_from(native).ok()?, day)?)
+    });
+    PositionReturn {
+        value: convert(position.value.unwrap_or(position.cost), day),
+        unrealized: position.unrealized().and_then(|v| convert(v, day)),
+        daily,
+        lifetime,
+        exchange,
+        fees_native: i64::try_from(fees).ok(),
+    }
 }
 
 fn tenths(value: i128) -> Option<String> {
@@ -92,6 +183,14 @@ fn xirr(flows: &BTreeMap<Date, i128>, end: Date) -> Option<String> {
     tenths(compound(high, 365)? - ONE)
 }
 pub fn calculate(book: &Book, rates: &[FxRate], start: Date, end: Date) -> Option<Performance> {
+    calculate_in(book, Reporting::cny(rates), start, end)
+}
+pub fn calculate_in(
+    book: &Book,
+    report: Reporting<'_>,
+    start: Date,
+    end: Date,
+) -> Option<Performance> {
     if end <= start {
         return None;
     }
@@ -103,7 +202,7 @@ pub fn calculate(book: &Book, rates: &[FxRate], start: Date, end: Date) -> Optio
             days.entry(q.day).or_default();
         }
     }
-    for rate in rates {
+    for rate in report.rates {
         if rate.day > start && rate.day <= end {
             days.entry(rate.day).or_default();
         }
@@ -121,50 +220,28 @@ pub fn calculate(book: &Book, rates: &[FxRate], start: Date, end: Date) -> Optio
         .filter(|(i, d)| i % stride == 0 || **d == end)
         .map(|(_, d)| (*d, Vec::<String>::new()))
         .collect::<BTreeMap<_, _>>();
-    let mut comparisons = Vec::new();
-    for security in &book.securities {
-        if comparisons.len() == 12 {
-            break;
-        }
-        let prices = book.dated_prices(security, end);
-        if prices.last_key_value().is_none_or(|(day, _)| *day <= start) {
-            continue;
-        }
-        let price = |day| {
-            let p = prices.range(..=day).next_back()?.1;
-            let fx = currency::rate_in(rates, security.currency(), day)?.rate;
-            Some(i128::from(*p) * i128::from(fx))
-        };
-        let Some(base) = price(start) else {
-            continue;
-        };
-        let Some(values) = samples
-            .keys()
-            .map(|&day| tenths(price(day)?.checked_mul(ONE)?.checked_div(base)? - ONE))
-            .collect::<Option<Vec<_>>>()
-        else {
-            continue;
-        };
-        comparisons.push((security.name.clone(), values.last()?.clone()));
-        for (row, v) in samples.values_mut().zip(values) {
-            row.push(v);
-        }
-    }
     samples.get_mut(&start)?.insert(0, "0".into());
     // Only the last 62 days need per-day leaders. Keep the
     // complete interval for the aggregate ranking and the return calculation.
     let earliest = end
         .checked_sub(jiff::Span::new().days(61))
         .unwrap_or(Date::MIN);
-    let mut calendar = BTreeMap::<Date, Vec<(&str, i128)>>::new();
+    let mut calendar = BTreeMap::<Date, Vec<(&Security, i128)>>::new();
+    let mut invested_ids = std::collections::BTreeSet::new();
     let mut contributors = Vec::new();
     let mut largest = Vec::new();
-    let ranked = |mut values: Vec<(&str, i128)>, limit| -> Option<Vec<(String, String)>> {
+    let ranked = |mut values: Vec<(&Security, i128)>, limit| -> Option<Vec<SecurityMetric>> {
         values.sort_by_key(|(_, value)| std::cmp::Reverse(value.unsigned_abs()));
         values
             .into_iter()
             .take(limit)
-            .map(|(name, amount)| Some((name.to_owned(), i64::try_from(amount).ok()?.to_string())))
+            .map(|(s, amount)| {
+                Some((
+                    s.name.clone(),
+                    i64::try_from(amount).ok()?.to_string(),
+                    s.id.clone(),
+                ))
+            })
             .collect()
     };
     for security in &book.securities {
@@ -178,27 +255,25 @@ pub fn calculate(book: &Book, rates: &[FxRate], start: Date, end: Date) -> Optio
         }
         trades.sort_by_key(|t| t.at);
         let mut trades = trades.into_iter().peekable();
-        let prices = book.dated_prices(security, end);
-        let mut quantity = 0i64;
+        let mut series = book.series(security);
         let mut prior = 0;
         let mut impact = 0;
         for (&day, (value, inflow, outflow)) in &mut days {
             let mut net_buy = 0;
             let mut traded = false;
             let convert = |amount| {
-                currency::convert_to_cny(
-                    amount,
-                    currency::rate_in(rates, security.currency(), day)?.rate,
-                )
-                .ok()
-                .map(i128::from)
+                report
+                    .rate(security.currency(), day)
+                    .ok()?
+                    .convert(amount)
+                    .ok()
+                    .map(i128::from)
             };
             while let Some(t) = trades.next_if(|t| t.at.date() <= day) {
                 let buy = matches!(t.kind, Kind::Opening | Kind::Buy);
-                if buy {
-                    quantity = quantity.checked_add(t.quantity)?;
-                } else if t.kind == Kind::Sell {
-                    quantity = quantity.checked_sub(t.quantity)?;
+                if t.kind.changes_shares() {
+                    traded = true;
+                    continue;
                 }
                 if day > start {
                     let settlement = convert(
@@ -215,9 +290,11 @@ pub fn calculate(book: &Book, rates: &[FxRate], start: Date, end: Date) -> Optio
                     }
                 }
             }
-            let close = if quantity > 0 {
-                let price = *prices.range(..=day).next_back()?.1;
-                convert(gross(quantity, price).ok()?)?
+            let (native, _) = series.on(day).ok()?;
+            let position = series.position();
+            let close = if position.quantity > 0 {
+                invested_ids.insert(&security.id);
+                convert(native?)?
             } else {
                 0
             };
@@ -227,28 +304,29 @@ pub fn calculate(book: &Book, rates: &[FxRate], start: Date, end: Date) -> Optio
                 impact += pnl;
                 if day >= earliest
                     && (traded
-                        || (quantity > 0
-                            && (prices.contains_key(&day)
-                                || (security.currency() != currency::Currency::CNY
-                                    && rates.iter().any(|fx| {
-                                        fx.currency == security.currency()
+                        || (position.quantity > 0
+                            && (position.quote.as_ref().is_some_and(|q| q.day == day)
+                                || (security.currency() != report.unit
+                                    && report.rates.iter().any(|fx| {
+                                        (fx.currency == security.currency()
+                                            || fx.currency == report.unit)
                                             && fx.day == day
                                             && fx.rate > 0
                                     })))))
                 {
                     let leaders = calendar.entry(day).or_default();
                     if pnl != 0 {
-                        leaders.push((&security.name, pnl));
+                        leaders.push((security, pnl));
                     }
                 }
             }
             prior = close;
         }
         if impact != 0 {
-            contributors.push((security.name.as_str(), impact));
+            contributors.push((security, impact));
         }
         if prior > 0 {
-            largest.push((security.name.as_str(), prior));
+            largest.push((security, prior));
         }
     }
     let opening = days[&start].0;
@@ -286,6 +364,61 @@ pub fn calculate(book: &Book, rates: &[FxRate], start: Date, end: Date) -> Optio
     }
     *flows.entry(end).or_default() += previous;
     flows.retain(|_, amount| *amount != 0);
+    // Prefer an independent local series. A single position compared with
+    // itself adds no information; an identical path needn't be drawn twice.
+    let mut candidates = book.securities.iter().collect::<Vec<_>>();
+    candidates.sort_by_key(|s| invested_ids.contains(&s.id));
+    let mut comparisons = Vec::new();
+    for security in candidates {
+        if comparisons.len() == 12 {
+            break;
+        }
+        // A raw price benchmark straddling a share change is not comparable.
+        if book.trades.iter().any(|t| {
+            t.security == security.id
+                && t.kind.changes_shares()
+                && t.at.date() > start
+                && t.at.date() <= end
+        }) {
+            continue;
+        }
+        let prices = book.dated_prices(security, end);
+        if prices.last_key_value().is_none_or(|(day, _)| *day <= start) {
+            continue;
+        }
+        let price = |day| {
+            let p = *prices.range(..=day).next_back()?.1;
+            let fx = report.rate(security.currency(), day).ok()?;
+            Some(i128::from(fx.convert(p).ok()?))
+        };
+        let Some(base) = price(start) else {
+            continue;
+        };
+        let Some(values) = samples
+            .keys()
+            .map(|&day| tenths(price(day)?.checked_mul(ONE)?.checked_div(base)? - ONE))
+            .collect::<Option<Vec<_>>>()
+        else {
+            continue;
+        };
+        if invested_ids.len() == 1
+            && invested_ids.contains(&security.id)
+            && samples
+                .values()
+                .zip(&values)
+                .all(|(row, v)| row.first() == Some(v))
+        {
+            continue;
+        }
+        comparisons.push((
+            security.name.clone(),
+            values.last()?.clone(),
+            security.id.clone(),
+        ));
+        for (row, v) in samples.values_mut().zip(values) {
+            row.push(v);
+        }
+    }
     Some(Performance {
         contributors: ranked(contributors, 12)?,
         closing_minor: i64::try_from(previous).ok()?.to_string(),
@@ -360,16 +493,60 @@ mod tests {
             source: "manual".into(),
         });
         let p = calculate(&book, &rates, start, end).unwrap();
+        let dollar = calculate_in(
+            &book,
+            Reporting {
+                unit: Currency::USD,
+                rates: &rates,
+            },
+            start,
+            end,
+        )
+        .unwrap();
+        // Native USD position is flat; CNY 94 proceeds at 7.1 vs 100 at 7.
+        assert_eq!(dollar.profit_minor, "-105");
+        assert_eq!(
+            dollar.daily[0].2,
+            [("Sold".into(), "-105".into(), "a".into())]
+        );
+        let sold = &book.securities[0];
+        let held = &book.securities[1];
+        let returns = |s: &Security| {
+            position_return(
+                &book,
+                s,
+                &book.position(s, end).unwrap(),
+                end,
+                Reporting::cny(&rates),
+            )
+        };
+        let sale = returns(sold);
+        assert_eq!(sale.fees_native, Some(100));
+        assert_eq!(sale.daily, Some(-600));
+        assert_eq!(sale.lifetime, sale.daily);
+        let gain = returns(held);
+        assert_eq!(gain.lifetime, Some(1000));
+        assert_eq!(gain.exchange, gain.lifetime);
+        assert_eq!(gain.daily, gain.lifetime);
+        let incomplete = position_return(
+            &book,
+            held,
+            &book.position(held, end).unwrap(),
+            end,
+            Reporting::cny(&rates[1..]),
+        );
+        assert_eq!(incomplete.lifetime, None);
+        assert_eq!(incomplete.daily, None);
         assert_eq!(p.profit_minor, "400");
         assert_eq!(
             p.contributors,
             [
-                ("Held".into(), "1000".into()),
-                ("Sold".into(), "-600".into())
+                ("Held".into(), "1000".into(), "b".into()),
+                ("Sold".into(), "-600".into(), "a".into())
             ]
         );
         assert_eq!(p.daily, [(end.to_string(), p.profit_minor, p.contributors)]);
-        assert_eq!(p.largest, [("Held".into(), "71000".into())]);
+        assert_eq!(p.largest, [("Held".into(), "71000".into(), "b".into())]);
     }
 
     #[test]
@@ -416,14 +593,17 @@ mod tests {
             });
         }
         let p = calculate(&book, &[], start, end).unwrap();
-        assert_eq!(p.contributors, [("Example".into(), "4000".into())]);
+        assert_eq!(
+            p.contributors,
+            [("Example".into(), "4000".into(), "a".into())]
+        );
         assert_eq!(p.closing_minor, "22000");
         assert_eq!(
             p.daily,
             [(
                 end.to_string(),
                 "6000".into(),
-                vec![("Example".into(), "6000".into())]
+                vec![("Example".into(), "6000".into(), "a".into())]
             )]
         );
         let recent = calculate(&book, &[], mid.yesterday().unwrap(), mid).unwrap();
@@ -432,8 +612,9 @@ mod tests {
         assert_eq!(p.profit_minor, "4000");
         assert_eq!(p.twr_tenths, "100");
         assert_eq!(p.drawdown_tenths, "-200");
-        assert_eq!(p.series[0].1, ["0", "0"]);
-        assert_eq!(p.series.last().unwrap().1, ["100", "100"]);
+        assert!(p.comparisons.is_empty());
+        assert_eq!(p.series[0].1, ["0"]);
+        assert_eq!(p.series.last().unwrap().1, ["100"]);
         assert_eq!(
             xirr(&BTreeMap::from([(start, -100), (end, 110)]), end).as_deref(),
             Some("100")

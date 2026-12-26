@@ -3,18 +3,23 @@ import type {
   AccountDetailResult,
   AssetArchiveKind,
   AssetArchiveResult,
+  AssetDirectoryResult,
+  AssetFilter,
   AssetHistoryAction,
   AssetHistoryBreakdownResult,
   AssetHistoryPeriod,
   AssetHistoryResult,
+  AssetRange,
   HistoricalRatesResult,
   HoldingActionTarget,
   HoldingDetailResult,
   HoldingPeriod,
+  PortfolioDimension,
   PortfolioHistory,
   PortfolioSummary,
   PriceMode,
   SnapshotDetailResult,
+  SnapshotDiffResult,
   SnapshotHistoryResult,
   SpendingSummary,
   ValuationActionTarget,
@@ -75,10 +80,12 @@ export type QueryResults = {
   "valuation-changes": ValuationChangesResult;
   "snapshot-history": SnapshotHistoryResult;
   "snapshot-detail": SnapshotDetailResult;
+  "snapshot-diff": SnapshotDiffResult;
   "portfolio-history": PortfolioHistory;
   "asset-history": AssetHistoryResult;
   "asset-history-breakdown": AssetHistoryBreakdownResult;
   "asset-archive": AssetArchiveResult;
+  "asset-directory": AssetDirectoryResult;
   health: HealthSummary;
   records: RecordsResult;
   "record-days": RecordDaysResult;
@@ -118,25 +125,58 @@ export type Query =
       page: PageRequest;
     }
   | { type: "valuation-changes"; security: string | null; page: PageRequest }
-  | { type: "snapshot-history"; period: HoldingPeriod; page: PageRequest; gaps: PageRequest }
+  | { type: "snapshot-diff"; before: string; after: string; page: PageRequest }
+  | {
+      type: "snapshot-history";
+      range?: AssetRange;
+      period: HoldingPeriod;
+      page: PageRequest;
+      gaps: PageRequest;
+    }
   | { type: "snapshot-detail"; id: string; balances: PageRequest; holdings: PageRequest }
   | { type: "today-summary" }
   | { type: "spending"; from: string; to: string }
   | {
       type: "portfolio";
-      order?: "value" | "value-asc" | "gain" | "gain-asc" | "return" | "return-asc";
+      currency?: CurrencyCode;
+      order?: {
+        field:
+          | "value"
+          | "gain"
+          | "return"
+          | "daily"
+          | "price"
+          | "quantity"
+          | "unit-cost"
+          | "cost"
+          | "weight"
+          | "dividends"
+          | "lifetime";
+        ascending: boolean;
+      };
       accounts: PageRequest;
       holdings: PageRequest;
       debts: PageRequest;
     }
-  | { type: "portfolio-history"; from: string; to: string }
-  | { type: "asset-history"; period: AssetHistoryPeriod; page: PageRequest; gaps: PageRequest }
+  | { type: "portfolio-history"; currency?: CurrencyCode; from: string; to: string }
+  | {
+      type: "asset-history";
+      range?: AssetRange;
+      currency?: CurrencyCode;
+      period: AssetHistoryPeriod;
+      page: PageRequest;
+      gaps: PageRequest;
+    }
   | {
       type: "asset-history-breakdown";
+      range?: AssetRange;
+      source?: "income" | "spending" | "holding" | "opening" | "adjustment";
+      currency?: CurrencyCode;
       period: AssetHistoryPeriod;
       end: string;
       page: PageRequest;
     }
+  | { type: "asset-directory"; currency: CurrencyCode; filter: AssetFilter; page: PageRequest }
   | { type: "asset-archive"; kind: AssetArchiveKind; page: PageRequest }
   | {
       type: "account-detail";
@@ -147,6 +187,7 @@ export type Query =
     }
   | {
       type: "holding-detail";
+      currency?: CurrencyCode;
       id: string;
       period: HoldingPeriod;
       trades: PageRequest;
@@ -265,9 +306,18 @@ export type RecordProposal = { day: string } & (
   | { kind: "budget"; budget: { monthly: string | null } }
 );
 export type DraftKind = RecordProposal["kind"];
+export type AssetQuestion =
+  | { type: "change" | "liquidity" }
+  | { type: "holding" | "reconcile" | "repayment"; id: string }
+  | { type: "allocation"; dimension: PortfolioDimension };
 export type Command =
   | { type: "valuation-action"; target: ValuationActionTarget }
-  | { type: "asset-history-action"; target: AssetHistoryAction }
+  | {
+      type: "asset-history-action";
+      range?: AssetRange;
+      currency?: CurrencyCode;
+      target: AssetHistoryAction;
+    }
   | { type: "today-action"; target: TodayAction }
   /** The shell's Settings page; tab providers only. */
   | { type: "open-settings" }
@@ -282,7 +332,7 @@ export type Command =
   | { type: "open-page"; route: string; params: RouteParams }
   /** Order or drop a followed listing. Its prices and notes stay. */
   | { type: "watch-action"; id: string; target: "top" | "remove" }
-  | { type: "ask-asset-change"; from: string; to: string }
+  | { type: "ask-asset"; question: AssetQuestion; currency: CurrencyCode; from: string; to: string }
   | { type: "open-asset-tool"; tool: AssetTool }
   | { type: "retry-portfolio-quotes" }
   | { type: "open-missing-portfolio-rate"; currency: "USD" | "HKD" }

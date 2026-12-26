@@ -614,10 +614,119 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
     action(&mut app, "asset-tools")?;
     app.wait_for("id:extension-action-tool-statement-import")?;
     app.press_ready("id:extension-action-tool-transfer")?;
-    app.wait_for("label:Message")?;
-    assert_eq!(
-        app.screen().input_text("label:Message")?,
-        Some("Record a transfer from ")
+    app.wait_for("task-sheet >> text:Save transfer")?;
+    app.press_ready("task-sheet >> text:From account")?;
+    app.press_ready("task-sheet >> text:CMB")?;
+    app.press_ready("task-sheet >> text:To account")?;
+    app.press_ready("task-sheet >> text:IBKR")?;
+    app.type_ready("label:Amount", "80")?;
+    app.type_ready("label:Amount received", "10")?;
+    let before = repository::transactions(&db).unwrap();
+    app.press_ready("task-sheet >> text:Save transfer")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    let after = repository::transactions(&db).unwrap();
+    assert_eq!(after.len(), before.len() + 1);
+    let entry = after.iter().find(|t| !before.contains(t)).unwrap();
+    entry.validate().unwrap();
+    assert!(
+        entry
+            .own_postings()
+            .any(|p| p.account == bank && p.amount == -8000)
     );
+    assert!(
+        entry
+            .own_postings()
+            .any(|p| p.account == usd_broker && p.amount == 1000)
+    );
+    Ok(())
+}
+
+#[test]
+fn reserves_and_loan_payments_use_confirmed_entries_and_only_interest_is_spending()
+-> Result<(), String> {
+    use navi_finance::{account::AccountPurpose, plans};
+    let dir = tempfile::tempdir().unwrap();
+    seed_accounts(
+        dir.path(),
+        &[
+            ("资产:Salary", Some(AccountPurpose::Bank)),
+            ("负债:Mortgage", Some(AccountPurpose::Loan)),
+        ],
+    );
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let bank = Account::parse("资产:Salary").unwrap();
+    let loan = Account::parse("负债:Mortgage").unwrap();
+    for (a, value) in [(&bank, 150_000), (&loan, -70_000)] {
+        let entry = journal::Entry {
+            id: a.name().into(),
+            at: today().0.at(0, 0, 0, 0),
+            payee: String::new(),
+            note: String::new(),
+            source: journal::Source::Manual,
+        };
+        repository::save(&db, &journal::opening(entry, a, value).unwrap()).unwrap();
+    }
+    let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Assets")?;
+    open_account(&mut app, "Salary")?;
+    action(&mut app, "account-plan")?;
+    app.type_ready("label:Reserve amount", "200")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:extension-action-liquid-cash >> text:¥1,300.00")?;
+    open_account(&mut app, "Mortgage")?;
+    action(&mut app, "account-plan")?;
+    app.type_ready("label:Installments", "7")?;
+    app.type_ready("label:Monthly principal", "100")?;
+    app.type_ready("label:Estimated interest", "5.50")?;
+    app.press_ready("task-sheet >> text:Salary")?;
+    app.press_ready("task-sheet >> text:Save")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    assert_eq!(plans::load(&db).unwrap()[&loan].funding, Some(bank.clone()));
+    app.wait_for("id:extension-action-account-schedule >> text:¥105.50")?;
+    action(&mut app, "account-schedule")?;
+    action(&mut app, "account-plan-reminder")?;
+    app.wait_for("id:reminder-preview")?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    action(&mut app, "account-record")?;
+    app.wait_for("label:Principal")?;
+    assert_eq!(app.screen().input_text("label:Principal")?, Some("100.00"));
+    assert_eq!(app.screen().input_text("label:Interest")?, Some("5.50"));
+    assert_eq!(repository::transactions(&db).unwrap().len(), 2);
+    app.press_ready("text:Confirm repayment")?;
+    app.wait_for("Repayment recorded")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    let rows = repository::transactions(&db).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(journal::balance_on(&rows, &bank, today().0), 139450);
+    assert_eq!(journal::balance_on(&rows, &loan, today().0), -60000);
+    assert_eq!(
+        journal::balance_on(
+            &rows,
+            &navi_finance::account::defaults::expense("利息"),
+            today().0
+        ),
+        550
+    );
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("label:Assets")?;
+    open_account(&mut app, "Mortgage")?;
+    app.wait_for("text:/6 installments left/")?;
+    action(&mut app, "account-schedule")?;
+    action(&mut app, "ask-repayment")?;
+    app.wait_for("label:Message")?;
+    assert!(
+        app.screen()
+            .input_text("label:Message")?
+            .is_some_and(|s| s.contains("Mortgage"))
+    );
+    assert_eq!(repository::transactions(&db).unwrap().len(), 3);
     Ok(())
 }

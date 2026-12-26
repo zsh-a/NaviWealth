@@ -139,6 +139,27 @@ fn ytd_includes_january_first_with_the_previous_close_and_filters_real_snapshots
 }
 
 #[test]
+fn overview_preserves_ytd_even_when_the_last_30_days_have_identical_dates() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let day = date(2026, 1, 30);
+    drop(start_on(dir.path(), day));
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let wallet = navi_finance::account::Account::parse("资产:Wallet").unwrap();
+    opening(&db, &wallet, date(2025, 12, 31), 10_000);
+    opening(&db, &wallet, date(2026, 1, 1), 300);
+    let mut app = start_on(dir.path(), day);
+    app.press_ready("label:Assets")?;
+    tab::press(
+        &mut app,
+        "pane-assets",
+        "id:extension-control-hero-period-year-to-date",
+    )?;
+    action(&mut app, "hero-full-history")?;
+    app.wait_for("id:native-asset-history >> text:Year to date +¥3.00")?;
+    app.wait_for("text:31 of 31 days")
+}
+
+#[test]
 fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let march = date(2026, 3, 16);
@@ -151,7 +172,7 @@ fn first_year_uses_the_first_ledger_day_even_when_the_value_is_unchanged() -> Re
     action(&mut app, "hero-full-history")?;
     period(&mut app, "Year to date")?;
     app.wait_for("text:vs Mar 12: ¥0.00")?;
-    app.wait_for("label:Sources of change · Mar 12 – Mar 16, 2026")?;
+    app.wait_for("label:Sources of change · Mar 12 – 16, 2026")?;
     Ok(())
 }
 
@@ -197,7 +218,7 @@ fn ytd_uses_the_first_complete_date_and_keeps_earlier_fx_gaps_inspectable() -> R
     app.wait_for("id:history-days >> text:Missing rates: USD")?;
     // Only days with a saved snapshot open anything.
     assert!(!app.shows("id:extension-action-history-day-4"));
-    app.wait_for("label:Sources of change · Mar 12 – Mar 16, 2026")?;
+    app.wait_for("label:Sources of change · Mar 12 – 16, 2026")?;
     app.wait_for("text:+¥14.00")?;
     Ok(())
 }

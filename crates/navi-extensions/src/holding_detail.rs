@@ -118,6 +118,7 @@ pub enum RecordTrade {
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HoldingAction {
     Record { kind: RecordTrade },
+    ShareChange {},
     Alert {},
     Journal {},
     EditHolding {},
@@ -263,6 +264,14 @@ impl HoldingTrade {
             return Err("invalid holding fee".into());
         }
         let valid = match self.kind.as_str() {
+            "split" | "consolidation" | "bonus" => {
+                quantity > 0
+                    && price == 0
+                    && value == 0
+                    && self.cash_account.is_none()
+                    && fee == 0
+                    && settlement == 0
+            }
             "dividend" => {
                 quantity == 0
                     && price == 0
@@ -364,8 +373,15 @@ impl HoldingDetailResult {
         }
         if quantity > 0 {
             let expected_value = if holding.basis == "quote" {
+                let equivalent = holding
+                    .metrics
+                    .as_ref()
+                    .and_then(|m| m.quote_quantity_scaled.as_deref())
+                    .map(amount)
+                    .transpose()?
+                    .unwrap_or(quantity);
                 gross(
-                    quantity,
+                    equivalent,
                     amount(
                         holding
                             .price_scaled
@@ -408,7 +424,16 @@ impl HoldingDetailResult {
         if self.marks.len() > MAX_HOLDING_MARKS
             || self.marks.iter().any(|mark| {
                 civil(&mark.day).is_none_or(|date| date > day)
-                    || !matches!(mark.kind.as_str(), "opening" | "buy" | "sell" | "dividend")
+                    || !matches!(
+                        mark.kind.as_str(),
+                        "opening"
+                            | "buy"
+                            | "sell"
+                            | "dividend"
+                            | "split"
+                            | "consolidation"
+                            | "bonus"
+                    )
             })
             || self.marks.windows(2).any(|pair| pair[0].day < pair[1].day)
         {
@@ -653,6 +678,7 @@ pub(crate) mod tests {
             limit: 16,
         };
         let query = Query::HoldingDetail {
+            currency: Default::default(),
             id: "stock-1".into(),
             period: HoldingPeriod::Month,
             trades: page,

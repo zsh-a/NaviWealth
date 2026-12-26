@@ -474,7 +474,7 @@ impl Window {
                 Allocation::from_values(
                     &p.balances,
                     &p.positions.open,
-                    &ledger::rates_snapshot(),
+                    navi_finance::currency::Reporting::cny(&ledger::rates_snapshot()),
                     &ledger::purposes_snapshot(),
                     self.span.to.0,
                     |id| bindings.iter().find(|b| b.security == id),
@@ -501,7 +501,7 @@ impl Window {
                 .find(|s| s.key.id() == bucket.key)
                 .map_or(0, |s| s.share_tenths);
             (
-                (allocation.total_cny > 0).then_some(i128::from(share)),
+                (allocation.total_minor > 0).then_some(i128::from(share)),
                 allocation.excluded_currencies.clone(),
             )
         } else {

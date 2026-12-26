@@ -2319,6 +2319,50 @@ fn financial_restore_replaces_both_domains_and_rejects_unbalanced_backup() {
 }
 
 #[test]
+fn upgrading_and_restoring_keeps_account_plans_without_creating_payments() {
+    use navi_finance::{account::Account, plans, repository};
+    let mut source = navi_storage::memory(&MIGRATIONS[..20]).unwrap();
+    let cash = Account::parse("资产:Wallet").unwrap();
+    let card = Account::parse("负债:Card").unwrap();
+    for account in [&cash, &card] {
+        repository::create_account(&source, account).unwrap();
+    }
+    migrate(&mut source).unwrap();
+    assert!(plans::load(&source).unwrap().is_empty());
+    let reserve = plans::Plan {
+        terms: plans::Terms::Reserve { minor: 10_000 },
+        funding: None,
+    };
+    let bill = plans::Plan {
+        terms: plans::Terms::Card {
+            statement_day: 24,
+            due_day: 15,
+        },
+        funding: Some(cash.clone()),
+    };
+    plans::save(&source, &cash, Some(&reserve)).unwrap();
+    plans::save(&source, &card, Some(&bill)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("account-plans.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    restore_file(&target, &path).unwrap();
+    let expected = plans::Plans::from([(cash, reserve), (card, bill)]);
+    assert_eq!(plans::load(&target).unwrap(), expected);
+    assert!(repository::transactions(&target).unwrap().is_empty());
+
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE finance_account_plans SET terms='{}' WHERE funding IS NOT NULL",
+            [],
+        )
+        .unwrap();
+    assert!(restore_file(&target, &path).is_err());
+    assert_eq!(plans::load(&target).unwrap(), expected);
+}
+
+#[test]
 fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
     use navi_finance::{
         holdings::{Kind, Quote, Security, Trade, store},
@@ -2346,7 +2390,7 @@ fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
         day,
     )
     .unwrap();
-    let expected = store::set_quote(
+    store::set_quote(
         &backup,
         &Quote {
             security: security.id.clone(),
@@ -2354,6 +2398,24 @@ fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
             price: 5_000_000,
         },
         day,
+    )
+    .unwrap();
+    let split_day = day.tomorrow().unwrap();
+    let expected = store::add_trade(
+        &backup,
+        None,
+        &Trade {
+            id: "split".into(),
+            security: security.id.clone(),
+            at: split_day.at(12, 0, 0, 0),
+            kind: navi_finance::holdings::ShareChange::Split.into(),
+            quantity: 100_000_000,
+            price: 0,
+            amount: 0,
+            fee: 0,
+            cash: None,
+        },
+        split_day,
     )
     .unwrap();
     let binding = navi_finance::catalog::SecurityBinding {
@@ -2436,7 +2498,11 @@ fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
         navi_finance::import::store::active(&current).unwrap(),
         Some(import)
     );
-    assert_eq!(store::load(&current).unwrap(), expected.book);
+    let restored = store::load(&current).unwrap();
+    assert_eq!(restored, expected.book);
+    let after = restored.position(&security, split_day).unwrap();
+    assert_eq!((after.quantity, after.value), (200_000_000, Some(50_000)));
+    assert_eq!(expected.entries.len(), 1);
     assert_eq!(
         repository::transactions(&current).unwrap(),
         expected.entries

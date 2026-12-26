@@ -4,12 +4,15 @@ import {
   Contributions,
   assetDate as dated,
   formatObservedTime,
+  HistoryDisclosure,
+  InfoRow,
   KeyValueGrid,
   Section,
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import {
   displayAmount,
+  displayPrice,
   formatMillionths,
   formatNativeAmount,
   nativePrice,
@@ -24,6 +27,7 @@ import { signal } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
 import { tr } from "./i18n";
+import { usePortfolioLayout } from "./layout";
 import { useMovement } from "./movement";
 import { chartSource, PriceSources } from "./price-sources";
 import { type PriceCursor, PriceView, type PriceWindow, usePriceCursor } from "./price-view";
@@ -38,6 +42,9 @@ const KINDS: Record<NaviExtension.HoldingTradeKind, string> = {
   buy: tr("买入"),
   sell: tr("卖出"),
   dividend: tr("分红"),
+  split: tr("拆股"),
+  consolidation: tr("合股"),
+  bonus: tr("送股"),
 };
 const MARKETS: Partial<Record<string, string>> = {
   cn_a: tr("A 股"),
@@ -48,26 +55,24 @@ const MARKETS: Partial<Record<string, string>> = {
 /** What the owner holds, or what a closed position left behind. */
 function Position(props: { data: Detail }): JSX.Element {
   const movement = useMovement();
+  const expanded = signal(false);
   const items = () => {
     const { data } = props;
     const { holding } = data;
     const { currency, unrealized_minor: gain, unrealized_tenths: tenths } = holding;
     const signed = (label: string, minor: string, share?: string | null) => ({
       label,
-      value: `${displayAmount(minor, currency, true)}${share ? ` · ${percentTenths(share)}` : ""}`,
+      value: [displayAmount(minor, currency, true), share && percentTenths(share)]
+        .filter(Boolean)
+        .join("  "),
       tone: movement(minor),
     });
-    const income =
-      BigInt(data.dividends_minor) === 0n
-        ? []
-        : [{ label: tr("累计分红"), value: formatNativeAmount(data.dividends_minor, currency) }];
     if (BigInt(holding.quantity_scaled) <= 0n) {
       return [
         signed(tr("累计实现收益"), data.realized_total_minor),
         ...(data.closed_at
           ? [{ label: tr("清仓时间"), value: formatObservedTime(data.closed_at) }]
           : []),
-        ...income,
       ];
     }
     return [
@@ -86,15 +91,85 @@ function Position(props: { data: Detail }): JSX.Element {
         // The same color as the cost line in the chart.
         tone: holding.basis === "quote" ? ("caution" as const) : undefined,
       },
-      ...(BigInt(data.realized_minor) === 0n
-        ? []
-        : [signed(tr("已实现盈亏"), data.realized_minor)]),
-      ...income,
     ];
+  };
+  const report = () => {
+    const { holding, dividends_minor, realized_minor } = props.data;
+    const m = holding.metrics;
+    return m &&
+      (m.currency !== holding.currency ||
+        dividends_minor !== "0" ||
+        m.fees_minor !== "0" ||
+        (realized_minor !== "0" && BigInt(holding.quantity_scaled) > 0n))
+      ? m
+      : undefined;
   };
   return (
     <Stack testID="asset-holding-value" gap={0}>
       <KeyValueGrid items={items()} />
+      <If when={report()}>
+        {(value) => {
+          const native = () => props.data.holding.currency;
+          const total = () => value().lifetime_minor;
+          const exchange = () => value().exchange_minor;
+          const fees = () => value().fees_minor;
+          return (
+            <HistoryDisclosure
+              id="holding-return"
+              title={tr("累计收益")}
+              value={total() === null ? "—" : displayAmount(total() ?? "0", value().currency, true)}
+              subtitle={
+                total() === null
+                  ? props.data.holding.basis === "cost" &&
+                    BigInt(props.data.holding.quantity_scaled) > 0n
+                    ? tr("缺少行情")
+                    : tr("缺少历史汇率")
+                  : undefined
+              }
+              expanded={expanded()}
+              toggle={() => expanded.set(!expanded())}
+            >
+              <InfoRow
+                label={tr("已实现盈亏")}
+                value={formatNativeAmount(props.data.realized_minor, native(), true)}
+              />
+              <If
+                when={
+                  props.data.holding.unrealized_minor !== null &&
+                  BigInt(props.data.holding.quantity_scaled) > 0n
+                }
+              >
+                <InfoRow
+                  label={tr("未实现盈亏")}
+                  value={formatNativeAmount(
+                    props.data.holding.unrealized_minor ?? "0",
+                    native(),
+                    true,
+                  )}
+                />
+              </If>
+              <If when={props.data.dividends_minor !== "0"}>
+                <InfoRow
+                  label={tr("累计分红")}
+                  value={formatNativeAmount(props.data.dividends_minor, native())}
+                />
+              </If>
+              <If when={value().currency !== native() && exchange() !== null}>
+                <InfoRow
+                  label={tr("汇率影响")}
+                  value={formatNativeAmount(exchange() ?? "0", value().currency, true)}
+                />
+              </If>
+              <If when={fees() !== null && fees() !== "0"}>
+                <InfoRow
+                  label={tr("已含费用")}
+                  value={formatNativeAmount(fees() ?? "0", native())}
+                />
+              </If>
+            </HistoryDisclosure>
+          );
+        }}
+      </If>
     </Stack>
   );
 }
@@ -107,16 +182,19 @@ function TradeRow(props: {
 }) {
   return () => {
     const { row, currency, index } = props;
+    const adjustment = row.kind === "split" || row.kind === "consolidation" || row.kind === "bonus";
     return (
       <ActionRow
         label={KINDS[row.kind]}
         id={`holding-trade-${index}`}
         run={() => props.run({ type: "open-trade", id: row.id, day: row.day })}
-        subtitle={`${dated(row.day)} ${row.time.slice(0, 5)}${row.kind === "dividend" ? "" : tr(" · %{v} 份", { v: formatMillionths(row.quantity_scaled, true) })}`}
+        subtitle={`${dated(row.day)} ${row.time.slice(0, 5)}${row.kind === "dividend" || adjustment ? "" : tr(" · %{v} 份", { v: formatMillionths(row.quantity_scaled, true) })}`}
         value={
-          row.kind === "opening"
-            ? formatNativeAmount(row.settlement_minor, currency)
-            : formatNativeAmount(row.settlement_minor, currency, true)
+          adjustment
+            ? `${row.kind === "consolidation" ? "−" : "+"}${formatMillionths(row.quantity_scaled, true)}`
+            : row.kind === "opening"
+              ? formatNativeAmount(row.settlement_minor, currency)
+              : formatNativeAmount(row.settlement_minor, currency, true)
         }
       />
     );
@@ -137,6 +215,20 @@ function HoldingPage(props: {
   const data = () => props.data;
   const holding = () => data().holding;
 
+  const explain = (): NaviExtension.Command => {
+    const chart = props.series.display();
+    const last = chart?.points.at(-1);
+    const to = props.cursor.inspected()?.day ?? (last?.next ? last.day : data().day);
+    const first = chart?.points[0];
+    const from = first?.bucket?.first ?? first?.day ?? to;
+    return {
+      type: "ask-asset",
+      question: { type: "holding", id: holding().id },
+      from,
+      to,
+      currency: holding().metrics?.currency ?? "CNY",
+    };
+  };
   const caption = () => {
     const { binding, currency } = holding();
     const point = props.cursor.point();
@@ -174,6 +266,26 @@ function HoldingPage(props: {
       .join(" · ");
   };
   const refresh = () => props.series.display()?.refresh;
+  // Compare only the newest market quote with the valuation mark. Scrubbing
+  // changes the readout, never the price that values the position below it.
+  const manualMark = () => {
+    const h = holding();
+    const last = props.series.display()?.points.at(-1);
+    if (h.metrics?.adjusted_price_scaled) {
+      return null;
+    }
+    return h.binding &&
+      h.quote_source === "manual" &&
+      h.price_scaled &&
+      h.quote_day &&
+      BigInt(h.quantity_scaled) > 0n &&
+      last &&
+      !last.next &&
+      last.source !== "manual" &&
+      last.price_scaled !== h.price_scaled
+      ? { day: h.quote_day, price: h.price_scaled }
+      : null;
+  };
   return (
     <>
       <Stack testID="native-assets-holding" gap={20}>
@@ -198,7 +310,36 @@ function HoldingPage(props: {
           />
         </If>
         <If when={data().trades.total > 0}>
-          <Position data={data()} />
+          <Stack gap={6}>
+            <If when={holding().metrics?.adjusted_price_scaled}>
+              {(price) => (
+                <ActionRow
+                  id="share-adjusted-price"
+                  label={tr("按变动后份额折算")}
+                  value={nativePrice(price(), holding().currency)}
+                  subtitle={
+                    holding().quote_day
+                      ? tr("原报价 %{day}", { day: dated(holding().quote_day ?? "") })
+                      : undefined
+                  }
+                  run={() => props.run({ type: "update-price", day: data().day })}
+                />
+              )}
+            </If>
+            <If when={manualMark()}>
+              {(mark) => (
+                <ActionRow
+                  label={tr("按手动价格 %{price} 估值", {
+                    price: displayPrice(mark().price, holding().currency),
+                  })}
+                  value={dated(mark().day)}
+                  id="holding-valuation-price"
+                  run={() => props.run({ type: "update-price", day: mark().day })}
+                />
+              )}
+            </If>
+            <Position data={data()} />
+          </Stack>
         </If>
         <If
           when={
@@ -223,7 +364,7 @@ function HoldingPage(props: {
         <Contributions />
         <If when={data().trades.total > 0}>
           <Section>
-            <TransactionsHeading count={data().trades.total} />
+            <TransactionsHeading count={data().trades.total} explain={explain()} />
             <ContinuousList
               items={props.trades.items()}
               keyExtractor={(row) => row.id}
@@ -269,6 +410,7 @@ export function HoldingScreen(
 ): JSX.Element {
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
+  const layout = usePortfolioLayout(() => props.scope, native.error.set);
   const focus = signal<PriceWindow>({ period: "month", cursor: null });
   const series = useQuery<NaviExtension.ValuationSeriesResult>(
     EXT,
@@ -282,13 +424,14 @@ export function HoldingScreen(
     () => props.scope,
     (page) => ({
       type: "holding-detail",
+      currency: layout.settings().currency,
       id: props.id,
       // Count all observed days separately from the selected chart window.
       period: "all",
       trades: page,
       prices: { offset: 0, limit: 1 },
     }),
-    active,
+    () => active() && layout.ready(),
     TRADE_PAGE_SIZE,
     (data: Detail) => data.trades,
     () => "holding",

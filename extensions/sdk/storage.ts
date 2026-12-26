@@ -6,7 +6,12 @@ export type NativeData = NaviExtension.Inputs & {
   scope: NaviExtension.Scope;
   permissions: NaviExtension.Permission[];
   /** readSuggestions only, with read-portfolio. Missing balances are unknown. */
-  funding?: { id: string; currency: string; balance_minor: string; checked_day: string }[];
+  funding?: {
+    id: string;
+    currency: NaviExtension.CurrencyCode;
+    balance_minor: string;
+    checked_day: string;
+  }[];
 };
 
 export function useExtensionData(extension: string, scope: () => PageScope) {

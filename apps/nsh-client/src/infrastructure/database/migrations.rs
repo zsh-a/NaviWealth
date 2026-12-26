@@ -29,4 +29,5 @@ pub(super) const MIGRATIONS: &[&str] = &[
     include_str!("../../features/assistant/persistence/task_context.sql"),
     include_str!("schema/goals.sql"),
     include_str!("schema/review_readings.sql"),
+    include_str!("../../../../../crates/navi-finance/src/account_plans.sql"),
 ];

@@ -19,7 +19,7 @@ use navi_extensions::{
     HoldingQuoteObservation, HoldingTrade, MAX_HOLDING_MARKS, Page, PageRequest, RecordTrade,
 };
 use navi_finance::{
-    currency::FxRate,
+    currency::{Currency, FxRate, Reporting},
     holdings::{Book, Kind, Position, Quote, Security},
 };
 
@@ -35,15 +35,6 @@ fn price_point(quote: &Quote, source: Option<&PriceSource>) -> HoldingPricePoint
         day: quote.day.to_string(),
         price_scaled: quote.price.to_string(),
         source: source.map(PriceSource::provider),
-    }
-}
-
-fn kind_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Opening => "opening",
-        Kind::Buy => "buy",
-        Kind::Sell => "sell",
-        Kind::Dividend => "dividend",
     }
 }
 
@@ -66,7 +57,7 @@ fn trade_row(trade: &navi_finance::holdings::Trade) -> Result<HoldingTrade, Stri
             trade.at.minute(),
             trade.at.second()
         ),
-        kind: kind_name(trade.kind).into(),
+        kind: trade.kind.code().into(),
         quantity_scaled: trade.quantity.to_string(),
         price_scaled: trade.price.to_string(),
         amount_minor: trade.amount.to_string(),
@@ -77,14 +68,16 @@ fn trade_row(trade: &navi_finance::holdings::Trade) -> Result<HoldingTrade, Stri
 }
 
 struct HoldingInputs {
+    unit: Currency,
     day: Date,
     book: Arc<Book>,
     rates: Arc<Vec<FxRate>>,
 }
 
 impl HoldingInputs {
-    fn capture() -> Self {
+    fn capture(unit: Currency) -> Self {
         Self {
+            unit,
             day: clock::today().0,
             book: finance::holdings_snapshot(),
             rates: finance::rates_snapshot(),
@@ -93,6 +86,7 @@ impl HoldingInputs {
 }
 
 struct PreparedHolding {
+    metrics: navi_extensions::PortfolioMetrics,
     day: Date,
     rates: Arc<Vec<FxRate>>,
     security: Security,
@@ -111,7 +105,12 @@ fn prepare(
     trade_page: &PageRequest,
     price_page: &PageRequest,
 ) -> Result<PreparedHolding, String> {
-    let HoldingInputs { day, book, rates } = data;
+    let HoldingInputs {
+        day,
+        book,
+        rates,
+        unit,
+    } = data;
     let security = resolve(&book, id)?;
     let position = book
         .position(security, day)
@@ -140,7 +139,7 @@ fn prepare(
     for trade in &ordered {
         let mark = HoldingMark {
             day: trade.at.date().to_string(),
-            kind: kind_name(trade.kind).into(),
+            kind: trade.kind.code().into(),
         };
         if marks
             .iter()
@@ -162,7 +161,18 @@ fn prepare(
         total: trades.total,
         items: trades.items.into_iter().collect::<Result<Vec<_>, _>>()?,
     };
+    let returns = navi_finance::performance::position_return(
+        &book,
+        security,
+        &position,
+        day,
+        Reporting {
+            unit,
+            rates: &rates,
+        },
+    );
     Ok(PreparedHolding {
+        metrics: super::portfolio::metrics(unit, &position, returns, None),
         day,
         rates,
         security: security.clone(),
@@ -183,7 +193,13 @@ pub(super) fn query(
     prices: &PageRequest,
 ) -> Result<HoldingDetailResult, String> {
     project(
-        prepare(HoldingInputs::capture(), id, period, trades, prices)?,
+        prepare(
+            HoldingInputs::capture(Currency::CNY),
+            id,
+            period,
+            trades,
+            prices,
+        )?,
         period,
     )
 }
@@ -193,8 +209,9 @@ pub(super) async fn native_query(
     period: HoldingPeriod,
     trades: &PageRequest,
     prices: &PageRequest,
+    unit: Currency,
 ) -> Result<HoldingDetailResult, String> {
-    let data = HoldingInputs::capture();
+    let data = HoldingInputs::capture(unit);
     let (id, trades, prices) = (id.to_owned(), *trades, *prices);
     let prepared =
         nsh_core::prelude::blocking(move || prepare(data, &id, period, &trades, &prices))
@@ -208,6 +225,7 @@ fn project(
     period: HoldingPeriod,
 ) -> Result<HoldingDetailResult, String> {
     let PreparedHolding {
+        metrics,
         day,
         rates,
         security,
@@ -253,7 +271,10 @@ fn project(
     let trend = trend.iter().map(&mut project).collect();
     Ok(HoldingDetailResult {
         day: day.to_string(),
-        holding: super::portfolio::holding_row(&security, &position, &sources, &rates, day),
+        holding: navi_extensions::PortfolioHolding {
+            metrics: Some(metrics),
+            ..super::portfolio::holding_row(&security, &position, &sources, &rates, day)
+        },
         average_price_scaled: position.average().map(|value| value.to_string()),
         realized_minor: position.realized.to_string(),
         dividends_minor: position.dividends.to_string(),
@@ -289,6 +310,16 @@ pub(crate) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
             },
         )
         .present(),
+        HoldingAction::ShareChange {} => {
+            if !book.position(security, day).is_ok_and(|p| p.quantity > 0) {
+                return Err("No held shares to adjust".into());
+            }
+            crate::shell::actions::Open::Trade(
+                security.id.clone(),
+                navi_finance::holdings::ShareChange::Split.into(),
+            )
+            .present();
+        }
         HoldingAction::Alert {} => crate::features::reminders::ui::holding(security),
         HoldingAction::Journal {} => crate::features::finance::ui::investments::journal(id),
         HoldingAction::EditHolding {} => task(HoldingTask::EditHolding),

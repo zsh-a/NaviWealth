@@ -99,6 +99,10 @@ pub enum Value {
     Balance {
         account: Account,
     },
+    /// Unpaid installment on the due date of the live account plan.
+    Repayment {
+        account: Account,
+    },
     NetWorth {},
     Price {
         security: String,
@@ -418,6 +422,9 @@ impl Value {
             {
                 format!("{} {}", account.name(), copy("owed", "欠款"))
             }
+            Self::Repayment { account } => {
+                format!("{} {}", account.name(), copy("due today", "今日待还"))
+            }
             Self::Balance { account } => format!("{} {}", account.name(), copy("balance", "余额")),
             Self::NetWorth {} => copy("net worth", "净资产").into(),
             Self::Price { security } => {
@@ -501,7 +508,9 @@ impl Value {
                 copy("", "次").into()
             }
             Self::Spending(f) | Self::Income(f) => currency_unit(f.currency),
-            Self::Balance { account } => currency_unit(account.currency()),
+            Self::Balance { account } | Self::Repayment { account } => {
+                currency_unit(account.currency())
+            }
             Self::NetWorth {} => currency_unit(Currency::CNY),
             Self::Price { security } => crate::features::finance::ledger::holdings_snapshot()
                 .securities
@@ -558,6 +567,9 @@ impl Value {
                         .is_none_or(|p| !p.trim().is_empty() && p.chars().count() <= 60)
             }
             Self::Balance { account } => account.is_cash(),
+            Self::Repayment { account } => {
+                account.kind() == navi_finance::account::AccountKind::Liabilities
+            }
             Self::Price { security } | Self::CostChange { security } | Self::Share { security } => {
                 id(security)
             }
@@ -659,6 +671,11 @@ impl Condition {
                             None => format!("there is {label}"),
                         }
                     }
+                    (Value::Repayment { account }, Op::Gt) if than == 0 => format!(
+                        "{} {}",
+                        account.name(),
+                        copy("has an unpaid amount due today", "今天到期且未还清")
+                    ),
                     (Value::Balance { account }, Op::Ne | Op::Gt)
                         if than == 0
                             && account.kind()

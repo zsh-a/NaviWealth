@@ -5,7 +5,7 @@ pub mod store;
 use crate::{
     account::{Account, AccountKind, defaults},
     assets,
-    currency::{Currency, FxRate},
+    currency::{Currency, FxRate, Reporting},
     journal::{Posting, Source, Transaction},
     money::Minor,
 };
@@ -120,13 +120,64 @@ pub fn suggested_name(preferred: &str, symbol: &str, existing: &[Security]) -> S
     base
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShareChange {
+    Split,
+    Consolidation,
+    Bonus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     Opening,
     Buy,
     Sell,
     Dividend,
+    Shares {
+        change: ShareChange,
+        /// The owner identified this same-day manual mark as being in old
+        /// units. A replacement price or a later quote uses the new units.
+        prior_price: Option<i64>,
+    },
 }
+
+impl From<ShareChange> for Kind {
+    fn from(change: ShareChange) -> Self {
+        Self::Shares {
+            change,
+            prior_price: None,
+        }
+    }
+}
+
 impl Kind {
+    pub fn changes_shares(self) -> bool {
+        matches!(self, Self::Shares { .. })
+    }
+
+    pub fn removes_shares(self) -> bool {
+        matches!(
+            self,
+            Self::Shares {
+                change: ShareChange::Consolidation,
+                ..
+            }
+        )
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Opening => "opening",
+            Self::Buy => "buy",
+            Self::Sell => "sell",
+            Self::Dividend => "dividend",
+            Self::Shares { change, .. } => match change {
+                ShareChange::Split => "split",
+                ShareChange::Consolidation => "consolidation",
+                ShareChange::Bonus => "bonus",
+            },
+        }
+    }
+
     /// Acquisition cost or net proceeds in native minor units, after fees.
     /// Share trades round the gross to a minor unit before applying the fee.
     pub fn settlement(
@@ -138,6 +189,15 @@ impl Kind {
     ) -> Result<Minor, Error> {
         if fee < 0 {
             return Err(Error::Invalid);
+        }
+        if let Self::Shares { prior_price, .. } = self {
+            return (quantity > 0
+                && price == 0
+                && amount == 0
+                && fee == 0
+                && prior_price.is_none_or(|p| p > 0))
+            .then_some(0)
+            .ok_or(Error::Invalid);
         }
         if self == Self::Dividend {
             return (quantity == 0 && price == 0 && amount > fee)
@@ -167,7 +227,9 @@ pub struct Trade {
     pub security: String,
     pub at: DateTime,
     pub kind: Kind,
-    /// Millionths of a share and millionths of the security currency per share.
+    /// Millionths of a share. For a split, consolidation or bonus this is
+    /// the absolute number of shares added or removed, not an acquisition.
+    /// Unit prices are in millionths of the security currency.
     pub quantity: i64,
     pub price: i64,
     /// Dividend cash in native minor units (zero for other kinds).
@@ -197,8 +259,21 @@ pub struct Position {
     pub dividends: Minor,
     pub value: Option<Minor>,
     pub quote: Option<Quote>,
+    /// Equivalent shares in the last observation’s units, until a new price arrives.
+    pub quote_quantity: Option<i64>,
 }
 impl Position {
+    /// Unit readout only. Total value uses the original quotation and the
+    /// equivalent quantity, without rounding the adjusted price first.
+    pub fn valuation_price(&self) -> Option<i64> {
+        let price = self.quote.as_ref()?.price;
+        match self.quote_quantity {
+            Some(n) if self.quantity > 0 => {
+                rounded(i128::from(price) * i128::from(n), i128::from(self.quantity)).ok()
+            }
+            _ => Some(price),
+        }
+    }
     pub fn unrealized(&self) -> Option<Minor> {
         self.value.and_then(|v| v.checked_sub(self.cost))
     }
@@ -301,23 +376,23 @@ pub fn replay(
     ordered.sort_by(|a, b| replay_order(a, b));
     let mut position = Position::default();
     let mut entries = Vec::new();
-    for t in ordered {
-        let (next, entry) = apply(security, &position, entries.is_empty(), t)?;
+    for (index, t) in ordered.into_iter().enumerate() {
+        let (next, entry) = apply(security, &position, index == 0, t)?;
         position = next;
-        entries.push(entry);
+        entries.extend(entry);
     }
     Ok((position, entries))
 }
 fn replay_order(a: &Trade, b: &Trade) -> std::cmp::Ordering {
     a.at.cmp(&b.at).then(a.id.cmp(&b.id))
 }
-/// The position after one more trade, and the journal entry it generates.
+/// A change in the number of units does not generate a cash or income entry.
 fn apply(
     security: &Security,
     position: &Position,
     first: bool,
     t: &Trade,
-) -> Result<(Position, Transaction), Error> {
+) -> Result<(Position, Option<Transaction>), Error> {
     let mut p = position.clone();
     if t.id.is_empty() {
         return Err(Error::Invalid);
@@ -371,6 +446,20 @@ fn apply(
             p.cost -= released;
             p.realized = p.realized.checked_add(gain).ok_or(Error::Overflow)?;
         }
+        Kind::Shares { .. } => {
+            if p.quantity == 0 || t.cash.is_some() {
+                return Err(Error::Invalid);
+            }
+            p.quantity = if t.kind.removes_shares() {
+                p.quantity
+                    .checked_sub(t.quantity)
+                    .filter(|n| *n > 0)
+                    .ok_or(Error::Invalid)?
+            } else {
+                p.quantity.checked_add(t.quantity).ok_or(Error::Overflow)?
+            };
+            return Ok((p, None));
+        }
         Kind::Dividend => {
             if p.quantity == 0 {
                 return Err(Error::Invalid);
@@ -398,7 +487,7 @@ fn apply(
         postings,
     };
     entry.validate().map_err(crate::repository::Error::from)?;
-    Ok((p, entry))
+    Ok((p, Some(entry)))
 }
 /// Market value of a quantity, unknown until a held security has a price.
 fn worth(quantity: i64, price: Option<i64>) -> Result<Option<Minor>, Error> {
@@ -410,30 +499,72 @@ fn worth(quantity: i64, price: Option<i64>) -> Result<Option<Minor>, Error> {
 
 /// One security moving forward in time. Each trade and price is read once, so
 /// a day costs only what changed since the previous one.
-struct Running<'a> {
+pub(crate) struct Running<'a> {
     security: &'a Security,
     trades: Vec<&'a Trade>,
     quotes: Vec<&'a Quote>,
     applied: usize,
     priced: usize,
     position: Position,
+    // Shares in the old quotation's units per current units. Never rewrite
+    // a manual or provider quotation to make a corporate action look like a trade.
+    basis: Option<(i64, i64)>,
 }
-impl Running<'_> {
+impl<'a> Running<'a> {
+    fn new(security: &'a Security, mut trades: Vec<&'a Trade>, mut quotes: Vec<&'a Quote>) -> Self {
+        trades.sort_by(|a, b| replay_order(a, b));
+        quotes.sort_by_key(|q| q.day);
+        Self {
+            security,
+            trades,
+            quotes,
+            applied: 0,
+            priced: 0,
+            position: Position::default(),
+            basis: None,
+        }
+    }
+    fn price_through(&mut self, day: Date) {
+        while let Some(quote) = self.quotes.get(self.priced).filter(|q| q.day <= day) {
+            self.position.quote = Some((*quote).clone());
+            self.basis = None;
+            self.priced += 1;
+        }
+    }
+    fn equivalent(&self) -> Result<i64, Error> {
+        let q = self.position.quantity;
+        self.basis.map_or(Ok(q), |(old, new)| {
+            rounded(i128::from(q) * i128::from(old), i128::from(new))
+        })
+    }
+    pub(crate) fn position(&self) -> &Position {
+        &self.position
+    }
     /// Value and cost at the end of `day`. Days must not go backwards.
-    fn on(&mut self, day: Date) -> Result<(Option<Minor>, Minor), Error> {
-        while let Some(t) = self.trades.get(self.applied).filter(|t| t.at.date() <= day) {
-            // A rejected trade stays next, so every later day reports it too.
-            self.position = apply(self.security, &self.position, self.applied == 0, t)?.0;
+    pub(crate) fn on(&mut self, day: Date) -> Result<(Option<Minor>, Minor), Error> {
+        while let Some(&t) = self.trades.get(self.applied).filter(|t| t.at.date() <= day) {
+            // Exchange closes are in post-action units. A same-day manual
+            // observation can predate the adjustment; match its exact value.
+            self.price_through(t.at.date());
+            let next = apply(self.security, &self.position, self.applied == 0, t)?.0;
+            if let Kind::Shares { prior_price, .. } = t.kind
+                && let Some(q) = &self.position.quote
+                && (q.day < t.at.date() || prior_price == Some(q.price))
+            {
+                self.basis = Some((self.equivalent()?, next.quantity));
+            }
+            self.position = next;
             self.applied += 1;
         }
-        self.priced += self.quotes[self.priced..]
-            .iter()
-            .take_while(|q| q.day <= day)
-            .count();
-        let price = self.priced.checked_sub(1).map(|i| self.quotes[i].price);
-        Ok((worth(self.position.quantity, price)?, self.position.cost))
+        self.price_through(day);
+        let quantity = self.equivalent()?;
+        let p = &mut self.position;
+        p.quote_quantity = (self.basis.is_some() && p.quantity > 0).then_some(quantity);
+        p.value = worth(quantity, p.quote.as_ref().map(|q| q.price))?;
+        Ok((p.value, p.cost))
     }
 }
+
 fn cash(t: &Trade, currency: Currency) -> Result<Account, Error> {
     t.cash
         .as_ref()
@@ -487,19 +618,11 @@ impl Book {
         self.securities
             .iter()
             .map(|security| {
-                let mut trades = trades.remove(security.id.as_str()).unwrap_or_default();
-                trades.sort_by(|a, b| replay_order(a, b));
-                // A stable sort keeps the last quote on same-day ties, as in position().
-                let mut quotes = quotes.remove(security.id.as_str()).unwrap_or_default();
-                quotes.sort_by_key(|q| q.day);
-                Running {
+                Running::new(
                     security,
-                    trades,
-                    quotes,
-                    applied: 0,
-                    priced: 0,
-                    position: Position::default(),
-                }
+                    trades.remove(security.id.as_str()).unwrap_or_default(),
+                    quotes.remove(security.id.as_str()).unwrap_or_default(),
+                )
             })
             .collect()
     }
@@ -516,16 +639,23 @@ impl Book {
         prices
     }
 
+    pub(crate) fn series<'a>(&'a self, security: &'a Security) -> Running<'a> {
+        Running::new(
+            security,
+            self.trades
+                .iter()
+                .filter(|t| t.security == security.id)
+                .collect(),
+            self.quotes
+                .iter()
+                .filter(|q| q.security == security.id)
+                .collect(),
+        )
+    }
     pub fn position(&self, security: &Security, day: Date) -> Result<Position, Error> {
-        let (mut p, _) = replay(security, &self.trades, day)?;
-        p.quote = self
-            .quotes
-            .iter()
-            .filter(|q| q.security == security.id && q.day <= day)
-            .max_by_key(|q| q.day)
-            .cloned();
-        p.value = worth(p.quantity, p.quote.as_ref().map(|q| q.price))?;
-        Ok(p)
+        let mut running = self.series(security);
+        running.on(day)?;
+        Ok(running.position)
     }
     /// Daily valuations start at the first journal entry, using only information
     /// available on each day. A failure on one day preserves the other dates.
@@ -536,7 +666,7 @@ impl Book {
         first: Date,
         last: Date,
     ) -> Vec<(Date, Result<ValuedOverview, Error>)> {
-        self.valuation_range_until(entries, rates, first, last, || false)
+        self.valuation_range_until(entries, Reporting::cny(rates), first, last, || false)
             .expect("uninterrupted valuation")
     }
 
@@ -545,7 +675,7 @@ impl Book {
     pub fn valuation_range_until(
         &self,
         entries: &[Transaction],
-        rates: &[crate::currency::FxRate],
+        report: Reporting<'_>,
         first: Date,
         last: Date,
         cancelled: impl Fn() -> bool,
@@ -595,7 +725,7 @@ impl Book {
             }
             changes.entry(quote.day.max(start)).or_default();
         }
-        for rate in rates.iter().filter(|r| r.day <= last && r.rate > 0) {
+        for rate in report.rates.iter().filter(|r| r.day <= last && r.rate > 0) {
             if cancelled() {
                 return None;
             }
@@ -635,7 +765,17 @@ impl Book {
                         .iter_mut()
                         .map(|holding| Ok((holding.security, holding.on(day)?)))
                         .collect::<Result<Vec<_>, _>>()
-                        .and_then(|marks| value_balances(balances.balances(), day, &fx, marks))
+                        .and_then(|marks| {
+                            value_balances(
+                                balances.balances(),
+                                day,
+                                Reporting {
+                                    unit: report.unit,
+                                    rates: &fx,
+                                },
+                                marks,
+                            )
+                        })
                         .inspect(|value| previous = Some(value.clone())),
                 };
                 Some((day, value))
@@ -651,6 +791,15 @@ impl Book {
         day: Date,
         rates: &[crate::currency::FxRate],
     ) -> Result<ValuedOverview, Error> {
+        self.overview_in(entries, day, Reporting::cny(rates))
+    }
+
+    pub fn overview_in(
+        &self,
+        entries: &[Transaction],
+        day: Date,
+        report: Reporting<'_>,
+    ) -> Result<ValuedOverview, Error> {
         let balances = crate::journal::balances(entries.iter().filter(|t| t.at.date() <= day));
         let marks = self
             .securities
@@ -660,7 +809,7 @@ impl Book {
                 Ok((security, (p.value, p.cost)))
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        value_balances(balances, day, rates, marks)
+        value_balances(balances, day, report, marks)
     }
 }
 
@@ -668,7 +817,7 @@ impl Book {
 fn value_balances(
     mut balances: BTreeMap<Account, Minor>,
     day: Date,
-    rates: &[FxRate],
+    report: Reporting<'_>,
     marks: Vec<(&Security, (Option<Minor>, Minor))>,
 ) -> Result<ValuedOverview, Error> {
     for (security, (value, cost)) in marks {
@@ -694,16 +843,18 @@ fn value_balances(
         if a == 0 && d == 0 {
             continue;
         }
-        let Some(rate) = crate::currency::rate_in(rates, currency, day) else {
-            missing.push(currency);
-            continue;
+        let rate = match report.rate(currency, day) {
+            Ok(rate) => rate,
+            Err(code) => {
+                if !missing.contains(&code) {
+                    missing.push(code);
+                }
+                continue;
+            }
         };
         let convert = |v| {
-            crate::currency::convert_to_cny(
-                i64::try_from(v).map_err(|_| Error::Overflow)?,
-                rate.rate,
-            )
-            .map_err(|_| Error::Overflow)
+            rate.convert(i64::try_from(v).map_err(|_| Error::Overflow)?)
+                .map_err(|_| Error::Overflow)
         };
         assets += i128::from(convert(a)?);
         debt += i128::from(convert(d)?);

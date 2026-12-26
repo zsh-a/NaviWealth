@@ -1,4 +1,4 @@
-//! A local expense draft. The host, not the caller, chooses the defaults,
+//! A local expense or transfer draft. The host, not the caller, chooses the defaults,
 //! checks the live ledger and performs the confirmed write.
 use std::rc::Rc;
 
@@ -26,11 +26,23 @@ use crate::{
     },
 };
 
-pub(crate) fn quick_expense_sheet(day: Day, closed: impl Fn() + 'static) -> impl IntoElement {
+pub(crate) enum QuickEntry {
+    Expense(Day),
+    Transfer(Option<Account>),
+}
+
+pub(crate) fn quick_entry_sheet(
+    entry: QuickEntry,
+    closed: impl Fn() + 'static,
+) -> impl IntoElement {
     let open = signal(true);
+    let (kind, day, source) = match entry {
+        QuickEntry::Expense(day) => (Kind::Expense, day, None),
+        QuickEntry::Transfer(source) => (Kind::Transfer, clock::today(), source),
+    };
     retained_after_close(
         move || open.get().then_some(()),
-        move |_| draft(open, day).into_element(),
+        move |_| draft(open, day, kind, source.clone()).into_element(),
         closed,
     )
 }
@@ -51,17 +63,30 @@ fn similar(entry: &Transaction, saved: &[Transaction]) -> bool {
     })
 }
 
-fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
+fn draft(open: Signal<bool>, day: Day, kind: Kind, source: Option<Account>) -> impl IntoElement {
+    let transfer = kind == Kind::Transfer;
     let accounts = daily_accounts();
     let defaults = settings::current().ledger;
-    let own = defaults
-        .own
-        .and_then(|id| Account::parse(&id).ok())
-        .filter(|a| accounts.contains(a))
+    let known = |id: Option<String>| {
+        id.and_then(|id| Account::parse(&id).ok())
+            .filter(|a| accounts.contains(a))
+    };
+    let own = source
+        .or_else(|| known(defaults.own))
         .or_else(|| (accounts.len() == 1).then(|| accounts[0].clone()));
-    let new_cash = accounts
-        .is_empty()
-        .then(|| signal(copy("Cash", "现金").to_owned()));
+    let other = if transfer {
+        known(defaults.other)
+            .filter(|a| Some(a) != own.as_ref())
+            .or_else(|| {
+                (accounts.len() == 2 && own.is_some())
+                    .then(|| accounts.iter().find(|a| Some(*a) != own.as_ref()).cloned())
+                    .flatten()
+            })
+    } else {
+        None
+    };
+    let new_cash =
+        (!transfer && accounts.is_empty()).then(|| signal(copy("Cash", "现金").to_owned()));
     let category = defaults
         .expense
         .and_then(|id| Account::parse(&id).ok())
@@ -69,7 +94,7 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
         .unwrap_or_else(defaults::other_expense);
     let (hour, minute) = clock::hour_minute(clock::now_ms());
     let form = Form {
-        kind: signal(Kind::Expense),
+        kind: signal(kind),
         amount: signal(String::new()),
         received: signal(String::new()),
         day: signal(day.to_string()),
@@ -80,7 +105,7 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
             },
             None => Own::new(own),
         },
-        other: Own::new(None),
+        other: Own::new(other),
         category: signal(category.to_string()),
         payee: signal(String::new()),
         memo: signal(String::new()),
@@ -138,7 +163,15 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
         } else if !daily_accounts().contains(&account) {
             return Err(s().error_account);
         }
-        if !duplicate() && similar(&entry, &finance::transactions_snapshot()) {
+        if transfer
+            && !form
+                .other
+                .account()
+                .is_some_and(|to| to != account && daily_accounts().contains(&to))
+        {
+            return Err(s().error_transfer);
+        }
+        if !transfer && !duplicate() && similar(&entry, &finance::transactions_snapshot()) {
             notice.set(Some((
                 copy(
                     "Same day, account and amount as another expense. Save both?",
@@ -152,11 +185,19 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
         finance::save(entry.clone()).map_err(|_| s().error_transaction_storage)?;
         settings::edit_or_notify(|settings| {
             settings.ledger.own = Some(account.to_string());
-            settings.ledger.expense = Some(form.category.get_untracked());
+            if transfer {
+                settings.ledger.other = Some(form.other.selected.get_untracked());
+            } else {
+                settings.ledger.expense = Some(form.category.get_untracked());
+            }
         });
         close();
         show_toast(
-            copy("Expense saved", "已记下支出"),
+            if transfer {
+                copy("Transfer saved", "已记录转账")
+            } else {
+                copy("Expense saved", "已记下支出")
+            },
             Some((
                 s().undo.into(),
                 Rc::new(move || {
@@ -189,10 +230,13 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
     let header = navigable_header(
         move || {
             match panel.get() {
+                Panel::Own if transfer => s().from_account,
+                Panel::Other => s().to_account,
                 Panel::Own => s().own_account,
                 Panel::Category => s().category,
                 Panel::Date => s().transaction_date,
                 Panel::Details => s().transaction_details,
+                _ if transfer => s().transfer,
                 _ => copy("Quick expense", "快捷支出"),
             }
             .into()
@@ -205,7 +249,9 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
     let body = dynamic(move || {
         let selected = panel.get();
         untracked(|| match selected {
-            Panel::Own => accounts_panel(form, panel, false).into_element(),
+            Panel::Own | Panel::Other => {
+                accounts_panel(form, panel, selected == Panel::Other).into_element()
+            }
             Panel::Category => category_panel(form, panel).into_element(),
             Panel::Date => calendar.body().into_element(),
             Panel::Details => details_panel(form).into_element(),
@@ -241,7 +287,9 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
                     .child(
                         Btn::primary()
                             .label(move || {
-                                if duplicate() {
+                                if transfer {
+                                    copy("Save transfer", "保存转账")
+                                } else if duplicate() {
                                     copy("Save as another expense", "仍记为另一笔")
                                 } else {
                                     s().save_transaction
@@ -249,7 +297,18 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
                                 .into()
                             })
                             .disabled(move || {
-                                asking.get() || form.amount.with(|value| value.trim().is_empty())
+                                asking.get()
+                                    || form.amount.with(|value| value.trim().is_empty())
+                                    || transfer
+                                        && !form
+                                            .own
+                                            .account()
+                                            .zip(form.other.account())
+                                            .is_some_and(|(a, b)| {
+                                                a != b
+                                                    && (a.currency() == b.currency()
+                                                        || !form.received.get().is_empty())
+                                            })
                             })
                             .on_save(save),
                     )
@@ -260,7 +319,7 @@ fn draft(open: Signal<bool>, day: Day) -> impl IntoElement {
         cancel,
         move || match panel.get() {
             Panel::Date => SheetMode::Detail,
-            Panel::Own | Panel::Category => SheetMode::Editor,
+            Panel::Own | Panel::Other | Panel::Category => SheetMode::Editor,
             _ => SheetMode::Compact,
         },
         header,

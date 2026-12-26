@@ -414,6 +414,12 @@ pub(super) fn assemble(
         .find(|m| m.role == Role::User)
         .ok_or("owner_message_missing")?;
     context["selected_view"] = json!(owner.lens.as_ref().or_else(|| owner.references.first()));
+    if let Some(lens) = owner.lens.as_ref()
+        && lens.asset_question().is_some()
+    {
+        context["selected_view"]["read"] =
+            json!({"name":"summarize_finances","arguments":{"use_selection":true}});
+    }
     if !owner.references.is_empty() {
         context["quoted_local_references"] = json!(owner.references);
     }

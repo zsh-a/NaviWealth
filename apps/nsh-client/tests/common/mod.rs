@@ -477,11 +477,15 @@ pub fn comparison_date(day: jiff::civil::Date, end: jiff::civil::Date) -> String
 }
 
 pub fn history_interval(from: jiff::civil::Date, to: jiff::civil::Date) -> String {
-    format!(
-        "{} – {}",
-        comparison_date(from, to),
-        to.strftime("%b %-d, %Y")
-    )
+    if from == to {
+        return to.strftime("%b %-d, %Y").to_string();
+    }
+    let end = if from.year() == to.year() && from.month() == to.month() {
+        "%-d, %Y"
+    } else {
+        "%b %-d, %Y"
+    };
+    format!("{} – {}", comparison_date(from, to), to.strftime(end))
 }
 
 pub fn today() -> Day {

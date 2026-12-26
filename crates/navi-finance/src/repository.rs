@@ -33,6 +33,7 @@ pub const TABLES: &[TableSpec] = &[
     TableSpec::portable("finance_budget", "id,monthly_minor"),
     TableSpec::portable("finance_accounts", "name,purpose"),
     TableSpec::portable("finance_archived_accounts", "account"),
+    TableSpec::portable("finance_account_plans", "account, funding, terms"),
     TableSpec::portable(
         "finance_transactions",
         "id, at, payee, note, source, source_provider, source_id, expense_type, category_corrected, original_at, time_unknown",
@@ -378,6 +379,8 @@ pub fn rename_account(
         params![new.as_str(), old.as_str()],
     )?;
     for (table, column) in [
+        ("finance_account_plans", "account"),
+        ("finance_account_plans", "funding"),
         ("finance_postings", "account"),
         ("finance_mapping_rules", "account"),
         ("finance_balance_checks", "account"),
@@ -394,7 +397,7 @@ pub fn rename_account(
     Ok(())
 }
 
-fn account(text: &str) -> Result<Account, Error> {
+pub(crate) fn account(text: &str) -> Result<Account, Error> {
     let account = Account::parse(text).map_err(|_| Error::Invalid("account"))?;
     if account.as_str() != text {
         return Err(Error::Invalid("noncanonical account"));
@@ -989,6 +992,7 @@ pub fn validated_ledger(
 ) -> Result<(Vec<Transaction>, crate::holdings::Book), Error> {
     let entries = transactions(connection)?;
     account_purposes(connection)?;
+    crate::plans::load(connection)?;
     crate::currency::validate(connection).map_err(|_| Error::Invalid("exchange rate"))?;
     crate::history::validate(connection).map_err(|_| Error::Invalid("price history"))?;
     crate::valuation::validate(connection).map_err(|_| Error::Invalid("valuation snapshots"))?;

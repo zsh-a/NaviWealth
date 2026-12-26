@@ -338,6 +338,9 @@ impl Context {
                     .iter()
                     .find(|t| t.id == *id)
                     .ok_or("unknown_trade")?;
+                if trade.kind.changes_shares() {
+                    return Err("edit_share_adjustment_in_holding".into());
+                }
                 if matches!(intent, Intent::Delete { .. })
                     && !attachments::current("transaction", &format!("trade:{id}")).is_empty()
                 {

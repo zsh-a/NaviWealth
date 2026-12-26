@@ -77,6 +77,7 @@ fn can_backfill(
 
 struct AccountInputs {
     account: Account,
+    plan: Option<navi_finance::plans::Plan>,
     day: Date,
     entries: Arc<Vec<Transaction>>,
     checks: Arc<Vec<BalanceCheck>>,
@@ -99,6 +100,15 @@ impl AccountInputs {
             lang: crate::i18n::s().lang,
             archived: finance::archived_accounts().contains(&account),
             purpose: finance::account_purpose(&account),
+            plan: finance::plans_snapshot()
+                .get(&account)
+                .cloned()
+                .map(|mut p| {
+                    p.funding = p
+                        .funding
+                        .filter(|a| !finance::archived_accounts().contains(a));
+                    p
+                }),
             account,
         })
     }
@@ -135,6 +145,7 @@ fn project(
 ) -> Result<AccountDetailResult, String> {
     let AccountInputs {
         account,
+        plan,
         day,
         entries,
         checks,
@@ -210,7 +221,30 @@ fn project(
             })
         },
     )?;
+    let plan = plan.and_then(|p| match p.terms {
+        navi_finance::plans::Terms::Reserve { minor } => {
+            Some(navi_extensions::AccountPlan::Reserve {
+                minor: minor.to_string(),
+            })
+        }
+        _ => {
+            let due = p.due(&account, &entries, &checks, day)?;
+            Some(navi_extensions::AccountPlan::Repayment {
+                due: due.day.to_string(),
+                statement: due.statement.map(|d| d.to_string()),
+                installments: due.installments,
+                funding: p.funding.map(|a| a.name().to_owned()),
+                payment: due.amounts.map(|p| navi_extensions::AccountPayment {
+                    billed: p.billed.to_string(),
+                    paid: p.paid.to_string(),
+                    principal: p.principal.to_string(),
+                    interest: p.interest.to_string(),
+                }),
+            })
+        }
+    });
     Ok(AccountDetailResult {
+        plan,
         day: day.to_string(),
         account: super::portfolio::account_row(
             &account,
@@ -277,6 +311,27 @@ pub(crate) fn action(id: &str, action: &AccountAction) -> Result<(), String> {
         AccountAction::EditAccount {} => task(AccountTask::EditAccount {
             proposed_name: None,
         }),
+        AccountAction::ManagePlan {} => {
+            active()?;
+            task(AccountTask::ManagePlan);
+        }
+        AccountAction::PlanReminder {} => {
+            active()?;
+            if !finance::plans_snapshot().get(&account).is_some_and(|p| {
+                matches!(
+                    p.terms,
+                    navi_finance::plans::Terms::Card { .. }
+                        | navi_finance::plans::Terms::Loan { .. }
+                )
+            }) {
+                return Err("No repayment plan for this account".into());
+            }
+            crate::features::reminders::ui::repayment(account);
+        }
+        AccountAction::Transfer {} => {
+            active()?;
+            crate::shell::actions::transfer(Some(account));
+        }
         AccountAction::Record {} => {
             active()?;
             crate::shell::actions::record_for_account(account)?;

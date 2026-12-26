@@ -1,4 +1,4 @@
-import { Caption, HistoryDisclosure, InfoRow, Stack } from "naviwealth-sdk/assets/ui";
+import { ActionRow, Caption, HistoryDisclosure, InfoRow, Stack } from "naviwealth-sdk/assets/ui";
 import { ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
@@ -31,11 +31,11 @@ function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
   const index = () =>
     Math.max(
       0,
-      props.data.comparisons.findIndex(([label]) => label === selected()),
+      props.data.comparisons.findIndex(([, , id]) => id === selected()),
     );
   const benchmark = () => props.data.comparisons[index()];
   const key = computed(() =>
-    JSON.stringify([props.data.series[0][0], props.data.series.at(-1)?.[0], benchmark()?.[0]]),
+    JSON.stringify([props.data.series[0][0], props.data.series.at(-1)?.[0], benchmark()?.[2]]),
   );
   const cursor = seriesSelection<Inspection | null>(key, null);
   const reading = computed(
@@ -124,7 +124,7 @@ function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
       </View>
       <View style={{ marginHorizontal: -6 }}>
         <InteractiveTrend
-          label={tr("组合与同期单价涨跌")}
+          label={benchmark() ? tr("组合与同期单价涨跌") : tr("时间加权收益率")}
           sparse
           compact
           height={168}
@@ -152,7 +152,7 @@ function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
                 if (i() !== index()) {
                   selectionHaptic();
                 }
-                selected.set(item()[0]);
+                props.state.compare(item()[2]);
                 picking.set(false);
               }}
             />
@@ -165,7 +165,12 @@ function ComparisonPlot(props: { data: Performance; state: AnalysisState }) {
 
 type Performance = NonNullable<NaviExtension.AssetHistoryBreakdownResult["performance"]>;
 
-function ProfitRows(props: { rows: [string, string][]; total: string }) {
+function ProfitRows(props: {
+  openHolding: (id: string) => void;
+  currency: string;
+  rows: Performance["contributors"];
+  total: string;
+}) {
   const rows = computed(() => {
     const values = props.rows.slice().sort((a, b) => {
       const diff = magnitude(b[1]) - magnitude(a[1]);
@@ -173,7 +178,7 @@ function ProfitRows(props: { rows: [string, string][]; total: string }) {
     });
     const remainder = values.reduce((n, [, v]) => n - BigInt(v), BigInt(props.total));
     if (remainder !== 0n) {
-      values.push([tr("其余标的合计"), String(remainder)]);
+      values.push([tr("其余标的合计"), String(remainder), ""]);
     }
     return values;
   });
@@ -181,7 +186,16 @@ function ProfitRows(props: { rows: [string, string][]; total: string }) {
   return (
     <Stack gap={0}>
       <Each of={rows()} key={(r, i) => `${i}:${r[0]}`}>
-        {(row) => <Contribution label={row()[0]} minor={row()[1]} peak={scale()} />}
+        {(row) => (
+          <Contribution
+            run={row()[2] ? () => props.openHolding(row()[2]) : undefined}
+            id={`performance-holding-${row()[2]}`}
+            currency={props.currency}
+            label={row()[0]}
+            minor={row()[1]}
+            peak={scale()}
+          />
+        )}
       </Each>
     </Stack>
   );
@@ -203,6 +217,9 @@ function calendarSummary(data: Performance) {
 }
 
 function ProfitCalendar(props: {
+  openHolding: (id: string) => void;
+  openDay: (day: string) => void;
+  currency: string;
   state: AnalysisState;
   data: Performance;
   from: string;
@@ -235,7 +252,7 @@ function ProfitCalendar(props: {
           day,
           value: amount === 0n ? 0 : 25 + Number((magnitude(row.profit_minor) * 75n) / peak),
           tone: tone(amount),
-          label: displayAmount(row.profit_minor, "CNY", true),
+          label: displayAmount(row.profit_minor, props.currency, true),
         });
       }
     }
@@ -257,7 +274,7 @@ function ProfitCalendar(props: {
           >
             <DesignText variant="headline">{civilDate(row().day)}</DesignText>
             <DesignText numeric variant="title" tone={tone(row().profit_minor)}>
-              {displayAmount(row().profit_minor, "CNY", true)}
+              {displayAmount(row().profit_minor, props.currency, true)}
             </DesignText>
           </View>
         )}
@@ -278,12 +295,32 @@ function ProfitCalendar(props: {
       />
       <If when={current()}>
         {(row) => (
-          <If
-            when={row().leaders.length === 1 && row().leaders[0][1] === row().profit_minor}
-            else={<ProfitRows total={row().profit_minor} rows={row().leaders} />}
-          >
-            <Caption text={row().leaders[0]?.[0] ?? ""} />
-          </If>
+          <Stack gap={0}>
+            <If
+              when={row().leaders.length === 1 && row().leaders[0][1] === row().profit_minor}
+              else={
+                <ProfitRows
+                  openHolding={props.openHolding}
+                  currency={props.currency}
+                  total={row().profit_minor}
+                  rows={row().leaders}
+                />
+              }
+            >
+              <ActionRow
+                id="profit-leader"
+                label={row().leaders[0]?.[0] ?? ""}
+                run={() => props.openHolding(row().leaders[0][2])}
+              />
+            </If>
+            <If when={row().traded}>
+              <ActionRow
+                label={tr("当日交易")}
+                id="profit-trades"
+                run={() => props.openDay(row().day)}
+              />
+            </If>
+          </Stack>
         )}
       </If>
     </Stack>
@@ -291,6 +328,9 @@ function ProfitCalendar(props: {
 }
 
 export function PerformanceDetails(props: {
+  openHolding: (id: string) => void;
+  openDay: (day: string) => void;
+  currency: string;
   historical?: string;
   reset?: () => void;
   state: AnalysisState;
@@ -311,7 +351,7 @@ export function PerformanceDetails(props: {
   });
   const leader = computed(() => {
     const rows = props.data.contributors;
-    const first = rows.reduce<[string, string] | undefined>(
+    const first = rows.reduce<Performance["contributors"][number] | undefined>(
       (best, row) => (!best || magnitude(row[1]) > magnitude(best[1]) ? row : best),
       undefined,
     );
@@ -322,7 +362,7 @@ export function PerformanceDetails(props: {
     if (name.length > 16) {
       return undefined;
     }
-    const summary = `${name}  ${displayAmount(first[1], "CNY", true)}`;
+    const summary = `${name}  ${displayAmount(first[1], props.currency, true)}`;
     return (rows.length === 1 && first[1] === props.data.profit_minor) ||
       summary.length > 23 ||
       windowSize().width / fontScale() < 360
@@ -371,7 +411,7 @@ export function PerformanceDetails(props: {
         </View>
         <View style={change.style}>
           <DesignText fit numeric variant="display" tone={movement(props.data.profit_minor)}>
-            {displayAmount(props.data.profit_minor, "CNY", true)}
+            {displayAmount(props.data.profit_minor, props.currency, true)}
           </DesignText>
         </View>
         <If
@@ -398,7 +438,12 @@ export function PerformanceDetails(props: {
                 when={props.data.contributors.length > 0}
                 else={<Caption text={tr("区间内没有盈亏变动")} />}
               >
-                <ProfitRows total={props.data.profit_minor} rows={props.data.contributors} />
+                <ProfitRows
+                  openHolding={props.openHolding}
+                  currency={props.currency}
+                  total={props.data.profit_minor}
+                  rows={props.data.contributors}
+                />
               </If>
             </Stack>
           </If>
@@ -413,6 +458,9 @@ export function PerformanceDetails(props: {
           >
             <If when={open() === "days"}>
               <ProfitCalendar
+                openHolding={props.openHolding}
+                openDay={props.openDay}
+                currency={props.currency}
                 state={props.state}
                 data={props.data}
                 from={props.from}
@@ -429,7 +477,7 @@ export function PerformanceDetails(props: {
         >
           <InfoRow
             label={tr("净投入")}
-            value={displayAmount(props.data.net_flow_minor, "CNY", true)}
+            value={displayAmount(props.data.net_flow_minor, props.currency, true)}
           />
           <InfoRow label={tr("最大回撤")} value={percentTenths(props.data.drawdown_tenths)} />
           <InfoRow
@@ -444,7 +492,14 @@ export function PerformanceDetails(props: {
           <If when={props.data.largest.length > 1}>
             <DesignText variant="headline">{tr("期末集中度")}</DesignText>
             <Each of={props.data.largest} key={(r, i) => `${i}:${r[0]}`}>
-              {(row) => <InfoRow label={row()[0]} value={share(row()[1])} />}
+              {(row) => (
+                <ActionRow
+                  id={`largest-${row()[2]}`}
+                  label={row()[0]}
+                  value={share(row()[1])}
+                  run={() => props.openHolding(row()[2])}
+                />
+              )}
             </Each>
           </If>
           <HistoryDisclosure
@@ -456,7 +511,7 @@ export function PerformanceDetails(props: {
             <Caption text={interval(props.from, props.to)} />
             <Caption text={tr("组合曲线为时间加权收益率，区间盈亏包含汇率影响。")} />
             <If when={props.data.comparisons.length > 0}>
-              <Caption text={tr("同期单价涨跌 · 折合人民币，未复权")} />
+              <Caption text={tr("同期单价涨跌 · %{unit}，未复权", { unit: props.currency })} />
             </If>
             <If when={props.data.largest.length > 1}>
               <Caption text={tr("按期末证券市值计算，列出占比最高的三项。")} />

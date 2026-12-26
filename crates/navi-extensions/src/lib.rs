@@ -31,7 +31,7 @@ mod valuation;
 
 pub use account_detail::{
     AccountAction, AccountActivity, AccountBalancePoint, AccountCheck, AccountCheckCorrection,
-    AccountDetailResult, AccountOpening,
+    AccountDetailResult, AccountOpening, AccountPayment, AccountPlan,
 };
 pub use actions::{
     ControlValue, EnrichmentInput, EnrichmentOutput, EnrichmentSuggestion, HookInput, HookOutput,
@@ -42,13 +42,13 @@ pub use agent_context::{AgentContext, AgentContextKind, MAX_AGENT_CONTEXTS, MAX_
 pub use asset_history::{
     AssetArchiveKind, AssetArchiveResult, AssetArchiveRow, AssetHistoryAction,
     AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap, AssetHistoryPeriod,
-    AssetHistoryResult, DailyProfit, InvestmentPerformance, asset_history_cursor,
-    asset_history_params,
+    AssetHistoryResult, AssetRange, DailyProfit, HistorySource, InvestmentPerformance,
+    asset_history_cursor, asset_history_params,
 };
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
 pub use effects::{
-    AssetTool, Command, HealthResult, HoldingOrder, Query, QueryKind, SpendingCategory,
-    SpendingResult, WatchTarget,
+    AssetQuestion, AssetTool, Command, HealthResult, HoldingMetric, HoldingOrder, Query, QueryKind,
+    SpendingCategory, SpendingResult, WatchTarget,
 };
 pub use file_task::{FileTask, MAX_FILE_TASKS, MAX_TEXT_FILE_BYTES, TextFile};
 pub use foreground::{
@@ -92,10 +92,12 @@ pub use package::{
     MAX_PACKAGE_BYTES, ModuleSource, Package, build_package, newer, package_version,
 };
 pub use portfolio::{
+    AllocationGroup, AssetDirectoryResult, AssetDirectoryRow, AssetFilter, AssetIssue, AssetKind,
     MAX_PORTFOLIO_RESULT_BYTES, MAX_PORTFOLIO_WATCHLIST, Page, PageRequest, PortfolioAccount,
     PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioClose, PortfolioComparison,
-    PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult, PortfolioHolding,
-    PortfolioQuoteRefresh, PortfolioResult, PortfolioSubtotal,
+    PortfolioDimension, PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult,
+    PortfolioHolding, PortfolioLiquidity, PortfolioMetrics, PortfolioQuoteRefresh, PortfolioResult,
+    PortfolioSubtotal,
 };
 pub use private_data::{
     MAX_PRIVATE_BYTES, MAX_PRIVATE_OPERATIONS, MAX_PRIVATE_ROW_BYTES, MAX_PRIVATE_ROWS,
@@ -135,8 +137,9 @@ pub use service::{
 };
 pub use slot::Slot;
 pub use snapshot::{
-    SnapshotBalance, SnapshotDetailResult, SnapshotGap, SnapshotHistoryResult, SnapshotHolding,
-    SnapshotPoint, SnapshotRate, SnapshotSummary,
+    SnapshotBalance, SnapshotDelta, SnapshotDetailResult, SnapshotDiffResult, SnapshotField,
+    SnapshotGap, SnapshotHistoryResult, SnapshotHolding, SnapshotPoint, SnapshotRate,
+    SnapshotSummary,
 };
 pub use source_task::{
     MAX_SOURCE_HITS, MAX_SOURCE_RESULT_BYTES, MAX_SOURCE_TASKS, SearchHit, SourceInput, SourceKind,

@@ -292,10 +292,12 @@ pub fn remove_trade_in_transaction(tx: &SqlTransaction<'_>, id: &str) -> Result<
         .find(|t| t.id == id)
         .ok_or(Error::Missing)?;
     tx.execute("DELETE FROM finance_trades WHERE id=?1", [id])?;
-    tx.execute(
-        "DELETE FROM finance_transactions WHERE id=?1",
-        [format!("trade:{id}")],
-    )?;
+    if !trade.kind.changes_shares() {
+        tx.execute(
+            "DELETE FROM finance_transactions WHERE id=?1",
+            [format!("trade:{id}")],
+        )?;
+    }
     let book = load(tx)?;
     let s = book
         .securities
@@ -330,7 +332,9 @@ pub fn update_trade_in_transaction(
         .iter()
         .find(|t| t.id == trade.id)
         .ok_or(Error::Missing)?;
-    if existing.security != trade.security {
+    if existing.security != trade.security
+        || existing.kind.changes_shares() != trade.kind.changes_shares()
+    {
         return Err(Error::Invalid);
     }
     if let Some(cash) = &trade.cash {

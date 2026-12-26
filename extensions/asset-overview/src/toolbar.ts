@@ -56,9 +56,13 @@ export function assetTools(
   data: Portfolio | undefined,
   convention?: ActionProps,
   ask?: ActionProps,
+  search?: () => void,
 ): ToolbarItem {
   const hasAssets = data && !emptyPortfolio(data);
   const tools: ActionProps[] = [];
+  if (search) {
+    tools.push({ label: tr("搜索资产"), icon: "search", id: "search-assets", run: search });
+  }
   if (hasAssets) {
     tools.push(
       {

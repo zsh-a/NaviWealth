@@ -3,7 +3,7 @@ use jiff::civil::Date;
 use navi_finance::{
     account::{Account, AccountKind},
     assets,
-    currency::{self, Currency, FxRate},
+    currency::{Currency, FxRate, Reporting},
     holdings::{Book, Position, Security},
     journal::{self, Transaction},
     repository::BalanceCheck,
@@ -19,7 +19,7 @@ pub(crate) struct Excluded {
 
 #[derive(Default, PartialEq, Clone)]
 pub(crate) struct GroupSubtotal {
-    pub cny_total: i64,
+    pub total_minor: i64,
     pub has_included: bool,
     pub excluded_currencies: Vec<Currency>,
 }
@@ -40,7 +40,7 @@ pub(crate) struct Overview {
 }
 
 /// Native account-list visibility and value order are shared with the
-/// paged Assets extension; missing FX retains native rank as before.
+/// paged Assets extension; unknown converted values rank last.
 pub(crate) fn displayed_account(
     account: &Account,
     archived: &[Account],
@@ -50,17 +50,18 @@ pub(crate) fn displayed_account(
         && (!archived.contains(account)
             || balances.get(account).is_some_and(|balance| *balance != 0))
 }
-fn rank_value(native: i64, currency: Currency, rates: &[FxRate], day: Date) -> i64 {
-    currency::rate_in(rates, currency, day)
-        .and_then(|rate| currency::convert_to_cny(native, rate.rate).ok())
-        .unwrap_or(native)
+fn rank_value(native: i64, currency: Currency, report: Reporting<'_>, day: Date) -> Option<i64> {
+    report
+        .rate(currency, day)
+        .ok()
+        .and_then(|rate| rate.convert(native).ok())
 }
 pub(crate) fn ranked_accounts<'a>(
     kind: AccountKind,
     accounts: &'a [Account],
     archived: &[Account],
     balances: &BTreeMap<Account, i64>,
-    rates: &[FxRate],
+    report: Reporting<'_>,
     day: Date,
 ) -> Vec<&'a Account> {
     let mut own = accounts
@@ -71,53 +72,12 @@ pub(crate) fn ranked_accounts<'a>(
         let native = assets::displayed(account, balances.get(account).copied().unwrap_or(0));
         (
             archived.contains(account),
-            Reverse(rank_value(native, account.currency(), rates, day)),
+            Reverse(rank_value(native, account.currency(), report, day)),
             account.name().to_owned(),
             account.as_str().to_owned(),
         )
     });
     own
-}
-
-/// Latest actual observation through this valuation day (future checks
-/// cannot turn an otherwise unused account into an observed zero).
-pub(crate) fn checked_days(checks: &[BalanceCheck], day: Date) -> BTreeMap<&Account, Date> {
-    checks.iter().filter(|check| check.day <= day).fold(
-        BTreeMap::<&Account, Date>::new(),
-        |mut days, check| {
-            days.entry(&check.account)
-                .and_modify(|day| *day = (*day).max(check.day))
-                .or_insert(check.day);
-            days
-        },
-    )
-}
-
-/// A running sum alone describes movement. Only an explicit opening or a
-/// dated balance check anchors it to an actual balance, including zero.
-pub(crate) fn balance_dates<'a>(
-    entries: &'a [Transaction],
-    checks: &'a [BalanceCheck],
-    day: Date,
-) -> BTreeMap<&'a Account, Date> {
-    let mut dates = checked_days(checks, day);
-    let opening = navi_finance::account::defaults::opening();
-    for entry in entries.iter().filter(|t| t.at.date() <= day) {
-        if !entry.postings.iter().any(|p| {
-            p.account.kind() == opening.kind()
-                && p.account == opening.in_currency(p.account.currency())
-        }) {
-            continue;
-        }
-        for posting in entry.own_postings() {
-            let at = entry.at.date();
-            dates
-                .entry(&posting.account)
-                .and_modify(|d| *d = (*d).max(at))
-                .or_insert(at);
-        }
-    }
-    dates
 }
 
 #[derive(Debug, PartialEq)]
@@ -127,7 +87,7 @@ pub(crate) struct Positions {
 }
 pub(crate) fn ranked_holdings(
     book: &Book,
-    rates: &[FxRate],
+    report: Reporting<'_>,
     day: Date,
 ) -> Result<Positions, String> {
     let mut open = Vec::new();
@@ -145,7 +105,7 @@ pub(crate) fn ranked_holdings(
     open.sort_by_cached_key(|(security, position)| {
         let native = position.value.unwrap_or(position.cost);
         (
-            Reverse(rank_value(native, security.currency(), rates, day)),
+            Reverse(rank_value(native, security.currency(), report, day)),
             security.name.clone(),
             security.id.clone(),
         )
@@ -155,31 +115,35 @@ pub(crate) fn ranked_holdings(
 
 fn summarize_group(
     by_currency: &BTreeMap<Currency, i128>,
-    rates: &[FxRate],
+    report: Reporting<'_>,
     day: Date,
     has_entries: bool,
 ) -> Option<GroupSubtotal> {
-    let mut cny_total = 0_i128;
+    let mut total_minor = 0_i128;
     let mut has_included = false;
     let mut excluded_currencies = Vec::new();
     for (&currency, &native) in by_currency {
         if native == 0 {
             continue;
         }
-        let Some(rate) = navi_finance::currency::rate_in(rates, currency, day) else {
-            excluded_currencies.push(currency);
-            continue;
+        let rate = match report.rate(currency, day) {
+            Ok(rate) => rate,
+            Err(code) => {
+                if !excluded_currencies.contains(&code) {
+                    excluded_currencies.push(code);
+                }
+                continue;
+            }
         };
-        let converted =
-            navi_finance::currency::convert_to_cny(i64::try_from(native).ok()?, rate.rate).ok()?;
-        cny_total += i128::from(converted);
+        let converted = rate.convert(i64::try_from(native).ok()?).ok()?;
+        total_minor += i128::from(converted);
         has_included = true;
     }
     if !has_included && has_entries && excluded_currencies.is_empty() {
         has_included = true;
     }
     Some(GroupSubtotal {
-        cny_total: i64::try_from(cny_total).ok()?,
+        total_minor: i64::try_from(total_minor).ok()?,
         has_included,
         excluded_currencies,
     })
@@ -194,13 +158,23 @@ pub(crate) fn compute(
     checks: &[BalanceCheck],
     day: Date,
 ) -> Result<Overview, String> {
+    compute_in(entries, book, Reporting::cny(rates), checks, day)
+}
+
+pub(crate) fn compute_in(
+    entries: &[Transaction],
+    book: &Book,
+    report: Reporting<'_>,
+    checks: &[BalanceCheck],
+    day: Date,
+) -> Result<Overview, String> {
     let balances =
         journal::own_balances_checked(entries.iter().filter(|entry| entry.at.date() <= day))
             .map_err(|_| "portfolio account balance exceeds native money range")?;
     let valued = book
-        .overview_with_rates(entries, day, rates)
+        .overview_in(entries, day, report)
         .map_err(|error| error.to_string())?;
-    let positions = ranked_holdings(book, rates, day)?;
+    let positions = ranked_holdings(book, report, day)?;
     let mut excluded: BTreeMap<_, _> = valued
         .missing
         .into_iter()
@@ -231,7 +205,8 @@ pub(crate) fn compute(
             _ => {}
         }
         if value != 0
-            && let Some(group) = excluded.get_mut(&account.currency())
+            && let Err(code) = report.rate(account.currency(), day)
+            && let Some(group) = excluded.get_mut(&code)
         {
             let names = if account.kind() == AccountKind::Liabilities {
                 &mut group.debt
@@ -261,7 +236,8 @@ pub(crate) fn compute(
     for (security, position) in &positions.open {
         *holdings_by_currency.entry(security.currency()).or_default() +=
             i128::from(position.value.unwrap_or(position.cost));
-        if let Some(group) = excluded.get_mut(&security.currency()) {
+        if let Err(code) = report.rate(security.currency(), day) {
+            let group = excluded.entry(code).or_default();
             group.holdings.push(security.name.clone());
         } else {
             has_included_holdings = true;
@@ -279,11 +255,11 @@ pub(crate) fn compute(
         positions,
         balances,
         excluded,
-        cash_subtotal: summarize_group(&cash_by_currency, rates, day, has_cash_entries)
+        cash_subtotal: summarize_group(&cash_by_currency, report, day, has_cash_entries)
             .ok_or("cash subtotal exceeds native money range")?,
-        debt_subtotal: summarize_group(&debt_by_currency, rates, day, has_debt_entries)
+        debt_subtotal: summarize_group(&debt_by_currency, report, day, has_debt_entries)
             .ok_or("debt subtotal exceeds native money range")?,
-        holdings_subtotal: summarize_group(&holdings_by_currency, rates, day, has_open_holdings)
+        holdings_subtotal: summarize_group(&holdings_by_currency, report, day, has_open_holdings)
             .ok_or("holdings subtotal exceeds native money range")?,
         has_open_holdings,
         has_included_holdings,

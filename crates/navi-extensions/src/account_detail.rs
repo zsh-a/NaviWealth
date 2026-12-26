@@ -22,6 +22,8 @@ use crate::{
 pub struct AccountDetailResult {
     pub day: String,
     pub account: PortfolioAccount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<AccountPlan>,
     #[serde(deserialize_with = "required_nullable")]
     pub opening: Option<AccountOpening>,
     #[serde(deserialize_with = "required_nullable")]
@@ -32,6 +34,29 @@ pub struct AccountDetailResult {
     pub can_backfill: bool,
     pub transactions: Page<AccountActivity>,
     pub checks: Page<AccountCheck>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum AccountPlan {
+    Reserve {
+        minor: String,
+    },
+    Repayment {
+        due: String,
+        statement: Option<String>,
+        installments: Option<u16>,
+        funding: Option<String>,
+        payment: Option<AccountPayment>,
+    },
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountPayment {
+    pub billed: String,
+    pub paid: String,
+    pub principal: String,
+    pub interest: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +112,9 @@ pub enum AccountAction {
     BackfillOpening {},
     EditAccount {},
     Record {},
+    Transfer {},
+    ManagePlan {},
+    PlanReminder {},
     OpenTransaction { id: String, day: String },
 }
 
@@ -140,6 +168,40 @@ impl AccountDetailResult {
             .filter(|_| self.day == today)
             .ok_or("account detail must describe today")?;
         self.account.check(day)?;
+        if let Some(plan) = &self.plan {
+            let minor = |v: &str| exact_integer(v) && v.parse::<i64>().is_ok_and(|v| v >= 0);
+            let valid = match plan {
+                AccountPlan::Reserve { minor: value } => {
+                    self.account.kind == "asset" && minor(value) && value != "0"
+                }
+                AccountPlan::Repayment {
+                    due,
+                    statement,
+                    installments,
+                    funding,
+                    payment,
+                } => {
+                    self.account.kind == "liability"
+                        && civil(due).is_some()
+                        && statement.is_some() != installments.is_some()
+                        && statement
+                            .as_deref()
+                            .is_none_or(|d| observed_day(d, day) && d < due.as_str())
+                        && installments.is_none_or(|n| n <= 600)
+                        && funding
+                            .as_ref()
+                            .is_none_or(|s| !s.is_empty() && s.chars().count() <= 40)
+                        && payment.as_ref().is_none_or(|p| {
+                            [&p.billed, &p.paid, &p.principal, &p.interest]
+                                .iter()
+                                .all(|n| minor(n))
+                        })
+                }
+            };
+            if !valid {
+                return Err("invalid account plan".into());
+            }
+        }
         if !own_account(&self.account.id, &self.account.currency)
             || (self.account.kind == "asset") != self.account.id.starts_with("资产")
         {
@@ -433,6 +495,12 @@ pub(crate) mod tests {
             id: id.into(),
             target: AccountAction::CheckBalance {},
         };
+        let ask = Command::AskAsset {
+            question: crate::AssetQuestion::Reconcile { id: id.into() },
+            currency: Default::default(),
+            from: "2026-12-01".into(),
+            to: "2026-12-06".into(),
+        };
         for (scope, can_read, can_act) in [
             (feature(id), true, true),
             (Scope::Account { id: id.into() }, true, false),
@@ -476,7 +544,12 @@ pub(crate) mod tests {
                 command.check_context(&manifest, &grants, &inputs).is_ok(),
                 can_act
             );
+            assert_eq!(
+                ask.check_context(&manifest, &grants, &inputs).is_ok(),
+                can_act
+            );
             for denied in [&grants[..1], &grants[1..]] {
+                assert!(ask.check_context(&manifest, denied, &inputs).is_err());
                 assert!(query.check_context(&manifest, denied, &inputs).is_err());
                 assert!(command.check_context(&manifest, denied, &inputs).is_err());
             }

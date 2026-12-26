@@ -87,6 +87,14 @@ pub(super) fn holding_menu(owner: String, scope: Scope, id: String) -> AnyElemen
             act(HoldingAction::UpdatePrice { day: today }),
         ));
     }
+    if units > 0 {
+        rows.push((
+            Icon::Swap,
+            copy("Share adjustment", "份额变动"),
+            "extension-action-share-change",
+            act(HoldingAction::ShareChange {}),
+        ));
+    }
     // The mounted provider owns the selected day and its source history.
     if let Scope::Feature { route, params } = &scope
         && extensions::get(&owner).is_some_and(|ext| {
@@ -171,6 +179,8 @@ pub(super) fn history_menu(owner: String, scope: Scope) -> AnyElement {
                 &owner,
                 scope.clone(),
                 Command::AssetHistoryAction {
+                    range: None,
+                    currency: Default::default(),
                     target: AssetHistoryAction::Refresh {
                         period: AssetHistoryPeriod::All,
                     },

@@ -19,7 +19,7 @@ import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline, seriesSelection } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, View } from "nsh";
+import { computed, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
 import { Comparison, type PeriodComparison } from "./history";
@@ -152,11 +152,13 @@ function AccountSummary(props: { data: Detail; inspection: Inspection | null }):
 }
 function AccountRecords(props: {
   data: Detail;
+  selected?: string;
   checksOpen: Signal<boolean>;
   checks: AssetPages<NaviExtension.AccountCheckRow>;
 }) {
   return () => {
     const { opening, account, checks } = props.data;
+    const to = props.selected ?? props.data.day;
     const latest = checks.offset === 0 ? checks.items[0] : undefined;
     const backfill = !opening && !account.archived && props.data.can_backfill;
     return (
@@ -185,6 +187,17 @@ function AccountRecords(props: {
             </ContinuousList>
             <Hairline />
           </If>
+          <ActionRow
+            id="ask-reconcile"
+            label={tr("分析账面差异")}
+            run={{
+              type: "ask-asset",
+              question: { type: "reconcile", id: account.id },
+              currency: account.currency,
+              from: props.data.trend.find((p) => p.minor !== null)?.day ?? to,
+              to,
+            }}
+          />
           {backfill ? (
             <ActionRow
               label={tr("补录起始余额")}
@@ -319,6 +332,95 @@ function CheckRow(props: {
     );
   };
 }
+function AccountPlan(props: { data: Detail }) {
+  const expanded = signal(false);
+  return () => {
+    const { plan, account, day } = props.data;
+    if (account.archived) {
+      return null;
+    }
+    const amount = (value: string) => formatNativeAmount(value, account.currency);
+    const manage: NaviExtension.Command = {
+      type: "account-action",
+      id: account.id,
+      target: { type: "manage-plan" },
+    };
+    if (plan?.type !== "repayment") {
+      return (
+        <ActionRow
+          id="account-plan"
+          label={account.kind === "asset" ? tr("资金预留") : tr("还款计划")}
+          value={plan ? amount(plan.minor) : undefined}
+          run={manage}
+        />
+      );
+    }
+    const { payment: p, due, statement, installments, funding } = plan;
+    const pending = p ? BigInt(p.principal) + BigInt(p.interest) : null;
+    const status =
+      pending === 0n
+        ? tr("已还清")
+        : pending === null
+          ? tr("待核对")
+          : day > due
+            ? tr("已逾期")
+            : day === due
+              ? tr("今天到期")
+              : tr("%{day} 到期", { day: dated(due) });
+    const summary = statement
+      ? tr("%{day} 账单", { day: dated(statement) })
+      : tr("剩余 %{n} 期", { n: installments ?? 0 });
+    return (
+      <HistoryDisclosure
+        id="account-schedule"
+        title={statement ? tr("本期待还") : tr("下期还款")}
+        subtitle={`${summary} · ${status}`}
+        value={pending === null ? "—" : displayAmount(pending.toString(), account.currency)}
+        expanded={expanded()}
+        toggle={() => expanded.set(!expanded())}
+      >
+        <Stack gap={0}>
+          {p ? (
+            <>
+              <InfoRow
+                label={statement ? tr("账单估算") : tr("本期应还")}
+                value={amount(p.billed)}
+              />
+              <InfoRow label={tr("已还及抵扣")} value={amount(p.paid)} />
+              {!statement && pending !== 0n && (
+                <>
+                  <InfoRow label={tr("待还本金")} value={amount(p.principal)} />
+                  <InfoRow label={tr("预计利息")} value={amount(p.interest)} />
+                </>
+              )}
+            </>
+          ) : (
+            <Caption text={statement ? tr("缺少账单日的余额依据") : tr("先核对贷款余额")} />
+          )}
+          {funding && <InfoRow label={tr("还款账户")} value={funding} />}
+          <ActionRow id="account-plan" label={tr("编辑还款计划")} run={manage} />
+          <ActionRow
+            id="ask-repayment"
+            label={tr("解读还款安排")}
+            run={{
+              type: "ask-asset",
+              question: { type: "repayment", id: account.id },
+              currency: account.currency,
+              from: day,
+              to: day,
+            }}
+          />
+          <ActionRow
+            id="account-plan-reminder"
+            label={tr("到期提醒")}
+            run={{ type: "account-action", id: account.id, target: { type: "plan-reminder" } }}
+          />
+        </Stack>
+      </HistoryDisclosure>
+    );
+  };
+}
+
 export function AccountPage(props: {
   data: Detail;
   checksOpen: Signal<boolean>;
@@ -351,11 +453,24 @@ export function AccountPage(props: {
       }
     >
       {hasBalance() && (
-        <AccountRecords data={data()} checksOpen={props.checksOpen} checks={props.checks} />
+        <AccountRecords
+          data={data()}
+          selected={inspection()?.day}
+          checksOpen={props.checksOpen}
+          checks={props.checks}
+        />
       )}
+      <AccountPlan data={data()} />
       <Contributions />
       <Section>
-        <TransactionsHeading count={data().transactions.total} />
+        <TransactionsHeading
+          count={data().transactions.total}
+          transfer={
+            !data().account.archived && data().account.kind === "asset"
+              ? data().account.id
+              : undefined
+          }
+        />
         <ContinuousList
           items={props.transactions.items()}
           keyExtractor={(row) => row.id}

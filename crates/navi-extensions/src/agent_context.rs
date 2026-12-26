@@ -151,15 +151,22 @@ impl AgentContext {
         let query: Query = serde_json::from_value(Value::Object(object))
             .map_err(|_| "invalid context arguments")?;
         match &query {
-            Query::AssetHistory { period, page, gaps }
-                if *period == AssetHistoryPeriod::Comparison
-                    || page.limit > 16
-                    || gaps.limit > 16 =>
+            Query::AssetHistory {
+                period, page, gaps, ..
+            } if *period == AssetHistoryPeriod::Comparison
+                || page.limit > 16
+                || gaps.limit > 16 =>
             {
                 return Err("invalid asset history context bounds".into());
             }
-            Query::AssetHistoryBreakdown { period, page, .. }
-                if *period == AssetHistoryPeriod::Comparison || page.limit > 16 =>
+            Query::AssetHistoryBreakdown {
+                period,
+                page,
+                source,
+                ..
+            } if source.is_some()
+                || *period == AssetHistoryPeriod::Comparison
+                || page.limit > 16 =>
             {
                 return Err("invalid asset history context bounds".into());
             }

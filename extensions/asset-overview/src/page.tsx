@@ -1,17 +1,19 @@
 import type { AssetPageProps } from "naviwealth-sdk/assets/page-tools";
 import { actionOwner, useCommand } from "naviwealth-sdk/assets/page-tools";
 import { Page as AssetScreen, Caption, type ToolbarItem } from "naviwealth-sdk/assets/ui";
+import type { Inspection } from "naviwealth-sdk/charts/trend";
 import { Contribution } from "naviwealth-sdk/contributions";
 import { usePageGroup, useQuery } from "naviwealth-sdk/queries";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { QueryContent, Screen, TabQueryContent } from "naviwealth-sdk/ui";
+import { QueryContent, Screen, seriesSelection, TabQueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
 import { categories, emptyPortfolio } from "./categories";
-import { type HeroPeriod, heroHistory, heroQuery } from "./history";
+import { type DirectoryPanel, DirectorySheet } from "./directory";
+import { type HeroPeriod, heroHistory, heroQuery, observedHistory } from "./history";
 import { HoldingScreen } from "./holding";
 import { tr } from "./i18n";
 import { usePortfolioLayout } from "./layout";
@@ -39,13 +41,14 @@ function Overview(
   const native = useCommand(EXT, props);
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
-  const { settings, update } = usePortfolioLayout(() => props.scope, native.error.set);
+  const { settings, update, ready } = usePortfolioLayout(() => props.scope, native.error.set);
   const order = computed(() => settings().order);
   const request = (
     kind: "accounts" | "holdings" | "debts",
     page: NaviExtension.PageRequest,
   ): NaviExtension.Query => ({
     type: "portfolio",
+    currency: settings().currency,
     order: order(),
     accounts: kind === "accounts" ? page : first,
     holdings: kind === "holdings" ? page : first,
@@ -55,7 +58,7 @@ function Overview(
     EXT,
     () => props.scope,
     () => request("accounts", first),
-    active,
+    () => active() && ready(),
     PAGE_SIZE,
     () => "overview",
   );
@@ -81,28 +84,35 @@ function Overview(
   const headerHeight = signal(48);
   const period = signal<HeroPeriod>("month");
   const hidden = signal(false);
+  const panel = signal<DirectoryPanel>(null);
   const history = useQuery<NaviExtension.PortfolioHistory | NaviExtension.AssetHistoryResult>(
     EXT,
     () => props.scope,
     () => {
-      const day = portfolio.display()?.day;
-      return day && props.canHistory ? heroQuery(period(), day) : null;
+      const data = portfolio.display();
+      return data && props.canHistory ? heroQuery(period(), data.day, data.currency) : null;
     },
     () => active() && !hidden() && !!portfolio.display()?.has_values,
-    () => "hero-history",
+    () => portfolio.display()?.currency ?? "",
   );
   const heroTrend = computed(() => heroHistory(history.display(), period()));
+  const inspection = seriesSelection<Inspection | null>(
+    () => (hidden() ? undefined : heroTrend()?.period),
+    null,
+  );
+  const points = computed(() => observedHistory(heroTrend()));
   // Change since yesterday, attributed by the same rules as Review.
   const todayChange = useQuery<NaviExtension.AssetHistoryBreakdownResult>(
     EXT,
     () => props.scope,
     () => {
-      const day = portfolio.display()?.day;
-      return day && props.canReadFullHistory
+      const data = portfolio.display();
+      return data && props.canReadFullHistory
         ? {
             type: "asset-history-breakdown",
             period: "day",
-            end: day,
+            end: data.day,
+            currency: data.currency,
             page: { offset: 0, limit: 1 },
           }
         : null;
@@ -130,7 +140,8 @@ function Overview(
   }
   const toolbarTools = computed<ToolbarItem[]>(() => {
     const data = portfolio.display();
-    const from = heroTrend()?.from;
+    const from = points()[0]?.day;
+    const to = inspection()?.day ?? data?.day;
     if (!data || emptyPortfolio(data)) {
       return data?.watchlist.length ? [addTools("all"), assetTools(data)] : [assetTools(data)];
     }
@@ -156,14 +167,27 @@ function Overview(
           disabled: changing() || props.preference.data() === undefined,
           run: () => void cycleConvention(),
         },
-        from && from < data.day && props.canReadFullHistory && !hidden()
+        from &&
+          to &&
+          from < to &&
+          props.canReadFullHistory &&
+          !hidden() &&
+          !history.previous() &&
+          !portfolio.previous()
           ? {
               label: tr("解读变动"),
               id: "ask-asset-change",
               icon: "sparkle",
-              run: { type: "ask-asset-change", from, to: data.day },
+              run: {
+                type: "ask-asset",
+                question: { type: "change" },
+                from,
+                to,
+                currency: data.currency,
+              },
             }
           : undefined,
+        () => panel.set("search"),
       ),
     ];
   });
@@ -174,6 +198,7 @@ function Overview(
         render={(data) => (
           <PortfolioPage
             headerHeight={headerHeight()}
+            checkValuation={() => panel.set("checks")}
             order={order()}
             changeOrder={(order) => void update({ order })}
             sections={sections()}
@@ -184,6 +209,9 @@ function Overview(
             hidden={hidden()}
             data={data()}
             history={heroTrend()}
+            points={points()}
+            inspection={inspection}
+            changeCurrency={(currency) => void update({ currency })}
             period={period()}
             changePeriod={period.set}
             historyLoading={history.loading()}
@@ -199,6 +227,13 @@ function Overview(
             active={active()}
           />
         )}
+      />
+      <DirectorySheet
+        scope={props.scope}
+        active={active()}
+        hidden={hidden()}
+        panel={panel}
+        currency={settings().currency}
       />
     </AssetScreen>
   ));

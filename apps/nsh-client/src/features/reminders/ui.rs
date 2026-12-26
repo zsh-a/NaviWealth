@@ -42,7 +42,9 @@ pub(crate) fn follow(due: &Due) {
             Value::DaysSince {
                 record: Kind::Weight,
             } => crate::features::health::ui::today::log_weight(),
-            Value::Balance { account } => nav::push(Route::Account(account.to_string())),
+            Value::Balance { account } | Value::Repayment { account } => {
+                nav::push(Route::Account(account.to_string()))
+            }
             Value::Price { security }
             | Value::PriceChange { security, .. }
             | Value::CostChange { security }
@@ -173,6 +175,35 @@ pub(crate) fn remind_meal(meal: navi_extensions::TodayMeal) {
             Op::Eq,
             "0",
         ),
+    ));
+}
+
+/// Follow the plan rather than copying its amount or fixed day of month.
+pub(crate) fn repayment(account: navi_finance::account::Account) {
+    let condition = compare(
+        Value::Repayment {
+            account: account.clone(),
+        },
+        Op::Gt,
+        "0",
+    );
+    if let Some(existing) = all()
+        .into_iter()
+        .find(|r| r.rule.condition.as_ref() == Some(&condition))
+    {
+        local::focus(existing.id);
+        return;
+    }
+    let title = format!("{}{}", copy("Repay ", "还"), account.name())
+        .chars()
+        .take(40)
+        .collect::<String>();
+    preview(offer(
+        &title,
+        When::Daily {
+            time: time_of(9, 0),
+        },
+        condition,
     ));
 }
 

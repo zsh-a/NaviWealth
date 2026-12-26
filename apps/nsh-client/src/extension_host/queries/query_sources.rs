@@ -79,6 +79,7 @@ source_observers! {
         finance::archived_accounts();
         finance::checks_snapshot();
         finance::purposes_snapshot();
+        finance::plans_snapshot();
     },
     HOLDINGS => || { finance::holdings_snapshot(); },
     RATES => || { finance::rates_snapshot(); },
@@ -181,7 +182,9 @@ pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
                 | BUDGET
                 | RESERVE
         }
-        Query::SnapshotHistory { .. } | Query::SnapshotDetail { .. } => SNAPSHOTS,
+        Query::SnapshotDiff { .. }
+        | Query::SnapshotHistory { .. }
+        | Query::SnapshotDetail { .. } => SNAPSHOTS,
         Query::ValuationRates { .. } => financial() | PRICES,
         Query::HistoricalRates { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
         Query::ValuationSeries { .. } => HOLDINGS | ARCHIVE | PRICES | PRICE_JOBS,
@@ -217,11 +220,10 @@ pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
                 | NOTES
                 | SNAPSHOTS
         }
-        Query::Portfolio { .. } => financial() | PRICES | ARCHIVE,
+        Query::Portfolio { .. } | Query::AssetDirectory { .. } => financial() | PRICES | ARCHIVE,
         Query::AssetArchive { .. } => financial(),
-        Query::PortfolioHistory { .. }
-        | Query::AssetHistory { .. }
-        | Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES,
+        Query::PortfolioHistory { .. } | Query::AssetHistory { .. } => JOURNAL | HOLDINGS | RATES,
+        Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES | ARCHIVE,
         Query::Health { .. } => health(),
         Query::IntegrationStatus {} => INTEGRATION_STATUS,
         Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => kinds

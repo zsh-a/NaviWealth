@@ -6,8 +6,9 @@ use crate::features::finance::valuation as observations;
 use crate::infrastructure::clock;
 use jiff::civil::Date;
 use navi_extensions::{
-    HoldingPeriod, Page, PageRequest, SnapshotBalance, SnapshotDetailResult, SnapshotGap,
-    SnapshotHistoryResult, SnapshotHolding, SnapshotPoint, SnapshotRate, SnapshotSummary,
+    AssetRange, HoldingPeriod, Page, PageRequest, SnapshotBalance, SnapshotDelta,
+    SnapshotDetailResult, SnapshotDiffResult, SnapshotField, SnapshotGap, SnapshotHistoryResult,
+    SnapshotHolding, SnapshotPoint, SnapshotRate, SnapshotSummary,
 };
 use navi_finance::{account::AccountKind, currency::Currency, history::ArchivePage, valuation};
 use std::collections::BTreeMap;
@@ -53,7 +54,7 @@ pub(super) fn history(
     gaps_request: &PageRequest,
 ) -> Result<SnapshotHistoryResult, String> {
     crate::infrastructure::database::with(|c| {
-        history_for(c, clock::today().0, period, request, gaps_request)
+        history_for(c, clock::today().0, period, None, request, gaps_request)
     })
     .ok_or("database unavailable")?
 }
@@ -62,33 +63,39 @@ pub(super) async fn native_history(
     period: HoldingPeriod,
     request: PageRequest,
     gaps: PageRequest,
+    range: Option<AssetRange>,
 ) -> Result<SnapshotHistoryResult, String> {
     let day = clock::today().0;
-    crate::infrastructure::database::read(move |c| history_for(c, day, period, &request, &gaps))
-        .await
+    crate::infrastructure::database::read(move |c| {
+        history_for(c, day, period, range, &request, &gaps)
+    })
+    .await
 }
 
 fn history_for(
     c: &rusqlite::Connection,
     day: Date,
     period: HoldingPeriod,
+    range: Option<AssetRange>,
     request: &PageRequest,
     gaps_request: &PageRequest,
 ) -> Result<SnapshotHistoryResult, String> {
     request.check()?;
     gaps_request.check()?;
     let window = period_window(period);
+    let dates = range.as_ref().map(|r| r.dates(day)).transpose()?;
+    let to = dates.map_or(day, |(_, end)| end);
     let (from, daily, records, gaps) = (|| -> Result<_, valuation::Error> {
         let first = valuation::earliest_recorded_day(c, day)?.unwrap_or(day);
-        let from = window.start(day, first);
+        let from = dates.map_or_else(|| window.start(day, first), |(start, _)| start);
         Ok((
             from,
-            valuation::recorded_trend_between(c, from, day)?,
-            valuation::summary_page(c, from, day, request.offset, u32::from(request.limit))?,
+            valuation::recorded_trend_between(c, from, to)?,
+            valuation::summary_page(c, from, to, request.offset, u32::from(request.limit))?,
             valuation::missing_day_page(
                 c,
                 from,
-                day,
+                to,
                 gaps_request.offset,
                 u32::from(gaps_request.limit),
             )?,
@@ -108,10 +115,11 @@ fn history_for(
         .and_then(|((_, start), (_, end))| end.checked_sub(start))
         .map(|value| value.to_string());
     Ok(SnapshotHistoryResult {
+        range,
         day: day.to_string(),
         period,
         from: from.to_string(),
-        to: day.to_string(),
+        to: to.to_string(),
         days: u32::try_from(daily.len()).map_err(|_| "snapshot day count is too large")?,
         trend: sample_indices(complete.len())
             .into_iter()
@@ -125,6 +133,105 @@ fn history_for(
             day: gap.day.to_string(),
             missing_currencies: currencies(&gap.missing),
         }),
+    })
+}
+
+// Compare exact captured IDs. A correction or a renamed security cannot
+// change the two sides after the owner has selected them.
+pub(super) async fn diff(
+    before: &str,
+    after: &str,
+    request: PageRequest,
+) -> Result<SnapshotDiffResult, String> {
+    let first = before.parse::<i64>().map_err(|_| "Invalid snapshot")?;
+    let last = after.parse::<i64>().map_err(|_| "Invalid snapshot")?;
+    let today = clock::today().0;
+    crate::infrastructure::database::read(move |c| diff_for(c, first, last, today, &request)).await
+}
+
+fn diff_for(
+    c: &rusqlite::Connection,
+    first: i64,
+    last: i64,
+    today: Date,
+    request: &PageRequest,
+) -> Result<SnapshotDiffResult, String> {
+    let load = |id| valuation::detail(c, id).map_err(|err| err.to_string());
+    let before = load(first)?;
+    let after = load(last)?;
+    if (before.body.day, before.body.captured_at, first)
+        >= (after.body.day, after.body.captured_at, last)
+        || after.body.day > today
+        || first == last
+    {
+        return Err("Select two snapshots in date order".into());
+    }
+    // Account paths identify transactions and carry their side and unit.
+    // Use the security ID, not its current or former display name.
+    let mut changes = BTreeMap::new();
+    for (i, body) in [&before.body, &after.body].into_iter().enumerate() {
+        let mut insert =
+            |id: &str, field: SnapshotField, name: &str, currency: Currency, minor: Option<i64>| {
+                let row = changes
+                    .entry((id.to_owned(), field))
+                    .or_insert_with(|| SnapshotDelta {
+                        field,
+                        name: name.to_owned(),
+                        currency: currency.to_string(),
+                        before: None,
+                        after: None,
+                    });
+                if i == 0 {
+                    row.before = minor.map(|v| v.to_string());
+                } else {
+                    row.after = minor.map(|v| v.to_string());
+                    row.name = name.to_owned();
+                }
+            };
+        for b in body.balances.iter().filter(|b| b.account.is_cash()) {
+            let a = &b.account;
+            let (field, amount) = if a.kind() == AccountKind::Liabilities {
+                (
+                    SnapshotField::Debt,
+                    b.native
+                        .checked_neg()
+                        .ok_or("debt exceeds native amount range")?,
+                )
+            } else {
+                (SnapshotField::Balance, b.native)
+            };
+            insert(a.as_str(), field, a.name(), a.currency(), Some(amount));
+        }
+        let securities: BTreeMap<_, _> = body.securities.iter().map(|s| (&s.id, s)).collect();
+        for h in &body.holdings {
+            let sec = securities[&h.security];
+            for (field, value) in [
+                (SnapshotField::Quantity, Some(h.quantity)),
+                (SnapshotField::Price, h.price),
+                (SnapshotField::Value, Some(h.value)),
+                (SnapshotField::Cost, Some(h.cost)),
+            ] {
+                insert(&sec.id, field, &sec.name, sec.currency(), value);
+            }
+        }
+        for fx in &body.rates {
+            insert(
+                fx.currency.code(),
+                SnapshotField::Rate,
+                fx.currency.code(),
+                fx.currency,
+                Some(fx.rate),
+            );
+        }
+    }
+    let changed = changes
+        .into_values()
+        .filter(|row| row.before != row.after)
+        .collect();
+    Ok(SnapshotDiffResult {
+        before: summary(before.summary()),
+        after: summary(after.summary()),
+        page: page(request, changed, |row| row)?,
     })
 }
 
@@ -373,6 +480,64 @@ mod tests {
         assert_eq!(older.page.items[1].id, partial_id);
         assert_eq!(older.page.items[1].net_minor, "10000");
         assert!(older.gaps.items.is_empty());
+        observations::read(|c| {
+            let range = AssetRange {
+                from: first_complete.to_string(),
+                to: first_complete.to_string(),
+            };
+            let one = history_for(
+                c,
+                today,
+                HoldingPeriod::All,
+                Some(range),
+                &first_page,
+                &first_page,
+            )
+            .unwrap();
+            one.check(&today.to_string()).unwrap();
+            assert_eq!(one.page.total, 1);
+            assert_eq!(one.page.items[0].id, complete_id);
+            let a = partial_id.parse().unwrap();
+            let b = complete_id.parse().unwrap();
+            let diff = diff_for(
+                c,
+                a,
+                b,
+                today,
+                &PageRequest {
+                    offset: 0,
+                    limit: 8,
+                },
+            )
+            .unwrap();
+            assert!(
+                diff.page
+                    .items
+                    .iter()
+                    .any(|v| v.field == SnapshotField::Rate
+                        && v.before.is_none()
+                        && v.after.as_deref() == Some("7000000"))
+            );
+            assert!(
+                diff.page
+                    .items
+                    .iter()
+                    .any(|v| v.field == SnapshotField::Price
+                        && v.after.as_deref() == Some("3000000"))
+            );
+            assert!(
+                diff.page
+                    .items
+                    .iter()
+                    .any(|v| v.field == SnapshotField::Value
+                        && v.before.as_deref() == Some("400")
+                        && v.after.as_deref() == Some("600"))
+            );
+            assert!(diff_for(c, b, a, today, &first_page).is_err());
+            assert!(diff_for(c, b, b, today, &first_page).is_err());
+            Ok(())
+        })
+        .unwrap();
         let week = history(HoldingPeriod::Week, &first_page, &first_page).unwrap();
         assert_eq!(week.days, 8);
         assert_eq!(week.gaps.total, 0);

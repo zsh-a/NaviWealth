@@ -1,5 +1,7 @@
 //! Native portfolio query projection. Headline and historical values use the
 //! same domain valuation as Assets; pagination affects only the displayed rows.
+mod directory;
+pub(super) use directory::directory;
 use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
@@ -25,9 +27,10 @@ use navi_extensions::{
 use navi_finance::{
     account::{Account, AccountKind, AccountPurpose},
     assets,
-    currency::{self, Currency, FxRate},
+    currency::{self, Currency, FxRate, Reporting},
     holdings::{Book, Position, Security},
     journal::{self, Transaction},
+    performance::{PositionReturn, position_return},
     repository::BalanceCheck,
 };
 use nsh_core::prelude::network;
@@ -141,6 +144,7 @@ pub(super) fn holding_row(
     let quoted = position.quantity > 0 && position.value.is_some() && quote.is_some();
     let (fx_day, fx_source) = fx(rates, security.currency(), day);
     PortfolioHolding {
+        metrics: None,
         id: security.id.clone(),
         name: security.name.clone(),
         currency: security.currency().to_string(),
@@ -171,6 +175,37 @@ pub(super) fn holding_row(
         fx_day,
         fx_source,
         recent: vec![],
+    }
+}
+
+pub(super) fn metrics(
+    unit: Currency,
+    position: &Position,
+    profit: PositionReturn,
+    total: Option<i128>,
+) -> navi_extensions::PortfolioMetrics {
+    let amount = |v: Option<i64>| v.map(|minor| minor.to_string());
+    let weight_tenths = total.filter(|&t| t > 0).and_then(|total| {
+        let weighted = i128::from(profit.value?) * 1000;
+        u16::try_from((weighted + total / 2) / total).ok()
+    });
+    navi_extensions::PortfolioMetrics {
+        quote_quantity_scaled: amount(position.quote_quantity),
+        adjusted_price_scaled: amount(
+            position
+                .quote_quantity
+                .and_then(|_| position.valuation_price()),
+        ),
+        currency: unit.to_string(),
+        value_minor: amount(profit.value),
+        gain_minor: amount(profit.unrealized),
+        daily_minor: amount(profit.daily),
+        lifetime_minor: amount(profit.lifetime),
+        exchange_minor: amount(profit.exchange),
+        fees_minor: amount(profit.fees_native),
+        average_scaled: amount(position.average()),
+        dividends_minor: position.dividends.to_string(),
+        weight_tenths,
     }
 }
 
@@ -214,7 +249,7 @@ pub(super) fn sample_indices(length: usize) -> Vec<usize> {
 
 fn subtotal(group: &current::GroupSubtotal) -> PortfolioSubtotal {
     PortfolioSubtotal {
-        minor: group.has_included.then(|| group.cny_total.to_string()),
+        minor: group.has_included.then(|| group.total_minor.to_string()),
         missing_currencies: group
             .excluded_currencies
             .iter()
@@ -228,7 +263,7 @@ fn subtotal(group: &current::GroupSubtotal) -> PortfolioSubtotal {
 /// as the native valuation and reporting unavailable holdings independently.
 fn gain(
     positions: &[(Security, Position)],
-    rates: &[FxRate],
+    report: Reporting<'_>,
     day: Date,
 ) -> Result<PortfolioGain, String> {
     let mut by_currency = BTreeMap::<Currency, i128>::new();
@@ -237,7 +272,7 @@ fn gain(
         let currency = security.currency();
         if let Some(value) = position
             .unrealized()
-            .filter(|_| currency::rate_in(rates, currency, day).is_some())
+            .filter(|_| report.rate(currency, day).is_ok())
         {
             *by_currency.entry(currency).or_default() += i128::from(value);
         } else {
@@ -246,12 +281,10 @@ fn gain(
     }
     let mut total = 0_i128;
     for (currency, minor) in &by_currency {
-        let rate = currency::rate_in(rates, *currency, day).ok_or("missing gain FX")?;
+        let rate = report.rate(*currency, day).map_err(|_| "missing gain FX")?;
         let minor =
             i64::try_from(*minor).map_err(|_| "portfolio gain exceeds native money range")?;
-        total += i128::from(
-            currency::convert_to_cny(minor, rate.rate).map_err(|error| error.to_string())?,
-        );
+        total += i128::from(rate.convert(minor).map_err(|error| error.to_string())?);
     }
     let total = i64::try_from(total).map_err(|_| "portfolio gain exceeds native money range")?;
     Ok(PortfolioGain {
@@ -265,11 +298,11 @@ fn gain(
 fn comparison(
     entries: &[Transaction],
     book: &Book,
-    rates: &[FxRate],
+    report: Reporting<'_>,
     day: Date,
 ) -> Option<PortfolioComparison> {
     let from = day.checked_sub(jiff::Span::new().days(30)).ok()?;
-    let points = book.valuation_range(entries, rates, from, day);
+    let points = book.valuation_range_until(entries, report, from, day, || false)?;
     let complete = |value: &Result<navi_finance::holdings::ValuedOverview, _>| {
         value
             .as_ref()
@@ -299,7 +332,7 @@ pub(super) fn comparison_days() -> Option<(navi_health::meal::Day, navi_health::
     let value = comparison(
         &finance::transactions_snapshot(),
         &finance::holdings_snapshot(),
-        &finance::rates_snapshot(),
+        Reporting::cny(&finance::rates_snapshot()),
         clock::today().0,
     )?;
     Some((value.from.parse().ok()?, value.to.parse().ok()?))
@@ -317,6 +350,7 @@ pub(super) fn missing_rate(currency: Currency) -> bool {
 
 #[derive(Clone)]
 struct CurrentInputs {
+    unit: Currency,
     day: Date,
     entries: Arc<Vec<Transaction>>,
     book: Arc<Book>,
@@ -325,11 +359,13 @@ struct CurrentInputs {
     accounts: Arc<Vec<Account>>,
     archived: Arc<Vec<Account>>,
     purposes: Arc<BTreeMap<Account, AccountPurpose>>,
+    plans: Arc<navi_finance::plans::Plans>,
 }
 
 impl PartialEq for CurrentInputs {
     fn eq(&self, other: &Self) -> bool {
         self.day == other.day
+            && self.unit == other.unit
             && Arc::ptr_eq(&self.entries, &other.entries)
             && Arc::ptr_eq(&self.book, &other.book)
             && Arc::ptr_eq(&self.rates, &other.rates)
@@ -337,17 +373,34 @@ impl PartialEq for CurrentInputs {
             && Arc::ptr_eq(&self.accounts, &other.accounts)
             && Arc::ptr_eq(&self.archived, &other.archived)
             && Arc::ptr_eq(&self.purposes, &other.purposes)
+            && Arc::ptr_eq(&self.plans, &other.plans)
     }
 }
 
-type CurrentCache = crate::extension_host::queries::query_runtime::DerivedCache<
-    CurrentInputs,
-    (current::Overview, Option<PortfolioComparison>),
->;
+struct PreparedPortfolio {
+    overview: current::Overview,
+    liquidity: Option<navi_finance::plans::Liquidity>,
+    checked: BTreeMap<Account, Date>,
+    stale_rates: BTreeMap<Currency, Date>,
+    comparison: Option<PortfolioComparison>,
+    // In the exact order of overview.positions.open; independent of paging and sorting.
+    returns: Vec<PositionReturn>,
+    total: Option<i128>,
+}
+
+type CurrentCache =
+    crate::extension_host::queries::query_runtime::DerivedCache<CurrentInputs, PreparedPortfolio>;
 
 impl CurrentInputs {
-    fn capture() -> Self {
+    fn reporting(&self) -> Reporting<'_> {
+        Reporting {
+            unit: self.unit,
+            rates: &self.rates,
+        }
+    }
+    fn capture(unit: Currency) -> Self {
         Self {
+            unit,
             day: clock::today().0,
             entries: finance::transactions_snapshot(),
             book: finance::holdings_snapshot(),
@@ -356,23 +409,70 @@ impl CurrentInputs {
             accounts: finance::accounts_snapshot(),
             archived: finance::archived_accounts(),
             purposes: finance::purposes_snapshot(),
+            plans: finance::plans_snapshot(),
         }
     }
 }
 
-fn prepare_current(
-    entries: &[Transaction],
-    book: &Book,
-    rates: &[FxRate],
-    checks: &[BalanceCheck],
-    day: Date,
-) -> Result<(current::Overview, Option<PortfolioComparison>), String> {
-    let overview = current::compute(entries, book, rates, checks, day)?;
+fn prepare_current(data: &CurrentInputs) -> Result<PreparedPortfolio, String> {
+    let report = data.reporting();
+    let overview = current::compute_in(&data.entries, &data.book, report, &data.checks, data.day)?;
     let comparison = overview
         .has_values
-        .then(|| comparison(entries, book, rates, day))
+        .then(|| comparison(&data.entries, &data.book, report, data.day))
         .flatten();
-    Ok((overview, comparison))
+    let returns: Vec<_> = overview
+        .positions
+        .open
+        .iter()
+        .map(|(security, position)| {
+            position_return(&data.book, security, position, data.day, report)
+        })
+        .collect();
+    let total = returns.iter().map(|p| p.value.map(i128::from)).sum();
+    let checked = navi_finance::assets::balance_dates(&data.entries, &data.checks, data.day)
+        .into_iter()
+        .map(|(account, day)| (account.clone(), day))
+        .collect();
+    let liquidity = navi_finance::plans::liquidity(
+        &data.plans,
+        &data.entries,
+        &data.checks,
+        &data.archived,
+        data.day,
+        report,
+    );
+    let mut stale_rates = BTreeMap::new();
+    let held = overview
+        .balances
+        .iter()
+        .filter(|(a, n)| a.is_cash() && **n != 0)
+        .map(|(a, _)| a.currency())
+        .chain(overview.positions.open.iter().map(|(s, _)| s.currency()));
+    let units = held
+        .filter(|c| *c != data.unit)
+        .flat_map(|c| [c, data.unit])
+        .collect::<std::collections::BTreeSet<_>>();
+    for code in units {
+        if code != Currency::CNY
+            && let Some(r) = currency::rate_in(&data.rates, code, data.day)
+            && data
+                .day
+                .since(r.day)
+                .is_ok_and(|age| i64::from(age.get_days()) > crate::features::metrics::FRESH_DAYS)
+        {
+            stale_rates.insert(code, r.day);
+        }
+    }
+    Ok(PreparedPortfolio {
+        stale_rates,
+        overview,
+        liquidity,
+        checked,
+        comparison,
+        returns,
+        total,
+    })
 }
 
 #[cfg(test)]
@@ -381,18 +481,11 @@ pub(in crate::extension_host) fn current(
     holdings_request: &PageRequest,
     debts_request: &PageRequest,
 ) -> Result<PortfolioResult, String> {
-    let data = CurrentInputs::capture();
-    let (overview, comparison) = prepare_current(
-        &data.entries,
-        &data.book,
-        &data.rates,
-        &data.checks,
-        data.day,
-    )?;
+    let data = CurrentInputs::capture(Currency::CNY);
+    let prepared = prepare_current(&data)?;
     project_current(
         &data,
-        &overview,
-        comparison,
+        &prepared,
         accounts_request,
         holdings_request,
         debts_request,
@@ -408,27 +501,13 @@ pub(super) async fn native_current(
     holdings_request: &PageRequest,
     debts_request: &PageRequest,
     order: Option<navi_extensions::HoldingOrder>,
+    unit: Currency,
 ) -> Result<PortfolioResult, String> {
-    let data = CurrentInputs::capture();
-    let worker_data = data.clone();
-    let cache = nsh_core::prelude::global::<CurrentCache>().get_untracked();
-    let prepared = nsh_core::prelude::blocking(move || {
-        cache.resolve(worker_data.clone(), || {
-            prepare_current(
-                &worker_data.entries,
-                &worker_data.book,
-                &worker_data.rates,
-                &worker_data.checks,
-                worker_data.day,
-            )
-        })
-    })
-    .await
-    .map_err(|error| error.to_string())??;
+    let data = CurrentInputs::capture(unit);
+    let prepared = resolve(&data).await?;
     project_current(
         &data,
-        &prepared.0,
-        prepared.1.clone(),
+        &prepared,
         accounts_request,
         holdings_request,
         debts_request,
@@ -436,30 +515,56 @@ pub(super) async fn native_current(
     )
 }
 
+async fn resolve(data: &CurrentInputs) -> Result<Arc<PreparedPortfolio>, String> {
+    let worker_data = data.clone();
+    let cache = nsh_core::prelude::global::<CurrentCache>().get_untracked();
+    nsh_core::prelude::blocking(move || {
+        cache.resolve(worker_data.clone(), || prepare_current(&worker_data))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+impl CurrentInputs {
+    fn allocation(
+        &self,
+        prepared: &PreparedPortfolio,
+        sources: &PriceSources,
+        investments: bool,
+    ) -> Result<Allocation, String> {
+        let empty = BTreeMap::new();
+        Allocation::from_values(
+            if investments {
+                &empty
+            } else {
+                &prepared.overview.balances
+            },
+            &prepared.overview.positions.open,
+            self.reporting(),
+            &self.purposes,
+            self.day,
+            |id| sources.binding(id),
+        )
+    }
+}
+
 fn project_current(
     data: &CurrentInputs,
-    overview: &current::Overview,
-    comparison: Option<PortfolioComparison>,
+    prepared: &PreparedPortfolio,
     accounts_request: &PageRequest,
     holdings_request: &PageRequest,
     debts_request: &PageRequest,
     order: Option<navi_extensions::HoldingOrder>,
 ) -> Result<PortfolioResult, String> {
+    let overview = &prepared.overview;
     let day = data.day;
+    let report = data.reporting();
     let rates = &data.rates;
     let accounts = &data.accounts;
     let archived = &data.archived;
-    let checks = &data.checks;
     let sources = PriceSources::current();
-    let allocation = project_allocation(&Allocation::from_values(
-        &overview.balances,
-        &overview.positions.open,
-        rates,
-        &data.purposes,
-        day,
-        |id| sources.binding(id),
-    )?)?;
-    let checked_days = current::balance_dates(&data.entries, checks, day);
+    let allocation = project_allocation(&data.allocation(prepared, &sources, false)?)?;
+    let checked_days = &prepared.checked;
     let account_row = |account: &Account| {
         let checked_day = checked_days.get(account).copied();
         let balance = overview
@@ -479,47 +584,56 @@ fn project_current(
         )
     };
     let ranked =
-        |kind| current::ranked_accounts(kind, accounts, archived, &overview.balances, rates, day);
+        |kind| current::ranked_accounts(kind, accounts, archived, &overview.balances, report, day);
     let account_page = page(accounts_request, ranked(AccountKind::Assets), &account_row)?;
     let debts = page(debts_request, ranked(AccountKind::Liabilities), account_row)?;
     // Resolve real mark provenance only for the requested rows.
-    let mut positions: Vec<_> = overview.positions.open.iter().collect();
+    let mut positions: Vec<_> = overview
+        .positions
+        .open
+        .iter()
+        .zip(&prepared.returns)
+        .collect();
     if let Some(order) = order {
-        use navi_extensions::HoldingOrder;
-        // Sort the whole portfolio before slicing. Rate-less positions stay last.
-        positions.sort_by_cached_key(|(security, position)| {
-            let cny = |minor: i64| {
-                let rate = currency::rate_in(rates, security.currency(), day)?;
-                currency::convert_to_cny(minor, rate.rate)
+        use navi_extensions::HoldingMetric;
+        positions.sort_by_cached_key(|((security, position), profit)| {
+            let converted = |minor: i64| {
+                report
+                    .rate(security.currency(), day)
+                    .ok()?
+                    .convert(minor)
                     .ok()
-                    .map(i128::from)
             };
-            let metric = match order {
-                HoldingOrder::Value | HoldingOrder::ValueAsc => {
-                    cny(position.value.unwrap_or(position.cost))
-                }
-                HoldingOrder::Gain | HoldingOrder::GainAsc => position.unrealized().and_then(cny),
-                HoldingOrder::Return | HoldingOrder::ReturnAsc => {
-                    holding::unrealized_tenths(position)
-                }
+            let metric = match order.field {
+                HoldingMetric::Value | HoldingMetric::Weight => profit.value.map(i128::from),
+                HoldingMetric::Gain => profit.unrealized.map(i128::from),
+                HoldingMetric::Return => holding::unrealized_tenths(position),
+                HoldingMetric::Daily => profit.daily.map(i128::from),
+                HoldingMetric::Price => position
+                    .valuation_price()
+                    .and_then(converted)
+                    .map(i128::from),
+                HoldingMetric::Quantity => Some(i128::from(position.quantity)),
+                HoldingMetric::UnitCost => position.average().and_then(converted).map(i128::from),
+                HoldingMetric::Cost => converted(position.cost).map(i128::from),
+                HoldingMetric::Dividends => converted(position.dividends).map(i128::from),
+                HoldingMetric::Lifetime => profit.lifetime.map(i128::from),
             };
             // Reverse only known values so missing metrics stay last in both directions.
-            let ascending = matches!(
-                order,
-                HoldingOrder::ValueAsc | HoldingOrder::GainAsc | HoldingOrder::ReturnAsc
-            );
             (
                 metric.is_none(),
-                metric.map(|value| if ascending { value } else { -value }),
+                metric.map(|value| if order.ascending { value } else { -value }),
             )
         });
     }
-    let holdings = page(holdings_request, positions, |(security, position)| {
-        PortfolioHolding {
-            recent: recent_prices(&data.book, security, day),
+    let holdings = page(
+        holdings_request,
+        positions,
+        |((security, position), profit)| PortfolioHolding {
+            metrics: Some(metrics(data.unit, position, *profit, prepared.total)),
             ..holding_row(security, position, &sources, rates, day)
-        }
-    })?;
+        },
+    )?;
     let watchlist = catalog::watched()
         .iter()
         .filter_map(|id| data.book.securities.iter().find(|s| s.id == *id))
@@ -532,6 +646,20 @@ fn project_current(
         })
         .collect();
     Ok(PortfolioResult {
+        stale_rates: prepared
+            .stale_rates
+            .keys()
+            .map(ToString::to_string)
+            .collect(),
+        liquidity: prepared
+            .liquidity
+            .as_ref()
+            .map(|p| navi_extensions::PortfolioLiquidity {
+                cash_minor: p.cash.map(|v| v.to_string()),
+                reserved_minor: p.reserved.map(|v| v.to_string()),
+                upcoming_minor: p.upcoming.map(|v| v.to_string()),
+                available_minor: p.available.map(|v| v.to_string()),
+            }),
         display_rates: [Currency::USD, Currency::HKD]
             .into_iter()
             .filter_map(|currency| {
@@ -547,7 +675,7 @@ fn project_current(
             })
             .collect(),
         day: day.to_string(),
-        currency: "CNY".into(),
+        currency: data.unit.to_string(),
         net_minor: overview.net.net.to_string(),
         assets_minor: overview.net.assets.to_string(),
         debt_minor: overview.net.debt.to_string(),
@@ -560,8 +688,38 @@ fn project_current(
         holdings_subtotal: subtotal(&overview.holdings_subtotal),
         debt_subtotal: subtotal(&overview.debt_subtotal),
         has_values: overview.has_values,
+        unchecked_count: count(
+            overview
+                .balances
+                .keys()
+                .filter(|account| {
+                    current::displayed_account(account, archived, &overview.balances)
+                        && !checked_days.contains_key(*account)
+                })
+                .count(),
+        )?,
+        cost_count: count(
+            overview
+                .positions
+                .open
+                .iter()
+                .filter(|(_, p)| p.value.is_none())
+                .count(),
+        )?,
+        earlier_count: count(
+            overview
+                .positions
+                .open
+                .iter()
+                .filter(|(s, p)| {
+                    p.quote
+                        .as_ref()
+                        .is_some_and(|q| sources.is_earlier(q, s.currency()))
+                })
+                .count(),
+        )?,
         allocation,
-        unrealized: gain(&overview.positions.open, rates, day)?,
+        unrealized: gain(&overview.positions.open, report, day)?,
         archived_account_count: count(
             archived
                 .iter()
@@ -572,7 +730,7 @@ fn project_current(
         )?,
         closed_holding_count: count(overview.positions.closed_count)?,
         quote_refresh: quote_refresh(),
-        comparison,
+        comparison: prepared.comparison.clone(),
     })
 }
 
@@ -582,7 +740,7 @@ fn project_slices(slices: &[AllocationSlice]) -> Result<Vec<PortfolioAllocationS
         .map(|slice| {
             Ok(PortfolioAllocationSlice {
                 key: slice.key.id().into(),
-                minor: slice.cny_amount.to_string(),
+                minor: slice.amount_minor.to_string(),
                 share_tenths: slice.share_tenths,
                 member_count: count(slice.members)?,
             })
@@ -592,8 +750,8 @@ fn project_slices(slices: &[AllocationSlice]) -> Result<Vec<PortfolioAllocationS
 
 fn project_allocation(allocation: &Allocation) -> Result<PortfolioAllocationSummary, String> {
     Ok(PortfolioAllocationSummary {
-        total_minor: allocation.total_cny.to_string(),
-        debt_minor: allocation.debt_cny.to_string(),
+        total_minor: allocation.total_minor.to_string(),
+        debt_minor: allocation.debt_minor.to_string(),
         excluded_currencies: allocation
             .excluded_currencies
             .iter()
@@ -626,7 +784,7 @@ pub(in crate::extension_host) fn history(
     estimated_history(
         &finance::holdings_snapshot(),
         &finance::transactions_snapshot(),
-        &finance::rates_snapshot(),
+        Reporting::cny(&finance::rates_snapshot()),
         first,
         last,
         &Cancellation::default(),
@@ -638,6 +796,7 @@ pub(in crate::extension_host) fn history(
 pub(super) async fn native_history(
     from: &str,
     to: &str,
+    unit: Currency,
     cancellation: Cancellation,
 ) -> Result<PortfolioHistoryResult, String> {
     let first = from
@@ -650,7 +809,17 @@ pub(super) async fn native_history(
     let entries = finance::transactions_snapshot();
     let rates = finance::rates_snapshot();
     nsh_core::prelude::blocking(move || {
-        estimated_history(&book, &entries, &rates, first, last, &cancellation)
+        estimated_history(
+            &book,
+            &entries,
+            Reporting {
+                unit,
+                rates: &rates,
+            },
+            first,
+            last,
+            &cancellation,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -662,13 +831,13 @@ pub(super) async fn native_history(
 fn estimated_history(
     book: &Book,
     entries: &[Transaction],
-    rates: &[FxRate],
+    report: Reporting<'_>,
     from: Date,
     to: Date,
     cancellation: &Cancellation,
 ) -> Result<PortfolioHistoryResult, String> {
     let mut values = book
-        .valuation_range_until(entries, rates, from, to, || cancellation.is_cancelled())
+        .valuation_range_until(entries, report, from, to, || cancellation.is_cancelled())
         .ok_or("query cancelled")?
         .into_iter()
         .peekable();
@@ -701,7 +870,7 @@ fn estimated_history(
     Ok(PortfolioHistoryResult {
         from: from.to_string(),
         to: to.to_string(),
-        currency: "CNY".into(),
+        currency: report.unit.to_string(),
         basis: "estimated".into(),
         points,
     })
@@ -1021,9 +1190,9 @@ mod tests {
             [
                 cash.as_str(),
                 hkd.as_str(),
-                usd.as_str(),
                 checked.as_str(),
-                unused.as_str()
+                unused.as_str(),
+                usd.as_str()
             ]
         );
         for (offset, id) in account_ids.iter().enumerate() {
@@ -1060,6 +1229,34 @@ mod tests {
             unused_wire.get("checked_day"),
             Some(&serde_json::Value::Null)
         );
+        assert_eq!(all.unchecked_count, 0);
+        assert_eq!(all.cost_count, 1);
+        // An unanchored movement outside the displayed page still qualifies
+        // the headline. Unused accounts and confirmed zero are not movements.
+        finance::save(
+            journal::spend(
+                Entry {
+                    id: "unanchored".into(),
+                    at: today.at(14, 0, 0, 0),
+                    payee: String::new(),
+                    note: String::new(),
+                    source: Source::Manual,
+                },
+                &unused,
+                &navi_finance::account::defaults::other_expense(),
+                90,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let first = PageRequest {
+            offset: 0,
+            limit: 1,
+        };
+        let head = current(&first, &first, &first).unwrap();
+        assert!(head.accounts.items[0].checked_day.is_some());
+        assert_eq!(head.unchecked_count, 1);
+        assert_eq!(head.cost_count, 1);
         text("Native portfolio projection checked")
     }
 
@@ -1094,7 +1291,7 @@ mod tests {
         .unwrap();
         assert!(!empty.has_values);
         assert_eq!(subtotal(&empty.cash_subtotal).minor, None);
-        assert!(current::checked_days(std::slice::from_ref(&future), day).is_empty());
+        assert!(navi_finance::assets::checked_days(std::slice::from_ref(&future), day).is_empty());
         let check = BalanceCheck { day, ..future };
         let zero = current::compute(&[], &Book::default(), &[], &[check], day).unwrap();
         assert!(zero.has_values);
@@ -1142,7 +1339,7 @@ mod tests {
         let history = estimated_history(
             &Book::default(),
             &entries,
-            &rates,
+            Reporting::cny(&rates),
             from,
             to,
             &Cancellation::default(),
@@ -1162,7 +1359,7 @@ mod tests {
         let empty = estimated_history(
             &Book::default(),
             &[],
-            &[],
+            Reporting::cny(&[]),
             from,
             to,
             &Cancellation::default(),

@@ -140,6 +140,9 @@ impl Search {
     pub(super) fn text(self) -> String {
         self.query.get_untracked().trim().to_owned()
     }
+    pub(super) fn term(self) -> String {
+        self.settled.get().trim().to_owned()
+    }
     pub(super) fn set(self, value: String) {
         self.query.set(value);
     }

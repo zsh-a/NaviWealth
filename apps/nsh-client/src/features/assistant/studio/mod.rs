@@ -17,7 +17,10 @@ use navi_finance::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+mod assets;
 mod portfolio;
+pub(crate) use assets::asset_draft;
+pub(super) use assets::selected_assets;
 pub use portfolio::{Nutrition, Portfolio, local_portfolio};
 pub(super) fn overview(
     id: &str,
@@ -25,7 +28,12 @@ pub(super) fn overview(
     intake: Option<[navi_health::review::Intake; 2]>,
 ) -> Result<(), String> {
     let Some([now, prior]) = intake else {
-        return portfolio::portfolio(id, spans.current);
+        return portfolio::portfolio(
+            id,
+            spans.current,
+            Currency::CNY,
+            spans.current.from.plus_days(-1),
+        );
     };
     if now.logged_days > 0 {
         let report = Request::intake_report(spans, now, prior)?;
@@ -134,13 +142,13 @@ impl Lens {
                 });
                 l
             }
-            ("asset-overview", Query::PortfolioHistory { from, to }) => {
+            ("asset-overview", Query::PortfolioHistory { currency, from, to }) => {
                 let mut l = Self::object("assets", copy("Net worth", "净资产"), String::new());
                 l.current = Some(Span {
                     from: from.parse().ok()?,
                     to: to.parse().ok()?,
                 });
-                l.currency = Some(Currency::CNY);
+                l.currency = Some(serde_json::from_value(json!(currency)).ok()?);
                 l
             }
             ("review-overview", Query::ReviewSummary { selection }) => {

@@ -30,6 +30,28 @@ impl Open {
     }
 }
 
+pub(crate) fn transfer(source: Option<Account>) {
+    if crate::features::finance::ledger::active_accounts()
+        .iter()
+        .filter(|a| a.is_cash())
+        .count()
+        < 2
+    {
+        crate::ui::toast::show_toast(
+            crate::i18n::catalog::copy(
+                "Create a second account to record a transfer.",
+                "请先新建另一个账户再转账。",
+            ),
+            Some((
+                crate::i18n::catalog::copy("New account", "新建账户").into(),
+                std::rc::Rc::new(assets::open_create_account),
+            )),
+        );
+        return;
+    }
+    super::presentation::present(super::presentation::Task::Transfer(source));
+}
+
 pub(crate) fn record_for_account(account: Account) -> Result<(), String> {
     if account.kind() == navi_finance::account::AccountKind::Liabilities {
         crate::features::finance::ui::assets::open_repay_account(account);

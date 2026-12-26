@@ -31,7 +31,7 @@ pub(crate) fn archived_rows() -> Result<Vec<(Account, Option<i64>)>, String> {
     let balances = journal::own_balances_checked(entries.iter().filter(|t| t.at.date() <= today))
         .map_err(|_| "account balance exceeds native money range")?;
     let checks = finance::checks_snapshot();
-    let checked = current::checked_days(&checks, today);
+    let checked = navi_finance::assets::checked_days(&checks, today);
     // One with money left still counts, so it stays in the account list.
     Ok(accounts
         .iter()

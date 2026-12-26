@@ -10,6 +10,8 @@ use navi_finance::journal;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Portfolio {
+    #[serde(default)]
+    pub currency: Currency,
     pub span: Span,
     pub net: Option<i64>,
     pub debt: Option<i64>,
@@ -32,18 +34,22 @@ impl Portfolio {
             && self.budget.is_none_or(|(limit, _)| limit > 0)
     }
 
-    fn capture(span: Span) -> Result<Self, String> {
+    fn capture(span: Span, currency: Currency, opening_close: Day) -> Result<Self, String> {
         let day = span.to.0;
         let entries = finance::transactions_snapshot();
         let rates = finance::rates_snapshot();
         let book = finance::holdings_snapshot();
+        let report = navi_finance::currency::Reporting {
+            unit: currency,
+            rates: &rates,
+        };
         let available = |date| entries.iter().any(|t| t.at.date() <= date);
         let worth = |date| {
-            book.overview_with_rates(&entries, date, &rates)
+            book.overview_in(&entries, date, report)
                 .map_err(|_| "analysis_unavailable")
         };
         let closing = worth(day)?;
-        let before = span.from.plus_days(-1).0;
+        let before = opening_close.0;
         let opening = if available(before) {
             let start = worth(before)?;
             start.missing.is_empty().then_some(start.snapshot.net)
@@ -52,11 +58,11 @@ impl Portfolio {
         };
         let balances = journal::own_balances_checked(entries.iter().filter(|t| t.at.date() <= day))
             .map_err(|_| "analysis_unavailable")?;
-        let positions = current::ranked_holdings(&book, &rates, day)?;
+        let positions = current::ranked_holdings(&book, report, day)?;
         let allocation = Allocation::from_values(
             &balances,
             &positions.open,
-            &rates,
+            report,
             &finance::purposes_snapshot(),
             day,
             |_| None,
@@ -83,11 +89,11 @@ impl Portfolio {
                     TypeBucket::Brokerage => copy("Brokerage", "证券资金"),
                     TypeBucket::UnclassifiedCash => copy("Other cash", "其他资金"),
                 };
-                Some((label, a.cny_amount, a.share_tenths))
+                Some((label, a.amount_minor, a.share_tenths))
             })
             .collect();
         let budget = finance::monthly_budget()
-            .filter(|limit| *limit > 0 && span.to == clock::today())
+            .filter(|limit| *limit > 0 && span.to == clock::today() && currency == Currency::CNY)
             .map(|limit| {
                 let spent = navi_finance::review::spending_in(
                     &entries,
@@ -99,6 +105,7 @@ impl Portfolio {
             });
         Ok(Self {
             span,
+            currency,
             opening,
             net: complete.then_some(closing.snapshot.net),
             debt: complete.then_some(closing.snapshot.debt),
@@ -114,7 +121,7 @@ impl Portfolio {
     }
 }
 
-pub fn local_portfolio(request: Request) -> Result<(), String> {
+pub fn local_portfolio(request: Request, use_start_close: bool) -> Result<(), String> {
     if busy() || is_archived_segment() {
         return Err(copy(
             "Return to the current conversation first.",
@@ -125,13 +132,24 @@ pub fn local_portfolio(request: Request) -> Result<(), String> {
     portfolio(
         &selected_segment().ok_or("session_missing")?,
         request.current,
+        request.currency,
+        if use_start_close {
+            request.current.from
+        } else {
+            request.current.from.plus_days(-1)
+        },
     )
 }
 
-pub(super) fn portfolio(id: &str, span: Span) -> Result<(), String> {
+pub(super) fn portfolio(
+    id: &str,
+    span: Span,
+    currency: Currency,
+    opening_close: Day,
+) -> Result<(), String> {
     append_overview(
         running(id)?,
-        Exhibit::Portfolio(Box::new(Portfolio::capture(span)?)),
+        Exhibit::Portfolio(Box::new(Portfolio::capture(span, currency, opening_close)?)),
     )
 }
 

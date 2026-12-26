@@ -1,5 +1,6 @@
 import { displayAmount } from "naviwealth-sdk/money";
 import {
+  DesignIcon,
   DesignText,
   DisclosureChevron,
   palette,
@@ -31,17 +32,19 @@ export function peak(amounts: string[]) {
 export function Contribution(props: {
   label: string;
   minor: string;
+  currency: string;
   peak: bigint;
   neutral?: boolean;
   id?: string;
   expanded?: boolean;
   toggle?: () => void;
+  run?: () => void;
   children?: JSX.Element;
 }) {
   const p = palette();
   const movement = useMovement();
   const tone = () => (props.neutral ? "muted" : movement(props.minor));
-  const amount = () => displayAmount(props.minor, "CNY", true);
+  const amount = () => displayAmount(props.minor, props.currency, true);
   const bar = () => (
     <View style={{ width: "100%", height: 12, justifyContent: "center" }}>
       <View style={{ height: 1, opacity: 0.55, backgroundColor: p().line }} />
@@ -79,13 +82,17 @@ export function Contribution(props: {
           </DesignText>
         </View>
         <View style={{ width: 16 }}>
-          {props.toggle && <DisclosureChevron expanded={props.expanded} />}
+          {props.run ? (
+            <DesignIcon icon="chevron" size={15} tone="muted" />
+          ) : (
+            props.toggle && <DisclosureChevron expanded={props.expanded} />
+          )}
         </View>
       </View>
       {bar()}
     </View>
   );
-  if (!props.toggle) {
+  if (!props.toggle && !props.run) {
     return row();
   }
   return (
@@ -94,7 +101,7 @@ export function Contribution(props: {
         testID={`extension-action-${props.id}`}
         accessibilityLabel={`${props.label} ${amount()}`}
         accessibilityState={{ expanded: props.expanded }}
-        onPress={props.toggle}
+        onPress={props.run ?? props.toggle}
         activeStyle={pressed("row")}
         style={{ backgroundColor: "transparent" }}
       >

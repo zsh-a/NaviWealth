@@ -7,7 +7,7 @@ use crate::{
     i18n::s,
     ui::{Type, Typo, color, toast::show_toast},
 };
-pub(crate) use editor::{add_trade_host, open_add_trade, trade_edit_editor};
+pub(crate) use editor::{add_trade_host, open_add_trade, open_purchase, trade_edit_editor};
 use navi_finance::holdings::{self, Kind, Security};
 use nsh_base::alert_dialog;
 use nsh_core::prelude::*;

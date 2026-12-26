@@ -165,26 +165,35 @@ On the Assets tab, use `portfolio-history` within `inputs.portfolio_history_days
 (up to 366 days). For the full series, check `read-asset-history` and request
 `asset-history` with `period: "all"`. The `watchlist` array is part of every portfolio
 result, not a signal of history access. Other `asset-history` periods and gap
-details require the history page’s scope.
+details require the history page’s scope. The trend includes up to 90
+complete closes and real missing observations between samples. Keep those
+null values in the plot to avoid drawing a line across a valuation gap.
 
-For the [Assets overview](../../extensions/asset-overview/src/page.tsx), use
-`portfolio.order` to sort all positions **before** paging: `value` (also the
-order by portfolio weight), `gain` or `return` for descending order. Append
-`-asc` for ascending order, e.g. `gain-asc`. Amounts compare in CNY;
-missing metrics sort last in either direction. Omit the field for native order.
-`display_rates` gives the latest available USD/HKD rates in millionths of CNY
-with dates and sources. Switching units changes only the current headline.
-Historical observations, changes, and allocation remain in CNY.
+For the [Assets overview](../../extensions/asset-overview/src/page.tsx), pass
+`currency` (CNY, USD or HKD) to the portfolio, history, breakdown and holding
+queries. Converted amounts use the effective rate at each close. Account rows,
+unit prices, cost, fees and dividends retain their native currency. Missing
+rates never authorize substituting today’s rate for a historical observation.
+`unchecked_count`, `cost_count` and `earlier_count` describe the whole portfolio.
+An account amount without `checked_day` is ledger movement, not proof of cash on hand.
+
+Use `order: { field: "gain", ascending: true }` to sort before paging. Unknown
+values sort last in either direction. Keep the same request across all pages.
+Use `asset-directory` to search by name or symbol, review valuation checks,
+list commitments or drill into a named allocation group. The host resolves
+the object identity behind each row. `account-action` with `manage-plan`
+opens the native reserve or repayment editor; `plan-reminder` opens a
+separate confirmation. Neither command accepts a posting.
 
 In a security detail, the chart toolbar shows either line ranges or daily,
 weekly and monthly candles. The right-hand icon switches charts only when
 bars are available. Switching back restores the last choice for that chart
 in the open detail. A candle query covers all dates; keep its response
 period separate from the owner's selected line range.
-In the overview, tap Total assets or the distribution bar to toggle the same
-breakdown, even for one asset. Switching between type and currency updates the
-bar and its rows together. Analysis has its own grouping; closing it restores
-the overview's grouping and expansion state.
+The holding action `share-change` opens a quantity-only adjustment. A
+split, consolidation or bonus has no cash settlement. Until a new price
+arrives, `metrics.quote_quantity_scaled` gives equivalent units at the old
+quote and `metrics.adjusted_price_scaled` gives the new per-unit readout.
 
 Allocation covers positive convertible assets only. `by_market` separates
 cash, bound listings and positions without a known market. `by_member` shows
@@ -192,18 +201,26 @@ accounts and positions, including names from later pages. Above six members
 it groups all but the five largest as `remainder`. Names carry a rank prefix
 to distinguish duplicates. These groups never infer an institution from a name.
 
-With `read-asset-history`, `asset-history-breakdown` on the Assets tab takes a
-preset ending today. Use the returned `from` and `to` for the actual comparison;
-missing baselines can shorten the window. The first page can mark up to four
-days with activity, ranked by absolute change between consecutive observed
-closes. Activity on a date does not by itself explain that day's change.
-Explicit comparison intervals still require the history route.
+On the Assets tab, `asset-history-breakdown` accepts a preset and an end
+date. Use the returned `from` and `to` for the actual comparison. To keep a
+preset and the exact inspected day, open `history-at` with both `period`
+and `day`. Two presets can cover the same dates. In the history feature, pass `period: "comparison"` with `range: { from, to }` to
+select two closes. Pass that same period, range, display currency and
+inspected end date on drill-down. Request a single `source` to page its
+receipts or positions. Use stable IDs for navigation. The activity dates
+are leads, not explanations of the day's change.
 
-On a tap, `ask-asset-change` opens an editable question for those dates. It
-requires `read-portfolio` and `read-asset-history` on the Assets tab. Only dates
-cross that boundary; the draft does not grant assistant tool access. The `new-entry` and
-`transfer` asset tools also open drafts. Only the owner sends a question or
-confirms a posting.
+With `read-valuation-snapshots`, request `snapshot-history` with `period: "all"`
+and the visible `range`. For a single inspected date use equal bounds.
+`snapshot-diff` takes two distinct capture IDs in chronological order and
+a page request. Compare the immutable CNY totals only when both are complete.
+
+`ask-asset` opens a question with the visible dates, currency and one typed
+selection: `change`, `holding`, `reconcile`, `repayment`, `liquidity` or
+`allocation`. The originating page and grants must match the object.
+The host writes the prompt; the draft grants no tool access. Only the
+owner sends the question. The `buy-security` and `transfer` tools open native
+forms; neither writes until the owner confirms.
 
 For expandable details, put the trigger inside `Reveal` and pass the details as
 `content`. Bind `open`, the trigger's `accessibilityState.expanded` and

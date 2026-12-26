@@ -185,6 +185,14 @@ pub(super) async fn query(
             serde_json::to_value(valuation::historical(&inputs.scope, page)?)
                 .map_err(|error| error.to_string())
         }
+        Query::AssetDirectory {
+            currency,
+            filter,
+            page,
+        } => serde_json::to_value(
+            portfolio::directory(review_summary::currency(*currency), filter, page).await?,
+        )
+        .map_err(|error| error.to_string()),
         Query::AssetArchive { kind, page } => {
             serde_json::to_value(asset_archive::query(*kind, page)?)
                 .map_err(|error| error.to_string())
@@ -240,10 +248,21 @@ pub(super) async fn query(
             .await
             .map_err(|error| error.to_string())?
         }
-        Query::SnapshotHistory { period, page, gaps } => {
-            serde_json::to_value(snapshots::native_history(*period, *page, *gaps).await?)
-                .map_err(|error| error.to_string())
-        }
+        Query::SnapshotDiff {
+            before,
+            after,
+            page,
+        } => serde_json::to_value(snapshots::diff(before, after, *page).await?)
+            .map_err(|e| e.to_string()),
+        Query::SnapshotHistory {
+            period,
+            page,
+            gaps,
+            range,
+        } => serde_json::to_value(
+            snapshots::native_history(*period, *page, *gaps, range.clone()).await?,
+        )
+        .map_err(|error| error.to_string()),
         Query::SnapshotDetail {
             id,
             balances,
@@ -262,23 +281,42 @@ pub(super) async fn query(
         )
         .map_err(|error| error.to_string()),
         Query::HoldingDetail {
+            currency,
             id,
             period,
             trades,
             prices,
-        } => serde_json::to_value(holding_detail::native_query(id, *period, trades, prices).await?)
-            .map_err(|error| error.to_string()),
-        Query::PortfolioHistory { from, to } => {
-            serde_json::to_value(portfolio::native_history(from, to, cancellation).await?)
-                .map_err(|error| error.to_string())
-        }
+        } => serde_json::to_value(
+            holding_detail::native_query(
+                id,
+                *period,
+                trades,
+                prices,
+                review_summary::currency(*currency),
+            )
+            .await?,
+        )
+        .map_err(|error| error.to_string()),
+        Query::PortfolioHistory { currency, from, to } => serde_json::to_value(
+            portfolio::native_history(from, to, review_summary::currency(*currency), cancellation)
+                .await?,
+        )
+        .map_err(|error| error.to_string()),
         Query::Portfolio {
+            currency,
             order,
             accounts,
             holdings,
             debts,
         } => serde_json::to_value(
-            portfolio::native_current(accounts, holdings, debts, *order).await?,
+            portfolio::native_current(
+                accounts,
+                holdings,
+                debts,
+                *order,
+                review_summary::currency(*currency),
+            )
+            .await?,
         )
         .map_err(|error| error.to_string()),
         Query::ReviewSummary { .. }
@@ -331,13 +369,40 @@ pub(super) async fn query(
                 .ok_or("record snapshot not available")?;
             records::native_query(snapshot, request.clone(), cancellation).await
         }
-        Query::AssetHistory { period, page, gaps } => serde_json::to_value(
-            asset_history::native_history(&inputs.scope, *period, page, gaps, cancellation).await?,
+        Query::AssetHistory {
+            range,
+            period,
+            page,
+            gaps,
+            currency,
+        } => serde_json::to_value(
+            asset_history::native_history(
+                &inputs.scope,
+                asset_history::Selection::new(*currency, *period, range.as_ref()),
+                page,
+                gaps,
+                cancellation,
+            )
+            .await?,
         )
         .map_err(|error| error.to_string()),
-        Query::AssetHistoryBreakdown { period, end, page } => serde_json::to_value(
-            asset_history::native_breakdown(&inputs.scope, *period, end, page, cancellation)
-                .await?,
+        Query::AssetHistoryBreakdown {
+            range,
+            source,
+            period,
+            end,
+            page,
+            currency,
+        } => serde_json::to_value(
+            asset_history::native_breakdown(
+                &inputs.scope,
+                asset_history::Selection::new(*currency, *period, range.as_ref()),
+                end,
+                *source,
+                page,
+                cancellation,
+            )
+            .await?,
         )
         .map_err(|error| error.to_string()),
     }

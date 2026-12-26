@@ -52,11 +52,7 @@ impl Funding {
         else {
             return vec![];
         };
-        let dates = crate::features::finance::portfolio::current::balance_dates(
-            &self.journal,
-            &self.checks,
-            self.day,
-        );
+        let dates = navi_finance::assets::balance_dates(&self.journal, &self.checks, self.day);
         dates
             .into_iter()
             .filter(|(account, _)| {

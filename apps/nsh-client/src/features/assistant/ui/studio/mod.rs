@@ -911,7 +911,17 @@ pub fn page() -> NavPage {
                 ))
                 .child(
                     row_button(move || {
-                        finish(request(Dimension::Category).and_then(work::local_portfolio))
+                        let closes = use_lens.get()
+                            && context.get().lens.as_ref().is_some_and(|l| {
+                                matches!(
+                                    l.asset_question(),
+                                    Some(navi_extensions::AssetQuestion::Change {})
+                                )
+                            });
+                        finish(
+                            request(Dimension::Category)
+                                .and_then(|q| work::local_portfolio(q, closes)),
+                        )
                     })
                     .px_0()
                     .gap_3()
@@ -919,10 +929,13 @@ pub fn page() -> NavPage {
                     .disabled(assistant::busy)
                     .child(icon(Icon::Wallet, 18., color::accent_ink()))
                     .child(
-                        text(copy(
-                            "Net worth & allocation · CNY",
-                            "净资产与配置 · 人民币",
-                        ))
+                        text(move || {
+                            format!(
+                                "{} · {}",
+                                copy("Net worth & allocation", "净资产与配置"),
+                                currency.get()
+                            )
+                        })
                         .typo(Type::Body)
                         .text_color(color::ink())
                         .flex_1(),

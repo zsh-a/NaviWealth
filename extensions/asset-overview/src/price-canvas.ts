@@ -121,6 +121,9 @@ const BADGES: Record<PriceMark["kind"], { label: string; tone: "accent" | "cauti
   buy: { label: tr("买"), tone: "accent" },
   sell: { label: tr("卖"), tone: "caution" },
   dividend: { label: tr("息"), tone: "body" },
+  split: { label: tr("拆"), tone: "body" },
+  consolidation: { label: tr("合"), tone: "body" },
+  bonus: { label: tr("送"), tone: "body" },
 };
 
 /** Room for the longest price of the loaded bars, so panning never moves it. */

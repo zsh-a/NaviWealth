@@ -86,7 +86,7 @@ fn agreed_examples() {
         -30_000,
     )
     .unwrap();
-    let owing = Data::sample(NOW).ledger(vec![owe], vec![check(-30_000)]);
+    let owing = Data::sample(NOW).ledger(vec![owe.clone()], vec![check(-30_000)]);
     assert_eq!(
         times(&repay, &owing),
         [
@@ -98,6 +98,31 @@ fn agreed_examples() {
     assert!(text.contains("300") && !text.contains('-'), "{text}");
     let clear = Data::sample(NOW).ledger(vec![], vec![check(0)]);
     assert!(times(&repay, &clear).is_empty());
+
+    // Linked reminders follow the current plan, not every day of the month.
+    let linked = reminder(
+        json!({"title":"账单到期","when":{"kind":"daily","time":"09:00"},
+        "condition":{"kind":"compare","value":{"source":"repayment","account":"负债:信用卡"},"op":"gt","than":"0"}}),
+    );
+    let plan = navi_finance::plans::Plan {
+        terms: navi_finance::plans::Terms::Card {
+            statement_day: 18,
+            due_day: 8,
+        },
+        funding: None,
+    };
+    let scheduled = |entries, archived| {
+        Data::sample(NOW)
+            .ledger(entries, vec![])
+            .plans([(card.clone(), plan.clone())].into(), archived)
+    };
+    assert_eq!(
+        times(&linked, &scheduled(vec![owe.clone()], vec![])),
+        times(&repay, &owing)
+    );
+    let paid = journal::repay(entry("p", NOW, ""), &cash(), &card, 30_000, 0).unwrap();
+    assert!(times(&linked, &scheduled(vec![owe.clone(), paid], vec![])).is_empty());
+    assert!(times(&linked, &scheduled(vec![owe], vec![card.clone()])).is_empty());
 
     // 沪深300比成本低5%，而且仓位不到两成。
     let fund = Security::new("index", "沪深300").unwrap();

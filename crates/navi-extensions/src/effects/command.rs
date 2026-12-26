@@ -6,7 +6,7 @@ impl Command {
         granted: &[Permission],
     ) -> Result<(), String> {
         match self {
-            Self::AssetHistoryAction { target } => {
+            Self::AssetHistoryAction { target, .. } => {
                 QueryKind::AssetHistory.check_permission(manifest, granted)?;
                 target.check()?;
             }
@@ -161,15 +161,34 @@ impl Command {
                     return Err("invalid portfolio object identity".into());
                 }
             }
-            Self::AskAssetChange { from, to } => {
-                QueryKind::AssetHistoryBreakdown.check_permission(manifest, granted)?;
-                // This command carries dates, never a prompt or a tool call. The
-                // assistant independently authorizes tools only after Send.
+            Self::AskAsset {
+                question, from, to, ..
+            } => {
                 QueryKind::Portfolio.check_permission(manifest, granted)?;
-                if civil(from)
-                    .zip(civil(to))
-                    .is_none_or(|(start, end)| start >= end)
-                {
+                match question {
+                    AssetQuestion::Change {} => {
+                        QueryKind::AssetHistoryBreakdown.check_permission(manifest, granted)?
+                    }
+                    AssetQuestion::Holding { id } => {
+                        QueryKind::HoldingDetail.check_permission(manifest, granted)?;
+                        if !crate::holding_detail::valid_holding_detail_id(id) {
+                            return Err("invalid holding".into());
+                        }
+                    }
+                    AssetQuestion::Reconcile { id } | AssetQuestion::Repayment { id } => {
+                        QueryKind::AccountDetail.check_permission(manifest, granted)?;
+                        if !crate::account_detail::valid_account_detail_id(id) {
+                            return Err("invalid account".into());
+                        }
+                    }
+                    AssetQuestion::Allocation {
+                        dimension: crate::PortfolioDimension::Member,
+                    } => return Err("individual positions have no allocation targets".into()),
+                    _ => {}
+                }
+                if civil(from).zip(civil(to)).is_none_or(|(a, b)| {
+                    a > b || (a == b && matches!(question, AssetQuestion::Change {}))
+                }) {
                     return Err("asset question requires a valid range".into());
                 }
             }
@@ -247,15 +266,38 @@ impl Command {
             return Err("native command requires a page scope".into());
         }
         match self {
-            Command::AskAssetChange { to, .. }
-                if !matches!(
+            Command::AskAsset {
+                question, from, to, ..
+            } => {
+                let today = civil(&inputs.today).ok_or("invalid host day")?;
+                let overview = matches!(
                     inputs.scope,
                     Scope::Tab {
                         tab: crate::PageTab::Assets
                     }
-                ) || to != &inputs.today =>
-            {
-                return Err("asset question requires the current assets tab and end date".into());
+                );
+                let analysis = asset_history_scope(manifest, &inputs.scope, today).is_some();
+                let current = to == &inputs.today && from == to;
+                let allowed = match question {
+                    AssetQuestion::Change {} => overview || analysis,
+                    AssetQuestion::Allocation { .. } => analysis && current,
+                    AssetQuestion::Liquidity {} => overview && current,
+                    AssetQuestion::Holding { id } => {
+                        crate::holding_detail::holding_feature_id(manifest, &inputs.scope)
+                            == Some(id.as_str())
+                    }
+                    AssetQuestion::Reconcile { id } | AssetQuestion::Repayment { id } => {
+                        crate::account_detail::account_feature_id(manifest, &inputs.scope)
+                            == Some(id.as_str())
+                            && (!matches!(question, AssetQuestion::Repayment { .. }) || current)
+                    }
+                };
+                if !allowed || civil(to).is_none_or(|end| end > today) {
+                    return Err(
+                        "asset question requires the selected asset view and non-future dates"
+                            .into(),
+                    );
+                }
             }
             Command::OpenAssetTool {
                 tool: AssetTool::RefreshQuotes,
@@ -273,10 +315,18 @@ impl Command {
                     return Err("portfolio action requires the current portfolio page".into());
                 }
             }
-            Command::AssetHistoryAction { target } => {
+            Command::AssetHistoryAction { range, target, .. } => {
                 let today = civil(&inputs.today).ok_or("invalid history day")?;
                 let comparison = asset_history_scope(manifest, &inputs.scope, today)
                     .ok_or("asset history action requires exact feature scope")?;
+                let comparison = if let Some(range) = range {
+                    if target.period() != AssetHistoryPeriod::Comparison {
+                        return Err("custom range cannot modify a preset".into());
+                    }
+                    Some(range.dates(today)?)
+                } else {
+                    comparison
+                };
                 target.check_scope(today, comparison)?;
             }
             Command::ValuationAction { target } => {

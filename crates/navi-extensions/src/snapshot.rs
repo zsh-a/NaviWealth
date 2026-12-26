@@ -40,6 +40,8 @@ pub struct SnapshotGap {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SnapshotHistoryResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<crate::AssetRange>,
     pub day: String,
     pub period: HoldingPeriod,
     pub from: String,
@@ -103,6 +105,38 @@ pub struct SnapshotDetailResult {
     pub balances: Page<SnapshotBalance>,
     pub holdings: Page<SnapshotHolding>,
     pub rates: Vec<SnapshotRate>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SnapshotField {
+    Balance,
+    Debt,
+    Value,
+    Quantity,
+    Cost,
+    Price,
+    Rate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotDelta {
+    pub field: SnapshotField,
+    pub name: String,
+    pub currency: String,
+    #[serde(deserialize_with = "required_nullable")]
+    pub before: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotDiffResult {
+    pub before: SnapshotSummary,
+    pub after: SnapshotSummary,
+    pub page: Page<SnapshotDelta>,
 }
 
 pub(crate) fn snapshot_scope(manifest: &Manifest, scope: &Scope, today: Date) -> bool {
@@ -204,14 +238,16 @@ impl SnapshotHistoryResult {
         let today = civil(today).ok_or("invalid host day")?;
         let from = civil(&self.from).ok_or("invalid snapshot period start")?;
         let to = civil(&self.to).ok_or("invalid snapshot period end")?;
-        if civil(&self.day) != Some(today)
-            || to != today
-            || from > to
-            || self
-                .period
-                .expected_start(today)
-                .is_some_and(|expected| expected != from)
-        {
+        let exact = if let Some(span) = &self.range {
+            self.period == HoldingPeriod::All && span.dates(today)? == (from, to)
+        } else {
+            to == today
+                && self
+                    .period
+                    .expected_start(today)
+                    .is_none_or(|expected| expected == from)
+        };
+        if civil(&self.day) != Some(today) || from > to || !exact {
             return Err("invalid snapshot period".into());
         }
         self.page.check()?;
@@ -285,6 +321,7 @@ impl SnapshotHistoryResult {
                 return Err("baseline does not match the first recorded day".into());
             }
             if self.period == HoldingPeriod::All
+                && self.range.is_none()
                 && first.into_iter().chain(gap).min().unwrap_or(&self.day) != self.from
             {
                 return Err("all history must begin at the earliest recorded day".into());
@@ -521,6 +558,7 @@ pub(crate) mod tests {
         };
         let queries = [
             Query::SnapshotHistory {
+                range: None,
                 period: HoldingPeriod::All,
                 page,
                 gaps: page,
@@ -529,6 +567,11 @@ pub(crate) mod tests {
                 id: "1".into(),
                 balances: page,
                 holdings: page,
+            },
+            Query::SnapshotDiff {
+                before: "1".into(),
+                after: "2".into(),
+                page,
             },
         ];
         for id in ["1", "2", "0", "-1", "01"] {
@@ -543,6 +586,11 @@ pub(crate) mod tests {
             let grant = [Permission::ReadValuationSnapshots];
             assert!(
                 queries[0]
+                    .check_context(&manifest, &grant, &selected)
+                    .is_err()
+            );
+            assert!(
+                queries[2]
                     .check_context(&manifest, &grant, &selected)
                     .is_err()
             );
@@ -613,6 +661,7 @@ pub(crate) mod tests {
             limit: 17,
         };
         let query = Query::SnapshotHistory {
+            range: None,
             period: HoldingPeriod::All,
             page,
             gaps: oversized,

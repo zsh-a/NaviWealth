@@ -90,7 +90,7 @@ export function title(row: Holding): string {
 function valuationWarning(row: Holding) {
   return [
     row.basis === "cost" ? tr("成本估值") : "",
-    row.currency !== "CNY" && !row.fx_day ? tr("缺少汇率") : "",
+    row.metrics?.value_minor === null ? tr("缺少汇率") : "",
   ]
     .filter(Boolean)
     .join(" · ");

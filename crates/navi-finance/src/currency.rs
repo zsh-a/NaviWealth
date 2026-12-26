@@ -59,13 +59,75 @@ pub enum FxError {
     #[error(transparent)]
     Sql(#[from] navi_storage::sqlite::Error),
 }
+/// A reporting unit and its dated CNY observations. Source and target are
+/// resolved independently as of the requested day. Never round via a CNY
+/// intermediate, or require a conversion for money already in the target unit.
+#[derive(Debug, Clone, Copy)]
+pub struct Reporting<'a> {
+    pub unit: Currency,
+    pub rates: &'a [FxRate],
+}
+
+impl<'a> Reporting<'a> {
+    pub fn cny(rates: &'a [FxRate]) -> Self {
+        Self {
+            unit: Currency::CNY,
+            rates,
+        }
+    }
+
+    /// The error identifies the missing quote to request, not the excluded
+    /// balance (a CNY balance reported in USD can lack the USD quote).
+    pub fn rate(self, source: Currency, day: Date) -> Result<CrossRate, Currency> {
+        if source == self.unit {
+            return Ok(CrossRate {
+                numerator: 1,
+                denominator: 1,
+            });
+        }
+        let dated = |currency| {
+            if currency == Currency::CNY {
+                return Ok(RATE_SCALE);
+            }
+            self.rates
+                .iter()
+                .filter(|r| r.currency == currency && r.day <= day && r.rate > 0)
+                .max_by_key(|r| r.day)
+                .map(|r| r.rate)
+                .ok_or(currency)
+        };
+        Ok(CrossRate {
+            numerator: dated(source)?,
+            denominator: dated(self.unit)?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrossRate {
+    numerator: i64,
+    denominator: i64,
+}
+
+impl CrossRate {
+    /// Round once, to nearest minor unit, halves away from zero.
+    pub fn convert(self, amount: Minor) -> Result<Minor, FxError> {
+        let n = i128::from(amount) * i128::from(self.numerator);
+        let d = i128::from(self.denominator);
+        let rounded = (n.abs() + d / 2) / d * n.signum();
+        i64::try_from(rounded).map_err(|_| FxError::Overflow)
+    }
+}
+
 pub fn convert_to_cny(amount: Minor, rate: i64) -> Result<Minor, FxError> {
     if rate <= 0 {
         return Err(FxError::Invalid);
     }
-    let n = i128::from(amount) * i128::from(rate);
-    let rounded = (n.abs() + i128::from(RATE_SCALE) / 2) / i128::from(RATE_SCALE) * n.signum();
-    i64::try_from(rounded).map_err(|_| FxError::Overflow)
+    CrossRate {
+        numerator: rate,
+        denominator: RATE_SCALE,
+    }
+    .convert(amount)
 }
 pub fn save_rate(conn: &Connection, r: &FxRate) -> Result<(), FxError> {
     save_rates(conn, std::slice::from_ref(r)).map(|_| ())

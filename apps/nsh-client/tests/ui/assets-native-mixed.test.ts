@@ -82,7 +82,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   };
   await historyDay("2026-12-04", "CNY 100.00");
   const historyStable = chartFrame(app, "id:trend-inspector");
-  expect(app.accessibility("id:extension-control-history-period-all")?.selected).toBe(true);
+  expect(app.accessibility("id:extension-control-history-period-month")?.selected).toBe(true);
   await app.press("id:extension-action-trend-reset");
   await historyDay("2026-12-05", "CNY 200.00");
   historyStable();

@@ -150,6 +150,7 @@ mod tests {
                 PageTab::Assets,
                 vec![(
                     Query::Portfolio {
+                        currency: Default::default(),
                         order: None,
                         accounts: page,
                         holdings: page,

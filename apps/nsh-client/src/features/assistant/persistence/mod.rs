@@ -66,6 +66,7 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
                 use navi_finance::{account::AccountKind, holdings::Kind};
                 !security.trim().is_empty()
                     && security.len() <= 512
+                    && !kind.changes_shares()
                     && *fee >= 0
                     && (if *kind == Kind::Dividend {
                         *quantity == 0

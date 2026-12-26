@@ -119,9 +119,11 @@ fn derive(body: &Body) -> Result<Derived, Error> {
             quantity: p.quantity,
             cost: p.cost,
             value: p.value.unwrap_or(p.cost),
-            price: p.quote.as_ref().map(|q| q.price),
+            price: p.valuation_price(),
             price_day: p.quote.as_ref().map(|q| q.day),
-            source: if p.quote.is_none() {
+            source: if p.quote_quantity.is_some() {
+                "share-adjusted".into()
+            } else if p.quote.is_none() {
                 "cost".into()
             } else {
                 body.holdings
@@ -288,6 +290,9 @@ fn record_in(tx: &Connection, day: Date, captured_at: Timestamp) -> Result<Snaps
             .is_some_and(|(a, d)| *a != 0 || *d != 0)
     });
     for h in &mut body.holdings {
+        if h.source == "share-adjusted" {
+            continue;
+        }
         if let (Some(price), Some(d)) = (h.price, h.price_day) {
             let historical = crate::history::effective_bar(
                 tx,

@@ -1345,6 +1345,7 @@ mod tests {
             tab: PageTab::Assets,
         };
         let assets_sources = query_sources::sources(&Query::PortfolioHistory {
+            currency: Default::default(),
             from: today.to_string(),
             to: today.to_string(),
         });
@@ -1444,10 +1445,12 @@ mod tests {
             };
             for query in [
                 Query::PortfolioHistory {
+                    currency: Default::default(),
                     from: today.plus_days(-30).to_string(),
                     to: today.to_string(),
                 },
                 Query::Portfolio {
+                    currency: Default::default(),
                     order: None,
                     accounts: page,
                     holdings: page,
@@ -1455,10 +1458,11 @@ mod tests {
                 },
             ] {
                 let expected = match &query {
-                    Query::PortfolioHistory { from, to } => {
+                    Query::PortfolioHistory { from, to, .. } => {
                         serde_json::to_value(effects::test_history(from, to).unwrap())
                     }
                     Query::Portfolio {
+                        currency: _,
                         order: _,
                         accounts,
                         holdings,
@@ -1493,6 +1497,7 @@ mod tests {
                 "wrong provider scope must not dispatch an unrelated query"
             );
             let invalid = Query::PortfolioHistory {
+                currency: Default::default(),
                 from: today.plus_days(-366).to_string(),
                 to: today.to_string(),
             };

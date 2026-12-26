@@ -4,7 +4,7 @@ use super::rule::*;
 use crate::{
     features::{
         dining,
-        finance::{ledger, portfolio::current::balance_dates},
+        finance::ledger,
         health::{meals, wearable, weights},
         review::notes,
     },
@@ -18,6 +18,7 @@ use jiff::{
 use navi_finance::{
     account::{Account, AccountKind},
     assets,
+    assets::balance_dates,
     currency::{Currency, FxRate, convert_to_cny, rate_in},
     holdings::{Book, Position},
     journal::{self, Transaction},
@@ -46,6 +47,8 @@ pub(crate) struct Data {
     pub now: DateTime,
     entries: Arc<Vec<Transaction>>,
     checks: Arc<Vec<BalanceCheck>>,
+    plans: Arc<navi_finance::plans::Plans>,
+    archived: Arc<Vec<Account>>,
     accounts: Arc<Vec<Account>>,
     book: Arc<Book>,
     rates: Arc<Vec<FxRate>>,
@@ -83,6 +86,8 @@ impl Data {
             now: clock::zoned(clock::now_ms()).datetime(),
             entries,
             checks: ledger::checks_snapshot(),
+            plans: ledger::plans_snapshot(),
+            archived: ledger::archived_accounts(),
             accounts: ledger::accounts_snapshot(),
             book: ledger::holdings_snapshot(),
             rates: ledger::rates_snapshot(),
@@ -365,6 +370,21 @@ impl Data {
                 Ok(self.flow(&flow, true, at)? * 10_000 / i128::from(budget))
             }
             Value::Balance { account } => self.balance(account, day),
+            Value::Repayment { account } => {
+                let due = self
+                    .plans
+                    .get(account)
+                    .filter(|_| !self.archived.contains(account))
+                    .and_then(|p| p.due(account, &self.entries, &self.checks, day))
+                    .ok_or_else(|| missing("No active repayment plan.", "暂无还款计划。"))?;
+                if due.day != day {
+                    return Ok(0);
+                }
+                let p = due
+                    .amounts
+                    .ok_or_else(|| missing("Check the balance first.", "请先核对余额。"))?;
+                Ok((i128::from(p.principal) + i128::from(p.interest)) * CENTS)
+            }
             Value::NetWorth {} => self.net_worth(day),
             Value::Price { security } => self.priced(security, at).map(|(_, p)| p),
             Value::PriceChange { security, days } => {
@@ -590,6 +610,8 @@ impl Data {
             now,
             entries: Arc::default(),
             checks: Arc::default(),
+            plans: Arc::default(),
+            archived: Arc::default(),
             accounts: Arc::default(),
             book: Arc::default(),
             rates: Arc::default(),
@@ -620,6 +642,15 @@ impl Data {
         entries.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
         self.entries = Arc::new(entries);
         self.checks = Arc::new(checks);
+        self
+    }
+    pub(super) fn plans(
+        mut self,
+        plans: navi_finance::plans::Plans,
+        archived: Vec<Account>,
+    ) -> Self {
+        self.plans = Arc::new(plans);
+        self.archived = Arc::new(archived);
         self
     }
     pub(super) fn book(mut self, book: Book) -> Self {

@@ -55,7 +55,8 @@ test("Contributions and daily profit", async () => {
   stable();
   expect(app.shows("text:期末集中度")).toBe(false);
   await tap("id:extension-action-performance-help");
-  await app.waitFor("text:/同期单价涨跌/");
+  // A single holding following the portfolio exactly is not its own benchmark.
+  expect(app.shows("text:/同期单价涨跌/")).toBe(false);
   await tap("id:extension-action-performance-details");
   await tap("id:extension-action-returns-impact");
   await app.waitFor("text:沪深300ETF");

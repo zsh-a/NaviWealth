@@ -393,3 +393,74 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     assert_eq!(store::load(&db).unwrap().trades, trades);
     Ok(())
 }
+
+#[test]
+fn corporate_action_preview_and_receipt_keep_the_ledger_unchanged() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = seed(dir.path());
+    let original = repository::transactions(&db).unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Assets")?;
+    action(&mut app, "holding-0")?;
+    action(&mut app, "holding-more")?;
+    action(&mut app, "share-change")?;
+    app.type_ready("label:Shares added", "10")?;
+    app.wait_for("text:10 → 20 · Cost unchanged")?;
+    app.wait_for("task-sheet >> text:Before change")?;
+    app.wait_for("task-sheet >> text:After change")?;
+    assert!(!app.shows("label:Settlement account"));
+    assert!(
+        store::load(&db)
+            .unwrap()
+            .trades
+            .iter()
+            .all(|t| !t.kind.changes_shares())
+    );
+    app.press_ready("text:Save adjustment")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for("id:extension-action-holding-trade-0 >> text:Split")?;
+    let book = store::load(&db).unwrap();
+    let fund = book
+        .securities
+        .iter()
+        .find(|s| s.id == "fund-open")
+        .unwrap();
+    let p = book.position(fund, today().0).unwrap();
+    assert_eq!(
+        (p.quantity, p.cost, p.value),
+        (20 * holdings::SCALE, 10000, Some(20000))
+    );
+    assert_eq!(p.valuation_price(), Some(10 * holdings::SCALE));
+    app.wait_for("id:extension-action-share-adjusted-price")?;
+    assert_eq!(repository::transactions(&db).unwrap(), original);
+    action(&mut app, "holding-trade-0")?;
+    app.wait_for("task-sheet >> text:Shares added")?;
+    app.press_ready("label:Edit trade")?;
+    app.clear_ready("label:Shares added")?;
+    app.type_ready("label:Shares added", "5")?;
+    app.wait_for("text:10 → 15 · Cost unchanged")?;
+    app.press_ready("text:Save adjustment")?;
+    app.wait_for("text:Share adjustment saved")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    let changed = store::load(&db).unwrap().position(fund, today().0).unwrap();
+    assert_eq!(
+        (changed.quantity, changed.value),
+        (15 * holdings::SCALE, Some(20000))
+    );
+
+    // If the owner originally entered an ex-split price, only the basis
+    // changes. Editing it must not require a spurious quantity or date change.
+    action(&mut app, "holding-trade-0")?;
+    app.press_ready("label:Edit trade")?;
+    app.press_ready("task-sheet >> text:After change")?;
+    app.press_ready("text:Save adjustment")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for_gone("id:extension-action-share-adjusted-price", GONE)?;
+    let updated = store::load(&db).unwrap().position(fund, today().0).unwrap();
+    assert_eq!(
+        (updated.quantity, updated.value),
+        (15 * holdings::SCALE, Some(30000))
+    );
+    assert_eq!(repository::transactions(&db).unwrap(), original);
+    Ok(())
+}

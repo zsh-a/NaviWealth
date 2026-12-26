@@ -278,7 +278,7 @@ const BUILTINS: &[Definition] = &[
         "Read selected local metrics together for a calendar week/month, rolling days or explicit dates, with optional historical as_of. Pass currency only for journal flows or linked meals. Valuations and profits are CNY. Available budget is today only. Money and tenths of percent are exact integer strings. Null is unknown. Respect comparison_available; do not treat a partial log as complete. Use summarize_finances or summarize_health for detailed attribution.",
         crate::features::metrics::query::parameters),
     tool("summarize_finances", ("Reviewing finances", "汇总财务"), Handler::Local(|s,args| Summary::Finances.execute(Some(s),args)),
-        "Domain-calculated income, spending and category changes by native currency, plus CNY net-worth attribution. Uses ALL confirmed records, not a page. Dates and missing rates are explicit; categories are bounded. For a calendar month/week use period and back (0=current, 1=previous). Otherwise supply both from/to, compared to the preceding equal-length interval. No future dates.",
+        "For a selected asset view call with use_selection=true alone for exact net-worth change, holding returns, reconciliation, repayment, liquidity or allocation drift. Otherwise: income, spending and category changes by native currency, plus CNY net-worth attribution. Uses ALL confirmed records, not a page. Dates and missing rates are explicit; categories are bounded. For a calendar month/week use period and back (0=current, 1=previous). Otherwise supply both from/to, compared to the preceding equal-length interval. No future dates.",
         || Summary::Finances.parameters()),
     tool("summarize_health", ("Reviewing health", "汇总健康"), Handler::Local(|s,args| Summary::Health.execute(Some(s),args)),
         "Recorded intake, automatic three-meal coverage, seven-day weight trend and Garmin averages. Missing days are unknown, never zero. Compares calendar month/week (period and back) or an explicit from/to range with its predecessor. Uses all confirmed records; no future dates.",
@@ -691,7 +691,7 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
         "accounts"=> {
             let snapshot=finance::transactions_snapshot();
             let checks=finance::checks_snapshot();
-            let dates=crate::features::finance::portfolio::current::balance_dates(&snapshot,&checks,to.0);
+            let dates=navi_finance::assets::balance_dates(&snapshot,&checks,to.0);
             let balances=navi_finance::journal::own_balances_checked(snapshot.iter().filter(|t|t.at.date()<=to.0))
                 .map_err(|_|"balances_unavailable")?;
             let archived=finance::archived_accounts();
@@ -723,8 +723,8 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
                 let dividend=t.kind==Kind::Dividend;
                 let sec=book.securities.iter().find(|s|s.id==t.security);
                 json!({"id":t.id,"security":t.security,"name":sec.map(|s|&s.name),"currency":sec.map(|s|s.currency()),
-                "order":{"side":format!("{:?}",t.kind).to_lowercase(),"day":Day(t.at.date()),"time":t.at.time().to_string(),
-                    "cash":t.cash,"quantity":(!dividend).then(||format_units(t.quantity)),"price":(!dividend).then(||format_units(t.price)),
+                "order":{"side":t.kind.code(),"day":Day(t.at.date()),"time":t.at.time().to_string(),
+                    "cash":t.cash,"quantity":(!dividend).then(||format_units(t.quantity)),"price":(!dividend&&!t.kind.changes_shares()).then(||format_units(t.price)),
                     "amount":dividend.then(||money::format(t.amount)),"fee":money::format(t.fee)}})
             }).collect()
         }

@@ -9,11 +9,13 @@ use crate::{
         Btn, Icon, Type, Typo, color,
         field::editing_input,
         icon,
+        segmented::{Segment, pill_segmented},
         sheet::{self, SheetMode},
+        surface::row_button,
         toast::show_toast,
     },
 };
-use navi_finance::{catalog::Entry, holdings, research};
+use navi_finance::{catalog::Entry, currency::Currency, holdings, research};
 use nsh_core::{prelude::*, storage::Storage};
 use rusqlite::Connection;
 use std::rc::Rc;
@@ -152,14 +154,121 @@ fn star(entry: &Entry) -> AnyElement {
         .into_element()
 }
 
-/// One full page: search, follow from the result row, or open the listing.
-pub(crate) fn search_page() -> nsh_core::element::NavPage {
+fn new_purchase(name: &str, currency: Currency, listing: Option<&Entry>) {
+    let mut bytes = [0; 12];
+    if getrandom::fill(&mut bytes).is_err() {
+        show_toast(s().error_transaction_storage, None);
+        return;
+    }
+    let id = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let book = ledger::holdings_snapshot();
+    let name = listing.map_or_else(
+        || name.to_owned(),
+        |entry| holdings::suggested_name(entry.name(), &entry.symbol, &book.securities),
+    );
+    match holdings::Security::new_in(&id, &name, currency) {
+        Ok(security) => {
+            super::holdings::open_purchase(security, listing.map(|entry| entry.binding(&id)))
+        }
+        Err(error) => show_toast(super::holdings::failure(&error), None),
+    }
+}
+
+/// Offer saved securities even when the catalog is unavailable. A manual
+/// name is a draft until the owner explicitly saves a purchase or opening.
+fn purchase_choices(search: Search) -> impl IntoElement {
+    let unit = signal(Currency::CNY);
+    dynamic(move || {
+        let query = search.term();
+        let needle = query.to_lowercase();
+        let book = ledger::holdings_snapshot();
+        let bindings = super::super::catalog::bindings();
+        let mut list = view().gap_2();
+        let mut exact = false;
+        let mut shown = 0;
+        for security in &book.securities {
+            let binding = bindings.iter().find(|b| b.security == security.id);
+            let code = binding.map_or("", |b| b.symbol.as_str());
+            exact |= security.name.to_lowercase() == needle || code.to_lowercase() == needle;
+            if shown >= 12
+                || (!needle.is_empty()
+                    && !security.name.to_lowercase().contains(&needle)
+                    && !code.to_lowercase().contains(&needle))
+            {
+                continue;
+            }
+            let name = if binding.is_some_and(|b| b.market == "us_stock") {
+                code
+            } else {
+                &security.name
+            };
+            let selected = security.clone();
+            list = list.child(
+                row_button(move || {
+                    dismiss_keyboard();
+                    super::holdings::open_purchase(selected.clone(), None);
+                })
+                .test_id(&format!("trade-existing-{}", security.id))
+                .min_h(px(48.0))
+                .items_center()
+                .gap_2()
+                .child(text(name.to_owned()).typo(Type::Headline).flex_1())
+                .child(
+                    text(security.currency().code())
+                        .typo(Type::Subhead)
+                        .text_color(color::muted()),
+                )
+                .child(icon(Icon::ChevronRight, 15.0, color::muted())),
+            );
+            shown += 1;
+        }
+        if !query.is_empty() && !exact && query.chars().count() <= holdings::Security::MAX_NAME {
+            let label = format!("{} · {}", copy("Enter manually", "手动录入"), query);
+            list = list
+                .child(pill_segmented(
+                    Currency::ALL
+                        .into_iter()
+                        .map(|code| Segment::new(code, move || code.code().into()))
+                        .collect(),
+                    move || unit.get(),
+                    move |next| unit.set(next),
+                ))
+                .child(
+                    Btn::secondary()
+                        .label(move || label.clone().into())
+                        .on_press(move || {
+                            dismiss_keyboard();
+                            new_purchase(&query, unit.get_untracked(), None);
+                        })
+                        .test_id("trade-manual"),
+                );
+        }
+        list
+    })
+}
+
+/// One picker, with explicit watch and purchase destinations.
+pub(crate) fn search_page(buy: bool) -> nsh_core::element::NavPage {
     let search = Search::new();
     let terms = signal(recent());
     let open = move |entry: Entry| {
         remember(search.text());
         dismiss_keyboard();
         let known = untracked(|| saved(&entry));
+        if buy {
+            if let Some((id, _)) = known {
+                if let Some(sec) = ledger::holdings_snapshot()
+                    .securities
+                    .iter()
+                    .find(|s| s.id == id)
+                {
+                    super::holdings::open_purchase(sec.clone(), None);
+                }
+            } else if let Some(currency) = Currency::parse(&entry.currency) {
+                new_purchase(entry.name(), currency, Some(&entry));
+            }
+            return;
+        }
         let id = match known {
             Some((id, _)) => Ok(id),
             // Prices are only collected for a followed listing.
@@ -213,7 +322,7 @@ pub(crate) fn search_page() -> nsh_core::element::NavPage {
             },
         ))
         .child(when(
-            move || search.is_empty() && terms.with(Vec::is_empty),
+            move || !buy && search.is_empty() && terms.with(Vec::is_empty),
             || {
                 text(|| {
                     copy(
@@ -225,9 +334,17 @@ pub(crate) fn search_page() -> nsh_core::element::NavPage {
                 .text_color(color::muted())
             },
         ))
-        .child(search.results(open, Some(star)));
+        .child(buy.then(|| purchase_choices(search)))
+        .child(search.results(open, if buy { None } else { Some(star) }));
     crate::features::settings::ui::kit::managed_page(
-        || copy("Search securities", "搜索证券").into(),
+        move || {
+            if buy {
+                copy("Buy security", "买入证券")
+            } else {
+                copy("Search securities", "搜索证券")
+            }
+            .into()
+        },
         nav::pop,
         body,
         view(),
@@ -242,6 +359,7 @@ struct Journal {
     draft: Signal<String>,
     editing: Signal<Option<research::Note>>,
     revision: Signal<u32>,
+    visible: Signal<usize>,
     error: Signal<bool>,
 }
 
@@ -301,6 +419,7 @@ fn notes(form: Journal) -> Result<AnyElement, String> {
         draft,
         editing,
         revision,
+        visible,
         error,
     } = form;
     let id = security.get();
@@ -326,20 +445,85 @@ fn notes(form: Journal) -> Result<AnyElement, String> {
                 }),
         );
     let selected = signal(None::<String>);
-    let history = sql(|c| research::notes(c, &id))?;
+    enum Event<'a> {
+        Note(research::Note),
+        Trade(&'a holdings::Trade),
+    }
+    let today = clock::today().0;
+    let mut history = Vec::new();
+    for note in sql(|c| research::notes(c, &id))? {
+        history.push((
+            note.day
+                .parse::<jiff::civil::Date>()
+                .map_err(|_| "Invalid note date")?,
+            Event::Note(note),
+        ));
+    }
+    for trade in crate::features::finance::portfolio::holding::trades(&book, &id, today) {
+        history.push((trade.at.date(), Event::Trade(trade)));
+    }
+    // Notes are dated to a day; preserve both the saved note order and trade times within it.
+    history.sort_by_key(|(day, _)| std::cmp::Reverse(*day));
     let count = history.len();
-    for (index, note) in history.into_iter().enumerate() {
-        let day = note
-            .day
-            .parse::<navi_health::meal::Day>()
-            .map(|d| s().axis_date(d, d.0.year() != clock::today().0.year()))
-            .unwrap_or_else(|_| note.day.clone());
-        let label = if let Some(p) = note.price {
-            format!(
-                "{day} · {} {}",
-                sec.currency().code(),
-                holdings::format_units(p)
+    for (index, (date, event)) in history.into_iter().take(visible.get()).enumerate() {
+        let day = s().axis_date(navi_health::meal::Day(date), date.year() != today.year());
+        let is_trade = matches!(event, Event::Trade(_));
+        let rail = view()
+            .w(px(12.0))
+            .items_center()
+            .child(
+                view()
+                    .mt(px(6.0))
+                    .size(px(7.0))
+                    .rounded_full()
+                    .bg(if is_trade {
+                        color::muted()
+                    } else {
+                        color::accent()
+                    }),
             )
+            .child(
+                (index + 1 < count)
+                    .then(|| view().flex_1().mt(px(4.0)).w(px(1.0)).bg(color::line())),
+            );
+        let note = match event {
+            Event::Note(note) => note,
+            Event::Trade(t) => {
+                let detail = if t.kind.changes_shares() {
+                    holdings::format_units(t.quantity)
+                } else if t.kind == holdings::Kind::Dividend {
+                    super::currency::format(t.amount - t.fee, sec.currency())
+                } else {
+                    format!(
+                        "{} × {}",
+                        holdings::format_units(t.quantity),
+                        super::currency::unit_price(t.price, sec.currency())
+                    )
+                };
+                let label = format!("{} · {detail}", super::holdings::kind_label(t.kind));
+                let files = crate::features::records::attachments::current(
+                    "transaction",
+                    &format!("trade:{}", t.id),
+                );
+                let row = view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_1()
+                    .pb_4()
+                    .child(text(day).typo(Type::Caption).text_color(color::muted()))
+                    .child(
+                        text(label)
+                            .typo(Type::Body)
+                            .tabular_nums()
+                            .text_color(color::ink()),
+                    )
+                    .child((!files.is_empty()).then(|| gallery::preview(files, 110.)));
+                body = body.child(view().flex_row().gap_3().child(rail).child(row));
+                continue;
+            }
+        };
+        let label = if let Some(p) = note.price {
+            format!("{day} · {}", super::currency::unit_price(p, sec.currency()))
         } else {
             day
         };
@@ -367,21 +551,6 @@ fn notes(form: Journal) -> Result<AnyElement, String> {
             })
         };
         let chosen = move || selected.with(|id| note_id.with(|n| id.as_ref() == Some(n)));
-        // A dated line of dots; the actions of one note appear when it is pressed.
-        let rail = view()
-            .w(px(12.0))
-            .items_center()
-            .child(
-                view()
-                    .mt(px(6.0))
-                    .size(px(7.0))
-                    .rounded_full()
-                    .bg(color::accent()),
-            )
-            .child(
-                (index + 1 < count)
-                    .then(|| view().flex_1().mt(px(4.0)).w(px(1.0)).bg(color::line())),
-            );
         let entry = view()
             .flex_1()
             .min_w(px(0.0))
@@ -434,6 +603,13 @@ fn notes(form: Journal) -> Result<AnyElement, String> {
             }));
         body = body.child(view().flex_row().gap_3().child(rail).child(entry));
     }
+    if count > visible.get() {
+        body = body.child(
+            Btn::ghost()
+                .label(|| copy("Show more", "查看更多").into())
+                .on_press(move || visible.update(|n| *n += 20)),
+        );
+    }
     Ok(body.into_element())
 }
 
@@ -456,6 +632,7 @@ pub(crate) fn host() -> impl IntoElement {
                 draft: signal(String::new()),
                 editing: signal(None),
                 revision: signal(0u32),
+                visible: signal(20),
                 error: signal(false),
             };
             let back = crate::shell::components::parts::guarded_back(

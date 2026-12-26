@@ -187,6 +187,14 @@ pub(crate) fn holding_kind_label(
         navi_finance::holdings::Kind::Buy => strings.buy,
         navi_finance::holdings::Kind::Sell => strings.sell,
         navi_finance::holdings::Kind::Dividend => strings.dividend,
+        navi_finance::holdings::Kind::Shares { change, .. } => {
+            use navi_finance::holdings::ShareChange;
+            match change {
+                ShareChange::Split => copy("Split", "拆股"),
+                ShareChange::Consolidation => copy("Reverse split", "合股"),
+                ShareChange::Bonus => copy("Bonus shares", "送股"),
+            }
+        }
     }
 }
 

@@ -11,12 +11,13 @@ use crate::{
 use jiff::civil::Date;
 use navi_extensions::{
     AssetHistoryAction, AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap,
-    AssetHistoryPeriod, AssetHistoryResult, PageRequest, PortfolioHistoryPoint, RecordAction,
-    RecordRef, RecordType, ReviewContributions, Scope, asset_history_params,
+    AssetHistoryPeriod, AssetHistoryResult, AssetRange, HistorySource, PageRequest,
+    PortfolioHistoryPoint, RecordAction, RecordRef, RecordType, ReviewContributions,
+    ReviewCurrency, Scope, asset_history_params,
 };
 use navi_finance::{
     attribution::{self, Attribution, Outcome, Part},
-    currency::{Currency, FxRate},
+    currency::{Currency, FxRate, Reporting},
     holdings::Book,
     journal::Transaction,
 };
@@ -51,6 +52,7 @@ impl Observation {
 }
 
 struct Projection {
+    currency: ReviewCurrency,
     today: Date,
     lang: navi_health::recognition::Lang,
     from: Date,
@@ -63,6 +65,15 @@ struct Projection {
     entries: Arc<Vec<Transaction>>,
     book: Arc<Book>,
     rates: Arc<Vec<FxRate>>,
+}
+
+impl Projection {
+    fn report(&self) -> Reporting<'_> {
+        Reporting {
+            unit: super::review_summary::currency(self.currency),
+            rates: &self.rates,
+        }
+    }
 }
 
 fn date(input: &str) -> Result<Date, String> {
@@ -126,8 +137,30 @@ fn gaps_for(observations: &[Observation]) -> Vec<AssetHistoryGap> {
     gaps
 }
 
+pub(super) struct Selection {
+    currency: ReviewCurrency,
+    period: AssetHistoryPeriod,
+    range: Option<AssetRange>,
+}
+
+impl Selection {
+    pub(super) fn new(
+        currency: ReviewCurrency,
+        period: AssetHistoryPeriod,
+        range: Option<&AssetRange>,
+    ) -> Self {
+        Self {
+            currency,
+            period,
+            range: range.cloned(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct HistoryInputs {
+    range: Option<AssetRange>,
+    currency: ReviewCurrency,
     today: Date,
     lang: navi_health::recognition::Lang,
     entries: Arc<Vec<Transaction>>,
@@ -138,6 +171,8 @@ struct HistoryInputs {
 impl PartialEq for HistoryInputs {
     fn eq(&self, other: &Self) -> bool {
         self.today == other.today
+            && self.currency == other.currency
+            && self.range == other.range
             && self.lang == other.lang
             && Arc::ptr_eq(&self.entries, &other.entries)
             && Arc::ptr_eq(&self.book, &other.book)
@@ -151,8 +186,10 @@ type HistoryCache = crate::extension_host::queries::query_runtime::DerivedCache<
 >;
 
 impl HistoryInputs {
-    fn capture() -> Self {
+    fn capture(currency: ReviewCurrency, range: Option<AssetRange>) -> Self {
         Self {
+            range,
+            currency,
             today: clock::today().0,
             lang: crate::i18n::s().lang,
             entries: finance::transactions_snapshot(),
@@ -162,9 +199,14 @@ impl HistoryInputs {
     }
 }
 
-fn projection(scope: &Scope, period: AssetHistoryPeriod) -> Result<Projection, String> {
+fn projection(
+    scope: &Scope,
+    currency: ReviewCurrency,
+    range: Option<&AssetRange>,
+    period: AssetHistoryPeriod,
+) -> Result<Projection, String> {
     project(
-        HistoryInputs::capture(),
+        HistoryInputs::capture(currency, range.cloned()),
         scope,
         period,
         &Cancellation::default(),
@@ -178,6 +220,8 @@ fn project(
     cancellation: &Cancellation,
 ) -> Result<Projection, String> {
     let HistoryInputs {
+        range,
+        currency,
         today,
         lang,
         entries,
@@ -189,19 +233,19 @@ fn project(
         .map(|entry| entry.at.date())
         .min()
         .filter(|day| *day <= today);
-    let comparison = comparison(scope, today)?;
+    let comparison = match range {
+        Some(range) => Some(range.dates(today)?),
+        None => comparison(scope, today)?,
+    };
     let (from, to) = period
         .bounds(today, first, comparison)
         .ok_or("Invalid asset history period")?;
-    // The tab plot uses 365 elapsed days, even across a leap day. The
-    // history feature itself continues to use a calendar year.
-    let from = if matches!(scope, Scope::Tab { .. }) && period == AssetHistoryPeriod::Year {
-        today.saturating_sub(jiff::Span::new().days(365))
-    } else {
-        from
+    let report = Reporting {
+        unit: super::review_summary::currency(currency),
+        rates: &rates,
     };
     let observations: Vec<_> = book
-        .valuation_range_until(&entries, &rates, from, to, || cancellation.is_cancelled())
+        .valuation_range_until(&entries, report, from, to, || cancellation.is_cancelled())
         .ok_or("query cancelled")?
         .into_iter()
         .map(|(day, result)| match result {
@@ -232,20 +276,21 @@ fn project(
     } else {
         observations.iter().position(|point| point.net.is_some())
     };
-    // A full history keeps its complete span and bounded sample. Look up the
+    // A preset keeps its complete span and bounded sample. Look up the
     // cursor separately instead of rounding it to a nearby representative day.
     let cursor = match scope {
-        Scope::Feature { params, .. } if period == AssetHistoryPeriod::All => {
-            navi_extensions::asset_history_cursor(params, today).and_then(|day| {
+        Scope::Feature { params, .. } => navi_extensions::asset_history_cursor(params, today)
+            .filter(|(_, p)| *p == period)
+            .and_then(|(day, _)| {
                 observations
                     .binary_search_by_key(&day, |point| point.day)
                     .ok()
-            })
-        }
+            }),
         _ => None,
     };
     let gaps = gaps_for(&observations);
     Ok(Projection {
+        currency,
         today,
         lang,
         from,
@@ -270,17 +315,23 @@ pub(super) fn history(
 ) -> Result<AssetHistoryResult, String> {
     points.check()?;
     gaps.check()?;
-    history_from_projection(&projection(scope, period)?, period, points, gaps)
+    history_from_projection(
+        &projection(scope, ReviewCurrency::Cny, None, period)?,
+        period,
+        points,
+        gaps,
+    )
 }
 
 pub(super) async fn native_history(
     scope: &Scope,
-    period: AssetHistoryPeriod,
+    selection: Selection,
     points: &PageRequest,
     gaps: &PageRequest,
     cancellation: Cancellation,
 ) -> Result<AssetHistoryResult, String> {
-    let data = HistoryInputs::capture();
+    let period = selection.period;
+    let data = HistoryInputs::capture(selection.currency, selection.range);
     let (scope, points, gaps) = (scope.clone(), *points, *gaps);
     let cache = nsh_core::prelude::global::<HistoryCache>().get_untracked();
     nsh_core::prelude::blocking(move || {
@@ -307,14 +358,37 @@ fn history_from_projection(
     let complete: Vec<_> = model
         .observations
         .iter()
-        .filter(|point| point.net.is_some())
+        .enumerate()
+        .filter_map(|(i, point)| point.net.map(|_| i))
         .collect();
+    // A missing day breaks the line even when the gap isn't on the current
+    // page. One real observation between samples suffices to split the path.
+    let mut trend = Vec::new();
+    let mut after = None;
+    for index in sample_indices(complete.len()) {
+        let i = complete[index];
+        if let Some(start) = after
+            && let Some(gap) = model.observations[start..i]
+                .iter()
+                .find(|p| p.net.is_none())
+        {
+            trend.push(gap.point());
+        }
+        trend.push(model.observations[i].point());
+        after = Some(i + 1);
+    }
+    if !trend.is_empty()
+        && let Some(end) = latest.filter(|p| p.net.is_none())
+    {
+        trend.push(end.point());
+    }
     let change_minor = baseline
         .and_then(|point| point.net)
         .zip(latest.and_then(|point| point.net))
         .and_then(|(first, last)| last.checked_sub(first))
         .map(|value| value.to_string());
     Ok(AssetHistoryResult {
+        currency: model.currency,
         day: model.today.to_string(),
         period,
         from: model.from.to_string(),
@@ -325,10 +399,7 @@ fn history_from_projection(
             model.observations.iter().rev().collect(),
             Observation::point,
         )?,
-        trend: sample_indices(complete.len())
-            .into_iter()
-            .map(|index| complete[index].point())
-            .collect(),
+        trend,
         cursor: model.cursor.map(|index| model.observations[index].point()),
         baseline: baseline.map(Observation::point),
         latest: latest.map(Observation::point),
@@ -439,10 +510,10 @@ fn explain(model: &Projection, end: Date) -> Result<Breakdown, String> {
         }
         return Ok(result);
     }
-    match attribution::attribute(
+    match attribution::attribute_in(
         &model.book,
         &model.entries,
-        &model.rates,
+        model.report(),
         first.day,
         latest.day,
     ) {
@@ -481,23 +552,30 @@ pub(super) fn breakdown(
     request: &PageRequest,
 ) -> Result<AssetHistoryBreakdownResult, String> {
     request.check()?;
-    let model = projection(scope, period)?;
+    let model = projection(scope, ReviewCurrency::Cny, None, period)?;
     let detail = explain(&model, date(end)?)?;
-    project_breakdown(&model, detail, request)
+    project_breakdown(&model, detail, request, None, true)
 }
 
 pub(super) async fn native_breakdown(
     scope: &Scope,
-    period: AssetHistoryPeriod,
+    selection: Selection,
     end: &str,
+    source: Option<HistorySource>,
     request: &PageRequest,
     cancellation: Cancellation,
 ) -> Result<AssetHistoryBreakdownResult, String> {
     request.check()?;
-    let data = HistoryInputs::capture();
+    let period = selection.period;
+    let data = HistoryInputs::capture(selection.currency, selection.range);
     let scope = scope.clone();
     let end = date(end)?;
     let request = *request;
+    let tickers: BTreeMap<_, _> = crate::features::finance::catalog::bindings()
+        .into_iter()
+        .filter(|b| b.market == "us_stock")
+        .map(|b| (b.security, b.symbol))
+        .collect();
     let cache = nsh_core::prelude::global::<HistoryCache>().get_untracked();
     nsh_core::prelude::blocking(move || {
         let model = cache.resolve((data.clone(), scope.clone(), period), || {
@@ -505,7 +583,15 @@ pub(super) async fn native_breakdown(
         })?;
         cancellation.check()?;
         let detail = explain(&model, end)?;
-        project_breakdown(&model, detail, &request)
+        let mut result = project_breakdown(
+            &model,
+            detail,
+            &request,
+            source,
+            !matches!(scope, Scope::Tab { .. }),
+        )?;
+        show_tickers(&mut result, &tickers);
+        Ok(result)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -547,11 +633,13 @@ fn event_days(
         }
     }
     for t in model.book.trades.iter().filter(|t| inside(t.at.date())) {
-        dates.entry(t.at.date()).or_default().insert(match t.kind {
+        let event = match t.kind {
             Kind::Opening => "opening",
             Kind::Dividend => "dividend",
             Kind::Buy | Kind::Sell => "trade",
-        });
+            Kind::Shares { .. } => continue,
+        };
+        dates.entry(t.at.date()).or_default().insert(event);
     }
     let mut moves = model
         .observations
@@ -575,19 +663,160 @@ fn event_days(
         .collect()
 }
 
+fn exchange_codes(model: &Projection, from: Date, to: Date) -> BTreeSet<Currency> {
+    let unit = model.report().unit;
+    let mut codes = BTreeSet::new();
+    let mut add = |c| {
+        if c != unit {
+            codes.extend([unit, c].into_iter().filter(|c| *c != Currency::CNY));
+        }
+    };
+    for (account, amount) in
+        navi_finance::journal::balances(model.entries.iter().filter(|t| t.at.date() <= from))
+    {
+        if amount != 0
+            && matches!(
+                account.kind(),
+                navi_finance::account::AccountKind::Assets
+                    | navi_finance::account::AccountKind::Liabilities
+            )
+        {
+            add(account.currency());
+        }
+    }
+    for entry in model
+        .entries
+        .iter()
+        .filter(|t| t.at.date() > from && t.at.date() <= to)
+    {
+        for posting in entry.own_postings() {
+            add(posting.account.currency());
+        }
+    }
+    codes
+}
+
+fn show_tickers(summary: &mut AssetHistoryBreakdownResult, tickers: &BTreeMap<String, String>) {
+    for row in &mut summary.details.items {
+        if row.kind == "holding"
+            && let Some(ticker) = row.id.as_ref().and_then(|id| tickers.get(id))
+        {
+            row.name.clone_from(ticker);
+        }
+    }
+    if let Some(performance) = &mut summary.performance {
+        for (name, _, id) in performance
+            .contributors
+            .iter_mut()
+            .chain(&mut performance.largest)
+            .chain(&mut performance.comparisons)
+            .chain(performance.daily.iter_mut().flat_map(|p| &mut p.leaders))
+        {
+            if let Some(ticker) = tickers.get(id) {
+                name.clone_from(ticker);
+            }
+        }
+    }
+}
+
+fn itemized(
+    model: &Projection,
+    detail: &Breakdown,
+    source: Option<HistorySource>,
+) -> Result<Vec<AssetHistoryDetail>, String> {
+    let Some(a) = &detail.attribution else {
+        return Ok(vec![]);
+    };
+    let (part, kind, label) = match source {
+        Some(HistorySource::Income) => (
+            Part::Income,
+            navi_finance::account::AccountKind::Income,
+            "income",
+        ),
+        Some(HistorySource::Spending) => (
+            Part::Spending,
+            navi_finance::account::AccountKind::Expenses,
+            "spending",
+        ),
+        other => {
+            let mut rows = detail_rows(model, a);
+            if let Some(filter) = other {
+                rows.retain(|row| {
+                    matches!(
+                        (filter, row.kind.as_str()),
+                        (HistorySource::Opening, "opening")
+                            | (HistorySource::Adjustment, "adjustment")
+                            | (HistorySource::Holding, "holding")
+                    )
+                });
+            }
+            return Ok(rows);
+        }
+    };
+    let lines =
+        attribution::flow_records(&model.entries, model.report(), detail.from, detail.to, part)
+            .map_err(|e| e.to_string())?;
+    // Only categories, dated amounts and receipt links. No merchant, notes or raw postings.
+    Ok(lines
+        .into_iter()
+        .rev()
+        .map(|(t, amount)| {
+            let title = t
+                .postings
+                .iter()
+                .filter(|p| p.account.kind() == kind)
+                .map(|p| {
+                    crate::features::records::record_labels::category_label_for(
+                        &p.account, model.lang,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            AssetHistoryDetail {
+                kind: label.into(),
+                id: Some(t.id.clone()),
+                name: title.chars().take(160).collect(),
+                day: Some(t.at.date().to_string()),
+                minor: amount.to_string(),
+            }
+        })
+        .collect())
+}
+
 fn project_breakdown(
     model: &Projection,
     detail: Breakdown,
     request: &PageRequest,
+    source: Option<HistorySource>,
+    full: bool,
 ) -> Result<AssetHistoryBreakdownResult, String> {
-    let rows = detail
-        .attribution
-        .as_ref()
-        .map_or_else(Vec::new, |a| detail_rows(model, a));
+    let rows = itemized(model, &detail, source)?;
+    let summary = source.is_none() && full && request.offset == 0;
+    let exchange_currencies =
+        if summary && detail.attribution.as_ref().is_some_and(|a| a.exchange != 0) {
+            exchange_codes(model, detail.from, detail.to)
+                .into_iter()
+                .map(|c| c.to_string())
+                .collect()
+        } else {
+            vec![]
+        };
+    let traded: BTreeSet<_> = model
+        .book
+        .trades
+        .iter()
+        .filter(|t| {
+            summary
+                && !t.kind.changes_shares()
+                && t.at.date() > detail.from
+                && t.at.date() <= detail.to
+        })
+        .map(|t| t.at.date())
+        .collect();
     let events = detail
         .attribution
         .as_ref()
-        .filter(|_| request.offset == 0 && detail.from.tomorrow().ok() != Some(detail.to))
+        .filter(|_| summary && detail.from.tomorrow().ok() != Some(detail.to))
         .map(|a| event_days(model, detail.from, detail.to, a))
         .unwrap_or_default();
     let contributions = detail.attribution.map(|a| ReviewContributions {
@@ -599,36 +828,43 @@ fn project_breakdown(
         exchange_minor: a.exchange.to_string(),
     });
     Ok(AssetHistoryBreakdownResult {
+        exchange_currencies,
+        currency: model.currency,
         events,
-        performance: navi_finance::performance::calculate(
-            &model.book,
-            &model.rates,
-            detail.from,
-            detail.to,
-        )
-        .map(|p| navi_extensions::InvestmentPerformance {
-            net_flow_minor: p.net_flow_minor,
-            profit_minor: p.profit_minor,
-            twr_tenths: p.twr_tenths,
-            drawdown_tenths: p.drawdown_tenths,
-            xirr_tenths: p.xirr_tenths,
-            series: p.series,
-            comparisons: p.comparisons,
-            contributors: p.contributors,
-            largest: p.largest,
-            closing_minor: p.closing_minor,
-            daily: p
-                .daily
-                .into_iter()
-                .map(
-                    |(day, profit_minor, leaders)| navi_extensions::DailyProfit {
-                        day,
-                        profit_minor,
-                        leaders,
-                    },
+        performance: summary
+            .then(|| {
+                navi_finance::performance::calculate_in(
+                    &model.book,
+                    model.report(),
+                    detail.from,
+                    detail.to,
                 )
-                .collect(),
-        }),
+            })
+            .flatten()
+            .map(|p| navi_extensions::InvestmentPerformance {
+                net_flow_minor: p.net_flow_minor,
+                profit_minor: p.profit_minor,
+                twr_tenths: p.twr_tenths,
+                drawdown_tenths: p.drawdown_tenths,
+                xirr_tenths: p.xirr_tenths,
+                series: p.series,
+                comparisons: p.comparisons,
+                contributors: p.contributors,
+                largest: p.largest,
+                closing_minor: p.closing_minor,
+                daily: p
+                    .daily
+                    .into_iter()
+                    .map(
+                        |(day, profit_minor, leaders)| navi_extensions::DailyProfit {
+                            traded: date(&day).is_ok_and(|day| traded.contains(&day)),
+                            day,
+                            profit_minor,
+                            leaders,
+                        },
+                    )
+                    .collect(),
+            }),
         from: detail.from.to_string(),
         to: detail.to.to_string(),
         status: detail.status.into(),
@@ -641,10 +877,15 @@ fn project_breakdown(
     })
 }
 
-pub(super) fn action(scope: &Scope, target: &AssetHistoryAction) -> Result<(), String> {
+pub(super) fn action(
+    scope: &Scope,
+    unit: ReviewCurrency,
+    range: Option<&AssetRange>,
+    target: &AssetHistoryAction,
+) -> Result<(), String> {
     match target {
         AssetHistoryAction::Refresh { period } => {
-            let model = projection(scope, *period)?;
+            let model = projection(scope, unit, range, *period)?;
             if matches!(
                 period,
                 AssetHistoryPeriod::Day | AssetHistoryPeriod::Week | AssetHistoryPeriod::Month
@@ -662,7 +903,7 @@ pub(super) fn action(scope: &Scope, target: &AssetHistoryAction) -> Result<(), S
             from,
             to,
         } => {
-            let model = projection(scope, *period)?;
+            let model = projection(scope, unit, range, *period)?;
             if !model.gaps.iter().any(|row| {
                 row.currency.as_ref() == Some(currency) && row.from == *from && row.to == *to
             }) {
@@ -675,13 +916,58 @@ pub(super) fn action(scope: &Scope, target: &AssetHistoryAction) -> Result<(), S
                 to: Day(date(to)?),
             });
         }
+        AssetHistoryAction::ExchangeRate {
+            period,
+            end,
+            currency,
+        } => {
+            let model = projection(scope, unit, range, *period)?;
+            let detail = explain(&model, date(end)?)?;
+            let code = Currency::parse(currency).ok_or("Invalid currency")?;
+            if !detail.attribution.is_some_and(|a| a.exchange != 0)
+                || !exchange_codes(&model, detail.from, detail.to).contains(&code)
+            {
+                return Err("No FX contribution for this interval".into());
+            }
+            nav::push(Route::HistoricalRate {
+                currency: code,
+                from: Day(detail.from),
+                to: Day(detail.to),
+            });
+        }
+        AssetHistoryAction::OpenDay { period, end, day } => {
+            let model = projection(scope, unit, range, *period)?;
+            let detail = explain(&model, date(end)?)?;
+            let selected = date(day)?;
+            if selected <= detail.from
+                || selected > detail.to
+                || !model.entries.iter().any(|t| t.at.date() == selected)
+            {
+                return Err("No records on this day in the selected interval".into());
+            }
+            nav::open_records_day(Day(selected), nav::RecordFocus::Transaction);
+        }
         AssetHistoryAction::OpenHolding { period, end, id } => {
-            let model = projection(scope, *period)?;
-            let a = explain(&model, date(end)?)?
+            let model = projection(scope, unit, range, *period)?;
+            let detail = explain(&model, date(end)?)?;
+            let contributed = detail
                 .attribution
-                .ok_or("Change details unavailable")?;
-            if !a.holdings.iter().any(|(holding, _)| holding == id)
-                || !model.book.securities.iter().any(|s| s.id == *id)
+                .as_ref()
+                .is_some_and(|a| a.holdings.iter().any(|(holding, _)| holding == id));
+            if !contributed
+                && !navi_finance::performance::calculate_in(
+                    &model.book,
+                    model.report(),
+                    detail.from,
+                    detail.to,
+                )
+                .is_some_and(|p| {
+                    p.contributors
+                        .iter()
+                        .chain(&p.largest)
+                        .chain(p.daily.iter().flat_map(|(_, _, leaders)| leaders))
+                        .any(|(_, _, security)| security == id)
+                })
             {
                 return Err("The holding does not contribute to this interval".into());
             }
@@ -693,16 +979,26 @@ pub(super) fn action(scope: &Scope, target: &AssetHistoryAction) -> Result<(), S
             id,
             day,
         } => {
-            let model = projection(scope, *period)?;
-            let a = explain(&model, date(end)?)?
-                .attribution
-                .ok_or("Change details unavailable")?;
+            let model = projection(scope, unit, range, *period)?;
+            let detail = explain(&model, date(end)?)?;
             let selected = date(day)?;
-            if !a
-                .corrections
-                .iter()
-                .any(|row| row.transaction == *id && row.day == selected)
-            {
+            let correction = detail.attribution.as_ref().is_some_and(|a| {
+                a.corrections
+                    .iter()
+                    .any(|row| row.transaction == *id && row.day == selected)
+            });
+            let flow = || {
+                [HistorySource::Income, HistorySource::Spending]
+                    .iter()
+                    .any(|source| {
+                        itemized(&model, &detail, Some(*source)).is_ok_and(|lines| {
+                            lines.iter().any(|line| {
+                                line.id.as_ref() == Some(id) && line.day.as_ref() == Some(day)
+                            })
+                        })
+                    })
+            };
+            if !correction && !flow() {
                 return Err("The transaction does not contribute to this interval".into());
             }
             crate::shell::record_actions::perform(
@@ -820,7 +1116,10 @@ mod tests {
         for (day, expected) in [(skipped, Some("17000")), (first.to_string(), None)] {
             let at = Scope::Feature {
                 route: "history-at".into(),
-                params: BTreeMap::from([("day".into(), RouteParam::Text(day.clone()))]),
+                params: BTreeMap::from([
+                    ("day".into(), RouteParam::Text(day.clone())),
+                    ("period".into(), RouteParam::Text("all".into())),
+                ]),
             };
             let exact = history(&at, AssetHistoryPeriod::All, &page, &page).unwrap();
             let cursor = exact.cursor.unwrap();
@@ -914,6 +1213,8 @@ mod tests {
         assert!(
             action(
                 &general,
+                ReviewCurrency::Cny,
+                None,
                 &AssetHistoryAction::HistoricalRate {
                     period: AssetHistoryPeriod::All,
                     currency: "USD".into(),
@@ -926,6 +1227,8 @@ mod tests {
         assert!(
             action(
                 &general,
+                ReviewCurrency::Cny,
+                None,
                 &AssetHistoryAction::OpenTransaction {
                     period: AssetHistoryPeriod::YearToDate,
                     end: today.to_string(),
@@ -935,6 +1238,37 @@ mod tests {
             )
             .is_err()
         );
+        // Keep a real break between samples, even when the missing days
+        // aren't in either page. Never substitute the last complete close.
+        let hkd = Account::parse("资产/HKD:HK cash").unwrap();
+        let start = today.checked_sub(Span::new().days(9)).unwrap();
+        opening(&hkd, start, "hk", 100);
+        let history_all = || history(&general, AssetHistoryPeriod::All, &page, &page).unwrap();
+        let tail = history_all();
+        tail.check(&today.to_string(), None).unwrap();
+        assert_eq!(tail.trend.last(), tail.latest.as_ref());
+        assert!(tail.change_minor.is_none());
+        finance::store_rates(&[FxRate {
+            currency: Currency::HKD,
+            day: start.tomorrow().unwrap(),
+            rate: 900_000,
+            source: "manual".into(),
+        }])
+        .unwrap();
+        crate::features::finance::market::reload_prices().unwrap();
+        let mut interior = history_all();
+        interior.check(&today.to_string(), None).unwrap();
+        assert_eq!(interior.trend.len(), 91);
+        let marker = interior
+            .trend
+            .iter()
+            .find(|p| p.net_minor.is_none())
+            .unwrap();
+        assert_eq!(marker.day, start.to_string());
+        assert_eq!(marker.missing_currencies, ["HKD"]);
+        assert_eq!(interior.change_minor.as_deref(), Some("2090"));
+        interior.trend.retain(|p| p.net_minor.is_some());
+        assert!(interior.check(&today.to_string(), None).is_err());
         text("Asset history projection checked")
     }
 

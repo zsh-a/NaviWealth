@@ -18,7 +18,7 @@ pub(crate) use crate::features::records::record_labels::{category_label, transac
 pub(crate) use delete::confirm_delete;
 pub(crate) use editor::{host, open_record, record_signal};
 pub(crate) use panels::purpose_field;
-pub(crate) use quick::quick_expense_sheet;
+pub(crate) use quick::{QuickEntry, quick_entry_sheet};
 pub use rows::transaction_row;
 pub(crate) use rows::{account_option, account_option_with_purpose, selected_account_label};
 

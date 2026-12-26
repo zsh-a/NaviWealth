@@ -223,7 +223,11 @@ pub(in crate::extension_host) fn command(
         Command::AccountAction { id, target } => account_detail::action(id, target),
         Command::HoldingAction { id, target } => holding_detail::action(id, target),
         Command::ValuationAction { target } => valuation::action(scope, target),
-        Command::AssetHistoryAction { target } => asset_history::action(scope, target),
+        Command::AssetHistoryAction {
+            range,
+            currency,
+            target,
+        } => asset_history::action(scope, *currency, range.as_ref(), target),
         Command::OpenAccount { id } => {
             let account = Account::parse(id).map_err(|_| "invalid account identity")?;
             let available = portfolio::account_available(&account)
@@ -244,33 +248,23 @@ pub(in crate::extension_host) fn command(
                 navi_extensions::WatchTarget::Remove => investments::unwatch(id),
             }
         }
-        Command::AskAssetChange { from, to } => {
-            let lens = assistant::studio::Lens::from_query(
-                "asset-overview",
-                &navi_extensions::Query::PortfolioHistory {
-                    from: from.clone(),
-                    to: to.clone(),
-                },
-            )
-            .ok_or("Invalid asset selection")?;
-            assistant::ui::ask_context(
-                assistant::copy(
-                    &format!(
-                        "Explain the change in net worth from {from} to {to}. Separate cash flow, investments, FX and balance corrections. Flag missing valuations."
-                    ),
-                    &format!(
-                        "请解释 {from} 至 {to} 的净资产变化，区分收支、投资、汇率和余额校正，并指出估值缺口。"
-                    ),
-                ),
-                lens,
-            )
+        Command::AskAsset {
+            question,
+            from,
+            to,
+            currency,
+        } => {
+            let (draft, lens) = assistant::studio::asset_draft(
+                question,
+                from,
+                to,
+                super::review_summary::currency(*currency),
+            )?;
+            assistant::ui::ask_context(draft, lens)
         }
         Command::OpenAssetTool { tool } => {
             nav::push(match tool {
-                AssetTool::BuySecurity => {
-                    assistant::ui::ask(&assistant::copy("Record a purchase of ", "记录买入证券："));
-                    return Ok(CommandOutcome::Native);
-                }
+                AssetTool::BuySecurity => Route::BuySecurity,
                 AssetTool::CreateDebt => {
                     crate::features::finance::ui::assets::open_create_debt();
                     return Ok(CommandOutcome::Native);
@@ -284,11 +278,8 @@ pub(in crate::extension_host) fn command(
                     return Ok(CommandOutcome::Native);
                 }
                 AssetTool::Transfer => {
-                    assistant::conversation::start_question(
-                        crate::i18n::catalog::copy("Record a transfer from ", "记录转账，从")
-                            .into(),
-                    )?;
-                    Route::Assistant
+                    crate::shell::actions::transfer(None);
+                    return Ok(CommandOutcome::Native);
                 }
                 AssetTool::CreateAccount => {
                     Open::NewAccount.present();

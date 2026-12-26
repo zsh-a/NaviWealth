@@ -19,28 +19,130 @@ import { useInfiniteQuery, usePageGroup, useQuery } from "naviwealth-sdk/queries
 import type { FeatureInput } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
+  Action,
+  Calendar,
   ContinuousList,
   DesignText,
   Hairline,
+  IconAction,
   QueryContent,
   seriesSelection,
+  TaskSheet,
 } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
-import { computed, createMotion, effect, signal, untracked, View } from "nsh";
+import { cleanup, computed, createMotion, effect, signal, untracked, View } from "nsh";
 import { AllocationOverview } from "./allocation";
 import type { AssetPages } from "./continuous";
-import { HistoryPage, interval, periodStart, selectedDay } from "./history";
+import { HistoryPage, interval, selectedDay } from "./history";
 import { tr } from "./i18n";
+import { usePortfolioLayout } from "./layout";
 import { type AnalysisState, analysisState, ChangeSources } from "./net-worth-changes";
-import { SnapshotDetailView, SnapshotRow } from "./net-worth-snapshots";
+import { CompareSnapshots, SnapshotDetailView, SnapshotRow } from "./net-worth-snapshots";
 
 const EXT = "asset-overview";
 const PAGE_SIZE = 8;
 
 type HistoryPeriod = NaviExtension.AssetHistoryPeriod;
-function pointStatus(point: NaviExtension.PortfolioHistoryPoint): string {
+function rangeOf(data: NaviExtension.AssetHistoryResult): NaviExtension.AssetRange | undefined {
+  return data.period === "comparison" ? { from: data.from, to: data.to } : undefined;
+}
+
+function AnalysisPeriod(props: {
+  shown: NaviExtension.AssetHistoryResult;
+  requested: HistoryPeriod;
+  change: (period: HistoryPeriod, custom?: NaviExtension.AssetRange) => void;
+}) {
+  const draft = signal<NaviExtension.AssetRange | null>(null);
+  const pending = signal("");
+  const open = () => {
+    pending.set("");
+    draft.set({ from: props.shown.baseline?.day ?? props.shown.from, to: props.shown.to });
+  };
+  const close = () => draft.set(null);
+  const pick = (day: string) => {
+    const first = pending();
+    if (!first) {
+      pending.set(day);
+      return;
+    }
+    draft.set(first > day ? { from: day, to: first } : { from: first, to: day });
+    pending.set("");
+  };
+  return (
+    <Stack gap={0}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <ChartRange
+            controlKey="history-period"
+            label={tr("期间")}
+            value={props.requested}
+            options={ASSET_PERIODS}
+            onChange={(v) => props.change(v)}
+          />
+        </View>
+        <IconAction icon="calendar" label={tr("自定义区间")} id="history-custom" run={open} />
+      </View>
+      <If when={props.shown.period === "comparison"}>
+        <Action
+          id="history-dates"
+          size="compact"
+          variant="inline"
+          run={open}
+          label={interval(props.shown.from, props.shown.to)}
+        />
+      </If>
+      <TaskSheet
+        id="history-range"
+        mode="compact"
+        title={tr("自定义区间")}
+        close={close}
+        closeLabel={tr("取消")}
+        open={!!draft()}
+        footer={
+          <Action
+            primary
+            id="apply-history-range"
+            label={tr("应用")}
+            disabled={!!pending()}
+            run={() => {
+              const next = draft();
+              if (next && !pending()) {
+                props.change("comparison", next);
+                close();
+              }
+            }}
+          />
+        }
+      >
+        <If when={draft()}>
+          {(value) => (
+            <Stack gap={8}>
+              <DesignText numeric variant="callout" tone={pending() ? "muted" : "accent"}>
+                {pending()
+                  ? tr("%{from} 起，选择结束日期", {
+                      from: civilDate(pending(), undefined, false, true),
+                    })
+                  : interval(value().from, value().to)}
+              </DesignText>
+              <Calendar
+                mode="range"
+                value={pending() || value().from}
+                through={pending() ? undefined : value().to}
+                earliest={props.shown.first_record ?? props.shown.day}
+                latest={props.shown.day}
+                onChange={pick}
+              />
+            </Stack>
+          )}
+        </If>
+      </TaskSheet>
+    </Stack>
+  );
+}
+
+function pointStatus(point: NaviExtension.PortfolioHistoryPoint, currency: string): string {
   if (point.net_minor !== null) {
-    return formatNativeAmount(point.net_minor, "CNY");
+    return formatNativeAmount(point.net_minor, currency);
   }
   return point.missing_currencies.length > 0
     ? tr("缺少汇率：%{v}", { v: point.missing_currencies.join(tr("、")) })
@@ -84,6 +186,7 @@ function dayRecords(
 }
 
 function DayRecords(props: {
+  currency: string;
   points: AssetPages<NaviExtension.PortfolioHistoryPoint>;
   snapshots: AssetPages<NaviExtension.SnapshotSummary>;
 }): JSX.Element {
@@ -120,11 +223,14 @@ function DayRecords(props: {
                   row={snapshot}
                   id={`history-day-${index()}`}
                   label={label}
-                  value={point ? pointStatus(point) : undefined}
+                  value={point ? pointStatus(point, props.currency) : undefined}
                   disabled={props.points.previous()}
                 />
               ) : (
-                <InfoRow label={label} value={point ? pointStatus(point) : undefined} />
+                <InfoRow
+                  label={label}
+                  value={point ? pointStatus(point, props.currency) : undefined}
+                />
               );
             }}
           </Stack>
@@ -163,6 +269,8 @@ function EstimatedGaps(props: {
                     id={`history-gap-${index()}`}
                     run={{
                       type: "asset-history-action",
+                      currency: props.data.currency,
+                      range: rangeOf(props.data),
                       target: {
                         type: "historical-rate",
                         period: props.data.period,
@@ -199,41 +307,65 @@ function EstimatedGaps(props: {
 
 function EstimatedHistoryView(props: {
   data: NaviExtension.AssetHistoryResult;
-  requested: HistoryPeriod;
-  changePeriod: (value: HistoryPeriod) => void;
+  range: () => JSX.Element;
   points: AssetPages<NaviExtension.PortfolioHistoryPoint>;
   state: AnalysisState;
   inspection: Signal<Inspection | null>;
   gaps: AssetPages<NaviExtension.AssetHistoryGap>;
   snapshots: AssetPages<NaviExtension.SnapshotSummary>;
-  /** Every complete snapshot day in the range, beyond the listed rows. */
-  saved: ReadonlySet<string>;
+  canSnapshots: boolean;
   scope: NaviExtension.Scope;
   active: boolean;
 }): JSX.Element {
   const daily = props.state.daily;
   const start = () => props.data.baseline?.day ?? props.data.from;
   const end = () => selectedDay(props.data, props.inspection())?.day;
-  const kept = () => props.snapshots.items().find((row) => row.day === end());
-  // Load the selected snapshot even when its day is beyond the first page.
+  const listed = () => props.snapshots.items().find((row) => row.day === end());
+  // A sampled trend does not include every recorded day. Seek the selected
+  // day directly rather than fetching every page between it and today.
+  const seek = signal("");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(timer));
   effect(() => {
-    const { snapshots, saved } = props;
-    if (saved.has(end() ?? "") && !kept() && loadable(snapshots)) {
-      snapshots.loadMore();
+    clearTimeout(timer);
+    const day = end();
+    seek.set("");
+    if (day && props.active && props.canSnapshots && !listed() && props.snapshots.hasMore()) {
+      timer = setTimeout(() => seek.set(day), 180);
     }
   });
+  const exact = useQuery<NaviExtension.SnapshotHistoryResult>(
+    EXT,
+    () => props.scope,
+    () => {
+      const day = seek();
+      const first = { offset: 0, limit: 1 };
+      return day && day === end() && props.canSnapshots
+        ? {
+            type: "snapshot-history",
+            period: "all",
+            range: { from: day, to: day },
+            page: first,
+            gaps: first,
+          }
+        : null;
+    },
+    () => props.active,
+  );
+  const kept = () => listed() ?? exact.display()?.page.items.find((row) => row.day === end());
   return (
     <HistoryPage
-      changePeriod={props.changePeriod}
+      range={props.range}
       data={props.data}
       inspection={props.inspection}
-      requested={props.requested}
       resource={props.points}
     >
       <ChangeSources
         state={props.state}
         scope={props.scope}
         active={props.active}
+        currency={props.data.currency}
+        custom={rangeOf(props.data)}
         period={props.data.period}
         start={start()}
         end={end() ?? ""}
@@ -258,7 +390,14 @@ function EstimatedHistoryView(props: {
           expanded={daily()}
           toggle={() => daily.set(!daily())}
         >
-          <DayRecords points={props.points} snapshots={props.snapshots} />
+          <If when={(props.snapshots.total() ?? 0) > 1}>
+            <CompareSnapshots scope={props.scope} snapshots={props.snapshots} />
+          </If>
+          <DayRecords
+            currency={props.data.currency}
+            points={props.points}
+            snapshots={props.snapshots}
+          />
         </HistoryDisclosure>
       </Stack>
     </HistoryPage>
@@ -302,20 +441,6 @@ export function SnapshotScreen(props: AssetPageProps & { id: string }) {
   );
 }
 
-/** A range ending today is one of the named ones when it starts like one. */
-function openedRange(from: unknown, to: unknown): HistoryPeriod {
-  // Opened without a range, both are present but empty.
-  if (typeof from !== "string" || typeof to !== "string" || !from || !to) {
-    return "all";
-  }
-  const now = new Date();
-  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-    .map((part) => String(part).padStart(2, "0"))
-    .join("-");
-  const named = ASSET_PERIODS.find((item) => periodStart(item.value, to) === from);
-  return (to === today && named?.value) || "comparison";
-}
-
 export function NetWorthHistoryScreen(
   props: AssetPageProps & {
     input?: FeatureInput;
@@ -333,7 +458,7 @@ export function NetWorthHistoryScreen(
     ...(props.canEstimated ? [{ value: "performance", label: tr("表现") }] : []),
   ];
   const mode = signal(modes[0]?.value ?? "");
-  const state = analysisState();
+  const state = analysisState(scope, native.error.set);
   const content = createMotion();
   function switchMode(next: string) {
     if (mode() !== next) {
@@ -348,24 +473,35 @@ export function NetWorthHistoryScreen(
     if (props.canPortfolio && input?.action === "more" && input.revision !== handled) {
       handled = input.revision;
       switchMode("allocation");
+      state.investments.set(false);
       editingTargets.set(true);
     }
   });
-  const period = signal<HistoryPeriod>(openedRange(params.from, params.to));
+  const initial =
+    ASSET_PERIODS.find((item) => item.value === params.period)?.value ??
+    (params.from && params.to ? "comparison" : "all");
+  const period = signal<HistoryPeriod>(initial);
+  const custom = signal<NaviExtension.AssetRange | undefined>(undefined);
+  const layout = usePortfolioLayout(() => props.scope, native.error.set);
+  const currency = () => layout.settings().currency;
   const active = () => props.active !== false;
   const first = { offset: 0, limit: PAGE_SIZE };
   const trend = () => active() && mode() === "trend";
-  const allocation = useQuery<NaviExtension.PortfolioSummary>(
+  const allocation = useQuery<NaviExtension.AssetDirectoryResult>(
     EXT,
     () => props.scope,
     () => {
       if (mode() !== "allocation") {
         return null;
       }
-      const one = { offset: 0, limit: 1 };
-      return { type: "portfolio", accounts: one, holdings: one, debts: one, order: "value" };
+      return {
+        type: "asset-directory",
+        currency: currency(),
+        filter: { type: "allocation", investments: state.investments() },
+        page: { offset: 0, limit: 1 },
+      };
     },
-    active,
+    () => active() && layout.ready(),
   );
   // The first envelope owns the chart, period and main list. Secondary
   // pages follow the displayed period, not the still-pending selector.
@@ -373,8 +509,17 @@ export function NetWorthHistoryScreen(
     EXT,
     () => props.scope,
     (page) =>
-      props.canEstimated ? { type: "asset-history", period: period(), page, gaps: first } : null,
-    () => active() && mode() !== "allocation",
+      props.canEstimated
+        ? {
+            type: "asset-history",
+            currency: currency(),
+            period: period(),
+            range: custom(),
+            page,
+            gaps: first,
+          }
+        : null,
+    () => active() && layout.ready() && mode() !== "allocation",
     PAGE_SIZE,
     (value: NaviExtension.AssetHistoryResult) => value.points,
     () => "history",
@@ -385,7 +530,14 @@ export function NetWorthHistoryScreen(
     (page) => {
       const shown = points.display();
       return shown && shown.gaps.total > PAGE_SIZE
-        ? { type: "asset-history", period: shown.period, page: first, gaps: page }
+        ? {
+            type: "asset-history",
+            currency: shown.currency,
+            period: shown.period,
+            range: rangeOf(shown),
+            page: first,
+            gaps: page,
+          }
         : null;
     },
     trend,
@@ -396,12 +548,12 @@ export function NetWorthHistoryScreen(
     EXT,
     () => props.scope,
     (page) => {
-      const shown = points.display()?.period;
+      const shown = points.display();
       return props.canSnapshots && shown
         ? {
             type: "snapshot-history",
-            // A reviewed range has no preset; its snapshots are among them all.
-            period: shown === "comparison" || shown === "day" ? "all" : shown,
+            period: "all",
+            range: { from: shown.from, to: shown.to },
             page,
             gaps: { offset: 0, limit: 1 },
           }
@@ -410,18 +562,34 @@ export function NetWorthHistoryScreen(
     trend,
     PAGE_SIZE,
     (value: NaviExtension.SnapshotHistoryResult) => value.page,
-    () => "snapshots",
   );
-  const saved = computed(() => new Set(snapshots.display()?.trend.map((point) => point.day)));
   const inspection = seriesSelection<Inspection | null>(
     () => points.display()?.period,
     null,
-    typeof params.day === "string" ? { day: params.day, key: "all" } : null,
+    typeof params.day === "string" ? { day: params.day, key: initial } : null,
+  );
+  const change = (next: HistoryPeriod, range?: NaviExtension.AssetRange) => {
+    inspection.set(null);
+    custom.set(range);
+    period.set(next);
+    state.day.set("");
+  };
+  const reset = () => {
+    if (inspection()) {
+      inspection.set(null);
+    } else {
+      change("month");
+    }
+  };
+  const controls = () => (
+    <If when={points.display()}>
+      {(data) => <AnalysisPeriod shown={data()} requested={period()} change={change} />}
+    </If>
   );
   const historical = () => {
     const data = points.display();
     const day = data && selectedDay(data, inspection())?.day;
-    return day && day !== data?.latest?.day ? day : "";
+    return day && day !== data?.day ? day : "";
   };
   return actionOwner(props, native, () => (
     <Stack gap={16}>
@@ -442,14 +610,21 @@ export function NetWorthHistoryScreen(
           <QueryContent
             query={allocation}
             render={(data) => (
-              <AllocationOverview
-                choice={state.dimension}
-                selection={state.slice}
-                historical={historical()}
-                scope={props.scope}
-                data={data()}
-                editing={editingTargets}
-              />
+              <If when={data().allocation}>
+                {(allocation) => (
+                  <AllocationOverview
+                    day={data().day}
+                    investments={state.investments}
+                    choice={state.dimension}
+                    selection={state.slice}
+                    historical={historical()}
+                    scope={props.scope}
+                    data={allocation()}
+                    currency={data().currency}
+                    editing={editingTargets}
+                  />
+                )}
+              </If>
             )}
           />
         </If>
@@ -460,18 +635,12 @@ export function NetWorthHistoryScreen(
               <ChangeSources
                 state={state}
                 historical={historical()}
-                reset={() => inspection.set(null)}
-                range={() => (
-                  <ChartRange
-                    controlKey="history-period"
-                    label={tr("期间")}
-                    value={period()}
-                    options={ASSET_PERIODS}
-                    onChange={period.set}
-                  />
-                )}
+                reset={reset}
+                range={controls}
+                custom={rangeOf(data())}
                 scope={props.scope}
                 active={active()}
+                currency={data().currency}
                 period={data().period}
                 start={data().baseline?.day ?? data().from}
                 end={selectedDay(data(), inspection())?.day ?? data().to}
@@ -495,13 +664,12 @@ export function NetWorthHistoryScreen(
               render={(data) => (
                 <EstimatedHistoryView
                   state={state}
-                  changePeriod={period.set}
+                  range={controls}
                   data={data()}
-                  requested={period()}
                   points={points}
                   gaps={gaps}
                   snapshots={snapshots}
-                  saved={saved()}
+                  canSnapshots={props.canSnapshots}
                   scope={props.scope}
                   active={active()}
                   inspection={inspection}

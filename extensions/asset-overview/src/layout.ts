@@ -1,7 +1,7 @@
 import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { computed, signal } from "nsh";
-import type { Order } from "./holdings";
+import { type Order, readOrder } from "./holdings";
 export function usePortfolioLayout(
   scope: () => NaviExtension.Scope,
   onError: (error: string) => void,
@@ -10,19 +10,12 @@ export function usePortfolioLayout(
   const saved = computed(() => {
     const v = layout.data();
     const fields = v && typeof v === "object" && !Array.isArray(v) ? v : {};
-    const order = fields.order;
     return {
-      order:
-        order === "value-asc" ||
-        order === "gain" ||
-        order === "gain-asc" ||
-        order === "return" ||
-        order === "return-asc"
-          ? order
-          : "value",
+      order: readOrder(fields.order),
+      currency: fields.currency === "USD" || fields.currency === "HKD" ? fields.currency : "CNY",
       section: typeof fields.section === "string" ? fields.section : "all",
       position: typeof fields.position === "number" ? Math.max(0, Math.min(1, fields.position)) : 0,
-    } as { order: Order; section: string; position: number };
+    } as { currency: NaviExtension.CurrencyCode; order: Order; section: string; position: number };
   });
   const local = signal<ReturnType<typeof saved> | null>(null);
   const settings = () => local() ?? saved();
@@ -50,5 +43,5 @@ export function usePortfolioLayout(
       writing = false;
     }
   }
-  return { settings, update };
+  return { settings, update, ready: () => layout.data() !== undefined || layout.error() !== null };
 }

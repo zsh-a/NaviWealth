@@ -1,5 +1,12 @@
-import { ActionButton, ActionRow, Caption, Choice, Stack } from "naviwealth-sdk/assets/ui";
-import type { Inspection } from "naviwealth-sdk/charts/trend";
+import {
+  ActionButton,
+  ActionRow,
+  Caption,
+  Choice,
+  HistoryDisclosure,
+  InfoRow,
+  Stack,
+} from "naviwealth-sdk/assets/ui";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
@@ -11,7 +18,6 @@ import {
   palette,
   pressed,
   reflowOnChange,
-  seriesSelection,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, View } from "nsh";
@@ -19,8 +25,8 @@ import { Button } from "nsh/base";
 import { ArchiveTail } from "./archive";
 import { type categories, emptyPortfolio } from "./categories";
 import type { AssetPages } from "./continuous";
+import { DirectoryRows } from "./directory";
 import { type HeroProps, PortfolioTotals } from "./hero";
-import { observedHistory } from "./history";
 import { Holdings, type Order } from "./holdings";
 import { tr } from "./i18n";
 import { useMovement } from "./movement";
@@ -46,10 +52,12 @@ function Group(props: {
   id: string;
   title: string;
   select?: () => void;
+  currency: string;
   value: NaviExtension.PortfolioSubtotal | null;
   children: JSX.Element;
 }) {
-  const amount = () => (props.value?.minor != null ? displayAmount(props.value.minor, "CNY") : "");
+  const amount = () =>
+    props.value?.minor != null ? displayAmount(props.value.minor, props.currency) : "";
   return (
     <Stack gap={2}>
       <Button
@@ -103,7 +111,7 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
             {unavailable > 0 ? tr("已知未实现盈亏") : tr("浮盈")}
           </DesignText>
           <DesignText variant="callout" numeric tone={movement(minor)}>
-            {minor === null ? "—" : displayAmount(minor, "CNY", true)}
+            {minor === null ? "—" : displayAmount(minor, data.currency, true)}
           </DesignText>
         </View>
         {unavailable > 0 && (
@@ -114,13 +122,24 @@ function Unrealized(props: { data: Portfolio }): JSX.Element {
   };
 }
 
-function AccountRow(props: { row: Account; index: number; hidden: boolean }): JSX.Element {
+function AccountRow(props: {
+  row: Account;
+  index: number;
+  hidden: boolean;
+  portfolio: Portfolio;
+}): JSX.Element {
   return () => {
     const { row, index } = props;
     const unchecked = row.balance_minor !== null && !row.checked_day;
-    const missingRate = row.currency !== "CNY" && !row.fx_day && row.balance_minor !== null;
+    const { currency, missing_currencies } = props.portfolio;
+    const missingRate =
+      row.balance_minor !== null &&
+      row.balance_minor !== "0" &&
+      row.currency !== currency &&
+      (missing_currencies.includes(row.currency) || missing_currencies.includes(currency));
     const details = [
       row.archived ? tr("已归档") : "",
+      unchecked ? tr("账面变动") : "",
       missingRate ? tr("缺少汇率") : "",
       row.currency !== "CNY" && (row.balance_minor === null || props.hidden) ? row.currency : "",
     ]
@@ -155,6 +174,51 @@ function AccountRow(props: { row: Account; index: number; hidden: boolean }): JS
   };
 }
 
+function CashAvailable(props: {
+  day: string;
+  scope: NaviExtension.Scope;
+  data: NonNullable<Portfolio["liquidity"]>;
+  currency: NaviExtension.CurrencyCode;
+}) {
+  const open = signal(false);
+  const amount = (minor: string | null) =>
+    minor === null ? "—" : formatNativeAmount(minor, props.currency);
+  return (
+    <HistoryDisclosure
+      id="liquid-cash"
+      title={tr("预计可用")}
+      value={
+        props.data.available_minor === null
+          ? "—"
+          : displayAmount(props.data.available_minor, props.currency)
+      }
+      subtitle={props.data.available_minor === null ? tr("待核对余额或汇率") : undefined}
+      expanded={open()}
+      toggle={() => open.set(!open())}
+    >
+      <InfoRow label={tr("已核对资金")} value={amount(props.data.cash_minor)} />
+      <InfoRow label={tr("资金预留")} value={amount(props.data.reserved_minor)} />
+      <InfoRow label={tr("30 天内待还")} value={amount(props.data.upcoming_minor)} />
+      <ActionRow
+        label={tr("解读可用资金")}
+        id="ask-liquidity"
+        run={{
+          type: "ask-asset",
+          question: { type: "liquidity" },
+          from: props.day,
+          to: props.day,
+          currency: props.currency,
+        }}
+      />
+      <Hairline />
+      <DirectoryRows
+        scope={props.scope}
+        filter={{ type: "commitments" }}
+        currency={props.currency}
+      />
+    </HistoryDisclosure>
+  );
+}
 function RowRule() {
   return (
     <View style={{ marginLeft: 42 }}>
@@ -184,15 +248,11 @@ export function PortfolioPage(
   const data = () => props.data;
   const p = palette();
   const hidden = () => props.hidden;
-  const inspection = seriesSelection<Inspection | null>(
-    () => (hidden() ? undefined : props.history?.period),
-    null,
-  );
+  const inspection = props.inspection;
   const historical = () =>
     inspection()?.key === props.history?.period &&
     !!inspection() &&
     inspection()?.day !== data().day;
-  const historyPoints = computed(() => observedHistory(props.history));
   const archived = () => data().archived_account_count ?? 0;
   const closed = () => data().closed_holding_count ?? 0;
   const summary = () => props.section === "all";
@@ -208,7 +268,6 @@ export function PortfolioPage(
       onlyGroup() &&
       !historical() &&
       !value.missing_currencies.length &&
-      !Object.keys(data().display_rates ?? {}).length &&
       value.minor === data().net_minor;
     return hidden() || repeatsTotal ? null : value;
   };
@@ -232,7 +291,11 @@ export function PortfolioPage(
           }
         >
           <PortfolioTotals
-            points={historyPoints()}
+            scope={props.scope}
+            active={props.active}
+            points={props.points}
+            changeCurrency={props.changeCurrency}
+            checkValuation={props.checkValuation}
             inspection={inspection}
             data={data()}
             history={props.history}
@@ -294,6 +357,7 @@ export function PortfolioPage(
         </If>
         <If when={show("holdings") && data().holdings.total + (summary() ? 0 : closed()) > 0}>
           <Group
+            currency={data().currency}
             id="holdings"
             title={historical() ? tr("当前持仓") : tr("持仓")}
             select={summary() ? () => props.select("holdings") : undefined}
@@ -327,11 +391,22 @@ export function PortfolioPage(
         </If>
         <If when={show("accounts") && data().accounts.total + (summary() ? 0 : archived()) > 0}>
           <Group
+            currency={data().currency}
             id="accounts"
             title={historical() ? tr("当前账户") : tr("账户")}
             select={summary() ? () => props.select("accounts") : undefined}
             value={subtotal(data().cash_subtotal)}
           >
+            <If when={hidden() || historical() ? undefined : data().liquidity}>
+              {(liquidity) => (
+                <CashAvailable
+                  day={data().day}
+                  scope={props.scope}
+                  data={liquidity()}
+                  currency={data().currency}
+                />
+              )}
+            </If>
             <ContinuousList
               items={summary() ? props.accounts.items().slice(0, 3) : props.accounts.items()}
               keyExtractor={(item) => item.id}
@@ -342,7 +417,7 @@ export function PortfolioPage(
               {(item, index) => (
                 <Stack gap={0}>
                   {index() > 0 && <RowRule />}
-                  <AccountRow row={item()} index={index()} hidden={hidden()} />
+                  <AccountRow row={item()} index={index()} hidden={hidden()} portfolio={data()} />
                 </Stack>
               )}
             </ContinuousList>
@@ -362,6 +437,7 @@ export function PortfolioPage(
         </If>
         <If when={show("debts") && data().debts.total > 0}>
           <Group
+            currency={data().currency}
             select={summary() ? () => props.select("debts") : undefined}
             id="debts"
             title={historical() ? tr("当前负债") : tr("负债")}
@@ -377,7 +453,7 @@ export function PortfolioPage(
               {(item, index) => (
                 <Stack gap={0}>
                   {index() > 0 && <RowRule />}
-                  <AccountRow row={item()} index={index()} hidden={hidden()} />
+                  <AccountRow row={item()} index={index()} hidden={hidden()} portfolio={data()} />
                 </Stack>
               )}
             </ContinuousList>

@@ -21,6 +21,7 @@ enum Panel {
 pub(crate) struct RecordTools {
     panel: Signal<Panel>,
     kind: &'static str,
+    photos: bool,
     id: Stored<String>,
     dining: Option<Stored<(Detail, Day)>>,
 }
@@ -32,7 +33,13 @@ impl RecordTools {
             kind,
             id: stored(id),
             dining: None,
+            photos: true,
         }
+    }
+
+    pub fn photos_allowed(mut self, allowed: bool) -> Self {
+        self.photos = allowed;
+        self
     }
 
     pub fn with_dining(mut self, source: Detail, day: Day) -> Self {
@@ -122,6 +129,9 @@ impl RecordTools {
                 view()
                     .style_when(move || !self.reading(), |v| v.hidden())
                     .child(dynamic(move || {
+                        if !self.photos {
+                            return None;
+                        }
                         let files = attachments::current(self.kind, &self.id.get());
                         (!files.is_empty())
                             .then(|| gallery::album(files, move || self.panel.set(Panel::Photos)))
@@ -136,12 +146,14 @@ impl RecordTools {
                     view()
                         .test_id("record-menu")
                         .gap_1()
-                        .child(detail_kit::menu_row(
-                            Btn::ghost()
-                                .icon(Icon::Photo)
-                                .label(move || self.photo_label().into()),
-                            move || self.panel.set(Panel::Photos),
-                        ))
+                        .child(self.photos.then(|| {
+                            detail_kit::menu_row(
+                                Btn::ghost()
+                                    .icon(Icon::Photo)
+                                    .label(move || self.photo_label().into()),
+                                move || self.panel.set(Panel::Photos),
+                            )
+                        }))
                         .child(self.dining.map(|link| {
                             detail_kit::menu_row(
                                 Btn::ghost().icon(Icon::Link).label(move || {

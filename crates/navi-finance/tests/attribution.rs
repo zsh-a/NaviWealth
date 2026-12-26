@@ -286,6 +286,64 @@ fn a_currency_first_held_during_the_period_converts_at_the_end_rate() {
 }
 
 #[test]
+fn reporting_unit_revalues_each_close_without_looking_ahead_or_double_rounding() {
+    use navi_finance::{attribution::attribute_in, currency::Reporting};
+    let cny = cash("Cash", Currency::CNY);
+    let usd = cash("Broker", Currency::USD);
+    let book = Book::default();
+    let rows = vec![
+        journal::opening(manual("a", START), &cny, 70_000).unwrap(),
+        journal::opening(manual("b", START), &usd, 500).unwrap(),
+    ];
+    let rates = [
+        rate(Currency::USD, START, 7.0),
+        rate(Currency::USD, END, 8.0),
+        rate(Currency::HKD, START, 0.9),
+    ];
+    let report = Reporting {
+        rates: &rates,
+        unit: Currency::USD,
+    };
+    let Outcome::Complete(change) = attribute_in(&book, &rows, report, START, END).unwrap() else {
+        panic!("both rates available")
+    };
+    assert_eq!(
+        (change.start, change.end, change.exchange),
+        (10_500, 9_250, -1_250)
+    );
+    assert_eq!(
+        report
+            .rate(Currency::HKD, START)
+            .unwrap()
+            .convert(-27)
+            .unwrap(),
+        -3
+    );
+    let days = book
+        .valuation_range_until(&rows, report, START, END, || false)
+        .unwrap();
+    assert_eq!(
+        days.first().unwrap().1.as_ref().unwrap().snapshot.net,
+        change.start
+    );
+    assert_eq!(
+        days.last().unwrap().1.as_ref().unwrap().snapshot.net,
+        change.end
+    );
+    let partial = Reporting {
+        unit: Currency::USD,
+        rates: &rates[1..],
+    };
+    let opening = book.overview_in(&rows, START, partial).unwrap();
+    assert_eq!(opening.missing, [Currency::USD]);
+    assert_eq!(opening.snapshot.net, 500);
+    assert_eq!(
+        attribute_in(&book, &rows, partial, START, END).unwrap(),
+        Outcome::Missing(vec![Currency::USD])
+    );
+}
+
+#[test]
 fn missing_rates_make_the_attribution_incomplete_instead_of_partial() {
     let usd = cash("Broker cash", Currency::USD);
     let hkd = cash("HK cash", Currency::HKD);
@@ -367,4 +425,42 @@ fn complete_attribution_requires_representable_change_between_valid_endpoints() 
         attribute(&book, &entries, &[], START, END),
         Err(holdings::Error::Overflow)
     ));
+}
+
+#[test]
+fn itemized_spending_and_refunds_reconcile_to_the_once_rounded_currency_total() {
+    use navi_finance::{
+        attribution::{attribute_in, flow_records},
+        currency::Reporting,
+    };
+    let wallet = cash("Wallet", Currency::CNY);
+    let category = defaults::other_expense();
+    let rows = [
+        journal::opening(manual("open", START), &wallet, 10_000).unwrap(),
+        journal::spend(manual("before", START), &wallet, &category, 500).unwrap(),
+        journal::spend(manual("first", date(2026, 11, 1)), &wallet, &category, 12).unwrap(),
+        journal::spend(manual("second", date(2026, 11, 2)), &wallet, &category, 12).unwrap(),
+        refund("partial", END, &wallet, &category, 6),
+    ];
+    let rates = [FxRate {
+        currency: Currency::USD,
+        day: START,
+        rate: 7_000_000,
+        source: "manual".into(),
+    }];
+    let report = Reporting {
+        unit: Currency::USD,
+        rates: &rates,
+    };
+    let Outcome::Complete(totals) =
+        attribute_in(&Book::default(), &rows, report, START, END).unwrap()
+    else {
+        panic!("complete rates")
+    };
+    let detail = flow_records(&rows, report, START, END, Part::Spending).unwrap();
+    assert_eq!(detail.iter().map(|(_, n)| n).sum::<i64>(), totals.spending);
+    assert_eq!(totals.spending, -3);
+    assert_eq!(detail[0].0.id, "first");
+    assert_eq!(detail.len(), 3);
+    assert_eq!(detail[2].1, 0);
 }

@@ -125,6 +125,13 @@ test("资产分布进入独立分析页，转账和导入收进更多菜单", as
   await app.screenshot(".nsh/portfolio-currency.png");
   await tap("id:asset-unit-USD");
   await app.waitFor("id:asset-display-unit >> text:USD");
+  await app.waitFor("label:USD 727.71");
+  await tap(analysis);
+  await app.waitFor("id:extension-trend-readout >> text:US$727.71");
+  await tap("id:extension-control-analysis-allocation");
+  await app.waitFor("id:allocation-value >> text:US$727.71");
+  await app.back();
+  await app.waitFor("id:asset-display-unit >> text:USD");
   await tap("id:asset-display-unit");
   await tap("id:asset-unit-CNY");
   await app.waitFor("id:asset-display-unit >> text:CNY");
@@ -185,14 +192,15 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   await app.drop();
   await app.wait(400);
   const partial = scrollPercent();
-  expect(partial > 10 && partial < 45).toBe(true);
+  // The scroll span now covers all ten columns rather than two panels.
+  expect(partial > 0 && partial < 30).toBe(true);
   await app.dragAndHold(second, { x: -54, y: 0 });
   await app.wait(250);
   await app.drop();
   await app.wait(400);
   expect(scrollPercent() > partial && scrollPercent() < 90).toBe(true);
   await app.screenshot(".nsh/holding-continuous.png");
-  await app.drag(first, { x: -116, y: 0 });
+  await app.drag(first, { x: -155, y: 0 });
   await app.waitFor("label:查看持仓盈亏");
   await app.wait(300);
   expect(app.layout(name)!.x).toBe(anchor.x);
@@ -200,13 +208,10 @@ test("持仓排序和横滑指标联动，点击行情行仍进入标的详情",
   expect(app.accessibility(first)?.label).toContain("最新价 · ¥4.38");
   expect(app.accessibility(second)?.label).toContain("总成本 · US$103.00");
   await app.screenshot(".nsh/holding-quotes.png");
-  await app.drag(second, { x: 135, y: -2 });
+  await tap(toggle);
   await app.waitFor("label:查看行情和成本");
-  await app.wait(400);
-  if (scrollPercent() > 0) {
-    await app.drag(first, { x: 135, y: 0 });
-  }
   await app.waitUntil(() => scrollPercent() === 0);
+  await app.wait(250);
   await tap(value);
   await app.waitFor(first + " >> text:QQQ");
   expect(app.shows(first + " >> text:1 股")).toBe(false);
@@ -255,6 +260,7 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
   await tap("label:资产");
   await tap("id:extension-action-holding-0");
   await app.waitFor("id:price-bar");
+  await app.waitFor("id:extension-action-holding-valuation-price >> text:/4\\.38/");
   await app.waitFor(toggle);
   const inspect = async (mode: string) => {
     const plot = "id:price-inspector";

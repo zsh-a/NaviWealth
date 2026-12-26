@@ -129,7 +129,8 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                             Route::ReceiptReview => {
                                 crate::features::import::ui::statement_import_page(true, None)
                             }
-                            Route::SecuritySearch => crate::features::finance::ui::investments::search_page(),
+                            Route::SecuritySearch => crate::features::finance::ui::investments::search_page(false),
+                            Route::BuySecurity => crate::features::finance::ui::investments::search_page(true),
                             Route::Account(_)
                             | Route::Holding(_)
                             | Route::AssetHistory { .. }

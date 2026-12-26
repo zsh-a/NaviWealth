@@ -1,5 +1,6 @@
 import {
   ActionRow,
+  AssetActions,
   Caption,
   HistoryDisclosure,
   InfoRow,
@@ -8,12 +9,12 @@ import {
 } from "naviwealth-sdk/assets/ui";
 import { civilDate } from "naviwealth-sdk/format";
 import { displayAmount } from "naviwealth-sdk/money";
-import { useInfiniteQuery } from "naviwealth-sdk/queries";
+import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
+import { setPreference, usePreference } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { Action, DesignText } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, DesignText, QueryContent } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { cleanup, effect, Loading, signal, untracked, View } from "nsh";
-import type { AssetPages } from "./continuous";
 import { Contribution, peak } from "./contribution-row";
 import { interval } from "./history";
 import { tr } from "./i18n";
@@ -21,17 +22,47 @@ import { PerformanceDetails } from "./performance";
 
 const PAGE_SIZE = 8;
 
-type Kind = NaviExtension.AssetHistoryDetail["kind"];
+type Kind = NaviExtension.AssetHistoryDetail["kind"] | "exchange";
+type Selection = {
+  currency: NaviExtension.CurrencyCode;
+  period: NaviExtension.AssetHistoryPeriod;
+  end: string;
+  range?: NaviExtension.AssetRange;
+};
+type Breakdown = NaviExtension.AssetHistoryBreakdownResult;
+
+function link(
+  selection: Selection,
+  target: NaviExtension.AssetHistoryAction,
+): NaviExtension.Command {
+  return {
+    type: "asset-history-action",
+    currency: selection.currency,
+    range: selection.range,
+    target,
+  };
+}
 
 // The screen owns selections, so inactive panels can unmount without losing them.
-export function analysisState() {
+export function analysisState(scope: NaviExtension.Scope, error: (message: string) => void) {
+  const preference = usePreference("asset-overview", () => scope, "benchmark");
+  const compare = (id: string) => {
+    const previous = preference.data();
+    if (previous !== undefined && previous !== id) {
+      void setPreference("asset-overview", scope, "benchmark", id, previous).catch(
+        (cause: unknown) => error(String(cause)),
+      );
+    }
+  };
   return {
     dimension: signal(""),
-    slice: signal<{ dimension: string; key: string } | null>(null),
+    investments: signal(false),
+    slice: signal<{ dimension: NaviExtension.PortfolioDimension; key: string } | null>(null),
     daily: signal(false),
     sources: signal<Kind[]>([]),
     events: signal(false),
-    benchmark: signal(""),
+    benchmark: preference.data,
+    compare,
     panel: signal<"impact" | "days" | "metrics" | null>(null),
     day: signal(""),
   };
@@ -48,107 +79,179 @@ const events: Record<Event, string> = {
   adjustment: tr("余额调整"),
 };
 
+/** The order and the distinction between earnings and book corrections
+ * are identical in the overview sheet and full analysis. */
+export function changeParts(
+  value: NaviExtension.AssetHistoryBreakdownResult["contributions"],
+): [string, string | undefined, Kind][] {
+  return [
+    [tr("收入"), value?.income_minor, "income"],
+    [tr("支出"), value?.spending_minor, "spending"],
+    [tr("投资收益"), value?.investment_minor, "holding"],
+    [tr("汇率"), value?.exchange_minor, "exchange"],
+    [tr("期初录入"), value?.openings_minor, "opening"],
+    [tr("余额调整"), value?.adjustments_minor, "adjustment"],
+  ];
+}
+
+function SourceRows(props: {
+  source: Exclude<Kind, "exchange">;
+  scope: NaviExtension.Scope;
+  selection: Selection;
+  active: boolean;
+}) {
+  const rows = useInfiniteQuery<Breakdown, NaviExtension.AssetHistoryDetail>(
+    "asset-overview",
+    () => props.scope,
+    (page) => ({ type: "asset-history-breakdown", ...props.selection, source: props.source, page }),
+    () => props.active,
+    PAGE_SIZE,
+    (value) => value.details,
+  );
+  return (
+    <QueryContent
+      query={rows}
+      render={() => (
+        <ContinuousList
+          items={rows.items()}
+          keyExtractor={(row) => row.id ?? "other"}
+          resource={rows}
+          testID={`contribution-${props.source}`}
+          autoLoad={false}
+        >
+          {(item, i) => () => {
+            const row = item();
+            const subtitle = row.day ? civilDate(row.day, undefined, false, true) : undefined;
+            const value = displayAmount(row.minor, props.selection.currency, true);
+            const { period, end } = props.selection;
+            return row.id === null ? (
+              <InfoRow label={row.name} subtitle={subtitle} value={value} />
+            ) : (
+              <ActionRow
+                label={row.name}
+                subtitle={subtitle}
+                value={value}
+                id={`breakdown-${props.source}-${i()}`}
+                run={link(
+                  props.selection,
+                  row.kind === "holding"
+                    ? { type: "open-holding", period, end, id: row.id }
+                    : { type: "open-transaction", period, end, id: row.id, day: row.day ?? "" },
+                )}
+              />
+            );
+          }}
+        </ContinuousList>
+      )}
+    />
+  );
+}
+
 /** What moved the shown range: one row per source, opening into its records. */
 function Sources(props: {
   state: AnalysisState;
   data: NaviExtension.AssetHistoryBreakdownResult;
-  period: NaviExtension.AssetHistoryPeriod;
-  details: AssetPages<NaviExtension.AssetHistoryDetail>;
+  selection: Selection;
+  scope: NaviExtension.Scope;
+  active: boolean;
 }): JSX.Element {
+  const run = AssetActions();
   const open = props.state.sources;
   const showEvents = props.state.events;
   function sources() {
-    const value = props.data.contributions;
-    const details = props.details.items().map((row, index) => ({ row, index }));
-    const totals: [string, string | undefined, Kind?][] = [
-      [tr("收入"), value?.income_minor],
-      [tr("支出"), value?.spending_minor],
-      [tr("投资收益"), value?.investment_minor, "holding"],
-      [tr("期初录入"), value?.openings_minor, "opening"],
-      [tr("余额调整"), value?.adjustments_minor, "adjustment"],
-      [tr("汇率"), value?.exchange_minor],
-    ];
-    if (
-      props.data.status === "complete" &&
-      !details.length &&
-      !Object.keys(props.data.events ?? {}).length &&
-      totals.every(([, minor]) => minor === "0")
-    ) {
+    const { data, selection } = props;
+    const totals = changeParts(data.contributions);
+    const available = totals.filter(
+      ([, minor, kind]) =>
+        minor && (minor !== "0" || data.details.items.some((row) => row.kind === kind)),
+    );
+    if (data.status === "complete" && !available.length) {
       return <Caption text={tr("区间无变化")} />;
     }
-    const scale = peak(totals.map(([, minor]) => minor ?? "0"));
-    return totals.map(([title, minor, kind]) => {
-      const neutral = kind === "opening" || kind === "adjustment";
-      const rows = details.filter(({ row }) => row.kind === kind);
-
-      if (!kind || rows.length === 0 || minor === undefined) {
-        return minor && minor !== "0" ? (
-          <Contribution label={title} minor={minor} peak={scale} neutral={neutral} />
-        ) : null;
-      }
+    const max = peak(available.map(([, minor]) => minor ?? "0"));
+    return available.map(([title, minor, kind]) => {
+      const fx = data.exchange_currencies ?? [];
+      const expandable = kind !== "exchange" || fx.length > 0;
       return (
-        <Stack gap={0}>
-          <Contribution
-            label={title}
-            minor={minor}
-            peak={scale}
-            neutral={neutral}
-            id={`source-${kind}`}
-            expanded={open().includes(kind)}
-            toggle={() =>
-              open.set(open().includes(kind) ? open().filter((k) => k !== kind) : [...open(), kind])
-            }
-          >
+        <Contribution
+          currency={data.currency}
+          label={title}
+          minor={minor ?? "0"}
+          peak={max}
+          neutral={kind === "opening" || kind === "adjustment"}
+          id={`source-${kind}`}
+          expanded={open().includes(kind)}
+          toggle={
+            expandable
+              ? () =>
+                  open.set(
+                    open().includes(kind) ? open().filter((k) => k !== kind) : [...open(), kind],
+                  )
+              : undefined
+          }
+        >
+          <If when={open().includes(kind)}>
             <View style={{ paddingLeft: 16 }}>
-              {rows.map(({ row, index }) => {
-                const subtitle = row.day ? civilDate(row.day, undefined, false, true) : undefined;
-                return row.id === null || (row.kind !== "holding" && !row.day) ? (
-                  <InfoRow
-                    label={row.name}
-                    subtitle={subtitle}
-                    value={displayAmount(row.minor, "CNY", true)}
-                  />
-                ) : (
+              {kind === "exchange" ? (
+                fx.map((currency) => (
                   <ActionRow
-                    label={row.name}
-                    subtitle={subtitle}
-                    value={displayAmount(row.minor, "CNY", true)}
-                    id={`breakdown-row-${index}`}
-                    run={{
-                      type: "asset-history-action",
-                      target:
-                        row.kind === "holding"
-                          ? {
-                              type: "open-holding",
-                              period: props.period,
-                              end: props.data.to,
-                              id: row.id,
-                            }
-                          : {
-                              type: "open-transaction",
-                              period: props.period,
-                              end: props.data.to,
-                              id: row.id,
-                              day: row.day ?? "",
-                            },
-                    }}
+                    id={`source-fx-${currency}`}
+                    label={tr("查看 %{currency} 汇率", { currency })}
+                    run={link(selection, {
+                      type: "exchange-rate",
+                      period: selection.period,
+                      end: selection.end,
+                      currency,
+                    })}
                   />
-                );
-              })}
+                ))
+              ) : (
+                <SourceRows
+                  scope={props.scope}
+                  source={kind}
+                  selection={selection}
+                  active={props.active}
+                />
+              )}
             </View>
-          </Contribution>
-        </Stack>
+          </If>
+        </Contribution>
       );
     });
   }
   return (
     <Stack gap={8}>
-      <DesignText
-        variant="headline"
-        accessibilityLabel={`${tr("变化来源")} · ${interval(props.data.from, props.data.to)}`}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          gap: 4,
+        }}
       >
-        {tr("变化来源")}
-      </DesignText>
+        <DesignText
+          variant="headline"
+          accessibilityLabel={`${tr("变化来源")} · ${interval(props.data.from, props.data.to)}`}
+        >
+          {tr("变化来源")}
+        </DesignText>
+        <Action
+          id="ask-history"
+          variant="inline"
+          size="compact"
+          label={tr("解读变动")}
+          run={() =>
+            run({
+              type: "ask-asset",
+              question: { type: "change" },
+              currency: props.data.currency,
+              from: props.data.from,
+              to: props.data.to,
+            })
+          }
+        />
+      </View>
       <If when={props.data.status === "missing-fx"}>
         <StatusBanner
           tone="caution"
@@ -158,17 +261,7 @@ function Sources(props: {
       <If when={props.data.status === "unavailable"}>
         <StatusBanner tone="muted" title={tr("区间估值不完整")} />
       </If>
-      <Stack gap={0}>
-        {sources}
-        <If when={props.details.hasMore() && !props.details.error()}>
-          <Action
-            id="breakdown-more"
-            label={tr("加载更多明细")}
-            disabled={props.details.loading()}
-            run={props.details.loadMore}
-          />
-        </If>
-      </Stack>
+      <Stack gap={0}>{sources}</Stack>
       <If when={Object.keys(props.data.events ?? {}).length > 0}>
         <HistoryDisclosure
           title={tr("区间事件")}
@@ -184,7 +277,12 @@ function Sources(props: {
                   .map((k) => events[k])
                   .join(" · ")}
                 id={`event-${pair()[0]}`}
-                run={{ type: "open-page", route: "history-at", params: { day: pair()[0] } }}
+                run={link(props.selection, {
+                  type: "open-day",
+                  period: props.selection.period,
+                  end: props.data.to,
+                  day: pair()[0],
+                })}
               />
             )}
           </Each>
@@ -196,6 +294,8 @@ function Sources(props: {
 
 /** Follows the chart's cursor, but reads only where the finger rests. */
 export function ChangeSources(props: {
+  custom?: NaviExtension.AssetRange;
+  currency: NaviExtension.CurrencyCode;
   state: AnalysisState;
   historical?: string;
   reset?: () => void;
@@ -206,7 +306,13 @@ export function ChangeSources(props: {
   start: string;
   end: string;
 }): JSX.Element {
-  const target = () => ({ period: props.period, end: props.end });
+  const run = AssetActions();
+  const target = () => ({
+    period: props.period,
+    end: props.end,
+    currency: props.currency,
+    range: props.custom,
+  });
   // Only trend scrubbing needs a dwell time. A range or reset tap is final.
   const settled = signal(untracked(target));
   const rest = props.range ? target : settled;
@@ -216,20 +322,23 @@ export function ChangeSources(props: {
     effect(() => {
       const next = target();
       clearTimeout(timer);
-      if (next.period !== untracked(settled).period) {
+      if (
+        next.currency !== untracked(settled).currency ||
+        next.range?.from !== untracked(settled).range?.from ||
+        next.range?.to !== untracked(settled).range?.to ||
+        next.period !== untracked(settled).period
+      ) {
         settled.set(next);
       } else if (next.end !== untracked(settled).end) {
         timer = setTimeout(() => settled.set(next), 200);
       }
     });
   }
-  const details = useInfiniteQuery(
+  const details = useQuery<Breakdown>(
     "asset-overview",
     () => props.scope,
-    (page) => ({ type: "asset-history-breakdown", ...rest(), page }),
+    () => ({ type: "asset-history-breakdown", ...rest(), page: { offset: 0, limit: PAGE_SIZE } }),
     () => props.active && rest().end > props.start,
-    PAGE_SIZE,
-    (value: NaviExtension.AssetHistoryBreakdownResult) => value.details,
     () => "sources",
   );
   const pending = () =>
@@ -288,8 +397,9 @@ export function ChangeSources(props: {
                   <Sources
                     state={props.state}
                     data={data()}
-                    period={rest().period}
-                    details={details}
+                    scope={props.scope}
+                    selection={rest()}
+                    active={props.active && !pending()}
                   />
                 }
               >
@@ -299,6 +409,31 @@ export function ChangeSources(props: {
                 >
                   {(result) => (
                     <PerformanceDetails
+                      openHolding={(id) => {
+                        if (!pending()) {
+                          run(
+                            link(rest(), {
+                              type: "open-holding",
+                              period: rest().period,
+                              end: rest().end,
+                              id,
+                            }),
+                          );
+                        }
+                      }}
+                      openDay={(day) => {
+                        if (!pending()) {
+                          run(
+                            link(rest(), {
+                              type: "open-day",
+                              period: rest().period,
+                              end: rest().end,
+                              day,
+                            }),
+                          );
+                        }
+                      }}
+                      currency={data().currency}
                       historical={props.historical}
                       reset={props.reset}
                       state={props.state}

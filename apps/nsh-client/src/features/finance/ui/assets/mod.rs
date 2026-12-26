@@ -6,6 +6,7 @@ pub(crate) use editor::{
     repay_account_host,
 };
 mod lifecycle;
+mod plan;
 
 use crate::{
     features::finance::{ledger as finance, portfolio::account as account_data},
@@ -44,6 +45,7 @@ pub(crate) fn account_task(
     let open = signal(true);
     let finish = move || closed(own.get_untracked().as_str());
     match task {
+        AccountTask::ManagePlan => plan::editor(open, own, finish).into_element(),
         AccountTask::EditAccount { proposed_name } => {
             editor::account_editor_after_close(open, own, proposed_name, finish).into_element()
         }

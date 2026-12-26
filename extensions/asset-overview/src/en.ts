@@ -228,8 +228,6 @@ export const en: Readonly<Record<string, string>> = {
   "1uml87o": "Current assets",
   // 价格走势
   nl7dwv: "Price history",
-  // 加载更多明细
-  qz1ufc: "Load more details",
   // %{total} 笔
   wob4lk: "%{total}",
   // 账面变动
@@ -250,8 +248,6 @@ export const en: Readonly<Record<string, string>> = {
   "1n6is7q": "Annualized XIRR",
   // 最大回撤
   "1i5c00i": "Maximum drawdown",
-  // 同期单价涨跌 · 折合人民币，未复权
-  "1nxjp3": "Price change · CNY, unadjusted",
   // 组合与同期单价涨跌
   "17j2beo": "Portfolio vs. price change",
   // 余额走势
@@ -270,8 +266,6 @@ export const en: Readonly<Record<string, string>> = {
   "10moboc": "Watchlist",
   // 已清仓
   "1o3q3mh": "Closed",
-  // 当日
-  "6j48cl": "That day",
   // A 股
   "1dkc7jz": "China A-shares",
   // 港股
@@ -503,8 +497,6 @@ export const en: Readonly<Record<string, string>> = {
   "1wlsigg": "P&L excludes %{unavailable} missing quotes or rates.",
   // 缺少 %{v} 汇率，未计入合计
   "1nifv52": "Missing %{v} rates. Excluded from totals.",
-  // %{day} 汇率 · 走势与变动按人民币计
-  "2ygnwa": "FX on %{day} · Trend and changes in CNY",
   // 分布
   iitrwu: "Allocation",
   // 币种
@@ -525,8 +517,6 @@ export const en: Readonly<Record<string, string>> = {
   "60fwwn": "No changes in this period",
   // 剩余可分配 %{v}
   "120x1e": "Remaining %{v}",
-  // 当前资产分布
-  sjcfwv: "Current allocation",
   // 截至 %{day}
   iqr3oz: "Through %{day}",
   // 计算说明
@@ -560,4 +550,164 @@ export const en: Readonly<Record<string, string>> = {
   "1h1tn0d": "Current",
   // 目标
   "1xibtz6": "Target",
+  // 切换为人民币
+  "14gdkem": "Switch to CNY",
+  // 今日变动
+  "1gjvdwo": "Today's change",
+  // 区间变动
+  shdiv7: "Change over period",
+  // 按手动价格 %{price} 估值
+  "1alpri4": "Valued at manual price %{price}",
+  // 今日盈亏
+  k9vst: "Day P&L",
+  // 持仓占比
+  "1sh42k9": "Weight",
+  // 累计盈亏
+  "1n5jdzk": "Total P&L",
+  // 同期单价涨跌 · %{unit}，未复权
+  "1jg84ui": "Price change · %{unit}, unadjusted",
+  // 超出 %{amount}
+  "13n60vt": "Over by %{amount}",
+  // 少 %{amount}
+  "1oorxnv": "Under by %{amount}",
+  // 当前正资产
+  "1su82rr": "Current positive assets",
+  // 正资产
+  "18kendr": "Positive assets",
+  // 仅看持仓
+  owk5cp: "Holdings only",
+  // 没有待核对的项目
+  dck7o4: "Nothing to check",
+  // 没有匹配的资产
+  "1my3ta": "No assets found",
+  // 搜索资产
+  yadawu: "Search assets",
+  // 估值核对
+  zigs26: "Check valuations",
+  // 账户、名称或代码
+  "1h7w26a": "Account, name or symbol",
+  // 累计收益
+  "1qawkb5": "Total return",
+  // 缺少行情
+  ip3mqf: "Price unavailable",
+  // 缺少历史汇率
+  pacuqq: "Missing historical rates",
+  // 汇率影响
+  xzer8x: "FX effect",
+  // 已含费用
+  "1robvab": "Fees included",
+  // 自定义区间
+  "15gkpii": "Custom period",
+  // 取消
+  "1589w37": "Cancel",
+  // 应用
+  q1h6i9: "Apply",
+  // %{from} 起，选择结束日期
+  "15wlum7": "From %{from} · Pick end date",
+  // 余额
+  "1vbxvzf": "Balance",
+  // 价格
+  "15zhdmm": "Price",
+  // 净值变动
+  "1fmixy9": "Net worth change",
+  // 两份快照的金额、持仓和汇率一致
+  n5gay9: "Balances, positions and rates match.",
+  // 对比快照
+  prqn0i: "Compare snapshots",
+  // 选择另一份快照
+  "1a9yfhi": "Pick the other snapshot",
+  // 选择两份快照
+  "128zsba": "Pick two snapshots",
+  // 已选
+  oodyfo: "Selected",
+  // 重新选择
+  "12nj0ou": "Choose again",
+  // 当日交易
+  "10che8w": "Trades that day",
+  // 资金预留
+  "120h64t": "Reserve",
+  // 还款计划
+  "5hzy8k": "Repayment plan",
+  // 已还清
+  "1k196e": "Paid off",
+  // 待核对
+  "384rpf": "Unverified",
+  // 已逾期
+  "1kvat0q": "Overdue",
+  // 今天到期
+  "1lbb1xd": "Due today",
+  // %{day} 到期
+  ops795: "Due %{day}",
+  // %{day} 账单
+  "19b3l9l": "Statement on %{day}",
+  // 剩余 %{n} 期
+  "16sjnhp": "%{n} installments left",
+  // 本期待还
+  "47pcyh": "Amount due",
+  // 下期还款
+  "1j2yno1": "Next payment",
+  // 账单估算
+  "4pnuep": "Estimated statement",
+  // 本期应还
+  "1t3ja8": "Scheduled payment",
+  // 已还及抵扣
+  "1j57te7": "Payments and credits",
+  // 待还本金
+  "3thdzb": "Principal due",
+  // 预计利息
+  "19uhykm": "Estimated interest",
+  // 缺少账单日的余额依据
+  sffgu1: "No confirmed balance on the statement date.",
+  // 先核对贷款余额
+  fllbir: "Check the loan balance first.",
+  // 还款账户
+  "1afjck0": "Pay from",
+  // 编辑还款计划
+  "1j9a3uh": "Edit repayment plan",
+  // 到期提醒
+  kkix7a: "Payment reminder",
+  // 30 天内待还
+  "8t09l": "Due within 30 days",
+  // 近期没有待还款项
+  "1d4magb": "No upcoming payments",
+  // 预计可用
+  "1eo7ih": "Estimated available",
+  // 待核对余额或汇率
+  "6cd0zf": "Check balances or exchange rates",
+  // 已核对资金
+  x3825d: "Verified cash",
+  // 拆股
+  "15olbd4": "Split",
+  // 合股
+  "3jqu1u": "Reverse split",
+  // 送股
+  arnahj: "Bonus shares",
+  // 按变动后份额折算
+  mhdww1: "Share-adjusted valuation",
+  // 原报价 %{day}
+  zepjbv: "Original price on %{day}",
+  // 份额折算
+  "3rkyue": "Share-adjusted",
+  // 拆
+  irp6t5: "S",
+  // 合
+  "3p1gaf": "R",
+  // 送
+  vlbbg: "B",
+  // 分析账面差异
+  t4i54z: "Explain differences",
+  // 解读还款安排
+  f1n95e: "Review payment plan",
+  // 解读配置偏离
+  "1972zim": "Explain drift",
+  // 解读收益
+  "1u6qtrr": "Explain return",
+  // 解读可用资金
+  "5o0qln": "Review available cash",
+  // 较早汇率
+  "1qu563z": "Older rate",
+  // 当前持仓市值
+  nuenh7: "Current holdings",
+  // 查看全部正资产
+  b2xdpn: "Show all positive assets",
 };

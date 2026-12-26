@@ -20,8 +20,9 @@ import {
   formatMillionths,
   formatNativeAmount,
 } from "naviwealth-sdk/money";
+import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, Hairline } from "naviwealth-sdk/ui";
+import { Action, ContinuousList, Hairline, QueryContent, TaskSheet } from "naviwealth-sdk/ui";
 import { type JSX, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
@@ -68,6 +69,172 @@ export function SnapshotRow(props: {
   };
 }
 
+type Capture = NaviExtension.SnapshotSummary;
+type Change = NaviExtension.SnapshotDelta;
+const fields = {
+  balance: tr("余额"),
+  debt: tr("负债"),
+  value: tr("市值"),
+  quantity: tr("数量"),
+  price: tr("价格"),
+  cost: tr("成本"),
+  rate: tr("汇率"),
+};
+function reading(row: Change, raw: string | null) {
+  if (raw === null) {
+    return "—";
+  }
+  switch (row.field) {
+    case "quantity":
+    case "rate":
+      return formatMillionths(raw, row.field === "quantity");
+    case "price":
+      return displayPrice(raw, row.currency);
+    default:
+      return formatNativeAmount(raw, row.currency);
+  }
+}
+
+function SnapshotComparison(props: { scope: NaviExtension.Scope; pair: Capture[] }) {
+  const changes = useInfiniteQuery<NaviExtension.SnapshotDiffResult, Change>(
+    "asset-overview",
+    () => props.scope,
+    (page) => ({ type: "snapshot-diff", before: props.pair[0].id, after: props.pair[1].id, page }),
+    () => true,
+    12,
+    (result) => result.page,
+  );
+  return (
+    <QueryContent
+      query={changes}
+      render={(data) => {
+        const { before, after } = data();
+        const partial = [...new Set([...before.missing_currencies, ...after.missing_currencies])];
+        return (
+          <Stack gap={8}>
+            <KeyValueGrid
+              items={[before, after].map((row) => ({
+                label:
+                  before.day === after.day
+                    ? formatObservedTime(row.captured_at)
+                    : assetDate(row.day),
+                value: formatNativeAmount(row.net_minor, "CNY"),
+              }))}
+            />
+            {partial.length ? (
+              <StatusBanner tone="caution" title={tr("已知金额")} detail={missingLabel(partial)} />
+            ) : (
+              <InfoRow
+                label={tr("净值变动")}
+                value={displayAmount(
+                  (BigInt(after.net_minor) - BigInt(before.net_minor)).toString(),
+                  "CNY",
+                  true,
+                )}
+              />
+            )}
+            <ContinuousList
+              items={changes.items()}
+              keyExtractor={(_, i) => String(i)}
+              resource={changes}
+              testID="snapshot-changes"
+              empty={<Caption text={tr("两份快照的金额、持仓和汇率一致")} />}
+            >
+              {(item) => (
+                <InfoRow
+                  label={`${item().name} · ${fields[item().field]}`}
+                  subtitle={reading(item(), item().before)}
+                  value={reading(item(), item().after)}
+                />
+              )}
+            </ContinuousList>
+          </Stack>
+        );
+      }}
+    />
+  );
+}
+
+export function CompareSnapshots(props: {
+  scope: NaviExtension.Scope;
+  snapshots: AssetPages<Capture>;
+}) {
+  const selected = signal<Capture[] | null>(null);
+  const close = () => selected.set(null);
+  const pick = (item: Capture) => {
+    const first = selected()?.[0];
+    if (first?.id === item.id) {
+      selected.set([]);
+      return;
+    }
+    // Timestamps are UTC; compare the fractional part without the trailing Z.
+    const key = (row: Capture) => row.day + row.captured_at.slice(0, -1);
+    if (!first) {
+      selected.set([item]);
+      return;
+    }
+    const earlier =
+      key(first) === key(item) ? BigInt(first.id) < BigInt(item.id) : key(first) < key(item);
+    selected.set(earlier ? [first, item] : [item, first]);
+  };
+  return (
+    <>
+      <ActionRow id="compare-snapshots" label={tr("对比快照")} run={() => selected.set([])} />
+      <TaskSheet
+        mode="detail"
+        id="compare-archive"
+        open={!!selected()}
+        close={close}
+        title={tr("对比快照")}
+        closeLabel={tr("关闭")}
+      >
+        <If when={selected()}>
+          {(rows) => (
+            <If
+              when={rows().length === 2}
+              else={
+                <Stack gap={8}>
+                  <Caption text={rows().length ? tr("选择另一份快照") : tr("选择两份快照")} />
+                  <ContinuousList
+                    items={props.snapshots.items()}
+                    keyExtractor={(row) => row.id}
+                    resource={props.snapshots}
+                    testID="compare-options"
+                  >
+                    {(row, i) => (
+                      <ActionRow
+                        id={`compare-choice-${i()}`}
+                        label={assetDate(row().day)}
+                        subtitle={formatObservedTime(row().captured_at)}
+                        value={
+                          rows()[0]?.id === row().id
+                            ? tr("已选")
+                            : formatNativeAmount(row().net_minor, "CNY")
+                        }
+                        run={() => pick(row())}
+                      />
+                    )}
+                  </ContinuousList>
+                </Stack>
+              }
+            >
+              <Stack gap={8}>
+                <SnapshotComparison scope={props.scope} pair={rows()} />
+                <Action
+                  id="compare-reset"
+                  variant="inline"
+                  label={tr("重新选择")}
+                  run={() => selected.set([])}
+                />
+              </Stack>
+            </If>
+          )}
+        </If>
+      </TaskSheet>
+    </>
+  );
+}
+
 function SnapshotHoldingRow(props: {
   row: NaviExtension.SnapshotHolding;
   day: string;
@@ -105,7 +272,9 @@ function SnapshotHoldingRow(props: {
       <InfoRow label={tr("成本")} value={formatNativeAmount(row().cost_minor, row().currency)} />
       <InfoRow
         label={tr("估值来源")}
-        value={formatValuationSource(row().source)}
+        value={
+          row().source === "share-adjusted" ? tr("份额折算") : formatValuationSource(row().source)
+        }
         subtitle={row().price_day === props.day ? quoteDate() : undefined}
       />
     </HistoryDisclosure>
