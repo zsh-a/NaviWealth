@@ -461,7 +461,7 @@ fn editor(
                     .into_element()
             }
             Panel::Own | Panel::Other => {
-                accounts_panel(form, panel, selected == Panel::Other).into_element()
+                accounts_panel(form, panel, selected == Panel::Other, false).into_element()
             }
             Panel::Category => category_panel(form, panel).into_element(),
             Panel::Nature => view()

@@ -32,10 +32,6 @@ export const en: Readonly<Record<string, string>> = {
   "4hvbn4": "Remind ahead",
   // 保存的提前提醒设置无效，请重新选择。
   iuy2vj: "Select a valid reminder interval.",
-  // 打开应用时提醒即将到期的扣款。
-  "2tph3f": "See upcoming charges when you open the app.",
-  // 查看固定支出
-  "1xgv3mo": "View fixed expenses",
   // 待确认
   vlu9xm: "Pending",
   // 已过期
@@ -46,10 +42,6 @@ export const en: Readonly<Record<string, string>> = {
   lsqcej: "Paused",
   // 已忽略
   "1s1zmcn": "Ignored",
-  // 暂停和忽略的项目不会提醒或计入合计。
-  "1qb3610": "Paused and ignored items are excluded from reminders and totals.",
-  // 还没有生效的计划，可手动添加房租、保险或会员费。
-  "1fsacji": "No active plans. Add rent, insurance or a membership.",
   // 新增
   "159s6ub": "Add",
   // 计划状态
@@ -67,12 +59,6 @@ export const en: Readonly<Record<string, string>> = {
   vrh2fz: "Show more",
   // 正在读取…
   "19m6zxj": "Loading…",
-  // 固定支出设置
-  "1e8jofs": "Fixed expense settings",
-  // 管理固定支出
-  qqccev: "Manage fixed expenses",
-  // 固定支出
-  "1jbf5ng": "Fixed expenses",
   // %{n} 项待确认
   "16b0q2w": "Pending: %{n}",
   // 月均 %{v}
@@ -111,8 +97,6 @@ export const en: Readonly<Record<string, string>> = {
   pd0n57: "Charge amount",
   // 顺延至下期
   "1gw5k": "Move to next cycle",
-  // 只管理计划和提醒，不会自动记账。
-  "1ptmii2": "Plans and reminders do not post transactions.",
   // 确认加入
   cm7pe0: "Confirm plan",
   // 恢复计划
@@ -149,12 +133,8 @@ export const en: Readonly<Record<string, string>> = {
   iuncnz: "Plan name",
   // 例如房租、工资、信用卡
   "1f7frjp": "Rent, pay or card payment",
-  // 关联收付账户
-  "1y1jiej": "Choose an account",
   // 不指定账户
   iu4e7u: "Leave unassigned",
-  // 按名称与账户匹配扣款日前后 3 天的支出。
-  "1pq4enk": "Matches expenses by name and account within 3 days of the due date.",
   // 预算预留
   "12bbu8j": "Budget reserve",
   // 不预留
@@ -168,10 +148,6 @@ export const en: Readonly<Record<string, string>> = {
   "1aods5q": "Repeat",
   // 下次收付日
   "1cwpnq": "Next date",
-  // 本期已处理，顺延一次
-  hqyqjn: "Mark handled and advance",
-  // 收付完成后，请手动顺延计划。
-  "1sw3ld0": "Advance this plan manually after payment.",
   // %{name} 预计到账
   ac3x1e: "%{name} expected income",
   // %{name} 预计还款
@@ -198,8 +174,6 @@ export const en: Readonly<Record<string, string>> = {
   "3hspbp": "Day-end estimates use active plans only. Credit purchases affect cash on repayment.",
   // 期间没有预计收付。
   "1g7zg59": "No scheduled payments in this period.",
-  // 候选、变价、重叠和过期计划暂不计入合计。
-  "1o9gvsm": "Suggestions, price changes, overlaps and overdue plans are excluded.",
   // 读取更多账户余额
   "1n4ustv": "Load more balances",
   // 收付计划
@@ -232,13 +206,100 @@ export const en: Readonly<Record<string, string>> = {
   "19c0ndj": "90D",
   // 账户现金流预测
   l11wcx: "Cash forecast by account",
-  // 按名称与账户匹配收款日前后 3 天的收入。
-  wo04fb: "Income is matched by name and account within 3 days of the due date.",
-  // 在「设置 → 扩展 → 固定支出管理」允许「账户、持仓与估值」后可选择账户。
-  "2zhjwq":
-    "To choose an account, allow Accounts, holdings and valuations in Settings → Extensions → Fixed expenses.",
   // 固定收付 · 未来 %{days} 天
   epiij6: "Scheduled · Next %{days} days",
   // 全年 %{v} · 支出 %{n} 项
   "1myx98i": "%{v} per year · Expenses: %{n}",
+  // 无法打开信用卡，请重新选择。
+  "1cta9c1": "Choose the credit card again to open it.",
+  // 这张信用卡已有固定还款。
+  cpkj53: "This card already has a recurring repayment.",
+  // 信用卡
+  hww5sn: "Credit card",
+  // 收款账户
+  wilgt6: "Deposit to",
+  // 付款账户
+  "3ar5g0": "Pay from",
+  // 未关联
+  "13ry20q": "Not linked",
+  // 未指定
+  tk2f24: "Unassigned",
+  // 在「设置 → 扩展 → 固定收付」允许「账户、持仓与估值」后可选择账户。
+  "1gzi55u":
+    "To pick an account, allow Accounts, holdings and valuations in Settings → Extensions → Recurring payments.",
+  // 按账单还款
+  "5w8qvb": "By statement",
+  // 还没有可关联的人民币信用卡。
+  "1p61rfz": "No eligible CNY credit cards.",
+  // 作为独立还款
+  g7ag0w: "Keep separate",
+  // 该卡已有还款计划。停用这笔固定还款后，以信用卡账单为准。
+  "179g7c":
+    "This card has a payment schedule. Pause this recurring payment to use the statement instead.",
+  // 未关联信用卡的还款单独计算，不与账单合并。
+  bltf57: "Unlinked repayments count separately from card statements.",
+  // 结束日期
+  jtgmsb: "End date",
+  // 不限
+  "1fnznko": "No end date",
+  // 结束日期不能早于下次收付日。
+  pjltvv: "The end date must be on or after the next payment.",
+  // 恢复每期金额
+  odw9wg: "Use regular amount",
+  // 调整本期金额
+  "6uyhhx": "Change this payment",
+  // 跳过本期
+  kqqgrm: "Skip this payment",
+  // 本期金额
+  "13tmrwe": "This payment",
+  // 仅本期使用
+  "3q5wza": "This time only",
+  // 改用账单并停用固定还款
+  gwupi7: "Use statement and pause plan",
+  // 查看信用卡
+  xa9nyj: "View credit card",
+  // 不设结束日期
+  "1q9xzs4": "Remove end date",
+  // 月末
+  "3ket1w": "Month end",
+  // 15 日
+  "16biaik": "15th",
+  // 1 日
+  "1dzr4g3": "1st",
+  // 查看固定收付
+  "9q0mtj": "View recurring payments",
+  // 已结束
+  gvt57b: "Ended",
+  // 本期已调整
+  "12cptcd": "Adjusted this time",
+  // 管理固定收付
+  gt7230: "Manage recurring payments",
+  // 新增收付计划
+  "14ydt2i": "Add recurring payment",
+  // 没有待确认的计划。
+  l4eq97: "No plans awaiting confirmation.",
+  // 没有已停用的计划。
+  pxr1uo: "No inactive plans.",
+  // 还没有生效的计划。
+  "1ngz6th": "No active plans.",
+  // 固定收付设置
+  "1otknwb": "Recurring payment settings",
+  // 关闭
+  g0fanx: "Close",
+  // 固定收付
+  "18bqthv": "Recurring payments",
+  // 本期金额（元）
+  b6kpim: "This payment (CNY)",
+  // 匹配商户：%{name}
+  "1ult2k0": "Matched merchant: %{name}",
+  // 这笔收付已变更，请重新选择计划。
+  "1whzl4h": "This payment has changed. Select the plan again.",
+  // 本期跳过后结束
+  "1tezxlu": "Ends after this skip",
+  // 还款对象
+  "1q7lsbp": "Card to repay",
+  // 该卡按账单还款，无需重复添加。
+  "11msi4g": "This card already follows its statement schedule.",
+  // 确认结束计划
+  zi7y7a: "Confirm end of plan",
 };

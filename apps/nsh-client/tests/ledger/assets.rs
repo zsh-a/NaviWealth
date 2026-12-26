@@ -654,10 +654,11 @@ fn unchecked_cash_opens_reconciliation_or_fixed_plans_without_assuming_zero() ->
     app.wait_for("id:extension-action-forecast-check")?;
     assert!(!app.shows("id:forecast-amount"));
     assert!(!app.shows("id:extension-action-flow-gap"));
+    assert!(!app.shows("id:extension-action-flow-transfer"));
     action(&mut app, "forecast-check")?;
-    app.wait_for("id:native-assets-account")?;
-    app.wait_for("id:extension-action-account-check-balance")?;
-    app.press_ready("label:Back")?;
+    app.wait_for("task-sheet >> label:Actual balance")?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.wait_for("id:native-assets-forecast")?;
     action(&mut app, "flow-fixed")?;
     app.wait_for("id:store-subs")?;
@@ -708,6 +709,7 @@ fn reserves_and_loan_payments_use_confirmed_entries_and_only_interest_is_spendin
     {
         action(&mut app, "liquid-cash")?;
     }
+    app.wait_for("id:extension-action-manage-reserves >> text:Salary")?;
     action(&mut app, "manage-repayments")?;
     app.type_ready("label:Installments", "7")?;
     app.type_ready("label:Monthly principal", "100")?;
@@ -716,6 +718,8 @@ fn reserves_and_loan_payments_use_confirmed_entries_and_only_interest_is_spendin
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(plans::load(&db).unwrap()[&loan].funding, Some(bank.clone()));
+    app.wait_for("id:extension-action-manage-repayments >> text:/Mortgage · /")?;
+    assert!(!app.shows("id:asset-directory"));
     action(&mut app, "debt-0")?;
     app.wait_for("id:extension-action-account-schedule >> text:¥105.50")?;
     action(&mut app, "account-schedule")?;

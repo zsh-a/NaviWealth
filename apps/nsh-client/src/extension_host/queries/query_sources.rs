@@ -192,7 +192,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
         Query::ValuationCloseVersions { .. } | Query::ValuationChanges { .. } => HOLDINGS | ARCHIVE,
         Query::HoldingDetail { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
         Query::AccountDetail { .. } => financial(),
-        Query::CashFlow { .. } => JOURNAL | ACCOUNTS | CASH_PLANS,
+        Query::CashRisk { .. } | Query::CashFlow { .. } => JOURNAL | ACCOUNTS | CASH_PLANS,
         Query::Spending { .. } => JOURNAL,
         // The period summary includes measured values, connection and range
         // coverage, not in-flight progress or the body trend's target.

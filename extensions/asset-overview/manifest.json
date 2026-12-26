@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "1.0.81",
+  "version": "1.0.83",
   "api": "4",
   "slots": [
     "extension-page"
@@ -35,7 +35,8 @@
       "title": "现金流预测",
       "title_en": "Cash forecast",
       "params": {
-        "id": "text"
+        "id": "text",
+        "day": "text"
       }
     },
     {

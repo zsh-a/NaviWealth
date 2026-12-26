@@ -53,6 +53,7 @@ export function DirectoryRows(props: {
   scope: NaviExtension.Scope;
   currency: NaviExtension.CurrencyCode;
   filter: NaviExtension.AssetFilter;
+  include?: (item: Item) => boolean;
   hidden?: boolean;
   leave?: () => void;
 }) {
@@ -70,7 +71,7 @@ export function DirectoryRows(props: {
       query={data}
       render={() => (
         <ContinuousList
-          items={data.items()}
+          items={props.include ? data.items().filter(props.include) : data.items()}
           keyExtractor={(item) => `${item.kind}:${item.id}`}
           resource={data}
           autoLoad={false}

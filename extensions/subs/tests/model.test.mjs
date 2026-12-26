@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  advance,
+  amountOn,
+  upcomingAnchor,
   cashFlow,
   publishPlans,
   sharing,
@@ -253,4 +256,132 @@ test("a reminder opens exactly its occurrence or the same-day debits behind its 
   assert.deepEqual(reminderBills(plans, gap), [a, b]);
   assert.deepEqual(reminderBills(plans.slice(1), gap), []);
   assert.deepEqual(reminderBills(plans, reminderKey(a.due, a.account, [b], false)), [b]);
+});
+
+test("one adjusted installment reaches the calendar, budget, projection and undo, never the next bill", () => {
+  const plan = {
+    ...manual,
+    name: "Music",
+    account: "资产:Wallet",
+    payee: "Music",
+    minor: 1200,
+    cycle: 1,
+    anchor: 31,
+    due: "2026-03-31",
+    once: { day: "2026-03-31", minor: 1600 },
+    end: "2026-04-30",
+    reserve: true,
+  };
+  const plans = { "bill-rent": plan };
+  const today = "2026-03-31";
+  const result = report([], plans, { today });
+  assert.equal(result.annual, 2800n);
+  assert.equal(result.reserved, 1600n);
+  assert.equal(amountOn(result.active[0]), 1600);
+  assert.deepEqual(savedPlan(result.active[0]), plan);
+  const flow = cashFlow(result.active, today, 90, []);
+  assert.deepEqual(
+    flow.calendar.map((g) => [g.day, g.net]),
+    [
+      ["2026-03-31", -1600n],
+      ["2026-04-30", -1200n],
+    ],
+  );
+  const [terms] = publishPlans(result.active, today);
+  assert.deepEqual([terms.minor, terms.first_minor, terms.end], ["1200", "1600", "2026-04-30"]);
+  const paid = report([charge(today, -1600)], plans, { today });
+  assert.equal(paid.paidToday, 1600n);
+  assert.equal(paid.pending.length, 0);
+  assert.equal(paid.active[0].due, "2026-04-30");
+  assert.equal(amountOn(paid.active[0]), 1200);
+  assert.equal(publishPlans(paid.active, today)[0].first_minor, undefined);
+  assert.equal(report([], plans, { today }).reserved, 1600n);
+  const ended = report([], plans, { today: "2026-05-01" });
+  assert.equal(ended.inactive[0].status, "ended");
+  assert.equal(ended.reserved, 0n);
+  assert.equal(ended.annual, 0n);
+  assert.equal(ended.pending.length, 0);
+  assert.deepEqual(publishPlans(ended.active, "2026-05-01"), []);
+});
+
+test("skipping a period honors month-end and keeps the base amount", () => {
+  assert.equal(upcomingAnchor("2028-02-17", 31), "2028-02-29");
+  assert.equal(upcomingAnchor("2026-12-20", 1), "2027-01-01");
+  assert.equal(upcomingAnchor("2026-02-15", 15), "2026-02-15");
+  assert.equal(upcomingAnchor("2026-02-16", 15), "2026-03-15");
+  const skipped = advance("2028-02-29", 1, 31, "2028-02-01");
+  assert.equal(skipped, "2028-03-31");
+  const next = savedPlan({
+    ...manual,
+    due: skipped,
+    cycle: 1,
+    anchor: 31,
+    once: { day: "2028-02-29", minor: 1000 },
+  });
+  assert.equal(next.once, undefined);
+  assert.equal(amountOn(next), manual.minor);
+  assert.equal(advance("2027-01-31", 3, 31, "2027-08-02"), "2027-10-31");
+});
+
+test("switching a confirmed expense's account changes exact matching, not its merchant", () => {
+  const plan = {
+    ...manual,
+    payee: "Music",
+    account: "资产:New",
+    minor: 1200,
+    due: "2026-03-31",
+    cycle: 1,
+    anchor: 31,
+  };
+  const plans = { "bill-old": plan };
+  const today = "2026-03-31";
+  assert.equal(report([charge(today)], plans, { today }).active[0].due, today);
+  assert.equal(
+    report([charge(today, -1200, "资产:New")], plans, { today }).active[0].due,
+    "2026-04-30",
+  );
+});
+
+test("funding and target credit identity survive storage and publication", () => {
+  const card = { ...manual, kind: "repayment", debt: "负债:Card A", account: "资产:Bank" };
+  const [bill] = report([], { "bill-pay": savedPlan(card) }).active;
+  const [published] = publishPlans([bill], "2026-03-01");
+  assert.equal(published.debt, card.debt);
+  assert.equal(published.account, card.account);
+  assert.notEqual(
+    published.key,
+    publishPlans([{ ...bill, debt: "负债:Card B" }], "2026-03-01")[0].key,
+  );
+});
+
+
+test("skipping the final due date or paying it early ends a plan without a phantom overdue item", () => {
+  const today = "2026-03-29";
+  const end = "2026-03-31";
+  const last = {
+    ...manual,
+    name: "Music",
+    account: "资产:Wallet",
+    payee: "Music",
+    minor: 1200,
+    due: end,
+    cycle: 1,
+    anchor: 31,
+    end,
+    reserve: true,
+  };
+  const plans = { "bill-last": last };
+  const paid = report([charge(today)], plans, { today });
+  assert.equal(paid.inactive[0].status, "ended");
+  assert.equal(paid.paidToday, 1200n);
+  assert.equal(paid.reserved, 0n);
+  assert.equal(report([], plans, { today }).reserved, 1200n);
+  const skipped = savedPlan({ ...last, due: advance(end, 1, 31, today) });
+  for (const permissions of [[], ["read-finance"]]) {
+    const result = report([], { "bill-last": skipped }, { today, permissions });
+    assert.equal(result.inactive[0].status, "ended");
+    assert.equal(result.pending.length, 0);
+    assert.equal(result.annual, 0n);
+    assert.deepEqual(publishPlans(result.active, today), []);
+  }
 });

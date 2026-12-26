@@ -450,10 +450,17 @@ pub fn open_records_day(day: Day, filter: RecordFocus) {
 
 /// Resolve the selected Assets provider's exact object entry. System
 /// editors and explicit native recovery bypass this semantic dispatch.
-pub(crate) fn open_cash_flow(id: String) {
+pub(crate) fn open_cash_flow(id: String, focus: Option<jiff::civil::Date>) {
+    use navi_extensions::RouteParam;
     open_semantic_or_recovery(
         navi_extensions::EntryPointKind::CashFlow,
-        std::collections::BTreeMap::from([("id".into(), navi_extensions::RouteParam::Text(id))]),
+        std::collections::BTreeMap::from([
+            ("id".into(), RouteParam::Text(id)),
+            (
+                "day".into(),
+                RouteParam::Text(focus.map(|d| d.to_string()).unwrap_or_default()),
+            ),
+        ]),
     );
 }
 

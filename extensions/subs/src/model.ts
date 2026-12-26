@@ -11,6 +11,11 @@ export type Plan = {
   payee: string | null;
   minor: number;
   account: string | null;
+  /** An explicit credit account, separate from the bank that pays it. */
+  debt?: string;
+  /** One exception to the recurring amount. Its date survives posting and undo. */
+  once?: { day: string; minor: number };
+  end?: string;
   cycle: Cycle;
   due: string;
   anchor: number;
@@ -18,8 +23,17 @@ export type Plan = {
 };
 export type Bill = Plan & {
   key: string;
-  status: "candidate" | "active" | "overdue" | "changed" | "overlap" | "paused" | "ignored";
+  status:
+    | "candidate"
+    | "active"
+    | "overdue"
+    | "changed"
+    | "overlap"
+    | "paused"
+    | "ignored"
+    | "ended";
   last?: string;
+  lastMinor?: number;
   previous?: number;
   paidToday?: number;
 };
@@ -42,6 +56,30 @@ export function nextDate(day: string, months: Cycle, anchor = Number(day.slice(8
   const month = Number(day.slice(5, 7)) - 1 + months;
   const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return new Date(Date.UTC(year, month, Math.min(anchor, last))).toISOString().slice(0, 10);
+}
+
+/** The anchor, not the clamped February date, determines later months. */
+export function upcomingAnchor(today: string, anchor: 1 | 15 | 31) {
+  const year = Number(today.slice(0, 4));
+  const month = Number(today.slice(5, 7)) - 1;
+  const day = new Date(
+    Date.UTC(year, anchor === 31 ? month + 1 : month, anchor === 31 ? 0 : anchor),
+  )
+    .toISOString()
+    .slice(0, 10);
+  return day < today ? nextDate(day, 1, anchor) : day;
+}
+
+export function amountOn(plan: Plan, day = plan.due) {
+  return plan.once?.day === day ? plan.once.minor : plan.minor;
+}
+
+export function advance(due: string, cycle: Cycle, anchor: number, today: string) {
+  let day = nextDate(due, cycle, anchor);
+  while (day < today) {
+    day = nextDate(day, cycle, anchor);
+  }
+  return day;
 }
 
 export function parseMinor(text: string) {
@@ -222,6 +260,15 @@ export function detect(rows: readonly Txn[]) {
   return [...groups(rows).values()].map(pattern).filter((b): b is Bill => b !== null);
 }
 
+function validDay(day: unknown): day is string {
+  return (
+    typeof day === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+    Number.isFinite(dayNumber(day)) &&
+    new Date(dayNumber(day) * 86400000).toISOString().slice(0, 10) === day
+  );
+}
+
 export function validPlan(value: unknown): value is Plan {
   if (!value || typeof value !== "object") {
     return false;
@@ -240,10 +287,15 @@ export function validPlan(value: unknown): value is Plan {
     Number.isSafeInteger(p.minor) &&
     Number(p.minor) > 0 &&
     (p.cycle === 1 || p.cycle === 3 || p.cycle === 12) &&
-    typeof p.due === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(p.due) &&
-    Number.isFinite(dayNumber(p.due)) &&
-    new Date(dayNumber(p.due) * 86400000).toISOString().slice(0, 10) === p.due &&
+    validDay(p.due) &&
+    (p.end === undefined || validDay(p.end)) &&
+    (p.debt === undefined ||
+      (p.kind === "repayment" && typeof p.debt === "string" && p.debt.startsWith("负债:"))) &&
+    (p.once === undefined ||
+      (!!p.once &&
+        validDay(p.once.day) &&
+        Number.isSafeInteger(p.once.minor) &&
+        p.once.minor > 0)) &&
     Number.isInteger(p.anchor) &&
     Number(p.anchor) > 0 &&
     Number(p.anchor) <= 31 &&
@@ -264,6 +316,11 @@ export function savedPlan(b: Plan): Plan {
     state,
     ...(b.kind && b.kind !== "expense" ? { kind: b.kind } : {}),
     ...(isExpense(b) && b.reserve ? { reserve: true } : {}),
+    ...(b.kind === "repayment" && b.debt ? { debt: b.debt } : {}),
+    ...(b.end ? { end: b.end } : {}),
+    ...(b.once && b.once.day >= due && (!b.end || b.once.day <= b.end) && b.once.minor !== minor
+      ? { once: b.once }
+      : {}),
   };
 }
 
@@ -279,6 +336,7 @@ function reconcile(key: string, plan: Plan, rows: Txn[], today: string): Bill {
   // Only advance on evidence near a scheduled date. Recompute from the
   // ledger, so undoing an import also removes its schedule advance.
   let scheduled = plan.due;
+  let expected = plan.minor;
   for (const row of rows) {
     const day = dayNumber(row.day);
     // A missing statement or a rolling history window can hide past cycles.
@@ -286,19 +344,26 @@ function reconcile(key: string, plan: Plan, rows: Txn[], today: string): Bill {
     while (day - dayNumber(scheduled) > 3) {
       scheduled = nextDate(scheduled, plan.cycle, plan.anchor);
     }
+    if (plan.end && scheduled > plan.end) {
+      break;
+    }
     if (dayNumber(scheduled) - day > 3) {
       continue;
     }
     bill.last = row.day;
+    bill.lastMinor = -row.minor;
+    expected = amountOn(plan, scheduled);
     if (row.day === today && plan.reserve) {
       bill.paidToday = -row.minor;
     }
     scheduled = nextDate(scheduled, plan.cycle, plan.anchor);
     bill.due = scheduled;
-    bill.minor = -row.minor;
   }
-  if (bill.minor !== plan.minor) {
-    bill.previous = plan.minor;
+  if (plan.end && (plan.end < today || bill.due > plan.end)) {
+    bill.status = "ended";
+  } else if (bill.lastMinor !== undefined && bill.lastMinor !== expected) {
+    bill.previous = expected;
+    bill.minor = bill.lastMinor;
     bill.status = "changed";
   } else if (bill.due < today) {
     bill.status = "overdue";
@@ -371,8 +436,9 @@ export function snapshot(data: NativeData) {
   const bills: Bill[] = [];
   const claimed = new Set<string>();
   for (const [key, plan] of plans) {
-    const moved = moves.get(key);
-    const linked = moved ?? (plan.payee ? `bill-${hash([plan.payee, plan.account])}` : key);
+    const exact = plan.payee ? `bill-${hash([plan.payee, plan.account])}` : key;
+    const moved = moves.get(exact);
+    const linked = moved ?? exact;
     candidates.delete(linked);
     candidates.delete(key);
     const rows = isExpense(plan)
@@ -387,21 +453,20 @@ export function snapshot(data: NativeData) {
     if (account && current.account !== account) {
       continue;
     }
-    // Two plans can converge after a payment-account change. A single
-    // debit must never release both reserves.
-    if (current.payee && current.state === "active") {
+    const bill = reconcile(key, current, rows, data.today);
+    // Without ledger access we cannot infer that a scheduled debit was missed.
+    if (!granted && current.payee && bill.status === "overdue") {
+      bill.status = current.state;
+    }
+    // A finished plan cannot claim a new plan's debit after a funding change.
+    if (current.payee && current.state === "active" && bill.status !== "ended") {
       if (claimed.has(linked)) {
         bills.push({ ...current, key, status: "overlap" });
         continue;
       }
       claimed.add(linked);
     }
-    // Without ledger access we cannot infer that a scheduled debit was missed.
-    bills.push(
-      !granted && current.payee
-        ? { ...current, key, status: current.state }
-        : reconcile(key, current, rows, data.today),
-    );
+    bills.push(bill);
   }
   const active = bills
     .filter((b) => b.status === "active")
@@ -409,15 +474,28 @@ export function snapshot(data: NativeData) {
   const pending = bills
     .filter((b) => b.status === "changed" || b.status === "overlap" || b.status === "overdue")
     .concat([...candidates.values()].sort((a, b) => b.minor - a.minor));
-  const inactive = bills.filter((b) => b.status === "paused" || b.status === "ignored");
+  const inactive = bills.filter(
+    (b) => b.status === "paused" || b.status === "ignored" || b.status === "ended",
+  );
   const expenses = active.filter(isExpense);
-  const annual = expenses.reduce((sum, b) => sum + BigInt(b.minor) * (12n / BigInt(b.cycle)), 0n);
+  // Average actual scheduled amounts, counting a one-off only once.
+  const annual = expenses.reduce((sum, b) => {
+    if (!b.once && !b.end) {
+      return sum + BigInt(b.minor) * (12n / BigInt(b.cycle));
+    }
+    let day = b.due;
+    for (let i = 0; i < 12 / b.cycle && (!b.end || day <= b.end); i++) {
+      sum += BigInt(amountOn(b, day));
+      day = nextDate(day, b.cycle, b.anchor);
+    }
+    return sum;
+  }, 0n);
   const reserved = granted
     ? expenses
         .filter(
           (b) => b.reserve && b.due >= data.today && b.due.slice(0, 7) === data.today.slice(0, 7),
         )
-        .reduce((sum, b) => sum + BigInt(b.minor), 0n)
+        .reduce((sum, b) => sum + BigInt(amountOn(b)), 0n)
     : 0n;
   const paidToday = bills.reduce((sum, b) => sum + BigInt(b.paidToday ?? 0), 0n);
   return {
@@ -454,6 +532,9 @@ export function publishPlans(active: readonly Bill[], today: string): NaviExtens
       key: reminderKey(bill.due, bill.account, [bill], false),
       name: bill.name,
       account: bill.account,
+      ...(bill.debt ? { debt: bill.debt } : {}),
+      ...(bill.once?.day === bill.due ? { first_minor: String(bill.once.minor) } : {}),
+      ...(bill.end ? { end: bill.end } : {}),
       minor: String(bill.minor),
       due: bill.due,
       kind: bill.kind ?? "expense",
@@ -467,7 +548,8 @@ export type FundingAccount = NaviExtension.PortfolioSummary["accounts"]["items"]
 // Each plan has an independent cycle. A funding change can escalate a
 // dismissed due reminder, but cannot resurface an acknowledged shortage.
 export function reminderKey(day: string, account: string | null, bills: Bill[], shortage: boolean) {
-  return `${shortage ? "gap" : "due"}-${day}-${hash([account, bills.map((b) => b.key).sort()])}`;
+  const ids = bills.map((b) => (b.debt ? `${b.key}:${b.debt}` : b.key)).sort();
+  return `${shortage ? "gap" : "due"}-${day}-${hash([account, ids])}`;
 }
 
 /** Resolve against current plans, independent of how many account balances have loaded. */
@@ -527,13 +609,13 @@ export function cashFlow(
     }
     for (
       let day = bill.due;
-      dayNumber(day) - start <= days;
+      dayNumber(day) - start <= days && (!bill.end || day <= bill.end);
       day = nextDate(day, bill.cycle, bill.anchor)
     ) {
       schedule.push({
         day,
         bill,
-        amount: BigInt(bill.minor) * (bill.kind === "income" ? 1n : -1n),
+        amount: BigInt(amountOn(bill, day)) * (bill.kind === "income" ? 1n : -1n),
       });
     }
   }

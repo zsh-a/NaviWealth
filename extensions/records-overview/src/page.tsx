@@ -374,7 +374,7 @@ function Timeline(props: {
         } else if (input.action === "more") {
           toggleTools();
           return;
-        } else {
+        } else if (typeof input.action === "object") {
           move(input.action.day);
           return;
         }

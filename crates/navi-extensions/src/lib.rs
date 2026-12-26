@@ -49,7 +49,7 @@ pub use asset_history::{
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
 pub use cash_flow::{
     CashAccount, CashEvent, CashEventKind, CashFlowResult, CashPlan, CashPoint, CashProvider,
-    CashPublication, FixedKind,
+    CashPublication, CashRiskResult, FixedKind,
 };
 pub use effects::{
     AssetQuestion, AssetTool, Command, HealthResult, HoldingMetric, HoldingOrder, Query, QueryKind,
@@ -102,7 +102,7 @@ pub use portfolio::{
     PortfolioAllocationSlice, PortfolioAllocationSummary, PortfolioClose, PortfolioComparison,
     PortfolioDimension, PortfolioGain, PortfolioHistoryPoint, PortfolioHistoryResult,
     PortfolioHolding, PortfolioLiquidity, PortfolioMetrics, PortfolioQuoteRefresh, PortfolioResult,
-    PortfolioSubtotal,
+    PortfolioSubtotal, RepaymentSummary,
 };
 pub use private_data::{
     MAX_PRIVATE_BYTES, MAX_PRIVATE_OPERATIONS, MAX_PRIVATE_ROW_BYTES, MAX_PRIVATE_ROWS,

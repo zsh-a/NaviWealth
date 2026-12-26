@@ -262,10 +262,12 @@ pub(in crate::extension_host) fn command(
             )?;
             assistant::ui::ask_context(draft, lens)
         }
+        Command::OpenCashPlan { key } => super::cash_flow::open_plan(key),
+        Command::FundAccount { id, days } => super::cash_flow::fund(id.clone(), *days, active),
         Command::OpenAssetTool { tool } => {
             nav::push(match tool {
                 AssetTool::CashFlow => {
-                    nav::open_cash_flow(String::new());
+                    nav::open_cash_flow(String::new(), None);
                     return Ok(CommandOutcome::Native);
                 }
                 AssetTool::FixedPlans => {

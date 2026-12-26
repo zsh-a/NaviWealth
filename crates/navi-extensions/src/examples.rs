@@ -1,7 +1,7 @@
 //! Core built-ins consume the same generated installers as file import.
 //! Optional samples are available to desktop preview and test code, not Android release builds.
 
-/// 固定支出管理: recurring charges, Today suggestions and the import hook.
+/// 固定收付: recurring charges, Today suggestions and the import hook.
 #[cfg(any(test, not(target_os = "android")))]
 pub const SUBSCRIPTIONS: &[u8] = include_bytes!("../examples/subs.nshpkg");
 

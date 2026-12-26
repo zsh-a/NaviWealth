@@ -20,6 +20,12 @@ pub struct CashPlan {
     pub kind: FixedKind,
     #[serde(deserialize_with = "required_nullable")]
     pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_minor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
     pub minor: String,
     pub due: String,
     pub cycle: u8,
@@ -96,6 +102,15 @@ pub struct CashEvent {
     pub minor: Option<String>,
     #[serde(deserialize_with = "required_nullable")]
     pub debt: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub plan_key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CashRiskResult {
+    #[serde(deserialize_with = "required_nullable")]
+    pub account: Option<CashAccount>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,9 +127,18 @@ pub struct CashFlowResult {
     pub unassigned: Page<CashEvent>,
 }
 
+pub(crate) fn valid_params(params: &std::collections::BTreeMap<String, RouteParam>) -> bool {
+    let (Some(RouteParam::Text(id)), Some(RouteParam::Text(day))) =
+        (params.get("id"), params.get("day"))
+    else {
+        return false;
+    };
+    params.len() == 2
+        && (id.is_empty() || crate::account_detail::valid_account_detail_id(id))
+        && (day.is_empty() || (!id.is_empty() && day.parse::<jiff::civil::Date>().is_ok()))
+}
+
 pub(crate) fn feature(manifest: &Manifest, scope: &Scope) -> bool {
     matches!(scope, Scope::Feature { route, params }
-        if manifest.entry_point(EntryPointKind::CashFlow) == Some(route.as_str())
-        && params.len() == 1 && matches!(params.get("id"), Some(RouteParam::Text(id))
-            if id.is_empty() || crate::account_detail::valid_account_detail_id(id)))
+        if manifest.entry_point(EntryPointKind::CashFlow) == Some(route.as_str()) && valid_params(params))
 }

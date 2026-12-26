@@ -1,7 +1,7 @@
 {
   "id": "subs",
-  "name": "固定支出管理",
-  "version": "1.0.29",
+  "name": "固定收付",
+  "version": "1.0.32",
   "api": "4",
   "slots": [
     "today-cards",
@@ -10,7 +10,9 @@
     "settings",
     "extension-page"
   ],
+  "page_toolbar": ["settings"],
   "routes": [
+    {"id": "edit-plan", "title": "固定收付", "title_en": "Recurring payments", "params": {"key": "text"}},
     {"id": "payment-reminder", "title": "收付明细", "title_en": "Payment details", "params": {"key": "text"}}
   ],
   "inputs": {

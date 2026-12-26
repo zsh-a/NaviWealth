@@ -2,6 +2,7 @@ import {
   ActionButton,
   ActionRow,
   AssetActions,
+  assetDate,
   Caption,
   Choice,
   HistoryDisclosure,
@@ -9,6 +10,7 @@ import {
   Stack,
 } from "naviwealth-sdk/assets/ui";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
+import { useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ContinuousList,
@@ -31,6 +33,7 @@ import { DirectoryRows } from "./directory";
 import { type HeroProps, PortfolioTotals } from "./hero";
 import { Holdings, type Order } from "./holdings";
 import { tr } from "./i18n";
+import { useForecastPeriod } from "./layout";
 import { useMovement } from "./movement";
 import { entryTools } from "./toolbar";
 import { Watchlist } from "./watchlist";
@@ -177,6 +180,7 @@ function AccountRow(props: {
 }
 
 function CashAvailable(props: {
+  active: boolean;
   day: string;
   scope: NaviExtension.Scope;
   data: Portfolio["liquidity"];
@@ -187,6 +191,24 @@ function CashAvailable(props: {
   const open = signal(false);
   const pick = signal<"accounts" | "debts" | null>(null);
   const run = AssetActions();
+  const period = useForecastPeriod(() => props.scope);
+  const risk = useQuery<NaviExtension.CashRiskResult>(
+    "asset-overview",
+    () => props.scope,
+    () => ({ type: "cash-risk", days: Number(period.value()) }),
+    () => props.active && open() && period.ready(),
+  );
+  const warning = computed(() => {
+    const account = risk.data()?.account;
+    if (!account?.gap || !open()) {
+      return null;
+    }
+    return {
+      id: account.id,
+      label: `${account.name} · ${assetDate(account.gap.day)}`,
+      value: displayAmount(String(-BigInt(account.gap.minor)), account.currency),
+    };
+  });
   const amount = (minor?: string | null) =>
     minor == null ? "—" : formatNativeAmount(minor, props.currency);
   const available = () => props.data?.available_minor;
@@ -235,7 +257,15 @@ function CashAvailable(props: {
           label={tr("现金流预测")}
           id="open-forecast"
           icon="chart"
-          run={{ type: "open-asset-tool", tool: "cash-flow" }}
+          subtitle={warning()?.label}
+          valueDetail={warning() ? tr("预计缺口") : undefined}
+          value={warning()?.value}
+          valueTone="caution"
+          run={{
+            type: "open-page",
+            route: "cash-flow",
+            params: { id: warning()?.id ?? "", day: "" },
+          }}
         />
         <Hairline />
         <If when={hasCommitments()}>
@@ -243,6 +273,7 @@ function CashAvailable(props: {
         </If>
         <ActionRow
           id="manage-reserves"
+          subtitle={props.data?.single_reserve ?? undefined}
           label={tr("资金预留")}
           value={
             props.data && props.data.reserved_minor !== "0"
@@ -259,22 +290,25 @@ function CashAvailable(props: {
               ? amount(props.data.upcoming_minor)
               : undefined
           }
+          subtitle={
+            props.data?.single_repayment
+              ? `${props.data.single_repayment.name} · ${assetDate(props.data.single_repayment.day)}`
+              : undefined
+          }
           valueDetail={
-            props.data && props.data.upcoming_minor !== "0" ? tr("30 天内待还") : undefined
+            props.data && !props.data.single_repayment && props.data.upcoming_minor !== "0"
+              ? tr("30 天内待还")
+              : undefined
           }
           run={() => configure("debts")}
         />
-        <If
-          when={
-            hasCommitments() &&
-            (props.data?.upcoming_minor !== "0" ||
-              props.accounts.items().length > 1 ||
-              props.accounts.hasMore())
-          }
-        >
+        <If when={props.data?.has_breakdown}>
           <DirectoryRows
             scope={props.scope}
             filter={{ type: "commitments" }}
+            include={(row) =>
+              row.issue === "reserve" ? !props.data?.single_reserve : !props.data?.single_repayment
+            }
             currency={props.currency}
           />
         </If>
@@ -502,6 +536,7 @@ export function PortfolioPage(
           >
             <If when={!hidden()}>
               <CashAvailable
+                active={props.active}
                 day={data().day}
                 scope={props.scope}
                 data={data().liquidity}

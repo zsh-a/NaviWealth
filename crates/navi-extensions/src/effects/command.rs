@@ -192,6 +192,20 @@ impl Command {
                     return Err("asset question requires a valid range".into());
                 }
             }
+            Self::OpenCashPlan { key } => {
+                QueryKind::CashFlow.check_permission(manifest, granted)?;
+                if key.is_empty() || key.len() > 120 || key.chars().any(char::is_control) {
+                    return Err("invalid scheduled payment identity".into());
+                }
+            }
+            Self::FundAccount { id, days } => {
+                QueryKind::CashFlow.check_permission(manifest, granted)?;
+                if !matches!(days, 7 | 30 | 90)
+                    || !crate::account_detail::valid_account_detail_id(id)
+                {
+                    return Err("invalid funding target".into());
+                }
+            }
             Self::OpenAssetTool { .. } => {
                 if !has(manifest, granted, Permission::ReadPortfolio) {
                     return Err("opening an asset utility needs the read-portfolio grant".into());
@@ -299,6 +313,9 @@ impl Command {
                     );
                 }
             }
+            Command::OpenCashPlan { .. } | Command::FundAccount { .. } => {
+                QueryKind::CashFlow.check_scope(manifest, granted, inputs)?;
+            }
             Command::OpenAssetTool {
                 tool: AssetTool::RefreshQuotes,
             }
@@ -372,7 +389,11 @@ impl Command {
                             tab: crate::PageTab::Assets
                         }
                     ) || crate::cash_flow::feature(manifest, &inputs.scope));
+                let check_balance = matches!(target, AccountAction::CheckBalance {})
+                    && has(manifest, granted, Permission::ReadCashFlow)
+                    && crate::cash_flow::feature(manifest, &inputs.scope);
                 if !plan
+                    && !check_balance
                     && crate::account_detail::account_feature_id(manifest, &inputs.scope)
                         != Some(id.as_str())
                 {

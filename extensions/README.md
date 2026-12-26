@@ -114,6 +114,6 @@ Use `calendar`, `watch`, `scale`, `wallet`, `heart`, `receipt`, `chart` or `chip
 | Source directory | Role |
 |---|---|
 | `events` | [Daily tracking](events/src/page.tsx): reorderable Today shortcuts, custom trackers, 7/30-day summaries and host-confirmed journal edits |
-| `subs` | Fixed expenses: confirm recurring payments and income, review costs and optionally include confirmed plans in account forecasts |
+| `subs` | Recurring payments: schedule income, expenses and card repayments, adjust or skip one occurrence, and share confirmed plans with account forecasts |
 | `garmin-health` | Garmin Personal API sync, recovery/sleep/activity dashboard, dated detail and contributions |
 | `afu-wl-scale` | AFU-WL Bluetooth scale protocol, foreground measurement workflow and estimation settings |

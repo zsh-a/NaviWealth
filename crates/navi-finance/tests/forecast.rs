@@ -22,6 +22,9 @@ fn monthly(name: &str, kind: Kind, due: Date, amount: i64, account: &Account) ->
         name: name.to_string(),
         kind,
         account: Some(account.clone()),
+        debt: None,
+        first_amount: None,
+        end: None,
         amount,
         months: 1,
         anchor: due.day(),
@@ -85,13 +88,14 @@ fn rent_then_card_before_salary_find_a_real_gap_without_pooling_wallets() {
     };
     let rent = monthly("房租", Kind::Expense, date(2027, 1, 5), 250_000, &bank);
     let salary = monthly("工资", Kind::Income, date(2027, 1, 10), 600_000, &bank);
-    let reminder = monthly(
+    let mut reminder = monthly(
         "信用卡还款",
         Kind::Repayment,
         date(2027, 1, 8),
         150_000,
         &bank,
     );
+    reminder.debt = Some(card.clone());
     let fixed = [rent.clone(), salary.clone(), reminder.clone()];
     let week = calculate(&entries, &fixed, 7);
     assert_eq!(
@@ -108,6 +112,7 @@ fn rent_then_card_before_salary_find_a_real_gap_without_pooling_wallets() {
     assert_eq!(month.covered, vec!["信用卡还款"]);
     let another = Fixed {
         key: "other".into(),
+        debt: None,
         ..reminder.clone()
     };
     let separate = calculate(&entries, &[reminder.clone(), another], 7);
@@ -327,10 +332,13 @@ fn a_posted_payment_can_only_cover_one_plan_and_undo_restores_the_gap() {
         journal::repay(entry(today, "charge"), &bank, &card, 10_000, 0).unwrap(),
     ];
     let due = date(2027, 5, 13);
-    let fixed = [
+    let mut fixed = [
         monthly("One", Kind::Repayment, due, 10_000, &bank),
         monthly("Two", Kind::Repayment, due, 10_000, &bank),
     ];
+    for plan in &mut fixed {
+        plan.debt = Some(card.clone());
+    }
     let forecast = |entries: &[_]| {
         Ledger {
             accounts: &accounts,
@@ -353,4 +361,101 @@ fn a_posted_payment_can_only_cover_one_plan_and_undo_restores_the_gap() {
         undone.accounts[&bank].first_gap,
         paid.accounts[&bank].first_gap
     );
+}
+
+#[test]
+fn a_card_is_identified_by_its_liability_not_by_the_amount_or_funding_account() {
+    let today = date(2027, 1, 1);
+    let bank = Account::parse("资产:工资卡").unwrap();
+    let a = Account::parse("负债:甲卡").unwrap();
+    let b = Account::parse("负债:乙卡").unwrap();
+    let accounts = [bank.clone(), a.clone(), b.clone()];
+    let entries = vec![
+        journal::opening(entry(today, "cash"), &bank, 200_000).unwrap(),
+        journal::opening(entry(date(2026, 12, 20), "a"), &a, -150_000).unwrap(),
+        journal::opening(entry(date(2026, 12, 20), "b"), &b, -150_000).unwrap(),
+    ];
+    let plans = [(
+        a.clone(),
+        Plan {
+            funding: Some(bank.clone()),
+            terms: Terms::Card {
+                statement_day: 31,
+                due_day: 8,
+            },
+        },
+    )]
+    .into_iter()
+    .collect();
+    let ledger = Ledger {
+        accounts: &accounts,
+        archived: &[],
+        entries: &entries,
+        checks: &[],
+        plans: &plans,
+    };
+    let mut reminder = monthly("还款", Kind::Repayment, date(2027, 1, 8), 150_000, &bank);
+    for debt in [None, Some(b.clone())] {
+        reminder.debt = debt;
+        let forecast = ledger
+            .forecast(today, 7, std::slice::from_ref(&reminder))
+            .unwrap();
+        assert!(forecast.covered.is_empty());
+        assert_eq!(forecast.accounts[&bank].events.len(), 2);
+        assert_eq!(forecast.accounts[&bank].first_gap.unwrap().minor, -100_000);
+    }
+    reminder.debt = Some(a.clone());
+    reminder.amount = 120_000;
+    let linked = ledger
+        .forecast(today, 90, std::slice::from_ref(&reminder))
+        .unwrap();
+    assert_eq!(linked.accounts[&bank].closing, Some(50_000));
+    assert_eq!(linked.covered, ["还款"]);
+    let mut paid = entries.clone();
+    paid.push(journal::repay(entry(date(2027, 1, 7), "paid"), &bank, &a, 150_000, 0).unwrap());
+    reminder.amount = 150_000;
+    reminder.debt = Some(b);
+    let after = Ledger {
+        entries: &paid,
+        ..ledger
+    }
+    .forecast(date(2027, 1, 7), 7, &[reminder])
+    .unwrap();
+    assert!(after.covered.is_empty());
+    assert_eq!(after.accounts[&bank].closing, Some(-100_000));
+}
+
+#[test]
+fn an_override_affects_only_the_next_occurrence_and_end_date_is_inclusive() {
+    let today = date(2027, 1, 1);
+    let bank = Account::parse("资产:Bank").unwrap();
+    let accounts = [bank.clone()];
+    let entries = [journal::opening(entry(today, "cash"), &bank, 40_000).unwrap()];
+    let ledger = Ledger {
+        accounts: &accounts,
+        entries: &entries,
+        archived: &[],
+        checks: &[],
+        plans: &Default::default(),
+    };
+    let mut plan = monthly("Rent", Kind::Expense, date(2027, 1, 31), 15_000, &bank);
+    plan.first_amount = Some(10_000);
+    plan.end = Some(date(2027, 2, 28));
+    let result = ledger
+        .forecast(today, 90, std::slice::from_ref(&plan))
+        .unwrap();
+    let row = &result.accounts[&bank];
+    assert_eq!(
+        row.events
+            .iter()
+            .map(|e| (e.day, e.amount))
+            .collect::<Vec<_>>(),
+        [
+            (date(2027, 1, 31), Some(-10_000)),
+            (date(2027, 2, 28), Some(-15_000))
+        ]
+    );
+    assert_eq!(row.closing, Some(15_000));
+    plan.end = Some(today);
+    assert!(ledger.forecast(today, 90, &[plan]).is_err());
 }

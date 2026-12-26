@@ -10,7 +10,7 @@ export type FeatureRoute = {
   title: string;
   title_en?: string;
   /** Host buttons beside the page title, at most two. */
-  toolbar?: ("search" | "more")[];
+  toolbar?: ("search" | "more" | "settings")[];
   params: Record<string, RouteParamKind>;
 };
 // Permissions and view mounts.

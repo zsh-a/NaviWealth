@@ -347,7 +347,14 @@ function Content(input: {
   const feature: Feature = scope;
   switch (feature.route) {
     case "cash-flow":
-      return <CashFlowScreen scope={props.scope} active={props.active} id={scopeId(feature)} />;
+      return (
+        <CashFlowScreen
+          scope={props.scope}
+          active={props.active}
+          id={scopeId(feature)}
+          day={String(feature.params.day)}
+        />
+      );
     case "account":
       return (
         <Account

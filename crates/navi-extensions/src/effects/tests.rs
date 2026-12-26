@@ -914,14 +914,17 @@ fn a_cash_projection_requires_its_feature_grant_and_valid_boundaries() {
     let manifest = Manifest::parse(r#"{
       "id":"funds","name":"Funds","version":"1.0.0","api":"4","slots":["extension-page"],
       "page_tab":"assets","permissions":["read-portfolio","read-cash-flow","read-account-details"],
-      "routes":[{"id":"flow","title":"Flow","params":{"id":"text"}},{"id":"account","title":"Account","params":{"id":"text"}}],
+      "routes":[{"id":"flow","title":"Flow","params":{"id":"text","day":"text"}},{"id":"account","title":"Account","params":{"id":"text"}}],
       "entry_points":[{"kind":"cash-flow","route":"flow"},{"kind":"account-detail","route":"account"}]
     }"#).unwrap();
     let inputs = Inputs {
         today: "2027-01-01".into(),
         scope: Scope::Feature {
             route: "flow".into(),
-            params: BTreeMap::from([("id".into(), RouteParam::Text(String::new()))]),
+            params: BTreeMap::from([
+                ("id".into(), RouteParam::Text(String::new())),
+                ("day".into(), RouteParam::Text(String::new())),
+            ]),
         },
         ..Default::default()
     };
@@ -932,6 +935,7 @@ fn a_cash_projection_requires_its_feature_grant_and_valid_boundaries() {
     let query = |days| Query::CashFlow {
         id: "资产:Bank".into(),
         days,
+        event_day: None,
         accounts: page,
         events: page,
         unassigned: page,
@@ -962,6 +966,37 @@ fn a_cash_projection_requires_its_feature_grant_and_valid_boundaries() {
         ..inputs.clone()
     };
     assert!(query(30).check_context(&manifest, grants, &tab).is_err());
+    let risk = Query::CashRisk { days: 30 };
+    assert!(
+        Query::CashRisk { days: 60 }
+            .check_context(&manifest, grants, &tab)
+            .is_err()
+    );
+    assert!(risk.check_context(&manifest, grants, &tab).is_ok());
+    assert!(
+        risk.check_context(&manifest, &[Permission::ReadPortfolio], &tab)
+            .is_err()
+    );
+    for cmd in [
+        Command::OpenCashPlan {
+            key: "due-2027-01-02-rent".into(),
+        },
+        Command::FundAccount {
+            id: "资产:Bank".into(),
+            days: 30,
+        },
+        Command::AccountAction {
+            id: "资产:Bank".into(),
+            target: AccountAction::CheckBalance {},
+        },
+    ] {
+        assert!(cmd.check_context(&manifest, grants, &inputs).is_ok());
+        assert!(cmd.check_context(&manifest, grants, &tab).is_err());
+        assert!(
+            cmd.check_context(&manifest, &[Permission::ReadPortfolio], &inputs)
+                .is_err()
+        );
+    }
     assert!(plan.check_context(&manifest, grants, &tab).is_ok());
     assert!(
         Command::AccountAction {

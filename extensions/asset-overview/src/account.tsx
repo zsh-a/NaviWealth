@@ -465,7 +465,11 @@ export function AccountPage(props: {
         <ActionRow
           label={tr("现金流预测")}
           id="account-forecast"
-          run={{ type: "open-page", route: "cash-flow", params: { id: data().account.id } }}
+          run={{
+            type: "open-page",
+            route: "cash-flow",
+            params: { id: data().account.id, day: "" },
+          }}
         />
       </If>
       <Contributions />

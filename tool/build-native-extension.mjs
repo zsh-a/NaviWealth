@@ -87,25 +87,33 @@ export function buildNativeExtension(directory) {
   }
 }
 
-/** Inspect only bytes verified by the standard NSH package trust implementation. */
-export function inspectPackage(bytes, root) {
+function readPackage(bytes, root, command, ...args) {
   return withScratch(work => {
     const file = join(work, "module.nshpkg");
     const publicKey = join(work, "root.pub");
     writeFileSync(file, bytes);
     writeFileSync(publicKey, root);
-    return JSON.parse(packageCommand("inspect", file, publicKey));
+    return JSON.parse(packageCommand(command, file, publicKey, ...args));
   });
+}
+
+/** Inspect only bytes verified by the standard NSH package trust implementation. */
+export function inspectPackage(bytes, root) {
+  return readPackage(bytes, root, "inspect");
 }
 
 /** Compare signed content, retaining unchanged installer and root verbatim. */
 export function checkPackage(expected, bytes, root, label, check, immutableRevision = true) {
   if (bytes && root) {
-    const actual = inspectPackage(bytes, root);
-    if (isDeepStrictEqual(actual, expected)) return true;
+    // A verified predecessor can declare an obsolete route shape. Only
+    // inspect runnable content when comparing the current revision.
+    if (!check && immutableRevision && readPackage(bytes, root, "precedes", expected.manifest.id, expected.manifest.version)) {
+      return false;
+    }
+    if (isDeepStrictEqual(inspectPackage(bytes, root), expected)) return true;
     // Signing time and ephemeral keys are not build inputs. A changed released
     // revision, however, must have a new version before it can be signed again.
-    if (!check && immutableRevision && packageCommand("newer", expected.manifest.version, actual.manifest.version).trim() !== "true") {
+    if (!check && immutableRevision) {
       throw new Error(`${label}: module or manifest changed; bump the extension version before signing`);
     }
   } else if (bytes || root) {

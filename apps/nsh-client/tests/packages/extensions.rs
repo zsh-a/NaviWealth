@@ -1,4 +1,4 @@
-//! Native extensions on NSH: the installed 固定支出管理 runs over a grant-filtered
+//! Native extensions on NSH: the installed 固定收付 runs over a grant-filtered
 //! ledger projection and contributes a Today card; a revoked grant
 //! (persisted) keeps it away.
 use crate::common;
@@ -100,7 +100,7 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     drop(app);
     seed_subscriptions(dir.path(), false);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:Fixed expenses")?;
+    app.wait_for("text:Recurring payments")?;
     app.wait_for("text:Pending: 4")?;
     assert!(!app.shows("text:¥246.00"));
     common::tab::press(
@@ -109,7 +109,8 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
         "id:extension-action-subscription-page",
     )?;
     app.wait_for("text:Plans")?;
-    app.wait_for("text:¥0.00")?;
+    app.wait_for("text:−¥199.00")?;
+    assert!(!app.shows("text:Monthly average"));
     app.press_ready("text:健身房月卡")?;
     app.press_ready("id:extension-action-save-plan")?;
     app.wait_for_gone("id:plan-editor", GONE)?;
@@ -132,7 +133,7 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     assert!(!app.screen().enabled(save)?);
     app.press_ready("id:extension-action-pause")?;
     app.wait_for_gone("id:plan-editor", GONE)?;
-    app.wait_for("text:¥0.00")?;
+    app.wait_for_gone("text:Monthly average", GONE)?;
     app.press_ready("id:extension-action-plans-inactive")?;
     app.press_ready("text:健身房月卡")?;
     app.press_ready("id:extension-action-save-plan")?;
@@ -204,10 +205,9 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
     assert_eq!(expanded.len(), 24);
     assert!(expanded.starts_with(&initial));
 
-    let reminder = "id:extension-action-d7";
-    let y = app.screen().layout(reminder)?.unwrap().bounds.origin.y.0;
-    app.scroll(reminder, Points(y - 570.0))?;
-    app.press_ready(reminder)?;
+    app.press_ready("id:extension-toolbar-settings")?;
+    app.wait_for("id:payment-settings")?;
+    app.press_ready("id:extension-action-d7")?;
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     app.wait_until("saved reminder", GONE, |_| {
         db.query_row(
@@ -217,7 +217,8 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
         )
         .is_ok_and(|value| value == "d7")
     })?;
-    app.wait(Duration::from_millis(400))?;
+    app.back()?;
+    app.wait_for_gone("id:payment-settings", GONE)?;
     assert_eq!(plans(&app), expanded);
     // The lowest-priced rows become visible when scrolling, not only in the count.
     assert!(!app.screen().matches("text:/显示前 24 项/")?);
@@ -312,6 +313,71 @@ fn a_shared_shortfall_dismisses_only_its_occurrence_and_revocation_removes_the_p
     app.wait_for("id:forecast-amount >> text:¥50.00")?;
     assert!(!app.shows("id:extension-action-flow-gap"));
     assert!(!app.shows("id:extension-action-flow-event-0"));
+    Ok(())
+}
+
+#[test]
+fn forecast_keeps_the_wallet_and_opens_a_payment_beyond_the_first_page() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let bank = Account::parse("资产:Z Bank").unwrap();
+    let other = Account::parse("资产:A Wallet").unwrap();
+    for (account, minor) in [(&bank, 10_000), (&other, 5500)] {
+        let entry = journal::Entry {
+            id: account.name().into(),
+            at: today().plus_days(-1).0.at(9, 0, 0, 0),
+            payee: String::new(),
+            note: String::new(),
+            source: journal::Source::Manual,
+        };
+        repository::save(&db, &journal::opening(entry, account, minor).unwrap()).unwrap();
+    }
+    db.execute(
+        "UPDATE ext_grants SET granted=1 WHERE ext='subs' AND permission='publish-cash-plans'",
+        [],
+    )
+    .unwrap();
+    let due = today().plus_days(10).to_string();
+    let mut plans = ["A", "B", "C", "D", "E", "F", "G", "H"]
+        .map(|name| (name, bank.as_str(), 100, today().plus_days(4).to_string()))
+        .to_vec();
+    plans.push((
+        "Other",
+        other.as_str(),
+        200,
+        today().plus_days(3).to_string(),
+    ));
+    plans.push(("Rent", bank.as_str(), 12_000, due.clone()));
+    confirmed_plans(&db, &plans);
+    let mut app = open_cash_forecast(dir.path())?;
+    app.wait_for("id:extension-action-flow-choose >> text:Z Bank")?;
+    app.wait_for("id:forecast-amount >> text:−¥28.00")?;
+    // With no 7-day shortfall the default would be A Wallet. Keep Z Bank.
+    app.press_ready("id:extension-control-flow-days-7")?;
+    app.wait_for("id:forecast-amount >> text:¥92.00")?;
+    app.wait_for("id:extension-action-flow-choose >> text:Z Bank")?;
+    app.press_ready("id:extension-control-flow-days-30")?;
+    app.wait_for("id:forecast-amount >> text:−¥28.00")?;
+    app.press_ready("id:extension-action-flow-gap")?;
+    app.wait_for("id:extension-action-flow-event-0 >> text:Rent")?;
+    assert!(!app.shows("id:extension-action-flow-event-1"));
+    app.press_ready("id:extension-action-flow-event-0")?;
+    app.wait_for("id:plan-editor")?;
+    app.press_ready("id:extension-action-adjust-once")?;
+    app.type_ready("label:This payment", "80")?;
+    app.press_ready("id:extension-action-save-plan")?;
+    app.wait_for_gone("id:plan-editor", GONE)?;
+    app.wait_for("id:forecast-amount >> text:¥12.00")?;
+    let plans: String = db
+        .query_row("SELECT body FROM ext_storage WHERE ext='subs'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    let plan = &serde_json::from_str::<serde_json::Value>(&plans).unwrap()["plans"]["bill-9"];
+    assert_eq!(plan["once"], json!({"day":due,"minor":8000}));
+    assert_eq!(plan["minor"], 12_000);
+    assert_eq!(repository::transactions(&db).unwrap().len(), 2);
     Ok(())
 }
 
@@ -451,7 +517,7 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     app.press_ready("label:Back")?;
     app.press_ready("label:Assets")?;
     common::tab::press(&mut app, "pane-assets", "text:Renewal card")?;
-    app.wait_for("text:Fixed expenses")?;
+    app.wait_for("text:Recurring payments")?;
     app.wait_for("text:Monthly average: ¥32.00")?;
     assert!(!app.shows("text:Scoped renewal"));
     app.press_ready("id:extension-action-account-plans")?;
@@ -757,13 +823,13 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     assert!(!app.shows("text:Data flow"));
     app.press_ready("text:Extensions")?;
     app.wait_for("id:extension-subs")?;
-    app.press_ready("text:固定支出管理")?;
+    app.press_ready("text:固定收付")?;
     app.open_extension_section("Permissions")?;
     app.wait_for("text:Read CNY transactions (recent days only)")?;
     app.wait_for("text:Provide figures for Today and Review")?;
     app.press_ready("label:Back")?;
     // Off: its card leaves at once; the unrelated event extension stays granted.
-    app.press_ready("id:extension-subs >> label:Enable 固定支出管理")?;
+    app.press_ready("id:extension-subs >> label:Enable 固定收付")?;
     app.press_ready("text:日常追踪")?;
     app.open_extension_section("Permissions")?;
     assert!(!app.shows("text:/^Add own event records/"));
@@ -776,8 +842,8 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     app.wait_for_gone("text:¥246.00", GONE)?;
     // Revoking ledger access must not hide costs the owner saved.
     app.open_extension_manager()?;
-    app.press_ready("id:extension-subs >> label:Enable 固定支出管理")?;
-    app.press_ready("text:固定支出管理")?;
+    app.press_ready("id:extension-subs >> label:Enable 固定收付")?;
+    app.press_ready("text:固定收付")?;
     app.wait_for("text:Permissions")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
@@ -804,7 +870,7 @@ fn the_extensions_page_turns_one_off_and_revokes_a_permission() -> Result<(), St
     assert!(facts, "unrelated grant remains enabled");
     drop(db);
     open_extensions(&mut app)?;
-    app.press_ready("text:固定支出管理")?;
+    app.press_ready("text:固定收付")?;
     app.open_extension_section("Permissions")?;
     app.press_ready("text:Read CNY transactions (recent days only)")?;
     app.press_ready("label:Back")?;

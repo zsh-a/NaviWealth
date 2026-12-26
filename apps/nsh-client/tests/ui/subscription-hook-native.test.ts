@@ -24,7 +24,7 @@ test("subscription account-move proposal", async () => {
     if (colorScheme === "dark") {
       await app.press("Undo import");
       await app.press("label:Today");
-      await app.waitFor("text:Fixed expenses");
+      await app.waitFor("text:Recurring payments");
       expect(app.shows("text:Did Apple Music change its payment account?")).toBe(false);
       return;
     }

@@ -26,9 +26,18 @@ use crate::{
     },
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Transfer {
+    From(Option<Account>),
+    Into {
+        account: Account,
+        minor: Option<i64>,
+    },
+}
+
 pub(crate) enum QuickEntry {
     Expense(Day),
-    Transfer(Option<Account>),
+    Transfer(Transfer),
 }
 
 pub(crate) fn quick_entry_sheet(
@@ -36,13 +45,13 @@ pub(crate) fn quick_entry_sheet(
     closed: impl Fn() + 'static,
 ) -> impl IntoElement {
     let open = signal(true);
-    let (kind, day, source) = match entry {
-        QuickEntry::Expense(day) => (Kind::Expense, day, None),
-        QuickEntry::Transfer(source) => (Kind::Transfer, clock::today(), source),
+    let (day, transfer) = match entry {
+        QuickEntry::Expense(day) => (day, None),
+        QuickEntry::Transfer(transfer) => (clock::today(), Some(transfer)),
     };
     retained_after_close(
         move || open.get().then_some(()),
-        move |_| draft(open, day, kind, source.clone()).into_element(),
+        move |_| draft(open, day, transfer.clone()).into_element(),
         closed,
     )
 }
@@ -63,27 +72,64 @@ fn similar(entry: &Transaction, saved: &[Transaction]) -> bool {
     })
 }
 
-fn draft(open: Signal<bool>, day: Day, kind: Kind, source: Option<Account>) -> impl IntoElement {
-    let transfer = kind == Kind::Transfer;
+fn draft(open: Signal<bool>, day: Day, preset: Option<Transfer>) -> impl IntoElement {
+    let transfer = preset.is_some();
+    let kind = if transfer {
+        Kind::Transfer
+    } else {
+        Kind::Expense
+    };
     let accounts = daily_accounts();
     let defaults = settings::current().ledger;
     let known = |id: Option<String>| {
         id.and_then(|id| Account::parse(&id).ok())
             .filter(|a| accounts.contains(a))
     };
-    let own = source
-        .or_else(|| known(defaults.own))
-        .or_else(|| (accounts.len() == 1).then(|| accounts[0].clone()));
-    let other = if transfer {
-        known(defaults.other)
-            .filter(|a| Some(a) != own.as_ref())
-            .or_else(|| {
-                (accounts.len() == 2 && own.is_some())
-                    .then(|| accounts.iter().find(|a| Some(*a) != own.as_ref()).cloned())
-                    .flatten()
-            })
-    } else {
-        None
+    let incoming = matches!(preset, Some(Transfer::Into { .. }));
+    let (own, other, amount, received) = match preset {
+        Some(Transfer::Into { account, minor }) => {
+            // A deficit is an amount to receive. Do not guess a debit in another
+            // currency or use a credit account as the automatic source.
+            let eligible = |a: &&Account| a.kind() == AccountKind::Assets && **a != account;
+            let same = |a: &&Account| a.currency() == account.currency();
+            let mut sources = accounts.iter().filter(eligible);
+            let mut local = sources.clone().filter(same);
+            let source = known(defaults.own)
+                .filter(|a| eligible(&a) && same(&a))
+                .or_else(|| local.next().filter(|_| local.next().is_none()).cloned())
+                .or_else(|| sources.next().filter(|_| sources.next().is_none()).cloned());
+            let value = minor.map(navi_finance::money::format).unwrap_or_default();
+            let foreign = source
+                .as_ref()
+                .is_some_and(|from| from.currency() != account.currency());
+            let (amount, received) = if foreign {
+                (String::new(), value)
+            } else {
+                (value, String::new())
+            };
+            (source, Some(account), amount, received)
+        }
+        initial => {
+            let source = match initial {
+                Some(Transfer::From(source)) => source,
+                _ => None,
+            };
+            let own = source
+                .or_else(|| known(defaults.own))
+                .or_else(|| (accounts.len() == 1).then(|| accounts[0].clone()));
+            let other = if transfer {
+                known(defaults.other)
+                    .filter(|a| Some(a) != own.as_ref())
+                    .or_else(|| {
+                        (accounts.len() == 2 && own.is_some())
+                            .then(|| accounts.iter().find(|a| Some(*a) != own.as_ref()).cloned())
+                            .flatten()
+                    })
+            } else {
+                None
+            };
+            (own, other, String::new(), String::new())
+        }
     };
     let new_cash =
         (!transfer && accounts.is_empty()).then(|| signal(copy("Cash", "现金").to_owned()));
@@ -95,8 +141,8 @@ fn draft(open: Signal<bool>, day: Day, kind: Kind, source: Option<Account>) -> i
     let (hour, minute) = clock::hour_minute(clock::now_ms());
     let form = Form {
         kind: signal(kind),
-        amount: signal(String::new()),
-        received: signal(String::new()),
+        amount: signal(amount),
+        received: signal(received),
         day: signal(day.to_string()),
         time: signal(format!("{hour:02}:{minute:02}")),
         own: match new_cash {
@@ -250,7 +296,7 @@ fn draft(open: Signal<bool>, day: Day, kind: Kind, source: Option<Account>) -> i
         let selected = panel.get();
         untracked(|| match selected {
             Panel::Own | Panel::Other => {
-                accounts_panel(form, panel, selected == Panel::Other).into_element()
+                accounts_panel(form, panel, selected == Panel::Other, incoming).into_element()
             }
             Panel::Category => category_panel(form, panel).into_element(),
             Panel::Date => calendar.body().into_element(),

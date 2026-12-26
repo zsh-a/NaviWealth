@@ -23,6 +23,7 @@ impl Query {
             Self::PortfolioHistory { .. } => QueryKind::PortfolioHistory,
             Self::AssetHistory { .. } => QueryKind::AssetHistory,
             Self::AssetHistoryBreakdown { .. } => QueryKind::AssetHistoryBreakdown,
+            Self::CashRisk { .. } => QueryKind::CashRisk,
             Self::CashFlow { .. } => QueryKind::CashFlow,
             Self::AssetDirectory { .. } => QueryKind::AssetDirectory,
             Self::AssetArchive { .. } => QueryKind::AssetArchive,
@@ -64,14 +65,21 @@ impl Query {
                 civil(end).ok_or("invalid history breakdown day")?;
                 page.check()?;
             }
+            Self::CashRisk { days } => {
+                if !matches!(days, 7 | 30 | 90) {
+                    return Err("invalid forecast period".into());
+                }
+            }
             Self::CashFlow {
                 id,
                 days,
+                event_day,
                 accounts,
                 events,
                 unassigned,
             } => {
                 if !matches!(days, 7 | 30 | 90)
+                    || event_day.as_ref().is_some_and(|day| civil(day).is_none())
                     || (!id.is_empty() && !crate::account_detail::valid_account_detail_id(id))
                 {
                     return Err("invalid cash flow selection".into());
@@ -479,13 +487,15 @@ impl QueryKind {
             Self::AssetHistory | Self::AssetHistoryBreakdown => {
                 Err("asset history requires read-asset-history".into())
             }
-            Self::CashFlow
+            Self::CashRisk | Self::CashFlow
                 if has(manifest, granted, Permission::ReadPortfolio)
                     && has(manifest, granted, Permission::ReadCashFlow) =>
             {
                 Ok(())
             }
-            Self::CashFlow => Err("cash flow requires both asset and forecast access".into()),
+            Self::CashRisk | Self::CashFlow => {
+                Err("cash flow requires both asset and forecast access".into())
+            }
             Self::AssetDirectory | Self::AssetArchive
                 if has(manifest, granted, Permission::ReadPortfolio) =>
             {
@@ -679,6 +689,8 @@ impl QueryKind {
             // Its complete range; the query narrows it to `all`.
             Self::AssetHistory if matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
             Self::AssetHistory | Self::AssetHistoryBreakdown => Err("asset history requires exact semantic scope".into()),
+            Self::CashRisk if matches!(inputs.scope, Scope::Tab { tab: crate::PageTab::Assets }) => Ok(()),
+            Self::CashRisk => Err("cash risk requires the Assets tab".into()),
             Self::CashFlow if civil(&inputs.today).is_some() && crate::cash_flow::feature(manifest,&inputs.scope) => Ok(()),
             Self::CashFlow => Err("cash flow requires the projected accounts page".into()),
             Self::AssetDirectory if civil(&inputs.today).is_some_and(|today|

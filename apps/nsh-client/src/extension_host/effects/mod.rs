@@ -186,14 +186,28 @@ pub(super) async fn query(
             serde_json::to_value(valuation::historical(&inputs.scope, page)?)
                 .map_err(|error| error.to_string())
         }
+        Query::CashRisk { days } => {
+            serde_json::to_value(cash_flow::risk(*days).await?).map_err(|e| e.to_string())
+        }
         Query::CashFlow {
             id,
             days,
+            event_day,
             accounts,
             events,
             unassigned,
-        } => serde_json::to_value(cash_flow::query(id, *days, accounts, events, unassigned).await?)
-            .map_err(|e| e.to_string()),
+        } => serde_json::to_value(
+            cash_flow::query(
+                id,
+                *days,
+                event_day.as_deref(),
+                accounts,
+                events,
+                unassigned,
+            )
+            .await?,
+        )
+        .map_err(|e| e.to_string()),
         Query::AssetDirectory {
             currency,
             filter,

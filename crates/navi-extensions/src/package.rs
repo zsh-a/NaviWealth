@@ -106,7 +106,12 @@ impl Package {
     }
 
     pub fn parse_with_root(bytes: &[u8], root: &str) -> Result<Self, String> {
-        let (root, manifest_bytes, script) = verify_module(bytes, root)?;
+        let VerifiedModule {
+            root,
+            manifest_bytes,
+            script,
+            ..
+        } = verify_module(bytes, root)?;
         let source = ModuleSource {
             manifest: serde_json::from_slice(&manifest_bytes).map_err(|error| error.to_string())?,
             script,
@@ -121,6 +126,16 @@ impl Package {
             root,
             bytes: bytes.to_vec(),
         })
+    }
+
+    /// Build tools can replace a signed predecessor even when its page
+    /// contract is no longer installable. This never returns executable code.
+    pub fn precedes(bytes: &[u8], root: &str, id: &str, version: &str) -> Result<bool, String> {
+        let installed = verify_module(bytes, root)?.identity;
+        if installed.id != id {
+            return Err("installer identity does not match the requested extension".into());
+        }
+        newer(version, &installed.version)
     }
 
     pub fn decode(body: &str) -> Result<Self, String> {
@@ -205,9 +220,23 @@ fn check_package_size(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct Identity {
+    id: String,
+    name: String,
+    version: String,
+}
+
+struct VerifiedModule {
+    root: String,
+    manifest_bytes: Vec<u8>,
+    identity: Identity,
+    script: String,
+}
+
 /// Verify the signed envelope and raw business-manifest identity separately
 /// from the active host's capability contract.
-fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), String> {
+fn verify_module(bytes: &[u8], root: &str) -> Result<VerifiedModule, String> {
     check_package_size(bytes)?;
     let root = PublicKey::from_base64(root).map_err(|error| error.to_string())?;
     let mut trust = TrustStore::new();
@@ -232,12 +261,6 @@ fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), 
     }
     // Parse identity directly from the signed bytes; duplicate JSON identity
     // fields must not be silently collapsed through a Value intermediary.
-    #[derive(Deserialize)]
-    struct Identity {
-        id: String,
-        name: String,
-        version: String,
-    }
     let identity: Identity = serde_json::from_slice(manifest).map_err(|error| error.to_string())?;
     if !crate::valid_extension_id(&identity.id)
         || verified.app.id != format!("{APP_PREFIX}{}", identity.id)
@@ -246,7 +269,12 @@ fn verify_module(bytes: &[u8], root: &str) -> Result<(String, Vec<u8>, String), 
     {
         return Err("signed NSH identity does not match the extension manifest".into());
     }
-    Ok((root.to_base64(), manifest.to_vec(), verified.source))
+    Ok(VerifiedModule {
+        root: root.to_base64(),
+        manifest_bytes: manifest.to_vec(),
+        identity,
+        script: verified.source,
+    })
 }
 
 /// The three release components map to NSH's 60-bit build number.
@@ -425,6 +453,10 @@ mod tests {
         let bytes = nsh_package::build(&signed, &release, &certificate).unwrap();
         let public = root.public().to_base64();
         assert!(Package::parse_with_root(&bytes, &public).is_err());
+        assert!(Package::precedes(&bytes, &public, "probe", "1.2.4").unwrap());
+        assert!(!Package::precedes(&bytes, &public, "probe", "1.2.3").unwrap());
+        assert!(Package::precedes(&bytes, &public, "other", "1.2.4").is_err());
+        assert!(Package::precedes(&bytes, "invalid", "probe", "1.2.4").is_err());
     }
 
     #[test]

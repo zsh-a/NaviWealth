@@ -23,7 +23,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     const snap = (name: string) => app.screenshot(`.nsh/scoped-${colorScheme}-${name}.png`);
     await app.waitFor("text:Pending: 2");
-    await reveal(app, "text:Fixed expenses", colorScheme === "light" ? 380 : 620);
+    await reveal(app, "text:Recurring payments", colorScheme === "light" ? 380 : 620);
     await app.press("id:extension-action-subscription-page");
     await app.waitFor("text:Plans");
     await snap("pending");
@@ -115,7 +115,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(app.shows("id:extension-action-subscription-page")).toBe(false);
     await app.waitFor("text:Renewal service");
     await app.waitFor("text:Other subscription");
+    await app.press("id:extension-toolbar-settings");
+    await app.waitFor("id:payment-settings");
     await app.press("id:extension-action-d7");
+    await app.back();
+    await app.waitFor("id:payment-settings", { state: "gone" });
     await app.press("label:Back");
     await app.press("label:Assets");
     await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
@@ -128,8 +132,8 @@ for (const colorScheme of ["light", "dark"] as const) {
     await snap("balances");
     await reveal(app, "id:extension-action-account-1", 500);
     await app.press("id:extension-action-account-1");
-    await app.waitFor("text:Fixed expenses");
-    await reveal(app, "text:Fixed expenses", 360);
+    await app.waitFor("text:Recurring payments");
+    await reveal(app, "text:Recurring payments", 360);
     await snap("account");
     await app.press("id:extension-action-account-plans");
     await app.waitFor("text:Renewal service");
@@ -139,9 +143,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.press("label:Settings");
     await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
-    await app.press("text:固定支出管理");
-    await app.waitFor("text:Fixed expense settings");
-    await reveal(app, "text:Fixed expense settings", colorScheme === "light" ? 630 : 930);
+    await app.press("text:固定收付");
+    await app.waitFor("text:Recurring payment settings");
+    await reveal(app, "text:Recurring payment settings", colorScheme === "light" ? 630 : 930);
     await snap("settings");
   }, 180000);
 }

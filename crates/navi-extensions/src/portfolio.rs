@@ -79,6 +79,8 @@ pub struct PortfolioAccount {
     pub kind: String,
     #[serde(deserialize_with = "required_nullable")]
     pub purpose: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_plan: Option<bool>,
     pub archived: bool,
     #[serde(deserialize_with = "required_nullable")]
     pub checked_day: Option<String>,
@@ -206,10 +208,23 @@ pub struct PortfolioResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortfolioLiquidity {
+    /// Single items are named inline. Only groups need a breakdown.
+    #[serde(deserialize_with = "required_nullable")]
+    pub single_reserve: Option<String>,
+    #[serde(deserialize_with = "required_nullable")]
+    pub single_repayment: Option<RepaymentSummary>,
+    pub has_breakdown: bool,
     pub cash_minor: Option<String>,
     pub reserved_minor: Option<String>,
     pub upcoming_minor: Option<String>,
     pub available_minor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepaymentSummary {
+    pub name: String,
+    pub day: String,
 }
 
 /// Exact complete valuation endpoints, at most thirty calendar days apart.
@@ -1069,6 +1084,7 @@ pub(crate) mod tests {
             balance_minor: Some(balance.into()),
             kind: kind.into(),
             purpose: None,
+            card_plan: None,
             archived: false,
             checked_day: Some("2026-12-06".into()),
             fx_day: Some("2026-12-06".into()),

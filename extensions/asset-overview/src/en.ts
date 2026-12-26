@@ -728,12 +728,8 @@ export const en: Readonly<Record<string, string>> = {
   "1na2l9e": "Checking scheduled payments…",
   // 从扩展商店添加固定收付
   "1yafj6h": "Add recurring payments from Extensions",
-  // 启用固定支出管理
-  abmpc: "Enable Fixed expenses",
   // 允许固定收付计入预测
   "1igdk6t": "Allow recurring payments in forecasts",
-  // 更新固定支出管理
-  "19k09wn": "Update Fixed expenses",
   // 检查固定收付扩展
   sthfou: "Check recurring payment access",
   // 请选择一个收付计划来源
@@ -780,8 +776,6 @@ export const en: Readonly<Record<string, string>> = {
   e4o1mw: "Scheduled payments",
   // 期间没有预计收付。
   "1g7zg59": "No payments scheduled for this period.",
-  // 未指定收付账户
-  "19wds6p": "Unassigned payments",
   // 信用卡消费 · 待设还款计划
   hb1dmd: "Card charge · Set up repayments",
   // 回到期末
@@ -790,4 +784,20 @@ export const en: Readonly<Record<string, string>> = {
   "18dr00x": "%{day} · First shortfall",
   // 余额依据
   "1i6i0sk": "Balance based on",
+  // 启用固定收付
+  kwdvyg: "Enable recurring payments",
+  // 更新固定收付
+  guazz: "Update recurring payments",
+  // 当天没有预计收付。
+  ox44xk: "No payments scheduled for this day.",
+  // 上日余额
+  "2g3rru": "Previous balance",
+  // 记录转入
+  "1cr23a1": "Record transfer in",
+  // %{n} 笔收付未计入预测
+  "1c9y5v": "Excluded payments: %{n}",
+  // 当日收付
+  w3mznn: "Payments that day",
+  // 预计缺口
+  yjaibp: "Projected shortfall",
 };

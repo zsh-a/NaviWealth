@@ -73,23 +73,24 @@
       },
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.26",
+      "version": "1.0.27",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "garmin-health-1.0.26-1a583189a1992d9091e7db6ccbcf112ddadcb498c8a7a2a6fc7dec2db9e21e8b.nshpkg",
-      "root": "pBMT4x2aRAa1XYfQbsQ04THMcI8L+nLQhMa4tsi2Yl0=",
-      "bytes": 21971,
-      "sha256": "1a583189a1992d9091e7db6ccbcf112ddadcb498c8a7a2a6fc7dec2db9e21e8b"
+      "package": "garmin-health-1.0.27-28c53298f8e8ef39dd48b693384305f3761b7cdccfe81eb730209a7f3e76add7.nshpkg",
+      "root": "uwwiw5DzZU7ulUL34save7fLRnId7flVMEpo9a9s4l4=",
+      "bytes": 21986,
+      "sha256": "28c53298f8e8ef39dd48b693384305f3761b7cdccfe81eb730209a7f3e76add7"
     },
     {
       "id": "subs",
-      "name": "固定支出管理",
+      "name": "固定收付",
       "category": "finance",
       "display": {
         "icon": "calendar",
         "keywords": [
-          "固定支出管理",
+          "固定收付",
+          "固定支出",
           "现金流",
           "预算",
           "还款",
@@ -103,14 +104,14 @@
       },
       "description_en": "Reserve upcoming charges in your budget and include confirmed income, expenses and repayments in account forecasts.",
       "description_zh": "按扣款日预留预算，把已确认的工资、房租、订阅和还款计入账户现金流预测。",
-      "version": "1.0.29",
+      "version": "1.0.32",
       "api": "4",
       "min_app_version": "1.0.38",
       "dependencies": [],
-      "package": "subs-1.0.29-6a60163ce4045b9a4c35ed164c2d8b18b80c921862e5b9742a5cc3da6b167caf.nshpkg",
-      "root": "m+tjvNQXnt10ep4vbG3b+tPMZakr44b98UgjdSpX610=",
-      "bytes": 24680,
-      "sha256": "6a60163ce4045b9a4c35ed164c2d8b18b80c921862e5b9742a5cc3da6b167caf"
+      "package": "subs-1.0.32-77f30841154c38100d82a5c74c0338f6d65b1b017ed1726dff4879ac581b40a7.nshpkg",
+      "root": "fx7GXY3F06EXFslHv3v1yE97xoaQL/I5qxqgc9J9duI=",
+      "bytes": 26888,
+      "sha256": "77f30841154c38100d82a5c74c0338f6d65b1b017ed1726dff4879ac581b40a7"
     }
   ]
 }

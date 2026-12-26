@@ -2,7 +2,7 @@
 use super::nav::{self, Route};
 use crate::{
     extension_host::EventRecord,
-    features::finance::ui::{assets, holdings},
+    features::finance::ui::{assets, holdings, transactions::Transfer},
     infrastructure::clock,
 };
 use navi_extensions::{RecordAction, RecordRef, RecordType, TodayAction};
@@ -49,7 +49,14 @@ pub(crate) fn transfer(source: Option<Account>) {
         );
         return;
     }
-    super::presentation::present(super::presentation::Task::Transfer(source));
+    super::presentation::present(super::presentation::Task::Transfer(Transfer::From(source)));
+}
+
+pub(crate) fn transfer_into(account: Account, minor: Option<i64>) {
+    super::presentation::present(super::presentation::Task::Transfer(Transfer::Into {
+        account,
+        minor,
+    }));
 }
 
 pub(crate) fn record_for_account(account: Account) -> Result<(), String> {

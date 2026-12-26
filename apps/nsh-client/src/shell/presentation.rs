@@ -23,7 +23,7 @@ pub(crate) enum Task {
     Goal,
     SetGoal(crate::features::metrics::Spec),
     QuickExpense(Day),
-    Transfer(Option<navi_finance::account::Account>),
+    Transfer(finance::Transfer),
     WeightGoal,
     SearchSettings,
     ModelPicker,
@@ -187,8 +187,8 @@ pub(crate) fn host() -> impl IntoElement {
                     finance::quick_entry_sheet(finance::QuickEntry::Expense(day), closed)
                         .into_element()
                 }
-                Task::Transfer(account) => {
-                    finance::quick_entry_sheet(finance::QuickEntry::Transfer(account), closed)
+                Task::Transfer(preset) => {
+                    finance::quick_entry_sheet(finance::QuickEntry::Transfer(preset), closed)
                         .into_element()
                 }
                 Task::Goal => quick_edit::goal_sheet(closed).into_element(),

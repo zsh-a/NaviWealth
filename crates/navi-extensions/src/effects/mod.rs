@@ -177,9 +177,14 @@ pub enum Query {
         end: String,
         page: PageRequest,
     },
+    CashRisk {
+        days: u8,
+    },
     CashFlow {
         id: String,
         days: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        event_day: Option<String>,
         accounts: PageRequest,
         events: PageRequest,
         unassigned: PageRequest,
@@ -271,6 +276,7 @@ pub enum QueryKind {
     AssetHistoryBreakdown,
     AssetArchive,
     AssetDirectory,
+    CashRisk,
     CashFlow,
     Health,
     IntegrationStatus,
@@ -356,6 +362,13 @@ pub enum Command {
         currency: crate::ReviewCurrency,
         from: String,
         to: String,
+    },
+    OpenCashPlan {
+        key: String,
+    },
+    FundAccount {
+        id: String,
+        days: u8,
     },
     OpenAssetTool {
         tool: AssetTool,

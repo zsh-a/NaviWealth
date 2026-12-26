@@ -125,6 +125,7 @@ pub(super) fn account_row(
             }
             .into()
         }),
+        card_plan: None,
         archived,
         checked_day: checked_day.map(|day| day.to_string()),
         fx_day,
@@ -573,7 +574,7 @@ fn project_current(
             .copied()
             .or_else(|| checked_day.map(|_| 0))
             .map(|balance| assets::displayed(account, balance));
-        account_row(
+        let mut row = account_row(
             account,
             archived.contains(account),
             data.purposes.get(account).copied(),
@@ -581,7 +582,15 @@ fn project_current(
             checked_day,
             rates,
             day,
-        )
+        );
+        if data
+            .plans
+            .get(account)
+            .is_some_and(|p| matches!(p.terms, navi_finance::plans::Terms::Card { .. }))
+        {
+            row.card_plan = Some(true);
+        }
+        row
     };
     let ranked =
         |kind| current::ranked_accounts(kind, accounts, archived, &overview.balances, report, day);
@@ -651,15 +660,31 @@ fn project_current(
             .keys()
             .map(ToString::to_string)
             .collect(),
-        liquidity: prepared
-            .liquidity
-            .as_ref()
-            .map(|p| navi_extensions::PortfolioLiquidity {
+        liquidity: prepared.liquidity.as_ref().map(|p| {
+            let single = |kind| {
+                let mut items = p.items.iter().filter(|item| item.account.kind() == kind);
+                let one = items.next()?;
+                items.next().is_none().then_some(one)
+            };
+            let reserve = single(AccountKind::Assets);
+            let repayment = single(AccountKind::Liabilities);
+            let single_repayment = repayment.and_then(|item| {
+                Some(navi_extensions::RepaymentSummary {
+                    name: item.account.name().to_owned(),
+                    day: item.due?.to_string(),
+                })
+            });
+            navi_extensions::PortfolioLiquidity {
+                has_breakdown: p.items.len()
+                    > usize::from(reserve.is_some()) + usize::from(single_repayment.is_some()),
+                single_reserve: reserve.map(|item| item.account.name().to_owned()),
+                single_repayment,
                 cash_minor: p.cash.map(|v| v.to_string()),
                 reserved_minor: p.reserved.map(|v| v.to_string()),
                 upcoming_minor: p.upcoming.map(|v| v.to_string()),
                 available_minor: p.available.map(|v| v.to_string()),
-            }),
+            }
+        }),
         display_rates: [Currency::USD, Currency::HKD]
             .into_iter()
             .filter_map(|currency| {

@@ -82,6 +82,9 @@ pub(super) fn seed_forecast(
             "anchor":day(offset).day(),"account":bank.as_str(),"state":"active",
             "payee":(kind=="expense").then_some(name)
         });
+        if kind == "repayment" {
+            rows[format!("bill-{offset}")]["debt"] = serde_json::json!(card.as_str());
+        }
     }
     tx.execute(
         "INSERT OR REPLACE INTO ext_storage(ext,body) VALUES('subs',?1)",

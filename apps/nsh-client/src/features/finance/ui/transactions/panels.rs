@@ -43,7 +43,12 @@ fn account_fields(form: Form, destination: bool) -> (Own, Option<Account>) {
     }
 }
 
-pub(super) fn accounts_panel(form: Form, panel: Signal<Panel>, other: bool) -> impl IntoElement {
+pub(super) fn accounts_panel(
+    form: Form,
+    panel: Signal<Panel>,
+    other: bool,
+    incoming: bool,
+) -> impl IntoElement {
     let (own, excluded) = account_fields(form, other);
     let accounts: Vec<_> = crate::features::finance::ui::account_purpose::daily_accounts()
         .into_iter()
@@ -63,6 +68,22 @@ pub(super) fn accounts_panel(form: Form, panel: Signal<Panel>, other: bool) -> i
                 move || query.with(|q| filter_matches(q, &[&key.0, &key.1])),
                 move || {
                     account_option(a.clone(), chosen, move |a| {
+                        if incoming
+                            && !other
+                            && let Some(to) = form.other.account()
+                        {
+                            let from = own.account();
+                            let was_foreign = from
+                                .as_ref()
+                                .is_some_and(|old| old.currency() != to.currency());
+                            if a.currency() != to.currency() && !was_foreign {
+                                form.received.set(form.amount.get_untracked());
+                                form.amount.set(String::new());
+                            } else if a.currency() == to.currency() && was_foreign {
+                                form.amount.set(form.received.get_untracked());
+                                form.received.set(String::new());
+                            }
+                        }
                         own.selected.set(a.to_string());
                         panel.set(Panel::Main);
                     })

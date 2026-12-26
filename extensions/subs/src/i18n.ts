@@ -4,6 +4,6 @@ import { en } from "./en";
 
 export const tr = messages("subs", en);
 
-export function yuan(value: number | bigint) {
-  return displayAmount(String(value), "CNY");
+export function yuan(value: number | bigint, signed = false) {
+  return displayAmount(String(value), "CNY", signed);
 }

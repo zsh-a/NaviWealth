@@ -11,6 +11,7 @@ import type {
   AssetHistoryResult,
   AssetRange,
   CashFlowResult,
+  CashRiskResult,
   HistoricalRatesResult,
   HoldingActionTarget,
   HoldingDetailResult,
@@ -88,6 +89,7 @@ export type QueryResults = {
   "asset-archive": AssetArchiveResult;
   "asset-directory": AssetDirectoryResult;
   "cash-flow": CashFlowResult;
+  "cash-risk": CashRiskResult;
   health: HealthSummary;
   records: RecordsResult;
   "record-days": RecordDaysResult;
@@ -179,8 +181,10 @@ export type Query =
       page: PageRequest;
     }
   | { type: "asset-directory"; currency: CurrencyCode; filter: AssetFilter; page: PageRequest }
+  | { type: "cash-risk"; days: number }
   | {
       type: "cash-flow";
+      event_day?: string;
       id: string;
       days: number;
       accounts: PageRequest;
@@ -343,6 +347,8 @@ export type Command =
   /** Order or drop a followed listing. Its prices and notes stay. */
   | { type: "watch-action"; id: string; target: "top" | "remove" }
   | { type: "ask-asset"; question: AssetQuestion; currency: CurrencyCode; from: string; to: string }
+  | { type: "open-cash-plan"; key: string }
+  | { type: "fund-account"; id: string; days: number }
   | { type: "open-asset-tool"; tool: AssetTool }
   | { type: "retry-portfolio-quotes" }
   | { type: "open-missing-portfolio-rate"; currency: "USD" | "HKD" }

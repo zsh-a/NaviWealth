@@ -123,16 +123,22 @@ fn object_header(owner: &str, scope: &navi_extensions::Scope) -> Option<ObjectHe
 pub(super) fn feature_toolbar(id: &str, scope: navi_extensions::Scope) -> Option<AnyElement> {
     use crate::ui::toolbar::ToolbarIcon;
     use navi_extensions::{Scope, ToolbarAction};
-    let Scope::Feature { route, params } = &scope else {
-        return None;
+    let owner = nav::ready_extension(id).ok()?;
+    let toolbar = match &scope {
+        Scope::Page => &owner.manifest().page_toolbar,
+        Scope::Feature { route, params } => &owner.manifest().route(route, params).ok()?.toolbar,
+        _ => return None,
     };
-    let owner = extensions::get(id)?;
-    let toolbar = &owner.manifest().route(route, params).ok()?.toolbar;
-    if toolbar.is_empty() || !nav::extension_feature_available(id, route, params) {
+    if toolbar.is_empty() {
         return None;
     }
     let buttons = toolbar.iter().copied().map(|action| {
         let (icon, label, test_id) = match action {
+            ToolbarAction::Settings => (
+                Icon::Gear,
+                copy("Settings", "设置"),
+                "extension-toolbar-settings",
+            ),
             ToolbarAction::Search => (
                 Icon::Search,
                 copy("Search and filter", "搜索与筛选"),
@@ -254,7 +260,9 @@ fn content_page_for(
             ObjectKind::Account { id } => account_footer(owner, scope.get(), id),
         })
     });
-    let trailing = index.map(|_| {
+    let trailing = (index.is_some()
+        || extensions::get(&id).is_some_and(|owner| !owner.manifest().page_toolbar.is_empty()))
+    .then(|| {
         dynamic(move || {
             use crate::ui::toolbar::{BAR_CONTROL, ToolbarIcon};
             if let Some(object) = header.get() {

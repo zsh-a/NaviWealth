@@ -34,7 +34,7 @@ struct FeatureInput {
 }
 
 pub(crate) fn feature_input(id: &str, scope: &Scope, action: impl serde::Serialize) {
-    if !matches!(scope, Scope::Feature { .. }) || !active(id, scope) {
+    if !matches!(scope, Scope::Page | Scope::Feature { .. }) || !active(id, scope) {
         return;
     }
     let depth = nav::open()

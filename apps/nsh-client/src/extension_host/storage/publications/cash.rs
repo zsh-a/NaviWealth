@@ -46,14 +46,36 @@ pub(super) fn publication(
             .due
             .parse::<jiff::civil::Date>()
             .map_err(|_| "invalid due date")?;
-        let amount = p
-            .minor
-            .parse::<i64>()
-            .map_err(|_| "invalid scheduled amount")?;
-        let account = p
-            .account
+        let positive = |s: &str| {
+            s.parse::<i64>()
+                .ok()
+                .filter(|n| *n > 0 && n.to_string() == s)
+                .ok_or("invalid scheduled amount")
+        };
+        let cash = |id: &str| {
+            Account::parse(id)
+                .ok()
+                .filter(|a| {
+                    a.as_str() == id
+                        && a.is_cash()
+                        && a.currency() == navi_finance::currency::Currency::CNY
+                })
+                .ok_or("invalid cash account")
+        };
+        let amount = positive(&p.minor)?;
+        let first_amount = p.first_minor.as_deref().map(positive).transpose()?;
+        let account = p.account.as_deref().map(cash).transpose()?;
+        let debt = p.debt.as_deref().map(cash).transpose()?;
+        let end = p
+            .end
             .as_deref()
-            .map(|id| Account::parse(id).map_err(|_| "invalid funding account"))
+            .map(|value| {
+                value
+                    .parse::<jiff::civil::Date>()
+                    .ok()
+                    .filter(|d| *d >= due && d.to_string() == value)
+                    .ok_or("invalid plan end")
+            })
             .transpose()?;
         if p.key.is_empty()
             || p.key.len() > 120
@@ -64,15 +86,13 @@ pub(super) fn publication(
             || p.name.chars().any(char::is_control)
             || p.due.as_str() < today
             || due.to_string() != p.due
-            || amount <= 0
-            || amount.to_string() != p.minor
             || !(1..=31).contains(&p.anchor)
             || !matches!(p.cycle, 1 | 3 | 12)
             || account.as_ref().is_some_and(|a| {
-                p.account.as_deref() != Some(a.as_str())
-                    || !a.is_cash()
-                    || a.currency() != navi_finance::currency::Currency::CNY
-                    || a.kind() == AccountKind::Liabilities && p.kind != FixedKind::Expense
+                a.kind() == AccountKind::Liabilities && p.kind != FixedKind::Expense
+            })
+            || debt.as_ref().is_some_and(|d| {
+                p.kind != FixedKind::Repayment || d.kind() != AccountKind::Liabilities
             })
         {
             return Err("invalid fixed payment".into());
@@ -86,7 +106,10 @@ pub(super) fn publication(
                 FixedKind::Repayment => Kind::Repayment,
             },
             account,
+            debt,
             amount,
+            first_amount,
+            end,
             due,
             months: p.cycle,
             anchor: p.anchor,
@@ -177,6 +200,15 @@ mod tests {
         let data = json!({"lead_days":7,"suggestions":[],"plans":[plan]});
         let check = |v| publication(v, "2027-01-01");
         assert_eq!(check(data.clone()).unwrap().0.items[0].amount, 250_000);
+        for (field, value) in [
+            ("first_minor", json!("0")),
+            ("end", json!("2027-01-04")),
+            ("debt", json!("负债:Card")),
+        ] {
+            let mut invalid = data.clone();
+            invalid["plans"][0][field] = value;
+            assert!(check(invalid).is_err(), "{field}");
+        }
         for (path, value) in [
             ("/plans/0/minor", json!("0")),
             ("/plans/0/cycle", json!(0)),

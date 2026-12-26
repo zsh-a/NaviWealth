@@ -11,6 +11,9 @@ export type CashPlan = {
   name: string;
   kind: FixedKind;
   account: string | null;
+  debt?: string;
+  first_minor?: string;
+  end?: string;
   minor: string;
   due: string;
   cycle: number;
@@ -53,7 +56,9 @@ export type CashEvent = {
   currency: CurrencyCode;
   minor: string | null;
   debt: string | null;
+  plan_key: string | null;
 };
+export type CashRiskResult = { account: CashAccount | null };
 export type CashFlowResult = {
   today: string;
   through: string;
@@ -86,6 +91,7 @@ export type PortfolioAccount = {
   balance_minor: string | null;
   kind: "asset" | "liability";
   purpose: AccountPurpose | null;
+  card_plan?: boolean;
   archived: boolean;
   /** Latest explicit opening or balance check, including zero. */
   checked_day: string | null;
@@ -427,6 +433,9 @@ export type PortfolioSummary = {
   earlier_count: number;
   stale_rates?: ValuationRateCurrency[];
   liquidity?: {
+    single_reserve: string | null;
+    single_repayment: { name: string; day: string } | null;
+    has_breakdown: boolean;
     cash_minor: string | null;
     reserved_minor: string | null;
     upcoming_minor: string | null;

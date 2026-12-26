@@ -1,7 +1,7 @@
 import type { NativeData } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { tr, yuan } from "./i18n";
-import { snapshot } from "./model";
+import { amountOn, snapshot } from "./model";
 
 export function readFacts(data: NativeData): NaviExtension.Fact[] {
   if (!data.permissions.includes("publish-facts")) {
@@ -72,7 +72,7 @@ export function assistantTool(input: { id: string; data: NativeData }): NaviExte
         month: yuan(monthly),
         year: yuan(annual),
       }),
-      ...active.slice(0, 5).map((b) => [b.due, b.name.slice(0, 40), yuan(b.minor)].join(" · ")),
+      ...active.slice(0, 5).map((b) => [b.due, b.name.slice(0, 40), yuan(amountOn(b))].join(" · ")),
       tr("待确认 %{n} 项，未计入合计。", { n: pending.length }),
       ...pending.slice(0, 3).map((b) => [b.name.slice(0, 40), yuan(b.minor)].join(" · ")),
     ].join("\n"),

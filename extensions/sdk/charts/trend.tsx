@@ -323,7 +323,7 @@ export function InteractiveTrend(props: InspectionProps) {
             <DesignText tone="muted" variant="caption">
               {model().rows[0] && !empty() ? dateLabel(model().rows[0].day) : blank}
             </DesignText>
-            {props.headline && historical() && (
+            {props.headline && (historical() || (props.resetLabel && !!cursor.inspected())) && (
               <View style={{ marginVertical: -12 }}>{reset()}</View>
             )}
             {props.compact && !props.headline ? (

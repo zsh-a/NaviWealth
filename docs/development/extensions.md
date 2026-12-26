@@ -113,7 +113,7 @@ For a local clock or an extension's own data, use `useDay`, `useOwnEvents`
 or `useExtensionData`. These subscribe through NSH's async `computed`. Scope
 changes hide the previous subscription until the replacement is ready.
 Put a `Loading` boundary around the component that creates a resource, as
-in [Fixed expenses](../../extensions/subs/src/page.tsx). Keep independent
+in [Recurring payments](../../extensions/subs/src/page.tsx). Keep independent
 reads outside it: a report should not wait for its optional interpretation.
 
 A tab change or sheet only changes `active`. Keep the same module and scope
@@ -186,16 +186,14 @@ opens the native reserve or repayment editor; `plan-reminder` opens a
 separate confirmation. Neither command accepts a posting.
 
 Open a forecast with `{ type: "open-asset-tool", tool: "cash-flow" }`.
-From Assets use `open-page` with `route: "cash-flow"` and `params: { id }`
-to start with a specific account.
-The built-in Assets provider declares the `cash-flow` entry point with a
-text `id` parameter and grants for `read-portfolio` and `read-cash-flow`.
-Its [forecast query](../../extensions/asset-overview/src/cash-flow.tsx)
-takes `id`, `days` (7, 30 or 90) and page requests for `accounts`, `events`
-and `unassigned`. An empty ID selects the earliest shortfall first.
-Use the returned native-currency daily closes and dates rather than
-recalculating balances from a partial page. The `fixed-plans` asset tool
-opens the publisher, its permissions or the relevant store listing.
+From Assets use `open-page` with `route: "cash-flow"` and
+`params: { id, day: "" }` for a specific account. Both entry parameters
+are text. A nonempty ISO day focuses that day on the specified account.
+Both `read-portfolio` and `read-cash-flow` are required.
+
+- On the Assets tab, `cash-risk` takes `days` (7, 30 or 90) and returns the earliest account with a shortfall, if any.
+- On the [forecast page](../../extensions/asset-overview/src/cash-flow.tsx), `cash-flow` takes `id`, `days` and page requests for `accounts`, `events` and `unassigned`. An empty ID selects the earliest shortfall first. Keep the selected ID when changing periods. Optional `event_day` filters before pagination, grouping overdue items under today. Use the returned daily closes, not totals derived from one page.
+- Use `open-cash-plan` with the event’s `plan_key` as `key` to edit an existing plan. The `fixed-plans` asset tool opens the publisher, its permissions or the relevant store listing. `account-action` with `check-balance` opens reconciliation. `fund-account` takes `id` and `days`; the host computes the incoming amount and opens a transfer draft for review.
 
 In a security detail, the chart toolbar shows either line ranges or daily,
 weekly and monthly candles. The right-hand icon switches charts only when
@@ -313,7 +311,7 @@ not a paging resource. Analysis period controls remain independent.
 
 Keep transient filters in signals. Read grant-filtered observations with `useExtensionData`. Persist a setting with `setPreference(extension, scope, key, nextValue, observedPreviousValue)` so an intervening edit cannot be overwritten.
 
-Call `NativePages.command` from a visible owner action. For a new record, declare the draft kinds and use `propose-records`. Business writes go through native confirmation. For a route with a toolbar, consume each `props.input.revision` once in the mounted frame.
+Call `NativePages.command` from a visible owner action. For a new record, declare the draft kinds and use `propose-records`. Business writes go through native confirmation. For a route with a toolbar, consume each `props.input.revision` once in the mounted frame. An `extension-page` can also declare a root `page_toolbar`, for example `["settings"]` in [Recurring payments](../../extensions/subs/manifest.json).
 
 To open a blank local expense editor, Today can send `{type: "today-action", target: "quick-expense"}`. A Records provider with transaction and day-index access can send `{type: "record-utility", target: {type: "quick-expense", day}}` for a day in its granted window. Only the owner can enter the amount and save.
 
@@ -334,7 +332,7 @@ Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK c
 |---|---|---|
 | Published facts | `readFacts(data)` → `Fact[]` | Runs without mounting UI. Review readings use only `review-sections` facts for the selected dates. Today facts are not historical evidence. |
 | Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows one priority task across all sources, keeps the rest in Today’s task sheet, and owns dismissal by extension and stable `key`. Outside the fixed plan contract below, with `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. Set `route` to an owner feature declaring exactly `{"key":"text"}` for a direct link. The host rechecks the live suggestion and passes its key, never a command or a destination owned by another package. |
-| Today suggestions with `publish-cash-plans` and `read-finance` | `readSuggestions(data)` → `CashPublication` | Return `{ suggestions, lead_days, plans }` instead of the array when **both** grants are live. Use a 1, 3 or 7 day lead and at most 512 confirmed plans. Each plan supplies a unique occurrence key, name, kind, positive CNY minor-unit string, next unpaid date, monthly anchor, cycle (1, 3 or 12 months) and an account ID or `null`. The host computes balances and shortfalls. This handler receives no `funding` array. Use only positive ledger rows with `income: true` when matching income; an expense refund can also be positive. See [Fixed expenses](../../extensions/subs/src/model.ts). |
+| Today suggestions with `publish-cash-plans` and `read-finance` | `readSuggestions(data)` → `CashPublication` | Return `{ suggestions, lead_days, plans }` instead of the array when **both** grants are live. Use a 1, 3 or 7 day lead and at most 512 confirmed plans. Each plan supplies a unique occurrence key, name, kind, positive CNY minor-unit string, next unpaid date, monthly anchor, cycle (1, 3 or 12 months) and an account ID or `null`. A repayment may supply a `debt` ID distinct from its funding account. `first_minor` overrides only the next occurrence, and `end` is an inclusive ISO date. Declare an `edit-plan` route with `{"key":"text"}` and resolve the live key again on entry. The host computes balances and shortfalls. This handler receives no `funding` array. Use only positive ledger rows with `income: true` when matching income; an expense refund can also be positive. See [Recurring payments](../../extensions/subs/src/model.ts). |
 | `import_committed` | `onImportCommitted(input)` → `HookOutput` | Exact receipt-bound post-import suggestions |
 | `tools` | `assistantTool({ id, data })` → `ToolOutput` | Read-only text/facts for active Personal Agent |
 | `subscriptions` | `onForegroundEvent(event)` → `ForegroundEventOutput` | Metadata-only foreground events; max 4 inert suggestions |

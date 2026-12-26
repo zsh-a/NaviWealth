@@ -12,7 +12,8 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    CashAccount, CashEvent, CashEventKind, CashFlowResult, CashPoint, CashProvider, PageRequest,
+    CashAccount, CashEvent, CashEventKind, CashFlowResult, CashPoint, CashProvider, CashRiskResult,
+    PageRequest,
 };
 use navi_finance::{
     account::Account,
@@ -137,22 +138,55 @@ fn event(e: &Event) -> CashEvent {
         currency: e.currency().to_string(),
         minor: e.amount.map(|v| v.to_string()),
         debt,
+        plan_key: match &e.source {
+            Source::Fixed { key, .. } => Some(key.clone()),
+            _ => None,
+        },
     }
+}
+
+async fn project(input: Snapshot) -> Result<Arc<Forecast>, String> {
+    let cache = global::<DerivedCache<Snapshot, Forecast>>().get_untracked();
+    blocking(move || cache.resolve(input.clone(), || input.calculate()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+pub(super) async fn risk(days: u8) -> Result<CashRiskResult, String> {
+    let input = Snapshot::capture(days);
+    if input.fixed.state == CashProvider::Pending {
+        return Ok(CashRiskResult { account: None });
+    }
+    let forecast = project(input).await?;
+    let first = forecast
+        .accounts
+        .iter()
+        .filter_map(|(a, flow)| Some((flow.first_gap?.day, (a, flow))))
+        .min_by_key(|(day, _)| *day);
+    Ok(CashRiskResult {
+        account: first.map(|(_, row)| account(row)),
+    })
 }
 
 pub(super) async fn query(
     id: &str,
     days: u8,
+    event_day: Option<&str>,
     accounts: &PageRequest,
     events: &PageRequest,
     unassigned: &PageRequest,
 ) -> Result<CashFlowResult, String> {
-    let cache = global::<DerivedCache<Snapshot, Forecast>>().get_untracked();
     let input = Snapshot::capture(days);
     let provider = input.fixed.state;
-    let forecast = blocking(move || cache.resolve(input.clone(), || input.calculate()))
-        .await
-        .map_err(|e| e.to_string())??;
+    let forecast = project(input).await?;
+    let day = event_day
+        .map(|s| {
+            s.parse::<Date>()
+                .ok()
+                .filter(|day| (forecast.today..=forecast.through).contains(day))
+                .ok_or("invalid selected payment date")
+        })
+        .transpose()?;
     // A zero or unknown opening is still a valid account to inspect. Prioritize
     // the first shortfall, then funded schedules, before idle accounts.
     let mut rows = forecast.accounts.iter().collect::<Vec<_>>();
@@ -169,7 +203,12 @@ pub(super) async fn query(
         rows.iter().copied().find(|(a, _)| a.as_str() == id)
     };
     let items = selected
-        .map(|(_, flow)| flow.events.iter().collect())
+        .map(|(_, flow)| {
+            flow.events
+                .iter()
+                .filter(|e| day.is_none_or(|d| e.day.max(forecast.today) == d))
+                .collect()
+        })
         .unwrap_or_default();
     Ok(CashFlowResult {
         today: forecast.today.to_string(),
@@ -183,6 +222,60 @@ pub(super) async fn query(
         events: page(events, items, event)?,
         unassigned: page(unassigned, forecast.unassigned.iter().collect(), event)?,
     })
+}
+
+/// A forecast links only to a key still published by the live schedule owner.
+pub(super) fn open_plan(key: &str) -> Result<(), String> {
+    let source = publications::cash_source();
+    let owner = source
+        .owner
+        .filter(|_| source.schedule.items.iter().any(|plan| plan.key == key))
+        .ok_or_else(changed)?;
+    nav::open_extension_page(
+        &owner,
+        "edit-plan",
+        &std::collections::BTreeMap::from([(
+            "key".into(),
+            navi_extensions::RouteParam::Text(key.to_owned()),
+        )]),
+    )
+}
+
+fn changed() -> String {
+    crate::i18n::catalog::copy("The forecast changed.", "预测已更新。").into()
+}
+
+/// The page provides no posting or amount. Resolve the first gap from live
+/// data and open an editable transfer, never a transaction write.
+pub(super) fn fund(
+    id: String,
+    days: u8,
+    active: impl Fn() -> bool + 'static,
+) -> Result<(), String> {
+    let input = Snapshot::capture(days);
+    let target = Account::parse(&id).map_err(|_| changed())?;
+    if !target.is_settlement_cash(target.currency()) || target.as_str() != id {
+        return Err(changed());
+    }
+    crate::infrastructure::tasks::spawn_app(async move {
+        let forecast = project(input.clone()).await;
+        if !active() {
+            return;
+        }
+        if let Ok(forecast) = forecast
+            && forecast.accounts.len() > 1
+            && let Some(row) = forecast.accounts.get(&target)
+            && input == Snapshot::capture(days)
+        {
+            crate::shell::actions::transfer_into(
+                target,
+                row.first_gap.and_then(|gap| gap.minor.checked_neg()),
+            );
+        } else {
+            crate::ui::toast::show_toast(changed(), None);
+        }
+    });
+    Ok(())
 }
 
 pub(super) fn open_fixed() -> Result<(), String> {
@@ -336,15 +429,15 @@ pub(crate) fn visible_notices(hidden: &mut HashSet<(String, String)>) -> Vec<Not
 impl Notice {
     pub(crate) fn open(&self) -> Result<(), String> {
         if !publications::suggestions().cash.contains(self) {
-            return Err(crate::i18n::catalog::copy("The forecast changed.", "预测已更新。").into());
+            return Err(changed());
         }
-        nav::open_cash_flow(self.account.to_string());
+        nav::open_cash_flow(self.account.to_string(), Some(self.gap.day));
         Ok(())
     }
 
     pub(crate) fn dismiss(&self) -> Result<(), String> {
         if !publications::suggestions().cash.contains(self) {
-            return Err(crate::i18n::catalog::copy("The forecast changed.", "预测已更新。").into());
+            return Err(changed());
         }
         let source = publications::cash_source();
         let mut groups = vec![(OWNER, std::slice::from_ref(&self.key))];

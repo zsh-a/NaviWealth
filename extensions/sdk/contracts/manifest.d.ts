@@ -39,6 +39,7 @@ export interface Manifest {
   slots: Slot[];
   /** Optional full tab page provider. The owner selects it explicitly. */
   page_tab?: PageTab;
+  page_toolbar?: ("search" | "more" | "settings")[];
   /** Feature pages use the Page component and typed route parameters. */
   routes?: FeatureRoute[];
   /** Native semantic navigation resolves to these declared typed routes. */

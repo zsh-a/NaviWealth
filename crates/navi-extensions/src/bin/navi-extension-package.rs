@@ -6,8 +6,8 @@ use std::{fs, path::Path};
 
 fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     match args {
-        [command, offered, installed] if command == "newer" => {
-            println!("{}", navi_extensions::newer(offered, installed)?);
+        [command, input, root, id, offered] if command == "precedes" => {
+            println!("{}", Package::precedes(&fs::read(input)?, &fs::read_to_string(root)?, id, offered)?);
         }
         [command, directory] if command == "keygen" => {
             let directory = Path::new(directory);
@@ -51,7 +51,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             let package = Package::parse_with_root(&fs::read(input)?, &fs::read_to_string(root)?)?;
             println!("{}", serde_json::to_string(&serde_json::json!({ "manifest": package.manifest_json(), "script": package.script }))?);
         }
-        _ => return Err("Usage: navi-extension-package newer <offered> <installed> | keygen <directory> | pack <manifest.json> <module.js> <key-directory> <output.nshpkg> | inspect <input.nshpkg> <root.pub>".into()),
+        _ => return Err("Usage: navi-extension-package precedes <input.nshpkg> <root.pub> <id> <offered> | keygen <directory> | pack <manifest.json> <module.js> <key-directory> <output.nshpkg> | inspect <input.nshpkg> <root.pub>".into()),
     }
     Ok(())
 }

@@ -14,7 +14,7 @@ export type PageScope = NaviExtension.Scope;
 /** One-shot host input, separate from route identity so the page stays mounted. */
 export interface FeatureInput {
   revision: number;
-  action: "search" | "more" | { day: string };
+  action: "search" | "more" | "settings" | { day: string };
 }
 
 export interface NativePageProps {

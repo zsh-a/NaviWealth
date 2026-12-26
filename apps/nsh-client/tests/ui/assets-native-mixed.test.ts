@@ -207,15 +207,15 @@ test("The allocation ring keeps a six-digit total and its cents at large text", 
   await amount("4,380.00");
 });
 
-test("Cash forecast links Today's gap to its funding account and includes payday only on its date", async () => {
+async function openShortfall(narrow = false) {
   const app = await open("../..", {
     locale: "zh-CN",
     clock: { time: Date.parse("2027-01-01T10:00:00Z") },
     platform: "android",
-    width: 360,
-    height: 820,
-    colorScheme: "dark",
-    fontScale: 1.15,
+    width: narrow ? 360 : 390,
+    height: narrow ? 820 : 856,
+    colorScheme: narrow ? "dark" : "light",
+    fontScale: narrow ? 1.15 : 1,
     reducedMotion: true,
     network: {},
     storage: { "fixture.finance": "cash-flow" },
@@ -229,12 +229,25 @@ test("Cash forecast links Today's gap to its funding account and includes payday
   const amount = async (v: string) => app.waitFor("id:forecast-amount >> text:" + v);
   await tap("id:today-suggestion >> text:工资卡预计缺 ¥1,000.00");
   await app.waitFor("id:native-assets-forecast");
+  return { app, tap, action, amount };
+}
+
+test("Cash forecast links Today's gap to its funding account and includes payday only on its date", async () => {
+  const { app, tap, action, amount } = await openShortfall(true);
+  await amount("−¥1,000.00");
+  await app.waitFor("text:上日余额");
+  await app.waitFor("text:¥500.00");
+  await app.waitFor(action("flow-event-0") + " >> text:信用卡");
+  expect(app.shows(action("flow-event-1"))).toBe(false);
+  expect(app.shows("text:房租")).toBe(false);
+  const stable = chartFrame(app, "id:trend-inspector");
+  await tap(action("trend-reset"));
   await amount("¥5,000.00");
   await app.waitFor(action("flow-event-0") + " >> text:房租");
   await app.waitFor(action("flow-event-1") + " >> text:信用卡");
   await app.waitFor(action("flow-event-2") + " >> text:工资");
   expect(app.shows(action("flow-event-3"))).toBe(false);
-  const stable = chartFrame(app, "id:trend-inspector");
+  stable();
   await tap(action("flow-gap"));
   await amount("−¥1,000.00");
   await app.waitFor(action("trend-reset") + " >> text:回到期末");
@@ -245,7 +258,13 @@ test("Cash forecast links Today's gap to its funding account and includes payday
   await tap("id:extension-control-flow-days-7");
   await amount("−¥1,000.00");
   expect(app.shows(action("flow-event-2"))).toBe(false);
+  // The last day is a real inspection, with a reset back to all payments.
+  await tap(action("flow-gap"));
+  await app.waitFor(action("flow-event-0") + " >> text:信用卡");
+  await tap(action("trend-reset"));
+  await app.waitFor(action("flow-event-0") + " >> text:房租");
   await tap("id:extension-control-flow-days-90");
+  await amount("¥12,000.00");
   await app.waitFor(action("flow-event-3"));
   await tap(action("flow-choose"));
   await tap(action("flow-account-1"));
@@ -265,6 +284,67 @@ test("Cash forecast links Today's gap to its funding account and includes payday
   await app.back();
   await tap("label:资产");
   await tap(action("liquid-cash"));
+  await app.waitFor(action("open-forecast") + " >> text:/工资卡 · /");
+  await app.waitFor(action("manage-repayments") + " >> text:/信用卡 · /");
   await tap(action("open-forecast"));
+  await amount("¥12,000.00");
+  expect(app.accessibility("id:extension-control-flow-days-90")?.selected).toBe(true);
+}, 120000);
+
+test("A shortfall offers an editable incoming transfer and refreshes on save and undo", async () => {
+  const { app, tap, action } = await openShortfall();
+  const transfer = action("flow-transfer") + " >> text:记录转入";
+  const deficit = "id:forecast-amount >> text:−¥1,000.00";
+  await app.waitFor(deficit);
+  await tap(transfer);
+  await app.waitFor("task-sheet >> text:备用金");
+  await app.waitFor("task-sheet >> text:工资卡");
+  expect(app.value("label:金额")).toBe("1000.00");
+  await app.back();
+  await app.waitFor("task-sheet", { state: "gone" });
+  await app.waitFor(deficit);
+  await tap(transfer);
+  await tap("task-sheet >> text:保存转账");
+  await app.waitFor("text:已记录转账");
+  await app.waitFor("id:forecast-amount >> text:¥0.00");
+  expect(app.shows(transfer)).toBe(false);
+  await tap("text:撤销");
+  await app.waitFor(deficit);
+  await app.waitFor(transfer);
+}, 120000);
+
+test("Unassigned rent can be reassigned, given a final date, then skipped without posting", async () => {
+  const { app, tap, action, amount } = await openShortfall();
+  const edit = async (id: string) => {
+    await tap(action(id) + " >> text:房租");
+    await app.waitFor("id:plan-editor");
+  };
+  const save = async () => {
+    await tap(action("save-plan"));
+    await app.waitFor("id:plan-editor", { state: "gone" });
+  };
+  await tap(action("trend-reset"));
+  await edit("flow-event-0");
+  await tap(action("funding"));
+  await tap(action("unassigned"));
+  await save();
+  await amount("¥7,500.00");
+  await tap(action("flow-unassigned"));
+  await edit("unassigned-event-0");
+  await tap(action("funding"));
+  await tap("id:plan-editor >> text:工资卡");
+  await tap(action("plan-end"));
+  await tap(action("confirm-bill-date"));
+  await save();
   await amount("¥5,000.00");
+  expect(app.shows(action("flow-unassigned"))).toBe(false);
+  await tap("id:extension-control-flow-days-90");
+  await amount("¥17,000.00");
+  await edit("flow-event-0");
+  await tap(action("advance"));
+  await app.waitFor(action("save-plan") + " >> text:确认结束计划");
+  await save();
+  await amount("¥19,500.00");
+  expect(app.shows("text:房租")).toBe(false);
+  await app.waitFor(action("flow-start") + " >> text:¥3,000.00");
 }, 120000);

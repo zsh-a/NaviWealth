@@ -306,6 +306,7 @@ impl RouteParamKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ToolbarAction {
+    Settings,
     Search,
     More,
 }
@@ -425,6 +426,9 @@ pub struct Manifest {
     /// Optional claim to own this tab when explicitly selected by the owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_tab: Option<PageTab>,
+    /// Commands on the native header for the extension's root page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub page_toolbar: Vec<ToolbarAction>,
     /// Additional full pages that owner actions in this extension can open.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub routes: Vec<RouteSpec>,
@@ -544,8 +548,7 @@ impl Manifest {
             return Err("invalid asset history route parameters".into());
         }
         if self.entry_point(EntryPointKind::CashFlow) == Some(route)
-            && !matches!(params.get("id"), Some(RouteParam::Text(id))
-                if id.is_empty() || crate::account_detail::valid_account_detail_id(id))
+            && !crate::cash_flow::valid_params(params)
         {
             return Err("invalid cash flow account".into());
         }
@@ -925,7 +928,10 @@ impl Manifest {
         if let Some(schema) = &m.private_data {
             schema.check().map_err(ManifestError::Invalid)?;
         }
-        if m.routes.len() > 16
+        if m.page_toolbar.len() > 2
+            || m.page_toolbar.windows(2).any(|pair| pair[0] == pair[1])
+            || (!m.page_toolbar.is_empty() && !m.slots.contains(&Slot::ExtensionPage))
+            || m.routes.len() > 16
             || (!m.routes.is_empty() && !m.slots.contains(&Slot::ExtensionPage))
             || m.routes
                 .iter()
@@ -1058,11 +1064,12 @@ impl Manifest {
                         || !m.permissions.contains(&Permission::ReadPortfolio)
                         || !m.routes.iter().any(|r| {
                             r.id == entry.route
-                                && r.params.len() == 1
+                                && r.params.len() == 2
                                 && r.params.get("id") == Some(&RouteParamKind::Text)
+                                && r.params.get("day") == Some(&RouteParamKind::Text)
                         })
                     {
-                        return Err(ManifestError::Invalid("cash-flow requires an Assets page, portfolio and cash flow grants and an id route".into()));
+                        return Err(ManifestError::Invalid("cash-flow requires an Assets page, portfolio and cash flow grants and an id/day route".into()));
                     }
                 }
                 EntryPointKind::AccountDetail => {
@@ -1111,10 +1118,15 @@ impl Manifest {
         if m.permissions.contains(&Permission::PublishCashPlans)
             && (!m.slots.contains(&Slot::TodaySuggestions)
                 || !m.slots.contains(&Slot::ExtensionPage)
-                || !m.permissions.contains(&Permission::ReadFinance))
+                || !m.permissions.contains(&Permission::ReadFinance)
+                || !m.routes.iter().any(|r| {
+                    r.id == "edit-plan"
+                        && r.params.len() == 1
+                        && r.params.get("key") == Some(&RouteParamKind::Text)
+                }))
         {
             return Err(ManifestError::Invalid(
-                "publish-cash-plans requires a schedule page, today-suggestions and read-finance"
+                "publish-cash-plans requires a schedule page, edit-plan(key), today-suggestions and read-finance"
                     .into(),
             ));
         }
@@ -1186,7 +1198,7 @@ impl Manifest {
 mod tests {
     use super::*;
 
-    const OK: &str = r#"{"id":"subs","name":"固定支出管理","version":"1.0.0","api":"4","slots":["today-cards"],
+    const OK: &str = r#"{"id":"subs","name":"固定收付","version":"1.0.0","api":"4","slots":["today-cards"],
         "inputs":{"transactions_days":90},"permissions":["read-finance","publish-facts"]}"#;
 
     #[test]

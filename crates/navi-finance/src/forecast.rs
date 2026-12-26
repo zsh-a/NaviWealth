@@ -27,7 +27,12 @@ pub struct Fixed {
     pub name: String,
     pub kind: Kind,
     pub account: Option<Account>,
+    /// The liability being paid, not the bank account supplying cash.
+    pub debt: Option<Account>,
     pub amount: Minor,
+    /// Applies only to the occurrence at `due`.
+    pub first_amount: Option<Minor>,
+    pub end: Option<Date>,
     pub due: Date,
     pub months: u8,
     pub anchor: i8,
@@ -248,7 +253,6 @@ impl Ledger<'_> {
             unassigned: vec![],
             covered: vec![],
         };
-        let mut bills = Vec::new();
         for (a, plan) in self.plans {
             if self.archived.contains(a) || matches!(plan.terms, Terms::Reserve { .. }) {
                 continue;
@@ -282,14 +286,11 @@ impl Ledger<'_> {
             for (day, amount) in scheduled {
                 result.add(funding, debit(day, Some(amount), false));
             }
-            // A fixed card reminder may describe the same closed statement.
-            // Match both the original amount and the remainder after credits.
             if let Terms::Card {
                 statement_day,
                 due_day,
             } = plan.terms
             {
-                bills.push((funding, due.day, payment.billed, payment.principal));
                 let outstanding = balances
                     .get(a)
                     .copied()
@@ -302,7 +303,6 @@ impl Ledger<'_> {
                     let next =
                         card_day(today, statement_day, due_day).ok_or("invalid card due date")?;
                     result.add(funding, debit(next, Some(unbilled), true));
-                    bills.push((funding, next, unbilled, unbilled));
                 }
             }
         }
@@ -312,6 +312,14 @@ impl Ledger<'_> {
                 || !(1..=31).contains(&plan.anchor)
                 || plan.due < today
                 || plan.amount <= 0
+                || plan.first_amount.is_some_and(|n| n <= 0)
+                || plan.end.is_some_and(|day| day < plan.due)
+                || plan.debt.as_ref().is_some_and(|a| {
+                    plan.kind != Kind::Repayment
+                        || a.kind() != AccountKind::Liabilities
+                        || a.currency() != Currency::CNY
+                        || !a.is_cash()
+                })
                 || plan.account.as_ref().is_some_and(|a| {
                     a.currency() != Currency::CNY
                         || !a.is_cash()
@@ -320,19 +328,37 @@ impl Ledger<'_> {
             {
                 return Err("invalid fixed cash plan");
             }
+            // A linked card's live billing schedule owns its payments, including
+            // partial credits and uncertain statements. Equal amounts on the
+            // same day, even from the same bank, do not identify a card.
+            if let Some(card) = &plan.debt
+                && !self.archived.contains(card)
+                && self
+                    .plans
+                    .get(card)
+                    .is_some_and(|p| matches!(p.terms, Terms::Card { .. }))
+            {
+                result.covered.push(plan.key.clone());
+                continue;
+            }
             let mut day = plan.due;
             for n in 0.. {
-                if day > through {
+                if day > through || plan.end.is_some_and(|end| day > end) {
                     break;
                 }
                 let account = plan.account.as_ref();
                 let mut funding = account;
+                let amount = if n == 0 {
+                    plan.first_amount.unwrap_or(plan.amount)
+                } else {
+                    plan.amount
+                };
                 let mut event = Event {
                     day,
                     amount: Some(if plan.kind == Kind::Income {
-                        plan.amount
+                        amount
                     } else {
-                        -plan.amount
+                        -amount
                     }),
                     source: Source::Fixed {
                         name: plan.name.clone(),
@@ -362,20 +388,14 @@ impl Ledger<'_> {
                             account: card.clone(),
                         };
                     }
-                } else if plan.kind == Kind::Repayment && account.is_some() {
-                    // One statement or actual transfer can cover only one reminder.
-                    if let Some(i) = bills.iter().position(|&(a, date, billed, rest)| {
-                        a == account
-                            && day == date
-                            && (plan.amount == billed || plan.amount == rest)
-                    }) {
-                        bills.swap_remove(i);
-                        mirrored = true;
-                    }
-                    if n == 0
-                        && let Some(id) = self.posted_repayment(plan, today)
+                } else if let Some(debt) = &plan.debt {
+                    if !self.accounts.contains(debt) || self.archived.contains(debt) {
+                        funding = None;
+                    } else if n == 0
+                        && let Some(bank) = funding
+                        && let Some(id) = self.posted_repayment(bank, debt, amount, plan.due, today)
                     {
-                        mirrored |= matched_postings.insert(id);
+                        mirrored = matched_postings.insert(id);
                     }
                 }
                 if !mirrored {
@@ -398,24 +418,23 @@ impl Ledger<'_> {
         Ok(result)
     }
 
-    fn posted_repayment(&self, plan: &Fixed, today: Date) -> Option<&str> {
-        let account = plan.account.as_ref()?;
-        if plan.due.since(today).ok()?.get_days() > 3 {
+    fn posted_repayment(
+        &self,
+        bank: &Account,
+        debt: &Account,
+        amount: Minor,
+        due: Date,
+        today: Date,
+    ) -> Option<&str> {
+        if due.since(today).ok()?.get_days() > 3 {
             return None;
         }
         let mut matches = self.entries.iter().filter(|t| {
             let at = t.at.date();
             at <= today
-                && plan.due.since(at).is_ok_and(|s| s.get_days() <= 3)
-                && t.amount_in(account) == -plan.amount
-                && t.postings.iter().any(|p| {
-                    p.account.kind() == AccountKind::Liabilities
-                        && p.amount == plan.amount
-                        && !matches!(
-                            self.plans.get(&p.account).map(|p| p.terms),
-                            Some(Terms::Loan { .. })
-                        )
-                })
+                && due.since(at).is_ok_and(|s| s.get_days() <= 3)
+                && t.amount_in(bank) == -amount
+                && t.amount_in(debt) == amount
         });
         let paid = matches.next()?;
         matches.next().is_none().then_some(&paid.id)
