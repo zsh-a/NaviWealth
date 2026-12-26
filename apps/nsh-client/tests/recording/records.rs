@@ -362,6 +362,7 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
     assert_eq!(linked(), 0);
     app.press_sheet_action("text:Confirm link")?;
     app.wait_for("task-sheet >> text:Linked meals")?;
+    app.wait_for("task-sheet >> text:/2 diners · Meal share ¥24[.]00/")?;
     assert_eq!(linked(), 1);
     assert_eq!(repository::transactions(&db).unwrap(), [transaction]);
     assert_eq!(stored_meals(dir.path()).len(), 1);

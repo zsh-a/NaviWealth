@@ -35,51 +35,51 @@ pub(super) fn panel() -> impl IntoElement {
         Some(
             view()
                 .test_id("portion-suggestion")
-                .gap_1()
+                .flex_row()
+                .items_center()
+                .gap_2()
                 .child(
                     row_button(move || editing.set(Some(review.clone())))
+                        .test_id("review-portion")
+                        .flex_1()
+                        .min_w(px(0.))
                         .px_0()
+                        .min_h(px(56.))
                         .gap_2()
+                        .child(icon(Icon::Utensils, 18., color::accent_ink()))
                         .child(
                             view()
                                 .flex_1()
                                 .min_w(px(0.))
                                 .gap_1()
                                 .child(
-                                    text(copy("Remember this portion?", "记住这个份量？"))
-                                        .typo(Type::Headline)
+                                    text(copy("Review usual portion", "核对常用份量"))
+                                        .typo(Type::Callout)
                                         .text_color(color::ink()),
                                 )
                                 .child(
-                                    text(summary(&offer))
-                                        .typo(Type::Callout)
-                                        .tabular_nums()
-                                        .text_color(color::body()),
+                                    text(format!(
+                                        "{} · {} {} g",
+                                        offer.merchant,
+                                        offer.food,
+                                        grams(offer.grams)
+                                    ))
+                                    .typo(Type::Subhead)
+                                    .tabular_nums()
+                                    .text_color(color::muted()),
                                 ),
                         )
                         .child(icon(Icon::ChevronRight, 16., color::muted())),
                 )
                 .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .child(
-                            Btn::link()
-                                .label(|| copy("Review examples", "核对样本").into())
-                                .on_press(move || editing.set(candidate.get_untracked()))
-                                .test_id("review-portion"),
-                        )
-                        .child(
-                            Btn::quiet()
-                                .label(|| copy("Ignore", "忽略").into())
-                                .disabled(assistant::busy)
-                                .on_press(move || {
-                                    if let Err(e) = learning::resolve(&offer, None) {
-                                        show_toast(e, None)
-                                    }
-                                })
-                                .test_id("ignore-portion"),
-                        ),
+                    IconBtn::new(Icon::Close, || copy("Ignore suggestion", "忽略建议").into())
+                        .disabled(assistant::busy)
+                        .on_press(move || {
+                            if let Err(e) = learning::resolve(&offer, None) {
+                                show_toast(e, None)
+                            }
+                        })
+                        .test_id("ignore-portion"),
                 ),
         )
     });

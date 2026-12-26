@@ -79,12 +79,13 @@ pub(crate) fn page(
     title: impl Fn() -> &'static str + Copy + 'static,
     body: impl IntoElement,
 ) -> NavPage {
-    page_with_tabs(title, None::<View>, body)
+    page_with_tabs(title, None::<View>, None, body)
 }
 
 pub(crate) fn page_with_tabs(
     title: impl Fn() -> &'static str + Copy + 'static,
     tabs: Option<impl IntoElement>,
+    actions: Option<AnyElement>,
     body: impl IntoElement,
 ) -> NavPage {
     nav_page()
@@ -93,9 +94,10 @@ pub(crate) fn page_with_tabs(
         .status_bar(status_bar)
         .child(
             viewport()
-                .child(top_bar(move || title().into(), nav::pop, None))
+                .child(top_bar(move || title().into(), nav::pop, actions))
                 .child(tabs)
-                .child(content(body, false)),
+                .child(content(body, false))
+                .child(crate::ui::toast::page_notice()),
         )
 }
 

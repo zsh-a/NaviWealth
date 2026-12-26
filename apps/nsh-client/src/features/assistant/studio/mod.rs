@@ -50,9 +50,7 @@ pub enum CardReceipt {
 }
 
 mod reminders;
-pub use reminders::{
-    ReminderCard, adjust_reminder, decide_reminder, offer_reminder, propose_reminder,
-};
+pub use reminders::{ReminderCard, adjust_reminder, decide_reminder, propose_reminder};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Lens {

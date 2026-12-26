@@ -262,7 +262,7 @@ pub(crate) fn number(value: i128) -> String {
     i64::try_from(shown).map_or_else(|_| "—".into(), holdings::format_units)
 }
 
-fn hhmm(time: Time) -> String {
+pub(super) fn hhmm(time: Time) -> String {
     format!("{:02}:{:02}", time.hour(), time.minute())
 }
 
@@ -279,11 +279,10 @@ fn weekday(day: i8) -> &'static str {
 }
 
 pub(crate) fn day_label(day: Date) -> String {
-    if crate::i18n::catalog::is_zh() {
-        format!("{} 月 {} 日", day.month(), day.day())
-    } else {
-        day.strftime("%b %-d").to_string()
-    }
+    crate::i18n::s().axis_date(
+        navi_health::meal::Day(day),
+        day.year() != crate::infrastructure::clock::today().0.year(),
+    )
 }
 
 impl When {
@@ -613,6 +612,20 @@ impl Condition {
             Self::Compare { value, op, than } => {
                 let than = decimal(than).unwrap_or_default();
                 match (value, op) {
+                    (Value::CostChange { security }, Op::Lte) if zh && than < 0 => {
+                        format!(
+                            "{} 较成本下跌至少 {}",
+                            Value::security(security),
+                            value.show(-than)
+                        )
+                    }
+                    (Value::PriceChange { security, days }, Op::Lte) if zh && than < 0 => {
+                        format!(
+                            "{} 近 {days} 天跌幅达到 {}",
+                            Value::security(security),
+                            value.show(-than)
+                        )
+                    }
                     // “No dinner logged” reads better than a count below one.
                     (Value::Meals { .. }, Op::Lt | Op::Eq | Op::Lte)
                         if than == 0 || (*op == Op::Lt && than == SCALE) =>

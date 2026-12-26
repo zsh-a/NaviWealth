@@ -163,6 +163,15 @@ struct Visible {
     status: ToastTransitionStatus,
 }
 
+/// A pushed page covers the home host. Its sheet already has the inline
+/// notice, so return the action to this page as soon as the sheet leaves.
+pub(crate) fn page_notice() -> impl IntoElement {
+    when(
+        || !crate::shell::presentation::modal_open(),
+        || toast_view(|| safe_area().bottom.0 + 12.0),
+    )
+}
+
 /// Mirrors the manager into a modal; it never owns a lifetime timer.
 pub fn toast_view(bottom: impl Fn() -> f32 + 'static) -> impl IntoElement {
     view()

@@ -6,14 +6,12 @@ import {
   Action,
   DateField,
   DesignText,
-  fieldStyle,
+  LineInput,
   Note,
   PillSwitch,
-  palette,
   TaskSheet,
 } from "naviwealth-sdk/ui";
 import { cleanup, computed, effect, fontScale, signal, View, windowSize } from "nsh";
-import { Input } from "nsh/base";
 import { tr } from "./i18n";
 import { ID, type Kind, queryKinds } from "./queries";
 
@@ -50,7 +48,6 @@ export function FilterSheet(props: {
   close: () => void;
   apply: (value: Selection) => void;
 }) {
-  const p = palette();
   const period = signal(props.initial.period);
   const start = signal(props.initial.start);
   const end = signal(props.initial.end);
@@ -139,19 +136,18 @@ export function FilterSheet(props: {
   }
   const stacked = () => windowSize().width / fontScale() < 330;
   const field = (id: string, label: string, value: typeof low, numeric = false) => (
-    <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 6 }}>
+    <View style={{ flex: stacked() ? undefined : 1, minWidth: 0, gap: 8 }}>
       <DesignText variant="subhead" tone="muted">
         {label}
       </DesignText>
-      <Input
+      <LineInput
         testID={`filter-${id}`}
-        accessibilityLabel={label}
+        label={label}
         value={value()}
-        onChange={(e) => value.set(e.value)}
+        onChange={value.set}
         maxLength={numeric ? 20 : 120}
         placeholder={numeric ? tr("不限") : tr("名称关键词")}
-        keyboardType={numeric ? "decimal-pad" : "default"}
-        style={fieldStyle(p(), numeric)}
+        numeric={numeric}
       />
     </View>
   );

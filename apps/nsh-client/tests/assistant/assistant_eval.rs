@@ -450,7 +450,13 @@ fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), S
     app.wait_for("id:today-insight")?;
     app.press_ready("id:today-insight")?;
     app.press_ready("text:Feedback")?;
+    app.wait_for("id:insight-later")?;
+    assert!(!app.shows("text:Helpful"));
+    app.press_ready("id:insight-more")?;
     app.wait_for("text:Helpful")?;
+    app.wait_for("text:This type of insight")?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
     app.press_ready("text:Feedback")?;
     assert!(!app.shows("text:Helpful"));
     app.press_ready("text:Explore report")?;
@@ -460,6 +466,7 @@ fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), S
     assert_eq!(report["before"]["value"], 16128);
     app.press_ready("id:assistant-scope")?;
     app.press_ready("text:Insights")?;
+    app.press_ready("id:insight-menu")?;
     app.press_ready("text:Disable local insights")?;
     app.wait_for("text:Enable local insights")?;
     drop(app);

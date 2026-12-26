@@ -394,6 +394,14 @@ impl Snapshot {
     }
 }
 
+// Snapshots are formatted on a worker: use their language and day, not
+// reactive device settings from the UI thread.
+fn date_label(day: Day, today: Day, zh: bool) -> String {
+    use navi_health::recognition::Lang;
+    crate::i18n::strings(if zh { Lang::Zh } else { Lang::En })
+        .axis_date(day, day.0.year() != today.0.year())
+}
+
 fn money(v: i128) -> String {
     crate::i18n::money_format::format_wide(v, Currency::CNY)
 }

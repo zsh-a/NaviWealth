@@ -2,11 +2,10 @@ use super::*;
 use crate::features::goals::Native;
 use crate::{
     extension_host,
-    features::metrics::{Bucket, Dimension, Span, Tracker},
+    features::metrics::{Bucket, Dimension, Span, Tracker, Unit},
     ui::{
         date_picker,
-        feedback::confirm_discard,
-        field::{field, form_picker, text_input},
+        field::{field, form_picker, note, numeric_field, picker_row, submit_number, text_input},
     },
 };
 use navi_finance::currency::Currency;
@@ -92,6 +91,18 @@ fn allocations() -> Vec<Bucket> {
         .collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Input {
+    Target,
+    Initial,
+    Upper,
+    Title,
+    Dates,
+    Rule,
+}
+
+type Check = Result<Plan, (Input, String)>;
+
 #[derive(Clone, Copy)]
 struct Form {
     original: Stored<Draft>,
@@ -132,8 +143,7 @@ impl Form {
         if metric == Metric::Allocation {
             spec.allocation = allocations().into_iter().next()
         }
-        let mut next = Draft::new(spec).plan;
-        next.title = self.title.get_untracked();
+        let next = Draft::new(spec).plan;
         batch(|| {
             self.plan.set(next);
             self.target.set(String::new());
@@ -142,43 +152,116 @@ impl Form {
         });
     }
 
-    fn read(self) -> Result<Plan, String> {
+    fn fixed_allocation(self) -> bool {
+        self.original
+            .with(|d| matches!(d.plan.native(), Some(Native::Allocation(_))))
+    }
+
+    fn read(self) -> Check {
         let mut p = self.plan.get();
         let unit = p.spec.unit();
-        p.title = self.title.get().trim().into();
-        let value = self.target.with(|v| unit.parse(v)).ok_or("invalid_goal")?;
-        p.baseline = if p.allows_initial() && !self.baseline.with(|v| v.trim().is_empty()) {
-            Some(
-                self.baseline
-                    .with(|v| unit.parse(v))
-                    .ok_or("invalid_goal")?,
-            )
-        } else {
-            None
+        let parse = |value: Signal<String>, field| {
+            value.with(|v| {
+                unit.parse(v).ok_or_else(|| {
+                    let message = if v.trim().is_empty() {
+                        copy("Enter a value.", "请填写数值。")
+                    } else {
+                        match unit {
+                            Unit::Money(_) => copy(
+                                "Use up to two decimal places.",
+                                "请输入金额，最多两位小数。",
+                            ),
+                            Unit::Kg | Unit::Grams | Unit::Percent => {
+                                copy("Use up to one decimal place.", "请输入数值，最多一位小数。")
+                            }
+                            _ => copy("Enter a whole number.", "请输入整数。"),
+                        }
+                    };
+                    (field, message.to_owned())
+                })
+            })
         };
-        p.value = value;
+        p.title = self.title.get().trim().into();
+        let limits = p.limits();
+        let bounded = |value, field| {
+            let amount = parse(value, field)?;
+            if !limits.contains(&amount) {
+                return Err((
+                    field,
+                    format!(
+                        "{} {}–{} {}",
+                        copy("Enter", "请输入"),
+                        unit.input(*limits.start()),
+                        unit.input(*limits.end()),
+                        unit.suffix()
+                    ),
+                ));
+            }
+            Ok(amount)
+        };
+        p.value = bounded(self.target, Input::Target)?;
         p.upper = if p.kind == Kind::Range {
-            let fixed = self.original.with(|d| {
-                d.before
-                    .as_ref()
-                    .is_some_and(|g| matches!(g.plan.native(), Some(Native::Allocation(_))))
-            });
-            Some(if fixed {
-                value
+            Some(if self.fixed_allocation() {
+                p.value
             } else {
-                self.upper.with(|v| unit.parse(v)).ok_or("invalid_goal")?
+                bounded(self.upper, Input::Upper)?
             })
         } else {
             None
         };
+        if p.upper.is_some_and(|v| v < p.value) {
+            return Err((
+                Input::Upper,
+                copy(
+                    "The upper bound must not be below the lower bound.",
+                    "上限不能小于下限。",
+                )
+                .into(),
+            ));
+        }
+        p.baseline = if p.allows_initial() && !self.baseline.with(|v| v.trim().is_empty()) {
+            let initial = parse(self.baseline, Input::Initial)?;
+            if !p.valid_initial(initial) {
+                return Err((
+                    Input::Initial,
+                    match unit {
+                        Unit::Kg => s().error_weight,
+                        Unit::Percent => copy("Enter 0–100%.", "请输入 0–100%。"),
+                        _ => copy("Check the starting value.", "请核对起点数值。"),
+                    }
+                    .into(),
+                ));
+            }
+            Some(initial)
+        } else {
+            None
+        };
+        if !p.valid_title() {
+            return Err((
+                Input::Title,
+                copy(
+                    "Use a single line of up to 60 characters.",
+                    "名称限一行，最多 60 个字。",
+                )
+                .into(),
+            ));
+        }
+        if p.start.zip(p.deadline).is_some_and(|(s, d)| s > d) {
+            return Err((
+                Input::Dates,
+                copy("End must not be before start.", "截止日不能早于起始日。").into(),
+            ));
+        }
+        if p.state == State::Active && p.deadline.is_some_and(|d| d < clock::today()) {
+            return Err((Input::Dates, problem("goal_expired").into()));
+        }
         if !p.valid() {
-            return Err("invalid_goal".into());
+            return Err((Input::Rule, problem("invalid_goal").into()));
         }
         Ok(p)
     }
 
-    fn change(self) -> Result<Change, String> {
-        let plan = self.read()?;
+    fn change(self, plan: Plan) -> Result<Change, String> {
         let original = self.original.get();
         let mut change = prepare(plan, original.before.clone())?;
         if let Some(id) = original.proposal {
@@ -193,126 +276,149 @@ impl Form {
         Ok(change)
     }
 
-    fn scope(self) -> impl IntoElement {
+    fn scope(self, picking: Signal<bool>) -> Option<AnyElement> {
         let spec = computed(move || self.plan.with(|p| p.spec.clone()));
         let metric = computed(move || spec.with(|s| s.metric));
         if self
             .original
             .with(|d| d.before.is_some() || d.proposal.is_some())
         {
-            return secondary(spec.get_untracked().basis()).into_element();
+            let plan = self.plan.get_untracked();
+            let basis = plan.spec.basis();
+            return (basis != plan.label()).then(|| secondary(basis).into_element());
         }
-        let can_track = !trackers().is_empty();
-        let metrics = Metric::ALL
-            .iter()
-            .copied()
-            .filter(|m| {
-                m.can_target()
-                    && match m {
-                        Metric::Frequency => can_track,
-                        Metric::Steps | Metric::Sleep => Spec::new(*m).available(),
-                        _ => true,
-                    }
-            })
-            .collect::<Vec<_>>();
-        view()
-            .child(
-                form_picker(
-                    || copy("Measure", "统计指标"),
-                    metrics,
-                    move || metric.get(),
-                    |m| m.title().into(),
-                    move |m| self.switch(m),
-                )
-                .test_id("goal-metric"),
-            )
-            .child(when(
-                move || metric.get().native_currency(),
-                move || {
-                    form_picker(
-                        || copy("Currency", "币种"),
-                        Currency::ALL,
-                        move || spec.with(|s| s.currency.unwrap_or_default()),
-                        |c| c.code().into(),
-                        move |c| {
-                            self.plan.update(|p| {
-                                p.spec.currency = Some(c);
-                                p.spec.onsite_merchant = None;
-                                p.spec.expense_category =
-                                    p.spec.expense_category.as_ref().map(|a| a.in_currency(c));
-                            })
+        Some(
+            view()
+                .child(
+                    picker_row(
+                        || copy("Measure", "统计指标"),
+                        move || metric.get().title().into(),
+                        move || {
+                            dismiss_keyboard();
+                            picking.set(true);
                         },
                     )
-                },
-            ))
-            .child(dynamic(move || {
-                let spec = spec.get();
-                let id = if spec.metric == Metric::Spending {
-                    "goal-category"
-                } else {
-                    "goal-payee"
-                };
-                let to = clock::today();
-                spec.filter_picker(
-                    Span {
-                        from: to.plus_days(-89),
-                        to,
-                    },
-                    move |reading| self.plan.update(|p| p.spec = reading),
+                    .test_id("goal-metric"),
                 )
-                .map(|picker| picker.test_id(id))
-            }))
-            .child(when(
-                move || metric.get() == Metric::Frequency,
-                move || {
-                    form_picker(
-                        || copy("Tracker", "日常追踪"),
-                        trackers().into_iter().map(Some).collect::<Vec<_>>(),
-                        move || spec.with(|s| s.event.clone()),
-                        |t| t.and_then(|v| v.name()).unwrap_or_default().into(),
-                        move |t| self.plan.update(|p| p.spec.event = t),
+                .child(when(
+                    move || metric.get().native_currency(),
+                    move || {
+                        form_picker(
+                            || copy("Currency", "币种"),
+                            Currency::ALL,
+                            move || spec.with(|s| s.currency.unwrap_or_default()),
+                            |c| c.code().into(),
+                            move |c| {
+                                self.plan.update(|p| {
+                                    p.spec.currency = Some(c);
+                                    p.spec.onsite_merchant = None;
+                                    p.spec.expense_category =
+                                        p.spec.expense_category.as_ref().map(|a| a.in_currency(c));
+                                })
+                            },
+                        )
+                    },
+                ))
+                .child(dynamic(move || {
+                    let spec = spec.get();
+                    let id = if spec.metric == Metric::Spending {
+                        "goal-category"
+                    } else {
+                        "goal-payee"
+                    };
+                    let to = clock::today();
+                    spec.filter_picker(
+                        Span {
+                            from: to.plus_days(-89),
+                            to,
+                        },
+                        move |reading| self.plan.update(|p| p.spec = reading),
                     )
-                },
-            ))
-            .child(when(
-                move || metric.get() == Metric::Allocation,
-                move || {
-                    form_picker(
-                        || copy("Asset group", "资产分组"),
-                        allocations().into_iter().map(Some).collect::<Vec<_>>(),
-                        move || spec.with(|s| s.allocation.clone()),
-                        |b| b.map(|b| b.label().to_owned()).unwrap_or_default().into(),
-                        move |b| self.plan.update(|p| p.spec.allocation = b),
-                    )
-                },
-            ))
-            .child(dynamic(move || {
-                let s = spec.get();
-                (s.basis() != s.title()).then(|| secondary(s.basis()))
-            }))
-            .into_element()
+                    .map(|picker| picker.test_id(id))
+                }))
+                .child(when(
+                    move || metric.get() == Metric::Frequency,
+                    move || {
+                        form_picker(
+                            || copy("Tracker", "日常追踪"),
+                            trackers().into_iter().map(Some).collect::<Vec<_>>(),
+                            move || spec.with(|s| s.event.clone()),
+                            |t| t.and_then(|v| v.name()).unwrap_or_default().into(),
+                            move |t| self.plan.update(|p| p.spec.event = t),
+                        )
+                    },
+                ))
+                .child(when(
+                    move || metric.get() == Metric::Allocation,
+                    move || {
+                        form_picker(
+                            || copy("Asset group", "资产分组"),
+                            allocations().into_iter().map(Some).collect::<Vec<_>>(),
+                            move || spec.with(|s| s.allocation.clone()),
+                            |b| b.map(|b| b.label().to_owned()).unwrap_or_default().into(),
+                            move |b| self.plan.update(|p| p.spec.allocation = b),
+                        )
+                    },
+                ))
+                .child(dynamic(move || {
+                    let s = spec.get();
+                    (s.basis() != s.title()).then(|| secondary(s.basis()))
+                }))
+                .into_element(),
+        )
     }
 
-    fn condition(self) -> impl IntoElement {
-        let locked = self
-            .original
-            .with(|d| d.before.as_ref().is_some_and(|g| g.plan.native().is_some()));
+    fn condition(
+        self,
+        issues: Memo<Option<(Input, String)>>,
+        apply: impl Fn() -> bool + Copy + 'static,
+    ) -> impl IntoElement {
+        let fixed = self.original.with(|d| {
+            if d.before.is_some() || d.proposal.is_some() {
+                d.plan.native()
+            } else {
+                None
+            }
+        });
+        let locked = fixed.is_some();
+        let target_label = match fixed {
+            Some(Native::Energy) => copy("Daily limit", "每日上限"),
+            Some(Native::Budget) => copy("Monthly limit", "每月上限"),
+            _ => copy("Target", "目标值"),
+        };
         let frequency = move || self.plan.with(|p| p.kind == Kind::Frequency);
         let range = move || self.plan.with(|p| p.kind == Kind::Range) && !locked;
-        let amount = move |label: fn() -> &'static str, val, id: &'static str| {
-            field(
-                move || {
-                    format!(
-                        "{} · {}",
-                        label(),
-                        self.plan.with(|p| p.spec.unit().suffix())
-                    )
-                },
-                text_input(val)
-                    .keyboard_type(KeyboardType::Decimal)
-                    .label(label)
-                    .test_id(id),
-            )
+        let unit = computed(move || self.plan.with(|p| p.spec.unit()));
+        let amount = move |field_id: Input, val, id: &'static str| {
+            let label = move || match field_id {
+                Input::Initial => copy("Starting value (optional)", "起点（选填）"),
+                Input::Upper => copy("Upper bound", "上限"),
+                _ if range() => copy("Lower bound", "下限"),
+                _ => target_label,
+            };
+            view()
+                .gap_1()
+                .child(field(
+                    label,
+                    dynamic(move || {
+                        let unit = unit.get();
+                        let keyboard = match unit {
+                            Unit::Money(_) | Unit::Percent | Unit::Grams | Unit::Kg => {
+                                KeyboardType::Decimal
+                            }
+                            _ => KeyboardType::Numeric,
+                        };
+                        numeric_field(
+                            submit_number(val, apply)
+                                .keyboard_type(keyboard)
+                                .test_id(id),
+                            unit.suffix(),
+                            label,
+                            Type::Figure,
+                        )
+                    }),
+                ))
+                .child(field_error(issues, field_id))
         };
         view()
             .gap_2()
@@ -355,36 +461,13 @@ impl Form {
                     .test_id("goal-cycle")
                 },
             ))
-            .child(
-                (locked
-                    && self
-                        .original
-                        .with(|d| d.plan.spec.metric != Metric::Allocation))
-                .then(|| {
-                    secondary(
-                        self.original.with(|d| {
-                            format!("{} · {}", d.plan.cycle.title(), d.plan.kind.title())
-                        }),
-                    )
-                }),
-            )
-            .child(amount(
-                || copy("Target", "目标值"),
-                self.target,
-                "goal-value",
-            ))
+            .child(amount(Input::Target, self.target, "goal-value"))
             .child(when(
                 move || self.plan.with(Plan::allows_initial),
-                move || {
-                    amount(
-                        || copy("Starting value (optional)", "起点（选填）"),
-                        self.baseline,
-                        "goal-initial",
-                    )
-                },
+                move || amount(Input::Initial, self.baseline, "goal-initial"),
             ))
             .child(when(range, move || {
-                amount(|| copy("Upper bound", "区间上限"), self.upper, "goal-upper")
+                amount(Input::Upper, self.upper, "goal-upper")
             }))
     }
 
@@ -467,11 +550,26 @@ impl Form {
     }
 }
 
+fn field_error(issues: Memo<Option<(Input, String)>>, field: Input) -> impl IntoElement {
+    note(
+        move || {
+            issues.with(|problem| {
+                problem
+                    .as_ref()
+                    .filter(|(id, _)| *id == field)
+                    .map(|(_, text)| text.clone().into())
+            })
+        },
+        || true,
+    )
+}
+
 pub(super) fn host(
     edit: Signal<Option<Draft>>,
     save: impl Fn(Change) -> Result<(), String> + Copy + 'static,
+    closed: impl Fn() + 'static,
 ) -> impl IntoElement {
-    sheet::retained(
+    sheet::retained_after_close(
         move || edit.get(),
         move |draft| {
             let pending = draft.proposal.is_some();
@@ -481,6 +579,11 @@ pub(super) fn host(
                     || draft.plan.deadline.is_some()
                     || !draft.plan.title.is_empty(),
             );
+            let title = if editing || pending {
+                detail::title(&draft.plan)
+            } else {
+                copy("New goal", "新增目标").to_owned()
+            };
             let form = Form::new(draft);
             let snapshot = move || {
                 (
@@ -491,106 +594,166 @@ pub(super) fn host(
                     form.upper.get(),
                 )
             };
-            let original = stored(untracked(snapshot));
-            let asking = signal(false);
-            let close = move || {
-                if original.with(|s| s != &untracked(snapshot)) {
-                    confirm_discard(asking, move || edit.set(None));
-                } else {
-                    edit.set(None)
-                }
+            let changed = crate::shell::components::parts::changes_since_open(snapshot);
+            let checked = computed(move || form.read());
+            let dirty = move || {
+                changed()
+                    && checked.with(|r| {
+                        !r.as_ref()
+                            .is_ok_and(|p| form.original.with(|original| &original.plan == p))
+                    })
             };
-            let error = signal(None::<String>);
-            let title = move || {
-                if editing || pending {
-                    copy("Edit goal", "编辑目标")
-                } else {
-                    copy("New goal", "新增目标")
-                }
-            };
-            let apply = move || match form.change().and_then(save) {
-                Ok(()) => {
+            let picking = signal(false);
+            let discard = crate::shell::components::parts::guarded_back(
+                dirty,
+                || false,
+                move || {
                     dismiss_keyboard();
-                    edit.set(None);
-                    true
+                    edit.set(None)
+                },
+            );
+            let close = move || {
+                if picking.get_untracked() {
+                    dismiss_keyboard();
+                    picking.set(false);
+                } else {
+                    discard();
                 }
-                Err(key) => {
-                    error.set(Some(problem(&key).into()));
-                    false
+            };
+            let attempted = signal(false);
+            let issues = computed(move || {
+                let (field, text) = checked.get().err()?;
+                let empty = match field {
+                    Input::Target => form.target.with(|s| s.trim().is_empty()),
+                    Input::Upper => form.upper.with(|s| s.trim().is_empty()),
+                    _ => false,
+                };
+                (!empty || attempted.get()).then_some((field, text))
+            });
+            let error = nsh_core::element::linked_signal(move || {
+                snapshot();
+                None::<String>
+            });
+            let ready = move || dirty() && checked.with(Result::is_ok);
+            let heading = move || {
+                if picking.get() {
+                    copy("Choose a measure", "选择指标").into()
+                } else {
+                    title.clone().into()
+                }
+            };
+            let apply = move || {
+                attempted.set(true);
+                let Ok(plan) = checked.get_untracked() else {
+                    return false;
+                };
+                if !untracked(dirty) || edit.with_untracked(Option::is_none) {
+                    return false;
+                }
+                match form.change(plan).and_then(save) {
+                    Ok(()) => {
+                        dismiss_keyboard();
+                        edit.set(None);
+                        true
+                    }
+                    Err(key) => {
+                        error.set(Some(problem(&key).into()));
+                        false
+                    }
                 }
             };
             sheet::task_sheet(
                 move || edit.with(Option::is_some),
                 close,
                 || SheetMode::Editor,
-                sheet::sheet_header(move || title().into(), None, || s().cancel.into(), close),
-                view()
-                    .gap_3()
-                    .child(form.scope())
-                    .child(form.condition())
-                    .child(editing.then(|| form.state()))
-                    .child(when(
-                        move || !details.get(),
-                        move || {
-                            Btn::link()
-                                .label(|| copy("Name and dates", "名称与起止日期").into())
-                                .on_press(move || details.set(true))
-                                .test_id("goal-dates")
-                        },
-                    ))
-                    .child(when(
-                        move || details.get(),
-                        move || {
-                            view()
-                                .gap_3()
-                                .child(field(
-                                    || copy("Name", "名称"),
-                                    text_input(form.title)
-                                        .test_id("goal-title")
-                                        .placeholder(move || form.plan.with(|p| p.spec.title())),
-                                ))
-                                .child(form.date(true))
-                                .child(form.date(false))
-                        },
-                    )),
-                view()
-                    .gap_2()
-                    .child(dynamic(move || {
-                        let p = form.read().ok()?;
-                        let source = p.native()?;
-                        let old = all().ok()?.into_iter().find(|g| g.id == source.id());
-                        Some(secondary(
-                            if let Some(g) = old.filter(|g| g.plan.value != p.value) {
-                                format!("{} · {} → {}", source.label(), g.plan.target(), p.target())
-                            } else {
-                                p.source()?
+                sheet::step_header(heading, move || picking.get(), close),
+                dynamic(move || {
+                    if picking.get() {
+                        let current = form.plan.with_untracked(|p| p.spec.metric);
+                        return super::measure::picker(current, !trackers().is_empty(), move |m| {
+                            form.switch(m);
+                            close();
+                        })
+                        .into_element();
+                    }
+                    view()
+                        .gap_3()
+                        .child(form.scope(picking))
+                        .child(form.condition(issues, apply))
+                        .child(field_error(issues, Input::Rule))
+                        .child(editing.then(|| form.state()))
+                        .child(when(
+                            move || !details.get(),
+                            move || {
+                                Btn::link()
+                                    .label(|| copy("Name and dates", "名称与起止日期").into())
+                                    .on_press(move || details.set(true))
+                                    .test_id("goal-dates")
                             },
                         ))
-                    }))
-                    .child(when(
-                        move || error.with(Option::is_some),
-                        move || {
-                            text(move || error.get().unwrap_or_default())
-                                .typo(Type::Subhead)
-                                .text_color(color::danger())
-                        },
-                    ))
-                    .child(
-                        Btn::primary()
-                            .label(move || {
-                                if pending {
-                                    copy("Update proposal", "更新提案")
-                                } else {
-                                    copy("Save goal", "确认保存")
-                                }
-                                .into()
-                            })
-                            .on_save(apply)
-                            .test_id("goal-save")
-                            .w_full(),
-                    ),
+                        .child(when(
+                            move || details.get(),
+                            move || {
+                                view()
+                                    .gap_3()
+                                    .child(field(
+                                        || copy("Name", "名称"),
+                                        text_input(form.title).test_id("goal-title").placeholder(
+                                            move || form.plan.with(|p| p.spec.title()),
+                                        ),
+                                    ))
+                                    .child(field_error(issues, Input::Title))
+                                    .child(form.date(true))
+                                    .child(form.date(false))
+                                    .child(field_error(issues, Input::Dates))
+                            },
+                        ))
+                        .into_element()
+                }),
+                when(
+                    move || !picking.get(),
+                    move || {
+                        view()
+                            .gap_2()
+                            .child(dynamic(move || {
+                                let p = checked.get().ok()?;
+                                let source = p.native()?;
+                                let old = all().ok()?.into_iter().find(|g| g.id == source.id());
+                                let note = match old {
+                                    Some(g) if g.plan.value != p.value => {
+                                        format!(
+                                            "{} · {} → {}",
+                                            source.label(),
+                                            g.plan.target(),
+                                            p.target()
+                                        )
+                                    }
+                                    _ if editing => return None,
+                                    _ => p.source()?,
+                                };
+                                Some(secondary(note))
+                            }))
+                            .child(note(move || error.get().map(Into::into), || true))
+                            .child(
+                                Btn::primary()
+                                    .label(move || {
+                                        if pending {
+                                            copy("Update proposal", "更新提案")
+                                        } else {
+                                            copy("Save goal", "确认保存")
+                                        }
+                                        .into()
+                                    })
+                                    .disabled(move || !ready())
+                                    .on_save(apply)
+                                    .test_id("goal-save")
+                                    .w_full(),
+                            )
+                    },
+                ),
             )
             .into_element()
         },
+        closed,
     )
 }

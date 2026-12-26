@@ -77,22 +77,6 @@ pub fn propose_reminder(
     Ok(())
 }
 
-/// A ready-made suggestion becomes the same card, with no model involved.
-pub fn offer_reminder(rule: Rule) -> Result<(), String> {
-    if busy() || is_archived_segment() {
-        return Err(copy(
-            "Return to the current conversation first.",
-            "请先回到当前对话。",
-        ));
-    }
-    ensure_current()?;
-    propose_reminder(
-        &selected_segment().ok_or("session_missing")?,
-        None,
-        Some(Reminder::new(id(), rule)),
-    )
-}
-
 fn card_mut<'a>(s: &'a mut Session, message: &str) -> Result<&'a mut Message, String> {
     s.messages
         .iter_mut()

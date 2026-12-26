@@ -71,24 +71,33 @@ impl Pair {
         }));
         if let Some(bill) = bill {
             let cost = bill.cost(paid, &self.meal.id).expect("linked meal");
-            let stamp = if self.from_meal {
-                Day(self.payment.at.date())
-            } else {
-                self.meal.day
-            };
-            let kind = if bill.delivery {
-                copy("Delivery · ", "外卖 · ")
-            } else {
-                ""
-            };
-            row = row.child(hint(format!(
-                "{} · {kind}{} {} · {} {}",
-                s().short_date(stamp),
-                bill.diners,
-                copy("diners", "人"),
-                copy("Meal share", "本餐分摊"),
-                currency::format(cost, unit)
-            )));
+            let paid_on = Day(self.payment.at.date());
+            let mut details = Vec::new();
+            if paid_on != self.meal.day {
+                let other_day = if self.from_meal {
+                    paid_on
+                } else {
+                    self.meal.day
+                };
+                details
+                    .push(s().axis_date(other_day, other_day.0.year() != clock::today().0.year()));
+            }
+            if bill.delivery {
+                details.push(copy("Delivery", "外卖").into());
+            }
+            if bill.diners > 1 {
+                details.push(format!("{} {}", bill.diners, copy("diners", "人")));
+            }
+            if bill.diners > 1 || bill.meals.len() > 1 || cost != paid {
+                details.push(format!(
+                    "{} {}",
+                    copy("Meal share", "本餐分摊"),
+                    currency::format(cost, unit)
+                ));
+            }
+            if !details.is_empty() {
+                row = row.child(hint(details.join(" · ")));
+            }
         }
         row
     }

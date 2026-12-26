@@ -283,7 +283,7 @@ impl AssetSnapshot {
                 detail: why.join(" · "),
                 basis: format!(
                     "{} · {}",
-                    self.today,
+                    date_label(self.today, self.today, self.zh),
                     say(
                         "Allocation checks wait for complete prices and FX.",
                         "报价与汇率补齐前，暂停判断配置偏差。"

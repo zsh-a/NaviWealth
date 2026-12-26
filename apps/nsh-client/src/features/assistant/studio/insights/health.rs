@@ -117,7 +117,11 @@ impl Snapshot {
                         "{label} · {}",
                         say("7 days without a log", "近 7 天没有记录")
                     ),
-                    detail: format!("{} {date}", say("Last entry", "上次记录")),
+                    detail: format!(
+                        "{} {}",
+                        say("Last entry", "上次记录"),
+                        date_label(date, self.today, self.zh)
+                    ),
                     basis: format!(
                         "{} · n={}",
                         say("Preceding 28 days", "再前 28 天"),
@@ -188,8 +192,9 @@ impl Snapshot {
                     )
                 },
                 basis: format!(
-                    "{} – {end}\n{} {} / {} · {confidence}",
-                    end.plus_days(-34),
+                    "{} – {}\n{} {} / {} · {confidence}",
+                    date_label(end.plus_days(-34), self.today, self.zh),
+                    date_label(end, self.today, self.zh),
                     say("Days logged", "记录天数"),
                     prior.len(),
                     recent.len()
@@ -284,7 +289,7 @@ impl Snapshot {
                             "{} {} → {}",
                             s.steps.unwrap(),
                             say("steps", "步"),
-                            day.plus_days(1)
+                            date_label(day.plus_days(1), self.today, self.zh)
                         ),
                     };
                     evidence.push((day, format!("{extra} · {}", fmt(value))));

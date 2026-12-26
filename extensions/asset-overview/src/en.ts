@@ -550,4 +550,14 @@ export const en: Readonly<Record<string, string>> = {
   "1s5ys58": "Enter price",
   // 查看全部行情
   mimdf2: "Show all prices",
+  // 放弃未保存的修改？
+  "2zqg23": "Discard unsaved changes?",
+  // 继续编辑
+  ajd5o: "Keep editing",
+  // 放弃
+  "1wttqpy": "Discard",
+  // 当前
+  "1h1tn0d": "Current",
+  // 目标
+  "1xibtz6": "Target",
 };

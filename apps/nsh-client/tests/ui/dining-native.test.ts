@@ -64,6 +64,7 @@ test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关�
   await app.screenshot(".nsh/dining-split.png");
   await sheet("确认关联");
   await app.waitFor("task-sheet >> text:已关联付款");
+  await app.waitFor("task-sheet >> text:外卖 · 2 人 · 本餐分摊 ¥26.25");
   await app.screenshot(".nsh/dining-linked.png");
   await close();
   await app.waitFor("text:1 笔支出");
@@ -183,4 +184,4 @@ test("记录多图按顺序浏览，编辑后刷新预览", async () => {
   await tap("task-sheet >> text:保存");
   await tap("task-sheet >> label:关闭");
   await app.waitFor("label:照片 2/2");
-});
+}, 120000);

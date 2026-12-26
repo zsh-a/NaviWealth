@@ -628,10 +628,7 @@ pub(crate) fn page() -> NavPage {
                                                     },
                                                 ))
                                         )
-                                        .footer(view().gap_4()
-                                                .child(pending(error))
-                                                .child(crate::features::reminders::ui::offers(error)),
-                                        ),
+                                        .footer(pending(error)),
                                 )
                                 .child(when(
                                     move || !following.get() && !assistant::is_archived_segment(),

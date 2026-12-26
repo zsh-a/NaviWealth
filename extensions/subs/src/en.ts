@@ -224,4 +224,10 @@ export const en: Readonly<Record<string, string>> = {
   "1dk45ga": "%{name} · %{gap} short",
   // 余额依据 %{date}
   amckb: "Balance based on %{date}",
+  // 放弃未保存的修改？
+  "2zqg23": "Discard unsaved changes?",
+  // 继续编辑
+  ajd5o: "Keep editing",
+  // 放弃
+  "1wttqpy": "Discard",
 };

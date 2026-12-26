@@ -31,13 +31,20 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.waitFor("id:extension-action-save-plan");
     await snap("confirm");
     await app.press("id:extension-action-reserve-yes");
-    await reveal(app, "id:extension-action-save-plan", 440);
+    app.onDialog((dialog) => {
+      expect(dialog.title).toBe("Discard unsaved changes?");
+      return "Keep editing";
+    });
+    await app.press("id:extension-action-close-plan-editor");
+    await app.waitFor("id:plan-editor");
     await app.press("id:extension-action-save-plan");
+    await app.waitFor("id:plan-editor", { state: "gone" });
     await app.waitFor("text:¥32.00");
     await app.press("id:extension-action-plans-pending");
     await app.press("text:Other subscription");
-    await reveal(app, "id:extension-action-save-plan", 440);
+    await app.waitFor("id:extension-action-save-plan");
     await app.press("id:extension-action-save-plan");
+    await app.waitFor("id:plan-editor", { state: "gone" });
     await app.waitFor("text:¥44.00");
     await app.back();
     // The two prior charges and today's lunch leave -¥95.50 on this card.
@@ -87,7 +94,9 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.waitFor("id:extension-action-account-1 >> text:Renewal card");
     await app.waitFor("text:Estimated net worth");
     expect(app.shows("text:/Ledger change · Unchecked/")).toBe(false);
-    expect(app.accessibility("id:extension-action-account-0")?.label).toContain("Other card · Ledger change · Unchecked");
+    expect(app.accessibility("id:extension-action-account-0")?.label).toContain(
+      "Other card · Ledger change · Unchecked",
+    );
     expect(app.accessibility("id:extension-action-account-1")?.label).toBe("Renewal card");
     await snap("balances");
     await reveal(app, "id:extension-action-account-1", 500);

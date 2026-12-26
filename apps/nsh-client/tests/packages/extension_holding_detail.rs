@@ -362,6 +362,13 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     action(&mut app, "holding-more")?;
     action(&mut app, "investment-journal")?;
     app.type_ready("label:Investment note", "Review at next earnings")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Keep editing".into()));
+    app.back()?;
+    app.wait_for("label:Investment note")?;
+    assert_eq!(
+        app.screen().input_text("label:Investment note")?,
+        Some("Review at next earnings")
+    );
     app.press_ready("text:Save note")?;
     app.wait_for("text:Review at next earnings")?;
     assert_eq!(
@@ -381,6 +388,8 @@ fn watch_and_journal_are_separate_from_the_underlying_trades() -> Result<(), Str
     app.wait_for("text:/^As soon as .*versus cost at most -5%$/")?;
     app.press_ready("id:reminder-confirm")?;
     app.wait_for("text:Reminder is on")?;
+    app.wait_for_gone("id:reminder-preview", GONE)?;
+    app.wait_for("id:extension-action-holding-more")?;
     assert_eq!(store::load(&db).unwrap().trades, trades);
     Ok(())
 }

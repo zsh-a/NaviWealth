@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { chartFrame } from "./chart-frame";
 
-test("一句话选好提醒，触发一次，暂停和删除都能撤回", async () => {
+test("原地核对提醒，关闭系统通知并在列表撤销删除", async () => {
   const app = await open("../..", {
     locale: "zh-CN",
     colorScheme: "light",
@@ -22,11 +22,10 @@ test("一句话选好提醒，触发一次，暂停和删除都能撤回", async
   await tap("text:工资到账");
   await app.waitFor("text:/^一旦今天有工资收入$/");
   await app.screenshot(".nsh/reminder-card.png");
-  await tap("text:仅应用内");
-  await app.waitFor("text:发系统通知");
+  await tap("task-sheet >> text:系统通知");
   await tap("id:reminder-confirm");
   await app.waitFor("text:提醒已开启");
-  await tap("text:全部提醒");
+  await app.waitFor("id:reminder-preview", { state: "gone" });
   await app.waitFor("text:留意中");
   await tap("id:reminder-row");
   await app.waitFor("task-sheet >> text:暂停");
@@ -37,7 +36,6 @@ test("一句话选好提醒，触发一次，暂停和删除都能撤回", async
   await app.waitFor("id:reminder-row");
   await app.back();
   await app.waitFor("task-sheet", { state: "gone" });
-  await app.back();
   await tap("id:extension-action-quick-expense");
   await app.waitFor("label:金额");
   await app.type("label:金额", "52.50");
@@ -267,10 +265,12 @@ test("标的图表切换保留走势区间和 K 线粒度", async () => {
     stable();
     await app.screenshot(`.nsh/price-inspected-${mode}.png`);
     if (mode === "line-week") {
-      const selected = app.accessibility("id:price-day")?.label;
       await app.drag(plot, { x: -app.layout(plot)!.width * 0.47, y: 0 });
-      await app.waitUntil(() => app.accessibility("id:price-day")?.label !== selected);
-      await app.waitFor("id:price-explorer >> text:—");
+      // The first observation is the comparison baseline. Keep its date and
+      // price, but clear the prior change without inserting a placeholder.
+      await app.waitUntil(() => app.accessibility("id:price-day")?.label === "2026-11-28");
+      await app.waitFor("id:price-value >> text:/4\\.17/");
+      expect(app.texts("id:price-change").join("")).toBe("");
       stable();
     }
     await tap("id:extension-action-price-reset");

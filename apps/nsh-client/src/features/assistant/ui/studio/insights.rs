@@ -9,58 +9,78 @@ fn feedback(kind: Kind, choice: Feedback) {
     }));
 }
 
+/// Per-item quieting is immediate. Preferences affect the entire kind, so
+/// name it and keep the longer decisions in their own sheet.
 fn response_controls(
     item: Stored<Finding>,
     expanded: Signal<Option<String>>,
     opened: Signal<bool>,
 ) -> impl IntoElement {
+    use crate::ui::sheet::{self, SheetMode};
     let kind = item.with(|v| v.kind);
-    when(
-        move || opened.get(),
-        move || {
-            let respond = move |choice| {
-                expanded.set(None);
-                feedback(kind, choice);
-            };
-            let preferred = settings::insight_options()
-                .rules
-                .get(&kind)
-                .is_some_and(|r| r.preferred);
-            view()
-                .gap_1()
-                .child(hairline(0.))
-                .child(
+    let more = signal(false);
+    let pending = stored(None);
+    let close = move || more.set(false);
+    let defer = move |ignore| {
+        expanded.set(None);
+        show(settings::edit_insight_options(|o| {
+            o.defer(&item.get(), clock::today(), clock::now_ms(), ignore)
+        }));
+    };
+    view()
+        .child(when(
+            move || opened.get(),
+            move || {
+                view().child(hairline(0.)).child(
                     view()
                         .flex_row()
                         .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
                         .child(
-                            Btn::link()
+                            Btn::inline()
                                 .label(|| copy("In 2 hours", "两小时后再看").into())
-                                .on_press(move || {
-                                    expanded.set(None);
-                                    show(settings::edit_insight_options(|o| {
-                                        o.defer(&item.get(), clock::today(), clock::now_ms(), false)
-                                    }));
-                                })
+                                .on_press(move || defer(false))
                                 .test_id("insight-later"),
                         )
                         .child(
                             Btn::quiet()
                                 .label(|| copy("Ignore this", "忽略这条").into())
-                                .on_press(move || {
-                                    expanded.set(None);
-                                    show(settings::edit_insight_options(|o| {
-                                        o.defer(&item.get(), clock::today(), clock::now_ms(), true)
-                                    }));
-                                })
+                                .on_press(move || defer(true))
                                 .test_id("insight-ignore"),
+                        )
+                        .child(
+                            Btn::quiet()
+                                .icon(Icon::More)
+                                .label(|| copy("More", "更多").into())
+                                .on_press(move || more.set(true))
+                                .test_id("insight-more"),
                         ),
                 )
-                .child(
-                    view().flex_row().flex_wrap().children(
+            },
+        ))
+        .child(sheet::retained_after_close(
+            move || more.get().then_some(()),
+            move |_| {
+                let preferred = settings::insight_options()
+                    .rules
+                    .get(&kind)
+                    .is_some_and(|r| r.preferred);
+                let option = move |(label, choice): (&'static str, Feedback)| {
+                    row_button(move || {
+                        pending.replace(Some(choice));
+                        close();
+                    })
+                    .min_h(px(48.))
+                    .px_0()
+                    .child(text(label).typo(Type::Body).text_color(color::ink()))
+                };
+                let body = view()
+                    .child(heading(copy("Feedback", "反馈原因")))
+                    .children(
                         [
                             (copy("Helpful", "有帮助"), Feedback::Rate(Rating::Helpful)),
-                            (copy("Less often", "少提醒"), Feedback::Rate(Rating::Less)),
                             (
                                 copy("Handled · 3d off", "已处理，停三天"),
                                 Feedback::Rate(Rating::Handled),
@@ -73,16 +93,23 @@ fn response_controls(
                                 copy("Unusual week · 7d off", "特殊情况，停七天"),
                                 Feedback::Rate(Rating::Exception),
                             ),
-                            (copy("Recheck in 7 days", "七天后再看"), Feedback::FollowUp),
                         ]
                         .into_iter()
-                        .map(move |(title, choice)| action(title.into(), move || respond(choice))),
-                    ),
-                )
-                .child(hairline(0.))
-                .child(
-                    view().flex_row().flex_wrap().children(
+                        .map(option),
+                    )
+                    .child(hairline(0.))
+                    .child(
+                        view()
+                            .mt_4()
+                            .child(heading(copy("This type of insight", "同类提示"))),
+                    )
+                    .children(
                         [
+                            (copy("Less often", "少提醒"), Feedback::Rate(Rating::Less)),
+                            (
+                                copy("Follow up in 7 days", "七天后追踪"),
+                                Feedback::FollowUp,
+                            ),
                             (
                                 if preferred {
                                     copy("Unpin", "取消优先")
@@ -95,11 +122,30 @@ fn response_controls(
                             (copy("Hide this type", "关闭此类"), Feedback::Hide),
                         ]
                         .into_iter()
-                        .map(move |(title, choice)| action(title.into(), move || respond(choice))),
+                        .map(option),
+                    );
+                sheet::task_sheet(
+                    move || more.get(),
+                    close,
+                    || SheetMode::Compact,
+                    sheet::sheet_header(
+                        move || kind.title().into(),
+                        None,
+                        || s().close.into(),
+                        close,
                     ),
+                    body,
+                    view(),
                 )
-        },
-    )
+                .into_element()
+            },
+            move || {
+                if let Some(choice) = pending.replace(None) {
+                    expanded.set(None);
+                    feedback(kind, choice);
+                }
+            },
+        ))
 }
 
 fn dismiss_today() {
@@ -260,14 +306,17 @@ fn row(item: &Finding, home: bool, expanded: Signal<Option<String>>) -> impl Int
                         .enumerate()
                         .map(|(i, (day, value))| {
                             let day = *day;
-                            let line = format!("{day} · {value}");
+                            let line = format!(
+                                "{} · {value}",
+                                s().axis_date(day, day.0.year() != clock::today().0.year())
+                            );
                             when(
                                 move || i < limit.get(),
                                 move || {
                                     row_button(move || {
                                         nav::open_records_day(day, nav::RecordsFocus::All)
                                     })
-                                    .min_h(px(46.))
+                                    .min_h(px(48.))
                                     .px_0()
                                     .child(
                                         text(line.clone())
@@ -412,9 +461,17 @@ pub(super) fn studio_panel() -> impl IntoElement {
             let status = if rule.hidden {
                 copy("Hidden", "已关闭").into()
             } else if let Some(day) = rule.paused_until.filter(|d| *d >= today) {
-                format!("{} {day}", copy("Paused through", "暂停至"))
+                format!(
+                    "{} {}",
+                    copy("Paused through", "暂停至"),
+                    s().axis_date(day, true)
+                )
             } else if let Some(date) = rule.follow_up.filter(|d| today.days_since(*d) < 7) {
-                format!("{} {date}", copy("Recheck from", "追踪日期"))
+                format!(
+                    "{} {}",
+                    copy("Recheck from", "追踪日期"),
+                    s().axis_date(date, true)
+                )
             } else if let Some(rating) = rule
                 .rating
                 .filter(|r| matches!(r, Rating::Less | Rating::Inaccurate | Rating::Helpful))
@@ -446,16 +503,32 @@ pub(super) fn studio_panel() -> impl IntoElement {
                     })),
             );
         }
-        panel.child(action(
-            if disabled {
-                copy("Enable local insights", "开启本机洞察")
-            } else {
-                copy("Disable local insights", "关闭本机洞察")
-            }
-            .into(),
-            move || show(settings::edit_insight_options(|s| s.disabled = !disabled)),
-        ))
+        panel.child(disabled.then(|| {
+            action(
+                copy("Enable local insights", "开启本机洞察").into(),
+                || show(settings::edit_insight_options(|s| s.disabled = false)),
+            )
+        }))
     })
+}
+
+pub(super) fn settings_menu() -> impl IntoElement {
+    when(
+        || !settings::insight_options().disabled,
+        || {
+            crate::ui::toolbar::more_menu(
+                "insight-menu",
+                vec![(
+                    Icon::EyeOff,
+                    copy("Disable local insights", "关闭本机洞察"),
+                    "insight-disable",
+                    std::rc::Rc::new(|| {
+                        show(settings::edit_insight_options(|s| s.disabled = true))
+                    }),
+                )],
+            )
+        },
+    )
 }
 
 pub(crate) fn page() -> NavPage {
@@ -470,14 +543,21 @@ pub(crate) fn page() -> NavPage {
         .header_visible(false)
         .status_bar(status_bar)
         .child(
-            viewport().child(top_bar(title, nav::pop, None)).child(
-                form_scroll().test_id("insights-scroll").flex_1().child(
-                    view()
-                        .px(px(space::GUTTER))
-                        .pb_safe_area_plus(px(24.))
-                        .child(super::super::learning::panel())
-                        .child(studio_panel()),
-                ),
-            ),
+            viewport()
+                .child(top_bar(
+                    title,
+                    nav::pop,
+                    Some(settings_menu().into_element()),
+                ))
+                .child(
+                    form_scroll().test_id("insights-scroll").flex_1().child(
+                        view()
+                            .px(px(space::GUTTER))
+                            .pb_safe_area_plus(px(24.))
+                            .child(super::super::learning::panel())
+                            .child(studio_panel()),
+                    ),
+                )
+                .child(crate::ui::toast::page_notice()),
         )
 }

@@ -13,7 +13,11 @@ impl Span {
                 s().short_date(self.to)
             )
         } else {
-            format!("{} – {}", self.from, self.to)
+            format!(
+                "{} – {}",
+                s().axis_date(self.from, true),
+                s().axis_date(self.to, true)
+            )
         }
     }
 }

@@ -100,21 +100,6 @@ export function textStyle(role: TextRole): TextStyle {
   typeStyles ??= Design.typography() as Record<TextRole, TextStyle>;
   return typeStyles[role];
 }
-/** Match the native field height and inset; numeric inputs keep units outside. */
-export function fieldStyle(colors: ReturnType<typeof readPalette>, numeric = false) {
-  return {
-    ...textStyle("body"),
-    minHeight: 48,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: colors.track,
-    color: colors.ink,
-    placeholderColor: colors.muted,
-    caretColor: colors.accentInk,
-    ...(numeric ? { textAlign: "right" as const, fontVariant: ["tabular-nums" as const] } : {}),
-  };
-}
 export function toneColor(p: ReturnType<typeof readPalette>, tone: Tone) {
   return tone === "accent" ? p.accentInk : p[tone];
 }

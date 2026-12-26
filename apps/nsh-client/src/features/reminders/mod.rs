@@ -543,6 +543,34 @@ fn watch() {
     });
 }
 
+/// A local confirmation has no conversation receipt. Use the same optimistic
+/// checks and only let the scheduler see a committed rule.
+fn manual(
+    expected: &Option<Reminder>,
+    target: &Option<Reminder>,
+    undo: bool,
+) -> Result<(), String> {
+    use crate::i18n::catalog::copy;
+    let data = Data::capture();
+    if let Some(next) = target {
+        if !next.valid() {
+            return Err(copy("Check the reminder.", "请检查提醒内容。").into());
+        }
+        if !undo && next.rule.until.is_some_and(|day| day < data.now.date()) {
+            return Err(copy("That date has passed.", "截止日期已过。").into());
+        }
+    }
+    let failure = copy("Could not save reminder", "提醒保存失败");
+    db::with(|db| -> Result<(), String> {
+        let tx = db.unchecked_transaction().map_err(|_| failure)?;
+        apply_change(&tx, expected, target, &data, undo)?;
+        tx.commit().map_err(|_| failure.into())
+    })
+    .ok_or(failure)??;
+    changed();
+    Ok(())
+}
+
 pub(crate) fn apply_change(
     tx: &Connection,
     expected: &Option<Reminder>,
@@ -551,12 +579,13 @@ pub(crate) fn apply_change(
     undo: bool,
 ) -> Result<(), String> {
     use crate::features::assistant::copy;
+    let failure = || copy("The reminder was not saved.", "提醒没有保存成功。");
     let saved = expected
         .as_ref()
         .or(target.as_ref())
         .map(|r| find(tx, &r.id))
         .transpose()
-        .map_err(|_| "assistant_storage")?
+        .map_err(|_| failure())?
         .flatten();
     let unchanged = match (expected, &saved) {
         (Some(a), Some(b)) => a.same(b) || (undo && a.rule == b.rule),
@@ -577,15 +606,11 @@ pub(crate) fn apply_change(
                 if data.goal(id).is_none() {
                     return Err(copy("The goal is not active.", "目标未启用。"));
                 }
-                if load(tx)
-                    .map_err(|_| "assistant_storage")?
-                    .iter()
-                    .any(|other| {
-                        other.id != row.id
-                            && other.state == State::On
-                            && other.rule.goal_id() == Some(id)
-                    })
-                {
+                if load(tx).map_err(|_| failure())?.iter().any(|other| {
+                    other.id != row.id
+                        && other.state == State::On
+                        && other.rule.goal_id() == Some(id)
+                }) {
                     return Err(copy(
                         "This goal already has a reminder.",
                         "这个目标已有提醒。",
@@ -595,7 +620,7 @@ pub(crate) fn apply_change(
             if row.state != State::Done
                 && expected.as_ref().is_none_or(|old| old.state == State::Done)
                 && load(tx)
-                    .map_err(|_| "assistant_storage")?
+                    .map_err(|_| failure())?
                     .iter()
                     .filter(|r| r.state != State::Done)
                     .count()
@@ -612,6 +637,6 @@ pub(crate) fn apply_change(
         }
         None => remove(tx, &saved.expect("checked above").id).map(|_| ()),
     }
-    .map_err(|_| copy("The reminder was not saved.", "提醒没有保存成功。"))?;
+    .map_err(|_| failure())?;
     Ok(())
 }

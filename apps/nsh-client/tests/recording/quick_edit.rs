@@ -52,6 +52,10 @@ fn reviews_budget_line_edits_the_budget() -> Result<(), String> {
     app.wait_for("id:extension-action-open-budget")?;
     app.press_ready("id:extension-action-open-budget")?;
     app.wait_for("label:Monthly budget")?;
+    assert!(!app.screen().enabled("Save")?);
+    app.clear_ready("label:Monthly budget")?;
+    app.type_ready("label:Monthly budget", "3000.0")?;
+    assert!(!app.screen().enabled("Save")?);
     app.clear_ready("label:Monthly budget")?;
     app.type_ready("label:Monthly budget", "abc")?;
     assert!(!app.screen().enabled("Save")?);

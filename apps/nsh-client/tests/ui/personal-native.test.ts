@@ -104,7 +104,14 @@ test("资产配置和个人目标共用一份权重", async () => {
   await tap("id:extension-action-history-more");
   await tap("id:extension-action-target-edit");
   await app.waitFor("id:target-cn_a");
+  expect(app.accessibility("id:extension-action-target-save")?.disabled).toBe(true);
   await app.type("id:target-cn_a", "80");
+  app.onDialog((dialog) => {
+    expect(dialog.title).toBe("放弃未保存的修改？");
+    return "继续编辑";
+  });
+  await tap("id:extension-action-close-targets");
+  await app.waitFor("text:剩余可分配 20%");
   await app.type("id:target-us_stock", "20");
   await tap("id:extension-action-target-save");
   await app.waitFor("text:/目标 80%/");
@@ -129,6 +136,15 @@ test("资产配置和个人目标共用一份权重", async () => {
   await tap("id:extension-control-analysis-allocation");
   await app.waitFor("text:/目标 76.5%/");
   await app.screenshot(".nsh/personal-assets.png");
+  await tap("id:extension-action-history-more");
+  await tap("id:extension-action-target-edit");
+  await app.waitFor("id:target-cn_a");
+  expect(app.accessibility("id:extension-action-target-save")?.disabled).toBe(true);
+  await app.clear("id:target-cn_a");
+  app.onDialog(() => "放弃");
+  await app.back();
+  await app.waitFor("id:targets", { state: "gone" });
+  await app.waitFor("text:/目标 76.5%/");
 }, 120000);
 
 test("核对六次午餐修正，忽略建议不改动已记录的餐费", async () => {
@@ -218,3 +234,48 @@ test("午餐草稿预览保存后的蛋白质，推断的账户仍需核对", as
   await app.press("id:review-goals");
   await app.waitFor("text:/32 g · 还差 98 g/");
 }, 90000);
+
+test("从身体详情发起新增时，取消和保存都回到原周期", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    clock: { time },
+    reducedMotion: true,
+    network: {},
+    storage: { "fixture.meals": storage["fixture.meals"] },
+    host: { params: { testMode: true } },
+  });
+  const tap = async (id: string) => {
+    await app.waitFor(id);
+    await app.press(id);
+  };
+  await tap("label:回顾");
+  await tap("label:较近一期");
+  await tap("id:extension-action-open-intake");
+  await tap("id:review-metric-goal");
+  await app.waitFor("id:goal-save");
+  expect(app.accessibility("id:goal-save")?.disabled).toBe(true);
+  await tap("id:goal-metric");
+  await app.waitFor("id:goal-measure-search");
+  await app.type("id:goal-measure-search", "蛋白");
+  await app.waitFor("task-sheet >> text:蛋白质");
+  expect(app.shows("task-sheet >> text:资产占比")).toBe(false);
+  await tap("task-sheet >> text:蛋白质");
+  await app.waitFor("id:goal-value");
+  expect(app.accessibility("id:goal-save")?.disabled).toBe(true);
+  await app.back();
+  await app.waitFor("id:goal-save", { state: "gone" });
+  await app.waitFor("id:native-review-body");
+  expect(app.shows("text:我的目标")).toBe(false);
+  await tap("id:review-metric-goal");
+  await app.waitFor("id:goal-value");
+  await app.type("id:goal-value", "120");
+  await tap("id:goal-save");
+  await app.waitFor("id:goal-save", { state: "gone" });
+  await app.waitFor("id:native-review-body");
+  await tap("id:review-metric-goal");
+  await app.waitFor("text:/还差 86 g/");
+  await app.back();
+  await app.waitFor("id:native-review-body");
+  await app.waitFor("text:732 kcal/日");
+}, 120000);

@@ -195,8 +195,10 @@ pub enum Error {
 }
 
 /// The one monthly CNY limit, in minor units. No row means no limit.
+pub const BUDGET_RANGE: std::ops::RangeInclusive<i64> = 1..=10_000_000_000;
+
 pub fn valid_budget(minor: i64) -> bool {
-    (1..=10_000_000_000).contains(&minor)
+    BUDGET_RANGE.contains(&minor)
 }
 
 pub fn monthly_budget(connection: &Connection) -> Result<Option<i64>, Error> {

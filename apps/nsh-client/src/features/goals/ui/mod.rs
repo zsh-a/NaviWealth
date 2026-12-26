@@ -20,8 +20,10 @@ use crate::{
 use nsh_base::nav_page;
 use nsh_core::{element::NavPage, prelude::*};
 
+mod detail;
 mod editor;
 pub(crate) mod entry;
+mod measure;
 mod proposal;
 pub(crate) mod related;
 use editor::Draft;
@@ -74,7 +76,7 @@ pub(crate) fn open_metric(spec: &Spec) {
     if let Some(goal) = for_metric(spec) {
         open(goal.id)
     } else {
-        nav::push(Route::SetGoal(spec.clone()))
+        crate::shell::presentation::present(crate::shell::presentation::Task::SetGoal(spec.clone()))
     }
 }
 
@@ -93,9 +95,17 @@ impl Plan {
 
     fn dates(&self) -> Option<String> {
         match (self.start, self.deadline) {
-            (Some(a), Some(b)) => Some(format!("{a} – {b}")),
-            (Some(d), None) => Some(format!("{} {d}", copy("Starts", "从"))),
-            (None, Some(d)) => Some(format!("{} {d}", copy("Until", "截止"))),
+            (Some(from), Some(to)) => Some(crate::features::metrics::Span { from, to }.label()),
+            (Some(d), None) => Some(format!(
+                "{} {}",
+                copy("Starts", "从"),
+                s().axis_date(d, true)
+            )),
+            (None, Some(d)) => Some(format!(
+                "{} {}",
+                copy("Until", "截止"),
+                s().axis_date(d, true)
+            )),
             _ => None,
         }
     }
@@ -152,166 +162,129 @@ fn row(goal: Goal, windows: &mut Windows, select: impl Fn() + 'static) -> nsh_ba
         .child(icon(Icon::ChevronRight, 16., color::muted()))
 }
 
-fn detail(goal: Goal, edit: Signal<Option<Draft>>) -> impl IntoElement {
-    let day = clock::today();
-    let p = &goal.plan;
-    let progress = goal.progress(day);
-    let mut body = view()
-        .gap_3()
-        .child(reading(p, progress.as_ref()))
-        .child((p.spec.basis() != p.label()).then(|| secondary(p.spec.basis())))
-        .child(p.dates().map(secondary))
-        .child(p.baseline.map(|v| {
-            secondary(format!(
-                "{} {}",
-                copy("Starting point", "起点"),
-                p.spec.unit().display(i128::from(v))
-            ))
-        }))
-        .child(p.source().map(secondary));
-    if let Some(r) = &progress {
-        body = body.child(secondary(if p.active(day) {
-            r.span.label()
-        } else {
-            format!("{} · {}", p.status(day), r.span.label())
-        }));
-        if let Some(event) = &p.spec.event {
-            if !matches!(r.point.evidence, Evidence::Unavailable) {
-                let days: std::collections::BTreeSet<_> = crate::extension_host::event_dates(
-                    &event.extension,
-                    &event.tracker,
-                    r.span.from,
-                    r.span.to,
-                )
-                .into_iter()
-                .collect();
-                body = body.child(view().flex_row().flex_wrap().children(days.into_iter().map(
-                    |d| {
-                        Btn::link()
-                            .label(move || s().short_date(d).into())
-                            .on_press(move || nav::open_records_day(d, nav::RecordsFocus::Event))
-                    },
-                )));
-            } else {
-                let extension = event.extension.clone();
-                body = body.child(
-                    Btn::link()
-                        .label(|| copy("Manage tracker", "管理追踪").into())
-                        .on_press(move || nav::push(Route::ExtensionDetail(extension.clone()))),
-                );
-            }
-        } else if let Some(date) = match r.point.evidence {
-            Evidence::Measurement { last, .. } => last,
-            _ if r.span.days() == 1 => Some(r.span.to),
-            _ => None,
-        } {
-            let spec = p.spec.clone();
-            body = body.child(
-                Btn::link()
-                    .label(|| copy("Day’s records", "当日记录").into())
-                    .on_press(move || spec.open_day(date)),
-            );
-        }
-    }
-    let versions = history(&goal.id).unwrap_or_default();
-    if p.cycle == Cycle::Day && p.active(day) && !versions.is_empty() {
-        let (met, known) = super::completed_days(&versions, day, 7);
-        if known > 0 {
-            body = body.child(secondary(format!(
-                "{} · {} {known} {} · {} {met} {}",
-                copy("Previous 7 days", "过去 7 天"),
-                copy("Measured", "可判断"),
-                copy("days", "天"),
-                copy("Reached", "达标"),
-                copy("days", "天")
-            )));
-        }
-    }
-    let draft = Draft::edit(goal.clone());
-    body = body.child(
-        Btn::primary()
-            .label(|| copy("Edit goal", "编辑目标").into())
-            .on_press(move || edit.set(Some(draft.clone())))
-            .test_id("goal-edit"),
-    );
-    if p.active(day) && p.spec.available() {
-        body = body.child(crate::features::reminders::ui::goal_action(&goal));
-    }
-    if !versions.is_empty() {
-        body = body
-            .child(
-                text(copy("History", "调整记录"))
-                    .typo(Type::Headline)
-                    .mt_3()
-                    .text_color(color::ink()),
-            )
-            .children(versions.into_iter().map(|g| {
-                let date = g.effective.map_or_else(String::new, |d| d.to_string());
-                let mut label = g.plan.condition();
-                if g.plan.state != State::Active {
-                    label.push_str(" · ");
-                    label.push_str(g.plan.status(day));
-                }
-                view().gap_1().child(secondary(date)).child(
-                    text(label)
-                        .typo(Type::Callout)
-                        .tabular_nums()
-                        .text_color(color::ink()),
-                )
-            }));
-    }
-    body
+/// A shortcut from a reading stays over the originating report.
+pub(crate) fn new_goal(spec: Spec, closed: impl Fn() + 'static) -> impl IntoElement {
+    editor::host(
+        signal(Some(Draft::new(spec))),
+        |change| {
+            manual(change)?;
+            show_toast(copy("Goal saved", "目标已保存"), None);
+            Ok(())
+        },
+        closed,
+    )
 }
 
 /// No model account is needed to review or change an active target.
-pub(crate) fn page(id: Option<String>, new: Option<Spec>) -> NavPage {
-    let direct = id.is_some();
-    let selected = signal(id);
-    let edit = signal(new.map(Draft::new));
+pub(crate) fn page(id: Option<String>) -> NavPage {
+    let is_detail = id.is_some();
+    let id = stored(id);
+    let edit = signal(None);
     let inactive = signal(false);
     let list = computed(all);
+    let selected = computed(move || {
+        let id = id.get()?;
+        list.with(|result| result.as_ref().ok()?.iter().find(|g| g.id == id).cloned())
+    });
     let back = move || {
-        if direct {
-            nav::pop();
-        } else if selected.with_untracked(Option::is_some) {
-            selected.set(None)
-        } else if inactive.get_untracked() {
-            inactive.set(false)
+        if inactive.get_untracked() {
+            inactive.set(false);
         } else {
             nav::pop()
         }
     };
-    let title = move || {
-        if selected.with(Option::is_some) {
+    let title = move || -> SharedString {
+        if let Some(goal) = selected.get() {
+            return detail::title(&goal.plan).into();
+        }
+        if is_detail {
             copy("Goal", "目标")
         } else if inactive.get() {
             copy("Goal history", "历史目标")
         } else {
             copy("My goals", "我的目标")
         }
+        .into()
     };
     let add = move || edit.set(Some(Draft::new(Spec::new(Metric::Protein))));
-    let actions = when(
-        move || selected.with(Option::is_none) && !inactive.get(),
-        move || {
-            ToolbarIcon::new(Icon::Plus, || copy("New goal", "新增目标").into())
-                .on_press(add)
-                .test_id("goal-add")
-        },
-    );
+    let current = |g: &Goal| {
+        matches!(g.plan.state, State::Active | State::Paused)
+            && g.plan.deadline.is_none_or(|d| d >= clock::today())
+    };
+    let actions = dynamic(move || {
+        if let Some(goal) = selected.get() {
+            Some(
+                ToolbarIcon::new(Icon::Pencil, || copy("Edit goal", "编辑目标").into())
+                    .on_press(move || edit.set(Some(Draft::edit(goal.clone()))))
+                    .test_id("goal-edit"),
+            )
+        } else if !is_detail
+            && !inactive.get()
+            && list.with(|result| result.as_ref().is_ok_and(|rows| rows.iter().any(current)))
+        {
+            Some(
+                ToolbarIcon::new(Icon::Plus, || copy("New goal", "新增目标").into())
+                    .on_press(add)
+                    .test_id("goal-add"),
+            )
+        } else {
+            None
+        }
+    });
+    let basis = signal(false);
+    let history_open = signal(false);
+    let body = dynamic(move || {
+        let Ok(rows) = list.get() else {
+            return secondary(copy("Couldn’t load goals.", "暂时无法读取目标。").into())
+                .into_element();
+        };
+        if is_detail {
+            return match selected.get() {
+                Some(goal) => detail::content(goal, basis, history_open).into_element(),
+                None => secondary(copy("Goal no longer available", "目标已不可用").into())
+                    .into_element(),
+            };
+        }
+        let (active, past): (Vec<_>, _) = rows.into_iter().partition(current);
+        let older = !past.is_empty();
+        let rows = if inactive.get() { past } else { active };
+        let empty = rows.is_empty();
+        let mut windows = Windows::default();
+        view()
+            .children(rows.into_iter().map(move |g| {
+                let id = g.id.clone();
+                row(g, &mut windows, move || open(id.clone()))
+            }))
+            .child((empty && !inactive.get()).then(|| {
+                crate::ui::feedback::empty_state(Icon::Target, || {
+                    copy("No active goals", "暂无进行中的目标").into()
+                })
+                .action(
+                    Btn::tonal()
+                        .icon(Icon::Plus)
+                        .label(|| copy("Set a goal", "设定目标").into())
+                        .on_press(add)
+                        .test_id("goal-add"),
+                )
+            }))
+            .child((older && !inactive.get()).then(move || {
+                Btn::link()
+                    .label(|| copy("Goal history", "历史目标").into())
+                    .on_press(move || inactive.set(true))
+                    .test_id("goals-past")
+            }))
+            .into_element()
+    });
+    let created = stored(None);
     nav_page()
-        .title(move || SharedString::from(title()))
+        .title(title)
         .header_visible(false)
         .status_bar(status_bar)
-        .pop_on_back(false)
+        .pop_on_back(move || !inactive.get())
         .on_back_press(back)
         .child(
             viewport()
-                .child(top_bar(
-                    move || title().into(),
-                    back,
-                    Some(actions.into_element()),
-                ))
+                .child(top_bar(title, back, Some(actions.into_element())))
                 .child(
                     form_scroll()
                         .test_id("goals-scroll")
@@ -322,63 +295,26 @@ pub(crate) fn page(id: Option<String>, new: Option<Spec>) -> NavPage {
                                 .px(px(space::GUTTER))
                                 .pt_2()
                                 .pb_safe_area_plus(px(24.))
-                                .child(dynamic(move || {
-                                    let Ok(rows) = list.get() else {
-                                        return secondary(
-                                            copy("Couldn’t load goals.", "暂时无法读取目标。")
-                                                .into(),
-                                        )
-                                        .into_element();
-                                    };
-                                    if let Some(id) = selected.get() {
-                                        return match rows.into_iter().find(|g| g.id == id) {
-                                            Some(g) => detail(g, edit).into_element(),
-                                            None => secondary(
-                                                copy("Goal no longer available", "目标已不可用")
-                                                    .into(),
-                                            )
-                                            .into_element(),
-                                        };
-                                    }
-                                    let day = clock::today();
-                                    let (current, past): (Vec<_>, _) =
-                                        rows.into_iter().partition(|g| {
-                                            matches!(g.plan.state, State::Active | State::Paused)
-                                                && g.plan.deadline.is_none_or(|d| d >= day)
-                                        });
-                                    let older = !past.is_empty();
-                                    let rows = if inactive.get() { past } else { current };
-                                    let empty = rows.is_empty();
-                                    let mut windows = Windows::default();
-                                    view()
-                                        .children(rows.into_iter().map(move |g| {
-                                            let id = g.id.clone();
-                                            row(g, &mut windows, move || {
-                                                selected.set(Some(id.clone()))
-                                            })
-                                        }))
-                                        .child((empty && !inactive.get()).then(|| {
-                                            Btn::link()
-                                                .icon(Icon::Plus)
-                                                .label(|| copy("Set a goal", "设定目标").into())
-                                                .on_press(add)
-                                        }))
-                                        .child((older && !inactive.get()).then(move || {
-                                            Btn::link()
-                                                .label(|| copy("Goal history", "历史目标").into())
-                                                .on_press(move || inactive.set(true))
-                                                .test_id("goals-past")
-                                        }))
-                                        .into_element()
-                                })),
+                                .child(body),
                         ),
                 )
-                .child(editor::host(edit, move |change| {
-                    let id = change.after.id.clone();
-                    manual(change)?;
-                    selected.set(Some(id));
-                    Ok(())
-                })),
+                .child(editor::host(
+                    edit,
+                    move |change| {
+                        let after = change.after.id.clone();
+                        manual(change)?;
+                        if !is_detail {
+                            created.replace(Some(after));
+                        }
+                        Ok(())
+                    },
+                    move || {
+                        if let Some(id) = created.replace(None) {
+                            open(id);
+                        }
+                    },
+                ))
+                .child(crate::ui::toast::page_notice()),
         )
 }
 

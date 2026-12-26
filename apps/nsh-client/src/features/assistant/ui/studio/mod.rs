@@ -1229,6 +1229,13 @@ pub fn page() -> NavPage {
     crate::features::settings::ui::kit::page_with_tabs(
         || copy("Analysis & plans", "分析与复盘"),
         Some(tabs),
+        Some(
+            when(
+                move || section.get() == Section::Insights,
+                insights::settings_menu,
+            )
+            .into_element(),
+        ),
         body,
     )
 }

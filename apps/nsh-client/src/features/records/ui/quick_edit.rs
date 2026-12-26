@@ -25,7 +25,7 @@ struct Target {
     saved: &'static str,
 }
 
-fn form<T: 'static>(
+fn form<T: PartialEq + 'static>(
     open: Signal<bool>,
     target: Target,
     current: Option<String>,
@@ -43,14 +43,15 @@ fn form<T: 'static>(
         })
     };
     let invalid = move || value().is_err();
-    let initial = stored(draft.get_untracked());
+    let initial = stored(untracked(value));
+    let changed = move || initial.with(|saved| *saved != value());
     let asking = signal(false);
     let close = move || {
         dismiss_keyboard();
         open.set(false);
     };
     let cancel = move || {
-        if draft.with_untracked(|text| initial.with(|saved| saved != text)) {
+        if untracked(changed) {
             crate::ui::feedback::confirm_discard(asking, close);
         } else {
             close();
@@ -64,7 +65,7 @@ fn form<T: 'static>(
         saved,
     } = target;
     let save = move || {
-        if !open.get_untracked() || asking.get_untracked() {
+        if !open.get_untracked() || asking.get_untracked() || !untracked(changed) {
             return false;
         }
         let Ok(next) = untracked(value) else {
@@ -99,7 +100,7 @@ fn form<T: 'static>(
             )),
         Btn::primary()
             .label(|| copy("Save", "保存").into())
-            .disabled(invalid)
+            .disabled(move || invalid() || !changed())
             .on_save(save),
     )
 }

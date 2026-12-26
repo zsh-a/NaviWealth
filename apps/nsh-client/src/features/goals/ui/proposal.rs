@@ -143,15 +143,19 @@ pub(crate) fn proposal(message: String, card: Card, history: bool) -> impl IntoE
                             .test_id("goal-discard"),
                     ),
             )
-            .child(editor::host(editing, move |item| {
-                let mut rows = expected.with(|c| c.changes.clone());
-                let row = rows
-                    .iter_mut()
-                    .find(|c| c.after.id == item.after.id)
-                    .ok_or("goal_changed")?;
-                *row = item;
-                decide(rows, Receipt::Pending)
-            }));
+            .child(editor::host(
+                editing,
+                move |item| {
+                    let mut rows = expected.with(|c| c.changes.clone());
+                    let row = rows
+                        .iter_mut()
+                        .find(|c| c.after.id == item.after.id)
+                        .ok_or("goal_changed")?;
+                    *row = item;
+                    decide(rows, Receipt::Pending)
+                },
+                || {},
+            ));
     } else if can_undo {
         body = body.child(when(
             move || {

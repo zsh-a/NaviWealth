@@ -44,7 +44,6 @@ pub enum Route {
     Insights,
     Goals(Option<String>),
     SavedViews(Option<crate::features::assistant::studio::views::Layout>),
-    SetGoal(crate::features::metrics::Spec),
     /// Credentials for a current authorized external integration.
     IntegrationCredentials(crate::extension_host::capabilities::integrations::Owner),
     /// Backup and restore, from Settings.

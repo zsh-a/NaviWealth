@@ -50,6 +50,8 @@ An unsearched timeline with day-index, transaction and meal access may return a 
 
 Use `TaskSheet` from `naviwealth-sdk/ui` for a task that should keep the underlying page mounted. Pass `id`, `open`, `title`, a localized `closeLabel` and one `close` handler. Choose `mode="compact"` for short choices, `"detail"` for expandable reading and `"editor"` for longer forms. The sheet owns the scroll container and footer insets. Put actions in `footer` instead of scrolling them with the inputs. See the [Records filters](../../extensions/records-overview/src/filters.tsx) and [price sources](../../extensions/asset-overview/src/price-sources.tsx).
 
+Use `LineInput` from `naviwealth-sdk/ui` for an ordinary single-line value. Pass the accessible `label`, `placeholder`, `value`, `maxLength` and `onChange`. For a percentage, set `numeric` and `unit="%"` so the unit sits on the focus line but stays out of the value. For saved data, compare parsed values with the opening values. Pass that check, the pending state, a close callback and translated labels to `useDraftExit`. Bind `exit.cancel` to `TaskSheet.close` and disable saving while `exit.blocked()` is true. See the [plan editor](../../extensions/subs/src/editor.tsx). Temporary filters can close without confirmation.
+
 ### Interactive charts
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/charts/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.

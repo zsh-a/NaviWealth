@@ -42,12 +42,6 @@ export const en: Readonly<Record<string, string>> = {
   "13n6nyu": "Full previous period: %{v}",
   // 饮食与摄入
   "593a3r": "Meals and intake",
-  // 查看与修改每日目标
-  "18qf88f": "View and edit the daily goal",
-  // 目标 %{v}
-  "7sclxz": "Goal %{v}",
-  // 设置目标
-  xxjfey: "Set goal",
   // 蛋白质
   g6hosn: "Protein",
   // g/日
@@ -598,4 +592,8 @@ export const en: Readonly<Record<string, string>> = {
   "17lobl4": "Available at period end",
   // 继续追问
   t5nlfi: "Follow-up questions",
+  // 热量目标
+  "1wox93m": "Calorie goal",
+  // 热量目标 %{v}
+  "1i2grtz": "Calorie goal %{v}",
 };

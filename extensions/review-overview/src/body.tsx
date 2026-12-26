@@ -235,11 +235,11 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
               trailing={
                 <MoreLink
                   id="open-calorie-goal"
-                  label={tr("查看与修改每日目标")}
+                  label={tr("热量目标")}
                   text={
                     health().goal_kcal !== null
-                      ? tr("目标 %{v}", { v: measured(health().goal_kcal, "kcal") })
-                      : tr("设置目标")
+                      ? tr("热量目标 %{v}", { v: measured(health().goal_kcal, "kcal") })
+                      : tr("热量目标")
                   }
                   onPress={() => utility({ type: "calorie-goal" })}
                 />

@@ -289,7 +289,7 @@ pub(crate) fn action(id: &str, action: &HoldingAction) -> Result<(), String> {
             },
         )
         .present(),
-        HoldingAction::Alert {} => crate::features::reminders::ui::ask_holding(security)?,
+        HoldingAction::Alert {} => crate::features::reminders::ui::holding(security),
         HoldingAction::Journal {} => crate::features::finance::ui::investments::journal(id),
         HoldingAction::EditHolding {} => task(HoldingTask::EditHolding),
         HoldingAction::UpdatePrice { day: chosen } => {

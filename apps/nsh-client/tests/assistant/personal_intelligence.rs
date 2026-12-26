@@ -41,8 +41,26 @@ fn goals_edit_confirm_pause_and_resume_without_replaying_tools() -> Result<(), S
     assert!(versions(&c).is_empty());
     assert_eq!(budget(), None);
     app.press_ready("id:goal-proposal-0")?;
+    app.wait_for("id:goal-save")?;
+    let disabled = |app: &Headless| -> Result<bool, String> {
+        Ok(app
+            .screen()
+            .accessibility(Some("id:goal-save"))?
+            .unwrap()
+            .disabled)
+    };
+    assert!(disabled(&app)?);
+    app.clear_ready("id:goal-value")?;
+    app.type_ready("id:goal-value", "99999")?;
+    app.wait_for("text:Enter 0.1–10000 g")?;
+    assert!(disabled(&app)?);
+    app.clear_ready("id:goal-value")?;
+    app.type_ready("id:goal-value", "130.0")?;
+    app.wait_for_gone("text:Enter 0.1–10000 g", GONE)?;
+    assert!(disabled(&app)?);
     app.clear_ready("id:goal-value")?;
     app.type_ready("id:goal-value", "135.5")?;
+    assert!(!disabled(&app)?);
     app.press_ready("id:goal-save")?;
     app.wait_for("text:/135.5 g/")?;
     app.wait_for("text:Starting point 66.3 kg")?;
@@ -226,6 +244,46 @@ fn saved_metric_blocks_recompute_locally_and_keep_the_transcript_frozen() -> Res
             .get("expense_category")
             .is_none()
     );
+    // Editing the saved definition is isolated from the visible report.
+    app.press_ready("id:live-view-menu")?;
+    app.press_ready("id:edit-view")?;
+    app.clear_ready("id:view-name")?;
+    app.wait_for("text:Enter a name of 1–60 characters.")?;
+    app.wait_for("text:My meals")?;
+    app.type_ready("id:view-name", "Lunch")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Keep editing".into()));
+    app.back()?;
+    assert_eq!(app.screen().input_text("id:view-name")?, Some("Lunch"));
+    app.on_dialog(|d| panic!("Renaming must not ask to replace an unchanged report: {d:?}"));
+    app.press_ready("id:save-live-view")?;
+    app.wait_for_gone("id:view-name", GONE)?;
+    app.wait_for("text:Lunch")?;
+    let names = || {
+        db.query_row(
+            "SELECT json_array_length(body,'$.saved_views'),
+                    json_extract(body,'$.saved_views[0].title'),
+                    json_extract(body,'$.today_view.title')
+               FROM assistant_workspaces WHERE json_array_length(body,'$.saved_views')>0",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(names(), (1, "Lunch".into(), "Lunch".into()));
+    app.press_ready("id:live-view-menu")?;
+    app.press_ready("id:save-view-as")?;
+    app.type_ready("id:view-name", "Lunch")?;
+    app.wait_for("text:That name is taken. Choose another.")?;
+    app.type_ready("id:view-name", " copy")?;
+    app.press_ready("id:save-live-view")?;
+    app.wait_for_gone("id:view-name", GONE)?;
+    assert_eq!(names(), (2, "Lunch copy".into(), "Lunch".into()));
     app.press_ready("id:view-day")?;
     app.wait_for("text:Canteen")?;
     assert_eq!(model.requests().len(), 2);
@@ -479,8 +537,9 @@ fn repeated_corrections_stay_local_until_the_owner_accepts_edited_memory() -> Re
     app.press_ready("label:Review")?;
     app.press_ready("id:review-tools")?;
     app.press_ready("id:review-insights")?;
-    app.wait_for("text:/Rice to 150 g on 5 of your last 6 visits to Canteen/")?;
+    app.wait_for("id:review-portion >> text:Canteen · Rice 150 g")?;
     app.press_ready("id:review-portion")?;
+    app.wait_for("text:/Rice to 150 g on 5 of your last 6 visits to Canteen/")?;
     app.wait_for("text:/110 g → 150 g/")?;
     assert!(records(dir.path(), "assistant_memories").is_empty());
     app.clear_ready("id:portion-memory-text")?;
@@ -602,13 +661,15 @@ fn meal_reminder_takes_over_only_after_separate_consent() -> Result<(), String> 
             .unwrap()
     };
     app.press_ready("id:today-insight")?;
+    let conversation = records(dir.path(), "assistant_sessions");
     app.press_ready("id:remind-missing-meal")?;
     app.wait_for("id:reminder-confirm")?;
     assert_eq!(count(), 0);
     app.press_ready("id:reminder-confirm")?;
     app.wait_for("text:Reminder is on")?;
-    app.press_ready("label:Back")?;
+    app.wait_for_gone("id:reminder-preview", GONE)?;
     app.wait_for_gone("text:Lunch · Add a meal?", GONE)?;
+    assert_eq!(records(dir.path(), "assistant_sessions"), conversation);
     assert_eq!(count(), 1);
     let rule: String = c
         .query_row("SELECT rule FROM reminders", [], |r| r.get(0))
@@ -677,6 +738,12 @@ fn pausing_a_goal_withdraws_its_pending_notification() -> Result<(), String> {
         scheduled() == 1
     })?;
     assert!(model.requests().is_empty());
+    app.wait_for_gone("id:reminder-preview", GONE)?;
+    app.wait_for("text:Manage reminder")?;
+    app.back()?;
+    app.wait_for("id:goal-row")?;
+    app.back()?;
+    app.press_ready("label:Personal Agent")?;
     send(&mut app, "Pause my monthly budget goal")?;
     app.press_ready("id:goal-confirm")?;
     app.wait_for("id:goal-undo")?;

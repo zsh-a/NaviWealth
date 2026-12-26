@@ -14,6 +14,7 @@ export {
 } from "./ui/actions";
 export { Heatmap, type HeatPoint, MonthTile } from "./ui/calendar";
 export { ProgressTrack, rollingMotion, TaskStatus } from "./ui/feedback";
+export { LineInput } from "./ui/field";
 export { dragHaptic, outcomeHaptic, selectionHaptic, thresholdHaptic } from "./ui/haptics";
 export {
   ContextHeader,
@@ -38,7 +39,6 @@ export { DisclosureChevron, duration, pressed, Reveal, reflowOnChange } from "./
 export {
   DesignIcon,
   DesignText,
-  fieldStyle,
   type IconName,
   palette,
   type TextRole,
@@ -55,5 +55,5 @@ export {
   useSwitchHint,
 } from "./ui/resources";
 export { PillSwitch, seriesSelection, Tabs } from "./ui/selection";
-export { TaskSheet } from "./ui/sheet";
+export { TaskSheet, useDraftExit } from "./ui/sheet";
 export { type SwipeAction, SwipeActions } from "./ui/swipe-actions";

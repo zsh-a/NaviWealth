@@ -8,12 +8,13 @@ import {
   Action,
   ActionRow,
   DesignText,
-  fieldStyle,
+  LineInput,
   Note,
   palette,
   pressed,
   selectionHaptic,
   TaskSheet,
+  useDraftExit,
 } from "naviwealth-sdk/ui";
 import {
   Canvas,
@@ -22,6 +23,7 @@ import {
   createMotion,
   effect,
   fontScale,
+  Keyboard,
   Loading,
   reduceMotion,
   type Signal,
@@ -29,7 +31,7 @@ import {
   View,
   windowSize,
 } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import { tr } from "./i18n";
 
 const LABELS: Partial<Record<string, string>> = {
@@ -426,7 +428,7 @@ function Targets(props: {
     ...new Set([...props.slices.map((s) => s.key), ...Object.keys(saved())]),
   ]);
   const current = (key: string) => props.slices.find((s) => s.key === key)?.share_tenths ?? 0;
-  const p = palette();
+  const targetWidth = () => Math.min(128, 96 * fontScale());
   function start() {
     const original = source.data();
     if (original === undefined) {
@@ -443,10 +445,7 @@ function Targets(props: {
       start();
     }
   });
-  function close() {
-    if (pending()) {
-      return;
-    }
+  function finish() {
     props.editing.set(false);
     edit.set(null);
     error.set("");
@@ -468,18 +467,39 @@ function Targets(props: {
     }
     return remaining < 0 ? { error: tr("目标合计不能超过 100%") } : { weights, remaining };
   });
+  const dirty = computed(() => {
+    const draft = edit();
+    if (!draft) {
+      return false;
+    }
+    const original = targets(draft.original);
+    const next = validation().weights;
+    return (
+      !next ||
+      Object.keys(original).length !== Object.keys(next).length ||
+      Object.keys(next).some((k) => original[k] !== next[k])
+    );
+  });
+  const exit = useDraftExit({
+    dirty,
+    busy: pending,
+    close: finish,
+    title: tr("放弃未保存的修改？"),
+    keep: tr("继续编辑"),
+    discard: tr("放弃"),
+  });
+  const canSave = () => dirty() && !!validation().weights && !exit.blocked();
   async function save() {
     const draft = edit();
     const next = validation().weights;
-    if (!draft || !next || pending()) {
+    if (!draft || !next || !canSave()) {
       return;
     }
     pending.set(true);
     try {
       await setPreference("asset-overview", props.scope, preference, next, draft.original);
-      props.editing.set(false);
-      edit.set(null);
-      error.set("");
+      Keyboard.dismiss();
+      finish();
     } catch {
       error.set(tr("保存失败，请重新编辑"));
     } finally {
@@ -502,13 +522,13 @@ function Targets(props: {
           id="targets"
           title={`${tr("配置目标")} · ${props.label}`}
           closeLabel={tr("关闭")}
-          close={close}
+          close={exit.cancel}
           footer={
             <Action
               id="target-save"
               label={tr("保存")}
               primary
-              disabled={!edit() || pending() || !validation().weights}
+              disabled={!canSave()}
               run={() => void save()}
             />
           }
@@ -517,32 +537,50 @@ function Targets(props: {
             when={edit()}
             else={source.error() ? <Note error>{source.error()}</Note> : <Loading />}
           >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "flex-end",
+                gap: 16,
+              }}
+            >
+              <DesignText variant="subhead" tone="muted">
+                {tr("当前")}
+              </DesignText>
+              <View style={{ width: targetWidth(), alignItems: "flex-end" }}>
+                <DesignText variant="subhead" tone="muted">
+                  {tr("目标")}
+                </DesignText>
+              </View>
+            </View>
             <Each of={keys()} key={(key) => key}>
               {(key) => (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <DesignText>{sliceLabel(key())}</DesignText>
                   </View>
                   <DesignText numeric variant="subhead" tone="muted">
                     {shareLabel(current(key()))}
                   </DesignText>
-                  <Input
-                    testID={`target-${key()}`}
-                    accessibilityLabel={`${sliceLabel(key())} %`}
-                    placeholder={tr("未设")}
-                    maxLength={5}
-                    value={edit()?.values[key()] ?? ""}
-                    onChange={(e) => {
-                      const old = edit();
-                      if (old && !pending()) {
-                        error.set("");
-                        edit.set({ ...old, values: { ...old.values, [key()]: e.value } });
-                      }
-                    }}
-                    keyboardType="decimal-pad"
-                    style={{ ...fieldStyle(p(), true), width: 96 }}
-                  />
-                  <DesignText>%</DesignText>
+                  <View style={{ width: targetWidth() }}>
+                    <LineInput
+                      testID={`target-${key()}`}
+                      label={`${sliceLabel(key())} ${tr("目标")} %`}
+                      placeholder={tr("未设")}
+                      maxLength={5}
+                      value={edit()?.values[key()] ?? ""}
+                      onChange={(value) => {
+                        const old = edit();
+                        if (old && !pending()) {
+                          error.set("");
+                          edit.set({ ...old, values: { ...old.values, [key()]: value } });
+                        }
+                      }}
+                      numeric
+                      unit={edit()?.values[key()]?.trim() ? "%" : undefined}
+                    />
+                  </View>
                 </View>
               )}
             </Each>

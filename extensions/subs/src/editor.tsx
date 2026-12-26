@@ -1,3 +1,4 @@
+import { civilDate } from "naviwealth-sdk/format";
 import type { NativePageProps } from "naviwealth-sdk/runtime";
 import { type NativeData, setPreference } from "naviwealth-sdk/storage";
 import {
@@ -5,15 +6,14 @@ import {
   DateField,
   DesignText,
   FocusBand,
-  fieldStyle,
-  Hairline,
+  LineInput,
   Note,
   outcomeHaptic,
-  palette,
   Tabs,
+  TaskSheet,
+  useDraftExit,
 } from "naviwealth-sdk/ui";
-import { fontScale, signal, View, windowSize } from "nsh";
-import { Input } from "nsh/base";
+import { Keyboard, linkedSignal, signal, View } from "nsh";
 import { tr } from "./i18n";
 import {
   type Bill,
@@ -38,6 +38,10 @@ export function accountName(s: string) {
   return s.slice(s.indexOf(":") + 1);
 }
 
+export function billDate(day: string | null | undefined, today: string) {
+  return day ? civilDate(day, undefined, false, day.slice(0, 4) !== today.slice(0, 4)) : "";
+}
+
 export type Draft = { bill: Bill | null; data: NativeData };
 export function Editor(
   props: NativePageProps & {
@@ -49,7 +53,6 @@ export function Editor(
   },
 ) {
   const { bill, data } = props.draft;
-  const p = palette();
   const kind = signal<FlowKind>(bill?.kind ?? "expense");
   const reserve = signal(bill?.reserve ?? false);
   const account = signal(bill?.account ?? null);
@@ -59,34 +62,47 @@ export function Editor(
   const cycle = signal<Cycle>(bill?.cycle ?? 1);
   const due = signal(bill?.due ?? data.today);
   const anchor = signal(bill?.anchor ?? Number(data.today.slice(8)));
-  const problem = signal("");
+  const problem = linkedSignal(() => {
+    name();
+    amount();
+    kind();
+    reserve();
+    account();
+    cycle();
+    due();
+    anchor();
+    return "";
+  });
   const busy = signal(false);
   const deleting = signal(false);
   const candidate = bill?.status === "candidate";
   const inactive = bill?.state === "paused" || bill?.state === "ignored";
   const title = !bill ? tr("新增计划") : candidate ? tr("确认固定支出") : tr("编辑计划");
-  const attempted = signal(false);
   const nameInvalid = () =>
     !name().trim() || name().trim().length > 80 || /\p{Cc}/u.test(name().trim());
-  const unchanged = () =>
-    bill?.status === "active" &&
-    name().trim() === bill.name &&
-    parseMinor(amount()) === bill.minor &&
-    cycle() === bill.cycle &&
-    due() === bill.due &&
-    anchor() === bill.anchor &&
-    account() === bill.account &&
-    kind() === (bill.kind ?? "expense") &&
-    (kind() === "expense" && reserve()) === (bill.reserve ?? false);
-  const narrow = () => windowSize().width / fontScale() < 350;
-  const input = (numeric = false) => ({
-    ...fieldStyle(p(), numeric),
-    flex: 1,
-    minWidth: 0,
-    paddingHorizontal: 0,
-    backgroundColor: "transparent",
-    textAlign: numeric || !narrow() ? ("right" as const) : ("left" as const),
+  const dirty = () =>
+    name().trim() !== (bill?.name ?? "") ||
+    (bill ? parseMinor(amount()) !== bill.minor : !!amount().trim()) ||
+    cycle() !== (bill?.cycle ?? 1) ||
+    due() !== (bill?.due ?? data.today) ||
+    anchor() !== (bill?.anchor ?? Number(data.today.slice(8))) ||
+    account() !== (bill?.account ?? null) ||
+    kind() !== (bill?.kind ?? "expense") ||
+    (kind() === "expense" && reserve()) !== (bill?.reserve ?? false);
+  const exit = useDraftExit({
+    dirty,
+    busy,
+    close: props.close,
+    title: tr("放弃未保存的修改？"),
+    keep: tr("继续编辑"),
+    discard: tr("放弃"),
   });
+  const canSave = () =>
+    !exit.blocked() &&
+    !nameInvalid() &&
+    parseMinor(amount()) !== null &&
+    due() >= data.today &&
+    (bill?.status !== "active" || dirty());
   function failed(message: string) {
     outcomeHaptic(false);
     problem.set(message);
@@ -110,6 +126,7 @@ export function Editor(
       data.storage.plans ?? null,
     ).then(
       () => {
+        Keyboard.dismiss();
         outcomeHaptic(true);
         props.close();
       },
@@ -122,10 +139,7 @@ export function Editor(
   function save() {
     const label = name().trim();
     const minor = parseMinor(amount());
-    attempted.set(true);
-    problem.set("");
-    if (nameInvalid() || minor === null || due() < data.today) {
-      outcomeHaptic(false);
+    if (!canSave() || minor === null) {
       return;
     }
     const existing = readPlans(data);
@@ -180,17 +194,27 @@ export function Editor(
     });
   }
   return (
-    <View style={{ gap: 16 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <DesignText variant="title">{title}</DesignText>
-        <Action
-          id="cancel"
-          label={tr("取消")}
-          variant="quiet"
-          run={props.close}
-          disabled={busy()}
-        />
-      </View>
+    <TaskSheet
+      id="plan-editor"
+      open
+      mode="editor"
+      title={title}
+      closeLabel={tr("取消")}
+      close={exit.cancel}
+      footer={
+        <View style={{ gap: 8 }}>
+          <If when={problem()}>{(message) => <Note error>{message()}</Note>}</If>
+          <Action
+            primary
+            feedback="none"
+            id="save-plan"
+            label={candidate ? tr("确认加入") : inactive ? tr("恢复计划") : tr("保存计划")}
+            disabled={!canSave()}
+            run={save}
+          />
+        </View>
+      }
+    >
       {!bill?.payee && (
         <Tabs
           label={tr("计划类型")}
@@ -212,7 +236,10 @@ export function Editor(
           </DesignText>
           {bill.last && (
             <Note>
-              {tr("最近扣款 %{date} · %{amount}", { date: bill.last, amount: yuan(bill.minor) })}
+              {tr("最近扣款 %{date} · %{amount}", {
+                date: billDate(bill.last, data.today),
+                amount: yuan(bill.minor),
+              })}
             </Note>
           )}
           {bill.previous !== undefined && (
@@ -220,48 +247,34 @@ export function Editor(
           )}
         </FocusBand>
       )}
-      <View style={{ gap: 4 }}>
-        <View
-          style={{
-            flexDirection: narrow() ? "column" : "row",
-            alignItems: narrow() ? "stretch" : "center",
-            columnGap: 10,
-          }}
-        >
-          <DesignText tone="muted">{tr("名称")}</DesignText>
-          <Input
-            accessibilityLabel={tr("计划名称")}
-            value={name()}
-            maxLength={80}
-            placeholder={tr("例如房租、工资、信用卡")}
-            onChange={(e) => {
-              name.set(e.value);
-              problem.set("");
-            }}
-            style={{ ...input(), flex: narrow() ? undefined : 1 }}
-          />
-        </View>
-        <Hairline />
-        <If when={attempted() && nameInvalid()}>
+      <View style={{ gap: 8 }}>
+        <DesignText variant="subhead" tone="muted">
+          {tr("名称")}
+        </DesignText>
+        <LineInput
+          label={tr("计划名称")}
+          value={name()}
+          maxLength={80}
+          placeholder={tr("例如房租、工资、信用卡")}
+          onChange={name.set}
+        />
+        <If when={(!!bill || !!name()) && nameInvalid()}>
           <Note error>{tr("请填写名称，最多 80 个字符。")}</Note>
         </If>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <DesignText tone="muted">{tr("每次金额（元）")}</DesignText>
-          <Input
-            accessibilityLabel={tr("每次金额")}
-            value={amount()}
-            maxLength={16}
-            placeholder="0.00"
-            onChange={(e) => {
-              amount.set(e.value);
-              problem.set("");
-            }}
-            keyboardType="decimal-pad"
-            style={input(true)}
-          />
-        </View>
-        <Hairline />
-        <If when={attempted() && parseMinor(amount()) === null}>
+      </View>
+      <View style={{ gap: 8 }}>
+        <DesignText variant="subhead" tone="muted">
+          {tr("每次金额（元）")}
+        </DesignText>
+        <LineInput
+          label={tr("每次金额")}
+          value={amount()}
+          maxLength={16}
+          placeholder="0.00"
+          onChange={amount.set}
+          numeric
+        />
+        <If when={(!!bill || !!amount()) && parseMinor(amount()) === null}>
           <Note error>{tr("请输入大于零的人民币金额，最多两位小数。")}</Note>
         </If>
       </View>
@@ -345,7 +358,7 @@ export function Editor(
             anchor.set(Number(date.slice(8)));
           }}
         />
-        <If when={attempted() && due() < data.today}>
+        <If when={due() < data.today}>
           <Note error>{tr("请选择今天或之后的收付日。")}</Note>
         </If>
         {bill && !candidate && (
@@ -368,19 +381,11 @@ export function Editor(
           <Note>{tr("收付完成后，请手动顺延计划。")}</Note>
         </If>
       </View>
-      {!!problem() && <Note error>{problem()}</Note>}
-      <Action
-        primary
-        feedback="none"
-        id="save-plan"
-        label={candidate ? tr("确认加入") : inactive ? tr("恢复计划") : tr("保存计划")}
-        disabled={busy() || unchanged()}
-        run={save}
-      />
       {bill &&
         (candidate ? (
           <Action
             id="ignore"
+            disabled={exit.blocked() || dirty()}
             label={tr("忽略此商户的建议")}
             run={() => store(bill.key, { ...bill, state: "ignored" })}
           />
@@ -389,17 +394,19 @@ export function Editor(
             {!inactive && (
               <Action
                 id="pause"
+                disabled={exit.blocked() || dirty()}
                 label={tr("暂停计划")}
                 run={() => store(bill.key, { ...bill, state: "paused" })}
               />
             )}
             <Action
               id="delete"
+              disabled={exit.blocked() || dirty()}
               label={deleting() ? tr("确认移除，不影响账本") : tr("移除计划")}
               run={() => (deleting() ? store(bill.key, null) : deleting.set(true))}
             />
           </View>
         ))}
-    </View>
+    </TaskSheet>
   );
 }

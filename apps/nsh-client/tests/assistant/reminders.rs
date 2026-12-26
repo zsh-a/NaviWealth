@@ -1,4 +1,4 @@
-//! One sentence to one confirmed reminder, with and without a model.
+//! Local controls and assistant cards both require explicit confirmation.
 use crate::common;
 
 use common::{provider::*, *};
@@ -68,12 +68,49 @@ fn a_sentence_becomes_one_card_that_only_the_owner_turns_on() -> Result<(), Stri
 fn ready_made_offers_and_the_list_work_without_a_model() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let (mut app, _) = start_in(Some(dir.path()), vec![], None);
+    let conversation = records(dir.path(), "assistant_sessions");
     app.press_ready("id:extension-action-alerts")?;
     app.press_ready("id:reminder-new")?;
     app.press_ready("text:Log dinner")?;
+    app.wait_for("id:reminder-preview")?;
+    app.back()?;
+    app.wait_for("id:reminder-offer-0")?;
+    assert!(rows(dir.path()).is_empty());
+    app.press_ready("text:Log dinner")?;
+    app.press_ready("task-sheet >> text:21")?;
+    for key in ["1", "8", "4", "5"] {
+        app.press_key(key)?;
+    }
+    app.wait_for("text:Every day 18:45, if no dinners logged today")?;
+    assert!(rows(dir.path()).is_empty());
     app.press_ready("id:reminder-confirm")?;
     app.wait_for("text:Reminder is on")?;
-    app.press_ready("text:All reminders")?;
+    app.wait_for("id:reminder-row")?;
+    assert_eq!(records(dir.path(), "assistant_sessions"), conversation);
+    let initial = rows(dir.path());
+    assert!(initial[0].0.contains("18:45:00"));
+    app.press_ready("id:reminder-row")?;
+    app.press_ready("task-sheet >> text:Change")?;
+    app.wait_for("id:reminder-confirm")?;
+    assert!(
+        app.screen()
+            .accessibility(Some("id:reminder-confirm"))?
+            .unwrap()
+            .disabled
+    );
+    app.press_ready("task-sheet >> text:Only once")?;
+    assert!(app.screen().enabled("id:reminder-confirm")?);
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Keep editing".into()));
+    app.back()?;
+    app.wait_for("id:reminder-preview")?;
+    assert!(app.screen().enabled("id:reminder-confirm")?);
+    assert_eq!(rows(dir.path()), initial);
+    app.press_ready("id:reminder-confirm")?;
+    app.wait_for("text:Reminder updated")?;
+    let updated: Value = serde_json::from_str(&rows(dir.path())[0].0).unwrap();
+    assert_eq!(updated["once"], true);
+    app.press_ready("task-sheet >> text:Undo")?;
+    assert_eq!(rows(dir.path()), initial);
     app.press_ready("id:reminder-row")?;
     assert!(!app.shows("task-sheet >> label:Threshold"));
     app.press_ready("task-sheet >> text:Pause")?;

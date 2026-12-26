@@ -7,7 +7,7 @@ use crate::{
     shell::nav::{self, Route},
     ui::{
         Btn, Icon, Type, Typo, color,
-        field::text_input,
+        field::editing_input,
         icon,
         sheet::{self, SheetMode},
         toast::show_toast,
@@ -236,79 +236,115 @@ pub(crate) fn search_page() -> nsh_core::element::NavPage {
     )
 }
 
-fn notes(
-    id: String,
+#[derive(Clone, Copy)]
+struct Journal {
+    security: Stored<String>,
     draft: Signal<String>,
-    editing: Signal<Option<String>>,
+    editing: Signal<Option<research::Note>>,
     revision: Signal<u32>,
     error: Signal<bool>,
-) -> Result<AnyElement, String> {
+}
+
+impl Journal {
+    fn dirty(self) -> bool {
+        self.editing.with(|note| {
+            let saved = note.as_ref().map_or("", |n| n.body.trim());
+            self.draft.with(|s| s.trim() != saved)
+        })
+    }
+
+    fn can_save(self) -> bool {
+        self.dirty() && self.draft.with(|s| !s.trim().is_empty())
+    }
+
+    fn reset(self) {
+        dismiss_keyboard();
+        self.editing.set(None);
+        self.draft.set(String::new());
+        self.error.set(false);
+    }
+
+    fn save(self) -> bool {
+        if !self.can_save() {
+            return false;
+        }
+        let text = self.draft.get_untracked();
+        let result = sql(|c| {
+            if let Some(note) = self.editing.get_untracked() {
+                return research::edit_note(c, &note.id, &text);
+            }
+            let day = clock::today().0;
+            let id = self.security.get();
+            let book = ledger::holdings_snapshot();
+            let price = book
+                .quotes
+                .iter()
+                .rev()
+                .find(|q| q.security == id && q.day == day)
+                .map(|q| q.price);
+            research::add_note(c, &id, day, price, &text).map(|()| true)
+        });
+        if matches!(result, Ok(true)) {
+            self.reset();
+            self.revision.update(|n| *n += 1);
+            true
+        } else {
+            self.error.set(true);
+            false
+        }
+    }
+}
+
+fn notes(form: Journal) -> Result<AnyElement, String> {
+    let Journal {
+        security,
+        draft,
+        editing,
+        revision,
+        error,
+    } = form;
+    let id = security.get();
     let book = ledger::holdings_snapshot();
     let sec = book
         .securities
         .iter()
         .find(|s| s.id == id)
         .ok_or("Unknown listing")?;
-    let key = stored(id.clone());
-    let save = move || {
-        let day = clock::today().0;
-        let book = ledger::holdings_snapshot();
-        let id = key.get();
-        let price = book
-            .quotes
-            .iter()
-            .rev()
-            .find(|q| q.security == id && q.day == day)
-            .map(|q| q.price);
-        let text = draft.get();
-        let result = sql(|c| match editing.get() {
-            Some(note) => research::edit_note(c, &note, &text),
-            None => research::add_note(c, &id, day, price, &text).map(|()| true),
-        });
-        if matches!(result, Ok(true)) {
-            editing.set(None);
-            draft.set(String::new());
-            revision.update(|n| *n += 1);
-        } else {
-            error.set(true)
-        }
-    };
     let mut body = view()
         .gap_3()
         .child(text(sec.name.clone()).typo(Type::Headline))
         .child(
-            text_input(draft)
+            editing_input(draft, move |_| error.set(false))
                 .label(|| copy("Investment note", "投资笔记"))
-                .placeholder(|| copy("What changed your view?", "记录判断和关注点")),
-        )
-        .child(when(
-            move || !draft.get().trim().is_empty(),
-            move || {
-                Btn::primary()
-                    .label(|| copy("Save note", "保存笔记").into())
-                    .on_press(save)
-            },
-        ));
+                .placeholder(|| copy("What changed your view?", "记录判断和关注点"))
+                .return_key_type(nsh_core::element::ReturnKeyType::Done)
+                .on_submit(move |text: &str| {
+                    draft.set(text.to_owned());
+                    if form.can_save() {
+                        crate::ui::haptics::outcome(form.save());
+                    }
+                }),
+        );
     let selected = signal(None::<String>);
     let history = sql(|c| research::notes(c, &id))?;
     let count = history.len();
     for (index, note) in history.into_iter().enumerate() {
-        let research::Note {
-            id: note,
-            day,
-            price,
-            body: body_text,
-            ..
-        } = note;
-        let label = price.map_or(day.clone(), |p| {
+        let day = note
+            .day
+            .parse::<navi_health::meal::Day>()
+            .map(|d| s().axis_date(d, d.0.year() != clock::today().0.year()))
+            .unwrap_or_else(|_| note.day.clone());
+        let label = if let Some(p) = note.price {
             format!(
                 "{day} · {} {}",
                 sec.currency().code(),
                 holdings::format_units(p)
             )
-        });
-        let files = crate::features::records::attachments::current("investment", &note);
-        let note_id = stored(note);
+        } else {
+            day
+        };
+        let files = crate::features::records::attachments::current("investment", &note.id);
+        let note_id = stored(note.id.clone());
         let delete = move || {
             spawn(async move {
                 if crate::ui::confirm::destructive(
@@ -362,35 +398,35 @@ fn notes(
                 .py_0()
                 .child(text(label).typo(Type::Caption).text_color(color::muted()))
                 .child(
-                    text(body_text.clone())
+                    text(note.body.clone())
                         .typo(Type::Body)
                         .text_color(color::ink()),
                 ),
             )
             .child((!files.is_empty()).then(|| gallery::preview(files, 110.)))
             .child(when(chosen, move || {
-                let edit_text = body_text.clone();
+                let original = note.clone();
                 view()
                     .flex_row()
                     .child(
                         Btn::ghost()
                             .label(|| copy("Edit", "编辑").into())
-                            .disabled(move || !draft.get().is_empty())
+                            .disabled(move || editing.with(Option::is_some) || form.dirty())
                             .on_press(move || {
-                                editing.set(Some(note_id.get()));
-                                draft.set(edit_text.clone());
+                                editing.set(Some(original.clone()));
+                                draft.set(original.body.clone());
                             }),
                     )
                     .child(
                         Btn::ghost()
                             .label(|| copy("Photos", "照片").into())
-                            .disabled(move || !draft.get().is_empty())
+                            .disabled(move || editing.with(Option::is_some) || form.dirty())
                             .on_press(move || show(Panel::Photos(note_id.get()))),
                     )
                     .child(
                         Btn::ghost()
                             .label(|| copy("Delete", "删除").into())
-                            .disabled(move || editing.get().is_some())
+                            .disabled(move || editing.with(Option::is_some) || form.dirty())
                             .on_press(move || {
                                 delete();
                             }),
@@ -404,18 +440,9 @@ fn notes(
 pub(crate) fn host() -> impl IntoElement {
     let state = global::<Active>();
     let owner = signal(String::new());
-    sheet::retained_after_close(
+    sheet::retained(
         move || state.get().0,
         move |panel| {
-            let revision = signal(0u32);
-            let draft = signal(String::new());
-            let editing = signal(None);
-            let error = signal(false);
-            let selected = stored(panel.clone());
-            let back = move || match selected.get() {
-                Panel::Photos(_) => journal(&owner.get()),
-                _ => state.set(Active(None)),
-            };
             let nested = matches!(panel, Panel::Photos(_));
             let title = match &panel {
                 Panel::Journal(id) => {
@@ -424,27 +451,76 @@ pub(crate) fn host() -> impl IntoElement {
                 }
                 Panel::Photos(_) => copy("Photos", "照片"),
             };
+            let form = Journal {
+                security: stored(owner.get_untracked()),
+                draft: signal(String::new()),
+                editing: signal(None),
+                revision: signal(0u32),
+                error: signal(false),
+            };
+            let back = crate::shell::components::parts::guarded_back(
+                move || form.dirty(),
+                || false,
+                move || {
+                    dismiss_keyboard();
+                    if nested {
+                        journal(&owner.get_untracked())
+                    } else {
+                        state.set(Active(None))
+                    }
+                },
+            );
             let body = dynamic(move || {
-                let _ = revision.get();
-                let result = match selected.get() {
-                    Panel::Journal(id) => notes(id, draft, editing, revision, error),
-                    Panel::Photos(id) => Ok(gallery::editor("investment", id).into_element()),
+                form.revision.get();
+                let result = match &panel {
+                    Panel::Journal(_) => notes(form),
+                    Panel::Photos(id) => {
+                        Ok(gallery::editor("investment", id.clone()).into_element())
+                    }
                 };
                 result.unwrap_or_else(|_| text(s().error_transaction_storage).into_element())
             });
+            let cancel = crate::shell::components::parts::guarded_back(
+                move || form.dirty(),
+                || false,
+                move || form.reset(),
+            );
+            let footer = view()
+                .gap_2()
+                .child(crate::ui::field::note(
+                    move || {
+                        form.error
+                            .get()
+                            .then(|| s().error_transaction_storage.into())
+                    },
+                    || true,
+                ))
+                .child((!nested).then(move || {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .child(when(
+                            move || form.editing.with(Option::is_some),
+                            move || Btn::quiet().label(|| s().cancel.into()).on_press(cancel),
+                        ))
+                        .child(
+                            Btn::primary()
+                                .label(|| copy("Save note", "保存笔记").into())
+                                .disabled(move || !form.can_save())
+                                .on_save(move || form.save())
+                                .flex_1(),
+                        )
+                }));
             sheet::task_sheet(
                 move || state.with(|s| s.0.is_some()),
                 back,
                 || SheetMode::Detail,
                 sheet::step_header(move || title.into(), move || nested, back),
                 body,
-                view().child(when(
-                    move || error.get(),
-                    || text(s().error_transaction_storage),
-                )),
+                footer,
             )
             .into_element()
         },
-        || {},
     )
 }

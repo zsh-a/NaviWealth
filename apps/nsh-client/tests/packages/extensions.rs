@@ -112,14 +112,31 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     app.wait_for("text:¥0.00")?;
     app.press_ready("text:健身房月卡")?;
     app.press_ready("id:extension-action-save-plan")?;
+    app.wait_for_gone("id:plan-editor", GONE)?;
     app.wait_for("text:¥199.00")?;
     app.wait_for("text:¥2388.00 per year · 1 active")?;
     app.press_ready("text:健身房月卡")?;
+    let save = "id:extension-action-save-plan";
+    app.wait_for(save)?;
+    assert!(!app.screen().enabled(save)?);
+    app.clear_ready("label:Charge amount")?;
+    app.type_ready("label:Charge amount", "199.001")?;
+    app.wait_for("text:Enter a positive CNY amount with up to two decimals.")?;
+    assert!(!app.screen().enabled(save)?);
+    app.clear_ready("label:Charge amount")?;
+    app.type_ready("label:Charge amount", "199")?;
+    app.wait_for_gone(
+        "text:Enter a positive CNY amount with up to two decimals.",
+        GONE,
+    )?;
+    assert!(!app.screen().enabled(save)?);
     app.press_ready("id:extension-action-pause")?;
+    app.wait_for_gone("id:plan-editor", GONE)?;
     app.wait_for("text:¥0.00")?;
     app.press_ready("id:extension-action-plans-inactive")?;
     app.press_ready("text:健身房月卡")?;
     app.press_ready("id:extension-action-save-plan")?;
+    app.wait_for_gone("id:plan-editor", GONE)?;
     app.wait_for("text:¥199.00")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:¥199.00")?;

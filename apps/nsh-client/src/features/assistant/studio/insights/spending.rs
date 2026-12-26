@@ -81,7 +81,8 @@ impl Snapshot {
             v.amounts.entry(net).or_default().push(day);
             v.payments.push((day, net));
         }
-        let recent = format!("{} – {}", today.plus_days(-6), today);
+        let date = |day| date_label(day, today, self.zh);
+        let recent = format!("{} – {}", date(today.plus_days(-6)), date(today));
         if let Some((name, v)) = visits
             .iter()
             .filter(|(_, v)| v.last_month >= 3)
@@ -154,7 +155,8 @@ impl Snapshot {
                 notice: true,
                 title: format!("{} {}", say("Large expense", "单笔支出较高"), money(amount)),
                 detail: format!(
-                    "{day} · {}",
+                    "{} · {}",
+                    date(day),
                     if name.is_empty() {
                         say("No merchant", "未填写商家")
                     } else {
@@ -163,8 +165,8 @@ impl Snapshot {
                 ),
                 basis: format!(
                     "{} – {} · {} {} · n={}",
-                    today.plus_days(-34),
-                    today.plus_days(-7),
+                    date(today.plus_days(-34)),
+                    date(today.plus_days(-7)),
                     say("Median positive expense", "正支出中位数"),
                     money(median),
                     prior.len()
@@ -330,7 +332,11 @@ impl AssetSnapshot {
         if n == 0 {
             return;
         }
-        let period = format!("{start} → {end}");
+        let period = format!(
+            "{} → {}",
+            date_label(start, end, self.zh),
+            date_label(end, end, self.zh)
+        );
         let worth =
             match attribution::attribute(&self.book, &self.entries, &self.rates, start.0, end.0) {
                 Ok(Outcome::Complete(a)) if a.start > 0 && a.change() != 0 => Some(a),

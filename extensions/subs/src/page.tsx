@@ -28,7 +28,7 @@ import {
   useLoadingHint,
 } from "naviwealth-sdk/ui";
 import { computed, Loading, type Signal, signal, View } from "nsh";
-import { accountName, cadence, type Draft, Editor } from "./editor";
+import { accountName, billDate, cadence, type Draft, Editor } from "./editor";
 import { tr } from "./i18n";
 import {
   type Bill,
@@ -86,7 +86,7 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
       key: reminderKey(day, account, bills, true),
       covers: bills.map((b) => reminderKey(day, account, [b], false)),
       title: tr("%{name} · 预计缺 %{gap}", { name, gap: yuan(gap) }),
-      subtitle: `${accountName(account)} · ${day} · ${tr("余额依据 %{date}", { date: accounts.find((a) => a.id === account)?.checked_day ?? "" })}`,
+      subtitle: `${accountName(account)} · ${billDate(day, data.today)} · ${tr("余额依据 %{date}", { date: billDate(accounts.find((a) => a.id === account)?.checked_day, data.today) })}`,
     });
   }
   const due = active
@@ -106,7 +106,7 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
             : item.days === 0
               ? tr("%{name} 预计今天扣款", { name: item.name })
               : tr("%{name} 预计 %{days} 天后扣款", { name: item.name, days: item.days }),
-      subtitle: `${yuan(item.minor)} · ${item.due}`,
+      subtitle: `${yuan(item.minor)} · ${billDate(item.due, data.today)}`,
     }));
   return [...alerts, ...due].slice(0, 12);
 }
@@ -217,7 +217,7 @@ function useReport(props: Props) {
   });
   return computed(() => snapshot(input()));
 }
-function Outlook(props: { flow: ReturnType<typeof cashFlow> }) {
+function Outlook(props: { flow: ReturnType<typeof cashFlow>; today: string }) {
   return (
     <View style={{ gap: 6 }}>
       <Each of={props.flow.projections} key={(p) => p.account ?? "unknown"}>
@@ -227,7 +227,9 @@ function Outlook(props: { flow: ReturnType<typeof cashFlow> }) {
               p().account
                 ? [
                     accountName(p().account ?? ""),
-                    p().basis ? tr("余额依据 %{date}", { date: p().basis ?? "" }) : null,
+                    p().basis
+                      ? tr("余额依据 %{date}", { date: billDate(p().basis, props.today) })
+                      : null,
                   ]
                     .filter(Boolean)
                     .join(" · ")
@@ -235,7 +237,10 @@ function Outlook(props: { flow: ReturnType<typeof cashFlow> }) {
             }
             subtitle={
               p().gap > 0n
-                ? tr("%{date} 预计缺口 %{gap}", { date: p().lowDay, gap: yuan(p().gap) })
+                ? tr("%{date} 预计缺口 %{gap}", {
+                    date: billDate(p().lowDay, props.today),
+                    gap: yuan(p().gap),
+                  })
                 : tr("预计期末余额")
             }
             value={p().closing === null ? tr("余额未知") : yuan(p().closing ?? 0n)}
@@ -302,7 +307,7 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
         <If when={flow().calendar.length > 0}>
           <Heatmap
             label={tr("每日净额")}
-            unit={`${civilDate(props.today)} – ${civilDate(shiftDay(props.today, days() - 1))}`}
+            unit={`${civilDate(props.today)} – ${billDate(shiftDay(props.today, days() - 1), props.today)}`}
             points={points()}
             max={100}
             selected={chosen()?.day}
@@ -321,7 +326,7 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
             <If when={!!chosen()}>
               <View style={{ flex: 1 }}>
                 <DesignText numeric variant="headline">
-                  {chosen()?.day} · {yuan(chosen()?.net ?? 0n)}
+                  {billDate(chosen()?.day, props.today)} · {yuan(chosen()?.net ?? 0n)}
                 </DesignText>
               </View>
               <Action
@@ -346,7 +351,7 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
             <View style={{ gap: 4 }}>
               <Hairline />
               <If when={!chosen()}>
-                <DesignText variant="callout">{`${g().day} · ${yuan(g().net)}`}</DesignText>
+                <DesignText variant="callout">{`${billDate(g().day, props.today)} · ${yuan(g().net)}`}</DesignText>
               </If>
               <Each of={g().items} key={(i) => i.bill.key}>
                 {(i) => (
@@ -360,7 +365,7 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
             </View>
           )}
         </Each>
-        <Outlook flow={flow()} />
+        <Outlook flow={flow()} today={props.today} />
         <Note>{tr("仅按生效计划估算日终余额。信用消费在还款时计入现金流。")}</Note>
       </If>
     </View>
@@ -427,7 +432,7 @@ function Overview(
               label={bill().name}
               subtitle={detail(bill())}
               value={yuan(bill().minor)}
-              valueDetail={bill().due}
+              valueDetail={billDate(bill().due, props.data.today)}
               run={() => open(bill())}
             />
           )}
@@ -509,7 +514,9 @@ function Overview(
                 subtitle={detail(bill())}
                 value={yuan(bill().minor)}
                 valueDetail={
-                  bill().status === "paused" || bill().status === "ignored" ? undefined : bill().due
+                  bill().status === "paused" || bill().status === "ignored"
+                    ? undefined
+                    : billDate(bill().due, props.data.today)
                 }
                 run={() => open(bill())}
               />
@@ -565,34 +572,32 @@ function Plans(props: NativePageProps) {
   return (
     <If when={resource.data()} else={resource.error() && <Note error>{resource.error()}</Note>}>
       {(data) => (
-        <If
-          when={draft()}
-          else={
-            <Overview
-              {...props}
-              accounts={funds.items()}
-              hasMore={funds.hasMore()}
-              more={funds.loadMore}
-              data={data()}
-              filter={filter}
-              limit={limit}
-              edit={draft.set}
-            />
-          }
-        >
-          {(editing) => (
-            <Editor
-              {...props}
-              accounts={funds.items()}
-              hasMore={funds.hasMore()}
-              more={funds.loadMore}
-              draft={editing()}
-              close={() => {
-                draft.set(null);
-              }}
-            />
-          )}
-        </If>
+        <>
+          <Overview
+            {...props}
+            accounts={funds.items()}
+            hasMore={funds.hasMore()}
+            more={funds.loadMore}
+            data={data()}
+            filter={filter}
+            limit={limit}
+            edit={draft.set}
+          />
+          <If when={draft()}>
+            {(editing) => (
+              <Editor
+                {...props}
+                accounts={funds.items()}
+                hasMore={funds.hasMore()}
+                more={funds.loadMore}
+                draft={editing()}
+                close={() => {
+                  draft.set(null);
+                }}
+              />
+            )}
+          </If>
+        </>
       )}
     </If>
   );
@@ -645,7 +650,10 @@ function Summary(props: Props) {
           }
           subtitle={
             !expanded() && gap()
-              ? tr("%{date} 预计缺口 %{gap}", { date: gap()?.lowDay, gap: yuan(gap()?.gap ?? 0n) })
+              ? tr("%{date} 预计缺口 %{gap}", {
+                  date: billDate(gap()?.lowDay, props.data.today),
+                  gap: yuan(gap()?.gap ?? 0n),
+                })
               : undefined
           }
           expanded={expanded()}
@@ -653,7 +661,7 @@ function Summary(props: Props) {
         >
           <If when={projection().projections.length > 0}>
             <Note>{tr("未来 %{days} 天", { days: 30 })}</Note>
-            <Outlook flow={projection()} />
+            <Outlook flow={projection()} today={props.data.today} />
           </If>
           <Each of={bills()} key={(bill) => bill.key}>
             {(bill) => (

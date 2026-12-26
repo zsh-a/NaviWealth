@@ -545,7 +545,7 @@ pub fn figure_input(
     )
 }
 
-fn submit_number(value: Signal<String>, save: impl Fn() -> bool + 'static) -> Input {
+pub(crate) fn submit_number(value: Signal<String>, save: impl Fn() -> bool + 'static) -> Input {
     bound_input(value)
         .select_text_on_focus(true)
         .return_key_type(ReturnKeyType::Done)
@@ -572,7 +572,7 @@ pub fn integer_entry(
     )
 }
 
-fn numeric_field(
+pub(crate) fn numeric_field(
     input: Input,
     unit: impl IntoReactive<SharedString>,
     accessibility_label: impl IntoReactive<SharedString>,
@@ -597,6 +597,7 @@ fn numeric_field(
         .transition_colors()
         .duration(super::theme::motion::INSTANT)
         .focus_within(|s| s.border_color(color::accent()))
+        .gap_1()
         .child(field)
         .child(
             text(unit)

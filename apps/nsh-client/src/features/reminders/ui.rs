@@ -1,5 +1,5 @@
-//! The card in the conversation, ready-made offers, and a read-only list.
-//! Nothing here is a form: wording goes through the conversation.
+//! Saved reminders, local templates and the assistant's confirmation card.
+mod local;
 use super::{
     Data, Due, Reminder, Rule, State, all, changed, finish, history, past, remove, rule, set_state,
     upcoming,
@@ -18,6 +18,8 @@ use crate::{
     },
 };
 use jiff::civil::DateTime;
+use local::{edit, preview};
+pub(crate) use local::{holding, host, open};
 use navi_finance::{
     account::{AccountKind, defaults},
     holdings::Security,
@@ -25,12 +27,6 @@ use navi_finance::{
 use nsh_core::prelude::*;
 use rule::{Condition, Flow, Kind, Measure, Op, Period, Value, When, time_of};
 use std::rc::Rc;
-
-#[derive(Clone, Default, PartialEq)]
-struct Sheet(bool);
-/// The page object the owner opened the conversation from, for its offers.
-#[derive(Clone, Default, PartialEq)]
-struct Offers(Vec<Rule>);
 
 /// Today's unanswered reminders, in full and answerable in place.
 pub(crate) fn due(rows: Memo<Vec<Due>>, limit: Memo<usize>) -> impl IntoElement {
@@ -76,10 +72,6 @@ pub(crate) fn due(rows: Memo<Vec<Due>>, limit: Memo<usize>) -> impl IntoElement 
     })
 }
 
-pub(crate) fn open() {
-    global::<Sheet>().set(Sheet(true));
-}
-
 fn when_label(at: DateTime) -> String {
     let today = clock::today().0;
     let time = format!("{:02}:{:02}", at.hour(), at.minute());
@@ -110,13 +102,6 @@ fn offer(title: &str, when: When, condition: Condition) -> Rule {
     }
 }
 
-fn preview(rule: Rule) {
-    match studio::offer_reminder(rule) {
-        Ok(()) => crate::shell::nav::push(crate::shell::nav::Route::Assistant),
-        Err(reason) => show_toast(reason, None),
-    }
-}
-
 pub(crate) fn goal_action(goal: &crate::features::goals::Goal) -> impl IntoElement + use<> {
     let id = goal.id.clone();
     let title = goal.plan.label().chars().take(40).collect::<String>();
@@ -136,7 +121,6 @@ pub(crate) fn goal_action(goal: &crate::features::goals::Goal) -> impl IntoEleme
                 }
                 .into()
             })
-            .disabled(assistant::busy)
             .on_press(move || {
                 if exists {
                     open()
@@ -166,7 +150,6 @@ pub(crate) fn meal_action(meal: navi_extensions::TodayMeal) -> impl IntoElement 
     };
     Btn::link()
         .label(|| copy("Daily reminder", "每天提醒").into())
-        .disabled(assistant::busy)
         .on_press(move || {
             preview(offer(
                 title,
@@ -186,8 +169,8 @@ pub(crate) fn meal_action(meal: navi_extensions::TodayMeal) -> impl IntoElement 
         .test_id("remind-missing-meal")
 }
 
-fn holding_offers(security: &Security) -> Vec<Rule> {
-    let id = || security.id.clone();
+fn holding_offers(security: &str) -> Vec<Rule> {
+    let id = || security.to_owned();
     vec![
         offer(
             copy("5% below cost", "比成本低 5%"),
@@ -290,79 +273,6 @@ fn general_offers() -> Vec<Rule> {
     rows
 }
 
-fn ask(rules: Vec<Rule>, prefill: String, lens: studio::Lens) -> Result<(), String> {
-    assistant::ui::ask_context(prefill, lens)?;
-    global::<Offers>().set(Offers(rules));
-    Ok(())
-}
-fn ask_general() {
-    global::<Sheet>().set(Sheet(false));
-    let lens = studio::Lens::object("reminders", copy("Reminders", "提醒").into(), String::new());
-    if let Err(reason) = ask(
-        untracked(general_offers),
-        copy("Remind me ", "提醒我").into(),
-        lens,
-    ) {
-        show_toast(reason, None);
-    }
-}
-pub(crate) fn ask_holding(security: &Security) -> Result<(), String> {
-    ask(
-        holding_offers(security),
-        copy("Remind me when it ", "提醒我，当它").into(),
-        studio::Lens::object("holding", security.name.clone(), security.id.clone()),
-    )
-}
-fn ask_change(row: &Reminder) {
-    global::<Sheet>().set(Sheet(false));
-    let lens = studio::Lens::object("reminder", row.rule.heading(), row.id.clone());
-    if let Err(reason) = ask(
-        Vec::new(),
-        copy("Change this reminder: ", "把这条提醒改成").into(),
-        lens,
-    ) {
-        show_toast(reason, None);
-    }
-}
-
-/// Ready-made choices under an opened conversation. They need no model.
-pub(crate) fn offers(error: Signal<Option<String>>) -> impl IntoElement {
-    let offers = global::<Offers>();
-    cleanup(move || {
-        if offers.with_untracked(|o| !o.0.is_empty()) {
-            offers.set(Offers::default());
-        }
-    });
-    when(
-        move || offers.with(|o| !o.0.is_empty()) && !assistant::busy(),
-        move || {
-            view().flex_row().flex_wrap().gap_2().children(
-                offers
-                    .get()
-                    .0
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(index, rule)| {
-                        let label: SharedString = rule.heading().into();
-                        suggestion_chip(
-                            move || label.clone(),
-                            || false,
-                            move || match studio::offer_reminder(rule.clone()) {
-                                Ok(()) => {
-                                    // The unsent opening words belonged to the choice just made.
-                                    let _ = assistant::set_composer(String::new());
-                                    offers.set(Offers::default());
-                                }
-                                Err(reason) => error.set(Some(reason)),
-                            },
-                        )
-                        .test_id(&format!("reminder-offer-{index}"))
-                    }),
-            )
-        },
-    )
-}
-
 fn line(content: impl Into<SharedString>) -> impl IntoElement {
     text(content.into())
         .typo(Type::Subhead)
@@ -376,7 +286,7 @@ fn past_line(rule: &Rule, data: &Data) -> Option<String> {
     }
     let zh = crate::i18n::catalog::is_zh();
     let mut said = match (past.times, past.last) {
-        (0, _) if zh => format!("过去 {} 天不会触发", past.days),
+        (0, _) if zh => format!("按过去 {} 天的记录推算，不会提醒", past.days),
         (0, _) => format!("Would not have fired in the past {} days", past.days),
         (n, Some(last)) if zh => {
             format!(
@@ -393,12 +303,36 @@ fn past_line(rule: &Rule, data: &Data) -> Option<String> {
     };
     if past.unknown > 0 {
         said.push_str(&if zh {
-            format!("；{} 次缺少数据", past.unknown)
+            format!("；有 {} 次数据不足", past.unknown)
         } else {
             format!("; {} checks lacked data", past.unknown)
         });
     }
     Some(said)
+}
+
+/// A live check, shared by local previews and pending (never historical) cards.
+fn facts(rule: &Rule) -> View {
+    let data = Data::capture();
+    let met = rule.when.time().is_none()
+        && rule
+            .condition
+            .as_ref()
+            .is_some_and(|c| data.holds(c, data.now) == Ok(true));
+    view()
+        .gap_1()
+        .children(
+            data.facts(rule, data.now)
+                .into_iter()
+                .map(|(label, value)| line(format!("{}{label} {value}", copy("Now: ", "目前：")))),
+        )
+        .child(past_line(rule, &data).map(line))
+        .child(met.then(|| {
+            line(copy(
+                "Already true. It will speak the next time this happens.",
+                "现在已经满足，下次重新满足时才提醒。",
+            ))
+        }))
 }
 
 pub(crate) fn card(id: String, card: studio::ReminderCard, historical: bool) -> impl IntoElement {
@@ -447,32 +381,8 @@ pub(crate) fn card(id: String, card: studio::ReminderCard, historical: bool) -> 
             |d| format!("{} {}", copy("Resumes on", "恢复日期"), rule::day_label(d)),
         )));
     } else if pending && !removing {
-        // Live figures: the card is a question about now, not a stored claim.
         let rule = row.rule.clone();
-        body = body.child(dynamic(move || {
-            let data = Data::capture();
-            let met = rule.when.time().is_none()
-                && rule
-                    .condition
-                    .as_ref()
-                    .is_some_and(|c| data.holds(c, data.now) == Ok(true));
-            view()
-                .gap_1()
-                .children(
-                    data.facts(&rule, data.now)
-                        .into_iter()
-                        .map(|(label, value)| {
-                            line(format!("{}{label} {value}", copy("Now: ", "目前：")))
-                        }),
-                )
-                .child(past_line(&rule, &data).map(line))
-                .child(met.then(|| {
-                    line(copy(
-                        "Already true. It will speak the next time this happens.",
-                        "现在已经满足，下次重新满足时才提醒。",
-                    ))
-                }))
-        }));
+        body = body.child(dynamic(move || facts(&rule)));
     }
     if pending && !removing && !paused {
         let tweak_id = id.clone();
@@ -672,7 +582,7 @@ fn item(row: Reminder, data: &Data, opened: Signal<Option<String>>) -> impl Into
                             Btn::tonal()
                                 .size(Size::Small)
                                 .label(|| copy("Change", "修改").into())
-                                .on_press(move || ask_change(&row.get())),
+                                .on_press(move || edit(row.get())),
                         )
                         .child((current.state != State::Done).then(|| {
                             Btn::ghost()
@@ -741,50 +651,4 @@ fn delivery() -> impl IntoElement {
                 })
         })
     })
-}
-
-pub(crate) fn host() -> impl IntoElement {
-    on_host_event("reminders.open", |_| open());
-    super::watch();
-    let state = global::<Sheet>();
-    sheet::retained_after_close(
-        move || state.get().0.then_some(()),
-        move |()| {
-            let close = move || state.set(Sheet(false));
-            let opened = signal(None::<String>);
-            sheet::task_sheet(
-                move || state.with(|s| s.0),
-                close,
-                || SheetMode::Detail,
-                sheet::step_header(|| copy("Reminders", "提醒").into(), || false, close),
-                dynamic(move || {
-                    let rows = all();
-                    if rows.is_empty() {
-                        return view()
-                            .items_center()
-                            .gap_2()
-                            .py_4()
-                            .child(icon(Icon::Bell, 28., color::muted()))
-                            .child(line(copy(
-                                "Say it in your own words, such as “remind me on the 8th to repay the card”.",
-                                "用一句话告诉助手就行，比如“每月 8 号提醒我还信用卡”。",
-                            )))
-                            .into_element();
-                    }
-                    let data = Data::capture();
-                    view()
-                        .gap_3()
-                        .child(delivery())
-                        .children(rows.into_iter().map(|row| item(row, &data, opened)))
-                        .into_element()
-                }),
-                Btn::primary()
-                    .label(|| copy("New reminder", "新提醒").into())
-                    .on_press(ask_general)
-                    .test_id("reminder-new"),
-            )
-            .into_element()
-        },
-        || {},
-    )
 }

@@ -234,56 +234,62 @@ impl Plan {
             && other.start.zip(self.deadline).is_none_or(|(s, d)| s <= d)
     }
 
-    pub fn valid(&self) -> bool {
-        if !self.spec.valid()
-            || self.title != self.title.trim()
-            || self.title.chars().count() > 60
-            || self.title.chars().any(char::is_control)
-            || self.start.zip(self.deadline).is_some_and(|(a, b)| a > b)
-            || !self.spec.metric.can_target()
-            || self.value < 0
-            || self.value > 1_000_000_000_000_000
-            || self
-                .upper
-                .is_some_and(|v| v < self.value || v > 1_000_000_000_000_000)
-            || (self.upper.is_some() != (self.kind == Kind::Range))
-            || (self.kind == Kind::Reach) != (self.cycle == Cycle::Once)
-            || (self.kind == Kind::Frequency) != (self.spec.metric == Metric::Frequency)
-            || self.baseline.is_some_and(|v| {
-                !self.allows_initial()
-                    || match self.spec.unit() {
-                        Unit::Kg => !navi_health::weight::records::valid_kg(v as f64 / 10.),
-                        Unit::Percent => !(0..=1000).contains(&v),
-                        _ => false,
-                    }
-            })
-            || (self.state == State::Completed && self.cycle != Cycle::Once)
-            || (self.kind != Kind::Range && self.value == 0)
-            || self
-                .baseline
-                .is_some_and(|v| v.unsigned_abs() > 1_000_000_000_000_000_000)
-        {
-            return false;
-        }
-        let high = self.upper.unwrap_or(self.value);
+    /// Bounds are expressed in the same exact units used by the tool and form.
+    pub(super) fn limits(&self) -> std::ops::RangeInclusive<i64> {
+        use navi_health::weight::records::{MAX_KG, MIN_KG};
         match self.native() {
-            Some(Native::Budget) => navi_finance::repository::valid_budget(self.value),
-            Some(Native::Energy) => preferences::GOAL_RANGE.contains(&(self.value as f64)),
-            Some(Native::Allocation(_)) => high <= 1000 && self.cycle == Cycle::Day,
-            _ => match self.spec.unit() {
-                Unit::Percent => high <= 1000,
-                Unit::Kg => [self.value, high]
-                    .into_iter()
-                    .all(|v| navi_health::weight::records::valid_kg(v as f64 / 10.)),
-                Unit::Grams => high <= 100_000,
-                Unit::Seconds => high <= 86_400,
-                Unit::Steps => high <= 1_000_000,
-                Unit::Count => high <= 10_000,
-                Unit::Kcal => high <= 100_000,
-                Unit::Money(_) => true,
-            },
+            Some(Native::Budget) => return navi_finance::repository::BUDGET_RANGE,
+            Some(Native::Energy) => {
+                return (*preferences::GOAL_RANGE.start() as i64)
+                    ..=(*preferences::GOAL_RANGE.end() as i64);
+            }
+            _ => {}
         }
+        let high = match self.spec.unit() {
+            Unit::Kg => return (MIN_KG as i64 * 10)..=(MAX_KG as i64 * 10),
+            Unit::Percent => 1000,
+            Unit::Grams | Unit::Kcal => 100_000,
+            Unit::Seconds => 86_400,
+            Unit::Steps => 1_000_000,
+            Unit::Count => 10_000,
+            Unit::Money(_) => 1_000_000_000_000_000,
+        };
+        let low = if self.kind == Kind::Range { 0 } else { 1 };
+        low..=high
     }
+
+    pub(super) fn valid_initial(&self, value: i64) -> bool {
+        self.allows_initial()
+            && match self.spec.unit() {
+                Unit::Kg => self.limits().contains(&value),
+                Unit::Percent => (0..=1000).contains(&value),
+                _ => value.unsigned_abs() <= 1_000_000_000_000_000_000,
+            }
+    }
+
+    pub(super) fn valid_title(&self) -> bool {
+        self.title == self.title.trim()
+            && self.title.chars().count() <= 60
+            && !self.title.chars().any(char::is_control)
+    }
+
+    pub fn valid(&self) -> bool {
+        self.spec.valid()
+            && self.valid_title()
+            && self.start.zip(self.deadline).is_none_or(|(a, b)| a <= b)
+            && self.spec.metric.can_target()
+            && self.limits().contains(&self.value)
+            && self
+                .upper
+                .is_none_or(|v| v >= self.value && self.limits().contains(&v))
+            && (self.upper.is_some() == (self.kind == Kind::Range))
+            && ((self.kind == Kind::Reach) == (self.cycle == Cycle::Once))
+            && ((self.kind == Kind::Frequency) == (self.spec.metric == Metric::Frequency))
+            && self.baseline.is_none_or(|v| self.valid_initial(v))
+            && (self.state != State::Completed || self.cycle == Cycle::Once)
+            && (!matches!(self.native(), Some(Native::Allocation(_))) || self.cycle == Cycle::Day)
+    }
+
     pub fn active(&self, today: Day) -> bool {
         self.state == State::Active
             && self.start.is_none_or(|d| d <= today)

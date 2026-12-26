@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     features::{goals, metrics::Metric},
-    shell::components::parts::{status_bar, top_bar},
+    shell::components::parts::{status_bar, task_footer, top_bar},
     ui::{
         confirm,
         field::form_picker,
@@ -15,6 +15,8 @@ use crate::{
 use nsh_base::nav_page;
 use std::rc::Rc;
 use views::Period;
+
+mod editor;
 
 pub(super) fn summary(board: &Board) -> (String, String) {
     let period = board.layout.default_period().label();
@@ -206,24 +208,80 @@ pub(super) fn pin(layout: Layout) {
     });
 }
 
-fn save(layout: Layout) {
-    let before = work::workspace()
-        .saved_views
-        .iter()
-        .find(|v| v.title == layout.title)
-        .cloned();
-    spawn(async move {
-        if let Some(old) = &before
-            && old != &layout
-            && !replace(old, &layout, copy("Replace saved view?", "覆盖已存视图？")).await
-        {
+/// The source identifies the opened definition throughout a temporary period
+/// change. A title typed in the editor is never a lookup key for a rename.
+#[derive(Clone, Copy)]
+struct OpenView {
+    source: Signal<Layout>,
+    displayed: Signal<Layout>,
+    editing: Signal<Option<Edit>>,
+    saving: Signal<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Edit {
+    Update,
+    SaveAs,
+}
+
+impl OpenView {
+    fn saved(self) -> bool {
+        self.source
+            .with(|l| work::workspace().saved_views.contains(l))
+    }
+
+    fn edit(self, mode: Edit) {
+        crate::ui::toast::clear_notice();
+        self.editing.set(Some(mode));
+    }
+
+    fn save(self, next: Layout, mode: Edit) {
+        if self.saving.get_untracked() || assistant::busy() || !next.valid() {
             return;
         }
-        match views::save(before.as_ref(), Some(layout)) {
-            Ok(()) => show_toast(copy("Saved in Review", "已保存到回顾"), None),
-            Err(e) => show_toast(e, None),
-        }
-    });
+        let current = self.source.get_untracked();
+        let before = if mode == Edit::SaveAs {
+            None
+        } else if untracked(|| self.saved()) {
+            Some(current)
+        } else {
+            // A conversation may propose a replacement under a saved name.
+            work::workspace()
+                .saved_views
+                .iter()
+                .find(|v| v.title == next.title)
+                .cloned()
+                .or_else(|| (untracked(pinned).as_ref() == Some(&current)).then_some(current))
+        };
+        dismiss_keyboard();
+        self.saving.set(true);
+        spawn(async move {
+            let accepted = match &before {
+                // Saving the new name is already explicit. Compare the actual
+                // definitions only when what the view shows will change.
+                Some(old) if old.blocks != next.blocks || old.period != next.period => {
+                    replace(old, &next, copy("Replace saved view?", "覆盖已存视图？")).await
+                }
+                _ => true,
+            };
+            if !self.saving.try_set(false) || !accepted {
+                return;
+            }
+            let result = views::save(before.as_ref(), Some(next.clone()));
+            crate::ui::haptics::outcome(result.is_ok());
+            match result {
+                Ok(()) => {
+                    batch(|| {
+                        self.source.set(next.clone());
+                        self.displayed.set(next);
+                        self.editing.set(None);
+                    });
+                    show_toast(copy("Saved in Review", "已保存到回顾"), None);
+                }
+                Err(e) => show_toast(e, None),
+            }
+        });
+    }
 }
 
 fn remove(layout: Layout) {
@@ -293,70 +351,6 @@ fn list() -> impl IntoElement {
     })
 }
 
-fn filters(layout: Signal<Layout>) -> impl IntoElement {
-    let initial = layout.get_untracked();
-    let mut body = view().gap_2();
-    let title = signal(initial.title.clone());
-    body = body.child(field(
-        || copy("Name", "视图名称"),
-        crate::ui::field::editing_input(title, move |name| {
-            layout.update(|l| l.title = name.trim().to_owned())
-        })
-        .test_id("view-name"),
-    ));
-    for (i, tile) in initial.blocks.into_iter().enumerate() {
-        match tile {
-            Tile::Reading(r) if !r.group.health() => {
-                body = body.child(field(
-                    r.group.title(),
-                    crate::ui::field::editing_input(signal(r.filter), move |q| {
-                        layout.update(|l| {
-                            if let Tile::Reading(r) = &mut l.blocks[i] {
-                                r.filter = q.trim().to_owned()
-                            }
-                        })
-                    })
-                    .placeholder(copy("Merchant or category", "商户或分类"))
-                    .test_id("view-filter"),
-                ));
-            }
-            Tile::Metrics { readings, .. } => {
-                let period = computed(move || layout.with(Layout::default_period));
-                for (index, spec) in readings.into_iter().enumerate() {
-                    let id = if spec.metric == Metric::Spending {
-                        "view-category"
-                    } else {
-                        "view-payee"
-                    };
-                    body = body.child(dynamic(move || {
-                        let span = period
-                            .get()
-                            .spans(clock::today(), s().week_start())
-                            .ok()?
-                            .current;
-                        let Tile::Metrics { readings, .. } = &layout.get_untracked().blocks[i]
-                        else {
-                            return None;
-                        };
-                        readings[index]
-                            .clone()
-                            .filter_picker(span, move |reading| {
-                                layout.update(|l| {
-                                    if let Tile::Metrics { readings, .. } = &mut l.blocks[i] {
-                                        readings[index] = reading;
-                                    }
-                                });
-                            })
-                            .map(|picker| picker.test_id(id))
-                    }));
-                }
-            }
-            _ => {}
-        }
-    }
-    body
-}
-
 pub(crate) fn page(initial: Option<Layout>) -> NavPage {
     let title = copy("Saved views", "已存视图");
     let Some(initial) = initial else {
@@ -393,18 +387,23 @@ pub(crate) fn page(initial: Option<Layout>) -> NavPage {
     if !choices.contains(&period) {
         choices.push(period)
     }
-    let layout = signal(initial);
-    let editing = signal(false);
-    let saved = computed(move || work::workspace().saved_views.contains(&layout.get()));
+    let layout = signal(initial.clone());
+    let page = OpenView {
+        source: signal(initial),
+        displayed: layout,
+        editing: signal(None),
+        saving: signal(false),
+    };
+    let saved = computed(move || page.saved() && page.source.get() == layout.get());
     let menu = dynamic(move || {
-        let can_remove = saved.get();
+        let can_remove = page.saved();
         let active = pinned().as_ref() == Some(&layout.get());
         let mut rows: Vec<MenuRow> = vec![
             (
-                Icon::List,
+                Icon::Pencil,
                 copy("Name and filters", "名称与筛选"),
                 "edit-view",
-                Rc::new(move || editing.update(|v| *v = !*v)),
+                Rc::new(move || page.edit(Edit::Update)),
             ),
             (
                 Icon::TabToday,
@@ -422,11 +421,20 @@ pub(crate) fn page(initial: Option<Layout>) -> NavPage {
             ),
         ];
         if can_remove {
+            rows.insert(
+                1,
+                (
+                    Icon::Copy,
+                    copy("Save as…", "另存为…"),
+                    "save-view-as",
+                    Rc::new(move || page.edit(Edit::SaveAs)),
+                ),
+            );
             rows.push((
                 Icon::Trash,
                 copy("Remove view", "移除视图"),
                 "remove-saved-view",
-                Rc::new(move || remove(layout.get_untracked())),
+                Rc::new(move || remove(page.source.get_untracked())),
             ));
         }
         more_menu("live-view-menu", rows)
@@ -461,11 +469,19 @@ pub(crate) fn page(initial: Option<Layout>) -> NavPage {
                                         choices,
                                         move || layout.with(Layout::default_period),
                                         |p| p.label().into(),
-                                        move |period| layout.update(|l| l.period = Some(period)),
+                                        move |period| {
+                                            layout.update(|l| {
+                                                let source = page.source.get_untracked();
+                                                l.period = if period == source.default_period() {
+                                                    source.period
+                                                } else {
+                                                    Some(period)
+                                                };
+                                            })
+                                        },
                                     )
                                     .test_id("view-period")
                                 }))
-                                .child(when(move || editing.get(), move || filters(layout)))
                                 .child(dynamic(move || match live.get() {
                                     Ok(board) => view()
                                         .test_id("live-view")
@@ -480,21 +496,6 @@ pub(crate) fn page(initial: Option<Layout>) -> NavPage {
                                     )
                                     .into_element(),
                                 }))
-                                .child(when(
-                                    move || !saved.get(),
-                                    move || {
-                                        Btn::primary()
-                                            .label(|| copy("Save to Review", "保存到回顾").into())
-                                            .disabled(move || {
-                                                assistant::busy() || !layout.with(Layout::valid)
-                                            })
-                                            .on_press(move || {
-                                                dismiss_keyboard();
-                                                save(layout.get_untracked())
-                                            })
-                                            .test_id("save-live-view")
-                                    },
-                                ))
                                 .child(when(
                                     move || saved.get() && assistant::ready(),
                                     move || {
@@ -515,6 +516,32 @@ pub(crate) fn page(initial: Option<Layout>) -> NavPage {
                                     },
                                 )),
                         ),
-                ),
+                )
+                .child(when(
+                    move || !saved.get() && page.editing.get().is_none(),
+                    move || {
+                        task_footer(
+                            Btn::primary()
+                                .label(move || {
+                                    if page.saved() {
+                                        copy("Save changes", "保存修改").into()
+                                    } else {
+                                        copy("Save to Review", "保存到回顾").into()
+                                    }
+                                })
+                                .disabled(move || {
+                                    assistant::busy()
+                                        || page.saving.get()
+                                        || !layout.with(Layout::valid)
+                                })
+                                .on_press_silent(move || {
+                                    page.save(layout.get_untracked(), Edit::Update)
+                                })
+                                .test_id("save-live-view"),
+                        )
+                    },
+                ))
+                .child(editor::sheet(page))
+                .child(crate::ui::toast::page_notice()),
         )
 }

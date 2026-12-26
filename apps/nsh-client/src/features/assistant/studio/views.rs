@@ -138,8 +138,12 @@ impl Layout {
         })
     }
 
-    pub fn valid(&self) -> bool {
+    pub(crate) fn valid_title(&self) -> bool {
         label(&self.title, 60)
+    }
+
+    pub fn valid(&self) -> bool {
+        self.valid_title()
             && (1..=KEYS.len()).contains(&self.blocks.len())
             && self.period.is_none_or(Period::valid)
             && self.blocks.iter().any(|t| !matches!(t, Tile::Ask { .. }))
@@ -326,7 +330,10 @@ pub fn save(before: Option<&Layout>, after: Option<Layout>) -> Result<(), String
             .iter()
             .find(|v| v.title == layout.title)
     };
-    if before.is_some_and(|old| same_name(old) != Some(old))
+    let stored = before.is_some_and(|old| same_name(old) == Some(old));
+    // A Today-only view appears in the library too. Editing it should keep
+    // the pin attached, but still consumes a new saved slot.
+    if before.is_some_and(|old| !stored && workspace.today_view.as_ref() != Some(old))
         || after
             .as_ref()
             .is_some_and(|v| !v.valid() || same_name(v).is_some_and(|other| Some(other) != before))
@@ -336,7 +343,7 @@ pub fn save(before: Option<&Layout>, after: Option<Layout>) -> Result<(), String
             "视图已变化，请重新打开。",
         ));
     }
-    if before.is_none() && workspace.saved_views.len() >= MAX_SAVED {
+    if !stored && after.is_some() && workspace.saved_views.len() >= MAX_SAVED {
         return Err(copy(
             "Remove a saved view first.",
             "已达到保存上限，请先移除一个视图。",
