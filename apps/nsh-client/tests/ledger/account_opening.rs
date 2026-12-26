@@ -81,7 +81,8 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     drop(app);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let card = Account::parse("资产:Checking").unwrap();
-    let first_day = today().plus_days(-6);
+    // Keep both sides of the opening cutoff in the same calendar grid.
+    let first_day = Day(today().0.first_of_month()).plus_days(-10);
     let expense = journal::spend(
         journal::Entry {
             id: "groceries".into(),
@@ -105,8 +106,12 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     app.press_ready("id:extension-action-account-backfill-opening")?;
     app.wait_for("label:Actual balance")?;
     app.press_ready("label:/^Date, /")?;
-    assert!(!app.screen().enabled("task-sheet >> Today")?);
-    assert!(!app.screen().enabled("task-sheet >> Yesterday")?);
+    let cutoff = first_day.plus_days(-1);
+    app.wait_for(&format!("id:date-{cutoff}"))?;
+    assert!(app.screen().enabled(&format!("id:date-{cutoff}"))?);
+    assert!(!app.screen().enabled(&format!("id:date-{first_day}"))?);
+    assert!(!app.shows("task-sheet >> Today"));
+    assert!(!app.shows("task-sheet >> Yesterday"));
     app.press_ready("text:/^Choose /")?;
     app.type_ready("label:Actual balance", "0")?;
     app.press_ready("Review difference")?;
@@ -116,7 +121,7 @@ fn first_spending_can_be_preceded_by_an_explicit_zero_opening() -> Result<(), St
     assert!(!app.shows("id:extension-action-account-backfill-opening"));
     let checks = repository::balance_checks(&db).unwrap();
     assert_eq!(checks.len(), 1);
-    assert_eq!(checks[0].day, first_day.plus_days(-1).0);
+    assert_eq!(checks[0].day, cutoff.0);
     assert_eq!(checks[0].actual, 0);
     assert_eq!(repository::transactions(&db).unwrap(), vec![expense]);
     Ok(())

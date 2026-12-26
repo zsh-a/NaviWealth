@@ -3,6 +3,8 @@ import { expect, open, test } from "nsh/test";
 test("segmented controls preview without committing until release", async () => {
   const app = await open("../..", {
     locale: "en-US",
+    // Last week ends in this month. Switching units must preserve that day.
+    clock: { time: Date.parse("2026-12-16T12:00:00Z") },
     platform: "android",
     colorScheme: "light",
     reducedMotion: true,
@@ -50,12 +52,13 @@ test("segmented controls preview without committing until release", async () => 
   await app.press("label:Review");
   const week = "id:extension-action-period-week";
   const month = "id:extension-action-period-month";
-  await app.waitFor(month);
+  await app.waitFor("id:review-presented-period >> text:Last week");
   await app.drag(week, to(week, month));
-  await app.waitFor("text:Last month");
+  await app.waitFor("id:review-presented-period >> text:Month to date");
   expect(selected(month)).toBe(true);
   await app.press(week);
-  await app.waitFor("text:Last week");
+  await app.waitFor("id:review-presented-period >> text:Last week");
+  expect(selected(week)).toBe(true);
 
   // Settings opens from Today.
   await app.press("label:Today");
