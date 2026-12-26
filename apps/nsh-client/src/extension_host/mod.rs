@@ -28,7 +28,7 @@ use crate::infrastructure::{clock, database as db, tasks};
 use crate::extension_host::storage::publications::{clear, forget_inputs};
 pub(crate) use crate::extension_host::{
     bridge::event_review::busy as event_review_busy,
-    effects::{account_action, holding_action, record_photos},
+    effects::{account_action, calendar_marks, holding_action, record_photos},
     runtime::hooks::{HookCard, after_commit, cancel_undo},
     storage::{
         events::{has_visible_events, selected_event, writable_kind},
@@ -76,19 +76,6 @@ pub(crate) fn event_dates(
         })
         .map(|e| e.day)
         .collect()
-}
-
-/// Local civil marks for enabled event kinds without cloning event bodies.
-pub(crate) fn event_days(
-    from: navi_health::meal::Day,
-    to: navi_health::meal::Day,
-) -> impl Iterator<Item = navi_health::meal::Day> {
-    crate::extension_host::storage::events::visible_snapshot()
-        .iter()
-        .map(|event| event.day)
-        .filter(|&day| (from..=to).contains(&day))
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
 }
 
 #[derive(Clone, PartialEq)]

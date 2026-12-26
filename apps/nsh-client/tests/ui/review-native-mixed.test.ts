@@ -61,19 +61,21 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   // Releasing a swipe over the title must not also open the date picker.
   await app.drag("id:review-presented-period", { x: 64, y: 2 });
   await app.waitFor("text:2 weeks ago");
-  expect(app.shows("label:Jump to date")).toBe(false);
+  const calendar = "id:review-calendar";
+  expect(app.shows(calendar)).toBe(false);
   await app.press("id:review-choose-period");
-  await app.waitFor("label:Jump to date");
-  await app.press("label:Jump to date");
-  await app.waitFor("task-sheet >> id:date-2026-11-21");
-  await app.press("task-sheet >> label:Close");
-  await app.waitFor("task-sheet", { state: "gone" });
+  await app.waitFor(calendar);
+  await app.waitFor("id:date-2026-11-21");
+  expect(app.accessibility("id:date-2026-11-21")?.selected).toBe(true);
+  expect(app.accessibility("id:date-2026-11-20")?.selected).toBe(true);
+  await app.press("id:extension-action-close-review-calendar");
+  await app.waitFor(calendar, { state: "gone" });
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 2 });
-  await app.press("label:Jump to date");
-  await app.waitFor("task-sheet >> text:Yesterday");
-  await app.press("task-sheet >> text:Yesterday");
-  await app.waitFor("task-sheet", { state: "gone" });
-  await app.waitFor("label:Jump to date", { state: "gone" });
+  await app.press("id:review-choose-period");
+  await app.press("label:Next month");
+  await app.waitFor("id:date-2026-12-04");
+  await app.press("id:date-2026-12-04");
+  await app.waitFor(calendar, { state: "gone" });
   await app.waitFor("text:Week to date");
   expect(shownPeriod(app)).toEqual({ unit: "week", back: 0 });
   await app.waitFor("id:review-metric-intake >> text:400 kcal");
@@ -173,6 +175,55 @@ test("native TSX Review queries, exact days, retained period and feature navigat
   await app.type("id:extension-control-reading-question", "How does it compare with last period?");
   await app.waitFor("id:extension-action-reading-ask");
 }, 120000);
+
+test("Review keeps its civil anchor across a year boundary and on return from a meal", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    clock: { time: Date.parse("2027-01-02T12:00:00Z") },
+    reducedMotion: true,
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const action = (id: string) => `id:extension-action-${id}`;
+  await app.waitFor("label:回顾");
+  await app.press("label:回顾");
+  await app.waitFor("id:review-presented-period");
+  await app.press("id:review-choose-period");
+  await app.waitFor("id:date-2026-12-31");
+  await app.press("id:date-2026-12-31");
+  await app.waitFor("text:本周 · 进行中");
+  await app.waitFor("id:review-presented-period >> text:12月28日 – 1月2日");
+  await app.waitFor("id:review-presented-period >> text:2026–2027");
+  expect(app.shows("label:/2026年12月28日 – 2027年1月2日/")).toBe(true);
+  await app.press("id:review-choose-period");
+  await app.waitFor("id:date-2027-01-02");
+  expect(app.accessibility("id:date-2026-12-28")?.selected).toBe(true);
+  expect(app.accessibility("id:date-2027-01-02")?.selected).toBe(true);
+  expect(app.accessibility("id:date-2027-01-03")?.disabled).toBe(true);
+  await app.press(action("close-review-calendar"));
+  await app.waitFor("id:review-calendar", { state: "gone" });
+  await app.press(action("period-month"));
+  await app.waitFor("text:2026年12月");
+  await app.press("id:review-choose-period");
+  await app.waitFor("id:month-2026-11");
+  expect(app.shows("id:date-2026-12-31")).toBe(false);
+  await app.press("id:month-2026-12");
+  await app.waitFor("id:review-calendar", { state: "gone" });
+  await app.press(action("open-intake"));
+  await app.waitFor(action("day-2026-12-03"));
+  await app.press(action("day-2026-12-03"));
+  await app.waitFor("id:native-records-record-day");
+  await app.back();
+  await app.waitFor("id:extension-heatmap");
+  expect(app.accessibility(action("day-2026-12-03"))?.selected).toBe(true);
+  await app.waitFor("id:extension-action-open-intake-day >> text:500 kcal");
+  await app.press(action("period-week"));
+  await app.waitFor("id:review-presented-period >> text:11月30日 – 12月6日");
+  await app.waitFor("id:review-presented-period >> text:2026");
+  expect(app.shows("label:/2026年11月30日 – 12月6日/")).toBe(true);
+  await app.waitFor("id:review-intake-week >> label:2026-12-03");
+}, 60000);
 
 test("rapid Review switches keep the chart mounted and show only matching readings", async () => {
   const app = await open("../..", {

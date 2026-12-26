@@ -98,6 +98,10 @@ export type RecordUtilityTarget =
       type: "choose-day" | "choose-timeline-day";
       day: string;
       filter: "all" | "transaction" | "meal" | "body" | "weight" | "garmin" | "event";
+      within?: { from: string; to: string };
+      search?: string | null;
+      weights_only?: boolean;
+      money?: RecordMoneyFilter;
     };
 /** Inclusive manifest window ending today, kinds explicitly granted to the package. */
 export type RecordReadSpec = { days: number; kinds: RecordType[]; day_index?: boolean };

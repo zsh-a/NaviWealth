@@ -1,10 +1,11 @@
-import { Sparkline } from "naviwealth-sdk/charts/trend";
+import { calendarMonth } from "naviwealth-sdk/format";
 import { displayAmount } from "naviwealth-sdk/money";
 import { useQuery } from "naviwealth-sdk/queries";
 import type { PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
+  DesignIcon,
   DesignText,
   Heatmap,
   type HeatPoint,
@@ -13,15 +14,15 @@ import {
   QueryContent,
   TaskSheet,
 } from "naviwealth-sdk/ui";
-import { computed, locale, signal, View } from "nsh";
+import { batch, computed, signal, View } from "nsh";
 import type { Money } from "./filters";
 import { tr } from "./i18n";
-import { monthsEn } from "./presentation";
 import { ID, type Kind, queryKinds } from "./queries";
 
-function monthName(month: number) {
-  return locale().toLowerCase().startsWith("zh") ? `${month + 1}月` : monthsEn[month];
+function monthIndex(day: string) {
+  return Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1;
 }
+
 export function RecordYear(props: {
   scope: PageScope;
   active: () => boolean;
@@ -29,13 +30,14 @@ export function RecordYear(props: {
   search: string;
   money?: Money;
   selected: string;
+  initialYear: number;
   weightsOnly: boolean;
   earliest: string;
   latest: string;
   onDay: (day: string) => void;
   close: () => void;
 }) {
-  const year = signal(Number(props.selected.slice(0, 4)));
+  const year = signal(props.initialYear);
   const month = signal<number | null>(null);
   const query = useQuery<NaviExtension.RecordDaysResult>(
     ID,
@@ -92,12 +94,8 @@ export function RecordYear(props: {
     }
     return groups.map((days) => ({ days, count: days.filter((p) => p.value !== null).length }));
   });
-  const series = computed(() =>
-    months()
-      .filter((m) => m.days.length)
-      .map((m) => ({ day: m.days[0].day, value: m.count, amount: String(m.count) })),
-  );
-  const count = computed(() => series().reduce((n, m) => n + m.value, 0));
+  const count = computed(() => months().reduce((n, m) => n + m.count, 0));
+  const monthly = () => month() !== null;
   const selected = () => months()[month() ?? 0];
   const legend = () =>
     props.kind === "transaction"
@@ -105,70 +103,73 @@ export function RecordYear(props: {
       : props.kind === "meal"
         ? tr("摄入 · kcal")
         : tr("记录 %{n} 天", { n: selected().count });
+  const name = (i: number, full = false) =>
+    calendarMonth(`${year()}-${String(i + 1).padStart(2, "0")}-01`, full);
+  const title = () => (monthly() ? name(month() ?? 0, true) : tr("%{year}年", { year: year() }));
+  const page = () => (monthly() ? year() * 12 + (month() ?? 0) : year());
+  const bound = (day: string) => (monthly() ? monthIndex(day) : Number(day.slice(0, 4)));
   function step(by: number) {
-    month.set(null);
-    year.set(year() + by);
+    const next = page() + by;
+    if (next < bound(props.earliest) || next > bound(props.latest)) {
+      return;
+    }
+    if (!monthly()) {
+      year.set(next);
+      return;
+    }
+    batch(() => {
+      year.set(Math.floor(next / 12));
+      month.set(next % 12);
+    });
   }
+  const allMonths = () => month.set(null);
   return (
     <TaskSheet
       closeLabel={tr("关闭")}
-      mode="editor"
+      mode="compact"
       open
-      title={tr("年度热力图")}
+      title={monthly() ? title() : tr("年度热力图")}
       id="year"
       close={props.close}
-    >
-      <View testID="record-year" style={{ gap: 8, paddingVertical: 8 }}>
-        <View
-          style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <IconAction
-              id="previous-year"
-              icon="back"
-              feedback="selection"
-              label={tr("上年")}
-              disabled={year() <= Number(props.earliest.slice(0, 4))}
-              run={() => step(-1)}
-            />
-            <DesignText numeric variant="title">
-              {String(year())}
+      onBack={monthly() ? allMonths : undefined}
+      heading={
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <IconAction
+            id={monthly() ? "previous-month" : "previous-year"}
+            icon="back"
+            feedback="selection"
+            label={monthly() ? tr("上个月") : tr("上年")}
+            disabled={page() <= bound(props.earliest)}
+            run={() => step(-1)}
+          />
+          <View style={{ minWidth: 0, flex: 1, alignItems: "center" }}>
+            <DesignText numeric variant="headline" fit>
+              {title()}
             </DesignText>
-            <IconAction
-              id="next-year"
-              icon="chevron"
-              feedback="selection"
-              label={tr("下年")}
-              disabled={year() >= Number(props.latest.slice(0, 4))}
-              run={() => step(1)}
-            />
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <If when={month() !== null}>
-              <Action
-                id="all-months"
-                label={tr("全年")}
-                variant="inline"
-                size="compact"
-                run={() => month.set(null)}
-              />
-            </If>
-          </View>
+          <IconAction
+            id={monthly() ? "next-month" : "next-year"}
+            icon="chevron"
+            feedback="selection"
+            label={monthly() ? tr("下个月") : tr("下年")}
+            disabled={page() >= bound(props.latest)}
+            run={() => step(1)}
+          />
         </View>
+      }
+    >
+      <View testID="record-year" style={{ minHeight: 390 }}>
         <QueryContent
           query={query}
           compact
           render={() => (
             <If
-              when={month() !== null}
+              when={monthly()}
               else={
-                <View style={{ gap: 4 }}>
+                <View style={{ gap: 8 }}>
                   <DesignText variant="subhead" tone="muted">
                     {count() ? tr("记录 %{n} 天", { n: count() }) : tr("这一年没有匹配的记录")}
                   </DesignText>
-                  <If when={count() > 0 && series().length > 1}>
-                    <Sparkline label={tr("每月记录天数")} height={48} points={series()} />
-                  </If>
                   {Array.from({ length: 4 }, (_, row) => (
                     <View style={{ flexDirection: "row" }}>
                       {Array.from({ length: 3 }, (_, col) => {
@@ -177,9 +178,9 @@ export function RecordYear(props: {
                         return (
                           <MonthTile
                             id={`year-month-${i + 1}`}
-                            label={monthName(i)}
+                            label={name(i)}
                             caption={info().count ? tr("%{n} 天", { n: info().count }) : ""}
-                            accessibilityLabel={`${monthName(i)} · ${tr("记录 %{n} 天", { n: info().count })}`}
+                            accessibilityLabel={`${name(i)} · ${tr("记录 %{n} 天", { n: info().count })}`}
                             points={info().days}
                             max={max()}
                             onPress={() => month.set(i)}
@@ -191,15 +192,38 @@ export function RecordYear(props: {
                 </View>
               }
             >
-              <Heatmap
-                label={monthName(month() ?? 0)}
-                unit={legend()}
-                selected={props.selected}
-                points={selected().days}
-                max={max()}
-                actionPrefix="year-day"
-                onDay={props.onDay}
-              />
+              <View style={{ gap: 6 }}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Action
+                    id="all-months"
+                    label={tr("全年")}
+                    variant="inline"
+                    leading={<DesignIcon icon="back" size={16} tone="accent" />}
+                    feedback="selection"
+                    run={allMonths}
+                  />
+                  <DesignText variant="subhead" tone="muted">
+                    {legend()}
+                  </DesignText>
+                </View>
+                <Heatmap
+                  label=""
+                  unit=""
+                  selected={props.selected}
+                  points={selected().days}
+                  max={max()}
+                  actionPrefix="year-day"
+                  onDay={props.onDay}
+                />
+              </View>
             </If>
           )}
         />

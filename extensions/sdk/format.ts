@@ -3,6 +3,29 @@ import { chinese } from "./i18n";
 import type { NaviExtension } from "./index";
 import { displayAmount, formatNativeAmount } from "./money";
 
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+export function calendarMonth(day: string, year = false) {
+  const [y, m] = day.split("-").map(Number);
+  // i18n-ignore: month names and calendar order.
+  return chinese()
+    ? `${year ? `${y}年` : ""}${m}月`
+    : `${SHORT_MONTHS[m - 1]}${year ? ` ${y}` : ""}`;
+}
+
 /** Civil-day labels are deterministic on native engines without a complete Intl locale table. */
 export function civilDate(
   day: string,
@@ -17,22 +40,27 @@ export function civilDate(
   if (language.startsWith("zh")) {
     return `${includeYear ? `${date.getUTCFullYear()}年` : ""}${month + 1}月${date.getUTCDate()}日${includeWeekday ? `，周${"日一二三四五六"[weekday]}` : ""}`;
   }
-  const months = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
   const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  return `${months[month]} ${date.getUTCDate()}${includeYear ? `, ${date.getUTCFullYear()}` : ""}${includeWeekday ? `, ${weekdays[weekday]}` : ""}`;
+  return `${SHORT_MONTHS[month]} ${date.getUTCDate()}${includeYear ? `, ${date.getUTCFullYear()}` : ""}${includeWeekday ? `, ${weekdays[weekday]}` : ""}`;
+}
+
+/** A range of civil days. A shared year or month need only appear once. */
+export function civilRange({ from, to }: { from: string; to: string }, withYear = false): string {
+  const dated = (day: string) => civilDate(day, undefined, false, true);
+  if (from === to) {
+    return withYear ? dated(from) : civilDate(from);
+  }
+  if (from.slice(0, 4) !== to.slice(0, 4)) {
+    return `${dated(from)} – ${dated(to)}`;
+  }
+  const zh = chinese();
+  const first = civilDate(from, undefined, false, withYear && zh);
+  if (from.slice(5, 7) === to.slice(5, 7)) {
+    const last = Number(to.slice(-2));
+    // i18n-ignore: compact range with a common month.
+    return zh ? `${first}–${last}日` : `${first} – ${last}${withYear ? `, ${to.slice(0, 4)}` : ""}`;
+  }
+  return `${first} – ${civilDate(to, undefined, false, withYear && !zh)}`;
 }
 
 export function recordValue(row: NaviExtension.RecordRow): string {

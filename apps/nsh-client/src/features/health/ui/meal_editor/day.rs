@@ -19,14 +19,10 @@ pub fn day_row(draft: Draft) -> impl IntoElement {
 /// A date choice stays local until confirmed; saving the meal is separate.
 pub fn day_sheet(draft: Draft) -> impl IntoElement {
     use crate::ui::date_picker::{Limits, Picker, sheet};
-    // This content can outlive a closed sheet, so start from the draft on open.
-    let today = clock::today();
-    let state = Picker::new(Some(draft.day.get_untracked()), today);
-    effect(move || {
-        if draft.choosing_day.get() {
-            state.reset(Some(draft.day.get_untracked()), clock::today());
-        }
-    });
+    let state = Picker::draft(
+        move || draft.choosing_day.get(),
+        move || Some(draft.day.get()),
+    );
     // The calendar turns months on its own, so mark every logged day so far.
     let marks = computed(move || {
         let today = clock::today();

@@ -1,7 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import { command } from "naviwealth-sdk/commands";
 import { shiftDay } from "naviwealth-sdk/dates";
-import { kindNames } from "naviwealth-sdk/format";
+import { civilRange, kindNames } from "naviwealth-sdk/format";
 import { useJournalActions } from "naviwealth-sdk/journal";
 import { minorParts } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
@@ -33,6 +33,7 @@ import { Drafts } from "./pending";
 import { dateLabel } from "./presentation";
 import { ID, initialDay, type Kind, kinds, queryKinds } from "./queries";
 import { SearchBar } from "./search";
+import { DateTitle } from "./timeline-ui";
 import { RecordTools } from "./toolbar";
 import { RecordYear } from "./year";
 
@@ -79,23 +80,27 @@ function Timeline(props: {
   const period = signal(HISTORY_DAYS);
   const startDate = signal<string | undefined>(undefined);
   const money = signal<Money | undefined>(undefined);
-  const end = signal(initialDay(props.scope));
-  const to = () => end() ?? current();
-  const from = () => {
-    const day = to();
-    if (!day) {
-      return undefined;
+  // A jump positions the continuous journal without rewriting its filter.
+  const cursor = signal(initialDay(props.scope));
+  const rangeEnd = signal<string | undefined>(undefined);
+  const latest = () => rangeEnd() ?? current();
+  const bounded = () => !focus && (startDate() !== undefined || period() !== HISTORY_DAYS);
+  const windowStart = () => {
+    if (!current()) {
+      return "";
     }
-    if (focus) {
-      return day;
-    }
-    const earliest = current() ? shiftDay(current(), 1 - HISTORY_DAYS) : day;
-    const requested = startDate() ?? shiftDay(day, 1 - period());
-    if (requested < earliest) {
-      return earliest;
-    }
-    return requested;
+    const earliest = shiftDay(current(), 1 - HISTORY_DAYS);
+    const requested = startDate() ?? shiftDay(latest(), 1 - period());
+    // biome-ignore lint/complexity/useMathMinMax: ISO dates compare as strings.
+    return requested < earliest ? earliest : requested;
   };
+  const to = () => cursor() ?? latest();
+  const from = () => (focus ? to() : windowStart());
+  const dateRange = () =>
+    civilRange(
+      { from: windowStart(), to: latest() },
+      latest().slice(0, 4) !== current().slice(0, 4),
+    );
   const searchInput = signal("");
   const search = signal("");
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -119,7 +124,7 @@ function Timeline(props: {
   // Only the tab has a pinned title above its filters.
   const headerHeight = signal(props.scope.type === "tab" ? 48 : 0);
   const tabsHeight = signal(48);
-  const yearOpen = signal(false);
+  const browsedYear = signal<number | undefined>(undefined);
   const toolsOpen = signal(false);
   const weightsOnly = signal(false);
   const drafts = useInfiniteQuery<NaviExtension.PendingDraftsResult, NaviExtension.RecordRow>(
@@ -154,7 +159,7 @@ function Timeline(props: {
     (value) => value.page,
     () => "timeline",
   );
-  const filtered = () => !!search().trim() || !!money();
+  const filtered = () => !!search().trim() || !!money() || weightsOnly();
   type TimelineFilter = { kind: Kind; filtered: boolean; day?: string };
   const shown = computed(
     (last?: TimelineFilter): TimelineFilter =>
@@ -166,15 +171,19 @@ function Timeline(props: {
   function bindTop(node: ViewRef) {
     top = node;
   }
-  function returnToday() {
-    if (end()) {
-      selectionHaptic();
-    }
+  function clearRange() {
     startDate.set(undefined);
-    end.set(undefined);
+    rangeEnd.set(undefined);
+    period.set(HISTORY_DAYS);
+  }
+  function returnToStart() {
+    if (cursor()) {
+      selectionHaptic();
+      cursor.set(undefined);
+    }
     top?.reveal({ vertical: "start", animated: !reduceMotion() });
   }
-  type Anchor = { revision: number; extension: string; year?: boolean } & (
+  type Anchor = { revision: number; extension: string; year?: number } & (
     | { day: string; filter: Kind }
     | { day: null }
   );
@@ -193,16 +202,15 @@ function Timeline(props: {
         if (anchor.year) {
           filterOpen.set(false);
           rangeOpen.set(false);
-          yearOpen.set(true);
+          browsedYear.set(anchor.year);
           top?.reveal({ vertical: "start", animated: false });
           return;
         }
         batch(() => {
           if (anchor.day === null) {
-            startDate.set(undefined);
-            period.set(HISTORY_DAYS);
+            clearRange();
             rangeOpen.set(false);
-            end.set(undefined);
+            cursor.set(undefined);
           } else {
             kind.set(anchor.filter);
             move(anchor.day);
@@ -220,7 +228,10 @@ function Timeline(props: {
       money.set(value.money);
       period.set(value.period);
       startDate.set(value.start);
-      end.set(value.end);
+      if (!focus) {
+        rangeEnd.set(value.end);
+        cursor.set(undefined);
+      }
       rangeOpen.set(false);
       filterOpen.set(false);
     });
@@ -274,25 +285,17 @@ function Timeline(props: {
     if (startDate()) {
       results.push({
         key: "custom",
-        label: `${from()} – ${to()}`,
-        remove: () => {
-          startDate.set(undefined);
-          end.set(undefined);
-          period.set(HISTORY_DAYS);
-        },
+        label: dateRange(),
+        remove: clearRange,
       });
     } else if (period() !== HISTORY_DAYS) {
-      results.push({
-        key: "range",
-        label: tr("近 %{v} 天", { v: period() }),
-        remove: () => period.set(HISTORY_DAYS),
-      });
+      results.push({ key: "range", label: tr("近 %{v} 天", { v: period() }), remove: clearRange });
     }
-    if (end() && !focus && !startDate()) {
+    if (cursor() && !focus) {
       results.push({
         key: "day",
-        label: tr("截至 %{day}", { day: dateLabel(to() ?? "", current()).date }),
-        remove: () => end.set(undefined),
+        label: bounded() ? tr("完整区间") : tr("全部日期"),
+        remove: () => cursor.set(undefined),
       });
     }
     if (kind() === "weight" || kind() === "garmin") {
@@ -317,16 +320,15 @@ function Timeline(props: {
     }
     changeSearch("");
     search.set("");
-    startDate.set(undefined);
+    clearRange();
     money.set(undefined);
-    period.set(HISTORY_DAYS);
     rangeOpen.set(false);
     weightsOnly.set(false);
     if (kind() === "weight" || kind() === "garmin") {
       kind.set("body");
     }
     if (!focus) {
-      end.set(undefined);
+      cursor.set(undefined);
     }
   }
   // Warm tabs retain their scroll view and the List anchors its first visible
@@ -340,10 +342,7 @@ function Timeline(props: {
   }
   function move(day?: string | null) {
     if (day) {
-      if (!focus && startDate() && day < (startDate() ?? "")) {
-        startDate.set(day);
-      }
-      end.set(day);
+      cursor.set(day);
       toolsOpen.set(false);
       top?.reveal({ vertical: "start", animated: false });
     }
@@ -395,7 +394,11 @@ function Timeline(props: {
       : tr("AI 记录");
   function add() {
     const day = shown().day;
-    utility((focus || end()) && day ? { type: "new-entry-on", day } : { type: "new-entry" });
+    utility(
+      (focus || cursor() || rangeEnd()) && day
+        ? { type: "new-entry-on", day }
+        : { type: "new-entry" },
+    );
   }
   const quickExpense = () => (
     <Action
@@ -420,13 +423,19 @@ function Timeline(props: {
     />
   );
   function calendar() {
-    yearOpen.set(false);
-    const day = shown().day;
+    browsedYear.set(undefined);
+    const day = to();
     if (day) {
+      clearTimeout(searchTimer);
+      search.set(searchInput());
       utility({
         type: anchorError() ? "choose-day" : "choose-timeline-day",
         day,
-        filter: shown().kind,
+        filter: kind(),
+        within: bounded() ? { from: windowStart(), to: latest() } : undefined,
+        search: search().trim() || null,
+        weights_only: kind() === "body" && weightsOnly(),
+        money: money(),
       });
     }
   }
@@ -440,6 +449,8 @@ function Timeline(props: {
     query.total() === 0 &&
     shown().kind === "all" &&
     activeFilters().length === 0;
+  const emptyCursor = () =>
+    !focus && !!cursor() && !!query.data() && query.data()?.page.items[0]?.record.day !== cursor();
   const calendarButton = () => (
     <IconAction
       icon="calendar"
@@ -587,9 +598,17 @@ function Timeline(props: {
             {(item) => (
               <Action
                 label={item().label}
-                accessibilityLabel={[tr("清除筛选"), item().label].join(" · ")}
-                leading={<DesignIcon icon="close" size={14} tone="accent" />}
-                variant="tonal"
+                accessibilityLabel={
+                  item().key === "day" ? item().label : [tr("清除筛选"), item().label].join(" · ")
+                }
+                leading={
+                  <DesignIcon
+                    icon={item().key === "day" ? "calendar" : "close"}
+                    size={14}
+                    tone="accent"
+                  />
+                }
+                variant={item().key === "day" ? "inline" : "tonal"}
                 size="compact"
                 id={activeFilters().length === 1 ? "clear-record-filters" : `remove-${item().key}`}
                 feedback="selection"
@@ -597,7 +616,7 @@ function Timeline(props: {
               />
             )}
           </Each>
-          {activeFilters().length > 1 && (
+          {activeFilters().length > (bounded() && cursor() ? 2 : 1) && (
             <Action
               label={tr("重置")}
               accessibilityLabel={tr("清除筛选")}
@@ -669,15 +688,14 @@ function Timeline(props: {
                 columnGap: 6,
               }}
             >
-              {!focus && (end() || period() !== HISTORY_DAYS) && (
-                <Note>
-                  {end() && !startDate() && period() === HISTORY_DAYS
-                    ? tr("截至 %{day}", { day: dateLabel(end() ?? "", current()).date })
-                    : `${dateLabel(from() ?? "", current()).date} – ${dateLabel(to() ?? "", current()).date}`}
-                </Note>
-              )}
-              {end() && !focus && (
-                <Action label={tr("回到今天")} id="range-today" size="compact" run={returnToday} />
+              {bounded() && <Note>{dateRange()}</Note>}
+              {!!cursor() && !focus && (
+                <Action
+                  label={bounded() ? tr("完整区间") : tr("全部日期")}
+                  id="range-today"
+                  size="compact"
+                  run={() => cursor.set(undefined)}
+                />
               )}
               <Action
                 label={tr("清除筛选")}
@@ -692,7 +710,12 @@ function Timeline(props: {
       )}
       <If when={rangeOpen() && !!current()}>
         <FilterSheet
-          initial={{ period: period(), start: startDate(), end: end(), money: money() }}
+          initial={{
+            period: period(),
+            start: startDate(),
+            end: focus ? cursor() : rangeEnd(),
+            money: money(),
+          }}
           kind={kind()}
           focus={focus}
           today={current()}
@@ -703,42 +726,51 @@ function Timeline(props: {
           apply={applyFilters}
         />
       </If>
-      <If when={yearOpen() && !!current() && !!to()}>
-        <RecordYear
-          scope={props.scope}
-          active={props.active}
-          kind={kind()}
-          search={search()}
-          money={money()}
-          weightsOnly={kind() === "body" && weightsOnly()}
-          earliest={shiftDay(current(), 1 - HISTORY_DAYS)}
-          latest={current()}
-          selected={to() ?? current()}
-          close={() => yearOpen.set(false)}
-          onDay={(day) => {
-            yearOpen.set(false);
-            move(day);
-          }}
-        />
+      <If when={current() && to() ? browsedYear() : undefined}>
+        {(year) => (
+          <RecordYear
+            initialYear={year()}
+            scope={props.scope}
+            active={props.active}
+            kind={kind()}
+            search={search()}
+            money={money()}
+            weightsOnly={kind() === "body" && weightsOnly()}
+            earliest={windowStart()}
+            latest={latest()}
+            selected={to() ?? current()}
+            close={() => browsedYear.set(undefined)}
+            onDay={(day) => {
+              browsedYear.set(undefined);
+              move(day);
+            }}
+          />
+        )}
       </If>
       {!focus && <Drafts resource={drafts} run={props.run} />}
       {!query.previous() &&
         !query.error() &&
-        query.total() === 0 &&
-        (focus || pending() === 0 || shown().kind !== "all" || shown().filtered) && (
-          <View style={{ gap: 12, paddingVertical: 12 }}>
+        (emptyCursor() ||
+          (query.total() === 0 &&
+            (focus ||
+              pending() === 0 ||
+              shown().kind !== "all" ||
+              shown().filtered ||
+              bounded()))) && (
+          <View testID="records-empty-selection" style={{ gap: 8, paddingVertical: 12 }}>
+            {emptyCursor() && <DateTitle day={shown().day ?? ""} current={current()} />}
             {empty() ? (
               <DesignText variant="title">{tr("还没有记录")}</DesignText>
             ) : (
               <Note>
-                {!focus
+                {!focus && !emptyCursor()
                   ? tr("所选区间与筛选条件下没有记录。")
                   : shown().kind === "all" && !shown().filtered
                     ? tr("这一天还没有记录。")
                     : tr("此日期没有符合筛选的记录。")}
               </Note>
             )}
-            {focus && !shown().filtered && (
+            {(focus || emptyCursor()) && !shown().filtered && (
               <Row>
                 {quickExpense()}
                 <Action variant="inline" label={addLabel()} id="new-entry" run={add} />
@@ -764,9 +796,9 @@ function Timeline(props: {
         focus={focus}
         current={current}
         shown={shown}
-        end={end}
+        bounded={bounded()}
         clockError={clockError}
-        returnToday={returnToday}
+        returnToStart={returnToStart}
         pinnedHeight={headerHeight() + tabsHeight()}
       />
     </View>

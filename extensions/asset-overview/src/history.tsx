@@ -3,7 +3,7 @@ import { ChartRange } from "naviwealth-sdk/charts/range";
 import { ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
-import { civilDate } from "naviwealth-sdk/format";
+import { civilDate, civilRange } from "naviwealth-sdk/format";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
@@ -236,10 +236,7 @@ export function HistoryOverview(props: {
 }
 
 export function interval(from: string, to: string): string {
-  const end = civilDate(to, undefined, false, true);
-  return from === to
-    ? end
-    : `${civilDate(from, undefined, false, from.slice(0, 4) !== to.slice(0, 4))} – ${end}`;
+  return civilRange({ from, to }, true);
 }
 
 type HistoryData = NaviExtension.AssetHistoryResult;

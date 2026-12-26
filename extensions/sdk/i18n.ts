@@ -16,8 +16,21 @@
  * `%{name}` placeholders follow rust-i18n, and `tool/tests/extension-i18n`
  * checks every message has English with the same placeholders.
  */
-import { locale } from "nsh";
+import { locale, localeSettings } from "nsh";
 import { addTranslations, t } from "nsh/i18n";
+
+/** The same first weekday as the native date picker and Review engine. */
+export function sundayFirst() {
+  return (
+    !chinese() &&
+    /[-_]([a-z]{2}|[0-9]{3})\b/i.test(locale()) &&
+    localeSettings().firstDayOfWeek === 7
+  );
+}
+
+export function calendarColumn(day: string) {
+  return (new Date(`${day}T00:00:00Z`).getUTCDay() + (sundayFirst() ? 0 : 6)) % 7;
+}
 
 export type Messages = Readonly<Record<string, string>>;
 /** Placeholder values; null and undefined render as empty text. */

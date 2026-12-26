@@ -134,19 +134,6 @@ pub(crate) fn has_any_data() -> bool {
     weights().with(|w| !w.0.is_empty())
 }
 
-/// The entries of the `days` days ending on `day` (tracked).
-pub fn window(day: Day, days: i32) -> Vec<Weight> {
-    if days <= 0 {
-        return Vec::new();
-    }
-    let first = day.plus_days(1 - days);
-    weights().with(|w| {
-        let start = w.0.partition_point(|w| w.day < first);
-        let end = w.0.partition_point(|w| w.day <= day);
-        w.0[start..end].to_vec()
-    })
-}
-
 /// Keeps `kg` (rounded to 0.1) as `day`'s weight, replacing its entry.
 /// Refuses a weight outside the accepted range.
 pub fn set(day: Day, kg: f64) -> bool {

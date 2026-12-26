@@ -30,6 +30,18 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.press("text:Renewal service");
     await app.waitFor("id:extension-action-save-plan");
     await snap("confirm");
+    const due = "id:extension-action-bill-date";
+    await app.waitFor(due);
+    const previous = app.accessibility(due)?.label;
+    if (app.layout(due)?.clipped) await reveal(app, due, 240);
+    await app.press(due);
+    await app.waitFor("id:extension-action-confirm-bill-date");
+    expect(app.shows("task-sheet")).toBe(false);
+    expect(app.shows("id:plan-editor >> text:Yesterday")).toBe(false);
+    await app.press("id:plan-editor >> text:Tomorrow");
+    await app.back();
+    await app.waitFor(due);
+    expect(app.accessibility(due)?.label).toBe(previous);
     await app.press("id:extension-action-reserve-yes");
     app.onDialog((dialog) => {
       expect(dialog.title).toBe("Discard unsaved changes?");
@@ -87,7 +99,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     await reveal(app, charge, 310);
     await app.press(charge);
     await app.waitFor("id:extension-action-clear-flow");
+    expect(app.accessibility(charge)?.selected).toBe(true);
+    expect(app.layout("id:extension-action-clear-flow")!.y).toBeLessThan(
+      app.layout("id:extension-heatmap")!.y,
+    );
     await snap("calendar-selected");
+    await app.press(charge);
+    await app.waitFor("id:extension-action-clear-flow", { state: "gone" });
+    await app.press(charge);
+    await app.waitFor("id:extension-action-clear-flow");
     await app.press("id:extension-action-clear-flow");
     await app.waitFor("id:extension-action-clear-flow", { state: "gone" });
     await reveal(app, "id:extension-action-calendar", -310);

@@ -3,7 +3,8 @@ import type { NativePageProps } from "naviwealth-sdk/runtime";
 import { type NativeData, setPreference } from "naviwealth-sdk/storage";
 import {
   Action,
-  DateField,
+  ActionRow,
+  Calendar,
   DesignText,
   FocusBand,
   LineInput,
@@ -61,6 +62,9 @@ export function Editor(
   const amount = signal(bill ? decimal(bill.minor) : "");
   const cycle = signal<Cycle>(bill?.cycle ?? 1);
   const due = signal(bill?.due ?? data.today);
+  const proposed = signal<string | null>(null);
+  const choosingDate = () => proposed() !== null;
+  const backToPlan = () => proposed.set(null);
   const anchor = signal(bill?.anchor ?? Number(data.today.slice(8)));
   const problem = linkedSignal(() => {
     name();
@@ -193,28 +197,8 @@ export function Editor(
       reserve: kind() === "expense" && reserve(),
     });
   }
-  return (
-    <TaskSheet
-      id="plan-editor"
-      open
-      mode="editor"
-      title={title}
-      closeLabel={tr("取消")}
-      close={exit.cancel}
-      footer={
-        <View style={{ gap: 8 }}>
-          <If when={problem()}>{(message) => <Note error>{message()}</Note>}</If>
-          <Action
-            primary
-            feedback="none"
-            id="save-plan"
-            label={candidate ? tr("确认加入") : inactive ? tr("恢复计划") : tr("保存计划")}
-            disabled={!canSave()}
-            run={save}
-          />
-        </View>
-      }
-    >
+  const form = () => (
+    <>
       {!bill?.payee && (
         <Tabs
           label={tr("计划类型")}
@@ -347,15 +331,14 @@ export function Editor(
         onChange={(v) => cycle.set(Number(v) as Cycle)}
       />
       <View style={{ gap: 6 }}>
-        <Note>{tr("下次收付日")}</Note>
-        <DateField
-          testID="bill-date"
+        <ActionRow
+          id="bill-date"
           label={tr("下次收付日")}
-          value={due()}
-          earliest={data.today}
-          onChange={(date) => {
-            due.set(date);
-            anchor.set(Number(date.slice(8)));
+          value={billDate(due(), data.today)}
+          accessibilityLabel={[tr("下次收付日"), billDate(due(), data.today)].join(" · ")}
+          run={() => {
+            Keyboard.dismiss();
+            proposed.set(due());
           }}
         />
         <If when={due() < data.today}>
@@ -407,6 +390,58 @@ export function Editor(
             />
           </View>
         ))}
+    </>
+  );
+  return (
+    <TaskSheet
+      id="plan-editor"
+      open
+      mode={choosingDate() ? "compact" : "editor"}
+      step={choosingDate()}
+      title={choosingDate() ? tr("下次收付日") : title}
+      closeLabel={choosingDate() ? tr("返回") : tr("取消")}
+      close={choosingDate() ? backToPlan : exit.cancel}
+      footer={
+        <If
+          when={proposed()}
+          else={
+            <View style={{ gap: 8 }}>
+              <If when={problem()}>{(message) => <Note error>{message()}</Note>}</If>
+              <Action
+                primary
+                feedback="none"
+                id="save-plan"
+                label={candidate ? tr("确认加入") : inactive ? tr("恢复计划") : tr("保存计划")}
+                disabled={!canSave()}
+                run={save}
+              />
+            </View>
+          }
+        >
+          {(day) => (
+            <Action
+              primary
+              id="confirm-bill-date"
+              label={tr("选择 %{date}", { date: billDate(day(), data.today) })}
+              disabled={day() < data.today}
+              run={() => {
+                due.set(day());
+                anchor.set(Number(day().slice(8)));
+                backToPlan();
+              }}
+            />
+          )}
+        </If>
+      }
+    >
+      <If when={choosingDate()} else={form()}>
+        <Calendar
+          mode="day"
+          earliest={data.today}
+          value={proposed() ?? undefined}
+          onChange={proposed.set}
+        />
+      </If>
     </TaskSheet>
   );
 }

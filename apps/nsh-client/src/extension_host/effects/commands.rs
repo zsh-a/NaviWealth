@@ -91,13 +91,9 @@ pub(in crate::extension_host) fn command(
                     crate::features::extensions::ui::extension_surfaces::open_library()
                 }
                 RecordUtility::AllDays => nav::all_records(),
-                RecordUtility::ChooseDay { day, filter } => {
-                    crate::shell::records_jump::open(
-                        extension, scope, day, *filter, false, active,
-                    )?;
-                }
-                RecordUtility::ChooseTimelineDay { day, filter } => {
-                    crate::shell::records_jump::open(extension, scope, day, *filter, true, active)?;
+                RecordUtility::ChooseDay(calendar) | RecordUtility::ChooseTimelineDay(calendar) => {
+                    let timeline = matches!(target, RecordUtility::ChooseTimelineDay(_));
+                    crate::shell::records_jump::open(extension, scope, calendar, timeline, active)?;
                 }
             }
             Ok(())

@@ -33,10 +33,14 @@ test("Contributions and daily profit", async () => {
   await app.screenshot(".nsh/returns.png");
   await tap("id:extension-control-analysis-trend");
   await app.waitFor("id:trend-inspector");
-  await app.drag("id:trend-inspector", { x: -50, y: 0 });
+  // The week spans Nov 28 to Dec 5. Drag from the center to Dec 1,
+  // three of the seven intervals in, regardless of viewport width.
+  const trend = app.layout("id:trend-inspector")!;
+  await app.drag("id:trend-inspector", { x: trend.width * (3 / 7 - 0.5), y: 0 });
   await app.waitFor("id:extension-action-trend-reset");
   await tap("id:extension-control-analysis-performance");
   await app.waitFor("id:extension-action-performance-latest");
+  await app.waitFor("text:截至 2026年12月1日");
   await app.waitFor("text:+¥30.00");
   stable();
   await app.screenshot(".nsh/returns-historical.png");
@@ -59,8 +63,14 @@ test("Contributions and daily profit", async () => {
   await app.screenshot(".nsh/contributors.png");
   await tap("id:extension-action-returns-days");
   await app.waitFor("id:profit-selected");
+  const start = app.layout("id:extension-action-profit-2026-11-29")!;
+  const end = "id:extension-action-profit-2026-12-05";
+  expect(app.layout(end)!.y).toBe(start.y);
+  const width = app.layout(end)!.width;
   await tap("id:extension-action-profit-2026-12-04");
   await app.waitFor("text:12月4日");
+  expect(app.layout(end)!.width).toBe(width);
+  expect(app.layout("id:profit-selected")!.y).toBeLessThan(start.y);
   await app.screenshot(".nsh/profit.png");
   const month = "id:extension-control-history-period-month";
   await tap(month);

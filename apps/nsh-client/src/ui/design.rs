@@ -352,7 +352,7 @@ pub fn DesignGlyph(props: DesignGlyphProps) -> impl IntoElement {
 }
 
 /// A date field for extension forms: the trigger shows the localized day and
-/// opens the app's one native date sheet (Today/Yesterday, record limits,
+/// opens the app's native date sheet (contextual shortcuts, date limits,
 /// keyboard calendar). `immediate` is for choosing which day to look at;
 /// leave it off for a date that is saved, which keeps explicit confirmation.
 #[derive(Clone, PartialEq, Props)]
@@ -379,6 +379,7 @@ pub enum DesignDateFieldEvent {
     Change(String),
 }
 
+/// A localized field backed by the shared calendar.
 #[component]
 pub fn DesignDateField(
     props: DesignDateFieldProps,

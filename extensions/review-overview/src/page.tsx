@@ -13,7 +13,7 @@ import { Overview } from "./overview";
 import { ID, type PageProps } from "./page-types";
 import { PeriodSwitch } from "./period";
 import { ReadingPage } from "./reading";
-import { DEFAULT_SELECTION, detail } from "./selection";
+import { DEFAULT_SELECTION, detail, reviewCalendar } from "./selection";
 import { Label, PageStack } from "./ui";
 
 export function Page(props: NativePageProps) {
@@ -31,17 +31,20 @@ export function Page(props: NativePageProps) {
     );
   };
   const feature = detail(props.scope);
+  const initial = feature?.selection ?? DEFAULT_SELECTION;
+  const calendar = reviewCalendar(initial, feature && "day" in feature ? (feature.day ?? "") : "");
   const page: PageProps = {
     get scope() {
       return props.scope;
     },
-    selection: feature?.selection ?? DEFAULT_SELECTION,
+    selection: initial,
+    calendar,
     run,
     contributions: (selection) => (
       <Contribution kind="review" extension={ID} scope={props.scope} selection={selection} />
     ),
   };
-  const selection = signal(page.selection);
+  const { selection } = calendar;
   const headerSwitch = () => props.scope.type === "tab" && windowSize().width / fontScale() >= 340;
   const content = () => {
     switch (feature?.route) {
@@ -72,7 +75,6 @@ export function Page(props: NativePageProps) {
             {...page}
             active={props.active}
             selection={selection()}
-            onChange={selection.set}
             headerSwitch={headerSwitch()}
           />
         );
@@ -98,7 +100,7 @@ export function Page(props: NativePageProps) {
       tab="review"
       control={
         <>
-          {headerSwitch() && <PeriodSwitch selection={selection()} onChange={selection.set} />}
+          {headerSwitch() && <PeriodSwitch calendar={calendar} />}
           <DesignReviewTools />
         </>
       }

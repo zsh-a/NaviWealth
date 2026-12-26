@@ -40,6 +40,7 @@ fn native(registry: &mut Registry) {
         .register::<shell::notices::DesignReviewTools>()
         .register::<features::goals::ui::entry::DesignGoalAction>()
         .register::<features::goals::ui::entry::DesignAllocationGoals>()
+        .register::<ui::date_picker::DesignCalendar>()
         .register::<ui::design::DesignDateField>()
         .module::<ui::design::Design>()
         .module::<crate::extension_host::bridge::hardware::Hardware>()

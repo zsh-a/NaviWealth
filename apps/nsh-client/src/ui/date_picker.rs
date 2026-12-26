@@ -1,55 +1,85 @@
-//! One local-date chooser for draft edits, profile dates and record search.
-//! The month grid is NSH's own unstyled `Calendar` (keyboard navigation,
-//! month and year views, ISO-dated day labels for screen readers); this module
-//! draws its items in the app's tokens and owns limits, marks and confirmation.
-//! Browsing and pressing days only change the picker; confirmation is the
-//! single boundary at which its caller receives a date. A navigation-only
-//! chooser ([`Limits::immediate`]) writes nothing, so pressing an enabled day
-//! there is itself the confirmation.
+//! One date chooser for saved fields, drafts and navigation. The calendar
+//! owns browsing only; callers decide whether a choice needs confirmation.
+mod editor;
+mod grid;
+
+pub(crate) use editor::DateStep;
 
 use std::{collections::BTreeSet, rc::Rc};
 
-use chrono::{Datelike, NaiveDate};
-use nsh_base::{CalendarEntry, CalendarItemKind, CalendarMonth, Date, Matcher, YearRange};
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::{LinkedSignal, linked_signal},
+    prelude::*,
+};
 
 use crate::{
     i18n::{catalog::copy, s},
     infrastructure::clock,
     ui::{Btn, Icon, Type, Typo, color, icon},
 };
-use navi_health::{meal::Day, review::WeekStart};
+use navi_health::meal::Day;
 
-const CELL: f32 = 44.0;
+pub(crate) use grid::DesignCalendar;
 
-/// The selected day, plus the month shown while nothing is selected. A
-/// selected value always turns the calendar to its own month.
+/// Browsing a month or a year never changes the day in the field.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Viewport {
+    anchor: Day,
+    page: grid::Page,
+}
+
+impl Viewport {
+    fn days(anchor: Day) -> Self {
+        Self {
+            anchor,
+            page: grid::Page::Days,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Picker {
-    anchor: Signal<Day>,
-    selected: Signal<Option<Day>>,
+    viewport: LinkedSignal<Viewport>,
+    selected: LinkedSignal<Option<Day>>,
 }
 
 impl Picker {
     pub fn new(value: Option<Day>, anchor: Day) -> Self {
+        Self::seeded(move || (value, anchor))
+    }
+
+    /// Retained editors take a fresh snapshot on entry. A cancelled draft
+    /// must not reappear when the field still contains the very same day.
+    pub fn draft(
+        active: impl Fn() -> bool + 'static,
+        read: impl Fn() -> Option<Day> + Copy + 'static,
+    ) -> Self {
+        let active = computed(active);
+        Self::seeded(move || {
+            active.get();
+            untracked(|| (read(), clock::today()))
+        })
+    }
+
+    fn seeded(seed: impl Fn() -> (Option<Day>, Day) + Copy + 'static) -> Self {
         Self {
-            anchor: signal(value.unwrap_or(anchor)),
-            selected: signal(value),
+            viewport: linked_signal(move || {
+                let (value, anchor) = seed();
+                Viewport::days(value.unwrap_or(anchor))
+            }),
+            selected: linked_signal(move || seed().0),
         }
     }
 
     pub fn reset(self, value: Option<Day>, anchor: Day) {
         batch(|| {
             self.selected.set(value);
-            self.anchor.set(value.unwrap_or(anchor));
+            self.viewport.set(Viewport::days(value.unwrap_or(anchor)));
         });
     }
 
-    fn select(self, day: Day) {
-        if self.selected.get_untracked() != Some(day) {
-            super::haptics::selection();
-        }
-        self.reset(Some(day), day);
+    pub fn start_with_year(self) {
+        self.viewport.update(|view| view.page = grid::Page::Years);
     }
 }
 
@@ -58,13 +88,11 @@ pub struct Limits {
     pub earliest: Option<Day>,
     pub latest: Option<Day>,
     pub no_future: bool,
-    pub year_nav: bool,
+    pub include_year: bool,
     pub quick: bool,
     /// Return from an exact-day view to the whole journal (navigation only).
     pub all_days: Option<Rc<dyn Fn()>>,
-    pub year_activity: Option<Rc<dyn Fn()>>,
-    /// A caller's additional domain restriction (e.g. actual completed age).
-    pub allowed: Option<Rc<dyn Fn(Day) -> bool>>,
+    pub year_activity: Option<Rc<dyn Fn(i16)>>,
     /// Navigation only: pressing an enabled day goes there at once and the
     /// sheet has no confirmation footer. Never set it for a date that is saved.
     pub immediate: bool,
@@ -83,34 +111,18 @@ impl Limits {
     }
 
     fn accepts(&self, day: Day) -> bool {
-        self.earliest.is_none_or(|min| day >= min)
-            && self.last().is_none_or(|max| day <= max)
-            && self.allowed.as_ref().is_none_or(|allowed| allowed(day))
+        self.earliest.is_none_or(|min| day >= min) && self.last().is_none_or(|max| day <= max)
     }
 
-    /// The calendar's year view pages only through years with a choosable day.
-    fn years(&self) -> Option<YearRange> {
-        let first = self.earliest?.0.year();
-        let last = self.last()?.0.year();
-        Some(YearRange::new(i32::from(first), i32::from(last) + 1))
+    fn clamp(&self, mut day: Day) -> Day {
+        if let Some(min) = self.earliest {
+            day = day.max(min);
+        }
+        if let Some(max) = self.last() {
+            day = day.min(max);
+        }
+        day
     }
-}
-
-fn naive(day: Day) -> NaiveDate {
-    NaiveDate::from_ymd_opt(
-        i32::from(day.0.year()),
-        day.0.month() as u32,
-        day.0.day() as u32,
-    )
-    .expect("a civil date is a valid chrono date")
-}
-
-fn civil(date: NaiveDate) -> Day {
-    Day(jiff::civil::date(
-        date.year() as i16,
-        date.month() as i8,
-        date.day() as i8,
-    ))
 }
 
 fn confirm_label(day: Day, include_year: bool) -> String {
@@ -159,12 +171,7 @@ impl DraftPicker {
         latest: Option<Day>,
         active: impl Fn() -> bool + 'static,
     ) -> Self {
-        let state = Picker::new(day.get_untracked().parse().ok(), clock::today());
-        effect(move || {
-            if active() {
-                state.reset(day.get_untracked().parse().ok(), untracked(clock::today));
-            }
-        });
+        let state = Picker::draft(active, move || day.get().parse().ok());
         Self {
             state,
             day,
@@ -283,6 +290,14 @@ pub(crate) fn field(
             open.set(true);
         });
     };
+    field_button(label, value, choose)
+}
+
+fn field_button(
+    label: impl Fn() -> SharedString + Copy + 'static,
+    value: impl Fn() -> Option<Day> + Copy + 'static,
+    choose: impl Fn() + 'static,
+) -> impl IntoElement {
     let shown = move || {
         value()
             .map(|day| {
@@ -356,71 +371,117 @@ fn body(
     pick: Option<Rc<dyn Fn(Day)>>,
 ) -> impl IntoElement {
     let limits = Rc::new(limits);
-    let quick_pick = pick.clone();
-    let quick_limits = limits.clone();
-    let grid_limits = limits.clone();
-    view()
-        .gap_3()
-        .child(limits.quick.then(|| {
-            dynamic(move || {
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(quick_days(state, &quick_limits, quick_pick.clone()))
-                    .child(quick_limits.year_activity.clone().map(|show| {
-                        Btn::ghost()
-                            .size(crate::ui::Size::Small)
-                            .label(|| copy("Year heatmap", "年度热力图").into())
-                            .on_press(move || show())
-                            .test_id("extension-action-year-overview")
-                    }))
-                    .child(quick_limits.all_days.clone().map(|show| {
-                        Btn::ghost()
-                            .size(crate::ui::Size::Small)
-                            .label(|| s().all_days.into())
-                            .on_press(move || show())
-                            .test_id("extension-action-all-days")
-                    }))
-                    .into_element()
-            })
-        }))
-        .child(month_grid(state, grid_limits, marks, pick))
+    let choose = stored(Rc::new(move |day| {
+        state.reset(Some(day), day);
+        if let Some(pick) = &pick {
+            pick(day);
+        }
+    }) as Rc<dyn Fn(Day)>);
+    grid::Grid::single(state, limits, marks, choose).render()
 }
 
-fn quick_days(state: Picker, limits: &Limits, pick: Option<Rc<dyn Fn(Day)>>) -> impl IntoElement {
+fn shortcuts(
+    limits: Rc<Limits>,
+    viewport: LinkedSignal<Viewport>,
+    selected: Memo<Option<(Day, Day)>>,
+    choose: Stored<Rc<dyn Fn(Day)>>,
+) -> Option<AnyElement> {
+    if !limits.quick {
+        return None;
+    }
     let today = clock::today();
-    let days = [(today, s().today), (today.plus_days(-1), s().yesterday)];
-    let options = days
-        .iter()
-        .map(|&(day, label)| crate::ui::segmented::DesignOption {
-            label: label.into(),
-            disabled: !limits.accepts(day),
-            ..Default::default()
-        })
+    let yesterday = today.plus_days(-1);
+    let tomorrow = today.plus_days(1);
+    let shortcuts = [
+        (today, s().today),
+        if limits.accepts(yesterday) {
+            (yesterday, s().yesterday)
+        } else {
+            (tomorrow, copy("Tomorrow", "明天"))
+        },
+    ];
+    let days: Vec<_> = shortcuts
+        .into_iter()
+        .filter(|(day, _)| limits.accepts(*day))
         .collect();
-    let days = days.map(|(day, _)| day);
-    let pick = stored(pick);
-    view()
-        .w(px(168.0))
-        .child(crate::ui::segmented::optional_segments(
-            options,
-            move || {
-                days.iter()
-                    .position(|&day| state.selected.get() == Some(day))
-            },
-            move |i| {
-                state.select(days[i]);
-                if let Some(pick) = pick.with(|p| p.clone()) {
-                    pick(days[i]);
-                }
-            },
-        ))
+    let pick = move |day| {
+        viewport.set(Viewport::days(day));
+        choose.with(|f| f(day));
+    };
+    let choices = match days.as_slice() {
+        [] => None,
+        &[(day, label)] => Some(
+            Btn::ghost()
+                .size(super::Size::Small)
+                .label(move || label.into())
+                .on_press(move || pick(day))
+                .into_element(),
+        ),
+        _ => {
+            let options = days
+                .iter()
+                .map(|&(_, label)| super::segmented::DesignOption {
+                    label: label.into(),
+                    ..Default::default()
+                })
+                .collect();
+            let days = [days[0].0, days[1].0];
+            Some(
+                view()
+                    .w(px(168.0))
+                    .min_w(px(128.0))
+                    .flex_shrink(1.0)
+                    .child(super::segmented::optional_segments(
+                        options,
+                        move || {
+                            let view = viewport.get();
+                            days.iter().position(|&day| {
+                                view.page == grid::Page::Days
+                                    && selected.get() == Some((day, day))
+                                    && day.0.first_of_month() == view.anchor.0.first_of_month()
+                            })
+                        },
+                        move |i| pick(days[i]),
+                    ))
+                    .into_element(),
+            )
+        }
+    };
+    let link = limits
+        .year_activity
+        .clone()
+        .map(|show| {
+            Btn::ghost()
+                .size(super::Size::Small)
+                .label(|| copy("Year heatmap", "年度热力图").into())
+                .on_press(move || show(viewport.get_untracked().anchor.0.year()))
+                .test_id("extension-action-year-overview")
+                .into_element()
+        })
+        .or_else(|| {
+            limits.all_days.clone().map(|show| {
+                Btn::ghost()
+                    .size(super::Size::Small)
+                    .label(|| s().all_days.into())
+                    .on_press(move || show())
+                    .test_id("extension-action-all-days")
+                    .into_element()
+            })
+        });
+    (choices.is_some() || link.is_some()).then(|| {
+        view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(choices)
+            .child(link)
+            .into_element()
+    })
 }
 
 fn actions(state: Picker, limits: Limits, confirm: impl Fn(Day) + 'static) -> impl IntoElement {
-    let include_year = limits.year_nav;
+    let include_year = limits.include_year;
     let confirm_limits = limits.clone();
     let disabled_limits = limits;
     view().child(
@@ -448,239 +509,6 @@ fn actions(state: Picker, limits: Limits, confirm: impl Fn(Day) + 'static) -> im
     )
 }
 
-/// NSH's `Calendar` with the app's tokens. The calendar owns month and year
-/// navigation, keyboard focus and each day's ISO label; this draws every
-/// item from what it is and the app's own selection, limits and marks.
-fn month_grid(
-    state: Picker,
-    limits: Rc<Limits>,
-    marks: Option<Memo<BTreeSet<Day>>>,
-    pick: Option<Rc<dyn Fn(Day)>>,
-) -> impl IntoElement {
-    let matcher_limits = limits.clone();
-    let change_limits = limits.clone();
-    let mut grid = nsh_base::calendar()
-        .first_day_of_week(match s().week_start() {
-            WeekStart::Monday => 1,
-            WeekStart::Sunday => 0,
-        })
-        .value(move || Date::Single(state.selected.get().map(naive)))
-        .default_month(CalendarMonth(naive(state.anchor.get_untracked())))
-        .disabled_matcher(Matcher::Custom(Rc::new(move |date: &NaiveDate| {
-            !matcher_limits.accepts(civil(*date))
-        })))
-        .previous_accessibility_label(s().previous_month)
-        .next_accessibility_label(s().next_month)
-        .header_class("flex-row items-center justify-between")
-        .item_class(
-            "items-center justify-center rounded-full disabled:opacity-35 focus-visible:outline-2",
-        )
-        .render_item(move |entry: &CalendarEntry| item(entry, state, marks))
-        .on_change(move |value: &Date| {
-            let Date::Single(Some(date)) = *value else {
-                return;
-            };
-            let day = civil(date);
-            if !change_limits.accepts(day) {
-                return;
-            }
-            state.select(day);
-            if let Some(pick) = &pick {
-                pick(day);
-            }
-        });
-    if let Some(years) = limits.years() {
-        grid = grid.year_range(years);
-    }
-    grid
-}
-
-fn item(entry: &CalendarEntry, state: Picker, marks: Option<Memo<BTreeSet<Day>>>) -> AnyElement {
-    let label = |value: String, role: Type| {
-        view()
-            .min_h(px(CELL))
-            .px_2()
-            .items_center()
-            .justify_center()
-            .child(
-                text(value)
-                    .typo(role)
-                    .tabular_nums()
-                    .number_of_lines(1)
-                    .text_color(color::ink()),
-            )
-            .into_element()
-    };
-    match entry.kind {
-        CalendarItemKind::Previous | CalendarItemKind::Next => view()
-            .size(px(CELL))
-            .items_center()
-            .justify_center()
-            .child(icon(
-                if entry.kind == CalendarItemKind::Previous {
-                    Icon::ChevronLeft
-                } else {
-                    Icon::ChevronRight
-                },
-                20.0,
-                color::ink(),
-            ))
-            .into_element(),
-        CalendarItemKind::MonthToggle => label(month_label(entry.value), Type::Headline),
-        CalendarItemKind::YearToggle => label(year_label(entry.value), Type::Headline),
-        // The month and year views mark the selected date's month and year
-        // (or the month the picker opened on), in the same accent as a day.
-        CalendarItemKind::Month => {
-            let (year, month) = (entry.year, entry.value);
-            choice(month_label(month), move || {
-                let day = state.selected.get().unwrap_or_else(|| state.anchor.get());
-                i32::from(day.0.year()) == year && i32::from(day.0.month()) == month
-            })
-        }
-        CalendarItemKind::Year => {
-            let year = entry.value;
-            choice(year.to_string(), move || {
-                let day = state.selected.get().unwrap_or_else(|| state.anchor.get());
-                i32::from(day.0.year()) == year
-            })
-        }
-        CalendarItemKind::Weekday => {
-            // `value` counts from Sunday; 2026-11-01 was a Sunday.
-            let day = Day(jiff::civil::date(2026, 11, 1)).plus_days(entry.value);
-            text(s().weekday_short(day))
-                .min_h(px(24.0))
-                .text_center()
-                .number_of_lines(1)
-                .typo(Type::Caption)
-                .text_color(color::muted())
-                .into_element()
-        }
-        CalendarItemKind::Day => {
-            let Some(day) = entry
-                .date
-                .as_deref()
-                .and_then(|iso| iso.parse::<Day>().ok())
-            else {
-                return view().into_element();
-            };
-            day_item(day, entry.today, entry.outside, state, marks)
-        }
-    }
-}
-
-fn choice(value: String, current: impl Fn() -> bool + Copy + 'static) -> AnyElement {
-    view()
-        .min_h(px(CELL))
-        .px_3()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(move || {
-            if current() {
-                color::action()
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        })
-        .child(
-            text(value)
-                .typo(Type::Body)
-                .tabular_nums()
-                .number_of_lines(1)
-                .style_when(current, |s| s.font_weight(FontWeight::SEMIBOLD))
-                .text_color(move || {
-                    if current() {
-                        color::on_action()
-                    } else {
-                        color::ink()
-                    }
-                }),
-        )
-        .into_element()
-}
-
-fn month_label(month: i32) -> String {
-    let date = jiff::civil::date(2026, month.clamp(1, 12) as i8, 1);
-    if s().lang == navi_health::recognition::Lang::Zh {
-        format!("{month}月")
-    } else {
-        date.strftime("%B").to_string()
-    }
-}
-
-fn year_label(year: i32) -> String {
-    if s().lang == navi_health::recognition::Lang::Zh {
-        format!("{year}年")
-    } else {
-        year.to_string()
-    }
-}
-
-fn day_item(
-    day: Day,
-    today: bool,
-    outside: bool,
-    state: Picker,
-    marks: Option<Memo<BTreeSet<Day>>>,
-) -> AnyElement {
-    let selected = move || state.selected.get() == Some(day);
-    let marked = move || marks.is_some_and(|marks| marks.with(|set| set.contains(&day)));
-    let ink = move || {
-        if selected() {
-            color::on_action()
-        } else if outside {
-            color::faint()
-        } else if today {
-            color::accent_ink()
-        } else {
-            color::ink()
-        }
-    };
-    view()
-        .test_id(&format!("date-{day}"))
-        .w(px(CELL))
-        .h(px(CELL))
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(move || {
-            if selected() {
-                color::action()
-            } else {
-                AdaptiveColor::TRANSPARENT
-            }
-        })
-        .child(
-            text(day.0.day().to_string())
-                .typo(Type::Body)
-                .tabular_nums()
-                .style_when(
-                    move || selected() || today,
-                    |s| s.font_weight(FontWeight::SEMIBOLD),
-                )
-                .text_color(ink),
-        )
-        // Screen readers hear the calendar's ISO day label; the record mark
-        // is visual, and its own test id exists only while it is shown.
-        .child(dynamic(move || {
-            let dot = view().size(px(4.0)).rounded_full();
-            Some(if marked() && !outside {
-                dot.test_id(&format!("date-mark-{day}"))
-                    .bg(move || {
-                        if selected() {
-                            color::on_action()
-                        } else {
-                            color::muted()
-                        }
-                    })
-                    .into_element()
-            } else {
-                dot.into_element()
-            })
-        }))
-        .into_element()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -697,7 +525,7 @@ mod tests {
         let limits = Limits {
             earliest: Some(day("2019-01-01")),
             latest: Some(day("2020-11-04")),
-            year_nav: true,
+            include_year: true,
             ..Default::default()
         };
         view()
@@ -727,7 +555,7 @@ mod tests {
                 state,
                 Limits {
                     quick: true,
-                    year_nav: true,
+                    include_year: true,
                     ..Default::default()
                 },
                 Some(computed(|| BTreeSet::from([day("2020-11-03")]))),
@@ -758,17 +586,15 @@ mod tests {
     }
 
     #[test]
-    fn calendar_dates_convert_exactly_and_years_follow_limits() {
-        for value in ["2020-02-29", "2019-01-01", "2026-12-31"] {
-            assert_eq!(civil(naive(day(value))), day(value));
-        }
+    fn initial_page_stays_inside_the_available_days() {
         let limits = Limits {
             earliest: Some(day("2019-01-01")),
             latest: Some(day("2020-11-04")),
             ..Default::default()
         };
-        assert_eq!(limits.years(), Some(YearRange::new(2019, 2021)));
-        assert_eq!(Limits::default().years(), None);
+        assert_eq!(limits.clamp(day("2018-12-01")), day("2019-01-01"));
+        assert_eq!(limits.clamp(day("2020-02-29")), day("2020-02-29"));
+        assert_eq!(limits.clamp(day("2026-01-01")), day("2020-11-04"));
     }
 
     #[test]
@@ -782,16 +608,44 @@ mod tests {
         assert!(!app.screen().enabled("label:2020-11-05")?);
         assert!(app.screen().matches("id:date-mark-2020-11-02")?);
         assert!(!app.screen().matches("id:date-mark-2020-11-03")?);
+        assert!(app.screen().matches("label:November 2020 · Choose month")?);
         let bounds = app.screen().layout("id:date-2020-11-02")?.unwrap().bounds;
         assert!(bounds.size.height.0 >= 44.0 && bounds.size.width.0 >= 44.0);
         app.press("id:date-2020-11-02")?;
         app.wait_for("text:Choose Nov 2, 2020")?;
         assert!(app.screen().matches("text:Accepted None")?);
-        // The year view pages only through the limited years.
-        app.press("text:2020")?;
+        // The latest month is a real endpoint. Turning a five/six-week page
+        // leaves the heading under the same finger and the draft untouched.
+        assert!(!app.screen().enabled("label:Next month")?);
+        let y = app
+            .screen()
+            .layout("id:calendar-heading")?
+            .unwrap()
+            .bounds
+            .origin
+            .y;
+        app.press("label:Previous month")?;
+        app.wait_for("id:date-2020-10-02")?;
+        assert_eq!(
+            app.screen()
+                .layout("id:calendar-heading")?
+                .unwrap()
+                .bounds
+                .origin
+                .y,
+            y
+        );
+        app.press("label:Next month")?;
+        app.wait_for("id:date-2020-11-02")?;
+        app.press("id:calendar-heading")?;
+        app.wait_for("id:month-2020-11")?;
+        assert!(!app.screen().enabled("id:month-2020-12")?);
+        app.press("id:calendar-heading")?;
         app.wait_for("text:2019")?;
         assert!(!app.screen().matches("text:2021")?);
-        app.press("text:2019")?;
+        app.press("id:year-2019")?;
+        app.wait_for("id:month-2019-11")?;
+        app.press("id:month-2019-11")?;
         app.wait_for("id:date-2019-11-01")?;
         app.press("id:date-2019-11-01")?;
         app.press("text:Choose Nov 1, 2019")?;

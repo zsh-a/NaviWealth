@@ -2,8 +2,6 @@
 export const en: Readonly<Record<string, string>> = {
   // 选择期间
   "1hnp5r8": "Choose period",
-  // 按日期跳转
-  "1rb62cb": "Jump to date",
   // 回到本期
   l48zs6: "Back to period",
   // 已记录
@@ -36,8 +34,6 @@ export const en: Readonly<Record<string, string>> = {
   "1cqzbd0": "Days with recovery data: %{measured_days} this period / %{measured_days1} previous.",
   // 本期没有饮食或体重记录。
   fysqlw: "No meal or weight records this period.",
-  // 月度摄入日历
-  fxrbyz: "Monthly intake calendar",
   // 前期完整区间：%{v}
   "13n6nyu": "Full previous period: %{v}",
   // 饮食与摄入
@@ -596,4 +592,16 @@ export const en: Readonly<Record<string, string>> = {
   "1wox93m": "Calorie goal",
   // 热量目标 %{v}
   "1i2grtz": "Calorie goal %{v}",
+  // 未记饮食
+  "1gej2vg": "No meals logged",
+  // 已记体重
+  iwvjaj: "Weight recorded",
+  // 选择月份
+  "1fibx80": "Choose month",
+  // 关闭
+  g0fanx: "Close",
+  // 选择一周
+  "1csgyiv": "Choose week",
+  // 本周
+  b16qhl: "This week",
 };

@@ -476,7 +476,8 @@ impl Strings {
         match today.days_since(day) {
             0 => self.today.to_owned(),
             1 => self.yesterday.to_owned(),
-            _ => self.long_date(day),
+            _ if day.0.year() != today.0.year() => self.axis_date(day, true),
+            _ => self.short_date(day),
         }
     }
 
@@ -553,9 +554,11 @@ mod tests {
         assert_eq!(zh.long_date(today), "11月12日 星期四");
         assert_eq!(en.day_title(today, today), "Today");
         assert_eq!(zh.day_title(today.plus_days(-1), today), "昨天");
+        assert_eq!(en.day_title(today.plus_days(-3), today), "Mon, Nov 9");
+        assert_eq!(zh.day_title(today.plus_days(-3), today), "11月9日 周一");
         assert_eq!(
-            en.day_title(today.plus_days(-3), today),
-            "Monday, November 9"
+            zh.day_title("2025-02-03".parse().unwrap(), today),
+            "2025年2月3日"
         );
     }
 }

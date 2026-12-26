@@ -1,5 +1,8 @@
 import { shiftDay } from "naviwealth-sdk/dates";
+import { calendarColumn } from "naviwealth-sdk/i18n";
+import { useDay } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
+import { batch, computed, signal } from "nsh";
 import { tr } from "./i18n";
 export const MAX_BACK = 120;
 export type Selection = NaviExtension.ReviewSelection;
@@ -120,31 +123,90 @@ export function periodLabel(selection: Selection): string {
       : tr("前 %{back} 月", { back: selection.back });
 }
 
-/** Month containing the actual ending day of the selected week. */
-export function monthBack(today: string, end: string): number {
+function monthBack(today: string, day: string): number {
   return (
-    (Number(today.slice(0, 4)) - Number(end.slice(0, 4))) * 12 +
+    (Number(today.slice(0, 4)) - Number(day.slice(0, 4))) * 12 +
     Number(today.slice(5, 7)) -
-    Number(end.slice(5, 7))
+    Number(day.slice(5, 7))
   );
 }
 
-// Anchor jumps to the host's actual period start (including its week start),
-// not the device clock or a guessed Monday. Month starts are always day one.
-export function periodJump(selection: Selection, first: string) {
-  const { period, back } = selection;
-  if (period === "week") {
-    const start = shiftDay(first, back * 7);
-    return {
-      earliest: shiftDay(start, -MAX_BACK * 7),
-      offset: (day: string) =>
-        -Math.floor((Date.parse(day) - Date.parse(start)) / (7 * 86_400_000)),
-    };
+function monthStart(today: string, back: number) {
+  const date = new Date(`${today.slice(0, 7)}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() - back);
+  return date.toISOString().slice(0, 10);
+}
+
+// Week and month offsets are different coordinates. Preserve a civil date
+// across switches, even when a week spans two months or a year boundary.
+export function reviewCalendar(initial: Selection, seed = "") {
+  const { day: today } = useDay();
+  const selection = signal(initial);
+  const inspected = signal(seed);
+  const week = () => shiftDay(today(), -calendarColumn(today()));
+  const offset = (period: Selection["period"], day: string) =>
+    period === "month"
+      ? monthBack(today(), day)
+      : -Math.floor((Date.parse(day) - Date.parse(week())) / (7 * 86_400_000));
+  const earliest = () =>
+    selection().period === "month"
+      ? monthStart(today(), MAX_BACK)
+      : shiftDay(week(), -MAX_BACK * 7);
+  const anchor = computed(() => {
+    if (!today()) {
+      return "";
+    }
+    const { period, back } = selection();
+    if (inspected() && offset(period, inspected()) === back) {
+      return inspected();
+    }
+    if (back === 0) {
+      return today();
+    }
+    return period === "month"
+      ? shiftDay(monthStart(today(), back - 1), -1)
+      : shiftDay(week(), -7 * (back - 1) - 1);
+  });
+  function jump(back: number, day = "") {
+    if (back < 0 || back > MAX_BACK) {
+      return false;
+    }
+    const changed = back !== selection().back;
+    batch(() => {
+      if (changed || day) {
+        inspected.set(day);
+      }
+      if (changed) {
+        selection.set({ ...selection(), back });
+      }
+    });
+    return changed;
   }
-  const earliest = new Date(first);
-  earliest.setUTCMonth(earliest.getUTCMonth() + back - MAX_BACK);
+  const available = (period: Selection["period"]) =>
+    !!anchor() && offset(period, anchor()) <= MAX_BACK;
+  function changePeriod(period: Selection["period"]) {
+    if (!available(period)) {
+      return;
+    }
+    const day = anchor();
+    batch(() => {
+      inspected.set(day);
+      selection.set({ ...selection(), period, back: offset(period, day) });
+    });
+  }
   return {
-    earliest: earliest.toISOString().slice(0, 10),
-    offset: (day: string) => back + monthBack(first, day),
+    selection,
+    today,
+    earliest,
+    available,
+    changePeriod,
+    jump,
+    inspected,
+    pick: (day: string) => {
+      const period = selection().period;
+      jump(offset(period, day), period === "week" ? day : "");
+    },
   };
 }
+
+export type ReviewCalendar = ReturnType<typeof reviewCalendar>;

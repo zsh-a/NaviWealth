@@ -41,9 +41,13 @@ test("The year view opens a recorded day without loading a year of rows", async 
   const action = (id: string) => `id:extension-action-${id}`;
   await app.press(action("open-calendar"));
   await app.waitFor(action("year-overview"));
+  // Opening the year grid follows the month being browsed, without
+  // replacing the actual journal cursor until a day is picked.
+  await app.press("id:calendar-heading");
+  await app.press("label:Previous year");
+  await app.waitFor("id:month-2025-12");
   await app.press(action("year-overview"));
   await app.waitFor(action("year-month-2"));
-  await app.press(action("previous-year"));
   await app.waitFor("text:2025");
   await app.press(action("next-year"));
   await app.waitFor("text:2026");
@@ -51,10 +55,113 @@ test("The year view opens a recorded day without loading a year of rows", async 
   await app.press(action("year-month-2"));
   await app.waitFor(action("year-day-2026-02-15"));
   expect(app.shows(action("year-day-2026-02-14"))).toBe(false);
+  await app.press(action("next-month"));
+  await app.waitFor("text:Mar 2026");
+  await app.keyboard.press("escape");
+  await app.waitFor(action("year-month-2"));
+  await app.press(action("year-month-2"));
+  await app.waitFor(action("year-day-2026-02-15"));
   await app.press(action("year-day-2026-02-15"));
   await app.waitFor("text:Refresh meal 02");
   await app.waitFor("text:Refresh meal 01", { state: "gone" });
   expect(app.shows("id:record-year")).toBe(false);
+}, 60000);
+
+test("Calendar dots, year view and timeline use one filtered day index", async () => {
+  const app = await open("../..", {
+    locale: "en-US",
+    clock: { time: fixtureTime },
+    reducedMotion: true,
+    storage: {
+      "fixture.meals": JSON.stringify({
+        version: 1,
+        meals: [
+          meals[0],
+          { ...meals[1], day: "2026-12-03", logged_at_ms: Date.parse("2026-12-03T12:00:00Z") },
+        ],
+      }),
+    },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const action = (id: string) => `id:extension-action-${id}`;
+  await app.waitFor("label:Records");
+  await app.press("label:Records");
+  await app.waitFor("text:Refresh meal 02");
+  await app.press(action("toggle-filters"));
+  await app.type("label:Search records", "meal 02");
+  await app.submit("label:Search records");
+  await app.waitFor("text:Refresh meal 01", { state: "gone" });
+  await app.press(action("open-calendar"));
+  await app.waitFor("id:date-mark-2026-12-03");
+  expect(app.shows("id:date-mark-2026-12-05")).toBe(false);
+  expect(app.accessibility("label:Next month")?.disabled).toBe(true);
+  await app.press(action("year-overview"));
+  await app.waitFor(action("year-month-12"));
+  await app.press(action("year-month-12"));
+  await app.waitFor(action("year-day-2026-12-03"));
+  expect(app.shows(action("year-day-2026-12-05"))).toBe(false);
+  await app.press(action("close-year"));
+  await app.waitFor("id:record-year", { state: "gone" });
+  await app.press(action("open-calendar"));
+  await app.waitFor("id:date-2026-12-04");
+  await app.press("id:date-2026-12-04");
+  await app.waitFor("id:records-empty-selection >> text:Dec 4");
+  expect(
+    app.shows("id:records-empty-selection >> text:No records on this date match the filters."),
+  ).toBe(true);
+  await app.waitFor("text:Refresh meal 02");
+}, 60000);
+
+test("Custom dates are an inclusive range, separate from the day jump", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    clock: { time: fixtureTime },
+    reducedMotion: true,
+    storage: { "fixture.meals": JSON.stringify({ version: 1, meals: [meals[0]] }) },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const action = (id: string) => `id:extension-action-${id}`;
+  await app.waitFor("label:记录");
+  await app.press("label:记录");
+  await app.waitFor("text:Refresh meal 01");
+  await app.press(action("toggle-filters"));
+  await app.press(action("toggle-record-period"));
+  await app.waitFor(action("period-custom"));
+  expect(app.shows("id:filter-range")).toBe(false);
+  await app.press(action("period-custom"));
+  await app.waitFor("id:date-2026-12-05");
+  await app.press("id:date-2026-12-05");
+  expect(app.accessibility(action("apply-filters"))?.disabled).toBe(true);
+  await app.press("label:上个月");
+  await app.waitFor("id:date-2026-11-27");
+  await app.press("id:date-2026-11-27");
+  expect(app.accessibility("id:date-2026-11-28")?.selected).toBe(true);
+  await app.press(action("period-custom"));
+  await app.waitFor("id:filter-range", { state: "gone" });
+  await app.waitFor(action("period-custom") + " >> text:11月27日 – 12月5日");
+  await app.press(action("period-custom"));
+  await app.waitFor("id:date-2026-12-03");
+  await app.press("id:date-2026-12-03");
+  expect(app.accessibility(action("apply-filters"))?.disabled).toBe(true);
+  // Cancel only the unfinished change, not the previously complete range.
+  await app.keyboard.press("escape");
+  await app.waitFor(action("period-custom") + " >> text:11月27日 – 12月5日");
+  await app.press(action("apply-filters"));
+  await app.waitFor("text:11月27日 – 12月5日");
+  await app.press(action("open-calendar"));
+  await app.waitFor("id:date-2026-12-03");
+  await app.press("label:上个月");
+  await app.waitFor("id:date-2026-11-26");
+  expect(app.accessibility("id:date-2026-11-26")?.disabled).toBe(true);
+  expect(app.accessibility("label:上个月")?.disabled).toBe(true);
+  await app.press("id:date-2026-11-28");
+  await app.waitFor("id:records-empty-selection >> text:11月28日");
+  await app.waitFor("id:records-empty-selection >> text:补记 11月28日");
+  await app.press("text:完整区间");
+  await app.waitFor("text:Refresh meal 01");
+  expect(app.shows("text:11月27日 – 12月5日")).toBe(true);
 }, 60000);
 
 test("Today corrects recent records without opening details or losing the tab", async () => {

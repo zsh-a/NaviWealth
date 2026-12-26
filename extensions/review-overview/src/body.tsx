@@ -127,7 +127,9 @@ function Intake(props: {
           : `${Math.round(value).toLocaleString("en-US")} kcal${three_meals ? ` · ${tr("三餐均有记录")}` : ""}`,
     })),
   );
-  const selected = () => points().find((point) => point.day === props.day);
+  const selected = () =>
+    points().find((point) => point.day === props.day) ??
+    points().find((point) => point.day === observed().at(-1)?.day);
   const marks = computed(() =>
     health()
       .daily.filter((row) => row.weight_kg !== null)
@@ -150,18 +152,23 @@ function Intake(props: {
             <DayLink
               id="open-intake-day"
               point={selected()}
-              marked={marks().includes(props.day ?? "")}
+              marked={marks().includes(selected()?.day ?? "")}
               onDay={props.onDay}
             />
           )}
           <Heatmap
-            selected={props.day}
-            label={tr("月度摄入日历")}
+            selected={selected()?.day}
+            label={tr("摄入")}
             unit="kcal"
-            points={points()}
+            points={points().map((point) => ({
+              ...point,
+              label: marks().includes(point.day)
+                ? [point.amount ?? tr("未记饮食"), tr("已记体重")].join(" · ")
+                : (point.amount ?? undefined),
+            }))}
             max={maximum()}
             goal={goal() ?? undefined}
-            marks={marks()}
+            marks={{ days: marks(), label: tr("体重") }}
             onDay={props.onDay}
           />
         </If>
@@ -192,7 +199,7 @@ function Intake(props: {
 }
 
 export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string }) {
-  const selection = signal(props.selection);
+  const { selection, inspected } = props.calendar;
   const days = signal<30 | 90>(30);
   const query = useQuery<NaviExtension.ReviewBodyDetail>(
     ID,
@@ -201,8 +208,6 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
     () => props.active !== false,
     () => "review-body",
   );
-  const period = computed(() => JSON.stringify(query.display()?.selection));
-  const day = seriesSelection<string | undefined>(period, undefined, props.day);
   const hint = useSwitchHint(query);
   const utility = (target: BodyTarget) => {
     const result = query.display();
@@ -212,7 +217,7 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
   };
   return (
     <PageStack>
-      <Period selection={selection()} query={query} comparison="full" onChange={selection.set} />
+      <Period calendar={props.calendar} query={query} comparison="full" />
       <QueryContent
         query={query}
         render={(summary) => {
@@ -221,8 +226,10 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
           const current = () => health().current;
           const prior = () => health().previous;
           const nutrients = () => current().three_meal_average ?? current().logged_average;
-          const openDay = (day: string) =>
-            props.run({ type: "open-review-day", selection: summary().selection, day });
+          const openDay = (date: string) => {
+            inspected.set(date);
+            props.run({ type: "open-review-day", selection: summary().selection, day: date });
+          };
           const observations = computed(() =>
             health().daily.filter((row) => row.weight_kg !== null),
           );
@@ -261,7 +268,12 @@ export function BodyPage(props: PageProps & { weightFirst: boolean; day?: string
                   })}
                 </Footnote>
               </If>
-              <Intake summary={summary()} day={day()} onInspect={day.set} onDay={openDay} />
+              <Intake
+                summary={summary()}
+                day={inspected()}
+                onInspect={inspected.set}
+                onDay={openDay}
+              />
               {nutrients() && (
                 <MetricsGrid
                   items={[

@@ -1,17 +1,19 @@
 import { shiftDay } from "naviwealth-sdk/dates";
+import { civilDate, civilRange } from "naviwealth-sdk/format";
 import { useQuery } from "naviwealth-sdk/queries";
 import type { PageScope } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
-  DateField,
+  Calendar,
+  DesignIcon,
   DesignText,
   LineInput,
   Note,
   PillSwitch,
   TaskSheet,
 } from "naviwealth-sdk/ui";
-import { cleanup, computed, effect, fontScale, signal, View, windowSize } from "nsh";
+import { batch, cleanup, computed, effect, fontScale, signal, View, windowSize } from "nsh";
 import { tr } from "./i18n";
 import { ID, type Kind, queryKinds } from "./queries";
 
@@ -51,6 +53,45 @@ export function FilterSheet(props: {
   const period = signal(props.initial.period);
   const start = signal(props.initial.start);
   const end = signal(props.initial.end);
+  const expanded = signal(false);
+  // Keep the last complete interval until the second endpoint is chosen.
+  const pending = signal<string | undefined>(undefined);
+  const custom = () => expanded() || !!start();
+  const incomplete = () => expanded() && (!start() || !!pending());
+  function closeCalendar() {
+    expanded.set(false);
+    pending.set(undefined);
+  }
+  function preset(days: number) {
+    closeCalendar();
+    start.set(undefined);
+    end.set(undefined);
+    period.set(days);
+  }
+  const pickRange = (day: string) => {
+    const first = pending();
+    if (!first) {
+      pending.set(day);
+      return;
+    }
+    batch(() => {
+      const [from, to] = [first, day].sort();
+      start.set(from);
+      end.set(to);
+      pending.set(undefined);
+    });
+  };
+  const rangeLabel = () => {
+    const first = pending() ?? start();
+    if (!first) {
+      return tr("选择开始日期");
+    }
+    const last = end();
+    if (pending() || !last) {
+      return `${civilDate(first, undefined, false, !first.startsWith(props.today.slice(0, 4)))} – ${tr("选择结束日期")}`;
+    }
+    return civilRange({ from: first, to: last }, !last.startsWith(props.today.slice(0, 4)));
+  };
   const account = signal(props.initial.money?.account ?? "");
   const category = signal(props.initial.money?.category ?? "");
   const currency = signal<Money["currency"]>(props.initial.money?.currency);
@@ -84,6 +125,7 @@ export function FilterSheet(props: {
     };
   });
   const preview = () => ({
+    incomplete: incomplete(),
     from: from(),
     to: to(),
     money: money(),
@@ -103,7 +145,7 @@ export function FilterSheet(props: {
     () => props.scope,
     () => {
       const q = settled();
-      if (q.money === null) {
+      if (q.money === null || q.incomplete) {
         return null;
       }
       return {
@@ -124,9 +166,7 @@ export function FilterSheet(props: {
       : undefined;
   function reset() {
     if (!props.focus) {
-      start.set(undefined);
-      end.set(undefined);
-      period.set(HISTORY_DAYS);
+      preset(HISTORY_DAYS);
     }
     account.set("");
     category.set("");
@@ -154,11 +194,12 @@ export function FilterSheet(props: {
   return (
     <TaskSheet
       closeLabel={tr("关闭")}
-      mode={props.kind === "all" || props.kind === "transaction" ? "editor" : "compact"}
+      mode="compact"
       id="filter-panel"
       open
       title={tr("筛选")}
       close={props.close}
+      onBack={expanded() ? closeCalendar : undefined}
       footer={
         <View
           style={{
@@ -172,9 +213,11 @@ export function FilterSheet(props: {
             <Action
               primary
               id="apply-filters"
-              disabled={money() === null}
+              disabled={incomplete() || money() === null}
               label={
-                count() === undefined ? tr("应用筛选") : tr("查看 %{n} 条记录", { n: count() })
+                incomplete() || count() === undefined
+                  ? tr("应用筛选")
+                  : tr("查看 %{n} 条记录", { n: count() })
               }
               run={() =>
                 props.apply({
@@ -191,7 +234,32 @@ export function FilterSheet(props: {
     >
       {!props.focus && (
         <>
-          <DesignText variant="headline">{tr("日期范围")}</DesignText>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <DesignText variant="headline">{tr("日期范围")}</DesignText>
+            <Action
+              id="period-custom"
+              label={
+                expanded()
+                  ? incomplete()
+                    ? tr("取消")
+                    : tr("收起")
+                  : start()
+                    ? rangeLabel()
+                    : tr("自定义")
+              }
+              variant="inline"
+              leading={!expanded() && <DesignIcon icon="calendar" size={17} tone="accent" />}
+              run={() => (expanded() ? closeCalendar() : expanded.set(true))}
+            />
+          </View>
           <PillSwitch
             label={tr("日期范围")}
             idPrefix="period"
@@ -202,37 +270,24 @@ export function FilterSheet(props: {
               accessibilityLabel:
                 days === HISTORY_DAYS ? tr("全部日期") : tr("近 %{days} 天", { days }),
             }))}
-            selected={start() ? "custom" : period() === HISTORY_DAYS ? "all" : String(period())}
-            onChange={(v) => {
-              start.set(undefined);
-              period.set(v === "all" ? HISTORY_DAYS : Number(v));
-              if (v === "all") {
-                end.set(undefined);
-              }
-            }}
+            selected={custom() ? "custom" : period() === HISTORY_DAYS ? "all" : String(period())}
+            onChange={(v) => preset(v === "all" ? HISTORY_DAYS : Number(v))}
           />
-          <DesignText variant="subhead" tone="muted">
-            {tr("开始日期")}
-          </DesignText>
-          <DateField
-            testID="filter-start"
-            label={tr("开始日期")}
-            value={from()}
-            earliest={earliest()}
-            latest={to()}
-            onChange={start.set}
-          />
-          <DesignText variant="subhead" tone="muted">
-            {tr("结束日期")}
-          </DesignText>
-          <DateField
-            testID="filter-end"
-            label={tr("结束日期")}
-            value={to()}
-            earliest={start() ?? earliest()}
-            latest={props.today}
-            onChange={end.set}
-          />
+          <If when={expanded()}>
+            <View testID="filter-range" style={{ gap: 4 }}>
+              <DesignText variant="callout" tone={incomplete() ? "muted" : "accent"} numeric>
+                {rangeLabel()}
+              </DesignText>
+              <Calendar
+                mode="range"
+                value={pending() ?? start()}
+                through={pending() ? undefined : end()}
+                earliest={earliest()}
+                latest={props.today}
+                onChange={pickRange}
+              />
+            </View>
+          </If>
         </>
       )}
       {(props.kind === "all" || props.kind === "transaction") && (

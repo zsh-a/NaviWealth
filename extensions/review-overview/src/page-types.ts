@@ -1,6 +1,6 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
 import type { JSX } from "nsh/types";
-import type { Selection } from "./selection";
+import type { ReviewCalendar, Selection } from "./selection";
 
 export const ID = "review-overview";
 export type Action = (command: NaviExtension.Command) => void;
@@ -8,6 +8,7 @@ export type PageProps = {
   scope: NaviExtension.Scope;
   active?: boolean;
   selection: Selection;
+  calendar: ReviewCalendar;
   run: Action;
   contributions?: (selection: Selection) => JSX.Element;
 };

@@ -79,10 +79,10 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
       await app.press("label:Previous month");
     }
     await app.waitFor(`id:date-${yesterday}`);
-    expect(app.shows(`id:date-mark-${yesterday}`)).toBe(true);
+    await app.waitFor(`id:date-mark-${yesterday}`);
     expect(app.shows("task-actions >> text:/^Choose /")).toBe(false);
     await app.press(`id:date-${yesterday}`);
-    await app.waitFor("text:Through Dec 4");
+    await app.waitFor(`id:extension-timeline-day-${yesterday}`);
     await app.waitFor("text:Meal yesterday 13");
     await app.press("id:extension-action-clear-record-filters");
     await app.waitFor("text:Meal today 13");
@@ -91,7 +91,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.press("id:extension-action-open-calendar");
     await app.waitFor(`id:date-${yesterday}`);
     await app.press(`id:date-${yesterday}`);
-    await app.waitFor("text:Through Dec 4");
+    await app.waitFor(`id:extension-timeline-day-${yesterday}`);
     await app.press("label:Today");
     await app.waitFor("id:extension-action-all-today-records");
     await app.press("id:extension-action-all-today-records");
@@ -101,7 +101,7 @@ test("bundled extension defaults, safe-area scrolling and exact Records navigati
     await app.press("id:extension-action-all-days");
     await app.waitFor("id:native-records-overview");
     await app.waitFor("id:extension-action-record-0 >> text:Meal today 13");
-    expect(app.shows("text:Through Dec 4")).toBe(false);
+    expect(app.shows("id:extension-action-clear-record-filters")).toBe(false);
     const search = app.layout("id:extension-action-toggle-filters");
     expect(search && !search.clipped && search.y >= 0).toBe(true);
     await app.press("label:Assets");

@@ -86,8 +86,6 @@ export const en: Readonly<Record<string, string>> = {
   in3gfu: "Date range",
   // %{days}天
   "1w97k1c": "%{days}d",
-  // 截至 %{day}
-  iqr3oz: "Through %{day}",
   // 匹配 %{records} 条
   bdrt9v: "Matches: %{records}",
   // 补记 %{date}
@@ -108,8 +106,6 @@ export const en: Readonly<Record<string, string>> = {
   "1qflsii": "Next",
   // 收起
   gk08uy: "Close",
-  // 每月记录天数
-  wfv78g: "Days logged per month",
   // 全年
   "1hu5zix": "All months",
   // 年度热力图
@@ -138,8 +134,6 @@ export const en: Readonly<Record<string, string>> = {
   "1ypqs7n": "Currency",
   // 应用筛选
   "148yyk5": "Apply filters",
-  // 开始日期
-  pwsjm4: "From",
   // 待处理 · %{n} 项
   "10caoiz": "Pending · %{n}",
   // 摄入 · kcal
@@ -154,8 +148,6 @@ export const en: Readonly<Record<string, string>> = {
   "1mygczu": "Show records (%{n})",
   // 筛选
   "1w7zwsp": "Filters",
-  // 结束日期
-  jtgmsb: "Through",
   // 记事件
   orc08e: "Log event",
   // 记体重
@@ -168,4 +160,20 @@ export const en: Readonly<Record<string, string>> = {
   "1wq9feq": "Reset",
   // 金额最多两位小数，最低金额不能大于最高金额。
   tyhfz8: "Use up to two decimal places. Minimum cannot exceed maximum.",
+  // 选择开始日期
+  "1ljlg5y": "Choose start date",
+  // 选择结束日期
+  if26yp: "Choose end date",
+  // 自定义
+  ougzyc: "Custom",
+  // 完整区间
+  "5upchf": "Full range",
+  // 上个月
+  "12t8fdz": "Previous month",
+  // 下个月
+  "1h6qnlk": "Next month",
+  // 回到顶部
+  uqgo5: "Back to top",
+  // %{year}年
+  "1iy20vt": "%{year}",
 };

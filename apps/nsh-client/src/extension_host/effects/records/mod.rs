@@ -443,16 +443,34 @@ pub(super) fn snapshot_for(
     query: &navi_extensions::Query,
 ) -> Option<RecordSnapshot> {
     use navi_extensions::Query;
+    let (requested, money) = match query {
+        Query::Records { kinds, money, .. } | Query::RecordDays { kinds, money, .. } => {
+            (kinds.as_slice(), money.clone())
+        }
+        Query::Record { record } => (std::slice::from_ref(&record.kind), None),
+        Query::PendingDrafts { .. } => (&[RecordType::Draft][..], None),
+        _ => return None,
+    };
+    snapshot(
+        manifest,
+        scope,
+        requested,
+        money,
+        matches!(query, Query::Records { search: None, .. }),
+    )
+}
+
+fn snapshot(
+    manifest: &Manifest,
+    scope: &Scope,
+    requested: &[RecordType],
+    money: Option<Box<navi_extensions::RecordMoneyFilter>>,
+    link_meals: bool,
+) -> Option<RecordSnapshot> {
     let spec = manifest.inputs.records.as_ref()?;
     let zone = clock::zone();
     let today = clock::today();
     let (first, last) = authorized_window(manifest, scope, today)?;
-    let requested = match query {
-        Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => kinds.as_slice(),
-        Query::Record { record } => std::slice::from_ref(&record.kind),
-        Query::PendingDrafts { .. } => &[RecordType::Draft],
-        _ => return None,
-    };
     let has = |kind| spec.kinds.contains(&kind) && requested.contains(&kind);
     let sources = ConfirmedRecords::capture(has);
     let drafts = if has(RecordType::Draft) {
@@ -474,14 +492,8 @@ pub(super) fn snapshot_for(
     } else {
         Vec::new()
     };
-    let money = match query {
-        Query::Records { money, .. } | Query::RecordDays { money, .. } => money.clone(),
-        _ => None,
-    };
-    let joint = spec.day_index
-        && has(RecordType::Meal)
-        && has(RecordType::Transaction)
-        && matches!(query, Query::Records { search: None, .. });
+    let joint =
+        spec.day_index && has(RecordType::Meal) && has(RecordType::Transaction) && link_meals;
     Some(RecordSnapshot {
         sources,
         drafts,
@@ -509,6 +521,63 @@ pub(super) fn snapshot_for(
             && crate::features::import::statement_import::statement_pending(),
         garmin: (spec.day_index && has(RecordType::Garmin)).then(GarminIndex::current),
     })
+}
+
+/// Project only dates from the same authorized match index as the timeline.
+/// The native picker does not send the entire history to the extension.
+pub(crate) fn calendar_marks(
+    extension: String,
+    scope: Scope,
+    request: navi_extensions::RecordCalendar,
+    active: std::rc::Rc<dyn Fn() -> bool>,
+) -> nsh_core::prelude::Memo<std::collections::BTreeSet<Day>> {
+    use nsh_core::prelude::*;
+    let marks = signal(std::collections::BTreeSet::new());
+    effect(move || {
+        let kinds = request.filter.kinds();
+        let source = extensions::get(&extension)
+            .filter(|_| active())
+            .and_then(|owner| {
+                snapshot(
+                    owner.manifest(),
+                    &scope,
+                    kinds,
+                    request.money.clone(),
+                    false,
+                )
+            });
+        let Some(source) = source else {
+            marks.set(Default::default());
+            return;
+        };
+        let search = request.search.clone();
+        let weights_only = request.weights_only;
+        let cancel = Cancellation::default();
+        let worker = cancel.clone();
+        cleanup(move || cancel.cancel());
+        spawn(async move {
+            let result = blocking(move || {
+                source
+                    .matching(kinds, search.as_deref(), weights_only, &worker)
+                    .map(|index| index.dates())
+            })
+            .await;
+            match result {
+                Ok(Ok(days)) => marks.set(days),
+                _ => {
+                    marks.set(Default::default());
+                    crate::ui::toast::show_toast(
+                        crate::i18n::catalog::copy(
+                            "Couldn't load record dates",
+                            "无法加载记录日期",
+                        ),
+                        None,
+                    );
+                }
+            }
+        });
+    });
+    computed(move || marks.get())
 }
 
 fn parse_range(from: &str, to: &str, authorized: (Day, Day)) -> Result<(Day, Day), String> {

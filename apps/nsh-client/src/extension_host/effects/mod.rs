@@ -29,7 +29,7 @@ mod prices;
 mod valuation;
 pub(super) use portfolio::quote_refresh as portfolio_quote_refresh;
 mod records;
-pub(crate) use records::record_photos;
+pub(crate) use records::{calendar_marks, record_photos};
 mod review_summary;
 mod snapshots;
 mod today;

@@ -514,7 +514,7 @@ function AskComposer(props: {
 }
 
 export function ReadingPage(props: PageProps) {
-  const selection = signal(props.selection);
+  const { selection } = props.calendar;
   const reading = useInfiniteQuery<NaviExtension.ReviewReading, NaviExtension.ReviewReadingRow>(
     ID,
     () => props.scope,
@@ -536,13 +536,7 @@ export function ReadingPage(props: PageProps) {
   };
   return (
     <PageStack>
-      <Period
-        currencies
-        comparison="matched"
-        selection={selection()}
-        query={reading}
-        onChange={selection.set}
-      />
+      <Period currencies comparison="matched" calendar={props.calendar} query={reading} />
       <Panel first>
         <QueryContent
           query={reading}

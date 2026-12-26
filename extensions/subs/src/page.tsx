@@ -1,7 +1,7 @@
 import { NativePages } from "naviwealth/native";
 import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
-import { civilDate } from "naviwealth-sdk/format";
+import { civilRange } from "naviwealth-sdk/format";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, section } from "naviwealth-sdk/runtime";
 import {
@@ -305,30 +305,37 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
           }}
         />
         <If when={flow().calendar.length > 0}>
-          <Heatmap
-            label={tr("每日净额")}
-            unit={`${civilDate(props.today)} – ${billDate(shiftDay(props.today, days() - 1), props.today)}`}
-            points={points()}
-            max={100}
-            selected={chosen()?.day}
-            actionPrefix="flow"
-            onDay={(day) => selection.set(selection() === day ? null : day)}
-          />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <If when={!chosen()}>
-              <DesignText tone="accent" variant="caption">
-                {tr("净流入")}
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              alignContent: "center",
+              columnGap: 10,
+              rowGap: 2,
+              minHeight: 48,
+              flexWrap: "wrap",
+            }}
+          >
+            <View style={{ flexGrow: 1, maxWidth: "100%" }}>
+              <DesignText numeric variant="headline">
+                {chosen()
+                  ? `${billDate(chosen()?.day, props.today)} · ${yuan(chosen()?.net ?? 0n)}`
+                  : civilRange({ from: props.today, to: shiftDay(props.today, days() - 1) })}
               </DesignText>
-              <DesignText tone="caution" variant="caption">
-                {tr("净流出")}
-              </DesignText>
-            </If>
-            <If when={!!chosen()}>
-              <View style={{ flex: 1 }}>
-                <DesignText numeric variant="headline">
-                  {billDate(chosen()?.day, props.today)} · {yuan(chosen()?.net ?? 0n)}
-                </DesignText>
-              </View>
+            </View>
+            <If
+              when={!!chosen()}
+              else={
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <DesignText tone="accent" variant="caption">
+                    {tr("净流入")}
+                  </DesignText>
+                  <DesignText tone="caution" variant="caption">
+                    {tr("净流出")}
+                  </DesignText>
+                </View>
+              }
+            >
               <Action
                 id="clear-flow"
                 variant="inline"
@@ -338,6 +345,16 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
               />
             </If>
           </View>
+          <Heatmap
+            label=""
+            unit=""
+            rolling
+            points={points()}
+            max={100}
+            selected={chosen()?.day}
+            actionPrefix="flow"
+            onDay={(day) => selection.set(selection() === day ? null : day)}
+          />
         </If>
 
         <If when={!flow().calendar.length}>

@@ -537,6 +537,18 @@ fn tracker_template_manual_amount_and_journal_correction() -> Result<(), String>
     app.clear_ready("label:Value")?;
     app.type_ready("label:Value", "23")?;
     app.press_ready("task-sheet >> label:Date")?;
+    app.wait_for("task-header >> label:Back")?;
+    assert_eq!(app.screen().count("task-sheet")?, 1);
+    app.press_ready("task-body-scroll >> text:Yesterday")?;
+    app.press_ready("task-header >> label:Back")?;
+    app.wait_for_gone("task-actions >> text:/^Choose /", GONE)?;
+    assert_eq!(app.screen().input_text("label:Value")?, Some("23"));
+    app.press_ready("task-sheet >> label:Date")?;
+    assert!(
+        app.screen()
+            .accessibility(Some(&format!("id:date-{}", today())))?
+            .is_some_and(|node| node.selected)
+    );
     app.press_ready("task-body-scroll >> text:Yesterday")?;
     app.press_ready("task-actions >> text:/^Choose /")?;
     app.press_ready("text:Save record")?;

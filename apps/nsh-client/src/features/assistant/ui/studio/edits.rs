@@ -3,7 +3,10 @@ use crate::{
     features::{
         finance::ledger, health::meal_labels::slot_name, records::record_labels::category_label,
     },
-    ui::field::{editing_input, select_input},
+    ui::{
+        date_picker,
+        field::{editing_input, select_input},
+    },
 };
 use navi_finance::account::Account;
 use navi_health::meal::MealSlot;
@@ -118,22 +121,40 @@ fn editor(patch: Signal<Patch>, index: usize) -> impl IntoElement {
     | Patch::Meal { day, time, .. }
     | Patch::Weight { day, time, .. } = patch.get_untracked()
     {
-        if let Some(value) = day {
-            fields = fields.child(input(
-                patch,
-                index,
-                "day",
-                copy("Date · YYYY-MM-DD", "日期 · YYYY-MM-DD"),
-                value,
-                |p, v| {
-                    if let Patch::Transaction { day, .. }
-                    | Patch::Meal { day, .. }
-                    | Patch::Weight { day, .. } = p
-                    {
-                        *day = Some(v.into());
-                    }
-                },
-            ));
+        if day.is_some() {
+            let label = || copy("Date", "日期").into();
+            fields = fields.child(
+                field(
+                    label,
+                    date_picker::field(
+                        label,
+                        move || {
+                            patch.with(|p| match p {
+                                Patch::Transaction { day, .. }
+                                | Patch::Meal { day, .. }
+                                | Patch::Weight { day, .. } => day.as_deref()?.parse().ok(),
+                                _ => None,
+                            })
+                        },
+                        || date_picker::Limits {
+                            quick: true,
+                            include_year: true,
+                            ..Default::default()
+                        },
+                        move |date| {
+                            patch.update(|p| {
+                                if let Patch::Transaction { day, .. }
+                                | Patch::Meal { day, .. }
+                                | Patch::Weight { day, .. } = p
+                                {
+                                    *day = Some(date.to_string());
+                                }
+                            })
+                        },
+                    ),
+                )
+                .test_id(&format!("change-{index}-day")),
+            );
         }
         if let Some(value) = time {
             fields = fields.child(input(

@@ -974,8 +974,7 @@ pub fn home_opened(finance: Signal<Option<String>>) {
                     &navi_extensions::Scope::Tab {
                         tab: navi_extensions::PageTab::Records,
                     },
-                    &day,
-                    navi_extensions::RecordFocus::All,
+                    &navi_extensions::RecordCalendar::new(day, navi_extensions::RecordFocus::All),
                     true,
                     || true,
                 );

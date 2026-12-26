@@ -411,6 +411,10 @@ impl MatchIndex {
         self.rows[range].iter().map(|row| self.native(*row))
     }
 
+    pub(super) fn dates(&self) -> std::collections::BTreeSet<Day> {
+        self.days.keys().copied().collect()
+    }
+
     #[cfg(test)]
     pub(super) fn cached_days(&self) -> usize {
         self.days

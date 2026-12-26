@@ -174,47 +174,49 @@ pub(super) fn entry_form(kind: MountedKind, original: Option<EventRecord>) -> An
             .into_element(),
         ),
     };
-    task_sheet(
-        || active().with(|a| a.0.is_some()),
-        back,
-        || SheetMode::Compact,
-        sheet_header(
-            move || title.clone().into(),
-            None,
-            || s().close.into(),
+    let dates = date_picker::DateStep::new();
+    dates
+        .task_sheet(
+            || active().with(|a| a.0.is_some()),
             back,
-        ),
-        view()
-            .gap_4()
-            .child(amount)
-            .child(date_picker::field(
-                || copy("Date", "日期").into(),
-                move || Some(day.get()),
-                || date_picker::Limits {
-                    no_future: true,
-                    year_nav: true,
-                    quick: true,
-                    ..Default::default()
-                },
-                move |d| day.set(d),
-            ))
-            .child(crate::ui::field::choice_row(
-                || copy("Time", "时间"),
-                time_input(time, || copy("Time", "时间")),
-            ))
-            .child(note(move || error.get().map(Into::into), || true)),
-        Btn::primary()
-            .label(move || {
-                if editing {
-                    copy("Save changes", "保存修改")
-                } else {
-                    copy("Save record", "保存记录")
-                }
-                .into()
-            })
-            .disabled(move || editing && !dirty())
-            .on_save(move || save())
-            .w_full(),
-    )
-    .into_element()
+            SheetMode::Compact,
+            sheet_header(
+                move || title.clone().into(),
+                None,
+                || s().close.into(),
+                back,
+            ),
+            view()
+                .gap_4()
+                .child(amount)
+                .child(dates.field(
+                    || copy("Date", "日期").into(),
+                    move || Some(day.get()),
+                    || date_picker::Limits {
+                        no_future: true,
+                        include_year: true,
+                        quick: true,
+                        ..Default::default()
+                    },
+                    move |d| day.set(d),
+                ))
+                .child(crate::ui::field::choice_row(
+                    || copy("Time", "时间"),
+                    time_input(time, || copy("Time", "时间")),
+                ))
+                .child(note(move || error.get().map(Into::into), || true)),
+            Btn::primary()
+                .label(move || {
+                    if editing {
+                        copy("Save changes", "保存修改")
+                    } else {
+                        copy("Save record", "保存记录")
+                    }
+                    .into()
+                })
+                .disabled(move || editing && !dirty())
+                .on_save(move || save())
+                .w_full(),
+        )
+        .into_element()
 }

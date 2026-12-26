@@ -68,8 +68,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.press("label:按日期查询");
     await app.waitFor("task-body-scroll >> text:今天");
     await app.press("task-body-scroll >> text:今天");
-    await app.waitFor("task-actions >> text:/^选择 /");
-    await app.press("task-actions >> text:/^选择 /");
+    await app.waitFor("task-sheet", {state:"gone"});
     await app.waitFor("text:显示所有版本");
     expect(app.shows("text:恢复此版本")).toBe(false);
     await app.press("text:显示所有版本");

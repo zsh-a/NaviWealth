@@ -263,6 +263,7 @@ function ProfitCalendar(props: {
         )}
       </If>
       <Heatmap
+        rolling
         actionPrefix="profit"
         label={
           props.from < shiftDay(props.to, -62)

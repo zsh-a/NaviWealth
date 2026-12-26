@@ -1310,6 +1310,21 @@ fn comparison_and_confirmed_batch_edit_survive_restart() -> Result<(), String> {
     )?;
     app.wait_for("text:Confirm changes (2)")?;
     app.wait_for_gone("text:Stop", GONE)?;
+    // Changing the draft date is independent of committing the proposed edits.
+    let date = "id:change-0-day >> label:Date";
+    app.press_ready(date)?;
+    app.press_ready("task-body-scroll >> text:Today")?;
+    app.press_ready("task-actions >> text:/^Choose /")?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready(date)?;
+    app.wait_for(&format!("id:date-{}", today()))?;
+    assert!(
+        app.screen()
+            .accessibility(Some(&format!("id:date-{}", today())))?
+            .is_some_and(|node| node.selected)
+    );
+    app.press_ready("task-header >> label:Close")?;
+    app.wait_for_gone("task-sheet", GONE)?;
     let totals = || {
         repository::transactions(&db)
             .unwrap()

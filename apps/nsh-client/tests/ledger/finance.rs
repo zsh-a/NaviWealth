@@ -181,7 +181,7 @@ fn edited_date_is_reachable_from_calendar_and_delete_can_be_undone() -> Result<(
     }
     app.wait_for(&format!("id:date-{previous}"))?;
     app.press_ready(&format!("id:date-{previous}"))?;
-    app.wait_for("text:/^Through /")?;
+    app.wait_for("id:extension-action-clear-record-filters")?;
     app.press_ready("text:Lunch shop")?;
     app.wait_for("task-sheet >> text:Spending")?;
     assert!(!app.shows("label:Amount"));

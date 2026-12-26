@@ -31,7 +31,7 @@ export function DayLink(props: {
 }) {
   const available = () => props.point?.amount != null || !!props.marked;
   const date = () => props.point && civilDate(props.point.day);
-  const value = () => props.point?.amount ?? tr("未记录");
+  const value = () => props.point?.amount ?? (props.marked ? tr("已记体重") : tr("未记录"));
   return (
     <Button
       testID={`extension-action-${props.id}`}

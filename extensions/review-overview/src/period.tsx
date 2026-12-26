@@ -1,23 +1,23 @@
-import { chinese } from "naviwealth-sdk/i18n";
+import { calendarMonth, civilDate } from "naviwealth-sdk/format";
 import type { QueryResource } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
-  DateField,
+  Calendar,
   DesignText,
   DisclosureChevron,
   IconAction,
   PillSwitch,
   pressed,
-  Reveal,
   selectionHaptic,
+  TaskSheet,
   useSwitchHint,
 } from "naviwealth-sdk/ui";
 import { computed, linkedSignal, View } from "nsh";
 import { Button } from "nsh/base";
 import { span } from "./format";
 import { tr } from "./i18n";
-import { MAX_BACK, periodJump, periodLabel, type Selection } from "./selection";
+import { MAX_BACK, periodLabel, type ReviewCalendar, type Selection } from "./selection";
 
 type Summary = {
   selection: Selection;
@@ -26,32 +26,39 @@ type Summary = {
   previous_full: NaviExtension.ReviewSpan;
 };
 
-/** `2026-11-30`–`2026-12-06` as 11月30日 – 12月6日; a whole month as 2026年11月. */
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-function rangeTitle({ selection, current }: Summary): string {
-  if (selection.period === "week") {
-    return span(current, false, true);
+// Keep dates intact between the arrows. Put the year beside the period
+// only when needed; the accessible name retains the full civil dates.
+function periodHeading(summary: Summary | undefined, today: string) {
+  if (!summary || summary.selection.period === "month") {
+    const dates = summary ? calendarMonth(summary.current.from, true) : "…";
+    return { dates, years: "", label: dates };
   }
-  const [year, month] = current.from.split("-").map(Number);
-  // i18n-ignore: month and year in the user's calendar order.
-  return chinese() ? `${year}年${month}月` : `${MONTHS[month - 1]} ${year}`;
+  const { current } = summary;
+  const start = current.from.slice(0, 4);
+  const end = current.to.slice(0, 4);
+  if (start !== end) {
+    return {
+      dates: `${civilDate(current.from)} – ${civilDate(current.to)}`,
+      years: `${start}–${end}`,
+      label: span(current),
+    };
+  }
+  const years = today && start !== today.slice(0, 4) ? start : "";
+  return { dates: span(current, false), years, label: span(current, !!years) };
 }
 
-export function PeriodSwitch(props: {
-  selection: Selection;
-  onChange: (value: Selection) => void;
-}) {
+export function PeriodSwitch(props: { calendar: ReviewCalendar }) {
+  const calendar = props.calendar;
   return (
     <PillSwitch
       label={tr("期间")}
       idPrefix="period"
       options={[
-        { value: "week", label: tr("周") },
-        { value: "month", label: tr("月") },
+        { value: "week", label: tr("周"), disabled: !calendar.available("week") },
+        { value: "month", label: tr("月"), disabled: !calendar.available("month") },
       ]}
-      selected={props.selection.period}
-      onChange={(period) => props.onChange({ ...props.selection, period, back: 1 })}
+      selected={calendar.selection().period}
+      onChange={calendar.changePeriod}
     />
   );
 }
@@ -60,20 +67,17 @@ export function PeriodSwitch(props: {
  * its dates as the title, adjacent-period steps and a week/month pill.
  * `currencies` adds the amount currency (Finance only). */
 export function Period(props: {
-  selection: Selection;
+  calendar: ReviewCalendar;
   query: QueryResource<Summary>;
   comparison: "full" | "matched";
-  onChange: (selection: Selection) => void;
   headerSwitch?: boolean;
   currencies?: boolean;
 }) {
-  const s = () => props.selection;
+  const calendar = props.calendar;
+  const s = calendar.selection;
   const q = props.query;
   const shown = () => q.display()?.selection ?? s();
-  const title = () => {
-    const summary = q.display();
-    return summary ? rangeTitle(summary) : "…";
-  };
+  const heading = computed(() => periodHeading(q.display(), calendar.today()));
   const hint = useSwitchHint(q);
   const caption = () =>
     [
@@ -89,11 +93,7 @@ export function Period(props: {
   });
   const jump = (back: number) => {
     choosing.set(false);
-    if (back >= 0 && back <= MAX_BACK && back !== s().back) {
-      props.onChange({ ...s(), back });
-      return true;
-    }
-    return false;
+    return calendar.jump(back);
   };
   const step = (delta: number) => {
     // The jump chips and native date picker already signal their own selection.
@@ -138,8 +138,8 @@ export function Period(props: {
         >
           <Button
             testID="review-choose-period"
-            disabled={!q.data()}
-            accessibilityLabel={[tr("选择期间"), title(), caption()].join(" · ")}
+            disabled={!q.data() || !calendar.today()}
+            accessibilityLabel={[tr("选择期间"), heading().label, caption()].join(" · ")}
             accessibilityState={{ expanded: choosing() }}
             onPress={() => {
               // Android can dispatch the child press after a parent swipe.
@@ -157,14 +157,29 @@ export function Period(props: {
             }}
             activeStyle={pressed("row")}
           >
-            <DesignText variant="title" fit={title().length <= 15} numeric>
-              {title()}
+            <DesignText variant="title" fit numeric>
+              {heading().dates}
             </DesignText>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <DesignText variant="caption" tone={shown().back === 0 ? "accent" : "muted"}>
-                {caption()}
-              </DesignText>
-              <DisclosureChevron expanded={choosing()} size={12} />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                flexWrap: "wrap",
+                columnGap: 8,
+              }}
+            >
+              {!!heading().years && (
+                <DesignText numeric variant="caption" tone="muted">
+                  {heading().years}
+                </DesignText>
+              )}
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                <DesignText variant="caption" tone={shown().back === 0 ? "accent" : "muted"}>
+                  {caption()}
+                </DesignText>
+                <DisclosureChevron expanded={choosing()} size={12} />
+              </View>
             </View>
           </Button>
         </View>
@@ -176,45 +191,50 @@ export function Period(props: {
           run={() => step(-1)}
         />
       </View>
-      <Reveal
-        open={choosing() && !!q.data()}
-        content={
-          <If when={choosing() ? q.data() : undefined}>
-            {(read) => {
-              const range = computed(() => periodJump(read().selection, read().current.from));
-              return (
-                <View style={{ gap: 4 }}>
-                  <View style={{ flexDirection: "row", justifyContent: "center", gap: 8 }}>
-                    {[0, 1].map((back) => (
-                      <Action
-                        id={`jump-${back}`}
-                        label={periodLabel({ ...s(), back })}
-                        size="compact"
-                        selected={back === s().back}
-                        run={() => jump(back)}
-                      />
-                    ))}
-                  </View>
-                  <DesignText variant="subhead" tone="muted">
-                    {props.comparison === "full"
-                      ? tr("前期完整区间：%{v}", { v: span(read().previous_full) })
-                      : tr("对比期间：%{v}", { v: span(read().previous) })}
-                  </DesignText>
-                  <DateField
-                    testID="review-jump-date"
-                    label={tr("按日期跳转")}
-                    value={read().current.to}
-                    earliest={range().earliest}
-                    noFuture
-                    immediate
-                    onChange={(day) => jump(range().offset(day))}
+      <If when={choosing() && calendar.today() ? q.data() : undefined}>
+        {(read) => (
+          <TaskSheet
+            open
+            id="review-calendar"
+            mode="compact"
+            title={period() === "week" ? tr("选择一周") : tr("选择月份")}
+            closeLabel={tr("关闭")}
+            close={() => choosing.set(false)}
+          >
+            <View
+              style={{ flexDirection: "row", justifyContent: "center", gap: 12, flexWrap: "wrap" }}
+            >
+              {(period() === "week" ? [tr("本周"), tr("上周")] : [tr("本月"), tr("上月")]).map(
+                (label, back) => (
+                  <Action
+                    id={`jump-${back}`}
+                    label={label}
+                    variant="inline"
+                    feedback="selection"
+                    run={() => jump(back)}
                   />
-                </View>
-              );
-            }}
-          </If>
-        }
-      />
+                ),
+              )}
+            </View>
+            <Calendar
+              mode={period()}
+              value={read().current.from}
+              through={read().current.to}
+              earliest={calendar.earliest()}
+              latest={calendar.today()}
+              onChange={(day) => {
+                choosing.set(false);
+                calendar.pick(day);
+              }}
+            />
+            <DesignText variant="subhead" tone="muted">
+              {props.comparison === "full"
+                ? tr("前期完整区间：%{v}", { v: span(read().previous_full) })
+                : tr("对比期间：%{v}", { v: span(read().previous) })}
+            </DesignText>
+          </TaskSheet>
+        )}
+      </If>
       {(!props.headerSwitch || props.currencies) && (
         <View
           style={{
@@ -225,14 +245,14 @@ export function Period(props: {
             gap: 6,
           }}
         >
-          {!props.headerSwitch && <PeriodSwitch selection={s()} onChange={props.onChange} />}
+          {!props.headerSwitch && <PeriodSwitch calendar={calendar} />}
           {props.currencies && (
             <PillSwitch
               label={tr("金额币种")}
               idPrefix="currency"
               options={(["CNY", "HKD", "USD"] as const).map((value) => ({ value, label: value }))}
               selected={s().currency}
-              onChange={(currency) => props.onChange({ ...s(), currency })}
+              onChange={(currency) => s.set({ ...s(), currency })}
             />
           )}
         </View>

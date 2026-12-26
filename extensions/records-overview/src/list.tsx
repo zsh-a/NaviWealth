@@ -26,13 +26,13 @@ export function TimelineList(props: {
   focus: boolean;
   current: Accessor<string>;
   shown: Accessor<{ kind: Kind; filtered: boolean }>;
-  end: Accessor<string | undefined>;
+  bounded: boolean;
   clockError: Accessor<string | null | undefined>;
-  returnToday: () => void;
+  returnToStart: () => void;
   pinnedHeight: number;
 }) {
   const p = palette();
-  const { query, actions, focus, current, shown, end, clockError, returnToday } = props;
+  const { query, actions, focus, current, shown, clockError, returnToStart } = props;
   const timeline = computed((previous?: ReturnType<typeof timelineDays>) =>
     timelineDays(query.pages(), previous),
   );
@@ -91,9 +91,14 @@ export function TimelineList(props: {
           loadingLabel={tr("正在加载更早记录…")}
           endContent={
             !focus &&
-            (end() || days().at(-1)?.day !== current()) && (
+            days().length > 0 &&
+            (props.bounded || days().at(-1)?.day !== current()) && (
               <View testID="extension-records-footer" style={{ alignItems: "center", gap: 4 }}>
-                <Action label={tr("回到今天")} id="records-return-today" run={returnToday} />
+                <Action
+                  label={props.bounded ? tr("回到顶部") : tr("回到今天")}
+                  id="records-return-today"
+                  run={returnToStart}
+                />
               </View>
             )
           }

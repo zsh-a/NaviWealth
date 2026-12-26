@@ -13,7 +13,7 @@ type TabOption<T extends string> = {
 /** A tonal selection moving along a single quiet track. */
 export function PillSwitch<T extends string>(props: {
   label: string;
-  options: readonly { value: T; label: string; accessibilityLabel?: string }[];
+  options: readonly { value: T; label: string; accessibilityLabel?: string; disabled?: boolean }[];
   selected: T;
   onChange: (value: T) => void;
   idPrefix: string;

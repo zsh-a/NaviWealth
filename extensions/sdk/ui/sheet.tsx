@@ -58,6 +58,11 @@ export function TaskSheet(props: {
   title: string;
   closeLabel: string;
   mode: "compact" | "detail" | "editor";
+  /** Optional in-place navigation, e.g. a calendar with previous/next controls. */
+  heading?: JSX.Element;
+  /** A nested step uses the leading Back control instead of closing the form. */
+  step?: boolean;
+  onBack?: () => void;
   close: () => void;
   children?: JSX.Element;
   footer?: JSX.Element;
@@ -76,9 +81,13 @@ export function TaskSheet(props: {
     <Sheet
       open={props.open}
       accessibilityLabel={props.title}
-      onOpenChange={({ open }) => {
+      onOpenChange={({ open, reason }) => {
         if (!open) {
-          props.close();
+          if (reason === "cancel" && props.onBack) {
+            props.onBack();
+          } else {
+            props.close();
+          }
         }
       }}
       closeOnSwipe
@@ -116,12 +125,12 @@ export function TaskSheet(props: {
           paddingTop: tight() ? 0 : 4,
           paddingBottom: tight() ? 4 : 8,
           gap: 12,
-          flexDirection: "row",
+          flexDirection: props.step ? "row-reverse" : "row",
           alignItems: "center",
         }}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
-          <DesignText variant="title">{props.title}</DesignText>
+          {props.heading ?? <DesignText variant="title">{props.title}</DesignText>}
         </View>
         <Button
           testID={`extension-action-close-${props.id}`}
@@ -140,7 +149,7 @@ export function TaskSheet(props: {
             borderRadius: 16,
           }}
         >
-          <DesignIcon icon="close" size={17} />
+          <DesignIcon icon={props.step ? "back" : "close"} size={17} />
         </Button>
       </View>
       <Hairline />

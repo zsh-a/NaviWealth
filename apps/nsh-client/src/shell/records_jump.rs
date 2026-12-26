@@ -2,17 +2,13 @@
 //! scope and grant. Browsing only reads local marks. A selection updates the
 //! timeline, changes the focused day, or leaves the day for the full timeline.
 
-use std::{collections::BTreeSet, rc::Rc};
+use std::rc::Rc;
 
-use navi_extensions::{Permission, RecordFocus, RecordType, Scope};
+use navi_extensions::{Permission, RecordCalendar, RecordFocus, Scope};
 use nsh_core::prelude::*;
 
 use crate::{
     extension_host as extensions,
-    features::{
-        finance::ledger as finance,
-        health::{meals, wearable, weights},
-    },
     i18n::{catalog::copy, s},
     infrastructure::clock,
     shell::nav,
@@ -29,7 +25,7 @@ struct Request {
     day: Day,
     earliest: Day,
     latest: Day,
-    filter: RecordFocus,
+    calendar: RecordCalendar,
     origin: Scope,
     extension: String,
     timeline: bool,
@@ -46,7 +42,7 @@ impl PartialEq for Request {
 enum Choice {
     Date(Day),
     AllDays,
-    Year,
+    Year(i16),
 }
 
 #[derive(Clone, Copy)]
@@ -100,8 +96,7 @@ pub(crate) fn is_open() -> bool {
 pub(crate) fn open(
     extension: &str,
     origin: &Scope,
-    day: &str,
-    filter: RecordFocus,
+    calendar: &RecordCalendar,
     timeline: bool,
     active: impl Fn() -> bool + 'static,
 ) -> Result<(), String> {
@@ -115,16 +110,29 @@ pub(crate) fn open(
     if !owner.enabled
         || !owner.granted.contains(&Permission::ReadRecords)
         || !spec.day_index
-        || filter.kinds().iter().any(|kind| !spec.kinds.contains(kind))
+        || calendar
+            .filter
+            .kinds()
+            .iter()
+            .any(|kind| !spec.kinds.contains(kind))
     {
         return Err("Record dates unavailable".into());
     }
     let window = origin
         .read_window(clock::today().0, spec.days)
         .ok_or("Date outside granted record window")?;
-    let (earliest, latest) = (Day(*window.start()), Day(*window.end()));
+    let (earliest, latest) = match &calendar.within {
+        Some(span) => (span.from.parse::<Day>()?, span.to.parse::<Day>()?),
+        None => (Day(*window.start()), Day(*window.end())),
+    };
+    let day = &calendar.day;
     let parsed: Day = day.parse().map_err(|_| "Invalid records date")?;
-    if parsed.to_string() != day || parsed < earliest || parsed > latest {
+    if parsed.to_string() != *day
+        || parsed < earliest
+        || parsed > latest
+        || !window.contains(&earliest.0)
+        || !window.contains(&latest.0)
+    {
         return Err("Date outside granted record window".into());
     }
     let host = mounted().ok_or("Record date host unavailable")?;
@@ -137,7 +145,7 @@ pub(crate) fn open(
             day: parsed,
             earliest,
             latest,
-            filter,
+            calendar: calendar.clone(),
             origin: origin.clone(),
             extension: extension.into(),
             timeline,
@@ -160,44 +168,13 @@ pub(crate) fn host() -> impl IntoElement {
         move |request| {
             let state = Picker::new(Some(request.day), request.day);
             let focused = request.timeline && matches!(request.origin, Scope::Feature { .. });
-            let kinds = request.filter.kinds();
-            let earliest = request.earliest;
-            let latest = request.latest;
-            // The calendar turns months on its own, so mark every choosable day.
-            let marks = computed(move || {
-                let (first, last) = (earliest, latest);
-                let mut marked = BTreeSet::new();
-                if kinds.contains(&RecordType::Transaction) {
-                    marked.extend(
-                        finance::transactions_snapshot()
-                            .iter()
-                            .map(|txn| Day(txn.at.date()))
-                            .filter(|day| *day >= first && *day <= last),
-                    );
-                }
-                if kinds.contains(&RecordType::Event) {
-                    marked.extend(extensions::event_days(first, last));
-                }
-                if kinds.contains(&RecordType::Meal) {
-                    marked.extend(meals::record_days(first, last));
-                }
-                if kinds.contains(&RecordType::Weight) {
-                    marked.extend(
-                        weights::window(last, last.days_since(first) + 1)
-                            .into_iter()
-                            .map(|weight| weight.day),
-                    );
-                }
-                if kinds.contains(&RecordType::Garmin) {
-                    marked.extend(
-                        wearable::between(first, last)
-                            .into_iter()
-                            .filter(|(_, summary)| !summary.is_empty())
-                            .map(|(day, _)| day),
-                    );
-                }
-                marked
-            });
+            let (earliest, latest) = (request.earliest, request.latest);
+            let marks = extensions::calendar_marks(
+                request.extension,
+                request.origin.clone(),
+                request.calendar,
+                request.active,
+            );
             sheet(
                 host.open,
                 || s().go_to_day.into(),
@@ -207,15 +184,14 @@ pub(crate) fn host() -> impl IntoElement {
                     latest: Some(latest),
                     no_future: true,
                     quick: true,
-                    year_nav: true,
                     immediate: true,
                     year_activity: (request.timeline
                         && matches!(request.origin, Scope::Tab { .. }))
                     .then(|| {
-                        Rc::new(move || {
-                            host.selected.set(Some(Choice::Year));
+                        Rc::new(move |year| {
+                            host.selected.set(Some(Choice::Year(year)));
                             host.open.set(false);
-                        }) as Rc<dyn Fn()>
+                        }) as Rc<dyn Fn(i16)>
                     }),
                     all_days: focused.then(|| {
                         Rc::new(move || {
@@ -238,7 +214,7 @@ pub(crate) fn host() -> impl IntoElement {
                 if let (Some(request), Some(choice)) = (request, selected) {
                     let allowed = (request.active)()
                         && match choice {
-                            Choice::AllDays | Choice::Year => true,
+                            Choice::AllDays | Choice::Year(_) => true,
                             Choice::Date(day) => {
                                 day >= request.earliest
                                     && day <= request.latest
@@ -253,13 +229,13 @@ pub(crate) fn host() -> impl IntoElement {
                     } else {
                         match choice {
                             Choice::AllDays => nav::all_records(),
-                            Choice::Year => global::<Anchor>().update(|state| {
+                            Choice::Year(year) => global::<Anchor>().update(|state| {
                                 state.revision += 1;
                                 state.value = Some(serde_json::json!({
                                     "revision": state.revision,
                                     "extension": request.extension,
                                     "day": null,
-                                    "year": true,
+                                    "year": year,
                                 }));
                             }),
                             Choice::Date(day)
@@ -272,15 +248,16 @@ pub(crate) fn host() -> impl IntoElement {
                                     serde_json::json!({"day":day.to_string()}),
                                 );
                             }
-                            Choice::Date(day) if request.timeline => {
-                                select_anchor(&request.extension, Some((day, request.filter)))
-                            }
+                            Choice::Date(day) if request.timeline => select_anchor(
+                                &request.extension,
+                                Some((day, request.calendar.filter)),
+                            ),
                             Choice::Date(day) => {
                                 if matches!(&request.origin, Scope::Feature { route, .. } if route == "record-day")
                                 {
                                     nav::pop();
                                 }
-                                nav::open_records_day(day, request.filter);
+                                nav::open_records_day(day, request.calendar.filter);
                             }
                         }
                     }

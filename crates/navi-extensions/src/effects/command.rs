@@ -189,6 +189,20 @@ impl Command {
             }
             Self::RecordUtility { target } => {
                 QueryKind::Records.check_permission(manifest, granted)?;
+                if let RecordUtility::ChooseDay(request)
+                | RecordUtility::ChooseTimelineDay(request) = target
+                {
+                    let kinds = request.filter.kinds();
+                    check_record_filter(
+                        manifest,
+                        kinds,
+                        request.search.as_deref(),
+                        request.weights_only,
+                    )?;
+                    if let Some(money) = &request.money {
+                        money.check(kinds)?;
+                    }
+                }
                 target.check(
                     manifest
                         .inputs
@@ -354,7 +368,18 @@ impl Command {
             }
             Command::RecordUtility { target } => {
                 let (first, last) = record_range(manifest, inputs)?;
-                if matches!(target, RecordUtility::ChooseTimelineDay { .. })
+                if let RecordUtility::ChooseDay(request) | RecordUtility::ChooseTimelineDay(request) =
+                    target
+                    && let Some(span) = &request.within
+                {
+                    let (from, to) =
+                        checked_interval(&span.from, &span.to).ok_or("invalid calendar span")?;
+                    if from < first || to > last || request.day < span.from || request.day > span.to
+                    {
+                        return Err("calendar span is outside the active record window".into());
+                    }
+                }
+                if matches!(target, RecordUtility::ChooseTimelineDay(_))
                     && !matches!(
                         inputs.scope,
                         Scope::Tab {
@@ -373,8 +398,8 @@ impl Command {
                 | RecordUtility::LogMeal { day }
                 | RecordUtility::LogEvent { day }
                 | RecordUtility::QuickExpense { day }
-                | RecordUtility::ChooseDay { day, .. }
-                | RecordUtility::ChooseTimelineDay { day, .. } = target
+                | RecordUtility::ChooseDay(crate::RecordCalendar { day, .. })
+                | RecordUtility::ChooseTimelineDay(crate::RecordCalendar { day, .. }) = target
                 {
                     let date = civil(day).ok_or("invalid record date")?;
                     if date < first || date > last {

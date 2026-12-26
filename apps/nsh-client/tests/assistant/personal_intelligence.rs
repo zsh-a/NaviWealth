@@ -50,6 +50,14 @@ fn goals_edit_confirm_pause_and_resume_without_replaying_tools() -> Result<(), S
             .disabled)
     };
     assert!(disabled(&app)?);
+    app.press_ready("id:goal-dates")?;
+    app.press_ready("task-sheet >> label:Start")?;
+    app.wait_for("task-header >> label:Back")?;
+    assert_eq!(app.screen().count("task-sheet")?, 1);
+    app.press_ready("task-body-scroll >> text:Today")?;
+    app.press_ready("task-header >> label:Back")?;
+    app.wait_for_gone("task-actions >> text:/^Choose /", GONE)?;
+    assert!(disabled(&app)?);
     app.clear_ready("id:goal-value")?;
     app.type_ready("id:goal-value", "99999")?;
     app.wait_for("text:Enter 0.1–10000 g")?;

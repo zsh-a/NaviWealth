@@ -1,6 +1,5 @@
 import { FlowChart } from "naviwealth-sdk/charts/flow";
 import { type InfiniteQueryResource, useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
-import { today } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   Action,
@@ -11,12 +10,12 @@ import {
   QueryContent,
   seriesSelection,
 } from "naviwealth-sdk/ui";
-import { computed, signal, View } from "nsh";
+import { computed, View } from "nsh";
 import { chartMinor, dated, flowAmount, money, short, signedMoney, span } from "./format";
 import { tr } from "./i18n";
 import { ID, openPage, type PageProps } from "./page-types";
 import { Period } from "./period";
-import { type Feature, type FinanceKind, monthBack, periodLabel } from "./selection";
+import { type Feature, type FinanceKind, periodLabel } from "./selection";
 import {
   ActionGroup,
   ContextHeader,
@@ -491,11 +490,7 @@ function CashFlow(props: {
 }
 
 export function FinancePage(props: PageProps & { netFirst: boolean }) {
-  const selection = signal(props.selection);
-  const day = signal("");
-  void today()
-    .then(day.set)
-    .catch(() => {});
+  const { selection } = props.calendar;
   const query = useQuery<NaviExtension.ReviewSummary>(
     ID,
     () => props.scope,
@@ -517,13 +512,7 @@ export function FinancePage(props: PageProps & { netFirst: boolean }) {
   };
   return (
     <PageStack>
-      <Period
-        currencies
-        selection={selection()}
-        query={query}
-        comparison="matched"
-        onChange={selection.set}
-      />
+      <Period currencies calendar={props.calendar} query={query} comparison="matched" />
       <QueryContent
         query={query}
         render={(summary) => {
@@ -580,18 +569,13 @@ export function FinancePage(props: PageProps & { netFirst: boolean }) {
                   <NetWorth net={report().net_worth} breakdown={breakdown} utility={utility} />
                 )}
                 {/* The flow is drawn per month, so a week only links to its own. */}
-                {summary().selection.period === "week" && day() && (
+                {summary().selection.period === "week" && props.calendar.available("month") && (
                   <ActionGroup
                     items={[
                       {
                         title: tr("按月查看资金流向"),
                         id: "show-month-flow",
-                        onPress: () =>
-                          selection.set({
-                            ...summary().selection,
-                            period: "month",
-                            back: monthBack(day(), summary().current.to),
-                          }),
+                        onPress: () => props.calendar.changePeriod("month"),
                       },
                     ]}
                   />

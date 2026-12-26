@@ -79,7 +79,7 @@ fn record_date(error: Signal<Option<String>>) -> impl IntoElement {
             picker,
             Limits {
                 no_future: true,
-                year_nav: true,
+                include_year: true,
                 quick: true,
                 ..Default::default()
             },

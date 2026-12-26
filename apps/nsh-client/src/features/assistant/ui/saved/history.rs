@@ -105,8 +105,8 @@ impl Lookup {
             self.picker,
             Limits {
                 no_future: true,
-                year_nav: true,
                 quick: true,
+                immediate: true,
                 ..Default::default()
             },
             None,

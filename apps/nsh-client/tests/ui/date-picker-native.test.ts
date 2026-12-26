@@ -5,6 +5,7 @@ test("Shared native calendar choice and profile date confirmation", async () => 
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "zh-CN",
+      clock: { time: Date.parse("2026-12-24T12:00:00Z") },
       width: colorScheme === "light" ? 390 : 360,
       height: colorScheme === "light" ? 844 : 640,
       colorScheme, reducedMotion: true, network: {},
@@ -36,19 +37,26 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     await app.press("label:今天");
     await app.press("label:设置");
     await app.press("label:/^身体资料与健康目标/");
+    // The weights preview seeds an existing profile. Opening the picker
+    // starts on that exact day, and closing it leaves the value intact.
+    await app.waitFor("label:出生日期");
+    const existing = app.value("label:出生日期");
     await app.press("label:选择出生日期");
-    // The calendar's year toggle opens its year view; pick the year before.
-    await app.waitFor("text:/^\\d{4}年$/");
-    const shownYear = app.texts().find(t => /^\d{4}年$/.test(t));
-    const shownMonth = app.texts().find(t => /^\d+月$/.test(t));
-    if (!shownYear || !shownMonth) throw new Error("Birth month was not shown");
-    const year = String(Number(shownYear.slice(0, 4)) - 1);
-    const number = shownMonth.slice(0, -1);
-    await app.press(`text:${shownYear}`);
-    await app.press(`text:${year}`);
-    const chosen = `${year}-${number.padStart(2, "0")}-01`;
+    await app.waitFor(`id:date-${existing}`);
+    expect(app.accessibility(`id:date-${existing}`)?.selected).toBe(true);
+    await app.press("task-header >> label:关闭");
+    await app.waitFor("task-sheet", { state: "gone" });
+    expect(app.value("label:出生日期")).toBe(existing);
+    // An empty birthday opens directly at the last eligible year.
+    await app.clear("label:出生日期");
+    await app.press("label:选择出生日期");
+    await app.waitFor("id:year-2021");
+    await app.press("id:year-2020");
+    await app.waitFor("id:month-2020-02");
+    await app.press("id:month-2020-02");
+    const chosen = "2020-02-29";
     await app.press(`id:date-${chosen}`);
-    const confirm = `task-actions >> text:选择 ${year}年${number}月1日`;
+    const confirm = "task-actions >> text:选择 2020年2月29日";
     await app.waitFor(confirm);
     expect(app.layout(confirm)?.clipped).toBe(false);
     await snap("birth");

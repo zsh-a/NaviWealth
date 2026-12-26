@@ -119,7 +119,7 @@ fn body_filter_merges_weight_composition_and_garmin_with_weights_only_chip() -> 
         app.press_ready("label:Previous month")?;
     }
     app.press_ready(&format!("id:date-{d2}"))?;
-    app.wait_for("text:/^Through /")?;
+    app.wait_for("id:extension-action-clear-record-filters")?;
     action(&mut app, "record-0")?;
     app.wait_for("text:6,500")?;
     // A phone without Garmin Health still opens an exact read-only receipt.

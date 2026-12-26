@@ -500,7 +500,8 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.wait_for("id:extension-action-currency-CNY")?;
     app.press_ready("id:review-choose-period")?;
     app.wait_for("text:Compared with: Nov 23 – 28, 2026")?;
-    app.press_ready("id:review-choose-period")?;
+    app.press_ready("id:extension-action-close-review-calendar")?;
+    app.wait_for_gone("id:review-calendar", GONE)?;
     app.press_ready("label:Back")?;
     common::review::selected(&mut app, "week-0")?;
     app.wait_for("text:Nov 30 – Dec 5")?;
@@ -1448,7 +1449,10 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
     app.wait_for("text:66 ml")?;
     ready(&mut app, "id:extension-action-event-day-2026-11-24")?;
     app.wait_for("text:Records: 5")?;
-    app.wait_for("text:Nov 24, 2026 · 08:00:00")?;
+    app.wait_for("text:B Events · Nov 24, 2026")?;
+    app.wait_for("id:event-record-list >> text:08:00")?;
+    assert!(!app.shows("id:event-record-list >> text:/Nov 24/"));
+    app.wait_for("text:Original B · Original B12")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Events")?;
     ready(&mut app, "id:extension-action-open-event-association")?;
@@ -1467,10 +1471,17 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
         !app.screen()
             .matches("id:extension-action-event-day-2026-11-01")?
     );
-    ready(&mut app, "id:extension-action-event-day-2026-11-27")?;
+    let selected = "id:extension-action-event-day-2026-11-24";
+    ready(&mut app, selected)?;
     app.wait_for("text:Records: 5")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Events")?;
+    app.wait_for("id:extension-action-event-selected >> text:Nov 24")?;
+    assert!(
+        app.screen()
+            .accessibility(Some(selected))?
+            .is_some_and(|node| node.selected)
+    );
     choose_event(&mut app, "A01", "A Events")?;
     app.wait_for("text:Events")?;
     app.press_ready("label:Back")?;

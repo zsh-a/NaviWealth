@@ -20,7 +20,7 @@ use crate::{
         segmented::{Segment, pill_segmented},
     },
 };
-use navi_health::{bodycomp::Sex, meal::Day};
+use navi_health::{bodycomp::Sex, meal::Day, profile::AGE_RANGE};
 
 /// Open the shared body profile from Settings or a measurement extension.
 pub(crate) fn open_body_profile() {
@@ -252,14 +252,15 @@ fn birth_date_picker(date: Signal<String>, save: impl Fn() + Copy + 'static) -> 
     use crate::ui::date_picker::{Limits, Picker, sheet};
     let open = signal(false);
     let today = clock::today();
-    let latest = Day(today
-        .0
-        .checked_sub(jiff::Span::new().years(5))
-        .unwrap_or(today.0));
-    let earliest = Day(today
-        .0
-        .checked_sub(jiff::Span::new().years(121))
-        .unwrap_or(today.0));
+    // The birthday at which a person turns one year older than the
+    // maximum is excluded, including when the boundary falls on Feb 29.
+    let years_ago = |years: u16| {
+        Day(today
+            .0
+            .saturating_sub(jiff::Span::new().years(i64::from(years))))
+    };
+    let latest = years_ago(*AGE_RANGE.start());
+    let earliest = years_ago(*AGE_RANGE.end() + 1).plus_days(1);
     let state = Picker::new(None, latest);
     view()
         .child(
@@ -279,6 +280,9 @@ fn birth_date_picker(date: Signal<String>, save: impl Fn() + Copy + 'static) -> 
                         .ok()
                         .filter(|day| settings::age_on(*day, clock::today()).is_some());
                     state.reset(current, latest);
+                    if current.is_none() {
+                        state.start_with_year();
+                    }
                     open.set(true);
                 }),
         )
@@ -289,10 +293,7 @@ fn birth_date_picker(date: Signal<String>, save: impl Fn() + Copy + 'static) -> 
             Limits {
                 earliest: Some(earliest),
                 latest: Some(latest),
-                year_nav: true,
-                allowed: Some(std::rc::Rc::new(move |day| {
-                    settings::age_on(day, today).is_some()
-                })),
+                include_year: true,
                 ..Default::default()
             },
             None,

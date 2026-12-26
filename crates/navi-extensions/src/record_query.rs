@@ -354,6 +354,36 @@ impl RecordFocus {
     }
 }
 
+/// The date is the initial cursor, not a limit on the matching days.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordCalendar {
+    pub day: String,
+    pub filter: RecordFocus,
+    /// An active time filter can narrow, never expand, the declared window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub within: Option<RecordDateSpan>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub weights_only: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub money: Option<Box<RecordMoneyFilter>>,
+}
+
+impl RecordCalendar {
+    pub fn new(day: String, filter: RecordFocus) -> Self {
+        Self {
+            day,
+            filter,
+            within: None,
+            search: None,
+            weights_only: false,
+            money: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum RecordUtility {
@@ -367,8 +397,8 @@ pub enum RecordUtility {
     ReviewReceipts,
     Tracking,
     AllDays,
-    ChooseDay { day: String, filter: RecordFocus },
-    ChooseTimelineDay { day: String, filter: RecordFocus },
+    ChooseDay(RecordCalendar),
+    ChooseTimelineDay(RecordCalendar),
 }
 
 pub(crate) fn valid_kinds(kinds: &[RecordType]) -> bool {
@@ -592,11 +622,10 @@ impl RecordUtility {
             {
                 Err("invalid entry date".into())
             }
-            Self::ChooseDay { day, filter } | Self::ChooseTimelineDay { day, filter }
-                if civil(day).is_none()
-                    || !filter.kinds().iter().all(|kind| spec.kinds.contains(kind)) =>
+            Self::ChooseDay(request) | Self::ChooseTimelineDay(request)
+                if civil(&request.day).is_none() =>
             {
-                Err("date picker needs a valid day and declared record kinds".into())
+                Err("date picker needs a valid day".into())
             }
             Self::LogWeight { .. } if !spec.kinds.contains(&RecordType::Weight) => {
                 Err("weight entry needs weight records".into())
@@ -1137,6 +1166,32 @@ pub(crate) mod tests {
                 .is_err()
         );
         let utility = |target| Command::RecordUtility { target };
+        let calendar = |request: RecordCalendar| {
+            utility(RecordUtility::ChooseDay(request)).check_context(&manifest, &grants, &selected)
+        };
+        let mut request = RecordCalendar::new("2026-12-05".into(), RecordFocus::Transaction);
+        request.within = Some(RecordDateSpan {
+            from: request.day.clone(),
+            to: "2026-12-06".into(),
+        });
+        request.search = Some("lunch".into());
+        request.money = Some(Box::new(
+            serde_json::from_value(json!({"account": "Cash"})).unwrap(),
+        ));
+        assert!(calendar(request.clone()).is_ok());
+        request.within.as_mut().unwrap().from = "2026-12-04".into();
+        assert!(calendar(request.clone()).is_err());
+        request.within = None;
+        request.filter = RecordFocus::Body;
+        assert!(calendar(request.clone()).is_err());
+        request.money = None;
+        request.weights_only = true;
+        assert!(calendar(request.clone()).is_ok());
+        request.filter = RecordFocus::Meal;
+        assert!(calendar(request.clone()).is_err());
+        request.weights_only = false;
+        request.search = Some("x".repeat(121));
+        assert!(calendar(request).is_err());
         for target in [
             RecordUtility::NewEntry,
             RecordUtility::NewEntryOn {
@@ -1148,10 +1203,10 @@ pub(crate) mod tests {
             RecordUtility::StatementImport,
             RecordUtility::ReviewReceipts,
             RecordUtility::AllDays,
-            RecordUtility::ChooseDay {
-                day: "2026-12-05".into(),
-                filter: RecordFocus::Transaction,
-            },
+            RecordUtility::ChooseDay(RecordCalendar::new(
+                "2026-12-05".into(),
+                RecordFocus::Transaction,
+            )),
         ] {
             let command = utility(target);
             assert!(command.check_context(&manifest, &grants, &inputs).is_ok());
@@ -1171,10 +1226,10 @@ pub(crate) mod tests {
             );
         }
         let choose = |day: &str, filter| {
-            utility(RecordUtility::ChooseDay {
-                day: day.into(),
+            utility(RecordUtility::ChooseDay(RecordCalendar::new(
+                day.into(),
                 filter,
-            })
+            )))
         };
         assert!(
             choose("2026-12-04", RecordFocus::All)

@@ -47,7 +47,8 @@ test("shared visual system across tabs and asset details", async () => {
     await app.screenshot(`.nsh/review-body-${colorScheme}.png`);
     await app.press("id:review-choose-period");
     await app.waitFor("text:/^前期完整区间/");
-    await app.press("id:review-choose-period");
+    await app.press("id:extension-action-close-review-calendar");
+    await app.waitFor("id:review-calendar", {state: "gone"});
     await app.back();
     await app.waitFor("id:extension-action-show-spending");
     await app.press("id:extension-action-show-spending");

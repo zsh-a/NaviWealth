@@ -210,8 +210,6 @@ export const en: Readonly<Record<string, string>> = {
   ibk54s: "Plans",
   // 无预计收付
   bemrqm: "Nothing scheduled",
-  // 每日净额
-  bsh9je: "Daily net",
   // 净流入
   g6z30t: "Net inflow",
   // 净流出
@@ -230,4 +228,8 @@ export const en: Readonly<Record<string, string>> = {
   ajd5o: "Keep editing",
   // 放弃
   "1wttqpy": "Discard",
+  // 返回
+  omytgn: "Back",
+  // 选择 %{date}
+  mq5cfk: "Choose %{date}",
 };

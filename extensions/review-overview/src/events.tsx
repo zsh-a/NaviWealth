@@ -2,8 +2,9 @@ import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { type InfiniteQueryResource, useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { ContinuousList, Metric, QueryContent } from "naviwealth-sdk/ui";
+import { ContinuousList, Metric, QueryContent, seriesSelection } from "naviwealth-sdk/ui";
 import { computed, signal, View } from "nsh";
+import { DayLink } from "./daily";
 import { eventAmount, eventRef, originalValue, sameEvent, sleepMinutes } from "./event-format";
 import { chartMinor, dated, short, span } from "./format";
 import { tr } from "./i18n";
@@ -50,8 +51,17 @@ function EventSeries(props: {
   );
   // No event value is fabricated from a missing observation. A zero count
   // appears in the event series, but only the observed dates can open records.
-  const openRecords = (day = "") =>
+  const inspected = seriesSelection(() => JSON.stringify([identity(), summary().current]), "");
+  const current = computed(
+    () => observed().find((day) => day.day === inspected()) ?? observed().at(-1),
+  );
+  function openRecords(day = "") {
+    if (day) {
+      inspected.set(day);
+      props.page.calendar.inspected.set(day);
+    }
     openPage(props.run, "event-records", summary().selection, { ...identity(), day });
+  }
   return (
     <Panel title={item().name}>
       <Footnote>
@@ -79,33 +89,47 @@ function EventSeries(props: {
         />
       </If>
       {safe() && monthly() && observed().length > 0 && (
-        <Heatmap
-          label={tr("月度事件分布")}
-          actionPrefix="event-day"
-          unit={short(item().unit.trim(), 12) || tr("次数")}
-          points={points().map((point) => ({
-            ...point,
-            value: point.value === 0 ? null : point.value,
-          }))}
-          max={Math.max(1, ...chartValues().map((value) => value ?? 0))}
-          onDay={openRecords}
-        />
+        <Stack gap={4}>
+          <If when={current()}>
+            {(day) => (
+              <DayLink
+                id="event-selected"
+                point={{ day: day().day, amount: eventAmount(day().value, item().unit) }}
+                onDay={openRecords}
+              />
+            )}
+          </If>
+          <Heatmap
+            label={tr("月度事件分布")}
+            selected={current()?.day}
+            actionPrefix="event-day"
+            unit={short(item().unit.trim(), 12) || tr("次数")}
+            points={points().map((point) => ({
+              ...point,
+              value: point.value === 0 ? null : point.value,
+            }))}
+            max={Math.max(1, ...chartValues().map((value) => value ?? 0))}
+            onDay={openRecords}
+          />
+        </Stack>
       )}
       {!safe() && <Footnote>{tr("计数超出图形精确范围，以下保留实际计数。")}</Footnote>}
       {observed().length ? (
-        <Stack gap={6}>
-          <Rows
-            items={observed().map((day) => ({
-              title: dated(day.day),
-              value: eventAmount(day.value, item().unit),
-              id: monthly() && safe() ? undefined : `event-day-${day.day}`,
-              onPress: monthly() && safe() ? undefined : () => openRecords(day.day),
-            }))}
-          />
-          {observed().length < days().length && (
-            <Footnote>{tr("其余日期没有该事件的记录。")}</Footnote>
-          )}
-        </Stack>
+        (!monthly() || !safe()) && (
+          <Stack gap={6}>
+            <Rows
+              items={observed().map((day) => ({
+                title: dated(day.day),
+                value: eventAmount(day.value, item().unit),
+                id: `event-day-${day.day}`,
+                onPress: () => openRecords(day.day),
+              }))}
+            />
+            {observed().length < days().length && (
+              <Footnote>{tr("其余日期没有该事件的记录。")}</Footnote>
+            )}
+          </Stack>
+        )
       ) : (
         <Label muted>{tr("本期没有该事件的记录。")}</Label>
       )}
@@ -124,7 +148,7 @@ function EventSeries(props: {
 }
 
 export function EventsPage(props: PageProps) {
-  const selection = signal(props.selection);
+  const { selection } = props.calendar;
   const selected = signal<NaviExtension.ReviewEventRef | null>(null);
   const query = useInfiniteQuery<Detail, NaviExtension.ReviewEventKindRow>(
     ID,
@@ -142,7 +166,7 @@ export function EventsPage(props: PageProps) {
   const rows = query.items;
   return (
     <PageStack>
-      <Period selection={selection()} query={query} comparison="full" onChange={selection.set} />
+      <Period calendar={props.calendar} query={query} comparison="full" />
       <QueryContent
         query={query}
         render={(result) => {
@@ -216,7 +240,7 @@ function EventRecords(
     <PageStack>
       <ContextHeader
         title={detail().name}
-        meta={`${detail().owner_name} · ${periodLabel(summary().selection)} · ${detail().day ? dated(detail().day ?? undefined) : span(summary().current)}`}
+        meta={`${detail().owner_name} · ${detail().day ? dated(detail().day ?? undefined) : `${periodLabel(summary().selection)} · ${span(summary().current)}`}`}
       />
       {rows().length ? (
         <Stack gap={8}>
@@ -233,8 +257,13 @@ function EventRecords(
                 topHairline
                 items={[
                   {
-                    title: `${dated(row().day)} · ${row().time}`,
-                    sub: `${row().owner_name} · ${row().name}`,
+                    title: detail().day
+                      ? row().time.slice(0, 5)
+                      : `${dated(row().day)} · ${row().time}`,
+                    sub:
+                      row().owner_name !== detail().owner_name || row().name !== detail().name
+                        ? `${row().owner_name} · ${row().name}`
+                        : undefined,
                     value: originalValue(row().value, detail().value),
                     id: `open-event-record-${index()}`,
                     onPress: () =>

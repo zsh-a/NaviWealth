@@ -13,6 +13,27 @@ function groupedKcal(kcal: number) {
     .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
+export function DateTitle(props: { day: string; current?: string }) {
+  const label = computed(() => dateLabel(props.day, props.current));
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "baseline",
+        flexShrink: 0,
+        maxWidth: "100%",
+        flexWrap: fontScale() > 1.3 ? "wrap" : "nowrap",
+        gap: 8,
+      }}
+    >
+      <DesignText variant="headline">{label().relative ?? label().date}</DesignText>
+      <DesignText variant="caption" tone="muted">
+        {label().relative ? label().date : label().weekday}
+      </DesignText>
+    </View>
+  );
+}
+
 export function DateBand(props: {
   day: NaviExtension.RecordDay;
   focused?: boolean;
@@ -20,7 +41,6 @@ export function DateBand(props: {
   filtered: boolean;
   current?: string;
 }) {
-  const label = computed(() => dateLabel(props.day.day, props.current));
   const totals = computed(() =>
     [
       ...(props.kind === "transaction" || props.kind === "all" ? props.day.spending : []).map(
@@ -76,21 +96,7 @@ export function DateBand(props: {
               </DesignText>
             )
           ) : (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "baseline",
-                flexShrink: 0,
-                maxWidth: "100%",
-                flexWrap: fontScale() > 1.3 ? "wrap" : "nowrap",
-                gap: 8,
-              }}
-            >
-              <DesignText variant="headline">{label().relative ?? label().date}</DesignText>
-              <DesignText variant="caption" tone="muted">
-                {label().relative ? label().date : label().weekday}
-              </DesignText>
-            </View>
+            <DateTitle day={props.day.day} current={props.current} />
           )}
           {!single() && (props.filtered || totals().length <= 1) && (
             <DesignText variant="caption" tone="muted" numeric>

@@ -12,7 +12,7 @@ export {
   type RowListItem,
   SelectRow,
 } from "./ui/actions";
-export { Heatmap, type HeatPoint, MonthTile } from "./ui/calendar";
+export { Calendar, Heatmap, type HeatPoint, MonthTile } from "./ui/calendar";
 export { ProgressTrack, rollingMotion, TaskStatus } from "./ui/feedback";
 export { LineInput } from "./ui/field";
 export { dragHaptic, outcomeHaptic, selectionHaptic, thresholdHaptic } from "./ui/haptics";

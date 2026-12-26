@@ -642,7 +642,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.press_ready("id:extension-action-open-calendar")?;
     app.wait_for("task-sheet")?;
     app.wait_for("id:date-2026-12-01")?;
-    assert!(app.screen().matches("id:date-mark-2026-12-01")?);
+    app.wait_for("id:date-mark-2026-12-01")?;
     assert!(!app.screen().matches("id:date-mark-2026-12-02")?);
     assert!(!app.screen().enabled("label:2026-12-06")?);
     assert!(network.requests().is_empty(), "{:?}", network.requests());
@@ -664,7 +664,8 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     // Navigation writes nothing: pressing an enabled day goes there at once.
     assert!(!app.screen().matches("task-actions >> text:/^Choose /")?);
     app.press_ready("id:date-2026-12-02")?;
-    app.wait_for("text:/Through 2 Dec/")?;
+    app.wait_for("id:records-empty-selection >> text:2 Dec")?;
+    app.wait_for("id:records-empty-selection >> text:No records on this date match the filters.")?;
     assert!(!app.shows("id:native-records-record-day"));
     app.wait_for("text:Pending · 5")?;
     app.wait_for_gone("id:extension-action-record-review-0", GONE)?;

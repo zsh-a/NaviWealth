@@ -180,6 +180,7 @@ function cards({ finance, health, selection, previous: priorSpan }: MetricSummar
 
 function Metrics(props: {
   summary: MetricSummary;
+  inspect: (day: string) => void;
   hasJournal: boolean;
   journal: (featured: boolean) => JSX.Element;
   open: Open;
@@ -303,10 +304,20 @@ function Metrics(props: {
             <DesignIcon icon="chevron" size={16} tone="muted" />
           </Button>
           <DailyPlot
-            reset={day() ? () => day.set("") : undefined}
+            reset={
+              day()
+                ? () => {
+                    day.set("");
+                    props.inspect("");
+                  }
+                : undefined
+            }
             points={lead()?.points ?? []}
             day={day()}
-            onInspect={day.set}
+            onInspect={(date) => {
+              day.set(date);
+              props.inspect(date);
+            }}
             onDay={openDay}
             dots={lead()?.id === "weight"}
             goal={lead()?.id === "intake" ? props.summary.health?.goal_kcal : null}
@@ -551,7 +562,6 @@ function Journal(props: {
 
 export function Overview(
   props: PageProps & {
-    onChange: (value: PageProps["selection"]) => void;
     headerSwitch: boolean;
   },
 ) {
@@ -582,10 +592,9 @@ export function Overview(
     <View style={{ gap: 8 }}>
       <Period
         headerSwitch={props.headerSwitch}
-        selection={props.selection}
+        calendar={props.calendar}
         query={summary}
         comparison="matched"
-        onChange={props.onChange}
       />
       <TabQueryContent
         query={summary}
@@ -610,6 +619,7 @@ export function Overview(
           return (
             <PageStack>
               <Metrics
+                inspect={props.calendar.inspected.set}
                 journal={(featured) => (
                   <Journal
                     featured={featured}

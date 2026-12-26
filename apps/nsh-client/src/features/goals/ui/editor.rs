@@ -471,7 +471,7 @@ impl Form {
             }))
     }
 
-    fn date(self, start: bool) -> impl IntoElement {
+    fn date(self, dates: date_picker::DateStep, start: bool) -> impl IntoElement {
         let label = move || {
             if start {
                 copy("Start", "起始日")
@@ -490,11 +490,11 @@ impl Form {
                 .flex_row()
                 .items_center()
                 .gap_1()
-                .child(view().flex_1().child(date_picker::field(
+                .child(view().flex_1().child(dates.field(
                     move || label().into(),
                     value,
                     move || date_picker::Limits {
-                        year_nav: true,
+                        include_year: true,
                         quick: true,
                         earliest: if start {
                             None
@@ -662,97 +662,105 @@ pub(super) fn host(
                     }
                 }
             };
-            sheet::task_sheet(
-                move || edit.with(Option::is_some),
-                close,
-                || SheetMode::Editor,
-                sheet::step_header(heading, move || picking.get(), close),
-                dynamic(move || {
-                    if picking.get() {
-                        let current = form.plan.with_untracked(|p| p.spec.metric);
-                        return super::measure::picker(current, !trackers().is_empty(), move |m| {
-                            form.switch(m);
-                            close();
-                        })
-                        .into_element();
-                    }
-                    view()
-                        .gap_3()
-                        .child(form.scope(picking))
-                        .child(form.condition(issues, apply))
-                        .child(field_error(issues, Input::Rule))
-                        .child(editing.then(|| form.state()))
-                        .child(when(
-                            move || !details.get(),
-                            move || {
-                                Btn::link()
-                                    .label(|| copy("Name and dates", "名称与起止日期").into())
-                                    .on_press(move || details.set(true))
-                                    .test_id("goal-dates")
-                            },
-                        ))
-                        .child(when(
-                            move || details.get(),
-                            move || {
-                                view()
-                                    .gap_3()
-                                    .child(field(
-                                        || copy("Name", "名称"),
-                                        text_input(form.title).test_id("goal-title").placeholder(
-                                            move || form.plan.with(|p| p.spec.title()),
-                                        ),
-                                    ))
-                                    .child(field_error(issues, Input::Title))
-                                    .child(form.date(true))
-                                    .child(form.date(false))
-                                    .child(field_error(issues, Input::Dates))
-                            },
-                        ))
-                        .into_element()
-                }),
-                when(
-                    move || !picking.get(),
-                    move || {
-                        view()
-                            .gap_2()
-                            .child(dynamic(move || {
-                                let p = checked.get().ok()?;
-                                let source = p.native()?;
-                                let old = all().ok()?.into_iter().find(|g| g.id == source.id());
-                                let note = match old {
-                                    Some(g) if g.plan.value != p.value => {
-                                        format!(
-                                            "{} · {} → {}",
-                                            source.label(),
-                                            g.plan.target(),
-                                            p.target()
-                                        )
-                                    }
-                                    _ if editing => return None,
-                                    _ => p.source()?,
-                                };
-                                Some(secondary(note))
-                            }))
-                            .child(note(move || error.get().map(Into::into), || true))
-                            .child(
-                                Btn::primary()
-                                    .label(move || {
-                                        if pending {
-                                            copy("Update proposal", "更新提案")
-                                        } else {
-                                            copy("Save goal", "确认保存")
-                                        }
-                                        .into()
-                                    })
-                                    .disabled(move || !ready())
-                                    .on_save(apply)
-                                    .test_id("goal-save")
-                                    .w_full(),
+            let dates = date_picker::DateStep::new();
+            dates
+                .task_sheet(
+                    move || edit.with(Option::is_some),
+                    close,
+                    SheetMode::Editor,
+                    sheet::step_header(heading, move || picking.get(), close),
+                    dynamic(move || {
+                        if picking.get() {
+                            let current = form.plan.with_untracked(|p| p.spec.metric);
+                            return super::measure::picker(
+                                current,
+                                !trackers().is_empty(),
+                                move |m| {
+                                    form.switch(m);
+                                    close();
+                                },
                             )
-                    },
-                ),
-            )
-            .into_element()
+                            .into_element();
+                        }
+                        view()
+                            .gap_3()
+                            .child(form.scope(picking))
+                            .child(form.condition(issues, apply))
+                            .child(field_error(issues, Input::Rule))
+                            .child(editing.then(|| form.state()))
+                            .child(when(
+                                move || !details.get(),
+                                move || {
+                                    Btn::link()
+                                        .label(|| copy("Name and dates", "名称与起止日期").into())
+                                        .on_press(move || details.set(true))
+                                        .test_id("goal-dates")
+                                },
+                            ))
+                            .child(when(
+                                move || details.get(),
+                                move || {
+                                    view()
+                                        .gap_3()
+                                        .child(field(
+                                            || copy("Name", "名称"),
+                                            text_input(form.title)
+                                                .test_id("goal-title")
+                                                .placeholder(move || {
+                                                    form.plan.with(|p| p.spec.title())
+                                                }),
+                                        ))
+                                        .child(field_error(issues, Input::Title))
+                                        .child(form.date(dates, true))
+                                        .child(form.date(dates, false))
+                                        .child(field_error(issues, Input::Dates))
+                                },
+                            ))
+                            .into_element()
+                    }),
+                    when(
+                        move || !picking.get(),
+                        move || {
+                            view()
+                                .gap_2()
+                                .child(dynamic(move || {
+                                    let p = checked.get().ok()?;
+                                    let source = p.native()?;
+                                    let old = all().ok()?.into_iter().find(|g| g.id == source.id());
+                                    let note = match old {
+                                        Some(g) if g.plan.value != p.value => {
+                                            format!(
+                                                "{} · {} → {}",
+                                                source.label(),
+                                                g.plan.target(),
+                                                p.target()
+                                            )
+                                        }
+                                        _ if editing => return None,
+                                        _ => p.source()?,
+                                    };
+                                    Some(secondary(note))
+                                }))
+                                .child(note(move || error.get().map(Into::into), || true))
+                                .child(
+                                    Btn::primary()
+                                        .label(move || {
+                                            if pending {
+                                                copy("Update proposal", "更新提案")
+                                            } else {
+                                                copy("Save goal", "确认保存")
+                                            }
+                                            .into()
+                                        })
+                                        .disabled(move || !ready())
+                                        .on_save(apply)
+                                        .test_id("goal-save")
+                                        .w_full(),
+                                )
+                        },
+                    ),
+                )
+                .into_element()
         },
         closed,
     )
