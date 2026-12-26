@@ -680,15 +680,25 @@ pub(crate) fn open_package(bytes: std::sync::Arc<Vec<u8>>) {
     nav::push(nav::Route::Extensions);
 }
 
-pub fn management_page() -> NavPage {
+pub fn management_page(store_id: Option<String>) -> NavPage {
     let ui = ReviewUi::new();
     if let Some(bytes) = global::<IncomingPackage>().get_untracked().0 {
         global::<IncomingPackage>().set(IncomingPackage(None));
         ui.begin();
         spawn(async move { ui.review_file(&bytes, None).await });
     }
-    let tab = signal(ManagementTab::Installed);
-    let query = signal(String::new());
+    let tab = signal(if store_id.is_some() {
+        ManagementTab::Store
+    } else {
+        ManagementTab::Installed
+    });
+    let query = signal(
+        store_id
+            .as_deref()
+            .and_then(store::entry)
+            .map(|entry| entry.name)
+            .unwrap_or_default(),
+    );
     page(
         move || {
             ui.title()

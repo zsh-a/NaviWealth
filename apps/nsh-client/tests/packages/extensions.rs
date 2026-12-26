@@ -114,7 +114,7 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     app.press_ready("id:extension-action-save-plan")?;
     app.wait_for_gone("id:plan-editor", GONE)?;
     app.wait_for("text:¥199.00")?;
-    app.wait_for("text:¥2388.00 per year · 1 active")?;
+    app.wait_for("text:¥2,388.00 per year · Expenses: 1")?;
     app.press_ready("text:健身房月卡")?;
     let save = "id:extension-action-save-plan";
     app.wait_for(save)?;
@@ -246,6 +246,131 @@ fn all_detected_subscriptions_are_available_beyond_the_old_24_row_cutoff() -> Re
             .is_some_and(|row| !row.clipped)
     );
     Ok(())
+}
+
+fn open_cash_forecast(dir: &Path) -> Result<Headless, String> {
+    let (mut app, _) = start_in(Some(dir), Vec::new(), None);
+    app.press_ready("label:Assets")?;
+    common::tab::press(&mut app, "pane-assets", "id:extension-action-liquid-cash")?;
+    common::tab::press(&mut app, "pane-assets", "id:extension-action-open-forecast")?;
+    app.wait_for("id:native-assets-forecast")?;
+    Ok(app)
+}
+
+#[test]
+fn a_shared_shortfall_dismisses_only_its_occurrence_and_revocation_removes_the_plan()
+-> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let bank = Account::parse("资产:Salary card").unwrap();
+    let entry = journal::Entry {
+        id: "opening".into(),
+        at: today().plus_days(-1).0.at(9, 0, 0, 0),
+        payee: String::new(),
+        note: String::new(),
+        source: journal::Source::Manual,
+    };
+    repository::save(&db, &journal::opening(entry, &bank, 5000).unwrap()).unwrap();
+    let due = today().plus_days(2).to_string();
+    confirmed_plans(&db, &[("Rent", bank.as_str(), 9000, due)]);
+    let grant = |enabled: bool| {
+        assert_eq!(
+            db.execute(
+                "UPDATE ext_grants SET granted=?1 WHERE ext='subs' AND permission='publish-cash-plans'",
+                [enabled],
+            ).unwrap(),
+            1
+        );
+    };
+    grant(true);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.wait_for("text:Rent · ¥40.00 short")?;
+    assert!(!app.shows("text:Rent due in 2 days"));
+    common::tab::press(&mut app, "pane-today", "label:Dismiss")?;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(DISTINCT ext) FROM ext_dismissals WHERE ext IN ('asset-overview','subs')",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    drop(app);
+
+    let mut app = open_cash_forecast(dir.path())?;
+    app.wait_for("text:Manage recurring payments")?;
+    app.wait_for("id:extension-action-flow-gap")?;
+    app.press_ready("id:extension-action-flow-fixed")?;
+    app.wait_for("text:Plans")?;
+    app.wait_for("text:Rent")?;
+    drop(app);
+    grant(false);
+    let mut app = open_cash_forecast(dir.path())?;
+    app.wait_for("text:Allow recurring payments in forecasts")?;
+    app.wait_for("id:forecast-amount >> text:¥50.00")?;
+    assert!(!app.shows("id:extension-action-flow-gap"));
+    assert!(!app.shows("id:extension-action-flow-event-0"));
+    Ok(())
+}
+
+#[test]
+fn salary_moves_from_the_schedule_to_the_ledger_once_and_returns_on_undo() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let bank = Account::parse("资产:Bank").unwrap();
+    let entry = |id: &str, day: Day| journal::Entry {
+        id: id.into(),
+        at: day.0.at(8, 0, 0, 0),
+        payee: "Payroll".into(),
+        note: String::new(),
+        source: journal::Source::Manual,
+    };
+    let opening = journal::opening(entry("opening", today().plus_days(-1)), &bank, 5000).unwrap();
+    repository::save(&db, &opening).unwrap();
+    db.execute(
+        "UPDATE ext_grants SET granted=1 WHERE ext='subs' AND permission='publish-cash-plans'",
+        [],
+    )
+    .unwrap();
+    let due = today().plus_days(1).0;
+    let plan = json!({
+        "name":"Payroll", "kind":"income", "payee":null, "account":bank.as_str(),
+        "minor":9000, "due":due.to_string(), "anchor":due.day(), "cycle":3, "state":"active"
+    });
+    db.execute(
+        "INSERT INTO ext_storage(ext,body) VALUES('subs',?1)",
+        [json!({"plans":{"bill-pay":plan}}).to_string()],
+    )
+    .unwrap();
+
+    let check = |scheduled: bool| -> Result<(), String> {
+        let mut app = open_cash_forecast(dir.path())?;
+        app.wait_for("text:Manage recurring payments")?;
+        app.wait_for("id:forecast-amount >> text:¥140.00")?;
+        if scheduled {
+            app.wait_for("id:extension-action-flow-event-0 >> text:Payroll")?;
+            app.wait_for("id:extension-action-flow-start >> text:¥50.00")?;
+        } else {
+            app.wait_for("text:No payments scheduled for this period.")?;
+            assert!(!app.shows("id:extension-action-flow-event-0"));
+        }
+        Ok(())
+    };
+    check(true)?;
+    let salary = journal::receive(
+        entry("salary", today()),
+        &bank,
+        &defaults::other_income(),
+        9000,
+    )
+    .unwrap();
+    repository::save(&db, &salary).unwrap();
+    check(false)?;
+    repository::remove(&db, "salary").unwrap();
+    check(true)
 }
 
 #[test]

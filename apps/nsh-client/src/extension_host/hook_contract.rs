@@ -43,6 +43,7 @@ pub(crate) fn exact_row(t: &Transaction) -> Option<Txn> {
         day: t.at.date().to_string(),
         payee: t.payee.clone(),
         minor: posting.amount,
+        income: None,
         account: Some(account),
         id: Some(t.id.clone()),
     })

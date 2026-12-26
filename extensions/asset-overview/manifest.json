@@ -1,7 +1,7 @@
 {
   "id": "asset-overview",
   "name": "资产概览",
-  "version": "1.0.78",
+  "version": "1.0.81",
   "api": "4",
   "slots": [
     "extension-page"
@@ -9,6 +9,7 @@
   "page_tab": "assets",
   "permissions": [
     "read-portfolio",
+    "read-cash-flow",
     "read-account-details",
     "read-holding-details",
     "read-portfolio-history",
@@ -29,6 +30,14 @@
     }
   ],
   "routes": [
+    {
+      "id": "cash-flow",
+      "title": "现金流预测",
+      "title_en": "Cash forecast",
+      "params": {
+        "id": "text"
+      }
+    },
     {
       "id": "account",
       "title": "账户详情",
@@ -76,6 +85,10 @@
     }
   ],
   "entry_points": [
+    {
+      "kind": "cash-flow",
+      "route": "cash-flow"
+    },
     {
       "kind": "account-detail",
       "route": "account"

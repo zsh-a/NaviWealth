@@ -222,7 +222,7 @@ function AccountRecords(props: {
 }
 
 const CHART_MAX_MINOR = 100_000_000_000_000n;
-function chartAmount(minor: string): number | null {
+export function chartAmount(minor: string): number | null {
   const value = BigInt(minor);
   return value >= -CHART_MAX_MINOR && value <= CHART_MAX_MINOR ? Number(value) / 100 : null;
 }
@@ -461,6 +461,13 @@ export function AccountPage(props: {
         />
       )}
       <AccountPlan data={data()} />
+      <If when={!data().account.archived && data().account.kind === "asset"}>
+        <ActionRow
+          label={tr("现金流预测")}
+          id="account-forecast"
+          run={{ type: "open-page", route: "cash-flow", params: { id: data().account.id } }}
+        />
+      </If>
       <Contributions />
       <Section>
         <TransactionsHeading

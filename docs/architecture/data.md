@@ -41,9 +41,11 @@ Migration 12 separates local occurrence time from capture time. Meals and weight
 
 ### Cash reservations and debt
 
-[Migration 21](../../crates/navi-finance/src/account_plans.sql) stores one optional plan per account with a separate funding account reference. Balance checks and opening postings anchor balances, including zero. [Cash projections](../../crates/navi-finance/src/plans.rs) exclude unverified movement and inactive accounts. Subtract independent reservations and unpaid installments through the next 30 days. Missing history or exchange rates leave affected totals unknown. A plan is never a posting.
+[Migration 21](../../crates/navi-finance/src/account_plans.sql) stores one optional plan per account with a separate funding account reference. Balance checks and opening postings anchor balances, including zero. [Available cash](../../crates/navi-finance/src/plans.rs) exclude unverified movement and inactive accounts. Subtract independent reservations and unpaid installments through the next 30 days. Missing history or exchange rates leave affected totals unknown. A plan is never a posting.
 
 Card estimates use the most recent statement close, then apply subsequent payments and credits. Loans use fixed principal and editable estimated interest. Only recorded principal advances the schedule. Each confirmed payment reduces debt by principal and posts any interest separately in the same currency. Account renames update both plan references. A due-date reminder reads the live plan; the owner confirms it independently.
+
+[Account forecasts](../../crates/navi-finance/src/forecast.rs) use the same repayment schedule plus a current [fixed plan publication](extensions.md#forecast-fixed-payments). Each active funding account has its own native-currency daily close, starting today and ending 7, 30 or 90 days ahead, inclusive. Apply arrears to today. A reservation does not move cash. Credit purchases reach the funding account on the card payment day. A matching fixed repayment must not repeat the statement debit. A missing funding account leaves the payment unassigned; an unknown debit stops the affected series. The first negative close caused by an outflow can precede a positive period end. Today uses the same calculation for the next seven days. No forecast is persisted in the journal.
 
 ### Securities
 

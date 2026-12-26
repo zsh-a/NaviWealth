@@ -63,6 +63,12 @@ Persist the validated report. Resume and restore show it without running the par
 
 [AFU-WL](../../extensions/afu-wl-scale/) identifies the device and decodes frames. [Android BLE](android/hardware.md) enforces a foreground lease on the reviewed GATT profile. Bluetooth access and measurement drafts are granted together and checked separately at runtime. The host freezes the body profile, computes estimates and presents evidence for confirmation.
 
+### Forecast fixed payments
+
+With both `publish-cash-plans` and `read-finance`, a Today suggestions provider returns the next confirmed terms alongside its ordinary reminders. The [host](../../apps/nsh-client/src/extension_host/storage/publications/cash.rs) validates the entire publication and accepts only one enabled source. A changed grant, schedule, ledger or civil day invalidates the old terms. Missing or conflicting providers cannot override native debt plans. The Assets provider needs both `read-cash-flow` and `read-portfolio` to request combined balances from its forecast page. The signed built-in provider has both grants.
+
+The [forecast](../../apps/nsh-client/src/extension_host/effects/cash_flow.rs) groups debits by account and date. A shortfall takes precedence over the ordinary reminders it covers. Opening it rechecks the current forecast; dismissing it also dismisses those occurrence keys. A reminder has no posting authority.
+
 ### Today budget reserves
 
 For an owner-selected reserve, a Today card with `read-finance` and `publish-facts` can publish a pair of nonnegative `cny_minor` facts: `budget-reserve` (still due this month) and `budget-paid-today` (posted against reserves today). Use actual due dates, not annual averages. Publish neither when both are zero. The host accepts one current pair, never overlapping estimates from several publishers. It caps the paid amount at today's gross expenses. Missing, denied or ambiguous input leaves the ledger-only pace in effect.

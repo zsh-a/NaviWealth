@@ -27,6 +27,10 @@ pub struct Txn {
     pub day: String,
     pub payee: String,
     pub minor: i64,
+    /// A receipt entirely from income accounts in a ledger snapshot. Refunds
+    /// and import-hook rows have no such evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub income: Option<bool>,
     /// Present only for a single exact CNY cash posting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,

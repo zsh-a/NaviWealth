@@ -47,6 +47,7 @@ export interface Manifest {
       | "records-day"
       | "garmin-day"
       | "account-detail"
+      | "cash-flow"
       | "holding-detail"
       | "valuation-maintenance"
       | "historical-rate"

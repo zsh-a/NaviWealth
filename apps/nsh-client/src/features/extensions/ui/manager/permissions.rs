@@ -181,6 +181,11 @@ pub(crate) fn permission_label(p: Permission) -> &'static str {
             "Read current portfolio (account balances and holdings)",
             "读取当前资产（账户余额与持仓）",
         ),
+        Permission::ReadCashFlow => copy("Read cash forecasts", "读取账户现金流预测"),
+        Permission::PublishCashPlans => copy(
+            "Include fixed payments in cash forecasts",
+            "将固定收付计入现金流预测",
+        ),
         Permission::ReadAccountDetails => copy("Read selected account details", "读取所选账户详情"),
         Permission::ReadHoldingDetails => copy("Read selected holding details", "读取所选持仓详情"),
         Permission::ReadValuationRecords => copy("Read exchange rates", "读取汇率记录"),
@@ -489,6 +494,14 @@ fn permission_scope(manifest: &Manifest, p: Permission) -> String {
                 "Save bounded dated observations under this package's own source. Existing records from other providers are not changed.",
                 "仅在本扩展来源下保存限定日期的观测，不修改其他来源的记录。"
             ).to_owned();
+    }
+    if p == Permission::PublishCashPlans {
+        return copy("Share confirmed amounts, names, dates and funding accounts with Assets and Today on this device. Does not post to the ledger.",
+            "在本机向资产与今天提供已确认的名称、金额、日期和收付账户。不会记账。").to_owned();
+    }
+    if p == Permission::ReadCashFlow {
+        return copy("Scheduled payments, reserves, projected balances and shortfalls by account, up to 90 days ahead.",
+            "各账户的计划收付、预留、预计余额及缺口，最远 90 天。").to_owned();
     }
     if p == Permission::ReadAssetHistory {
         return copy(

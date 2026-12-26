@@ -1,6 +1,7 @@
 import {
   ActionButton,
   ActionRow,
+  AssetActions,
   Caption,
   Choice,
   HistoryDisclosure,
@@ -18,6 +19,7 @@ import {
   palette,
   pressed,
   reflowOnChange,
+  TaskSheet,
 } from "naviwealth-sdk/ui";
 import type { JSX } from "nsh";
 import { computed, signal, View } from "nsh";
@@ -177,46 +179,147 @@ function AccountRow(props: {
 function CashAvailable(props: {
   day: string;
   scope: NaviExtension.Scope;
-  data: NonNullable<Portfolio["liquidity"]>;
+  data: Portfolio["liquidity"];
   currency: NaviExtension.CurrencyCode;
+  accounts: AssetPages<Account>;
+  debts: AssetPages<Account>;
 }) {
   const open = signal(false);
-  const amount = (minor: string | null) =>
-    minor === null ? "—" : formatNativeAmount(minor, props.currency);
+  const pick = signal<"accounts" | "debts" | null>(null);
+  const run = AssetActions();
+  const amount = (minor?: string | null) =>
+    minor == null ? "—" : formatNativeAmount(minor, props.currency);
+  const available = () => props.data?.available_minor;
+  const hasCommitments = () =>
+    !!props.data && (props.data.reserved_minor !== "0" || props.data.upcoming_minor !== "0");
+  const list = () => (pick() === "debts" ? props.debts : props.accounts);
+  const rows = () =>
+    list()
+      .items()
+      .filter((item) => !item.archived);
+  const pickerValue = ({ checked_day, balance_minor, currency }: Account) =>
+    checked_day && balance_minor !== null ? formatNativeAmount(balance_minor, currency) : currency;
+  const manage = (item: Account) => {
+    pick.set(null);
+    run({ type: "account-action", id: item.id, target: { type: "manage-plan" } });
+  };
+  const configure = (kind: "accounts" | "debts") => {
+    const resource = props[kind];
+    const items = resource.items().filter((item) => !item.archived);
+    if (!resource.hasMore() && items.length === 1) {
+      manage(items[0]);
+    } else if (!resource.hasMore() && items.length === 0) {
+      run({
+        type: "open-asset-tool",
+        tool: kind === "accounts" ? "create-account" : "create-debt",
+      });
+    } else {
+      pick.set(kind);
+    }
+  };
   return (
-    <HistoryDisclosure
-      id="liquid-cash"
-      title={tr("预计可用")}
-      value={
-        props.data.available_minor === null
-          ? "—"
-          : displayAmount(props.data.available_minor, props.currency)
-      }
-      subtitle={props.data.available_minor === null ? tr("待核对余额或汇率") : undefined}
-      expanded={open()}
-      toggle={() => open.set(!open())}
-    >
-      <InfoRow label={tr("已核对资金")} value={amount(props.data.cash_minor)} />
-      <InfoRow label={tr("资金预留")} value={amount(props.data.reserved_minor)} />
-      <InfoRow label={tr("30 天内待还")} value={amount(props.data.upcoming_minor)} />
-      <ActionRow
-        label={tr("解读可用资金")}
-        id="ask-liquidity"
-        run={{
-          type: "ask-asset",
-          question: { type: "liquidity" },
-          from: props.day,
-          to: props.day,
-          currency: props.currency,
-        }}
-      />
-      <Hairline />
-      <DirectoryRows
-        scope={props.scope}
-        filter={{ type: "commitments" }}
-        currency={props.currency}
-      />
-    </HistoryDisclosure>
+    <>
+      <HistoryDisclosure
+        id="liquid-cash"
+        title={tr("预计可用")}
+        value={
+          props.data?.available_minor == null
+            ? "—"
+            : displayAmount(props.data.available_minor, props.currency)
+        }
+        subtitle={available() == null ? tr("待核对余额或汇率") : undefined}
+        expanded={open()}
+        toggle={() => open.set(!open())}
+      >
+        <ActionRow
+          label={tr("现金流预测")}
+          id="open-forecast"
+          icon="chart"
+          run={{ type: "open-asset-tool", tool: "cash-flow" }}
+        />
+        <Hairline />
+        <If when={hasCommitments()}>
+          <InfoRow label={tr("已核对资金")} value={amount(props.data?.cash_minor)} />
+        </If>
+        <ActionRow
+          id="manage-reserves"
+          label={tr("资金预留")}
+          value={
+            props.data && props.data.reserved_minor !== "0"
+              ? amount(props.data.reserved_minor)
+              : undefined
+          }
+          run={() => configure("accounts")}
+        />
+        <ActionRow
+          id="manage-repayments"
+          label={tr("还款计划")}
+          value={
+            props.data && props.data.upcoming_minor !== "0"
+              ? amount(props.data.upcoming_minor)
+              : undefined
+          }
+          valueDetail={
+            props.data && props.data.upcoming_minor !== "0" ? tr("30 天内待还") : undefined
+          }
+          run={() => configure("debts")}
+        />
+        <If
+          when={
+            hasCommitments() &&
+            (props.data?.upcoming_minor !== "0" ||
+              props.accounts.items().length > 1 ||
+              props.accounts.hasMore())
+          }
+        >
+          <DirectoryRows
+            scope={props.scope}
+            filter={{ type: "commitments" }}
+            currency={props.currency}
+          />
+        </If>
+        <If when={!!props.data}>
+          <Hairline />
+          <ActionRow
+            label={tr("解读可用资金")}
+            id="ask-liquidity"
+            icon="sparkle"
+            run={{
+              type: "ask-asset",
+              question: { type: "liquidity" },
+              from: props.day,
+              to: props.day,
+              currency: props.currency,
+            }}
+          />
+        </If>
+      </HistoryDisclosure>
+      <TaskSheet
+        id="cash-plan-picker"
+        mode="compact"
+        title={pick() === "debts" ? tr("选择负债") : tr("选择资金账户")}
+        open={pick() !== null}
+        close={() => pick.set(null)}
+        closeLabel={tr("关闭")}
+      >
+        <ContinuousList
+          items={rows()}
+          resource={list()}
+          autoLoad={false}
+          testID="plan-accounts"
+          keyExtractor={(a) => a.id}
+        >
+          {(a, i) => (
+            <ActionRow
+              id={`plan-account-${i()}`}
+              label={a().name}
+              value={pickerValue(a())}
+              run={() => manage(a())}
+            />
+          )}
+        </ContinuousList>
+      </TaskSheet>
+    </>
   );
 }
 function RowRule() {
@@ -397,15 +500,15 @@ export function PortfolioPage(
             select={summary() ? () => props.select("accounts") : undefined}
             value={subtotal(data().cash_subtotal)}
           >
-            <If when={hidden() || historical() ? undefined : data().liquidity}>
-              {(liquidity) => (
-                <CashAvailable
-                  day={data().day}
-                  scope={props.scope}
-                  data={liquidity()}
-                  currency={data().currency}
-                />
-              )}
+            <If when={!hidden()}>
+              <CashAvailable
+                day={data().day}
+                scope={props.scope}
+                data={data().liquidity}
+                currency={data().currency}
+                accounts={props.accounts}
+                debts={props.debts}
+              />
             </If>
             <ContinuousList
               items={summary() ? props.accounts.items().slice(0, 3) : props.accounts.items()}

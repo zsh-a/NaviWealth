@@ -50,8 +50,6 @@ export const en: Readonly<Record<string, string>> = {
   "1qb3610": "Paused and ignored items are excluded from reminders and totals.",
   // 还没有生效的计划，可手动添加房租、保险或会员费。
   "1fsacji": "No active plans. Add rent, insurance or a membership.",
-  // 全年 %{v} · %{n} 项生效
-  "7rwnjo": "%{v} per year · %{n} active",
   // 新增
   "159s6ub": "Add",
   // 计划状态
@@ -155,8 +153,6 @@ export const en: Readonly<Record<string, string>> = {
   "1y1jiej": "Choose an account",
   // 不指定账户
   iu4e7u: "Leave unassigned",
-  // 允许读取资产后可选择账户。
-  kzzkbg: "Allow portfolio access to choose an account.",
   // 按名称与账户匹配扣款日前后 3 天的支出。
   "1pq4enk": "Matches expenses by name and account within 3 days of the due date.",
   // 预算预留
@@ -232,4 +228,17 @@ export const en: Readonly<Record<string, string>> = {
   omytgn: "Back",
   // 选择 %{date}
   mq5cfk: "Choose %{date}",
+  // 90 天
+  "19c0ndj": "90D",
+  // 账户现金流预测
+  l11wcx: "Cash forecast by account",
+  // 按名称与账户匹配收款日前后 3 天的收入。
+  wo04fb: "Income is matched by name and account within 3 days of the due date.",
+  // 在「设置 → 扩展 → 固定支出管理」允许「账户、持仓与估值」后可选择账户。
+  "2zhjwq":
+    "To choose an account, allow Accounts, holdings and valuations in Settings → Extensions → Fixed expenses.",
+  // 固定收付 · 未来 %{days} 天
+  epiij6: "Scheduled · Next %{days} days",
+  // 全年 %{v} · 支出 %{n} 项
+  "1myx98i": "%{v} per year · Expenses: %{n}",
 };

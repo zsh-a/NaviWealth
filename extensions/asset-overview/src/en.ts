@@ -710,4 +710,84 @@ export const en: Readonly<Record<string, string>> = {
   nuenh7: "Current holdings",
   // 查看全部正资产
   b2xdpn: "Show all positive assets",
+  // 现金流预测
+  "1t38mt8": "Cash forecast",
+  // 选择负债
+  "1cy4bfq": "Choose a debt",
+  // 选择资金账户
+  "15up90n": "Choose a cash account",
+  // 7 天
+  zydcpd: "7D",
+  // 30 天
+  "16arzm9": "30D",
+  // 90 天
+  "19c0ndj": "90D",
+  // 管理固定收付
+  gt7230: "Manage recurring payments",
+  // 正在核对收付计划…
+  "1na2l9e": "Checking scheduled payments…",
+  // 从扩展商店添加固定收付
+  "1yafj6h": "Add recurring payments from Extensions",
+  // 启用固定支出管理
+  abmpc: "Enable Fixed expenses",
+  // 允许固定收付计入预测
+  "1igdk6t": "Allow recurring payments in forecasts",
+  // 更新固定支出管理
+  "19k09wn": "Update Fixed expenses",
+  // 检查固定收付扩展
+  sthfou: "Check recurring payment access",
+  // 请选择一个收付计划来源
+  "1n0sd3m": "Choose a single payment source",
+  // 固定收入
+  p6bltg: "Recurring income",
+  // 固定支出
+  "1jbf5ng": "Recurring expense",
+  // 计划还款
+  xshcnc: "Scheduled repayment",
+  // 到期还款
+  ar9jiq: "Payment due",
+  // 未出账预估
+  ab981h: "Estimated next statement",
+  // 已到期
+  "19rheqo": "Past due",
+  // %{date} 预计缺 %{gap}
+  "13jyzgi": "%{date} · %{gap} short",
+  // 待核对余额
+  "176sr9l": "Balance unchecked",
+  // 预计期末余额
+  "13i9lea": "Projected closing balance",
+  // %{day} 日终余额
+  "3ox20f": "%{day} · Closing balance",
+  // %{day} 预计余额
+  "8oelfd": "%{day} · Projected balance",
+  // 核对余额后查看预测
+  wqjx0n: "Check the balance to see a forecast",
+  // 预计日终余额
+  "1klqrax": "Projected daily balance",
+  // 零余额
+  "17p739z": "Zero balance",
+  // 有待核对的还款金额
+  "7wms34": "Check the outstanding repayment amount.",
+  // 预测周期
+  "1auvbzh": "Forecast horizon",
+  // 首次缺口
+  jcqwhr: "First shortfall",
+  // 最低日终余额
+  "1rva0k8": "Lowest closing balance",
+  // 预留不从日终余额扣除
+  wvw5p9: "Reserves stay in the account balance",
+  // 预计收付
+  e4o1mw: "Scheduled payments",
+  // 期间没有预计收付。
+  "1g7zg59": "No payments scheduled for this period.",
+  // 未指定收付账户
+  "19wds6p": "Unassigned payments",
+  // 信用卡消费 · 待设还款计划
+  hb1dmd: "Card charge · Set up repayments",
+  // 回到期末
+  dkfm5: "Back to period end",
+  // %{day} · 首次缺口
+  "18dr00x": "%{day} · First shortfall",
+  // 余额依据
+  "1i6i0sk": "Balance based on",
 };

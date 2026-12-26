@@ -1,7 +1,7 @@
 {
   "id": "subs",
   "name": "固定支出管理",
-  "version": "1.0.26",
+  "version": "1.0.29",
   "api": "4",
   "slots": [
     "today-cards",
@@ -21,6 +21,7 @@
     "read-portfolio",
     "read-account-details",
     "publish-facts",
+    "publish-cash-plans",
     "import-hook",
     "assistant-tools"
   ],

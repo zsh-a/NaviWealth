@@ -16,7 +16,7 @@ RUST = ROOT / "crates/navi-extensions/src"
 SDK = ROOT / "extensions/sdk/contracts"
 # TypeScript name -> Rust name, where they differ.
 SENT_BY_EXTENSIONS = {name: name for name in (
-    "Command", "EnrichmentOutput", "ForegroundSuggestion", "HookOutput", "ImportReport",
+    "CashPublication", "Command", "EnrichmentOutput", "ForegroundSuggestion", "HookOutput", "ImportReport",
     "IntegrationPatch", "IntegrationRequest", "Manifest", "Query", "ToolOutput",
 )} | {"ForegroundEventOutput": "ForegroundOutput", "PublicSearchInput": "SourceInput"}
 SENT_BY_HOST = {name: name for name in (

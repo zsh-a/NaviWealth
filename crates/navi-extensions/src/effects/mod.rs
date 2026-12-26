@@ -177,6 +177,13 @@ pub enum Query {
         end: String,
         page: PageRequest,
     },
+    CashFlow {
+        id: String,
+        days: u8,
+        accounts: PageRequest,
+        events: PageRequest,
+        unassigned: PageRequest,
+    },
     AssetDirectory {
         currency: crate::ReviewCurrency,
         filter: crate::AssetFilter,
@@ -264,6 +271,7 @@ pub enum QueryKind {
     AssetHistoryBreakdown,
     AssetArchive,
     AssetDirectory,
+    CashFlow,
     Health,
     IntegrationStatus,
     Records,
@@ -421,6 +429,8 @@ pub enum AssetTool {
     ExchangeRates,
     AssetHistory,
     AssetHistoryAll,
+    CashFlow,
+    FixedPlans,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

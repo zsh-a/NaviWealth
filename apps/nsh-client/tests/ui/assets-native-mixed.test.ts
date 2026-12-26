@@ -52,6 +52,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.waitFor("id:extension-action-show-amounts");
   expect(app.shows("id:trend-inspector")).toBe(false);
   expect(app.shows("label:CNY 200.00")).toBe(false);
+  expect(app.shows("id:extension-action-liquid-cash")).toBe(false);
   expect(app.texts().some((text) => text.includes("200.00"))).toBe(false);
   await app.waitFor("text:Native test wallet");
   await app.press("id:extension-action-show-amounts");
@@ -72,6 +73,7 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.waitFor("text:Start of range");
   expect(!!app.layout("id:extension-action-hero-comparison")).toBe(false);
   await app.waitFor("id:asset-list >> text:Current accounts");
+  await app.waitFor("id:extension-action-liquid-cash");
   await app.waitFor("id:asset-list >> text:Native test wallet");
   stableHeader();
   await app.press("id:extension-action-hero-full-history");
@@ -204,3 +206,65 @@ test("The allocation ring keeps a six-digit total and its cents at large text", 
   await tap("id:allocation-slice-1");
   await amount("4,380.00");
 });
+
+test("Cash forecast links Today's gap to its funding account and includes payday only on its date", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    clock: { time: Date.parse("2027-01-01T10:00:00Z") },
+    platform: "android",
+    width: 360,
+    height: 820,
+    colorScheme: "dark",
+    fontScale: 1.15,
+    reducedMotion: true,
+    network: {},
+    storage: { "fixture.finance": "cash-flow" },
+    host: { params: { testMode: true } },
+  });
+  const tap = async (selector: string) => {
+    await app.waitFor(selector);
+    await app.press(selector);
+  };
+  const action = (s: string) => "id:extension-action-" + s;
+  const amount = async (v: string) => app.waitFor("id:forecast-amount >> text:" + v);
+  await tap("id:today-suggestion >> text:工资卡预计缺 ¥1,000.00");
+  await app.waitFor("id:native-assets-forecast");
+  await amount("¥5,000.00");
+  await app.waitFor(action("flow-event-0") + " >> text:房租");
+  await app.waitFor(action("flow-event-1") + " >> text:信用卡");
+  await app.waitFor(action("flow-event-2") + " >> text:工资");
+  expect(app.shows(action("flow-event-3"))).toBe(false);
+  const stable = chartFrame(app, "id:trend-inspector");
+  await tap(action("flow-gap"));
+  await amount("−¥1,000.00");
+  await app.waitFor(action("trend-reset") + " >> text:回到期末");
+  stable();
+  await tap(action("trend-reset"));
+  await amount("¥5,000.00");
+  stable();
+  await tap("id:extension-control-flow-days-7");
+  await amount("−¥1,000.00");
+  expect(app.shows(action("flow-event-2"))).toBe(false);
+  await tap("id:extension-control-flow-days-90");
+  await app.waitFor(action("flow-event-3"));
+  await tap(action("flow-choose"));
+  await tap(action("flow-account-1"));
+  await amount("¥6,000.00");
+  expect(app.shows(action("flow-gap"))).toBe(false);
+  // Following a reciprocal link returns to the same account and period.
+  await tap(action("flow-fixed"));
+  await app.waitFor("text:收付计划");
+  await tap(action("open-forecast"));
+  await amount("¥6,000.00");
+  expect(app.accessibility("id:extension-control-flow-days-90")?.selected).toBe(true);
+  await tap(action("flow-start"));
+  await app.waitFor("id:native-assets-account");
+  await tap(action("account-forecast"));
+  await amount("¥6,000.00");
+  expect(app.accessibility("id:extension-control-flow-days-90")?.selected).toBe(true);
+  await app.back();
+  await tap("label:资产");
+  await tap(action("liquid-cash"));
+  await tap(action("open-forecast"));
+  await amount("¥5,000.00");
+}, 120000);

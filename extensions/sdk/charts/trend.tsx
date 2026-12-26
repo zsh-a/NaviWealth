@@ -31,6 +31,8 @@ type InspectionProps = TrendProps & {
   /** An empty or pending state is drawn inside the existing plot geometry. */
   status?: string | null;
   readoutTestID?: string;
+  /** Use the end of a projection instead of the latest observation. */
+  resetLabel?: string;
   dayAction?: { id: string; label: string; disabled: boolean; open: (day: string) => void };
 };
 function TrendMarks(props: {
@@ -260,7 +262,7 @@ export function InteractiveTrend(props: InspectionProps) {
   const reset = () => (
     <Action
       id="trend-reset"
-      label={tr("回到最新")}
+      label={props.resetLabel ?? tr("回到最新")}
       variant="inline"
       size="compact"
       run={cursor.reset}

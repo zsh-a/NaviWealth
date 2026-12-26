@@ -19,6 +19,7 @@ use navi_health::{meal::Day, recognition::Lang};
 use serde_json::Value;
 
 mod account_detail;
+pub(crate) mod cash_flow;
 pub(crate) use account_detail::action as account_action;
 pub(crate) use holding_detail::action as holding_action;
 mod asset_archive;
@@ -185,6 +186,14 @@ pub(super) async fn query(
             serde_json::to_value(valuation::historical(&inputs.scope, page)?)
                 .map_err(|error| error.to_string())
         }
+        Query::CashFlow {
+            id,
+            days,
+            accounts,
+            events,
+            unassigned,
+        } => serde_json::to_value(cash_flow::query(id, *days, accounts, events, unassigned).await?)
+            .map_err(|e| e.to_string()),
         Query::AssetDirectory {
             currency,
             filter,

@@ -19,6 +19,7 @@ pub mod assets;
 pub mod attribution;
 pub mod catalog;
 pub mod currency;
+pub mod forecast;
 pub mod history;
 pub mod holdings;
 pub mod import;

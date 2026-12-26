@@ -54,6 +54,7 @@ impl ProviderKey {
             Self::Records => &[ReadRecords],
             Self::Assets => &[
                 ReadPortfolio,
+                ReadCashFlow,
                 ReadAccountDetails,
                 ReadHoldingDetails,
                 ReadPortfolioHistory,
@@ -121,6 +122,7 @@ fn entry(kind: EntryPointKind) -> (ProviderKey, &'static [Permission]) {
     match kind {
         RecordsDay => (ProviderKey::Records, &[ReadRecords]),
         AccountDetail => (ProviderKey::Assets, &[ReadPortfolio, ReadAccountDetails]),
+        CashFlow => (ProviderKey::Assets, &[ReadPortfolio, ReadCashFlow]),
         HoldingDetail => (ProviderKey::Assets, &[ReadPortfolio, ReadHoldingDetails]),
         ValuationMaintenance | HistoricalRate => {
             (ProviderKey::ValuationMaintenance, &[ReadValuationRecords])

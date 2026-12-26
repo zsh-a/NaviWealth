@@ -44,7 +44,9 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
         None
     };
     #[cfg(debug_assertions)]
-    let plans = fixture.as_deref() == Some("plans");
+    let plans = matches!(fixture.as_deref(), Some("plans" | "cash-flow"));
+    #[cfg(debug_assertions)]
+    let forecast_day = (fixture.as_deref() == Some("cash-flow")).then(|| clock::day_of(now).0);
     let snapshot = db::initialize(move |c| {
         #[cfg(debug_assertions)]
         if plans
@@ -60,9 +62,22 @@ pub(crate) async fn start_data(_test_mode: bool, reading: Signal<bool>) -> Resul
             fixtures::install(
                 c,
                 include_bytes!("../../../../crates/navi-extensions/examples/subs.nshpkg"),
-                &[ReadFinance, PublishFacts, ReadPortfolio, ReadAccountDetails],
+                if forecast_day.is_some() {
+                    &[
+                        ReadFinance,
+                        PublishFacts,
+                        ReadPortfolio,
+                        ReadAccountDetails,
+                        PublishCashPlans,
+                    ]
+                } else {
+                    &[ReadFinance, PublishFacts, ReadPortfolio, ReadAccountDetails]
+                },
             )
             .map_err(|e| e.to_string())?;
+            if let Some(day) = forecast_day {
+                fixtures::seed_forecast(c, day)?;
+            }
         }
         let ledger = finance::read_ledger(c)?;
         let seed = seed.and_then(|path| std::fs::read_to_string(path).ok());

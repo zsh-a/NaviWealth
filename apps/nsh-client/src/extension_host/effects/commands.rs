@@ -264,6 +264,14 @@ pub(in crate::extension_host) fn command(
         }
         Command::OpenAssetTool { tool } => {
             nav::push(match tool {
+                AssetTool::CashFlow => {
+                    nav::open_cash_flow(String::new());
+                    return Ok(CommandOutcome::Native);
+                }
+                AssetTool::FixedPlans => {
+                    super::cash_flow::open_fixed()?;
+                    return Ok(CommandOutcome::Native);
+                }
                 AssetTool::BuySecurity => Route::BuySecurity,
                 AssetTool::CreateDebt => {
                     crate::features::finance::ui::assets::open_create_debt();

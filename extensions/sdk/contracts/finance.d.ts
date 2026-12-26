@@ -1,6 +1,69 @@
 import type { Page } from "./commands";
 import type { ReviewNetWorth } from "./review";
 import type { CurrencyCode } from "./scope";
+import type { Suggestion } from "./services";
+
+/** Optional readSuggestions result with publish-cash-plans and read-finance.
+ * One confirmed CNY plan per key, advanced past all matched transactions. */
+export type FixedKind = "income" | "expense" | "repayment";
+export type CashPlan = {
+  key: string;
+  name: string;
+  kind: FixedKind;
+  account: string | null;
+  minor: string;
+  due: string;
+  cycle: number;
+  anchor: number;
+};
+export type CashPublication = { suggestions: Suggestion[]; lead_days: number; plans: CashPlan[] };
+export type CashProvider =
+  | "missing"
+  | "disabled"
+  | "update"
+  | "permission"
+  | "pending"
+  | "ready"
+  | "failed"
+  | "conflict";
+export type CashPoint = { day: string; minor: string };
+export type CashAccount = {
+  id: string;
+  name: string;
+  currency: CurrencyCode;
+  checked_day: string | null;
+  opening_minor: string | null;
+  reserved_minor: string;
+  closing_minor: string | null;
+  low: CashPoint | null;
+  gap: CashPoint | null;
+  count: number;
+};
+export type CashEventKind =
+  | "income"
+  | "expense"
+  | "repayment"
+  | "debt"
+  | "card-purchase"
+  | "unbilled";
+export type CashEvent = {
+  day: string;
+  name: string;
+  kind: CashEventKind;
+  currency: CurrencyCode;
+  minor: string | null;
+  debt: string | null;
+};
+export type CashFlowResult = {
+  today: string;
+  through: string;
+  provider: CashProvider;
+  selected: CashAccount | null;
+  points: CashPoint[];
+  accounts: Page<CashAccount>;
+  events: Page<CashEvent>;
+  unassigned: Page<CashEvent>;
+};
 
 // Read-only query results, produced by the owning native domain.
 /** Exact ledger-derived CNY net expense totals, including signed refunds.

@@ -57,12 +57,6 @@ export function decimal(value: number | bigint) {
   const n = BigInt(value);
   return `${n / 100n}.${String(n % 100n).padStart(2, "0")}`;
 }
-export function yuan(value: number | bigint) {
-  if (BigInt(value) < 0n) {
-    return `−¥${decimal(-BigInt(value))}`;
-  }
-  return `¥${decimal(value)}`;
-}
 
 export function hash(value: NaviExtension.Json): string {
   let h = 14695981039346656037n;
@@ -320,8 +314,11 @@ export function readPlans(data: NativeData) {
 export function snapshot(data: NativeData) {
   const granted = data.permissions.includes("read-finance") && !!data.transactions;
   const account = data.scope.type === "account" ? data.scope.id : undefined;
-  const ledger = groups(
-    granted ? (data.transactions ?? []).filter((t) => t.day <= data.today) : [],
+  const rows = granted ? (data.transactions ?? []).filter((t) => t.day <= data.today) : [];
+  const ledger = groups(rows);
+  // Use the same matching window for income, but never advance it on a refund.
+  const income = groups(
+    rows.filter((t) => t.income && t.minor > 0).map((t) => ({ ...t, minor: -t.minor })),
   );
   const candidates = new Map<string, Bill>();
   const plans = new Map<string, Plan>();
@@ -378,8 +375,15 @@ export function snapshot(data: NativeData) {
     const linked = moved ?? (plan.payee ? `bill-${hash([plan.payee, plan.account])}` : key);
     candidates.delete(linked);
     candidates.delete(key);
-    const rows = isExpense(plan) ? (ledger.get(linked) ?? []) : [];
-    const current = moved && rows.length ? { ...plan, account: rows[0].account ?? null } : plan;
+    const rows = isExpense(plan)
+      ? (ledger.get(linked) ?? [])
+      : plan.kind === "income" && plan.account
+        ? (income.get(`bill-${hash([plan.name, plan.account])}`) ?? [])
+        : [];
+    const current =
+      isExpense(plan) && moved && rows.length
+        ? { ...plan, account: rows[0].account ?? null }
+        : plan;
     if (account && current.account !== account) {
       continue;
     }
@@ -430,6 +434,34 @@ export function snapshot(data: NativeData) {
   };
 }
 
+export function sharing(data: NativeData) {
+  return (
+    data.permissions.includes("publish-cash-plans") && data.permissions.includes("read-finance")
+  );
+}
+
+/** Keep only confirmed terms. The host never reads the extension's private
+ * storage or sees candidate merchants, transaction rows or rejected plans. */
+export function publishPlans(active: readonly Bill[], today: string): NaviExtension.CashPlan[] {
+  return active
+    .filter(
+      (bill) =>
+        bill.status === "active" &&
+        bill.due >= today &&
+        dayNumber(bill.due) - dayNumber(today) <= 90,
+    )
+    .map((bill) => ({
+      key: reminderKey(bill.due, bill.account, [bill], false),
+      name: bill.name,
+      account: bill.account,
+      minor: String(bill.minor),
+      due: bill.due,
+      kind: bill.kind ?? "expense",
+      cycle: bill.cycle,
+      anchor: bill.anchor,
+    }));
+}
+
 export type FundingAccount = NaviExtension.PortfolioSummary["accounts"]["items"][number];
 
 // Each plan has an independent cycle. A funding change can escalate a
@@ -463,7 +495,7 @@ export function reminderBills(active: readonly Bill[], key: string) {
 export function cashFlow(
   active: readonly Bill[],
   today: string,
-  days: 7 | 8 | 30,
+  days: 7 | 30 | 90,
   accounts: readonly Pick<
     FundingAccount,
     "id" | "balance_minor" | "currency" | "kind" | "archived" | "checked_day"
@@ -495,7 +527,7 @@ export function cashFlow(
     }
     for (
       let day = bill.due;
-      dayNumber(day) - start < days;
+      dayNumber(day) - start <= days;
       day = nextDate(day, bill.cycle, bill.anchor)
     ) {
       schedule.push({

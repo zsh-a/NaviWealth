@@ -100,6 +100,7 @@ fn current_page() -> (String, ForegroundPage) {
             | Route::Diagnostics(_)
             | Route::DiagnosticTrace(_) => ForegroundPage::Settings,
             Route::Extensions
+            | Route::ExtensionStore(_)
             | Route::ExtensionDetail(_)
             | Route::ExtensionPage(_)
             | Route::ExtensionFeature { .. }

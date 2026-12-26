@@ -32,6 +32,8 @@ export type Permission =
   | "enrich-statement"
   | "assistant-tools"
   | "propose-records"
+  | "publish-cash-plans"
+  | "read-cash-flow"
   | "read-portfolio"
   | "read-account-details"
   | "read-holding-details"
@@ -71,6 +73,8 @@ export interface Txn {
   day: string;
   payee: string;
   minor: number;
+  /** Positive ledger receipt entirely from income, excluding refunds. */
+  income?: boolean;
   account?: string;
   id?: string;
 }

@@ -28,11 +28,11 @@ use crate::infrastructure::{clock, database as db, tasks};
 use crate::extension_host::storage::publications::{clear, forget_inputs};
 pub(crate) use crate::extension_host::{
     bridge::event_review::busy as event_review_busy,
-    effects::{account_action, calendar_marks, holding_action, record_photos},
+    effects::{account_action, calendar_marks, cash_flow, holding_action, record_photos},
     runtime::hooks::{HookCard, after_commit, cancel_undo},
     storage::{
         events::{has_visible_events, selected_event, writable_kind},
-        publications::reading_fact_state,
+        publications::{reading_fact_state, suggestions},
     },
 };
 pub use crate::extension_host::{
@@ -56,9 +56,7 @@ pub use crate::extension_host::{
             events_on, managed_kinds, package_kinds, record_count, remove_event, restore_event,
             save_event, update_owner_kind, writable_kinds,
         },
-        publications::{
-            dismiss_suggestion, facts, facts_for_period, request_slot, review_pending, suggestions,
-        },
+        publications::{dismiss_suggestion, facts, facts_for_period, request_slot, review_pending},
     },
 };
 
@@ -194,6 +192,7 @@ pub fn default_install_grant(permission: Permission) -> bool {
     matches!(
         permission,
         Permission::PublishFacts
+            | Permission::PublishCashPlans
             | Permission::ImportFile
             | Permission::ReadFinance
             | Permission::ReadHealth

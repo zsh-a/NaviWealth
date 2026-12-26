@@ -1,5 +1,6 @@
 import { NativePages } from "naviwealth/native";
 import { HistoryDisclosure } from "naviwealth-sdk/assets/ui";
+import { command } from "naviwealth-sdk/commands";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilRange } from "naviwealth-sdk/format";
 import { useInfiniteQuery, useQuery } from "naviwealth-sdk/queries";
@@ -29,16 +30,17 @@ import {
 } from "naviwealth-sdk/ui";
 import { computed, Loading, type Signal, signal, View } from "nsh";
 import { accountName, billDate, cadence, type Draft, Editor } from "./editor";
-import { tr } from "./i18n";
+import { tr, yuan } from "./i18n";
 import {
   type Bill,
   cashFlow,
   dayNumber,
   type FundingAccount,
+  publishPlans,
   reminderBills,
   reminderKey,
+  sharing,
   snapshot,
-  yuan,
 } from "./model";
 
 export { assistantTool, readFacts } from "./assistant-tool";
@@ -59,7 +61,9 @@ function leadChoice(stored: NaviExtension.Json): LeadChoice | null {
 }
 
 /** Dismissals remain in the host; this projection only computes current candidates. */
-export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
+export function readSuggestions(
+  data: NativeData,
+): NaviExtension.Suggestion[] | NaviExtension.CashPublication {
   const lead =
     leadOptions.find((option) => option.value === leadChoice(data.storage.leadDays ?? null))
       ?.days ?? 3;
@@ -70,7 +74,9 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
     archived: false,
   }));
   // Include the seventh day ahead, in addition to today.
-  const flow = cashFlow(active, data.today, 8, accounts);
+  // When shared, only the native projection can see all debits. Never
+  // announce an isolated gap that may be covered by another source.
+  const flow = cashFlow(active, data.today, 7, sharing(data) ? [] : accounts);
   const covered = new Set<string>();
   const alerts: NaviExtension.Suggestion[] = [];
   for (const [account, { day, gap, bills }] of flow.shortages) {
@@ -108,6 +114,9 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
               : tr("%{name} 预计 %{days} 天后扣款", { name: item.name, days: item.days }),
       subtitle: `${yuan(item.minor)} · ${billDate(item.due, data.today)}`,
     }));
+  if (sharing(data)) {
+    return { suggestions: due, lead_days: lead, plans: publishPlans(active, data.today) };
+  }
   return [...alerts, ...due].slice(0, 12);
 }
 
@@ -251,9 +260,16 @@ function Outlook(props: { flow: ReturnType<typeof cashFlow>; today: string }) {
   );
 }
 
-function Calendar(props: { active: Bill[]; today: string; accounts: readonly FundingAccount[] }) {
-  const days = signal<7 | 30>(7);
-  const flow = computed(() => cashFlow(props.active, props.today, days(), props.accounts));
+function Calendar(props: {
+  active: Bill[];
+  today: string;
+  accounts: readonly FundingAccount[];
+  shared: boolean;
+}) {
+  const days = signal<7 | 30 | 90>(7);
+  const flow = computed(() =>
+    cashFlow(props.active, props.today, days(), props.shared ? [] : props.accounts),
+  );
   const show = signal(false);
   const selection = signal<string | null>(null);
   const chosen = () => flow().calendar.find((g) => g.day === selection());
@@ -266,7 +282,7 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
         peak = abs(net);
       }
     }
-    return Array.from({ length: days() }, (_, i) => {
+    return Array.from({ length: days() + 1 }, (_, i) => {
       const day = shiftDay(props.today, i);
       const net = groups.get(day);
       return net === undefined
@@ -283,7 +299,11 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
     <View style={{ gap: 8 }}>
       <ActionRow
         id="calendar"
-        label={tr("未来 %{days} 天", { days: days() })}
+        label={
+          props.shared
+            ? tr("固定收付 · 未来 %{days} 天", { days: days() })
+            : tr("未来 %{days} 天", { days: days() })
+        }
         value={yuan(flow().net)}
         subtitle={tr("预计收入 %{inc} · 流出 %{out}", {
           inc: yuan(flow().income),
@@ -298,10 +318,11 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
           options={[
             { id: "week", value: "7", label: tr("7 天") },
             { id: "month", value: "30", label: tr("30 天") },
+            { id: "quarter", value: "90", label: tr("90 天") },
           ]}
           onChange={(v) => {
             selection.set(null);
-            days.set(v === "7" ? 7 : 30);
+            days.set(v === "7" ? 7 : v === "30" ? 30 : 90);
           }}
         />
         <If when={flow().calendar.length > 0}>
@@ -320,7 +341,7 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
               <DesignText numeric variant="headline">
                 {chosen()
                   ? `${billDate(chosen()?.day, props.today)} · ${yuan(chosen()?.net ?? 0n)}`
-                  : civilRange({ from: props.today, to: shiftDay(props.today, days() - 1) })}
+                  : civilRange({ from: props.today, to: shiftDay(props.today, days()) })}
               </DesignText>
             </View>
             <If
@@ -382,8 +403,10 @@ function Calendar(props: { active: Bill[]; today: string; accounts: readonly Fun
             </View>
           )}
         </Each>
-        <Outlook flow={flow()} today={props.today} />
-        <Note>{tr("仅按生效计划估算日终余额。信用消费在还款时计入现金流。")}</Note>
+        <If when={!props.shared}>
+          <Outlook flow={flow()} today={props.today} />
+          <Note>{tr("仅按生效计划估算日终余额。信用消费在还款时计入现金流。")}</Note>
+        </If>
       </If>
     </View>
   );
@@ -431,7 +454,7 @@ function Overview(
       if (!key.startsWith("gap-") || !account) {
         return null;
       }
-      const flow = cashFlow(report().active, props.data.today, 8, props.accounts);
+      const flow = cashFlow(report().active, props.data.today, 7, props.accounts);
       const current = flow.shortages.get(account);
       if (!current || reminderKey(current.day, account, current.bills, true) !== key) {
         return null;
@@ -480,7 +503,7 @@ function Overview(
           label={tr("月均固定支出")}
           value={yuan(report().monthly)}
           scale="lead"
-          caption={tr("全年 %{v} · %{n} 项生效", {
+          caption={tr("全年 %{v} · 支出 %{n} 项", {
             v: yuan(report().annual),
             n: report().expenses.length,
           })}
@@ -490,7 +513,21 @@ function Overview(
         </If>
       </FocusBand>
       <If when={report().active.length > 0}>
-        <Calendar active={report().active} today={props.data.today} accounts={props.accounts} />
+        <Calendar
+          active={report().active}
+          today={props.data.today}
+          accounts={props.accounts}
+          shared={sharing(props.data)}
+        />
+        <If when={sharing(props.data) && props.granted.includes("read-portfolio")}>
+          <ActionRow
+            id="open-forecast"
+            label={tr("账户现金流预测")}
+            run={() =>
+              command(props.extension, props.scope, { type: "open-asset-tool", tool: "cash-flow" })
+            }
+          />
+        </If>
         {props.hasMore && (
           <Action
             id="more-balances"
@@ -665,7 +702,8 @@ function Summary(props: Props) {
     });
     const bills = computed(() => [...report().active, ...report().pending, ...report().history]);
     const expanded = signal(false);
-    const gap = () => projection().projections.find((p) => p.gap > 0n);
+    const gap = () =>
+      sharing(props.data) ? undefined : projection().projections.find((p) => p.gap > 0n);
     return (
       <If when={bills().length > 0}>
         <HistoryDisclosure
@@ -687,7 +725,7 @@ function Summary(props: Props) {
           expanded={expanded()}
           toggle={() => expanded.set(!expanded())}
         >
-          <If when={projection().projections.length > 0}>
+          <If when={!sharing(props.data) && projection().projections.length > 0}>
             <Note>{tr("未来 %{days} 天", { days: 30 })}</Note>
             <Outlook flow={projection()} today={props.data.today} />
           </If>

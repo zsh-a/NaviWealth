@@ -162,11 +162,11 @@ pub struct Payment {
     pub paid: Minor,
     pub principal: Minor,
     pub interest: Minor,
-    /// Principal and interest of unpaid installments through day + 30.
+    /// Unpaid principal and interest through today + 30 days, including arrears.
     pub upcoming: Minor,
 }
 
-fn month(date: Date, step: i32, day: i8) -> Option<Date> {
+pub(crate) fn month(date: Date, step: i32, day: i8) -> Option<Date> {
     let d = date
         .first_of_month()
         .checked_add(Span::new().months(step))
@@ -221,6 +221,27 @@ impl Plan {
         checks: &[BalanceCheck],
         today: Date,
     ) -> Option<Due> {
+        self.schedule(
+            account,
+            entries,
+            checks,
+            today,
+            today.checked_add(Span::new().days(30)).ok()?,
+            |_, _| {},
+        )
+    }
+
+    /// Share installment allocation, partial payments and end-of-month clamping
+    /// between the editor, the availability figure and dated forecasts.
+    pub(crate) fn schedule(
+        &self,
+        account: &Account,
+        entries: &[Transaction],
+        checks: &[BalanceCheck],
+        today: Date,
+        through: Date,
+        mut emit: impl FnMut(Date, Minor),
+    ) -> Option<Due> {
         if !self.valid_for(account, None) {
             return None;
         }
@@ -246,6 +267,9 @@ impl Plan {
                         .sum::<i128>()
                         .min(i128::from(billed)) as i64;
                     let principal = (billed - paid).min(debt(entries, checks, account, today)?);
+                    if day <= through && principal > 0 {
+                        emit(day, principal);
+                    }
                     Some(Payment {
                         billed,
                         paid,
@@ -315,7 +339,8 @@ impl Plan {
                 let mut upcoming = 0_i64;
                 let mut balance = outstanding;
                 for i in 0..remaining {
-                    if month(first_due, (completed + i).into(), first_due.day())? > horizon {
+                    let date = month(first_due, (completed + i).into(), first_due.day())?;
+                    if date > through.max(horizon) {
                         break;
                     }
                     let (p, fee) = if i == 0 {
@@ -331,7 +356,13 @@ impl Plan {
                         )
                     };
                     balance -= p;
-                    upcoming = upcoming.checked_add(p)?.checked_add(fee)?;
+                    let debit = p.checked_add(fee)?;
+                    if date <= horizon {
+                        upcoming = upcoming.checked_add(debit)?;
+                    }
+                    if date <= through {
+                        emit(date, debit);
+                    }
                     if balance == 0 {
                         break;
                     }
@@ -384,9 +415,6 @@ pub fn liquidity(
     today: Date,
     report: crate::currency::Reporting<'_>,
 ) -> Option<Liquidity> {
-    if !plans.keys().any(|a| !archived.contains(a)) {
-        return None;
-    }
     let mut items = Vec::new();
     let mut cash = None::<i128>;
     let mut reserve = Some(0_i128);
@@ -441,6 +469,9 @@ pub fn liquidity(
                 native: amount,
             });
         }
+    }
+    if cash.is_none() && items.is_empty() {
+        return None;
     }
     items.sort_by_key(|row| row.due.unwrap_or(Date::MAX));
     let minor = |v: Option<i128>| v.and_then(|amount| i64::try_from(amount).ok());

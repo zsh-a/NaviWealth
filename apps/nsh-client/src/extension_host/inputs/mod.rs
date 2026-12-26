@@ -133,6 +133,7 @@ pub(super) fn with_shared(
                             day: Day(t.at.date()).to_string(),
                             payee: t.payee.clone(),
                             minor,
+                            income: (earned > 0 && spent == 0).then_some(true),
                             account,
                             id: Some(t.id.clone()),
                         })

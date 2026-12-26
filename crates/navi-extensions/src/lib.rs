@@ -5,6 +5,7 @@ mod actions;
 mod agent_context;
 mod asset_history;
 mod ble;
+mod cash_flow;
 mod effects;
 pub mod examples;
 mod file_task;
@@ -46,6 +47,10 @@ pub use asset_history::{
     asset_history_cursor, asset_history_params,
 };
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
+pub use cash_flow::{
+    CashAccount, CashEvent, CashEventKind, CashFlowResult, CashPlan, CashPoint, CashProvider,
+    CashPublication, FixedKind,
+};
 pub use effects::{
     AssetQuestion, AssetTool, Command, HealthResult, HoldingMetric, HoldingOrder, Query, QueryKind,
     SpendingCategory, SpendingResult, WatchTarget,

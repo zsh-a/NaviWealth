@@ -96,7 +96,7 @@ Only real personal-use packages are distributed; synthetic capability fixtures l
 |---|---|
 | `today-overview` | Default Today tab provider (daily summary, pending drafts, 1-day timeline, Today contributions) |
 | `records-overview` | Default Records tab provider (multi-kind timeline, calendar, exact-day entry, pinned drafts) |
-| `asset-overview` | Default Assets tab provider (portfolio, allocation, watchlist, account details, security details with prices, candles and close versions, net worth history with saved snapshots) |
+| `asset-overview` | Default Assets tab provider (portfolio, allocation, watchlist, account details, cash forecasts, security details with prices, candles and close versions, net worth history with saved snapshots) |
 | `review-overview` | Default Review tab provider (period summaries with notes, finance/body/events drill-downs, AI reading) |
 | `valuation-maintenance` | Default Exchange rates provider (rate lines, missing historical rates, affected balances and saved changes) |
 | `statement-importers` | Offline bundled Alipay, WeChat Pay, CMB credit-card, CCB debit-card CSV and generic statement parser |
@@ -114,6 +114,6 @@ Use `calendar`, `watch`, `scale`, `wallet`, `heart`, `receipt`, `chart` or `chip
 | Source directory | Role |
 |---|---|
 | `events` | [Daily tracking](events/src/page.tsx): reorderable Today shortcuts, custom trackers, 7/30-day summaries and host-confirmed journal edits |
-| `subs` | Fixed expenses: confirm recurring payments, schedule monthly, quarterly or annual charges and review costs and account changes |
+| `subs` | Fixed expenses: confirm recurring payments and income, review costs and optionally include confirmed plans in account forecasts |
 | `garmin-health` | Garmin Personal API sync, recovery/sleep/activity dashboard, dated detail and contributions |
 | `afu-wl-scale` | AFU-WL Bluetooth scale protocol, foreground measurement workflow and estimation settings |

@@ -10,6 +10,7 @@ import type {
   AssetHistoryPeriod,
   AssetHistoryResult,
   AssetRange,
+  CashFlowResult,
   HistoricalRatesResult,
   HoldingActionTarget,
   HoldingDetailResult,
@@ -86,6 +87,7 @@ export type QueryResults = {
   "asset-history-breakdown": AssetHistoryBreakdownResult;
   "asset-archive": AssetArchiveResult;
   "asset-directory": AssetDirectoryResult;
+  "cash-flow": CashFlowResult;
   health: HealthSummary;
   records: RecordsResult;
   "record-days": RecordDaysResult;
@@ -177,6 +179,14 @@ export type Query =
       page: PageRequest;
     }
   | { type: "asset-directory"; currency: CurrencyCode; filter: AssetFilter; page: PageRequest }
+  | {
+      type: "cash-flow";
+      id: string;
+      days: number;
+      accounts: PageRequest;
+      events: PageRequest;
+      unassigned: PageRequest;
+    }
   | { type: "asset-archive"; kind: AssetArchiveKind; page: PageRequest }
   | {
       type: "account-detail";
@@ -362,4 +372,6 @@ export type AssetTool =
   | "watchlist"
   | "exchange-rates"
   | "asset-history"
+  | "cash-flow"
+  | "fixed-plans"
   | "asset-history-all";

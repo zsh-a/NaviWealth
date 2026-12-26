@@ -60,7 +60,7 @@ Use `LineInput` from `naviwealth-sdk/ui` for an ordinary single-line value. Pass
 
 For a dated observation series, pass every date (including null values) and `observations` to `InteractiveTrend` from `naviwealth-sdk/charts/trend`. With fewer than three observations the plot shows individual points. Use `health` for the health series color.
 
-Use `selectionKey` for the displayed series, not the pending request. Tap or drag to inspect. Pass `headline` when the page’s own figure follows the selection; the chart then only offers the way back to the latest value. A null observation keeps its date without inventing a value.
+Use `selectionKey` for the displayed series, not the pending request. Tap or drag to inspect. Pass `headline` when the page’s own figure follows the selection; the chart then offers a way back to the latest value. For a projection, pass `resetLabel` to name the end of the forecast period. A null observation keeps its date without inventing a value.
 
 Reserve each changing line above the plot with `ReadoutSlot` from `naviwealth-sdk/charts/readout`. Match `variant` to the preferred type size, even if the number fits at a smaller size. Pick `lines` from the layout or chart mode, never from the inspected point. For example, the [price header](../../extensions/asset-overview/src/price-view.tsx) keeps two lines for candle changes and dates, including at the first observation where no change is available.
 
@@ -184,6 +184,18 @@ list commitments or drill into a named allocation group. The host resolves
 the object identity behind each row. `account-action` with `manage-plan`
 opens the native reserve or repayment editor; `plan-reminder` opens a
 separate confirmation. Neither command accepts a posting.
+
+Open a forecast with `{ type: "open-asset-tool", tool: "cash-flow" }`.
+From Assets use `open-page` with `route: "cash-flow"` and `params: { id }`
+to start with a specific account.
+The built-in Assets provider declares the `cash-flow` entry point with a
+text `id` parameter and grants for `read-portfolio` and `read-cash-flow`.
+Its [forecast query](../../extensions/asset-overview/src/cash-flow.tsx)
+takes `id`, `days` (7, 30 or 90) and page requests for `accounts`, `events`
+and `unassigned`. An empty ID selects the earliest shortfall first.
+Use the returned native-currency daily closes and dates rather than
+recalculating balances from a partial page. The `fixed-plans` asset tool
+opens the publisher, its permissions or the relevant store listing.
 
 In a security detail, the chart toolbar shows either line ranges or daily,
 weekly and monthly candles. The right-hand icon switches charts only when
@@ -321,7 +333,8 @@ Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK c
 | Manifest capability | Named export | Contract |
 |---|---|---|
 | Published facts | `readFacts(data)` → `Fact[]` | Runs without mounting UI. Review readings use only `review-sections` facts for the selected dates. Today facts are not historical evidence. |
-| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows one priority task across all sources, keeps the rest in Today’s task sheet, and owns dismissal by extension and stable `key`. With `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. Set `route` to an owner feature declaring exactly `{"key":"text"}` for a direct link. The host rechecks the live suggestion and passes its key, never a command or a destination owned by another package. |
+| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows one priority task across all sources, keeps the rest in Today’s task sheet, and owns dismissal by extension and stable `key`. Outside the fixed plan contract below, with `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. Set `route` to an owner feature declaring exactly `{"key":"text"}` for a direct link. The host rechecks the live suggestion and passes its key, never a command or a destination owned by another package. |
+| Today suggestions with `publish-cash-plans` and `read-finance` | `readSuggestions(data)` → `CashPublication` | Return `{ suggestions, lead_days, plans }` instead of the array when **both** grants are live. Use a 1, 3 or 7 day lead and at most 512 confirmed plans. Each plan supplies a unique occurrence key, name, kind, positive CNY minor-unit string, next unpaid date, monthly anchor, cycle (1, 3 or 12 months) and an account ID or `null`. The host computes balances and shortfalls. This handler receives no `funding` array. Use only positive ledger rows with `income: true` when matching income; an expense refund can also be positive. See [Fixed expenses](../../extensions/subs/src/model.ts). |
 | `import_committed` | `onImportCommitted(input)` → `HookOutput` | Exact receipt-bound post-import suggestions |
 | `tools` | `assistantTool({ id, data })` → `ToolOutput` | Read-only text/facts for active Personal Agent |
 | `subscriptions` | `onForegroundEvent(event)` → `ForegroundEventOutput` | Metadata-only foreground events; max 4 inert suggestions |

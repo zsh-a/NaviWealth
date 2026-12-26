@@ -11,6 +11,7 @@ import { QueryContent, Screen, seriesSelection, TabQueryContent } from "naviweal
 import type { JSX } from "nsh";
 import { computed, signal, untracked } from "nsh";
 import { ACCOUNT_PAGE_SIZE, AccountPage } from "./account";
+import { CashFlowScreen } from "./cash-flow";
 import { categories, emptyPortfolio } from "./categories";
 import { type DirectoryPanel, DirectorySheet } from "./directory";
 import { type HeroPeriod, heroHistory, heroQuery, observedHistory } from "./history";
@@ -345,6 +346,8 @@ function Content(input: {
   }
   const feature: Feature = scope;
   switch (feature.route) {
+    case "cash-flow":
+      return <CashFlowScreen scope={props.scope} active={props.active} id={scopeId(feature)} />;
     case "account":
       return (
         <Account

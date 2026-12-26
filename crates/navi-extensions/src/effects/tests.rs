@@ -907,3 +907,79 @@ fn portfolio_navigation_requires_a_valid_identity_and_grant() {
         );
     }
 }
+
+#[test]
+fn a_cash_projection_requires_its_feature_grant_and_valid_boundaries() {
+    use crate::RouteParam;
+    let manifest = Manifest::parse(r#"{
+      "id":"funds","name":"Funds","version":"1.0.0","api":"4","slots":["extension-page"],
+      "page_tab":"assets","permissions":["read-portfolio","read-cash-flow","read-account-details"],
+      "routes":[{"id":"flow","title":"Flow","params":{"id":"text"}},{"id":"account","title":"Account","params":{"id":"text"}}],
+      "entry_points":[{"kind":"cash-flow","route":"flow"},{"kind":"account-detail","route":"account"}]
+    }"#).unwrap();
+    let inputs = Inputs {
+        today: "2027-01-01".into(),
+        scope: Scope::Feature {
+            route: "flow".into(),
+            params: BTreeMap::from([("id".into(), RouteParam::Text(String::new()))]),
+        },
+        ..Default::default()
+    };
+    let page = PageRequest {
+        offset: 0,
+        limit: 8,
+    };
+    let query = |days| Query::CashFlow {
+        id: "资产:Bank".into(),
+        days,
+        accounts: page,
+        events: page,
+        unassigned: page,
+    };
+    let grants = &manifest.permissions;
+    for days in [7, 30, 90] {
+        assert!(
+            query(days)
+                .check_context(&manifest, grants, &inputs)
+                .is_ok()
+        );
+    }
+    assert!(query(31).check_context(&manifest, grants, &inputs).is_err());
+    assert!(
+        query(30)
+            .check_context(&manifest, &[Permission::ReadPortfolio], &inputs)
+            .is_err()
+    );
+    let plan = Command::AccountAction {
+        id: "资产:Bank".into(),
+        target: AccountAction::ManagePlan {},
+    };
+    assert!(plan.check_context(&manifest, grants, &inputs).is_ok());
+    let tab = Inputs {
+        scope: Scope::Tab {
+            tab: crate::PageTab::Assets,
+        },
+        ..inputs.clone()
+    };
+    assert!(query(30).check_context(&manifest, grants, &tab).is_err());
+    assert!(plan.check_context(&manifest, grants, &tab).is_ok());
+    assert!(
+        Command::AccountAction {
+            id: "资产:Bank".into(),
+            target: AccountAction::EditAccount {}
+        }
+        .check_context(&manifest, grants, &tab)
+        .is_err()
+    );
+    assert!(
+        plan.check_context(
+            &manifest,
+            grants,
+            &Inputs {
+                scope: Scope::Page,
+                ..inputs
+            }
+        )
+        .is_err()
+    );
+}

@@ -29,6 +29,10 @@ pub enum Permission {
     ProposeRecords,
     /// Read the owner's current portfolio and open its native object details.
     ReadPortfolio,
+    /// Read a per-account cash projection in the authorized Assets feature.
+    ReadCashFlow,
+    /// Supply owner-confirmed fixed plans for the local cash forecast.
+    PublishCashPlans,
     /// Read the exact selected account, including native transaction/check history.
     ReadAccountDetails,
     /// Read the exact selected holding and its local price/trade history.
@@ -95,6 +99,8 @@ impl Permission {
             Self::ReadFinance => "read-finance",
             Self::ProposeRecords => "propose-records",
             Self::ReadPortfolio => "read-portfolio",
+            Self::ReadCashFlow => "read-cash-flow",
+            Self::PublishCashPlans => "publish-cash-plans",
             Self::ReadAccountDetails => "read-account-details",
             Self::ReadHoldingDetails => "read-holding-details",
             Self::ReadValuationRecords => "read-valuation-records",
@@ -357,6 +363,7 @@ pub enum EntryPointKind {
     GarminDay,
     RecordsDay,
     AccountDetail,
+    CashFlow,
     HoldingDetail,
     ValuationMaintenance,
     HistoricalRate,
@@ -535,6 +542,12 @@ impl Manifest {
             && crate::asset_history::asset_history_route_params(params).is_none()
         {
             return Err("invalid asset history route parameters".into());
+        }
+        if self.entry_point(EntryPointKind::CashFlow) == Some(route)
+            && !matches!(params.get("id"), Some(RouteParam::Text(id))
+                if id.is_empty() || crate::account_detail::valid_account_detail_id(id))
+        {
+            return Err("invalid cash flow account".into());
         }
         if self.entry_point(EntryPointKind::SnapshotDetail) == Some(route) {
             let Some(RouteParam::Text(id)) = params.get("id") else {
@@ -1038,6 +1051,20 @@ impl Manifest {
                         return Err(ManifestError::Invalid("holding-detail entry requires Assets tab, both holding read grants and exact id route".into()));
                     }
                 }
+                EntryPointKind::CashFlow => {
+                    if m.page_tab != Some(PageTab::Assets)
+                        || !m.slots.contains(&Slot::ExtensionPage)
+                        || !m.permissions.contains(&Permission::ReadCashFlow)
+                        || !m.permissions.contains(&Permission::ReadPortfolio)
+                        || !m.routes.iter().any(|r| {
+                            r.id == entry.route
+                                && r.params.len() == 1
+                                && r.params.get("id") == Some(&RouteParamKind::Text)
+                        })
+                    {
+                        return Err(ManifestError::Invalid("cash-flow requires an Assets page, portfolio and cash flow grants and an id route".into()));
+                    }
+                }
                 EntryPointKind::AccountDetail => {
                     let route = m.routes.iter().find(|route| route.id == entry.route);
                     let valid = m.page_tab == Some(PageTab::Assets)
@@ -1073,6 +1100,23 @@ impl Manifest {
                     }
                 }
             }
+        }
+        if m.permissions.contains(&Permission::ReadCashFlow)
+            && m.entry_point(EntryPointKind::CashFlow).is_none()
+        {
+            return Err(ManifestError::Invalid(
+                "read-cash-flow requires a cash-flow entry".into(),
+            ));
+        }
+        if m.permissions.contains(&Permission::PublishCashPlans)
+            && (!m.slots.contains(&Slot::TodaySuggestions)
+                || !m.slots.contains(&Slot::ExtensionPage)
+                || !m.permissions.contains(&Permission::ReadFinance))
+        {
+            return Err(ManifestError::Invalid(
+                "publish-cash-plans requires a schedule page, today-suggestions and read-finance"
+                    .into(),
+            ));
         }
         if m.permissions.contains(&Permission::ReadAssetHistory)
             && m.entry_point(EntryPointKind::AssetHistory).is_none()

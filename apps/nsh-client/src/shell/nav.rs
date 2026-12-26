@@ -70,6 +70,7 @@ pub enum Route {
     DiagnosticTrace(String),
     /// Installed extensions and their permissions, from Settings.
     Extensions,
+    ExtensionStore(String),
     ExtensionDetail(String),
     ExtensionPage(String),
     ExtensionFeature {
@@ -331,9 +332,27 @@ pub fn extension_feature_available(
     ready_extension(extension).is_ok_and(|ext| ext.manifest().route(route, params).is_ok())
 }
 
+fn is_cash_forecast(page: &Route) -> bool {
+    matches!(page, Route::ExtensionFeature { extension, route, .. }
+        if crate::extension_host::get(extension).is_some_and(|owner|
+            owner.manifest().entry_point(navi_extensions::EntryPointKind::CashFlow)
+                == Some(route.as_str())))
+}
+
 fn push_extension_page(route: Route) -> Result<(), String> {
     use crate::i18n::catalog::copy;
     let stack = open();
+    // A forecast and its account or fixed plans have reciprocal links. Go
+    // back to the live parent instead of adding a second copy or losing the
+    // selected account and period. A repeated press on this page stays inert.
+    if let [.., parent, current] = stack.as_slice()
+        && current != &route
+        && ((parent == &route && is_cash_forecast(current))
+            || (is_cash_forecast(&route) && is_cash_forecast(parent)))
+    {
+        pop();
+        return Ok(());
+    }
     if stack.contains(&route) {
         return Err(copy("This extension page is already open.", "此扩展页面已打开。").into());
     }
@@ -431,6 +450,13 @@ pub fn open_records_day(day: Day, filter: RecordFocus) {
 
 /// Resolve the selected Assets provider's exact object entry. System
 /// editors and explicit native recovery bypass this semantic dispatch.
+pub(crate) fn open_cash_flow(id: String) {
+    open_semantic_or_recovery(
+        navi_extensions::EntryPointKind::CashFlow,
+        std::collections::BTreeMap::from([("id".into(), navi_extensions::RouteParam::Text(id))]),
+    );
+}
+
 fn open_asset_detail(kind: AssetDetail, id: String) {
     let params = std::collections::BTreeMap::from([(
         "id".into(),
@@ -497,7 +523,7 @@ fn open_semantic_feature(
         route: route.to_owned(),
         params: params.clone(),
     };
-    open().contains(&feature) || open_extension_page(&id, route, &params).is_ok()
+    open_extension_page(&id, route, &params).is_ok() || open().contains(&feature)
 }
 
 pub(crate) fn open_semantic_or_recovery(

@@ -364,8 +364,17 @@ impl Command {
                 ))?;
             }
             Command::AccountAction { id, target } => {
-                if crate::account_detail::account_feature_id(manifest, &inputs.scope)
-                    != Some(id.as_str())
+                let plan = matches!(target, AccountAction::ManagePlan {})
+                    && has(manifest, granted, Permission::ReadCashFlow)
+                    && (matches!(
+                        inputs.scope,
+                        Scope::Tab {
+                            tab: crate::PageTab::Assets
+                        }
+                    ) || crate::cash_flow::feature(manifest, &inputs.scope));
+                if !plan
+                    && crate::account_detail::account_feature_id(manifest, &inputs.scope)
+                        != Some(id.as_str())
                 {
                     return Err("account action requires exact semantic feature owner scope".into());
                 }

@@ -1,7 +1,7 @@
 import type { NativeData } from "naviwealth-sdk/storage";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { tr } from "./i18n";
-import { snapshot, yuan } from "./model";
+import { tr, yuan } from "./i18n";
+import { snapshot } from "./model";
 
 export function readFacts(data: NativeData): NaviExtension.Fact[] {
   if (!data.permissions.includes("publish-facts")) {

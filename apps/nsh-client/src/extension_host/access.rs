@@ -17,6 +17,7 @@ impl Access {
         use Permission::*;
         match p {
             ReadPortfolio
+            | ReadCashFlow
             | ReadAccountDetails
             | ReadHoldingDetails
             | ReadHoldings

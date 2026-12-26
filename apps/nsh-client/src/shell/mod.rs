@@ -82,7 +82,8 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                             Route::DiagnosticTrace(trace) => {
                                 crate::features::settings::ui::diagnostics::trace_page(trace)
                             }
-                            Route::Extensions => crate::features::extensions::ui::manager::extensions_page(),
+                            Route::Extensions => crate::features::extensions::ui::manager::extensions_page(None),
+                            Route::ExtensionStore(id) => crate::features::extensions::ui::manager::extensions_page(Some(id.clone())),
                             Route::ExtensionDetail(id) => {
                                 crate::features::extensions::ui::manager::extension_detail_page(id)
                             }

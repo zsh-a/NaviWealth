@@ -642,6 +642,30 @@ fn extension_allocation_handles_types_currencies_and_exclusions() -> Result<(), 
 }
 
 #[test]
+fn unchecked_cash_opens_reconciliation_or_fixed_plans_without_assuming_zero() -> Result<(), String>
+{
+    let dir = tempfile::tempdir().unwrap();
+    cash(dir.path(), &["资产:Bank"]);
+    let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
+    app.press_ready("label:Assets")?;
+    app.wait_for("id:extension-action-liquid-cash >> text:—")?;
+    action(&mut app, "liquid-cash")?;
+    action(&mut app, "open-forecast")?;
+    app.wait_for("id:extension-action-forecast-check")?;
+    assert!(!app.shows("id:forecast-amount"));
+    assert!(!app.shows("id:extension-action-flow-gap"));
+    action(&mut app, "forecast-check")?;
+    app.wait_for("id:native-assets-account")?;
+    app.wait_for("id:extension-action-account-check-balance")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("id:native-assets-forecast")?;
+    action(&mut app, "flow-fixed")?;
+    app.wait_for("id:store-subs")?;
+    assert!(!app.shows("id:store-garmin-health"));
+    Ok(())
+}
+
+#[test]
 fn reserves_and_loan_payments_use_confirmed_entries_and_only_interest_is_spending()
 -> Result<(), String> {
     use navi_finance::{account::AccountPurpose, plans};
@@ -668,15 +692,23 @@ fn reserves_and_loan_payments_use_confirmed_entries_and_only_interest_is_spendin
     }
     let (mut app, storage) = start_in(Some(dir.path()), Vec::new(), None);
     app.press_ready("label:Assets")?;
-    open_account(&mut app, "Salary")?;
-    action(&mut app, "account-plan")?;
+    // The entry is already present before either plan exists.
+    app.wait_for("id:extension-action-liquid-cash >> text:¥1,500.00")?;
+    action(&mut app, "liquid-cash")?;
+    action(&mut app, "manage-reserves")?;
     app.type_ready("label:Reserve amount", "200")?;
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
-    app.press_ready("label:Back")?;
     app.wait_for("id:extension-action-liquid-cash >> text:¥1,300.00")?;
-    open_account(&mut app, "Mortgage")?;
-    action(&mut app, "account-plan")?;
+    if app
+        .screen()
+        .accessibility(Some("id:extension-action-liquid-cash"))?
+        .and_then(|node| node.expanded)
+        == Some(false)
+    {
+        action(&mut app, "liquid-cash")?;
+    }
+    action(&mut app, "manage-repayments")?;
     app.type_ready("label:Installments", "7")?;
     app.type_ready("label:Monthly principal", "100")?;
     app.type_ready("label:Estimated interest", "5.50")?;
@@ -684,6 +716,7 @@ fn reserves_and_loan_payments_use_confirmed_entries_and_only_interest_is_spendin
     app.press_ready("task-sheet >> text:Save")?;
     app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(plans::load(&db).unwrap()[&loan].funding, Some(bank.clone()));
+    action(&mut app, "debt-0")?;
     app.wait_for("id:extension-action-account-schedule >> text:¥105.50")?;
     action(&mut app, "account-schedule")?;
     action(&mut app, "account-plan-reminder")?;

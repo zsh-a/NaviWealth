@@ -15,7 +15,7 @@ import {
   useDraftExit,
 } from "naviwealth-sdk/ui";
 import { Keyboard, linkedSignal, signal, View } from "nsh";
-import { tr } from "./i18n";
+import { tr, yuan } from "./i18n";
 import {
   type Bill,
   type Cycle,
@@ -29,7 +29,6 @@ import {
   readPlans,
   savedPlan,
   validPlan,
-  yuan,
 } from "./model";
 
 export function cadence(c: Cycle) {
@@ -183,7 +182,9 @@ export function Editor(
       bill.cycle === cycle() &&
       bill.minor === minor &&
       original.account === account() &&
-      original.payee === payee;
+      original.payee === payee &&
+      (original.kind ?? "expense") === kind() &&
+      (kind() !== "income" || original.name === label);
     store(key, {
       name: label,
       minor,
@@ -298,8 +299,13 @@ export function Editor(
             </Each>
             {props.hasMore && <Action id="more-accounts" label={tr("查看更多")} run={props.more} />}
             {!data.permissions.includes("read-portfolio") && (
-              <Note>{tr("允许读取资产后可选择账户。")}</Note>
+              <Note>
+                {tr("在「设置 → 扩展 → 固定支出管理」允许「账户、持仓与估值」后可选择账户。")}
+              </Note>
             )}
+          </If>
+          <If when={kind() === "income" && !!account()}>
+            <Note>{tr("按名称与账户匹配收款日前后 3 天的收入。")}</Note>
           </If>
           <If when={kind() === "expense" && !!account()}>
             <Note>{tr("按名称与账户匹配扣款日前后 3 天的支出。")}</Note>

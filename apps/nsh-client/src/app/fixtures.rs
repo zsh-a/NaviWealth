@@ -30,6 +30,67 @@ pub(super) fn install(
     Ok(inserted)
 }
 
+/// One checked account runs short before payday. Neither the second
+/// account's balance nor a mirrored card reminder can fund that payment.
+#[cfg(debug_assertions)]
+pub(super) fn seed_forecast(
+    c: &rusqlite::Connection,
+    today: jiff::civil::Date,
+) -> Result<(), String> {
+    use navi_finance::{
+        account::Account,
+        journal::{self, Entry, Source},
+        plans::{self, Plan, Terms},
+        repository,
+    };
+    let bank = Account::parse("资产:工资卡").unwrap();
+    let reserve = Account::parse("资产:备用金").unwrap();
+    let card = Account::parse("负债:信用卡").unwrap();
+    let day = |offset: i32| today.checked_add(jiff::Span::new().days(offset)).unwrap();
+    let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
+    for (account, minor) in [(&bank, 300_000), (&reserve, 600_000), (&card, -150_000)] {
+        let entry = Entry {
+            id: format!("fixture-{}", account.name()),
+            at: day(-2).at(10, 0, 0, 0),
+            source: Source::Manual,
+            payee: String::new(),
+            note: String::new(),
+        };
+        repository::save_in_transaction(&tx, &journal::opening(entry, account, minor).unwrap())
+            .map_err(|e| e.to_string())?;
+    }
+    plans::save(
+        &tx,
+        &card,
+        Some(&Plan {
+            funding: Some(bank.clone()),
+            terms: Terms::Card {
+                statement_day: day(-1).day(),
+                due_day: day(7).day(),
+            },
+        }),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut rows = serde_json::json!({});
+    for (name, kind, amount, offset) in [
+        ("房租", "expense", 250_000, 4),
+        ("工资", "income", 600_000, 9),
+        ("信用卡", "repayment", 150_000, 7),
+    ] {
+        rows[format!("bill-{offset}")] = serde_json::json!({
+            "name":name,"kind":kind,"minor":amount,"due":day(offset).to_string(),"cycle":1,
+            "anchor":day(offset).day(),"account":bank.as_str(),"state":"active",
+            "payee":(kind=="expense").then_some(name)
+        });
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO ext_storage(ext,body) VALUES('subs',?1)",
+        [serde_json::json!({"plans":rows,"leadDays":"d7"}).to_string()],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
 pub(super) fn seed_subscription_scopes() {
     use navi_finance::{
         account::{Account, defaults},

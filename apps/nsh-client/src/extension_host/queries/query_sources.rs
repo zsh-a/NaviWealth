@@ -135,6 +135,7 @@ source_observers! {
     },
     HEIGHT => selected!(settings::height_cm),
     WEEK_START => selected!(|| crate::i18n::s().week_start()),
+    CASH_PLANS => selected!(crate::extension_host::storage::publications::cash_source),
     RESERVE => selected!(crate::extension_host::storage::publications::budget_reserve),
 }
 
@@ -191,6 +192,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
         Query::ValuationCloseVersions { .. } | Query::ValuationChanges { .. } => HOLDINGS | ARCHIVE,
         Query::HoldingDetail { .. } => JOURNAL | HOLDINGS | RATES | PRICES | ARCHIVE,
         Query::AccountDetail { .. } => financial(),
+        Query::CashFlow { .. } => JOURNAL | ACCOUNTS | CASH_PLANS,
         Query::Spending { .. } => JOURNAL,
         // The period summary includes measured values, connection and range
         // coverage, not in-flight progress or the body trend's target.
@@ -287,6 +289,9 @@ pub(in crate::extension_host) fn package_sources(
         || can(Permission::ReadValuationRecords)
     {
         set |= financial() | PRICES | ARCHIVE;
+    }
+    if can(Permission::ReadCashFlow) {
+        set |= CASH_PLANS;
     }
     if can(Permission::ReadValuationSnapshots) {
         set |= SNAPSHOTS;

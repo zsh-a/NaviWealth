@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   cashFlow,
+  publishPlans,
+  sharing,
   reminderKey,
   reminderBills,
   detect,
@@ -178,6 +180,29 @@ test("budget reserves actual dues only and releases on posting, reversal and pri
   }
   assert.equal(report(history,plans,now).reserved,1200n);
   assert.equal(report(history,plans,{today:"2026-04-01"}).reserved,240050n);
+});
+
+test("only active, unmatched payments are published; an exact salary receipt advances and undo restores it", () => {
+  const today = "2026-03-01";
+  const plans = {
+    "bill-pay": { ...manual, name: "Salary", kind: "income", account: "资产:Bank", minor:600000, due:today, cycle:1 },
+    "bill-rent": { ...manual, name:"Rent", payee:"Rent", account:"资产:Bank", minor:250000, due:"2026-03-05", cycle:1, anchor:5 },
+    "bill-expired": { ...manual, due:"2026-01-01" },
+    "bill-paused": { ...manual, state:"paused" },
+    "bill-distant": { ...manual, due:"2026-07-01" },
+  };
+  const scheduled = (txns) => publishPlans(report(txns, plans, { today }).active, today);
+  const initial = scheduled([]);
+  assert.deepEqual(initial.map(p => [p.name, p.minor, p.due]),
+    [["Salary", "600000", today], ["Rent", "250000", "2026-03-05"]]);
+  const paid = {day:today,payee:"Salary",minor:600000,account:"资产:Bank",income:true};
+  for (const input of [{...paid,income:false}, {...paid,account:"资产:B"}, {...paid,minor:-600000}, {...paid,payee:"Gift"}]) {
+    assert.deepEqual(scheduled([input]), initial);
+  }
+  assert.deepEqual(scheduled([paid]).map(p=>p.due),["2026-03-05","2026-04-01"]);
+  assert.deepEqual(scheduled([]), initial);
+  assert.equal(sharing({ permissions:["publish-cash-plans"] }), false);
+  assert.equal(sharing({ permissions:["publish-cash-plans","read-finance"] }), true);
 });
 
 test("cash flow rolls February, separates repayment and expense and never pools balances",()=>{

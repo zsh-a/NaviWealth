@@ -73,14 +73,14 @@
       },
       "description_en": "Sleep, recovery, activity trends and Garmin sync.",
       "description_zh": "查看睡眠、恢复与活动趋势，管理 Garmin 同步。",
-      "version": "1.0.25",
+      "version": "1.0.26",
       "api": "4",
       "min_app_version": "1.0.23",
       "dependencies": [],
-      "package": "garmin-health-1.0.25-e121f8a8d9569782cfd289a1228387170689b813340e8197e9b5c67c5eea1f92.nshpkg",
-      "root": "rV79CyQC2Uc6zs+JGp+ZBZKR4r5X6a9rsOXKUV05NeE=",
-      "bytes": 21967,
-      "sha256": "e121f8a8d9569782cfd289a1228387170689b813340e8197e9b5c67c5eea1f92"
+      "package": "garmin-health-1.0.26-1a583189a1992d9091e7db6ccbcf112ddadcb498c8a7a2a6fc7dec2db9e21e8b.nshpkg",
+      "root": "pBMT4x2aRAa1XYfQbsQ04THMcI8L+nLQhMa4tsi2Yl0=",
+      "bytes": 21971,
+      "sha256": "1a583189a1992d9091e7db6ccbcf112ddadcb498c8a7a2a6fc7dec2db9e21e8b"
     },
     {
       "id": "subs",
@@ -101,16 +101,16 @@
           "reminders"
         ]
       },
-      "description_en": "Reserve upcoming charges in your budget and forecast cash flow from confirmed expenses, income and card repayments.",
-      "description_zh": "按实际扣款日预留预算，结合收入和信用卡还款计划，查看未来 7 天或 30 天的现金流。",
-      "version": "1.0.26",
+      "description_en": "Reserve upcoming charges in your budget and include confirmed income, expenses and repayments in account forecasts.",
+      "description_zh": "按扣款日预留预算，把已确认的工资、房租、订阅和还款计入账户现金流预测。",
+      "version": "1.0.29",
       "api": "4",
-      "min_app_version": "1.0.37",
+      "min_app_version": "1.0.38",
       "dependencies": [],
-      "package": "subs-1.0.26-b1bcfeccec27b36f5b8fd3cc338cb18550a7a4bd9c3a49485788a782c290f21b.nshpkg",
-      "root": "JbYVpZ8jZ+B4Yym9eDkCg3Zox0+ngdu/c+C6zS9q2jc=",
-      "bytes": 24105,
-      "sha256": "b1bcfeccec27b36f5b8fd3cc338cb18550a7a4bd9c3a49485788a782c290f21b"
+      "package": "subs-1.0.29-6a60163ce4045b9a4c35ed164c2d8b18b80c921862e5b9742a5cc3da6b167caf.nshpkg",
+      "root": "m+tjvNQXnt10ep4vbG3b+tPMZakr44b98UgjdSpX610=",
+      "bytes": 24680,
+      "sha256": "6a60163ce4045b9a4c35ed164c2d8b18b80c921862e5b9742a5cc3da6b167caf"
     }
   ]
 }

@@ -72,6 +72,12 @@ export function assetTools(
         run: { type: "open-asset-tool", tool: "transfer" },
       },
       entryTools[1],
+      {
+        label: tr("现金流预测"),
+        id: "tool-forecast",
+        icon: "chart",
+        run: { type: "open-asset-tool", tool: "cash-flow" },
+      },
     );
   } else if (!data?.watchlist.length) {
     tools.push(addWatch);

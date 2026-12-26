@@ -1,10 +1,12 @@
-//! Reactive native publications. Only typed facts and suggestions are cached;
+//! Reactive native publications. Only typed facts, reminders and schedules are cached;
 //! UI state and component lifecycle belong to NSH.
 use crate::extension_host::{
-    Activity, Extension, append_audit, audit_changed, bridge::native_pages, clock, get,
+    Activity, Extension, append_audit, audit_changed, bridge::native_pages, cash_flow, clock, get,
     inputs as ext_inputs, installed, revision, tasks, with_db,
 };
 use crate::features::finance::ledger;
+mod cash;
+pub(crate) use cash::{CashSource, cash_source};
 use navi_extensions::{Fact, Inputs, Permission, Scope, SharedInput, Slot, Suggestion};
 use navi_finance::{
     account::{Account, AccountKind},
@@ -36,14 +38,15 @@ impl PartialEq for Funding {
 
 impl Funding {
     fn for_slot(owner: &Extension, slot: Slot) -> Option<Self> {
-        (slot == Slot::TodaySuggestions && owner.granted.contains(&Permission::ReadPortfolio)).then(
-            || Self {
-                journal: ledger::transactions_snapshot(),
-                archived: ledger::archived_accounts(),
-                checks: ledger::checks_snapshot(),
-                day: clock::today().0,
-            },
-        )
+        (slot == Slot::TodaySuggestions
+            && !cash::sharing(owner)
+            && owner.granted.contains(&Permission::ReadPortfolio))
+        .then(|| Self {
+            journal: ledger::transactions_snapshot(),
+            archived: ledger::archived_accounts(),
+            checks: ledger::checks_snapshot(),
+            day: clock::today().0,
+        })
     }
 
     fn accounts(&self) -> Vec<serde_json::Value> {
@@ -87,6 +90,7 @@ struct Publication {
     failed: bool,
     facts: Vec<Fact>,
     suggestions: Vec<Suggestion>,
+    schedule: Option<cash::Schedule>,
 }
 #[derive(Clone, Default, PartialEq)]
 struct Publications(Vec<Publication>);
@@ -186,6 +190,7 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
             failed: false,
             facts: vec![],
             suggestions: vec![],
+            schedule: None,
         };
         cache().update(|c| {
             if slot == Slot::TodaySuggestions
@@ -240,8 +245,13 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
             settled.pending = false;
             let checked = output.and_then(|value| {
                 if slot == Slot::TodaySuggestions {
-                    let items: Vec<Suggestion> =
-                        serde_json::from_value(value).map_err(|error| error.to_string())?;
+                    let items: Vec<Suggestion> = if cash::sharing(&owner) {
+                        let (schedule, items) = cash::publication(value, &inputs.today)?;
+                        settled.schedule = Some(schedule);
+                        items
+                    } else {
+                        serde_json::from_value(value).map_err(|error| error.to_string())?
+                    };
                     if !valid_suggestions(&owner, &items) {
                         return Err("invalid suggestion publication".into());
                     }
@@ -444,43 +454,60 @@ pub fn review_pending(from: Day, to: Day) -> bool {
         })
     })
 }
-pub fn suggestions() -> Vec<(String, String, Suggestion)> {
+#[derive(Default)]
+pub(crate) struct Suggestions {
+    pub published: Vec<(String, String, Suggestion)>,
+    pub cash: Vec<cash_flow::Notice>,
+}
+
+pub(crate) fn suggestions() -> Suggestions {
     global::<Activity>().with(|_| ());
-    let Ok(dismissed) = with_db(|c| {
+    let Ok(mut hidden) = with_db(|c| {
         let mut q = c.prepare("SELECT ext,key FROM ext_dismissals")?;
         q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
             .collect::<rusqlite::Result<HashSet<_>>>()
     }) else {
-        return vec![];
+        return Suggestions::default();
     };
-    cache().with(|c| {
+    let cash = cash_flow::visible_notices(&mut hidden);
+    let published = cache().with(|c| {
         c.0.iter()
             .filter(|p| p.slot == Slot::TodaySuggestions && !p.failed)
             .filter_map(|p| available(p).map(|owner| (p, owner)))
             .flat_map(|(p, owner)| {
                 p.suggestions
                     .iter()
-                    .filter(|s| !dismissed.contains(&(p.owner.clone(), s.key.clone())))
+                    .filter(|s| !hidden.contains(&(p.owner.clone(), s.key.clone())))
                     .map(move |s| (p.owner.clone(), owner.manifest().name.clone(), s.clone()))
             })
             .collect()
-    })
+    });
+    Suggestions { published, cash }
 }
 pub fn dismiss_suggestion(id: &str, key: &str) -> Result<(), String> {
     let (_, _, item) = untracked(suggestions)
+        .published
         .into_iter()
         .find(|(owner, _, item)| owner == id && item.key == key)
         .ok_or("Suggestion is no longer available")?;
+    let mut keys = item.covers;
+    keys.push(item.key);
+    dismiss(&[(id, &keys)])
+}
+
+pub(crate) fn dismiss(groups: &[(&str, &[String])]) -> Result<(), String> {
     with_db(|c| {
         let tx = c.unchecked_transaction()?;
-        for occurrence in item.covers.iter().chain(std::iter::once(&item.key)) {
-            tx.execute(
-                "INSERT OR REPLACE INTO ext_dismissals VALUES(?1,?2,?3)",
-                rusqlite::params![id, occurrence, clock::now_ms()],
-            )?;
+        for &(id, keys) in groups {
+            for occurrence in keys {
+                tx.execute(
+                    "INSERT OR REPLACE INTO ext_dismissals VALUES(?1,?2,?3)",
+                    rusqlite::params![id, occurrence, clock::now_ms()],
+                )?;
+            }
+            tx.execute("DELETE FROM ext_dismissals WHERE ext=?1 AND rowid NOT IN (SELECT rowid FROM ext_dismissals WHERE ext=?1 ORDER BY rowid DESC LIMIT 128)",[id])?;
+            append_audit(&tx, id, "suggestion-dismissed")?;
         }
-        tx.execute("DELETE FROM ext_dismissals WHERE ext=?1 AND rowid NOT IN (SELECT rowid FROM ext_dismissals WHERE ext=?1 ORDER BY rowid DESC LIMIT 128)",[id])?;
-        append_audit(&tx, id, "suggestion-dismissed")?;
         tx.commit()
     })?;
     audit_changed();
