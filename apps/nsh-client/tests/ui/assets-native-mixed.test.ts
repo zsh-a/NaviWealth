@@ -151,3 +151,56 @@ test("Assets history, single-account navigation and exchange rates", async () =>
   await app.back();
   await app.waitFor("label:vs 2026-12-04: CNY +100.00");
 }, 120000);
+
+test("The allocation ring keeps a six-digit total and its cents at large text", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    platform: "android",
+    width: 320,
+    height: 760,
+    fontScale: 1.3,
+    reducedMotion: true,
+    network: {},
+    clock: { time: Date.parse("2026-12-05T12:30:00Z") },
+    storage: { "fixture.finance": "investments" },
+    host: { params: { testMode: true } },
+  });
+  const tap = async (selector: string) => {
+    await app.waitFor(selector);
+    await app.press(selector);
+  };
+  await tap("label:资产");
+  await tap("id:extension-action-asset-add");
+  await tap("id:extension-action-tool-create-account");
+  await app.waitFor("task-sheet >> label:账户名称");
+  await app.type("task-sheet >> label:账户名称", "日常账户");
+  await app.type("task-sheet >> label:当前余额", "123456.78");
+  await tap("task-sheet >> text:创建账户");
+  await app.waitFor("label:CNY 127,836.78");
+  await tap("id:extension-action-hero-full-history");
+  await tap("id:extension-control-analysis-allocation");
+
+  const ring = "id:allocation-ring";
+  const metric = "id:allocation-value";
+  await app.waitFor(ring);
+  const stable = chartFrame(app, ring);
+  const amount = async (value: string) => {
+    await app.waitFor(`${metric} >> text:¥${value}`);
+    expect(app.accessibility(metric)?.label).toBe(`CNY ${value}`);
+    // An ellipsized label still reports its original string. The readout must
+    // fit one line of the smaller type, not the clipped 42 pt lead line.
+    const box = app.layout(metric)!;
+    expect(box.height).toBeGreaterThan(0);
+    expect(box.height).toBeLessThan(40);
+    stable();
+  };
+  await amount("127,836.78");
+  const diameter = app.layout(ring)!.width;
+  await app.press(ring, { position: { x: diameter - 17, y: diameter / 2 } });
+  await app.waitUntil(() => app.accessibility("id:allocation-slice-0")?.selected === true);
+  await amount("123,456.78");
+  await tap(ring);
+  await amount("127,836.78");
+  await tap("id:allocation-slice-1");
+  await amount("4,380.00");
+});

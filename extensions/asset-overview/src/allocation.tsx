@@ -1,5 +1,5 @@
 import { DesignAllocationGoals } from "naviwealth/native";
-import { Caption, Stack } from "naviwealth-sdk/assets/ui";
+import { Caption, MoneyMetric, Stack } from "naviwealth-sdk/assets/ui";
 import { ChartRange } from "naviwealth-sdk/charts/range";
 import { displayAmount } from "naviwealth-sdk/money";
 import { setPreference, usePreference } from "naviwealth-sdk/storage";
@@ -54,9 +54,6 @@ export function shareLabel(tenths: number): string {
 
 type Slice = NaviExtension.PortfolioAllocationSlice;
 const turn = Math.PI * 2;
-const size = 236;
-const center = size / 2;
-const radius = center - 17;
 
 type Selection = Signal<{ dimension: string; key: string } | null>;
 function AllocationRing(props: {
@@ -66,6 +63,21 @@ function AllocationRing(props: {
   targets?: TargetWeights;
 }) {
   const p = palette();
+  // Expand the space for larger text, not the stroke. Selection must not move the ring.
+  const ring = computed(() => {
+    const inset = 41;
+    const size = Math.min(
+      windowSize().width - 2 * p().gutter,
+      154 * Math.max(1, fontScale()) + 2 * inset,
+    );
+    const center = size / 2;
+    return {
+      box: { width: size, height: size },
+      center,
+      radius: center - 17,
+      readoutWidth: size - 2 * inset,
+    };
+  });
   const selected = () =>
     props.selection()?.dimension === props.dimension ? props.selection()?.key : null;
   const total = computed(() => props.slices.reduce((sum, s) => sum + BigInt(s.minor), 0n));
@@ -103,12 +115,13 @@ function AllocationRing(props: {
   return (
     <View style={{ alignItems: "center", gap: 16, paddingVertical: 8 }}>
       <If when={props.slices.length > 1}>
-        <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ ...ring().box, alignItems: "center", justifyContent: "center" }}>
           <Canvas
             testID="allocation-ring"
             accessibilityElementsHidden
-            style={{ position: "absolute", width: size, height: size }}
+            style={{ position: "absolute", ...ring().box }}
             onPress={({ position }) => {
+              const { center, radius } = ring();
               const x = position.x - center,
                 y = position.y - center;
               const distance = Math.hypot(x, y);
@@ -128,6 +141,7 @@ function AllocationRing(props: {
               }
             }}
             draw={(cx) => {
+              const { center, radius } = ring();
               const focus = active()?.key;
               arcs().forEach(({ start, end, key }, index) => {
                 if (end <= start) {
@@ -147,19 +161,12 @@ function AllocationRing(props: {
             style={{
               ...readout.style,
               pointerEvents: "none",
-              width: 154,
+              width: ring().readoutWidth,
               alignItems: "center",
               gap: 4,
             }}
           >
-            <If
-              when={active()}
-              else={
-                <DesignText numeric fit variant="lead">
-                  {displayAmount(String(total()), "CNY")}
-                </DesignText>
-              }
-            >
+            <If when={active()}>
               {(item) => (
                 <>
                   <DesignText fit tone="muted" variant="subhead">
@@ -168,12 +175,17 @@ function AllocationRing(props: {
                   <DesignText numeric fit variant="lead">
                     {shareLabel(item().share_tenths)}
                   </DesignText>
-                  <DesignText numeric fit variant="callout">
-                    {displayAmount(item().minor, "CNY")}
-                  </DesignText>
                 </>
               )}
             </If>
+            <View class="text-center" style={{ width: "100%", flexDirection: "row" }}>
+              <MoneyMetric
+                testID="allocation-value"
+                currency="CNY"
+                minor={active()?.minor ?? String(total())}
+                scale={active() ? "compact" : "lead"}
+              />
+            </View>
           </View>
         </View>
       </If>
