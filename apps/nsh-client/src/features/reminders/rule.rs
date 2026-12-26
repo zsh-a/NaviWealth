@@ -286,23 +286,36 @@ pub(crate) fn day_label(day: Date) -> String {
 }
 
 impl When {
-    pub fn label(&self) -> String {
+    /// The date or recurrence beside an editable clock.
+    pub(super) fn cadence(&self) -> String {
         let zh = crate::i18n::catalog::is_zh();
         match self {
-            Self::Once { at } => format!("{} {}", day_label(at.date()), hhmm(at.time())),
-            Self::Daily { time } => format!("{} {}", copy("Every day", "每天"), hhmm(*time)),
-            Self::Weekly { days, time } => {
+            Self::Once { at } => day_label(at.date()),
+            Self::Daily { .. } => copy("Every day", "每天").into(),
+            Self::Weekly { days, .. } => {
                 let names: Vec<_> = days.iter().map(|d| weekday(*d)).collect();
                 if zh {
-                    format!("每周{} {}", names.join("、"), hhmm(*time))
+                    format!("每周{}", names.join("、"))
                 } else {
-                    format!("Every {} {}", names.join(", "), hhmm(*time))
+                    format!("Every {}", names.join(", "))
                 }
             }
-            Self::Monthly { day, time } if zh => format!("每月 {day} 日 {}", hhmm(*time)),
-            Self::Monthly { day, time } => format!("Monthly on day {day}, {}", hhmm(*time)),
+            Self::Monthly { day, .. } if zh => format!("每月 {day} 日"),
+            Self::Monthly { day, .. } => format!("Monthly on day {day}"),
             Self::Change {} => copy("When data changes", "数据变化时").into(),
         }
+    }
+
+    pub fn label(&self) -> String {
+        let mut label = self.cadence();
+        if let Some(time) = self.time() {
+            if matches!(self, Self::Monthly { .. }) && !crate::i18n::catalog::is_zh() {
+                label.push(',');
+            }
+            label.push(' ');
+            label.push_str(&hhmm(time));
+        }
+        label
     }
 
     pub fn time(&self) -> Option<Time> {

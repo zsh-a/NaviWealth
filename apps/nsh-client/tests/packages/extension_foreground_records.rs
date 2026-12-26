@@ -80,7 +80,7 @@ fn foreground_observer_saves_only_reviewed_native_confirmation_metadata() -> Res
     app.wait_for("text:1 records · weight")?;
     assert!(journal(&db).is_empty(), "a delivered event is not a write");
 
-    ready(&mut app, "Review proposed changes")?;
+    ready(&mut app, "text:Review record event")?;
     app.wait_for("task-sheet >> Apply changes")?;
     assert!(journal(&db).is_empty(), "preview remains inert");
     ready(&mut app, "task-sheet >> Apply changes")?;
@@ -192,7 +192,7 @@ fn import_activity_is_emitted_after_commit_and_undo_or_restart_never_replays() -
     app.press_ready("label:Today")?;
     app.wait_for("text:Review import event")?;
     assert!(journal(&db).is_empty());
-    ready(&mut app, "Review proposed changes")?;
+    ready(&mut app, "text:Review import event")?;
     app.wait_for("task-sheet >> Apply changes")?;
     ready(&mut app, "task-sheet >> Apply changes")?;
     app.wait_for_gone("text:Review import event", GONE)?;

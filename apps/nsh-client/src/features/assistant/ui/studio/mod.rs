@@ -1400,7 +1400,6 @@ mod edits;
 use edits::edits;
 
 pub(crate) mod insights;
-pub(crate) use insights::today_insight;
 pub(crate) use views::{can_personalize_today, today_view_row};
 /// What the owner pinned to Today.
 pub(crate) fn today_view() -> impl IntoElement {

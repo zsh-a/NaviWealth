@@ -74,14 +74,27 @@ export function Contribution(props: {
   );
 }
 
-/** A Today provider may place the host suggestion cards separately from quick logs. */
-export function TodaySuggestions(props: { extension: string; scope: PageScope }) {
+/** The host combines the provider's pending work with private reminders.
+ * Only the owner's tap dispatches an action, in the original page scope. */
+export function TodaySuggestions(props: {
+  extension: string;
+  scope: PageScope;
+  pending?: readonly {
+    target: Extract<
+      NaviExtension.TodayAction,
+      "statement-file" | "statement-import" | "review-draft" | "records" | "review"
+    >;
+    label: string;
+    subtitle?: string;
+  }[];
+}) {
   return (
     <NativeContribution
       extension={props.extension}
       scope={JSON.stringify(props.scope)}
       kind="today"
       placement="suggestions"
+      pending={JSON.stringify(props.pending)}
     />
   );
 }

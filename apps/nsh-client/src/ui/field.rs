@@ -308,10 +308,7 @@ pub fn inline_field(
 
 /// A short fixed choice opposite its label, on the same baseline as the
 /// inline inputs around it.
-pub fn choice_row(
-    label: impl Fn() -> &'static str + Copy + 'static,
-    control: impl IntoElement,
-) -> View {
+pub fn choice_row(label: impl IntoReactive<SharedString>, control: impl IntoElement) -> View {
     let stack = || window().width.0 / font_scale() < 350.0;
     view()
         .flex_row()

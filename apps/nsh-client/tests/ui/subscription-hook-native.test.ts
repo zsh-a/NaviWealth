@@ -31,7 +31,8 @@ test("V5 subscription account-move proposal", async () => {
     await app.press("Done");
     await app.press("label:Today");
     await app.waitFor("text:Did Apple Music change its payment account?");
-    await app.scroll("text:Did Apple Music change its payment account?", 350);
+    await app.press("id:today-import-check");
+    await app.waitFor("task-sheet >> text:Update");
     await snap("suggestion");
     await app.press("text:Update");
     await app.waitFor("text:Did Apple Music change its payment account?", { state: "gone" });

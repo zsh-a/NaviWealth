@@ -428,7 +428,6 @@ fn lunch_gap_is_local_and_withdrawn_by_the_confirmed_meal() -> Result<(), String
     app.wait_for("text:Lunch · Add a meal?")?;
     assert!(model.requests().is_empty());
     app.press_ready("id:today-insight")?;
-    app.press_ready("text:Log meal")?;
     app.wait_for("label:Message")?;
     assert!(
         app.screen()
@@ -478,7 +477,7 @@ fn dismissed_meal_gap_is_not_replayed_after_restart() -> Result<(), String> {
     let mut entries = model.account();
     entries.extend(meal_entries(&visits(4)));
     let (mut app, storage) = start_in_with_clock(Some(dir.path()), entries, None, afternoon());
-    app.press_ready("id:today-insight")?;
+    app.press_ready("id:today-insight-options")?;
     app.press_ready("text:Feedback")?;
     app.press_ready("id:insight-ignore")?;
     app.wait_for_gone("text:Lunch · Add a meal?", GONE)?;
@@ -660,7 +659,7 @@ fn meal_reminder_takes_over_only_after_separate_consent() -> Result<(), String> 
         c.query_row("SELECT count(*) FROM reminders", [], |r| r.get::<_, i64>(0))
             .unwrap()
     };
-    app.press_ready("id:today-insight")?;
+    app.press_ready("id:today-insight-options")?;
     let conversation = records(dir.path(), "assistant_sessions");
     app.press_ready("id:remind-missing-meal")?;
     app.wait_for("id:reminder-confirm")?;

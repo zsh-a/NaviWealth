@@ -1,15 +1,15 @@
 //! Saved reminders, local templates and the assistant's confirmation card.
 mod local;
 use super::{
-    Data, Due, Reminder, Rule, State, all, changed, finish, history, past, remove, rule, set_state,
-    upcoming,
+    Data, Due, Reminder, Rule, State, all, changed, history, past, remove, rule, set_completed,
+    set_state, upcoming,
 };
 use crate::{
     features::assistant::{self, studio, studio::CardReceipt as Receipt},
     i18n::catalog::copy,
     infrastructure::{clock, database as db, tasks},
     ui::{
-        Btn, Icon, IconBtn, Size, Type, Typo,
+        Btn, Icon, Size, Type, Typo,
         button::suggestion_chip,
         color, icon,
         sheet::{self, SheetMode},
@@ -28,60 +28,71 @@ use nsh_core::prelude::*;
 use rule::{Condition, Flow, Kind, Measure, Op, Period, Value, When, time_of};
 use std::rc::Rc;
 
-/// Today's unanswered reminders, in full and answerable in place.
-pub(crate) fn due(rows: Memo<Vec<Due>>, limit: Memo<usize>) -> impl IntoElement {
-    dynamic(move || {
-        view().children(rows.get().into_iter().take(limit.get()).map(|due| {
-            let title = due.title.clone();
-            let text_line = due.text.clone();
-            view()
-                .test_id("today-reminder")
-                .flex_row()
-                .items_center()
-                .child(
-                    surface::row_button(open)
-                        .flex_1()
-                        .min_w(px(0.))
-                        .min_h(px(56.))
-                        .px_0()
-                        .gap_2()
-                        .child(icon(Icon::Bell, 18., color::accent_ink()))
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .child(text(title).typo(Type::Callout).text_color(color::ink()))
-                                .child((!text_line.is_empty()).then(|| {
-                                    text(text_line)
-                                        .typo(Type::Subhead)
-                                        .tabular_nums()
-                                        .text_color(color::muted())
-                                })),
-                        ),
-                )
-                .child(
-                    IconBtn::new(Icon::Check, || copy("Mark as done", "标为完成").into()).on_press(
-                        move || {
-                            if let Err(error) = finish(&due) {
-                                show_toast(error, None);
-                            }
-                        },
-                    ),
-                )
-        }))
-    })
+/// Navigate by the confirmed rule, never by a guess from its title.
+pub(crate) fn follow(due: &Due) {
+    use crate::shell::nav::{self, RecordsFocus, Route};
+    use navi_health::meal::Day;
+    let day = Day(due.at.date());
+    if let Some(slot) = due.rule.meal_gap() {
+        return assistant::ui::log_meal(day, slot);
+    }
+    match &due.rule.condition {
+        Some(Condition::Goal { goal_id }) => crate::features::goals::ui::open(goal_id.clone()),
+        Some(Condition::Compare { value, .. }) => match value {
+            Value::DaysSince {
+                record: Kind::Weight,
+            } => crate::features::health::ui::today::log_weight(),
+            Value::Balance { account } => nav::push(Route::Account(account.to_string())),
+            Value::Price { security }
+            | Value::PriceChange { security, .. }
+            | Value::CostChange { security }
+            | Value::Share { security } => nav::push(Route::Holding(security.clone())),
+            Value::Income(Flow {
+                period: Period::Today,
+                ..
+            })
+            | Value::Spending(Flow {
+                period: Period::Today,
+                ..
+            }) => nav::open_records_day(day, RecordsFocus::Transactions),
+            Value::BudgetUsed {} => nav::select(nav::Tab::Review),
+            _ => local::focus(due.id.clone()),
+        },
+        _ => local::focus(due.id.clone()),
+    }
+}
+
+pub(crate) fn complete(due: Due) {
+    if let Err(error) = set_completed(&due, true) {
+        show_toast(error, None);
+        return;
+    }
+    crate::ui::toast::show_success(
+        copy("Reminder marked done", "已处理本次提醒"),
+        Some((
+            copy("Undo", "撤销").into(),
+            Rc::new(move || {
+                if let Err(error) = set_completed(&due, false) {
+                    show_toast(error, None);
+                }
+            }),
+        )),
+    );
+}
+
+fn relative_day(day: jiff::civil::Date) -> String {
+    let today = clock::today().0;
+    if day == today {
+        copy("Today", "今天").into()
+    } else if today.tomorrow().is_ok_and(|d| d == day) {
+        copy("Tomorrow", "明天").into()
+    } else {
+        rule::day_label(day)
+    }
 }
 
 fn when_label(at: DateTime) -> String {
-    let today = clock::today().0;
-    let time = format!("{:02}:{:02}", at.hour(), at.minute());
-    if at.date() == today {
-        format!("{} {time}", copy("Today", "今天"))
-    } else if today.tomorrow().is_ok_and(|d| d == at.date()) {
-        format!("{} {time}", copy("Tomorrow", "明天"))
-    } else {
-        format!("{} {time}", rule::day_label(at.date()))
-    }
+    format!("{} {}", relative_day(at.date()), rule::hhmm(at.time()))
 }
 
 fn compare(value: Value, op: Op, than: &str) -> Condition {
@@ -108,9 +119,10 @@ pub(crate) fn goal_action(goal: &crate::features::goals::Goal) -> impl IntoEleme
     dynamic(move || {
         let id = id.clone();
         let title = title.clone();
-        let exists = all()
-            .iter()
-            .any(|r| r.state != State::Done && r.rule.goal_id() == Some(&id));
+        let existing = all()
+            .into_iter()
+            .find(|r| r.state != State::Done && r.rule.goal_id() == Some(&id));
+        let exists = existing.is_some();
         Btn::link()
             .icon(Icon::Bell)
             .label(move || {
@@ -122,8 +134,8 @@ pub(crate) fn goal_action(goal: &crate::features::goals::Goal) -> impl IntoEleme
                 .into()
             })
             .on_press(move || {
-                if exists {
-                    open()
+                if let Some(row) = &existing {
+                    local::focus(row.id.clone())
                 } else {
                     preview(offer(
                         &title,
@@ -140,7 +152,7 @@ pub(crate) fn goal_action(goal: &crate::features::goals::Goal) -> impl IntoEleme
     })
 }
 
-pub(crate) fn meal_action(meal: navi_extensions::TodayMeal) -> impl IntoElement {
+pub(crate) fn remind_meal(meal: navi_extensions::TodayMeal) {
     use navi_extensions::TodayMeal::*;
     use navi_health::meal::MealSlot;
     let (slot, title, hour) = match meal {
@@ -148,25 +160,20 @@ pub(crate) fn meal_action(meal: navi_extensions::TodayMeal) -> impl IntoElement 
         Lunch => (MealSlot::Lunch, copy("Log lunch", "记一下午餐"), 14),
         Dinner => (MealSlot::Dinner, copy("Log dinner", "记一下晚餐"), 21),
     };
-    Btn::link()
-        .label(|| copy("Daily reminder", "每天提醒").into())
-        .on_press(move || {
-            preview(offer(
-                title,
-                When::Daily {
-                    time: time_of(hour, 30),
-                },
-                compare(
-                    Value::Meals {
-                        period: Period::Today,
-                        slot: Some(slot),
-                    },
-                    Op::Eq,
-                    "0",
-                ),
-            ));
-        })
-        .test_id("remind-missing-meal")
+    preview(offer(
+        title,
+        When::Daily {
+            time: time_of(hour, 30),
+        },
+        compare(
+            Value::Meals {
+                period: Period::Today,
+                slot: Some(slot),
+            },
+            Op::Eq,
+            "0",
+        ),
+    ));
 }
 
 fn holding_offers(security: &str) -> Vec<Rule> {
@@ -490,11 +497,41 @@ fn status(row: &Reminder) -> String {
             || copy("Paused", "已暂停").into(),
             |d| format!("{} {}", copy("Paused until", "暂停到"), rule::day_label(d)),
         ),
-        State::On => match upcoming(&row.id) {
-            Some(at) => format!("{} {}", copy("Next", "下次"), when_label(at)),
-            None => copy("Watching", "留意中").into(),
-        },
+        State::On if matches!(row.rule.when, When::Change {}) => copy("Watching", "监测中").into(),
+        State::On => row.rule.when.label(),
     }
+}
+
+/// The time is already visible next to the date or cadence. Preserve the
+/// trigger and the end date, including for rules with an owner-given name.
+fn condition_text(rule: &Rule) -> Option<String> {
+    let mut lines = Vec::new();
+    if let Some(condition) = &rule.condition
+        && !rule.title.trim().is_empty()
+    {
+        let label = condition.label();
+        let text = if let Some(slot) = rule.meal_gap()
+            && crate::i18n::catalog::is_zh()
+        {
+            let name = crate::features::health::meal_labels::slot_name(crate::i18n::s(), slot);
+            format!("当天还没记录{name}时提醒")
+        } else if matches!(rule.when, When::Change {}) {
+            format!("{}{label}", copy("As soon as ", "一旦"))
+        } else if crate::i18n::catalog::is_zh() {
+            format!("{label}时提醒")
+        } else {
+            format!("If {label}")
+        };
+        lines.push(text);
+    }
+    if let Some(day) = rule.until {
+        lines.push(format!(
+            "{}{}",
+            copy("Until ", "截至 "),
+            rule::day_label(day)
+        ));
+    }
+    (!lines.is_empty()).then(|| lines.join(" · "))
 }
 
 fn delete(row: &Reminder) {
@@ -518,55 +555,106 @@ fn delete(row: &Reminder) {
     );
 }
 
-fn item(row: Reminder, data: &Data, opened: Signal<Option<String>>) -> impl IntoElement {
+fn item(row: Reminder, opened: Signal<Option<String>>) -> impl IntoElement {
     let id = stored(row.id.clone());
-    let expanded = move || opened.with(|o| o.as_deref() == Some(id.get().as_str()));
-    let facts = data.facts(&row.rule, data.now);
-    let past = history(&row.id);
+    let expanded = move || opened.with(|o| id.with(|id| o.as_ref() == Some(id)));
     let status = status(&row);
     let heading = row.rule.heading();
-    let sentence = row.rule.sentence();
+    let stack = move || window().width.0 / font_scale() < 350.;
     let row = stored(row);
-    surface::card()
+    view()
         .child(
             surface::row_button(move || {
-                let next = (!expanded()).then(|| id.get());
-                opened.set(next);
+                opened.set((!expanded()).then(|| id.get()));
             })
+            .px_0()
             .test_id("reminder-row")
+            .expanded(move || Some(expanded()))
             .child(
                 view()
                     .flex_1()
                     .min_w(px(0.))
-                    .gap_1()
-                    .child(text(heading).typo(Type::Headline).text_color(color::ink()))
-                    .child(line(sentence))
-                    .children(
-                        facts
-                            .into_iter()
-                            .map(|(label, value)| line(format!("{label} {value}"))),
+                    .flex_row()
+                    .items_center()
+                    .gap_3()
+                    .style_when(stack, |s| s.flex_col().items_stretch().gap_1())
+                    .child(
+                        text(heading)
+                            .typo(Type::Callout)
+                            .text_color(color::ink())
+                            .style_when(move || !stack(), |s| s.flex_1()),
                     )
                     .child(
                         text(status)
-                            .typo(Type::Caption)
-                            .text_color(color::accent_ink()),
+                            .typo(Type::Subhead)
+                            .tabular_nums()
+                            .text_color(color::muted())
+                            .style_when(move || !stack(), |s| s.max_w(relative(0.48))),
                     ),
-            ),
+            )
+            .child(dynamic(move || {
+                icon(
+                    if expanded() {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    15.,
+                    color::muted(),
+                )
+            })),
         )
         .child(when(expanded, move || {
             let current = row.get();
             let paused = current.state == State::Paused;
+            let rule = &current.rule;
+            let mut meta = Vec::new();
+            if current.state != State::On {
+                meta.push(rule.when.label());
+            }
+            if let Some(detail) = condition_text(rule) {
+                meta.push(detail);
+            }
+            if rule.once {
+                meta.push(copy("Only once", "只提醒一次").into());
+            }
+            if rule.silent {
+                meta.push(copy("In app only", "仅应用内").into());
+            }
+            let data = Data::capture();
+            let readings = data
+                .facts(rule, data.now)
+                .into_iter()
+                .map(|(label, value)| format!("{label} {value}"))
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let next = upcoming(&current.id)
+                .filter(|_| current.state == State::On && !matches!(rule.when, When::Once { .. }))
+                .map(|at| {
+                    // The schedule in the row already names the usual time.
+                    let date = if rule.when.time() == Some(at.time()) {
+                        relative_day(at.date())
+                    } else {
+                        when_label(at)
+                    };
+                    format!("{}{date}", copy("Next reminder: ", "下次提醒："))
+                });
             view()
-                .px_3()
-                .pb_3()
+                .pb_2()
                 .gap_2()
-                .children(past.iter().map(|event| {
+                .child((!meta.is_empty()).then(|| line(meta.join(" · "))))
+                .child(
+                    (!readings.is_empty())
+                        .then(|| line(format!("{}{readings}", copy("Now: ", "目前：")))),
+                )
+                .child(next.map(line))
+                .children(history(&current.id).into_iter().map(|event| {
                     let said = match event.state.as_str() {
                         "done" => copy("Done", "已完成"),
                         "missed" => copy("Missed while the phone was off", "关机时错过"),
                         _ => copy("Reminded", "已提醒"),
                     };
-                    let detail = if event.text.is_empty() {
+                    let detail = if event.text.is_empty() || event.text == readings {
                         String::new()
                     } else {
                         format!(" · {}", event.text)

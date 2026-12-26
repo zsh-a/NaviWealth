@@ -4,19 +4,14 @@ use navi_extensions::PrivateRow;
 use nsh_core::prelude::*;
 
 use crate::{
-    extension_host::runtime::{
-        foreground,
-        foreground::{Card, Change},
-    },
+    extension_host::runtime::foreground::{self, Change},
     i18n::{catalog::copy, s},
     shell::{nav, nav::Tab},
     ui::{
-        Btn, Icon, Type, Typo, Variant, color,
+        Btn, Type, Typo, Variant, color,
         field::note,
-        icon,
         sheet::{SheetMode, retained, sheet_header, task_sheet},
-        space,
-        surface::{card, hairline},
+        surface::hairline,
         toast::show_toast,
     },
 };
@@ -40,13 +35,18 @@ fn close() {
     selected().set(Selection(None));
 }
 
-fn open_review(ticket: u64) {
-    if !today_visible() || crate::shell::record_actions::overlay_open() {
-        return;
+pub(crate) fn open(ticket: u64) -> Result<(), String> {
+    if today_visible()
+        && !crate::shell::record_actions::overlay_open()
+        && let Some(card) = foreground::card(ticket)
+    {
+        if !card.changes.is_empty() {
+            selected().set(Selection(Some(ticket)));
+        } else if card.can_open_page {
+            return nav::open_extension_root(&card.extension);
+        }
     }
-    if foreground::card(ticket).is_some_and(|card| !card.changes.is_empty()) {
-        selected().set(Selection(Some(ticket)));
-    }
+    Ok(())
 }
 
 pub(super) fn host() -> AnyElement {
@@ -62,96 +62,6 @@ pub(super) fn host() -> AnyElement {
         let _ = selection.try_set(Selection(None));
     });
     retained(move || selection.get().0, review_sheet).into_element()
-}
-
-pub(super) fn panel() -> AnyElement {
-    view()
-        .gap_3()
-        .child(dynamic(|| {
-            foreground::cards()
-                .into_iter()
-                .map(suggestion_card)
-                .collect::<Vec<_>>()
-        }))
-        .into_element()
-}
-
-fn suggestion_card(proposal: Card) -> AnyElement {
-    let ticket = proposal.ticket;
-    card()
-        .p(px(space::GUTTER))
-        .gap_3()
-        .test_id(&format!("foreground-card-{ticket}"))
-        .child(
-            view()
-                .flex_row()
-                .items_start()
-                .gap_3()
-                .child(icon(Icon::Bolt, 20.0, color::muted()))
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap_1()
-                        .child(
-                            text(proposal.title)
-                                .typo(Type::Headline)
-                                .text_color(color::ink()),
-                        )
-                        .child(
-                            text(proposal.subtitle)
-                                .typo(Type::Subhead)
-                                .text_color(color::body()),
-                        )
-                        .child(
-                            text(proposal.name)
-                                .typo(Type::Caption)
-                                .text_color(color::muted()),
-                        ),
-                ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_2()
-                .flex_wrap()
-                .justify_end()
-                .child(
-                    Btn::ghost()
-                        .label(|| copy("Dismiss", "知道了").into())
-                        .on_press(move || {
-                            if today_visible()
-                                && !crate::shell::record_actions::overlay_open()
-                                && let Err(error) = foreground::dismiss(ticket)
-                            {
-                                show_toast(error, None);
-                            }
-                        })
-                        .test_id(&format!("foreground-dismiss-{ticket}")),
-                )
-                .children((!proposal.changes.is_empty()).then(|| {
-                    Btn::link()
-                        .label(|| copy("Review proposed changes", "查看建议变更").into())
-                        .on_press(move || open_review(ticket))
-                        .test_id(&format!("foreground-review-{ticket}"))
-                }))
-                .children(
-                    (proposal.changes.is_empty() && proposal.can_open_page).then(|| {
-                        Btn::link()
-                            .label(|| copy("Open extension page", "打开扩展页面").into())
-                            .on_press(move || {
-                                if today_visible()
-                                    && !crate::shell::record_actions::overlay_open()
-                                    && let Some(card) = foreground::card(ticket)
-                                    && let Err(error) = nav::open_extension_root(&card.extension)
-                                {
-                                    show_toast(error, None);
-                                }
-                            })
-                    }),
-                ),
-        )
-        .into_element()
 }
 
 fn review_sheet(ticket: u64) -> AnyElement {

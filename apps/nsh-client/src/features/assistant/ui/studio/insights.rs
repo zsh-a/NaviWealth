@@ -1,6 +1,7 @@
 //! One ranked observation on Today; details and controls stay in context.
 use super::*;
 use crate::features::settings::preferences as settings;
+use crate::shell::attention::Panel;
 use work::insights::{Feedback, Finding, Kind, Rating, Target, watch};
 
 fn feedback(kind: Kind, choice: Feedback) {
@@ -15,11 +16,12 @@ fn response_controls(
     item: Stored<Finding>,
     expanded: Signal<Option<String>>,
     opened: Signal<bool>,
+    home: bool,
 ) -> impl IntoElement {
     use crate::ui::sheet::{self, SheetMode};
     let kind = item.with(|v| v.kind);
     let more = signal(false);
-    let pending = stored(None);
+    let pending = stored(None::<Box<dyn FnOnce()>>);
     let close = move || more.set(false);
     let defer = move |ignore| {
         expanded.set(None);
@@ -69,7 +71,7 @@ fn response_controls(
                     .is_some_and(|r| r.preferred);
                 let option = move |(label, choice): (&'static str, Feedback)| {
                     row_button(move || {
-                        pending.replace(Some(choice));
+                        pending.replace(Some(Box::new(move || feedback(kind, choice))));
                         close();
                     })
                     .min_h(px(48.))
@@ -123,7 +125,20 @@ fn response_controls(
                         ]
                         .into_iter()
                         .map(option),
-                    );
+                    )
+                    .child(home.then(|| {
+                        view().child(hairline(0.)).child(
+                            Btn::quiet()
+                                .label(|| {
+                                    copy("Hide insights for today", "今天不在首页显示洞察").into()
+                                })
+                                .on_press(move || {
+                                    pending.replace(Some(Box::new(dismiss_today)));
+                                    close();
+                                })
+                                .test_id("insight-hide-today"),
+                        )
+                    }));
                 sheet::task_sheet(
                     move || more.get(),
                     close,
@@ -140,9 +155,9 @@ fn response_controls(
                 .into_element()
             },
             move || {
-                if let Some(choice) = pending.replace(None) {
+                if let Some(action) = pending.replace(None) {
                     expanded.set(None);
-                    feedback(kind, choice);
+                    action();
                 }
             },
         ))
@@ -154,18 +169,16 @@ fn dismiss_today() {
     }));
 }
 
-fn open_source(target: &Target, home: bool) {
+pub(crate) fn open_source(target: &Target, home: bool) {
     match target {
         Target::MissingMeal { day, meal } => {
-            let label = match meal {
-                navi_extensions::TodayMeal::Breakfast => copy("Breakfast", "早餐"),
-                navi_extensions::TodayMeal::Lunch => copy("Lunch", "午餐"),
-                navi_extensions::TodayMeal::Dinner => copy("Dinner", "晚餐"),
+            use navi_health::meal::MealSlot;
+            let slot = match meal {
+                navi_extensions::TodayMeal::Breakfast => MealSlot::Breakfast,
+                navi_extensions::TodayMeal::Lunch => MealSlot::Lunch,
+                navi_extensions::TodayMeal::Dinner => MealSlot::Dinner,
             };
-            match work::start_question(format!("{day} {label}: ")) {
-                Ok(()) => nav::push(Route::Assistant),
-                Err(e) => show_toast(e, None),
-            }
+            crate::features::assistant::ui::log_meal(*day, slot);
             return;
         }
         Target::Goal { id, .. } => return crate::features::goals::ui::open(id.clone()),
@@ -192,206 +205,204 @@ fn open_source(target: &Target, home: bool) {
     }
 }
 
-fn row(item: &Finding, home: bool, expanded: Signal<Option<String>>) -> impl IntoElement + use<> {
-    let kind = item.kind;
+pub(crate) fn symbol(kind: Kind) -> Icon {
+    match kind {
+        Kind::MissingMeal => Icon::Utensils,
+        Kind::Goal => Icon::Target,
+        Kind::Shortfall | Kind::Valuation => Icon::Alert,
+        _ => Icon::Chart,
+    }
+}
+
+pub(crate) fn headline(item: &Finding) -> String {
+    if settings::insight_options()
+        .rules
+        .get(&item.kind)
+        .is_some_and(|r| r.due(clock::today()))
+    {
+        format!("{} · {}", copy("Follow-up", "追踪"), item.title)
+    } else {
+        item.title.clone()
+    }
+}
+
+pub(crate) fn row(
+    item: &Finding,
+    panel: Option<Panel>,
+    expanded: Signal<Option<String>>,
+) -> impl IntoElement + use<> {
+    let home = panel.is_some();
+    let focused = panel.is_some_and(Panel::focused);
     let key = stored(item.key());
-    let active = move || expanded.with(|s| s.as_ref() == Some(&key.get()));
+    let active = move || focused || expanded.with(|s| s.as_ref() == Some(&key.get()));
     let toggle = move || expanded.set((!active()).then(|| key.get()));
     let subject = stored(item.clone());
-    let follow_up = settings::insight_options()
-        .rules
-        .get(&kind)
-        .is_some_and(|r| r.due(clock::today()));
-    let head = row_button(toggle)
-        .test_id(if home {
-            "today-insight"
-        } else {
-            "review-insight"
-        })
-        .expanded(move || Some(active()))
-        .flex_1()
-        .min_w(px(0.))
-        .px_0()
-        .min_h(px(56.))
-        .gap_2()
-        .child(icon(
-            match kind {
-                Kind::MissingMeal => Icon::Utensils,
-                Kind::Goal => Icon::Target,
-                Kind::Shortfall | Kind::Valuation => Icon::Alert,
-                _ => Icon::Chart,
-            },
-            18.,
-            color::accent_ink(),
-        ))
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.))
-                .gap_1()
-                .child(
-                    text(if follow_up {
-                        format!("{} · {}", copy("Follow-up", "追踪"), item.title)
-                    } else {
-                        item.title.clone()
-                    })
-                    .typo(Type::Callout)
-                    .tabular_nums()
-                    .text_color(color::ink()),
-                )
-                .child((!home).then(|| note(item.detail.clone()))),
-        )
-        .child(dynamic(move || {
-            icon(
-                if active() {
-                    Icon::ChevronDown
-                } else {
-                    Icon::ChevronRight
-                },
-                15.,
-                color::muted(),
+    let head = (!focused).then(|| {
+        row_button(toggle)
+            .test_id(if home {
+                "today-insight"
+            } else {
+                "review-insight"
+            })
+            .expanded(move || Some(active()))
+            .min_w(px(0.))
+            .px_0()
+            .min_h(px(56.))
+            .gap_2()
+            .child(icon(symbol(item.kind), 18., color::accent_ink()))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .gap_1()
+                    .child(
+                        text(headline(item))
+                            .typo(Type::Callout)
+                            .tabular_nums()
+                            .text_color(color::ink()),
+                    )
+                    .child((!home).then(|| note(item.detail.clone()))),
             )
-        }));
+            .child(dynamic(move || {
+                icon(
+                    if active() {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    15.,
+                    color::muted(),
+                )
+            }))
+    });
     let detail = item.detail.clone();
     let basis = item.basis.clone();
     let target = item.target.clone();
     let rows = item.evidence.clone();
-    view()
-        .gap_1()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .child(head)
-                .child(home.then(|| {
-                    IconBtn::new(Icon::Close, || {
-                        copy("Hide for today", "今天不再显示").into()
-                    })
-                    .on_press(dismiss_today)
-                })),
-        )
-        .child(when(active, move || {
-            let limit = signal(4usize);
-            let feedback_open = signal(false);
-            let action_label = match target {
-                Target::MissingMeal { .. } => copy("Log meal", "补记餐食"),
-                Target::Goal { .. } => copy("View goal", "查看目标"),
-                Target::Report(_) => copy("Explore report", "查看报告"),
-                Target::Assets => copy("View assets", "查看资产"),
-                Target::Account(_) => copy("View account", "查看账户"),
-                Target::Days => copy("Done", "看完了"),
-            };
-            let daily = match &target {
-                Target::MissingMeal { meal, .. } => {
-                    Some(crate::features::reminders::ui::meal_action(*meal))
-                }
-                _ => None,
-            };
-            let target = target.clone();
-            // The report owns the full statistical evidence. Keep non-report
-            // sources reachable even when Today is the only drill-down.
-            let report = home && matches!(target, Target::Report(_));
-            let count = if report { 0 } else { rows.len() };
-            view()
-                .gap_1()
-                .child(home.then(|| note(detail.clone())))
-                .child((!report).then(|| {
-                    view()
-                        .gap_1()
-                        .children(basis.lines().map(|line| note(line.into())))
-                }))
-                .children(
-                    rows.iter()
-                        .take(count)
-                        .enumerate()
-                        .map(|(i, (day, value))| {
-                            let day = *day;
-                            let line = format!(
-                                "{} · {value}",
-                                s().axis_date(day, day.0.year() != clock::today().0.year())
-                            );
-                            when(
-                                move || i < limit.get(),
-                                move || {
-                                    row_button(move || {
+    view().gap_1().child(head).child(when(active, move || {
+        let limit = signal(4usize);
+        let feedback_open = signal(false);
+        let action_label = match target {
+            Target::MissingMeal { .. } => copy("Log meal", "补记餐食"),
+            Target::Goal { .. } => copy("View goal", "查看目标"),
+            Target::Report(_) => copy("Explore report", "查看报告"),
+            Target::Assets => copy("View assets", "查看资产"),
+            Target::Account(_) => copy("View account", "查看账户"),
+            Target::Days => copy("Done", "看完了"),
+        };
+        let daily = match &target {
+            Target::MissingMeal { meal, .. } => {
+                let meal = *meal;
+                Some(
+                    Btn::link()
+                        .label(|| copy("Daily reminder", "每天提醒").into())
+                        .on_press(move || {
+                            Panel::leave(panel, move || {
+                                crate::features::reminders::ui::remind_meal(meal)
+                            })
+                        })
+                        .test_id("remind-missing-meal"),
+                )
+            }
+            _ => None,
+        };
+        let target = target.clone();
+        // The report owns the full statistical evidence. Keep non-report
+        // sources reachable even when Today is the only drill-down.
+        let report = home && matches!(target, Target::Report(_));
+        let count = if report { 0 } else { rows.len() };
+        view()
+            .gap_1()
+            .child(home.then(|| note(detail.clone())))
+            .child((!report).then(|| {
+                view()
+                    .gap_1()
+                    .children(basis.lines().map(|line| note(line.into())))
+            }))
+            .children(
+                rows.iter()
+                    .take(count)
+                    .enumerate()
+                    .map(|(i, (day, value))| {
+                        let day = *day;
+                        let line = format!(
+                            "{} · {value}",
+                            s().axis_date(day, day.0.year() != clock::today().0.year())
+                        );
+                        when(
+                            move || i < limit.get(),
+                            move || {
+                                row_button(move || {
+                                    Panel::leave(panel, move || {
                                         nav::open_records_day(day, nav::RecordsFocus::All)
                                     })
-                                    .min_h(px(48.))
-                                    .px_0()
-                                    .child(
-                                        text(line.clone())
-                                            .typo(Type::Subhead)
-                                            .text_color(color::body())
-                                            .tabular_nums()
-                                            .flex_1(),
-                                    )
-                                    .child(icon(
-                                        Icon::ChevronRight,
-                                        14.,
-                                        color::muted(),
-                                    ))
-                                },
-                            )
-                        }),
-                )
-                .child(when(
-                    move || limit.get() < count,
-                    move || {
-                        Btn::inline()
-                            .label(|| copy("More days", "更多日期").into())
-                            .on_press(move || limit.update(|n| *n += 7))
-                    },
-                ))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            (if matches!(target, Target::Days) {
-                                Btn::inline()
-                            } else {
-                                Btn::link()
-                            })
-                            .disabled(assistant::busy)
-                            .label(move || action_label.into())
-                            .on_press(move || {
-                                expanded.set(None);
-                                open_source(&target, home)
-                            }),
+                                })
+                                .min_h(px(48.))
+                                .px_0()
+                                .child(
+                                    text(line.clone())
+                                        .typo(Type::Subhead)
+                                        .text_color(color::body())
+                                        .tabular_nums()
+                                        .flex_1(),
+                                )
+                                .child(icon(
+                                    Icon::ChevronRight,
+                                    14.,
+                                    color::muted(),
+                                ))
+                            },
                         )
-                        .child(daily)
-                        .child(
-                            Btn::quiet()
-                                .label(|| copy("Feedback", "反馈").into())
-                                .on_press(move || feedback_open.update(|v| *v = !*v))
-                                .expanded(move || Some(feedback_open.get())),
-                        ),
-                )
-                .child(response_controls(subject, expanded, feedback_open))
-        }))
+                    }),
+            )
+            .child(when(
+                move || limit.get() < count,
+                move || {
+                    Btn::inline()
+                        .label(|| copy("More days", "更多日期").into())
+                        .on_press(move || limit.update(|n| *n += 7))
+                },
+            ))
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        (if matches!(target, Target::Days) {
+                            Btn::inline()
+                        } else {
+                            Btn::link()
+                        })
+                        .disabled(assistant::busy)
+                        .label(move || action_label.into())
+                        .on_press(move || {
+                            expanded.set(None);
+                            let target = target.clone();
+                            Panel::leave(panel, move || open_source(&target, home))
+                        }),
+                    )
+                    .child(daily)
+                    .child(
+                        Btn::quiet()
+                            .label(|| copy("Feedback", "反馈").into())
+                            .on_press(move || feedback_open.update(|v| *v = !*v))
+                            .expanded(move || Some(feedback_open.get())),
+                    ),
+            )
+            .child(response_controls(subject, expanded, feedback_open, home))
+    }))
 }
 
-pub(crate) fn today_insight(
-    limit: Memo<usize>,
-    count: impl Fn(usize) + 'static,
-) -> impl IntoElement {
+pub(crate) fn today() -> Memo<Option<Finding>> {
     let summary = watch();
-    let expanded = signal(None::<String>);
-    let first = computed(move || {
+    computed(move || {
         clock::foreground_ms();
         settings::insight_options()
             .ranked(&summary.get().findings, clock::today(), true)
             .first()
             .map(|f| (*f).clone())
-    });
-    effect(move || count(usize::from(first.with(Option::is_some))));
-    dynamic(move || {
-        first
-            .get()
-            .filter(|_| limit.get() > 0)
-            .map(|f| row(&f, true, expanded))
     })
 }
 
@@ -411,7 +422,7 @@ pub(super) fn studio_panel() -> impl IntoElement {
             .child(disabled.then(|| heading(copy("Local insights off", "本机洞察已关闭"))));
         if !disabled {
             let empty = ranked.is_empty();
-            panel = panel.children(ranked.into_iter().map(|f| row(f, false, expanded)));
+            panel = panel.children(ranked.into_iter().map(|f| row(f, None, expanded)));
             if !overview.profile.is_empty() {
                 panel = panel
                     .child((!empty).then(|| hairline(0.)))

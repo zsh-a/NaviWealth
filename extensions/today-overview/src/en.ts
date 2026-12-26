@@ -58,8 +58,6 @@ export const en: Readonly<Record<string, string>> = {
   "15a7g65": "AI drafts · %{pending_count}",
   // 、
   "15f43w": ", ",
-  // 确认后才写入
-  "8bu8l0": "Saved only after you confirm",
   // 从第一条记录开始
   "1h6eddy": "Start with your first record",
   // 说一句话或拍一张照片，AI 会整理成草稿，确认后才保存。
@@ -107,12 +105,6 @@ export const en: Readonly<Record<string, string>> = {
   "3zucdw": "Finish reviewing the statement first",
   // 核对账单
   "15rbx0z": "Review statement",
-  // 继续未完成的导入
-  "12tr294": "Continue the unfinished import",
-  // 核对后入账
-  "12249mv": "Check before saving",
-  // 收起
-  gk08uy: "Show less",
   // 尚未记录
   e8tgq6: "Not logged yet",
   // 摄入
@@ -129,8 +121,6 @@ export const en: Readonly<Record<string, string>> = {
   "65xz29": "Recent records",
   // 上周解读待生成
   "1f0gaj3": "Last week's reading is ready to generate",
-  // 另有 %{n} 条
-  "10fc2ee": "%{n} more",
   // 全部
   q6w6ul: "All",
   // 描述餐食

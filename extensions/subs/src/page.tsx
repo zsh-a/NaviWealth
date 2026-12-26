@@ -86,7 +86,7 @@ export function readSuggestions(data: NativeData): NaviExtension.Suggestion[] {
       key: reminderKey(day, account, bills, true),
       covers: bills.map((b) => reminderKey(day, account, [b], false)),
       title: tr("%{name} · 预计缺 %{gap}", { name, gap: yuan(gap) }),
-      subtitle: `${accountName(account)} · ${billDate(day, data.today)} · ${tr("余额依据 %{date}", { date: billDate(accounts.find((a) => a.id === account)?.checked_day, data.today) })}`,
+      subtitle: `${accountName(account)} · ${billDate(day, data.today)}`,
     });
   }
   const due = active
@@ -416,14 +416,25 @@ function Overview(
       }
       const flow = cashFlow(report().active, props.data.today, 8, props.accounts);
       const current = flow.shortages.get(account);
-      return current && reminderKey(current.day, account, current.bills, true) === key
-        ? current.gap
-        : null;
+      if (!current || reminderKey(current.day, account, current.bills, true) !== key) {
+        return null;
+      }
+      return {
+        amount: current.gap,
+        basis: props.accounts.find((a) => a.id === account)?.checked_day,
+      };
     });
     return (
       <View style={{ gap: 12 }} testID="payment-reminder">
         <If when={gap()}>
-          {(amount) => <Metric label={tr("预计缺口")} value={yuan(amount())} scale="lead" />}
+          {(gap) => (
+            <View style={{ gap: 4 }}>
+              <Metric label={tr("预计缺口")} value={yuan(gap().amount)} scale="lead" />
+              <Note>
+                {tr("余额依据 %{date}", { date: billDate(gap().basis, props.data.today) })}
+              </Note>
+            </View>
+          )}
         </If>
         <Each of={bills()} key={(bill) => bill.key}>
           {(bill) => (

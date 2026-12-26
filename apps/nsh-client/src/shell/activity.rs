@@ -1,9 +1,7 @@
 //! Presentation only. Each operation retains its own cancellation and recovery.
 use super::nav::{self, Route, Tab};
 use crate::{
-    features::{
-        assistant, backup::workflow as backup, health::wearable, reminders, review::review_reading,
-    },
+    features::{assistant, backup::workflow as backup, health::wearable, review::review_reading},
     i18n::catalog::copy,
     platform::updates,
     ui::{Icon, Type, Typo, color, icon, material, toast},
@@ -12,7 +10,7 @@ use nsh_base::button;
 use nsh_core::prelude::*;
 
 #[derive(Clone, Copy, PartialEq)]
-enum Job {
+pub(super) enum Job {
     Assistant,
     Sync,
     Backup,
@@ -21,7 +19,7 @@ enum Job {
 }
 
 impl Job {
-    fn open(self) {
+    pub(super) fn open(self) {
         match self {
             Job::Assistant => assistant::ui::open_to(assistant::ui::Opening::Read),
             Job::Sync => {
@@ -141,52 +139,20 @@ pub(super) fn floating() -> impl IntoElement {
         }))
 }
 
-fn attention_link(job: Job, label: &'static str) -> impl IntoElement {
-    button()
-        .on_press(move || job.open())
-        .min_h(px(48.0))
-        .flex_row()
-        .gap_2()
-        .items_center()
-        .child(icon(Icon::Alert, 16.0, color::caution()))
-        .child(
-            text(label)
-                .typo(Type::Callout)
-                .text_color(color::ink())
-                .flex_1(),
-        )
-        .child(icon(Icon::ChevronRight, 16.0, color::muted()))
-}
-
-/// What needs the owner: failed jobs first, then today's unanswered reminders.
-pub(super) fn attention(limit: Memo<usize>, count: impl Fn(usize) + 'static) -> impl IntoElement {
-    let backup =
-        computed(|| !backup::busy() && matches!(backup::status(), backup::Status::Failed(_)));
-    let sync = computed(|| matches!(wearable::sync_state(), wearable::SyncState::Failed(_)));
-    let failed = computed(move || usize::from(backup.get()) + usize::from(sync.get()));
-    let due = computed(reminders::outstanding);
-    effect(move || count(failed.get() + due.with(Vec::len)));
-    view()
-        .child(when(
-            move || backup.get() && limit.get() > 0,
-            || {
-                attention_link(
-                    Job::Backup,
-                    copy("Backup failed · Review backup", "备份失败 · 查看备份"),
-                )
-            },
-        ))
-        .child(when(
-            move || sync.get() && limit.get() > usize::from(backup.get()),
-            || {
-                attention_link(
-                    Job::Sync,
-                    copy("Sync failed · Review connection", "同步失败 · 检查连接"),
-                )
-            },
-        ))
-        .child(reminders::ui::due(
-            due,
-            computed(move || limit.get().saturating_sub(failed.get())),
-        ))
+/// A failure needs the same destination as its in-progress operation.
+pub(super) fn failures() -> Vec<(Job, &'static str)> {
+    let mut rows = Vec::new();
+    if !backup::busy() && matches!(backup::status(), backup::Status::Failed(_)) {
+        rows.push((
+            Job::Backup,
+            copy("Backup failed · Review backup", "备份失败 · 查看备份"),
+        ));
+    }
+    if matches!(wearable::sync_state(), wearable::SyncState::Failed(_)) {
+        rows.push((
+            Job::Sync,
+            copy("Sync failed · Review connection", "同步失败 · 检查连接"),
+        ));
+    }
+    rows
 }

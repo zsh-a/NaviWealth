@@ -278,6 +278,8 @@ Call `NativePages.command` from a visible owner action. For a new record, declar
 
 To open a blank local expense editor, Today can send `{type: "today-action", target: "quick-expense"}`. A Records provider with transaction and day-index access can send `{type: "record-utility", target: {type: "quick-expense", day}}` for a day in its granted window. Only the owner can enter the amount and save.
 
+On a Today tab, place `TodaySuggestions` from `naviwealth-sdk/contributions` below the summary and use `nativePlacement="quick-log"` on the later `Contribution`. Pass the provider’s [pending review actions](../../extensions/today-overview/src/attention.ts) as `pending`. A receipt queue counts as one destination even when its label describes several receipts. The host combines these actions with reminders, failures, one ranked insight and live extension suggestions. Only host controls can act on another owner's item. The provider sees none of its content.
+
 ## Choose a handler
 
 Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK contracts](../../extensions/sdk/contracts/).
@@ -285,7 +287,7 @@ Export named handlers from `src/handlers.ts`. Start with the [manifest and SDK c
 | Manifest capability | Named export | Contract |
 |---|---|---|
 | Published facts | `readFacts(data)` → `Fact[]` | Runs without mounting UI. Review readings use only `review-sections` facts for the selected dates. Today facts are not historical evidence. |
-| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows two by default and owns dismissal by extension and stable `key`. With `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. Set `route` to an owner feature declaring exactly `{"key":"text"}` for a direct link. The host rechecks the live suggestion and passes its key, never a command or a destination owned by another package. |
+| Today suggestions | `readSuggestions(data)` → `Suggestion[]` | Put urgent items first. The host shows one priority task across all sources, keeps the rest in Today’s task sheet, and owns dismissal by extension and stable `key`. With `read-portfolio` the handler also receives `data.funding`: up to 128 active cash asset balances (`id`, `currency`, decimal-string `balance_minor`, `checked_day` of the latest opening or check). Treat missing balances as unknown. Use a distinct key for each occurrence and severity, independent of changing balances. Optional `covers` lists up to 64 keys in this extension to dismiss together, for example a due reminder superseded by a shortfall. Set `route` to an owner feature declaring exactly `{"key":"text"}` for a direct link. The host rechecks the live suggestion and passes its key, never a command or a destination owned by another package. |
 | `import_committed` | `onImportCommitted(input)` → `HookOutput` | Exact receipt-bound post-import suggestions |
 | `tools` | `assistantTool({ id, data })` → `ToolOutput` | Read-only text/facts for active Personal Agent |
 | `subscriptions` | `onForegroundEvent(event)` → `ForegroundEventOutput` | Metadata-only foreground events; max 4 inert suggestions |

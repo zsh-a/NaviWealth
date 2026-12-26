@@ -21,15 +21,17 @@ fn navigation_events_are_occurrences_and_restart_only_delivers_the_new_foregroun
     app.press_ready("label:Back")?;
     app.press_ready("label:Records")?;
     app.press_ready("label:Today")?;
-    app.wait_for("text:Opened records")?;
+    app.press_ready("id:today-attention-more")?;
+    app.wait_for("task-sheet >> text:Opened records")?;
     assert!(
         !app.shows("text:App entered foreground"),
         "new permission must not replay startup"
     );
     drop(app);
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
-    app.wait_for("text:App entered foreground")?;
-    app.wait_for("text:Opened today")?;
+    app.press_ready("id:today-attention-more")?;
+    app.wait_for("task-sheet >> text:App entered foreground")?;
+    app.wait_for("task-sheet >> text:Opened today")?;
     assert!(
         !app.shows("text:Opened records"),
         "historical page occurrence must not replay"

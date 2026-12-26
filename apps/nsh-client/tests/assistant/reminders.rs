@@ -81,7 +81,13 @@ fn ready_made_offers_and_the_list_work_without_a_model() -> Result<(), String> {
     for key in ["1", "8", "4", "5"] {
         app.press_key(key)?;
     }
-    app.wait_for("text:Every day 18:45, if no dinners logged today")?;
+    app.wait_for("task-sheet >> text:Every day")?;
+    app.wait_for("task-sheet >> text:18")?;
+    app.wait_for("task-sheet >> text:45")?;
+    app.wait_for("text:If no dinners logged today")?;
+    assert!(!app.shows("text:/^Now: /"));
+    app.press_ready("id:reminder-evidence")?;
+    app.wait_for("task-sheet >> text:/^Now: /")?;
     assert!(rows(dir.path()).is_empty());
     app.press_ready("id:reminder-confirm")?;
     app.wait_for("text:Reminder is on")?;

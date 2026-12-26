@@ -2,6 +2,7 @@
 //! pages the routes open over it. No page logic here.
 
 mod activity;
+pub(crate) mod attention;
 use nsh_base::nav_stack;
 use nsh_core::prelude::*;
 

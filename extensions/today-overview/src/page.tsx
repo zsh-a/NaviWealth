@@ -1,4 +1,4 @@
-import { DesignToday } from "naviwealth/native";
+import { DesignTodayView } from "naviwealth/native";
 import { command } from "naviwealth-sdk/commands";
 import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
 import { civilDate } from "naviwealth-sdk/format";
@@ -17,7 +17,7 @@ import {
 } from "naviwealth-sdk/ui";
 import { computed, locale, signal, View } from "nsh";
 import { QuickActions } from "./actions";
-import { Attention } from "./attention";
+import { pendingTasks } from "./attention";
 import { Body } from "./body";
 import type { Summary } from "./format";
 import { tr } from "./i18n";
@@ -143,7 +143,6 @@ export function Page(props: NativePageProps) {
           return (
             <View ref={settle} style={{ gap: 8 }}>
               {props.scope.type !== "tab" && date(current())}
-              {props.scope.type === "tab" && <DesignToday part="live" />}
               {guided() && (
                 <Guide
                   ready={current().account_ready}
@@ -153,10 +152,11 @@ export function Page(props: NativePageProps) {
                 />
               )}
               {(!guided() || !!current().budget) && <Overview current={current} action={action} />}
-              <View>
-                <Attention summary={pending()} host={props.scope.type === "tab"} action={action} />
-                <TodaySuggestions extension={ID} scope={props.scope} />
-              </View>
+              <TodaySuggestions
+                extension={ID}
+                scope={props.scope}
+                pending={pendingTasks(pending())}
+              />
               {!guided() && (
                 <QuickActions
                   favorites={current().has_favorites}
@@ -203,7 +203,7 @@ export function Page(props: NativePageProps) {
       <View style={{ gap: 4 }}>
         <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
       </View>
-      {props.scope.type === "tab" && <DesignToday part="view" />}
+      {props.scope.type === "tab" && <DesignTodayView />}
     </View>
   );
   return props.scope.type === "tab" ? (

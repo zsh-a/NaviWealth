@@ -369,7 +369,11 @@ export function Contribution(props){const value=data(props);return view(()=>{con
     let reading = "Last week's reading is ready to generate";
     assert!(!app.shows(reading));
     app.press_ready("id:today-attention-more")?;
+    app.wait_for("id:today-task-list")?;
     app.wait_for(reading)?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    assert!(!app.shows(reading));
     app.wait_for("text:Foreign Today · 2026-12-05 · denied")?;
     app.wait_for("label:咖啡 +1 杯")?;
     app.wait_for("id:extension-action-all-today-records")?;
@@ -519,5 +523,89 @@ fn a_reminder_that_spoke_today_is_spelled_out_until_it_is_done() -> Result<(), S
         .unwrap()
     };
     assert_eq!(state(), "done");
+    app.press_ready("text:Undo")?;
+    app.wait_for("id:today-reminder >> text:Repay the card")?;
+    assert_eq!(state(), "shown");
+    // No record destination for this arbitrary time rule: show its own details.
+    app.press_ready("id:today-reminder >> text:Repay the card")?;
+    app.wait_for("task-sheet >> text:Change")?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.press_ready("id:today-reminder-done")?;
+    app.wait_for("text:Reminder marked done")?;
+    db.execute(
+        "INSERT INTO reminder_events VALUES('card',?1,'shown','Later reminder')",
+        [format!("{}T00:01:00", today())],
+    )
+    .unwrap();
+    app.press_ready("text:Undo")?;
+    app.wait_for("text:This reminder has changed.")?;
+    let completed: i64 = db
+        .query_row(
+            "SELECT count(*) FROM reminder_events WHERE reminder='card' AND state='done'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(completed, 1, "Undo belongs to the latest occurrence only");
+    Ok(())
+}
+
+#[test]
+fn dinner_reminder_opens_a_dated_meal_without_sending_or_completing_it() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let rule = json!({
+        "title": "My evening check",
+        "when": {"kind": "daily", "time": "00:00:00"},
+        "condition": {
+            "kind": "compare",
+            "value": {"source": "meals", "period": "today", "slot": "dinner"},
+            "op": "eq",
+            "than": "0"
+        }
+    });
+    db.execute(
+        "INSERT INTO reminders(id,rule,state,created_at_ms) VALUES('dinner',?1,'on',1)",
+        [rule.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO reminder_events VALUES('dinner',?1,'shown','Dinners today: 0')",
+        [format!("{}T00:00:00", today())],
+    )
+    .unwrap();
+    let network = Arc::new(StubNetwork::new([] as [(String, StubResponse); 0]));
+    let (mut app, _) = start_in(Some(dir.path()), account(false), Some(network.clone()));
+    app.wait_for("id:today-reminder >> text:My evening check")?;
+    assert!(!app.shows("text:Dinners today: 0"));
+    app.press_ready("id:today-reminder-open")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?.unwrap(),
+        "Dinner: "
+    );
+    let dated = || {
+        db.query_row(
+            "SELECT count(*) FROM assistant_composers
+             WHERE json_extract(body, '$.day')=?1 AND json_extract(body, '$.text')='Dinner: '",
+            [today().to_string()],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(dated(), 1);
+    assert!(network.requests().is_empty());
+    assert!(stored_meals(dir.path()).is_empty());
+    app.press_ready("label:Back")?;
+    app.wait_for("id:today-reminder")?;
+    app.press_ready("id:today-reminder-open")?;
+    app.wait_for("label:Message")?;
+    assert_eq!(
+        dated(),
+        1,
+        "opening the same prompt twice created another draft"
+    );
+    assert!(network.requests().is_empty());
     Ok(())
 }

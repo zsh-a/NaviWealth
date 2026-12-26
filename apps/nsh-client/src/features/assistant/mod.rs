@@ -500,7 +500,7 @@ fn begin_scoped_message(text: String, day: Option<Day>) -> Result<(), String> {
             }
             match day {
                 Some(day) => {
-                    (text.is_empty() && s.composer_day == Some(day))
+                    (s.composer_day == Some(day) && (text.is_empty() || s.composer == text))
                         || (s.attachments.is_empty() && s.composer.trim().is_empty())
                 }
                 None => {

@@ -26,7 +26,7 @@ test("原地核对提醒，关闭系统通知并在列表撤销删除", async ()
   await tap("id:reminder-confirm");
   await app.waitFor("text:提醒已开启");
   await app.waitFor("id:reminder-preview", { state: "gone" });
-  await app.waitFor("text:留意中");
+  await app.waitFor("text:监测中");
   await tap("id:reminder-row");
   await app.waitFor("task-sheet >> text:暂停");
   await app.screenshot(".nsh/reminder-list.png");

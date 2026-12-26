@@ -153,8 +153,12 @@ fn subscription_hook_only_after_commit_undo_clears_and_restart_does_not_replay()
             r.get(0)
         })
         .unwrap();
-    // The pane scrolls on demand; a shorter Today page needs no manual scroll.
+    app.press_ready("id:today-import-check")?;
+    app.wait_for("task-sheet >> text:Update")?;
+    assert!(!app.shows("task-sheet >> id:today-insight"));
+    assert_eq!(pending(&db), 1);
     app.press_ready(&format!("id:extension-hook-subs-{receipt} >> text:Update"))?;
+    app.wait_for_gone("task-sheet", GONE)?;
     assert_eq!(pending(&db), 0, "private update failed: {:?}", private(&db));
     app.wait_for_gone("text:Did Apple Music change its payment account?", GONE)?;
     assert_eq!(pending(&db), 0);

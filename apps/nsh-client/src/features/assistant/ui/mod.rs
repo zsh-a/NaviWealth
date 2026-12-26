@@ -75,6 +75,16 @@ pub fn ask(prefill: &str) {
     nav::push(Route::Assistant);
 }
 
+/// Open a dated meal draft. Time of day must not change the missing slot.
+pub(crate) fn log_meal(day: Day, slot: navi_health::meal::MealSlot) {
+    let name = crate::features::health::meal_labels::slot_name(s(), slot);
+    let prompt = format!("{name}{}", copy(": ", "："));
+    match assistant::begin_record_prompt(day, prompt) {
+        Ok(()) => nav::push(Route::Assistant),
+        Err(error) => crate::ui::toast::show_toast(error, None),
+    }
+}
+
 /// Open an explicit question with its originating context, preserving any
 /// different unsent conversation in history. Only Send starts the model.
 pub fn ask_context(prefill: String, lens: work::Lens) -> Result<(), String> {

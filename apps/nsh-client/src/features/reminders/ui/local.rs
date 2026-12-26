@@ -16,7 +16,7 @@ struct Sheet(Option<Panel>);
 
 #[derive(Clone, PartialEq)]
 enum Panel {
-    List,
+    List(Option<String>),
     Choices(Choices),
     New(Box<Rule>, Option<Choices>),
     Edit(Box<Reminder>),
@@ -38,7 +38,11 @@ fn close() {
 }
 
 pub(crate) fn open() {
-    show(Panel::List);
+    show(Panel::List(None));
+}
+
+pub(super) fn focus(id: String) {
+    show(Panel::List(Some(id)));
 }
 
 pub(crate) fn holding(security: &Security) {
@@ -110,8 +114,8 @@ fn choices(source: Choices) -> impl IntoElement {
     )
 }
 
-fn list() -> impl IntoElement {
-    let expanded = signal(None::<String>);
+fn list(selected: Option<String>) -> impl IntoElement {
+    let expanded = signal(selected.clone());
     sheet::task_sheet(
         || true,
         close,
@@ -123,18 +127,24 @@ fn list() -> impl IntoElement {
             close,
         ),
         dynamic(move || {
-            let rows = all();
+            let mut rows = all();
+            if let Some(id) = &selected {
+                rows.sort_by_key(|r| r.id != *id);
+            }
             if rows.is_empty() {
                 return crate::ui::feedback::empty_state(Icon::Bell, || {
                     copy("No reminders", "暂无提醒").into()
                 })
                 .into_element();
             }
-            let data = Data::capture();
+            let notify = rows.iter().any(|r| r.state == State::On && !r.rule.silent);
             view()
-                .gap_3()
-                .child(delivery())
-                .children(rows.into_iter().map(|row| item(row, &data, expanded)))
+                .child(notify.then(delivery))
+                .children(rows.into_iter().enumerate().map(|(index, row)| {
+                    view()
+                        .child((index > 0).then(|| surface::hairline(0.)))
+                        .child(item(row, expanded))
+                }))
                 .into_element()
         }),
         Btn::primary()
@@ -155,7 +165,7 @@ pub(crate) fn host() -> impl IntoElement {
             sheet::retained(
                 move || state.get().0,
                 |panel| match panel {
-                    Panel::List => list().into_element(),
+                    Panel::List(selected) => list(selected).into_element(),
                     Panel::Choices(source) => choices(source).into_element(),
                     Panel::New(rule, source) => editor(*rule, None, source).into_element(),
                     Panel::Edit(row) => editor(row.rule.clone(), Some(*row), None).into_element(),
@@ -172,6 +182,8 @@ fn editor(initial: Rule, before: Option<Reminder>, from: Option<Choices>) -> imp
     let in_list = editing || matches!(from, Some(Choices::General));
     let from = stored(from);
     let title = initial.heading();
+    let description = condition_text(&initial);
+    let has_condition = initial.condition.is_some();
     let starts_at = initial.when.time();
     let repeating = !matches!(initial.when, When::Once { .. });
     let time = signal(starts_at.map(rule::hhmm).unwrap_or_default());
@@ -298,19 +310,29 @@ fn editor(initial: Rule, before: Option<Reminder>, from: Option<Choices>) -> imp
             .test_id("reminder-preview")
             .gap_2()
             .child(
-                text(move || schedule.with(Rule::sentence))
-                    .typo(Type::Body)
-                    .text_color(color::ink()),
+                description
+                    .map(|description| text(description).typo(Type::Body).text_color(color::ink())),
             )
-            .child(dynamic(move || schedule.with(facts)))
             .child(paused.then(|| line(copy("Stays paused after saving", "保存后仍保持暂停"))))
             .child(starts_at.map(|_| {
-                let label = || copy("Time", "提醒时间");
-                choice_row(label, time_input(time, label))
+                let cadence = original.with(|rule| rule.when.cadence());
+                choice_row(cadence, time_input(time, || copy("Time", "提醒时间")))
             }))
             .child(repeating.then(|| switch_row(once, || copy("Only once", "只提醒一次").into())))
             .child(switch_row(notify, || {
                 copy("System notifications", "系统通知").into()
+            }))
+            .child(has_condition.then(|| {
+                let opened = signal(false);
+                view()
+                    .child(
+                        surface::disclosure(opened, || copy("Trigger details", "触发依据").into())
+                            .test_id("reminder-evidence"),
+                    )
+                    .child(when(
+                        move || opened.get(),
+                        move || dynamic(move || schedule.with(facts)),
+                    ))
             }))
             .child(ask_change),
         view()

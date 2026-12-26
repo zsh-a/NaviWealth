@@ -302,7 +302,7 @@ fn subscription_reminders_are_owner_dismissed_and_account_sections_use_exact_pos
     let (mut app, _) = start_in(Some(dir.path()), Vec::new(), None);
     app.wait_for("text:¥44.00")?;
     app.wait_for("text:Scoped renewal due in 2 days")?;
-    common::tab::press(&mut app, "pane-today", "Dismiss")?;
+    common::tab::press(&mut app, "pane-today", "label:Dismiss")?;
     // Dismissal persists in a host-owned table.
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     assert_eq!(
@@ -386,7 +386,15 @@ export function readFacts(data) {
     app.press_ready("label:Back")?;
     app.press_ready("label:Back")?;
     app.wait_for("text:Scoped card")?;
-    app.wait_for("text:Scoped suggestion")?;
+    // The unpriced USD transactions outrank the ordinary extension notice.
+    app.wait_for("id:today-insight >> text:Check asset valuations")?;
+    app.wait_for("id:today-attention-more >> text:1 more")?;
+    assert!(!app.shows("text:Scoped suggestion"));
+    app.press_ready("id:today-attention-more")?;
+    app.wait_for("id:today-task-list >> text:Scoped suggestion")?;
+    app.wait_for("id:today-task-list >> text:Based on granted data")?;
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
     let storage: String = db
         .query_row(
             "SELECT body FROM ext_storage WHERE ext='scoped-test'",
@@ -1025,11 +1033,19 @@ fn today_contributions_keep_their_mounts_across_tabs_and_meal_details() -> Resul
     assert_eq!(mounted(&app), before);
     assert_eq!(app.screen().id(notice)?, notice_id);
     let later = "text:Later renewal due in 3 days";
+    assert!(!app.shows(later));
+    app.press_ready("id:today-attention-more")?;
+    app.wait_for("id:today-task-list")?;
     app.wait_for(later)?;
-    let retained = app.screen().id(later)?;
-    tab::press(&mut app, "pane-today", "Dismiss >> nth=0")?;
+    let row = format!("id:today-task-list >> {later}");
+    let retained = app.screen().id(&row)?;
+    app.press_ready("task-sheet >> label:Dismiss >> nth=0")?;
     app.wait_for_gone(notice, GONE)?;
-    assert_eq!(app.screen().id(later)?, retained);
+    assert_eq!(app.screen().id(&row)?, retained);
+    app.back()?;
+    app.wait_for_gone("task-sheet", GONE)?;
+    app.wait_for(later)?;
+    assert!(!app.shows("id:today-attention-more"));
     assert_eq!(mounted(&app), before);
     Ok(())
 }

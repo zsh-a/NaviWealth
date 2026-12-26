@@ -269,7 +269,7 @@ pub(crate) const STORE: Store = Store {
 pub(crate) struct Due {
     pub id: String,
     pub at: DateTime,
-    pub title: String,
+    pub rule: Rule,
     pub text: String,
 }
 
@@ -292,7 +292,7 @@ pub(crate) fn outstanding() -> Vec<Due> {
                 }
             }
             Some(Due {
-                title: r.rule.heading(),
+                rule: r.rule,
                 id: r.id,
                 at: last.at,
                 text: last.text,
@@ -303,19 +303,40 @@ pub(crate) fn outstanding() -> Vec<Due> {
     due
 }
 
-/// The owner dealt with it, as the notification's own button does.
-pub(crate) fn finish(due: &Due) -> Result<(), String> {
-    let answer = Answer {
-        rule: due.id.clone(),
-        at: due.at,
-        action: "done".into(),
+/// A tap and its Undo refer to this occurrence only. An older toast must
+/// never acknowledge a newer notification or re-open a changed rule.
+fn set_completed(due: &Due, completed: bool) -> Result<(), String> {
+    use crate::i18n::catalog::copy;
+    let (from, to) = if completed {
+        ("shown", "done")
+    } else {
+        ("done", "shown")
     };
-    match db::with(|c| answered(c, &[answer])) {
-        Some(Ok(_)) => {
+    let today = clock::today().0;
+    let saved = db::with(|c| {
+        let Some(row) = find(c, &due.id)? else {
+            return Ok(0);
+        };
+        if due.at.date() != today
+            || row.rule != due.rule
+            || row.state == State::Paused
+            || row.muted_on == Some(today)
+        {
+            return Ok(0);
+        }
+        c.execute(
+            "UPDATE reminder_events SET state=?4 WHERE reminder=?1 AND at=?2 AND state=?3
+             AND at=(SELECT MAX(at) FROM reminder_events WHERE reminder=?1 AND state<>'planned')",
+            params![due.id, due.at.to_string(), from, to],
+        )
+    });
+    match saved {
+        Some(Ok(1)) => {
             changed();
             Ok(())
         }
-        _ => Err(crate::i18n::catalog::copy("Could not save", "保存失败").into()),
+        Some(Ok(_)) => Err(copy("This reminder has changed.", "这条提醒已变更。").into()),
+        _ => Err(copy("Could not save", "保存失败").into()),
     }
 }
 
