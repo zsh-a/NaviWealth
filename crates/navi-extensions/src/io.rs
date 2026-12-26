@@ -180,6 +180,11 @@ pub struct Inputs {
     pub scope: Scope,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transactions: Option<Vec<Txn>>,
+    /// Current CNY account ID to stable plan reference. Missing means identity.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub account_keys: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub archived_accounts: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub events: Option<Vec<EventInput>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

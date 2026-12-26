@@ -800,4 +800,6 @@ export const en: Readonly<Record<string, string>> = {
   w3mznn: "Payments that day",
   // 预计缺口
   yjaibp: "Projected shortfall",
+  // 问问这一天
+  nnj1if: "Ask about this day",
 };

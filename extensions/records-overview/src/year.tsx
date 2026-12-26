@@ -15,7 +15,7 @@ import {
   TaskSheet,
 } from "naviwealth-sdk/ui";
 import { batch, computed, signal, View } from "nsh";
-import type { Money } from "./filters";
+import type { Money } from "./filter-model";
 import { tr } from "./i18n";
 import { ID, type Kind, queryKinds } from "./queries";
 

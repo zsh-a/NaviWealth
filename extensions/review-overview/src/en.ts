@@ -604,4 +604,8 @@ export const en: Readonly<Record<string, string>> = {
   "1csgyiv": "Choose week",
   // 本周
   b16qhl: "This week",
+  // 核对餐费
+  b1791h: "Review meal payments",
+  // %{n} 餐待关联
+  "19t8x28": "To link: %{n}",
 };

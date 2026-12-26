@@ -2,6 +2,7 @@ import { DesignGoalAction } from "naviwealth/native";
 import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import {
+  ActionRow,
   DesignText,
   DisclosureChevron,
   pressed,
@@ -21,6 +22,7 @@ export function DiningStory(props: {
   dining: Dining;
   selection: NaviExtension.ReviewSelection;
   onDay: (day: string) => void;
+  onReview: () => void;
 }) {
   const open = signal(false);
   const model = computed(() => {
@@ -87,43 +89,54 @@ export function DiningStory(props: {
     }));
     return { title, subtitle: coverage(current), rows, links };
   });
+  const review = () => (
+    <ActionRow
+      id="review-dining"
+      label={tr("核对餐费")}
+      value={tr("%{n} 餐待关联", { n: props.dining.pending_meals })}
+      run={props.onReview}
+    />
+  );
   return (
-    <Reveal
-      open={open()}
-      content={
-        <View style={{ gap: 8, paddingBottom: 12 }}>
-          <Footnote>
-            {tr("按用餐日统计。原付款先按人数、再按关联餐食均分，不扣退款。未关联的餐食不计入。")}
-          </Footnote>
-          <DesignGoalAction metric="dining.personal_cost" currency={props.selection.currency} />
-          <Rows topHairline items={model().rows} />
-          <DesignText variant="headline">{tr("按日核对")}</DesignText>
-          <Rows items={model().links} />
-        </View>
-      }
-    >
-      <Button
-        testID="extension-action-dining"
-        accessibilityState={{ expanded: open() }}
-        accessibilityLabel={[model().title, model().subtitle].join(" · ")}
-        activeStyle={pressed("row")}
-        onPress={() => open.set(!open())}
-        style={{
-          minHeight: 56,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 10,
-          paddingVertical: 8,
-        }}
+    <If when={props.dining.current.all.meals > 0} else={review()}>
+      <Reveal
+        open={open()}
+        content={
+          <View style={{ gap: 8, paddingBottom: 12 }}>
+            <If when={props.dining.pending_meals > 0}>{review()}</If>
+            <Footnote>
+              {tr("按用餐日统计。原付款先按人数、再按关联餐食均分，不扣退款。未关联的餐食不计入。")}
+            </Footnote>
+            <DesignGoalAction metric="dining.personal_cost" currency={props.selection.currency} />
+            <Rows topHairline items={model().rows} />
+            <DesignText variant="headline">{tr("按日核对")}</DesignText>
+            <Rows items={model().links} />
+          </View>
+        }
       >
-        <View style={{ flex: 1, gap: 4 }}>
-          <DesignText variant="body">{model().title}</DesignText>
-          <DesignText variant="caption" tone="muted">
-            {model().subtitle}
-          </DesignText>
-        </View>
-        <DisclosureChevron expanded={open()} />
-      </Button>
-    </Reveal>
+        <Button
+          testID="extension-action-dining"
+          accessibilityState={{ expanded: open() }}
+          accessibilityLabel={[model().title, model().subtitle].join(" · ")}
+          activeStyle={pressed("row")}
+          onPress={() => open.set(!open())}
+          style={{
+            minHeight: 56,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 10,
+            paddingVertical: 8,
+          }}
+        >
+          <View style={{ flex: 1, gap: 4 }}>
+            <DesignText variant="body">{model().title}</DesignText>
+            <DesignText variant="caption" tone="muted">
+              {model().subtitle}
+            </DesignText>
+          </View>
+          <DisclosureChevron expanded={open()} />
+        </Button>
+      </Reveal>
+    </If>
   );
 }

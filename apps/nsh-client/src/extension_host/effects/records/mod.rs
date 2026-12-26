@@ -447,6 +447,7 @@ pub(super) fn snapshot_for(
         Query::Records { kinds, money, .. } | Query::RecordDays { kinds, money, .. } => {
             (kinds.as_slice(), money.clone())
         }
+        Query::RecordChoices { .. } => (&[RecordType::Transaction][..], None),
         Query::Record { record } => (std::slice::from_ref(&record.kind), None),
         Query::PendingDrafts { .. } => (&[RecordType::Draft][..], None),
         _ => return None,
@@ -674,6 +675,62 @@ impl RecordSnapshot {
 
     fn range(&self, from: &str, to: &str) -> Result<(Day, Day), String> {
         parse_range(from, to, (self.first, self.last))
+    }
+
+    /// Most recently used first. Never enumerate inactive, unposted or
+    /// out-of-window account names from the owner's portfolio.
+    fn choices(
+        &self,
+        range: (&str, &str),
+        field: navi_extensions::RecordChoiceField,
+        search: Option<&str>,
+        page: &PageRequest,
+        cancellation: &Cancellation,
+    ) -> Result<Page<String>, String> {
+        use navi_extensions::RecordChoiceField;
+        use navi_finance::account::AccountKind;
+        let (from, to) = self.range(range.0, range.1)?;
+        page.check()?;
+        let journal = self
+            .sources
+            .transactions
+            .as_ref()
+            .ok_or("transactions outside record scope")?;
+        let range = crate::features::finance::ledger::transaction_range(journal, from.0, to.0);
+        let needle = search.unwrap_or_default().trim().to_lowercase();
+        let mut seen = std::collections::HashSet::new();
+        let mut names = Vec::new();
+        for (i, tx) in journal[range].iter().rev().enumerate() {
+            if i.is_multiple_of(256) {
+                cancellation.check()?;
+            }
+            for p in &tx.postings {
+                let kind = p.account.kind();
+                if match field {
+                    RecordChoiceField::Account => kind.is_own(),
+                    RecordChoiceField::Category => {
+                        matches!(kind, AccountKind::Expenses | AccountKind::Income)
+                    }
+                } && seen.insert(p.account.as_str())
+                    && (needle.is_empty() || p.account.name().to_lowercase().contains(&needle))
+                {
+                    names.push(p.account.as_str());
+                }
+            }
+        }
+        let total = u32::try_from(names.len()).map_err(|_| "too many record choices")?;
+        let items = names
+            .into_iter()
+            .skip(page.offset as usize)
+            .take(usize::from(page.limit))
+            .map(str::to_string)
+            .collect();
+        Ok(Page {
+            total,
+            offset: page.offset,
+            limit: page.limit,
+            items,
+        })
     }
 
     fn matching(
@@ -975,6 +1032,7 @@ pub(super) async fn native_query(
     enum Prepared {
         Records(PreparedRecords),
         Detail(SelectedRecord),
+        Choices(navi_extensions::RecordChoicesResult),
         Days(RecordDaysResult),
         Drafts(Page<SelectedRecord>),
     }
@@ -1001,6 +1059,22 @@ pub(super) async fn native_query(
             Query::Record { record } => {
                 Prepared::Detail(snapshot.prepare_detail(&record, &worker_cancellation)?)
             }
+            Query::RecordChoices {
+                from,
+                to,
+                field,
+                search,
+                page,
+            } => Prepared::Choices(navi_extensions::RecordChoicesResult {
+                field,
+                page: snapshot.choices(
+                    (&from, &to),
+                    field,
+                    search.as_deref(),
+                    &page,
+                    &worker_cancellation,
+                )?,
+            }),
             Query::RecordDays {
                 from,
                 to,
@@ -1046,6 +1120,7 @@ pub(super) async fn native_query(
             serde_json::to_value(result)
         }
         Prepared::Detail(row) => serde_json::to_value(row.project(&zone)),
+        Prepared::Choices(page) => serde_json::to_value(page),
         Prepared::Days(days) => serde_json::to_value(days),
         Prepared::Drafts(page) => serde_json::to_value(PendingDraftsResult {
             receipt_count,
@@ -1673,7 +1748,7 @@ mod tests {
             // A narrower term must not reuse matches from a different amount range.
             let mut filtered = copied.clone();
             filtered.money = Some(Box::new(navi_extensions::RecordMoneyFilter {
-                account: Some("CASH".into()), category: Some("expense".into()),
+                account_id:None,category_id:None,account: Some("CASH".into()), category: Some("expense".into()),
                 currency: Some("CNY".into()), min_minor: Some("4".into()), max_minor: None,
             }));
             assert_eq!(filtered.matching(&kinds, Some("咖"), false, &cancellation).unwrap().range((filtered.first, today)).len(), 0);
@@ -1681,6 +1756,17 @@ mod tests {
             let matches = filtered.matching(&kinds, Some("咖啡"), false, &cancellation).unwrap();
             assert_eq!(matches.range((filtered.first, today)).len(), 50);
             assert_eq!(matches.summary(today, &cancellation).unwrap().spending[0].minor, "150");
+            let choices=|field|copied.choices((&local,&local),field,Some("ScALe"),&PageRequest{offset:0,limit:1},&cancellation).unwrap().items;
+            assert_eq!(choices(navi_extensions::RecordChoiceField::Account),[cash.as_str()]);
+            assert_eq!(choices(navi_extensions::RecordChoiceField::Category),[expense.as_str()]);
+            let filter=filtered.money.as_mut().unwrap();
+            filter.account=None;
+            filter.category=None;
+            filter.account_id=Some(cash.to_string());
+            filter.category_id=Some(expense.to_string());
+            assert_eq!(filtered.matching(&kinds,Some("咖啡"),false,&cancellation).unwrap().range((today,today)).len(),50);
+            filtered.money.as_mut().unwrap().account_id=Some("资产:cash".into());
+            assert_eq!(filtered.matching(&kinds,Some("咖啡"),false,&cancellation).unwrap().range((today,today)).len(),0);
             // Replacement of the immutable source evicts old revision slots;
             // an already running reader can still use its own original Arc.
             let mut revised = copied.clone();

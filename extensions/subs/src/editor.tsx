@@ -17,6 +17,7 @@ import {
 import { Keyboard, linkedSignal, signal, View } from "nsh";
 import { tr, yuan } from "./i18n";
 import {
+  accountKey,
   advance,
   type Bill,
   type Cycle,
@@ -36,7 +37,7 @@ export function cadence(c: Cycle) {
   return c === 1 ? tr("每月") : c === 3 ? tr("每季度") : tr("每年");
 }
 export function accountName(s: string) {
-  return s.slice(s.indexOf(":") + 1);
+  return s.startsWith("@") ? tr("已关联账户") : s.slice(s.indexOf(":") + 1);
 }
 
 export function billDate(day: string | null | undefined, today: string) {
@@ -124,7 +125,10 @@ export function Editor(
   });
   const lastSkipped = () => skipped() && !!end() && due() > end();
   const nextLabel = () => (lastSkipped() ? tr("本期跳过后结束") : billDate(due(), data.today));
+  const archived = (id: string | null) => !!id && data.archived_accounts?.includes(id);
   const canSave = () =>
+    !archived(account()) &&
+    (kind() !== "repayment" || !archived(debt())) &&
     !exit.blocked() &&
     (!adjusting() || parseMinor(once()) !== null) &&
     (!end() || end() >= due() || lastSkipped()) &&
@@ -142,7 +146,7 @@ export function Editor(
     }
     const plans = { ...readPlans(data) };
     if (plan) {
-      plans[key] = savedPlan(plan);
+      plans[key] = savedPlan(plan, data);
     } else {
       delete plans[key];
     }
@@ -205,7 +209,7 @@ export function Editor(
         ([id, p]) =>
           id !== bill?.key &&
           validPlan(p) &&
-          p.debt === target &&
+          p.debt === accountKey(data, target) &&
           p.state === "active" &&
           (!p.end || p.end >= data.today),
       )
@@ -218,7 +222,10 @@ export function Editor(
       payee &&
       Object.entries(existing).some(
         ([id, plan]) =>
-          id !== bill?.key && validPlan(plan) && plan.payee === payee && plan.account === account(),
+          id !== bill?.key &&
+          validPlan(plan) &&
+          plan.payee === payee &&
+          plan.account === accountKey(data, account()),
       )
     ) {
       failed(tr("该账户已有此商户的计划。"));
@@ -243,7 +250,7 @@ export function Editor(
       (!currentMinor || !original.once || original.once.day === bill.due) &&
       bill.cycle === cycle() &&
       bill.minor === minor &&
-      original.account === account() &&
+      original.account === accountKey(data, account()) &&
       original.payee === payee &&
       (original.kind ?? "expense") === kind() &&
       (kind() !== "income" || original.name === label);
@@ -304,6 +311,9 @@ export function Editor(
             picking.set(picking() === type ? null : type);
           }}
         />
+        <If when={archived(chosen())}>
+          <Note error>{tr("账户已归档，请重新选择。")}</Note>
+        </If>
         <If when={picking() === type}>
           <If
             when={data.permissions.includes("read-portfolio")}

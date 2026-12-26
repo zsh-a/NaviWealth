@@ -1,6 +1,6 @@
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { tr } from "./i18n";
-import { type Bill, dayNumber, detect, hash, metadata, metadataKey } from "./model";
+import { accountKey, type Bill, dayNumber, detect, hash, metadata, metadataKey } from "./model";
 
 // A hook sees only the just-committed CNY rows and the bounded *prior* ledger.
 // It cannot write storage. The owner must separately confirm the proposed move.
@@ -29,18 +29,20 @@ export function importCommitted(input: NaviExtension.HookInput): NaviExtension.H
     const priorMeta = metadata(previous);
     if (
       previous !== null &&
-      (typeof previous !== "string" || !priorMeta || priorMeta.to !== old.account)
+      (typeof previous !== "string" ||
+        !priorMeta ||
+        priorMeta.to !== accountKey(input, old.account))
     ) {
       continue;
     }
-    if (priorMeta && priorMeta.to === row.account) {
+    if (priorMeta && priorMeta.to === accountKey(input, row.account)) {
       continue;
     }
     const value = JSON.stringify({
       name: old.name,
       minor: old.minor,
-      from: old.account,
-      to: row.account,
+      from: accountKey(input, old.account),
+      to: accountKey(input, row.account),
       oldLast: old.last,
       newDay: row.day,
       newId: row.id,

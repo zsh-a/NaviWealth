@@ -877,7 +877,6 @@ fn weigh_portion(
     let positive = |s: &str| {
         navi_finance::money::parse(s, false)
             .filter(|&n| n > 0)
-            .map(i128::from)
             .ok_or("invalid_portion")
     };
     let price = positive(&basis.price)?;
@@ -889,15 +888,15 @@ fn weigh_portion(
             return Err("payment_portion_mismatch".into());
         }
         match supplied {
-            Some(food) if food <= i128::from(share) => food,
-            None if link.diners == 1 && !link.delivery => i128::from(paid),
+            Some(food) if food <= share => food,
+            None if link.diners == 1 && !link.delivery => paid,
             _ => return Err("payment_portion_mismatch".into()),
         }
     } else {
         supplied.ok_or("invalid_portion")?
     };
-    let numerator = amount * i128::from(basis.basis_grams) * 10;
-    let tenths = u32::try_from((numerator + price / 2) / price).map_err(|_| "invalid_portion")?;
+    let tenths =
+        money::weighed_tenths(amount, price, basis.basis_grams).ok_or("invalid_portion")?;
     let foods = row
         .pointer_mut("/meal/foods")
         .and_then(Value::as_array_mut)
@@ -913,8 +912,8 @@ fn weigh_portion(
         food["grams"] = json!(grams);
     }
     Ok(PortionBasis {
-        amount: i64::try_from(amount).map_err(|_| "invalid_portion")?,
-        price: i64::try_from(price).map_err(|_| "invalid_portion")?,
+        amount,
+        price,
         currency: basis.currency,
         basis_grams: basis.basis_grams,
         memory_revision: basis.memory_revision,

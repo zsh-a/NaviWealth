@@ -2,6 +2,7 @@
 use super::*;
 pub(crate) mod learning;
 pub(crate) mod model;
+pub(crate) mod pricing;
 mod temporal;
 use self::model::{Operation, Version};
 pub(crate) use temporal::as_of;

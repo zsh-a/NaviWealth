@@ -1874,6 +1874,7 @@ fn dining_requires_both_projections_and_reconciles_meal_costs_to_exact_days() {
         ..previous.clone()
     };
     report.dining = Some(ReviewDining {
+        pending_meals: 0,
         current,
         previous,
         days: vec![ReviewDiningDay {
@@ -1885,6 +1886,23 @@ fn dining_requires_both_projections_and_reconciles_meal_costs_to_exact_days() {
         let spec = manifest.inputs.review.as_mut().unwrap();
         spec.finance_details = finance;
         spec.health_details = health;
+        let command = crate::Command::OpenReviewDining {
+            selection: report.selection,
+        };
+        let input = crate::Inputs {
+            today: "2026-12-05".into(),
+            scope: crate::Scope::Tab {
+                tab: crate::PageTab::Review,
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            command
+                .check_context(&manifest, &manifest.permissions, &input)
+                .is_ok(),
+            finance && health
+        );
+        assert!(command.check_context(&manifest, &[], &input).is_err());
         assert_eq!(
             report.check(&manifest, "2026-12-05").is_ok(),
             finance && health
@@ -1896,6 +1914,7 @@ fn dining_requires_both_projections_and_reconciles_meal_costs_to_exact_days() {
         ("/dining/current/all/mean_minor", json!("2624")),
         ("/dining/current/logged_meals", json!(0)),
         ("/dining/days", json!([])),
+        ("/dining/pending_meals", json!(1)),
     ] {
         let mut value = serde_json::to_value(&report).unwrap();
         *value.pointer_mut(pointer).unwrap() = bad;

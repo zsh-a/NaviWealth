@@ -138,8 +138,6 @@ export const en: Readonly<Record<string, string>> = {
   "10caoiz": "Pending · %{n}",
   // 摄入 · kcal
   "1nvz5zm": "Intake · kcal",
-  // 收支筛选
-  "11nicue": "Transaction filters",
   // 最低金额
   "147p8lt": "Minimum",
   // 最高金额
@@ -164,8 +162,6 @@ export const en: Readonly<Record<string, string>> = {
   "1ljlg5y": "Choose start date",
   // 选择结束日期
   if26yp: "Choose end date",
-  // 自定义
-  ougzyc: "Custom",
   // 完整区间
   "5upchf": "Full range",
   // 上个月
@@ -176,4 +172,42 @@ export const en: Readonly<Record<string, string>> = {
   uqgo5: "Back to top",
   // %{year}年
   "1iy20vt": "%{year}",
+  // 返回
+  omytgn: "Back",
+  // 最近
+  "1a41w7e": "Last",
+  // 金额
+  "1jl9r8z": "Amount",
+  // 区间
+  mwyfh7: "Range",
+  // 等于
+  "1n705su": "Equal",
+  // 大于
+  iacqqg: "Over",
+  // 小于
+  "1729mxc": "Under",
+  // 请输入有效金额，最多两位小数。
+  c2o6oh: "Enter a valid amount with up to two decimals.",
+  // 包含“%{v}”
+  "1oi1r2t": "Contains “%{v}”",
+  // 负债
+  "1f9a6ik": "Liability",
+  // 收入
+  bovgck: "Income",
+  // 显示更多
+  latdgv: "Show more",
+  // 常用筛选
+  oy2vsx: "Saved filters",
+  // 保存当前筛选
+  "1ar8938": "Save filter",
+  // 移除常用筛选：%{v}
+  "1ohmf7h": "Remove saved filter: %{v}",
+  // 本周
+  b16qhl: "This week",
+  // 本月
+  jw19tl: "This month",
+  // 上月
+  "2zh45r": "Last month",
+  // 更多日期
+  cxt27z: "More dates",
 };

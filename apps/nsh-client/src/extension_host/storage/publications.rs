@@ -86,6 +86,7 @@ struct Publication {
     revision: (u64, u64),
     inputs: Inputs,
     funding: Option<Funding>,
+    plan_accounts: Option<Arc<Vec<Account>>>,
     pending: bool,
     failed: bool,
     facts: Vec<Fact>,
@@ -97,6 +98,12 @@ struct Publications(Vec<Publication>);
 fn cache() -> Signal<Publications> {
     global::<Publications>()
 }
+// The publisher sees only authorized IDs. A rename can still affect a
+// schedule that references a bank with no transactions in the read window.
+fn plan_accounts(owner: &Extension, slot: Slot) -> Option<Arc<Vec<Account>>> {
+    (slot == Slot::TodaySuggestions && cash::sharing(owner)).then(ledger::accounts_snapshot)
+}
+
 fn key_matches(
     entry: &Publication,
     owner: &Extension,
@@ -111,6 +118,7 @@ fn key_matches(
         && entry.revision == revision(&entry.owner)
         && &entry.inputs == inputs
         && entry.funding == Funding::for_slot(owner, slot)
+        && entry.plan_accounts == plan_accounts(owner, slot)
 }
 fn permitted(owner: &Extension, slot: Slot) -> bool {
     owner.enabled
@@ -186,6 +194,7 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
             revision: revision(&id),
             inputs: inputs.clone(),
             funding: Funding::for_slot(&owner, slot),
+            plan_accounts: plan_accounts(&owner, slot),
             pending: true,
             failed: false,
             facts: vec![],
@@ -232,6 +241,7 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
                     permitted(current, slot)
                         && current == &entry.owner_snapshot
                         && Funding::for_slot(current, slot) == entry.funding
+                        && plan_accounts(current, slot) == entry.plan_accounts
                         && revision(&id) == entry.revision
                 })
                 .and_then(|current| {
@@ -246,7 +256,11 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
             let checked = output.and_then(|value| {
                 if slot == Slot::TodaySuggestions {
                     let items: Vec<Suggestion> = if cash::sharing(&owner) {
-                        let (schedule, items) = cash::publication(value, &inputs.today)?;
+                        let (schedule, items) = cash::publication(
+                            value,
+                            &inputs.today,
+                            &ledger::account_references()?,
+                        )?;
                         settled.schedule = Some(schedule);
                         items
                     } else {
@@ -325,7 +339,10 @@ fn available(p: &Publication) -> Option<Extension> {
         p.inputs.shared.clone(),
     )
     .ok()?;
-    (current == p.inputs && Funding::for_slot(&owner, p.slot) == p.funding).then_some(owner)
+    (current == p.inputs
+        && Funding::for_slot(&owner, p.slot) == p.funding
+        && plan_accounts(&owner, p.slot) == p.plan_accounts)
+        .then_some(owner)
 }
 pub(in crate::extension_host) fn published_facts_checked(
     id: &str,

@@ -348,10 +348,19 @@ function Metrics(props: {
       <Each of={listed()} key={(c) => c.id}>
         {row}
       </Each>
-      <If when={props.summary.dining?.current.all.meals ? props.summary.dining : null}>
+      <If
+        when={
+          props.summary.dining?.current.all.meals || props.summary.dining?.pending_meals
+            ? props.summary.dining
+            : null
+        }
+      >
         {(data) => (
           <DiningStory
             dining={data()}
+            onReview={() =>
+              props.run({ type: "open-review-dining", selection: props.summary.selection })
+            }
             selection={props.summary.selection}
             onDay={(day) =>
               props.run({ type: "open-review-day", selection: props.summary.selection, day })

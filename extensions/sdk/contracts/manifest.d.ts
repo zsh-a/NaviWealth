@@ -123,6 +123,9 @@ export interface Inputs {
   today: string;
   scope: Scope;
   transactions?: Txn[];
+  /** Non-identity CNY account references, current name to stable key. */
+  account_keys?: Record<string, string>;
+  archived_accounts?: string[];
   events?: Event[];
   holding?: Holding;
   health?: HealthInput;

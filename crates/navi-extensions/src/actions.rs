@@ -3,7 +3,7 @@
 use crate::{Fact, ImportRow, MAX_SAFE_INTEGER, Txn, valid_extension_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 pub const MAX_HOOK_BATCH_BYTES: usize = 1024 * 1024;
 pub const MAX_HOOK_BATCHES: usize = 12;
@@ -77,6 +77,8 @@ pub struct HookInput {
     pub receipt_id: String,
     pub rows: Vec<Txn>,
     pub transactions: Vec<Txn>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub account_keys: BTreeMap<String, String>,
     pub storage: Map<String, Value>,
 }
 impl HookInput {

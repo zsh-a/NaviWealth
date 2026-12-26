@@ -296,6 +296,14 @@ fn combined<'a>(
 
 impl ReviewDining {
     pub(super) fn check(&self, from: Date, to: Date) -> Result<(), String> {
+        if self.pending_meals
+            > self
+                .current
+                .logged_meals
+                .saturating_sub(self.current.all.meals)
+        {
+            return Err("too many pending meal links".into());
+        }
         for period in [&self.current, &self.previous] {
             let all = period.all.totals()?;
             let delivery = period.delivery.totals()?;

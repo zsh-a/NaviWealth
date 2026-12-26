@@ -438,3 +438,140 @@ pub(crate) fn links(
         content.into_element()
     })
 }
+
+/// Keep the queue on one sheet. The same split editor and transactional
+/// checks as an individual receipt own every confirmation.
+pub(crate) fn review_sheet(
+    period: (Day, Day),
+    unit: navi_finance::currency::Currency,
+    closed: impl Fn() + 'static,
+) -> impl IntoElement {
+    use crate::ui::sheet::{self, SheetMode};
+    let open = signal(true);
+    sheet::retained_after_close(
+        move || open.get().then_some(()),
+        move |_| {
+            let meal = signal(None::<String>);
+            let payment = signal(None::<String>);
+            let limit = signal(12usize);
+            let back = move || {
+                if payment.get_untracked().is_some() {
+                    payment.set(None);
+                } else if meal.get_untracked().is_some() {
+                    meal.set(None);
+                } else {
+                    open.set(false);
+                }
+            };
+            let header = dynamic(move || {
+                if meal.get().is_none() {
+                    return sheet::sheet_header(
+                        || copy("Review meal payments", "核对餐费").into(),
+                        None,
+                        || s().close.into(),
+                        back,
+                    );
+                }
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(sheet::sheet_back(|| s().back.into(), back))
+                    .child(sheet::header_title(
+                        move || {
+                            if payment.get().is_some() {
+                                copy("Link payment", "关联付款").into()
+                            } else {
+                                copy("Choose a payment", "选择付款").into()
+                            }
+                        },
+                        None,
+                    ))
+            });
+            let body = dynamic(move || {
+                let Ok(snapshot) = super::report::Snapshot::capture(period.0, period.1) else {
+                    return view().child(hint(copy("Could not load links", "无法读取关联")));
+                };
+                let pending = snapshot.pending(period, unit);
+                let mut body = view().gap_2().test_id("dining-review-queue");
+                if pending.is_empty() {
+                    return body.child(hint(copy(
+                        "No more payments to review",
+                        "暂无其他待核对的餐费",
+                    )));
+                }
+                let date = |m: &Meal| {
+                    format!(
+                        "{} · {}",
+                        s().axis_date(m.day, m.day.0.year() != clock::today().0.year()),
+                        slot_name(s(), m.slot)
+                    )
+                };
+                let value = |t: &Transaction| {
+                    let (_, paid) = t.purchase().expect("purchase candidate");
+                    format!(
+                        "{} · {}",
+                        clock::transaction_time(t),
+                        currency::format(paid, unit)
+                    )
+                };
+                let mut total = pending.len();
+                let shown = limit.get();
+                if let Some((m, choices)) = pending
+                    .iter()
+                    .find(|(m, _)| meal.get().as_ref() == Some(&m.id))
+                {
+                    body = body.child(kit::fact(meal_title(m), date(m)));
+                    if let Some(t) = choices
+                        .iter()
+                        .find(|t| payment.get().as_ref() == Some(&t.id))
+                    {
+                        let pair = Pair {
+                            meal: (*m).clone(),
+                            payment: (*t).clone(),
+                            from_meal: true,
+                        };
+                        return body.child(kit::fact(transaction_title(t), value(t))).child(
+                            pair.edit(None, false, move || {
+                                payment.set(None);
+                                meal.set(None);
+                            }),
+                        );
+                    }
+                    total = choices.len();
+                    for t in choices.iter().take(shown) {
+                        let id = t.id.clone();
+                        body = body.child(kit::linked_fact(
+                            transaction_title(t),
+                            value(t),
+                            move || payment.set(Some(id.clone())),
+                        ));
+                    }
+                } else {
+                    for (m, _) in pending.iter().take(shown) {
+                        let id = m.id.clone();
+                        body = body.child(kit::linked_fact(meal_title(m), date(m), move || {
+                            payment.set(None);
+                            meal.set(Some(id.clone()));
+                        }));
+                    }
+                }
+                body.child((total > shown).then(|| {
+                    Btn::inline()
+                        .label(|| copy("Show more", "显示更多").into())
+                        .on_press(move || limit.update(|n| *n += 12))
+                }))
+            });
+            sheet::task_sheet(
+                move || open.get(),
+                back,
+                || SheetMode::Detail,
+                header,
+                body,
+                view(),
+            )
+            .into_element()
+        },
+        closed,
+    )
+}

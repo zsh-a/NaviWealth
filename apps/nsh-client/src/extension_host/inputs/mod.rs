@@ -57,6 +57,32 @@ pub(super) fn own_event_rows(
     )
 }
 
+/// Only accounts the caller can already see may contribute plan references.
+/// A finance-only reader cannot use this to enumerate the portfolio.
+pub(super) fn account_keys<'a>(
+    manifest: &Manifest,
+    portfolio: bool,
+    visible: impl Iterator<Item = &'a str>,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    if !manifest.permissions.contains(&Permission::PublishCashPlans) {
+        return Ok(Default::default());
+    }
+    let keys = finance::account_references()?;
+    if keys.is_empty() {
+        return Ok(Default::default());
+    }
+    let visible = (!portfolio).then(|| visible.collect::<std::collections::HashSet<_>>());
+    Ok(keys
+        .into_iter()
+        .filter(|(a, _)| {
+            a.currency() == Currency::CNY
+                && a.is_cash()
+                && visible.as_ref().is_none_or(|set| set.contains(a.as_str()))
+        })
+        .map(|(a, k)| (a.to_string(), k))
+        .collect())
+}
+
 /// Resolve the complete dependency graph before projecting any private rows.
 pub(super) fn build(
     manifest: &Manifest,
@@ -77,7 +103,7 @@ pub(super) fn with_shared(
     shared: Vec<SharedInput>,
 ) -> Result<Inputs, String> {
     let today = clock::today();
-    let transactions = match manifest.inputs.transactions_days {
+    let transactions: Option<Vec<Txn>> = match manifest.inputs.transactions_days {
         Some(days)
             if granted.contains(&Permission::ReadFinance)
                 && !matches!(scope, Scope::Holding { .. })
@@ -168,8 +194,36 @@ pub(super) fn with_shared(
     let record = health::record(manifest, granted, &scope, today)
         .or_else(|| selected_event(manifest, &scope, today, &shared))
         .filter(|record| record.check().is_ok());
+    let read_accounts = granted.contains(&Permission::ReadPortfolio)
+        && manifest.permissions.contains(&Permission::PublishCashPlans);
+    let portfolio = read_accounts && scope.is_general() && !matches!(scope, Scope::Review { .. });
+    let selected = match &scope {
+        Scope::Account { id } if read_accounts => Some(id.as_str()),
+        _ => None,
+    };
+    let visible = transactions
+        .iter()
+        .flatten()
+        .filter_map(|r| r.account.as_deref())
+        .chain(selected);
+    let account_keys = account_keys(manifest, portfolio, visible)?;
+    let archived_accounts = if portfolio || selected.is_some() {
+        finance::archived_accounts()
+            .iter()
+            .filter(|a| {
+                a.is_cash()
+                    && a.currency() == Currency::CNY
+                    && (portfolio || selected == Some(a.as_str()))
+            })
+            .map(ToString::to_string)
+            .collect()
+    } else {
+        vec![]
+    };
     Ok(Inputs {
         today: today.to_string(),
+        account_keys,
+        archived_accounts,
         transactions,
         events: own_events(manifest, &scope, today),
         storage: extensions::storage(&manifest.id)?,

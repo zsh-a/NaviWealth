@@ -33,11 +33,28 @@ const MAX_RECORD_HISTORY_DAYS: u16 = 3660;
 /// One leap year of daily summaries, never full journal entries.
 pub const MAX_CALENDAR_DAYS: u16 = 366;
 
+/// Values seen in authorized transaction postings, not the account registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RecordChoiceField {
+    Account,
+    Category,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordChoicesResult {
+    pub field: RecordChoiceField,
+    pub page: Page<String>,
+}
+
 /// Match a single own posting by name and absolute native amount. Category
 /// is an income or expense posting on the same transaction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordMoneyFilter {
+    pub account_id: Option<String>,
+    pub category_id: Option<String>,
     pub account: Option<String>,
     pub category: Option<String>,
     pub currency: Option<String>,
@@ -56,10 +73,17 @@ impl RecordMoneyFilter {
         let min = self.min_minor.as_ref().map(amount).transpose()?;
         let max = self.max_minor.as_ref().map(amount).transpose()?;
         if kinds != [RecordType::Transaction]
-            || [&self.account, &self.category]
-                .into_iter()
-                .flatten()
-                .any(|v| v.trim().is_empty() || !bounded_text(v, 160))
+            || self.account.is_some() && self.account_id.is_some()
+            || self.category.is_some() && self.category_id.is_some()
+            || [
+                &self.account,
+                &self.category,
+                &self.account_id,
+                &self.category_id,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|v| v.trim().is_empty() || !bounded_text(v, 160))
             || self
                 .currency
                 .as_deref()
@@ -1076,6 +1100,29 @@ pub(crate) mod tests {
             offset: 0,
             limit: 16,
         };
+        let choices = Query::RecordChoices {
+            from: "2026-12-01".into(),
+            to: "2026-12-06".into(),
+            field: RecordChoiceField::Account,
+            search: None,
+            page,
+        };
+        assert!(choices.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(choices.check_context(&manifest, &[], &inputs).is_err());
+        let mut restricted = manifest.clone();
+        restricted.inputs.records.as_mut().unwrap().days = 3;
+        assert!(
+            choices
+                .check_context(&restricted, &grants, &inputs)
+                .is_err()
+        );
+        restricted.inputs.records.as_mut().unwrap().days = 7;
+        restricted.inputs.records.as_mut().unwrap().kinds = vec![RecordType::Meal];
+        assert!(
+            choices
+                .check_context(&restricted, &grants, &inputs)
+                .is_err()
+        );
         let records = |kinds, weights_only| Query::Records {
             from: "2026-12-05".into(),
             to: "2026-12-06".into(),

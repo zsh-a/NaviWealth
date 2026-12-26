@@ -40,7 +40,16 @@ impl Summary {
     pub(super) fn parameters(self) -> Value {
         let mut properties = metrics::period_properties();
         if self == Self::Finances {
-            properties["use_selection"] = json!({"type":"boolean","description":"Use true alone for the current message’s selected asset object, exact close dates and display currency."});
+            properties["use_selection"] = json!({"type":"boolean","description":"Use true for the current message’s selected asset object, dates and currency. Do not supply date ranges."});
+            properties["expense_change"] = json!({
+                "type":"object","additionalProperties":false,"required":["day","name","delta"],
+                "description":"Read-only what-if for a selected forecast only. First read use_selection=true. On explicit request only, adjust one listed fixed expense (not income or debt) for one occurrence. Keep use_selection=true.",
+                "properties":{
+                    "day":{"type":"string","description":"Exact listed occurrence date YYYY-MM-DD."},
+                    "name":{"type":"string","maxLength":80,"description":"Exact listed expense name."},
+                    "delta":{"type":"string","description":"Signed change to the expense in major currency. To reduce rent by 500 use -500.00. To increase by 100 use 100.00."}
+                }
+            });
         }
         if self == Self::Health {
             properties["dining_currency"] = json!({"type":"string","enum":["CNY","USD","HKD"],"description":"For meal costs, habits and deliveries. Only owner-linked shares by meal date. One native currency; no FX conversion."});

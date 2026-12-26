@@ -254,18 +254,28 @@ fn money_matcher(
     let account = filter.account.as_ref().map(|s| s.trim().to_lowercase());
     let category = filter.category.as_ref().map(|s| s.trim().to_lowercase());
     Ok(move |tx: &Transaction| {
-        category.as_ref().is_none_or(|value| {
+        (category.is_none() && filter.category_id.is_none() || {
             tx.postings.iter().any(|p| {
                 matches!(
                     p.account.kind(),
                     AccountKind::Expenses | AccountKind::Income
-                ) && p.account.name().to_lowercase().contains(value)
+                ) && filter
+                    .category_id
+                    .as_deref()
+                    .is_none_or(|id| p.account.as_str() == id)
+                    && category
+                        .as_ref()
+                        .is_none_or(|value| p.account.name().to_lowercase().contains(value))
             })
         }) && tx.own_postings().any(|p| {
             filter
                 .currency
                 .as_ref()
                 .is_none_or(|unit| p.account.currency().code() == unit)
+                && filter
+                    .account_id
+                    .as_deref()
+                    .is_none_or(|id| p.account.as_str() == id)
                 && account
                     .as_ref()
                     .is_none_or(|value| p.account.name().to_lowercase().contains(value))

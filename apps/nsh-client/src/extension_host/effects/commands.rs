@@ -98,6 +98,14 @@ pub(in crate::extension_host) fn command(
             }
             Ok(())
         }
+        Command::OpenReviewDining { selection } => {
+            use crate::shell::presentation::{Task, present};
+            present(Task::Dining {
+                period: review_summary::selected_period(*selection),
+                currency: review_summary::currency(selection.currency),
+            });
+            Ok(())
+        }
         Command::OpenReviewDay { selection, day } => {
             let parsed = day
                 .parse::<navi_health::meal::Day>()

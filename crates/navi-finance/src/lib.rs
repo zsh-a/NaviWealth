@@ -48,5 +48,6 @@ pub const SCHEMA: &str = concat!(
     include_str!("spending_labels.sql"),
     include_str!("reconciliation.sql"),
     include_str!("occurrence.sql"),
-    include_str!("account_plans.sql")
+    include_str!("account_plans.sql"),
+    include_str!("account_references.sql")
 );

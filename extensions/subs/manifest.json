@@ -1,7 +1,7 @@
 {
   "id": "subs",
   "name": "固定收付",
-  "version": "1.0.32",
+  "version": "1.0.34",
   "api": "4",
   "slots": [
     "today-cards",

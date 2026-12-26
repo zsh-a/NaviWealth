@@ -326,6 +326,7 @@ pub(super) fn seed_meal_payment() {
         finance::save(journal::spend(entry, &wallet, &defaults::expense("餐饮"), 1800).unwrap())
             .unwrap();
     }
+    assistant::save_memory("Company canteen: CNY 4 / 100 g".into(), None).unwrap();
     let mut draft = workflow::new();
     let proposal = serde_json::json!({"text":"Rice for lunch","records":[{"kind":"meal","day":day,"slot":"lunch","meal":{"title":"Rice","foods":[
         {"name":"Rice","grams":150,"per_100g":{"kcal":130,"protein":2,"carbs":28,"fat":0}}]}}]});

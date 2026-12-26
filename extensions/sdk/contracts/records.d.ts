@@ -34,7 +34,11 @@ export type RecordSummary =
   | { type: "garmin"; summary: WearableDayInput }
   | { type: "event"; owner: string; kind: Required<RecordKind>; value: EventValue }
   | { type: "draft"; status: DraftRecordStatus; record_count: number };
+export type RecordChoicesResult = { field: "account" | "category"; page: Page<string> };
 export type RecordMoneyFilter = {
+  /** Exact canonical postings; mutually exclusive with their keyword fields. */
+  account_id?: string;
+  category_id?: string;
   account?: string;
   category?: string;
   currency?: CurrencyCode;

@@ -966,6 +966,41 @@ fn a_cash_projection_requires_its_feature_grant_and_valid_boundaries() {
         ..inputs.clone()
     };
     assert!(query(30).check_context(&manifest, grants, &tab).is_err());
+    let ask = |day: &str| Command::AskAsset {
+        question: AssetQuestion::Forecast {
+            id: "资产:Bank".into(),
+            day: day.into(),
+            days: 7,
+        },
+        from: inputs.today.clone(),
+        to: inputs.today.clone(),
+        currency: crate::ReviewCurrency::Cny,
+    };
+    assert!(
+        ask("2027-01-08")
+            .check_context(&manifest, grants, &inputs)
+            .is_ok()
+    );
+    assert!(
+        ask("2027-01-09")
+            .check_context(&manifest, grants, &inputs)
+            .is_err()
+    );
+    assert!(
+        ask("2026-12-31")
+            .check_context(&manifest, grants, &inputs)
+            .is_err()
+    );
+    assert!(
+        ask("2027-01-02")
+            .check_context(&manifest, &[Permission::ReadPortfolio], &inputs)
+            .is_err()
+    );
+    assert!(
+        ask("2027-01-02")
+            .check_context(&manifest, grants, &tab)
+            .is_err()
+    );
     let risk = Query::CashRisk { days: 30 };
     assert!(
         Query::CashRisk { days: 60 }

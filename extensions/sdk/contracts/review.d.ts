@@ -175,6 +175,7 @@ export type ReviewDiningPeriod = {
   slots: ReviewDiningGroup[];
 };
 export type ReviewDining = {
+  pending_meals: number;
   current: ReviewDiningPeriod;
   previous: ReviewDiningPeriod;
   days: { day: string; linked: ReviewDiningGroup }[];

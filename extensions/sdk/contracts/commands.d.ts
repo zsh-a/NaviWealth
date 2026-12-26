@@ -36,6 +36,7 @@ import type { HealthSummary, IntegrationStatus } from "./health";
 import type {
   PendingDraftsResult,
   RecordAction,
+  RecordChoicesResult,
   RecordDaysResult,
   RecordMoneyFilter,
   RecordRef,
@@ -92,6 +93,7 @@ export type QueryResults = {
   "cash-risk": CashRiskResult;
   health: HealthSummary;
   records: RecordsResult;
+  "record-choices": RecordChoicesResult;
   "record-days": RecordDaysResult;
   "pending-drafts": PendingDraftsResult;
   record: RecordRow;
@@ -231,6 +233,14 @@ export type Query =
       page: PageRequest;
     }
   | {
+      type: "record-choices";
+      from: string;
+      to: string;
+      field: "account" | "category";
+      search?: string | null;
+      page: PageRequest;
+    }
+  | {
       type: "record-days";
       from: string;
       to: string;
@@ -322,6 +332,7 @@ export type RecordProposal = { day: string } & (
 export type DraftKind = RecordProposal["kind"];
 export type AssetQuestion =
   | { type: "change" | "liquidity" }
+  | { type: "forecast"; id: string; day: string; days: number }
   | { type: "holding" | "reconcile" | "repayment"; id: string }
   | { type: "allocation"; dimension: PortfolioDimension };
 export type Command =
@@ -352,6 +363,7 @@ export type Command =
   | { type: "open-asset-tool"; tool: AssetTool }
   | { type: "retry-portfolio-quotes" }
   | { type: "open-missing-portfolio-rate"; currency: "USD" | "HKD" }
+  | { type: "open-review-dining"; selection: ReviewSelection }
   | { type: "open-review-day"; selection: ReviewSelection; day: string }
   | { type: "open-review-note"; selection: ReviewSelection; day: string }
   | { type: "review-reading"; selection: ReviewSelection; target: ReviewReadingTarget }

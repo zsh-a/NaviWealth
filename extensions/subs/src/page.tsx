@@ -122,23 +122,21 @@ export function readSuggestions(
   return [...alerts, ...due].slice(0, 12);
 }
 
-function LeadControl(props: NativePageProps) {
+function PlanSettings(props: NativePageProps) {
   const source = usePreference(props.extension, () => props.scope, "leadDays");
+  const pinned = usePreference(props.extension, () => props.scope, "pinToday");
   const pending = signal(false);
   const error = signal<string | null>(null);
   const choice = () => leadChoice(source.data() ?? null);
 
-  function choose(value: LeadChoice) {
-    if (pending() || props.active === false || value === choice()) {
-      return;
-    }
-    const current = source.data();
-    if (current === undefined) {
+  function choose(key: "leadDays" | "pinToday", value: LeadChoice | boolean) {
+    const current = (key === "leadDays" ? source : pinned).data();
+    if (pending() || props.active === false || current === undefined || current === value) {
       return;
     }
     pending.set(true);
     error.set(null);
-    void setPreference(props.extension, props.scope, "leadDays", value, current)
+    void setPreference(props.extension, props.scope, key, value, current)
       .catch((problem: unknown) => error.set(String(problem)))
       .finally(() => pending.set(false));
   }
@@ -155,8 +153,20 @@ function LeadControl(props: NativePageProps) {
           disabled: pending() || props.active === false,
         }))}
         selected={choice() ?? "d3"}
-        onChange={choose}
+        onChange={(v) => choose("leadDays", v as LeadChoice)}
       />
+      <Hairline />
+      <DesignText variant="headline">{tr("今天页")}</DesignText>
+      <Tabs
+        label={tr("今天页")}
+        options={[
+          { value: "only-pending", label: tr("仅待确认") },
+          { value: "pin-today", label: tr("常驻显示") },
+        ].map((option) => ({ ...option, disabled: pending() || props.active === false }))}
+        selected={pinned.data() === true ? "pin-today" : "only-pending"}
+        onChange={(v) => choose("pinToday", v === "pin-today")}
+      />
+      {pinned.error() && <Note error>{pinned.error()}</Note>}
       {error() && <Note error>{error()}</Note>}
     </View>
   );
@@ -203,6 +213,7 @@ function detail(b: Bill, scoped = false) {
   const card = b.debt && accountName(b.debt);
   return [
     status,
+    b.archived ? tr("账户已归档") : "",
     b.kind === "repayment"
       ? card && card !== b.name
         ? card
@@ -223,7 +234,7 @@ type Props = NativePageProps & { data: NativeData };
 // Changing a reminder does not change the ledger, plans or matching rules.
 function useReport(props: Props) {
   const input = section(() => {
-    const { leadDays: _, ...storage } = props.data.storage;
+    const { leadDays: _, pinToday: _pin, ...storage } = props.data.storage;
     return { ...props.data, storage };
   });
   return computed(() => snapshot(input()));
@@ -430,12 +441,21 @@ function Overview(
   },
 ) {
   const report = useReport(props);
+  const reviewFirst = untracked(
+    () =>
+      report().active.length > 0 &&
+      report().pending.length > 0 &&
+      !report().active.some((b) => b.archived),
+  );
   const current = computed<Filter>(() => {
     const selected = props.filter();
     if (selected) {
       return selected;
     }
     const { active, pending, inactive } = report();
+    if (reviewFirst && pending.length) {
+      return "pending";
+    }
     return active.length
       ? "active"
       : pending.length
@@ -444,7 +464,12 @@ function Overview(
           ? "inactive"
           : "active";
   });
-  const items = section(() => report()[current()]);
+  const items = section(() => {
+    const list = report()[current()];
+    return current() === "active" && list.some((b) => b.archived)
+      ? [...list].sort((a, b) => Number(!!b.archived) - Number(!!a.archived))
+      : list;
+  });
   const hasPlans = () =>
     !!(report().active.length + report().pending.length + report().inactive.length);
   const byStatement = (b: Bill) =>
@@ -753,7 +778,7 @@ function PlanContent(props: Props) {
         }
         close={() => dismissed.set(props.input?.revision ?? 0)}
       >
-        <LeadControl {...props} />
+        <PlanSettings {...props} />
       </TaskSheet>
     </>
   );
@@ -762,15 +787,23 @@ function PlanContent(props: Props) {
 function Summary(props: Props) {
   const report = useReport(props);
   if (props.scope.type === "today") {
-    const next = computed(() => report().expenses[0]?.due);
-    const pending = computed(() => report().pending.length);
+    const relink = computed(() => report().active.filter((b) => b.archived).length);
+    const pending = () => report().pending.length;
+    const pinned = () => props.data.storage.pinToday === true && report().active.length > 0;
+    const average = () => pinned() && report().expenses.length > 0;
     return (
-      <If when={report().active.length > 0 || pending() > 0}>
+      <If when={pinned() || relink() > 0 || pending() > 0}>
         <OpenPlans
           extension={props.extension}
-          label={next() ? tr("月均固定支出") : tr("固定收付")}
-          subtitle={pending() ? tr("%{n} 项待确认", { n: pending() }) : tr("现金流日历")}
-          value={next() ? yuan(report().monthly) : undefined}
+          label={average() ? tr("月均固定支出") : tr("固定收付")}
+          subtitle={
+            relink()
+              ? tr("%{n} 项需更换账户", { n: relink() })
+              : pending()
+                ? tr("%{n} 项待确认", { n: pending() })
+                : undefined
+          }
+          value={average() ? yuan(report().monthly) : undefined}
         />
       </If>
     );
@@ -843,7 +876,7 @@ export function Contribution(props: NativePageProps) {
       <SettingsGroup title={tr("固定收付设置")}>
         <OpenPlans extension={props.extension} label={tr("管理固定收付")} />
         <Hairline />
-        <LeadControl {...props} />
+        <PlanSettings {...props} />
       </SettingsGroup>
     );
   }

@@ -34,11 +34,16 @@ pub(super) fn sharing(owner: &Extension) -> bool {
 pub(super) fn publication(
     value: serde_json::Value,
     today: &str,
+    references: &std::collections::BTreeMap<Account, String>,
 ) -> Result<(Schedule, Vec<Suggestion>), String> {
     let data: CashPublication = serde_json::from_value(value).map_err(|e| e.to_string())?;
     if data.plans.len() > 512 || !matches!(data.lead_days, 1 | 3 | 7) {
         return Err("invalid payment calendar".into());
     }
+    let accounts = references
+        .iter()
+        .map(|(account, key)| (key.as_str(), account))
+        .collect::<std::collections::HashMap<_, _>>();
     let mut keys = HashSet::new();
     let mut items = vec![];
     for p in data.plans {
@@ -53,13 +58,15 @@ pub(super) fn publication(
                 .ok_or("invalid scheduled amount")
         };
         let cash = |id: &str| {
-            Account::parse(id)
-                .ok()
-                .filter(|a| {
-                    a.as_str() == id
-                        && a.is_cash()
-                        && a.currency() == navi_finance::currency::Currency::CNY
+            accounts
+                .get(id)
+                .map(|account| (*account).clone())
+                .or_else(|| {
+                    Account::parse(id)
+                        .ok()
+                        .filter(|a| a.as_str() == id && !references.contains_key(a))
                 })
+                .filter(|a| a.is_cash() && a.currency() == navi_finance::currency::Currency::CNY)
                 .ok_or("invalid cash account")
         };
         let amount = positive(&p.minor)?;
@@ -198,7 +205,22 @@ mod tests {
     fn only_whole_well_formed_schedules_are_published() {
         let plan = json!({"name":"Rent","kind":"expense","minor":"250000","cycle":1,"anchor":5,"due":"2027-01-05","account":"资产:Bank","key":"rent"});
         let data = json!({"lead_days":7,"suggestions":[],"plans":[plan]});
-        let check = |v| publication(v, "2027-01-01");
+        let check = |v| publication(v, "2027-01-01", &Default::default());
+        let renamed = Account::parse("资产:Renamed").unwrap();
+        let refs = [
+            (renamed.clone(), "资产:Bank".to_owned()),
+            (Account::parse("资产:Bank").unwrap(), "@new".to_owned()),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            publication(data.clone(), "2027-01-01", &refs)
+                .unwrap()
+                .0
+                .items[0]
+                .account,
+            Some(renamed)
+        );
         assert_eq!(check(data.clone()).unwrap().0.items[0].amount, 250_000);
         for (field, value) in [
             ("first_minor", json!("0")),

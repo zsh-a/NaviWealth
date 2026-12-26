@@ -386,6 +386,7 @@ pub(super) async fn query(
         }
         Query::Records { .. }
         | Query::Record { .. }
+        | Query::RecordChoices { .. }
         | Query::RecordDays { .. }
         | Query::PendingDrafts { .. } => {
             let snapshot = records::snapshot_for(manifest, &inputs.scope, request)

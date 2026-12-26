@@ -28,6 +28,10 @@ pub(crate) enum Task {
     SearchSettings,
     ModelPicker,
     FavoriteMeals,
+    Dining {
+        period: (Day, Day),
+        currency: Currency,
+    },
     Budget,
     Account {
         id: String,
@@ -194,6 +198,10 @@ pub(crate) fn host() -> impl IntoElement {
                 Task::Goal => quick_edit::goal_sheet(closed).into_element(),
                 Task::SetGoal(spec) => {
                     crate::features::goals::ui::new_goal(spec, closed).into_element()
+                }
+                Task::Dining { period, currency } => {
+                    crate::features::dining::ui::review_sheet(period, currency, closed)
+                        .into_element()
                 }
                 Task::FavoriteMeals => {
                     crate::features::capture::ui::favorites::favorite_sheet(closed).into_element()

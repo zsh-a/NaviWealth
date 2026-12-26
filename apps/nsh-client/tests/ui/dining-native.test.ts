@@ -19,6 +19,45 @@ const meals = ["午间牛肉面", "昨天的早餐"].map((title, i) => ({
   ],
 }));
 
+test("未关联时可集中核对，每一笔需要明确确认", async () => {
+  const app = await open("../..", {
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: true,
+    clock: { time },
+    storage: {
+      "fixture.meals": JSON.stringify({ version: 1, meals }),
+      "fixture.finance": "meal-payment",
+    },
+    network: {},
+    host: { params: { testMode: true } },
+  });
+  const tap = async (s: string) => {
+    await app.waitFor(s);
+    await app.press(s);
+  };
+  await app.waitFor("text:585 kcal");
+  await app.back();
+  await tap("label:回顾");
+  await choosePeriod(app, "本周");
+  await app.waitFor("text:1 餐待关联");
+  expect(app.shows("text:我的餐费 · ¥0.00")).toBe(false);
+  await tap("id:extension-action-review-dining");
+  await app.waitFor("id:dining-review-queue");
+  expect(app.shows("task-sheet >> text:昨天的早餐")).toBe(false);
+  await tap("task-sheet >> text:午间牛肉面");
+  await app.waitFor("task-sheet >> text:Coffee shop");
+  await tap("task-sheet >> text:Company canteen");
+  await tap("task-sheet >> text:取消");
+  await tap("task-sheet >> text:午间牛肉面");
+  await tap("task-sheet >> text:Company canteen");
+  await tap("task-sheet >> text:确认关联");
+  await app.waitFor("task-sheet >> text:暂无其他待核对的餐费");
+  await tap("task-sheet >> label:关闭");
+  await app.waitFor("text:已关联 1/2 餐 · 每餐 ¥18.00");
+  expect(app.shows("id:extension-action-review-dining")).toBe(false);
+}, 120000);
+
 test("分摊付款不新增支出，按用餐日回顾并返回餐食解除关联", async () => {
   const app = await open("../..", {
     locale: "zh-CN",

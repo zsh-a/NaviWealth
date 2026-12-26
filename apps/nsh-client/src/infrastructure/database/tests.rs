@@ -2363,6 +2363,36 @@ fn upgrading_and_restoring_keeps_account_plans_without_creating_payments() {
 }
 
 #[test]
+fn account_identity_survives_upgrade_rename_and_portable_restore() {
+    use navi_finance::{account::Account, repository};
+    let mut source = navi_storage::memory(&MIGRATIONS[..21]).unwrap();
+    let first = Account::parse("资产:Old bank").unwrap();
+    let renamed = Account::parse("资产:New bank").unwrap();
+    repository::create_account(&source, &first).unwrap();
+    migrate(&mut source).unwrap();
+    let tx = source.transaction().unwrap();
+    repository::rename_account(&tx, &first, &renamed).unwrap();
+    repository::create_account(&tx, &first).unwrap();
+    tx.commit().unwrap();
+    let expected = repository::account_references(&source).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("references.sqlite");
+    snapshot_file(&source, &path).unwrap();
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    restore_file(&target, &path).unwrap();
+    assert_eq!(repository::account_references(&target).unwrap(), expected);
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE finance_accounts SET reference='负债:Wrong type' WHERE name=?1",
+            [renamed.as_str()],
+        )
+        .unwrap();
+    assert!(restore_file(&target, &path).is_err());
+    assert_eq!(repository::account_references(&target).unwrap(), expected);
+}
+
+#[test]
 fn holdings_restore_keeps_prices_and_rejects_trade_ledger_mismatch() {
     use navi_finance::{
         holdings::{Kind, Quote, Security, Trade, store},

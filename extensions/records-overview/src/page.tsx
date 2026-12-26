@@ -3,7 +3,6 @@ import { command } from "naviwealth-sdk/commands";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { civilRange, kindNames } from "naviwealth-sdk/format";
 import { useJournalActions } from "naviwealth-sdk/journal";
-import { minorParts } from "naviwealth-sdk/money";
 import { useInfiniteQuery } from "naviwealth-sdk/queries";
 import { type NativePageProps, type PageScope, useDay } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
@@ -26,7 +25,16 @@ import type { Accessor } from "nsh";
 import { batch, cleanup, computed, effect, reduceMotion, signal, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import type { ViewRef } from "nsh/types";
-import { FilterSheet, HISTORY_DAYS, type Money, type Selection } from "./filters";
+import { amountLabel, dates, periodName } from "./filter-labels";
+import {
+  type Comparison,
+  fieldName,
+  HISTORY_DAYS,
+  type Money,
+  type Period,
+  type Preset,
+} from "./filter-model";
+import { FilterSheet } from "./filters";
 import { tr } from "./i18n";
 import { TimelineList } from "./list";
 import { Drafts } from "./pending";
@@ -36,23 +44,6 @@ import { SearchBar } from "./search";
 import { DateTitle } from "./timeline-ui";
 import { RecordTools } from "./toolbar";
 import { RecordYear } from "./year";
-
-function amountLabel(filter: Money) {
-  const { currency, min_minor: min, max_minor: max } = filter;
-  const low = min && minorParts(min).decimal;
-  const high = max && minorParts(max).decimal;
-  const range =
-    low && high
-      ? low === high
-        ? low
-        : `${low} – ${high}`
-      : low
-        ? `≥ ${low}`
-        : high
-          ? `≤ ${high}`
-          : "";
-  return [currency, range].filter(Boolean).join(" ");
-}
 
 function Timeline(props: {
   scope: PageScope;
@@ -77,20 +68,22 @@ function Timeline(props: {
           ? (filter as Kind)
           : "all",
   );
-  const period = signal(HISTORY_DAYS);
+  const period = signal<Period>(HISTORY_DAYS);
+  const interval = computed(() => dates(current(), period()));
+  const comparison = signal<Comparison | undefined>(undefined);
   const startDate = signal<string | undefined>(undefined);
   const money = signal<Money | undefined>(undefined);
   // A jump positions the continuous journal without rewriting its filter.
   const cursor = signal(initialDay(props.scope));
   const rangeEnd = signal<string | undefined>(undefined);
-  const latest = () => rangeEnd() ?? current();
+  const latest = () => rangeEnd() ?? interval().to;
   const bounded = () => !focus && (startDate() !== undefined || period() !== HISTORY_DAYS);
   const windowStart = () => {
     if (!current()) {
       return "";
     }
     const earliest = shiftDay(current(), 1 - HISTORY_DAYS);
-    const requested = startDate() ?? shiftDay(latest(), 1 - period());
+    const requested = startDate() ?? interval().from;
     // biome-ignore lint/complexity/useMathMinMax: ISO dates compare as strings.
     return requested < earliest ? earliest : requested;
   };
@@ -220,11 +213,14 @@ function Timeline(props: {
       }
     });
   }
-  function applyFilters(value: Selection) {
+  function applyFilters(value: Preset) {
     batch(() => {
-      if (value.money) {
-        select("transaction");
-      }
+      clearTimeout(searchTimer);
+      searchInput.set(value.search);
+      search.set(value.search);
+      select(value.kind);
+      weightsOnly.set(value.weightsOnly);
+      comparison.set(value.comparison);
       money.set(value.money);
       period.set(value.period);
       startDate.set(value.start);
@@ -255,29 +251,30 @@ function Timeline(props: {
         const next = { ...filter };
         delete next[key];
         if (key === "currency") {
+          comparison.set(undefined);
           delete next.min_minor;
           delete next.max_minor;
         }
         money.set(Object.values(next).some(Boolean) ? next : undefined);
       };
-      if (filter.account) {
+      if (filter.account || filter.account_id) {
         results.push({
           key: "account",
-          label: `${tr("账户")} · ${filter.account}`,
-          remove: () => remove("account"),
+          label: `${tr("账户")} · ${filter.account_id ? fieldName(filter.account_id) : filter.account}`,
+          remove: () => remove(filter.account_id ? "account_id" : "account"),
         });
       }
-      if (filter.category) {
+      if (filter.category || filter.category_id) {
         results.push({
           key: "category",
-          label: `${tr("分类")} · ${filter.category}`,
-          remove: () => remove("category"),
+          label: `${tr("分类")} · ${filter.category_id ? fieldName(filter.category_id) : filter.category}`,
+          remove: () => remove(filter.category_id ? "category_id" : "category"),
         });
       }
       if (filter.currency) {
         results.push({
           key: "currency",
-          label: amountLabel(filter),
+          label: amountLabel(filter, comparison()),
           remove: () => remove("currency"),
         });
       }
@@ -289,7 +286,7 @@ function Timeline(props: {
         remove: clearRange,
       });
     } else if (period() !== HISTORY_DAYS) {
-      results.push({ key: "range", label: tr("近 %{v} 天", { v: period() }), remove: clearRange });
+      results.push({ key: "range", label: periodName(period()), remove: clearRange });
     }
     if (cursor() && !focus) {
       results.push({
@@ -322,6 +319,7 @@ function Timeline(props: {
     search.set("");
     clearRange();
     money.set(undefined);
+    comparison.set(undefined);
     rangeOpen.set(false);
     weightsOnly.set(false);
     if (kind() === "weight" || kind() === "garmin") {
@@ -337,6 +335,7 @@ function Timeline(props: {
     weightsOnly.set(false);
     if (value !== "transaction") {
       money.set(undefined);
+      comparison.set(undefined);
     }
     kind.set(value);
   }
@@ -395,7 +394,7 @@ function Timeline(props: {
   function add() {
     const day = shown().day;
     utility(
-      (focus || cursor() || rangeEnd()) && day
+      (focus || cursor() || rangeEnd() || day !== current()) && day
         ? { type: "new-entry-on", day }
         : { type: "new-entry" },
     );
@@ -712,6 +711,7 @@ function Timeline(props: {
         <FilterSheet
           initial={{
             period: period(),
+            comparison: comparison(),
             start: startDate(),
             end: focus ? cursor() : rangeEnd(),
             money: money(),

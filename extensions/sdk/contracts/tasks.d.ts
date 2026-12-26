@@ -61,6 +61,7 @@ export interface HookInput {
   receipt_id: string;
   rows: (Txn & { id: string; account: string })[];
   transactions: Txn[];
+  account_keys?: Record<string, string>;
   storage: Storage;
 }
 export interface StorageChange {

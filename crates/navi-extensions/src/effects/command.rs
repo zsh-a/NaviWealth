@@ -135,6 +135,20 @@ impl Command {
                 spec.check_selection(selection)?;
                 target.check(*selection)?;
             }
+            Self::OpenReviewDining { selection } => {
+                QueryKind::ReviewSummary.check_permission(manifest, granted)?;
+                let spec = manifest
+                    .inputs
+                    .review
+                    .as_ref()
+                    .ok_or("missing Review input spec")?;
+                spec.check_selection(selection)?;
+                spec.check_section(ReviewSection::Finance)?;
+                spec.check_section(ReviewSection::Health)?;
+                if !spec.health_details || !spec.finance_details {
+                    return Err("Review dining requires both detail grants".into());
+                }
+            }
             Self::OpenReviewDay { selection, day } => {
                 QueryKind::ReviewSummary.check_permission(manifest, granted)?;
                 let spec = manifest
@@ -166,6 +180,15 @@ impl Command {
             } => {
                 QueryKind::Portfolio.check_permission(manifest, granted)?;
                 match question {
+                    AssetQuestion::Forecast { id, day, days } => {
+                        QueryKind::CashFlow.check_permission(manifest, granted)?;
+                        if !crate::account_detail::valid_account_detail_id(id)
+                            || !matches!(days, 7 | 30 | 90)
+                            || civil(day).is_none()
+                        {
+                            return Err("invalid cash forecast selection".into());
+                        }
+                    }
                     AssetQuestion::Change {} => {
                         QueryKind::AssetHistoryBreakdown.check_permission(manifest, granted)?
                     }
@@ -296,6 +319,16 @@ impl Command {
                     AssetQuestion::Change {} => overview || analysis,
                     AssetQuestion::Allocation { .. } => analysis && current,
                     AssetQuestion::Liquidity {} => overview && current,
+                    AssetQuestion::Forecast { day, days, .. } => {
+                        QueryKind::CashFlow.check_scope(manifest, granted, inputs)?;
+                        current
+                            && civil(day).is_some_and(|d| {
+                                d >= today
+                                    && today
+                                        .checked_add(jiff::Span::new().days(*days))
+                                        .is_ok_and(|end| d <= end)
+                            })
+                    }
                     AssetQuestion::Holding { id } => {
                         crate::holding_detail::holding_feature_id(manifest, &inputs.scope)
                             == Some(id.as_str())
@@ -441,6 +474,9 @@ impl Command {
                 {
                     crate::review::check_review_day(*selection, day, &inputs.today)?;
                 }
+            }
+            Command::OpenReviewDining { .. } => {
+                QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;
             }
             Command::OpenReviewDay { selection, day } => {
                 QueryKind::ReviewSummary.check_scope(manifest, granted, inputs)?;

@@ -65,6 +65,8 @@ macro_rules! slice {
 }
 slice!(Transactions, Vec<Transaction>, transactions_snapshot);
 slice!(Accounts, Vec<Account>, accounts_snapshot);
+#[derive(Clone, Default)]
+struct AccountReferences(std::cell::OnceCell<Result<BTreeMap<Account, String>, String>>);
 slice!(ArchivedAccounts, Vec<Account>, archived_accounts);
 slice!(Purposes, BTreeMap<Account,AccountPurpose>, purposes_snapshot);
 slice!(AccountPlans, Plans, plans_snapshot);
@@ -136,6 +138,11 @@ fn publish(next: Ledger) {
     batch(|| {
         publish_budget(next.budget);
         write!(Transactions, transactions);
+        // Loading a backup can replace references even when every display
+        // name is unchanged. Ordinary journal edits reuse the same Arc.
+        if global::<Accounts>().with_untracked(|old| !Arc::ptr_eq(&old.0, &next.accounts)) {
+            global::<AccountReferences>().set(AccountReferences::default());
+        }
         write!(Accounts, accounts);
         write!(ArchivedAccounts, archived);
         write!(Purposes, purposes);
@@ -248,6 +255,20 @@ pub(crate) fn transaction_range(
 
 pub fn account_purpose(own: &Account) -> Option<AccountPurpose> {
     purposes_snapshot().get(own).copied()
+}
+
+/// Keep the account mirror as the invalidation boundary, not every journal update.
+pub(crate) fn account_references() -> Result<BTreeMap<Account, String>, String> {
+    global::<AccountReferences>().with(|index| {
+        index
+            .0
+            .get_or_init(|| {
+                db::with(repository::account_references)
+                    .ok_or("database unavailable")?
+                    .map_err(|error| error.to_string())
+            })
+            .clone()
+    })
 }
 
 pub fn active_accounts() -> Vec<Account> {

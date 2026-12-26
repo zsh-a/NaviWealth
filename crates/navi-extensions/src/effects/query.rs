@@ -30,6 +30,7 @@ impl Query {
             Self::Health { .. } => QueryKind::Health,
             Self::IntegrationStatus {} => QueryKind::IntegrationStatus,
             Self::Records { .. } => QueryKind::Records,
+            Self::RecordChoices { .. } => QueryKind::RecordChoices,
             Self::RecordDays { .. } => QueryKind::RecordDays,
             Self::PendingDrafts { .. } => QueryKind::PendingDrafts,
             Self::Record { .. } => QueryKind::Record,
@@ -253,6 +254,22 @@ impl Query {
                 check_record_filter(manifest, kinds, search.as_deref(), *weights_only)?;
                 checked_interval(from, to).ok_or("invalid record query interval")?;
             }
+            Self::RecordChoices {
+                from,
+                to,
+                search,
+                page,
+                ..
+            } => {
+                page.check()?;
+                check_record_filter(
+                    manifest,
+                    &[RecordType::Transaction],
+                    search.as_deref(),
+                    false,
+                )?;
+                checked_interval(from, to).ok_or("invalid record choice interval")?;
+            }
             Self::RecordDays {
                 from,
                 to,
@@ -455,7 +472,10 @@ impl Query {
                 );
             }
         }
-        if let Self::Records { from, to, .. } | Self::RecordDays { from, to, .. } = self {
+        if let Self::Records { from, to, .. }
+        | Self::RecordDays { from, to, .. }
+        | Self::RecordChoices { from, to, .. } = self
+        {
             let (first, last) = record_range(manifest, inputs)?;
             let (from, to) = checked_interval(from, to).ok_or("invalid record query interval")?;
             if from < first || to > last {
@@ -635,7 +655,7 @@ impl QueryKind {
                 }
                 Ok(())
             }
-            Self::Records | Self::Record
+            Self::Records | Self::RecordChoices | Self::Record
                 if has(manifest, granted, Permission::ReadRecords)
                     && manifest.inputs.records.is_some() =>
             {
@@ -666,7 +686,7 @@ impl QueryKind {
             Self::Health => {
                 Err("health query needs granted health series and a health spec".into())
             }
-            Self::Records | Self::Record => {
+            Self::Records | Self::RecordChoices | Self::Record => {
                 Err("record query needs read-records and a read spec".into())
             }
             Self::PrivateRows => Err("private data not declared".into()),
@@ -762,7 +782,7 @@ impl QueryKind {
             Self::Health => health_range(manifest, inputs).map(|_| ()),
             Self::IntegrationStatus if inputs.scope.is_general() => Ok(()),
             Self::IntegrationStatus => Err("integration status needs general scope".into()),
-            Self::Records | Self::Record | Self::RecordDays | Self::PendingDrafts => {
+            Self::Records | Self::RecordChoices | Self::Record | Self::RecordDays | Self::PendingDrafts => {
                 record_range(manifest, inputs).map(|_| ())
             }
             // Own private data is safe to read from every matching view

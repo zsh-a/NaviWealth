@@ -385,3 +385,22 @@ test("skipping the final due date or paying it early ends a plan without a phant
     assert.deepEqual(publishPlans(result.active, today), []);
   }
 });
+
+test("moving a payment account preserves exact matching, reservations and reminder identity even after name reuse", () => {
+  const [candidate]=detect(history);
+  const plans={[candidate.key]:{...savedPlan(candidate),reserve:true}};
+  const today=candidate.due;
+  const account_keys={"资产:Bank":"资产:Wallet","资产:Wallet":"@112233445566778899aabbccddeeff00"};
+  const original=report([],plans,{today}).active[0];
+  const renamed=report([],plans,{today,account_keys}).active[0];
+  assert.equal(renamed.account,"资产:Bank");
+  assert.equal(reminderKey(today,renamed.account,[renamed],false),reminderKey(today,original.account,[original],false));
+  assert.equal(publishPlans([renamed],today)[0].account,"资产:Wallet");
+  assert.equal(savedPlan(renamed,{account_keys}).account,"资产:Wallet");
+  const paid=report([charge(today,-1200,"资产:Bank")],plans,{today,account_keys});
+  assert.equal(paid.paidToday,1200n);
+  assert.equal(paid.reserved,0n);
+  assert.equal(report([charge(today)],plans,{today,account_keys}).reserved,1200n);
+  assert.equal(report([],plans,{today,account_keys,archived_accounts:["资产:Bank"]}).active[0].archived,true);
+  assert.equal(report([],plans,{today,account_keys,scope:{type:"account",id:"资产:Wallet"}}).active.length,0);
+});

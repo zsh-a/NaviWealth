@@ -37,6 +37,8 @@ For a [rolling read window](../../crates/navi-extensions/src/io.rs), `N` means `
 
 Pages, published facts and Agent tools share [one input builder](../../apps/nsh-client/src/extension_host/inputs/mod.rs). It resolves dependency grants before exposing any rows. An unavailable provider suspends the request. Numeric transaction rows outside JavaScript’s exact integer range are omitted; money returned as decimal strings keeps its full precision.
 
+The `record-choices` query pages distinct account or category IDs from transaction postings in the authorized date window, newest use first. `account_id` and `category_id` select exact postings; each replaces its corresponding keyword filter. Calendar and record pages apply the same inclusive minor-unit bounds. Review can request `open-review-dining` only with both finance and health details. It receives a count, not the candidate records. The native receipt editor handles each confirmation.
+
 The installer and extension details use the same [capability groups](../../apps/nsh-client/src/features/extensions/ui/manager/permissions.rs). Show a combined device prompt only for the matching pair: integration and health writes, or Bluetooth and measurement drafts.
 
 | Intent | Host boundary |
@@ -66,6 +68,8 @@ Persist the validated report. Resume and restore show it without running the par
 ### Forecast fixed payments
 
 With both `publish-cash-plans` and `read-finance`, a Today suggestions provider returns the next confirmed terms alongside its ordinary reminders. The [host](../../apps/nsh-client/src/extension_host/storage/publications/cash.rs) validates the entire publication and accepts only one enabled source. A changed grant, schedule, ledger or civil day invalidates the old terms. Missing or conflicting providers cannot override native debt plans. The Assets provider needs both `read-cash-flow` and `read-portfolio` for a shortfall summary on the Assets tab or combined balances on its forecast page. The signed built-in provider has both grants.
+
+Cash publishers use `account_keys` for durable references: keep the supplied key or, when absent, the canonical account ID. Resolve labels for display only. A rename preserves the reference and a reissued name receives a new key. Transaction-only projections and import hooks receive mappings only for visible accounts. Archived accounts are flagged with portfolio access. The host resolves published references to current accounts before projection.
 
 The [forecast](../../apps/nsh-client/src/extension_host/effects/cash_flow.rs) groups debits by account and date. A shortfall takes precedence over the ordinary reminders it covers. Opening it rechecks the current forecast; dismissing it also dismisses those occurrence keys. The reminder opens the selected account and day. The host resolves an edit by matching the occurrence key against the live publication and opening the publishing extension’s `edit-plan` route. It never exposes the provider's private plan storage to Assets. Transfer drafts take the target account and period, not an amount: the host rechecks the latest shortfall before opening the native editor. Neither action can post a transaction.
 

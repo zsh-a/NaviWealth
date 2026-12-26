@@ -231,6 +231,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
         Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => kinds
             .iter()
             .fold(SourceSet::default(), |set, kind| set | record(*kind)),
+        Query::RecordChoices { .. } => JOURNAL,
         Query::Record { record: reference } => match reference.kind {
             RecordType::Garmin => WEARABLE_DATA,
             _ => record(reference.kind),

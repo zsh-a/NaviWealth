@@ -405,3 +405,42 @@ fn health_projection_is_canonical_sparse_and_grant_scoped() {
     let mut app = Headless::start(EngineConfig::new(Root::of::<HealthProjectionProbe>())).unwrap();
     app.wait_for("Health projection checked").unwrap();
 }
+
+#[component]
+fn PlanAccountsProbe() -> impl IntoElement {
+    use navi_finance::account::Account;
+    db::open().unwrap();
+    finance::load().unwrap();
+    let manifest =
+        Manifest::parse(include_str!("../../../../../extensions/subs/manifest.json")).unwrap();
+    let before = Account::parse("资产:Salary").unwrap();
+    let after = Account::parse("资产:Everyday").unwrap();
+    finance::create_account(before.clone()).unwrap();
+    assert!(finance::account_references().unwrap().is_empty());
+    finance::edit_account(&before, &after, None).unwrap();
+    finance::create_account(before.clone()).unwrap();
+    finance::set_account_archived(&after, true).unwrap();
+    let denied = build(&manifest, &[Permission::ReadFinance], Scope::Today).unwrap();
+    assert!(denied.account_keys.is_empty() && denied.archived_accounts.is_empty());
+    let own = build(
+        &manifest,
+        &manifest.permissions,
+        Scope::Account {
+            id: before.to_string(),
+        },
+    )
+    .unwrap();
+    assert_eq!(own.account_keys.len(), 1);
+    assert!(own.account_keys[before.as_str()].starts_with('@'));
+    assert!(own.archived_accounts.is_empty());
+    let all = build(&manifest, &manifest.permissions, Scope::Today).unwrap();
+    assert_eq!(all.account_keys[after.as_str()], before.as_str());
+    assert_eq!(all.archived_accounts, [after.as_str()]);
+    text("Plan accounts checked")
+}
+
+#[test]
+fn plan_references_follow_live_account_changes_and_respect_detail_scope() {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<PlanAccountsProbe>())).unwrap();
+    app.wait_for("Plan accounts checked").unwrap();
+}

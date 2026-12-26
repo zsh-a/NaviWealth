@@ -31,7 +31,7 @@ pub const TABLES: &[TableSpec] = &[
     TableSpec::portable("finance_valuation_snapshots", "id,day,captured_at,body"),
     TableSpec::portable("finance_fx_rates", "currency,day,rate,source"),
     TableSpec::portable("finance_budget", "id,monthly_minor"),
-    TableSpec::portable("finance_accounts", "name,purpose"),
+    TableSpec::portable("finance_accounts", "name,purpose,reference"),
     TableSpec::portable("finance_archived_accounts", "account"),
     TableSpec::portable("finance_account_plans", "account, funding, terms"),
     TableSpec::portable(
@@ -372,6 +372,11 @@ pub fn rename_account(
     if known.contains(new) {
         return Err(Error::AccountExists);
     }
+    let reference: String = tx.query_row(
+        "SELECT reference FROM finance_accounts WHERE name=?1",
+        [old.as_str()],
+        |r| r.get(0),
+    )?;
     keep_account(tx, new)?;
     tx.execute("UPDATE finance_accounts SET purpose=(SELECT purpose FROM finance_accounts WHERE name=?1) WHERE name=?2", params![old.as_str(), new.as_str()])?;
     tx.execute(
@@ -394,6 +399,10 @@ pub fn rename_account(
     }
     crate::import::store::rename_account(tx, old, new)?;
     tx.execute("DELETE FROM finance_accounts WHERE name=?1", [old.as_str()])?;
+    tx.execute(
+        "UPDATE finance_accounts SET reference=?1 WHERE name=?2",
+        params![reference, new.as_str()],
+    )?;
     Ok(())
 }
 
@@ -421,6 +430,33 @@ pub fn ensure_defaults(connection: &Connection) -> Result<(), Error> {
     }
     tx.commit()?;
     Ok(())
+}
+
+/// Stable keys for renamed or reissued accounts. All other accounts are
+/// identified by their own canonical name.
+pub fn account_references(connection: &Connection) -> Result<BTreeMap<Account, String>, Error> {
+    let mut q = connection.prepare_cached(
+        "SELECT name,reference FROM finance_accounts WHERE reference IS NOT name",
+    )?;
+    let mut changed = BTreeMap::new();
+    for row in q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (name, reference) = row?;
+        let own = account(&name)?;
+        let valid = if let Some(key) = reference.strip_prefix('@') {
+            key.len() == 32 && key.bytes().all(|c| c.is_ascii_hexdigit())
+        } else {
+            let origin = account(&reference)?;
+            own.is_cash()
+                && origin.is_cash()
+                && origin.kind() == own.kind()
+                && origin.currency() == own.currency()
+        };
+        if !valid {
+            return Err(Error::Invalid("invalid account reference"));
+        }
+        changed.insert(own, reference);
+    }
+    Ok(changed)
 }
 
 pub fn accounts(connection: &Connection) -> Result<Vec<Account>, Error> {
@@ -992,6 +1028,7 @@ pub fn validated_ledger(
 ) -> Result<(Vec<Transaction>, crate::holdings::Book), Error> {
     let entries = transactions(connection)?;
     account_purposes(connection)?;
+    account_references(connection)?;
     crate::plans::load(connection)?;
     crate::currency::validate(connection).map_err(|_| Error::Invalid("exchange rate"))?;
     crate::history::validate(connection).map_err(|_| Error::Invalid("price history"))?;
@@ -1033,6 +1070,27 @@ mod tests {
 
     fn removal_db() -> Connection {
         navi_storage::memory(&[crate::SCHEMA]).unwrap()
+    }
+
+    #[test]
+    fn repeated_renames_and_name_reuse_do_not_reassign_references() {
+        let db = removal_db();
+        let first = Account::parse("资产:工资卡").unwrap();
+        let second = Account::parse("资产:日常卡").unwrap();
+        let third = Account::parse("资产:生活费").unwrap();
+        create_account(&db, &first).unwrap();
+        let tx = db.unchecked_transaction().unwrap();
+        rename_account(&tx, &first, &second).unwrap();
+        rename_account(&tx, &second, &third).unwrap();
+        tx.commit().unwrap();
+        create_account(&db, &first).unwrap();
+        let refs = account_references(&db).unwrap();
+        assert_eq!(refs[&third], first.as_str());
+        assert!(refs[&first].starts_with('@'));
+        let tx = db.unchecked_transaction().unwrap();
+        rename_account(&tx, &first, &second).unwrap();
+        tx.rollback().unwrap();
+        assert_eq!(account_references(&db).unwrap(), refs);
     }
 
     fn check(id: &str, actual: i64) -> BalanceCheck {

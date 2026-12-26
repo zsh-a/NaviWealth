@@ -193,6 +193,11 @@ pub fn records(
                         }
                         _ => None,
                     })
+                    .child(if editable && draft.extension_origin.is_none() {
+                        super::pricing::preview(record, index, live, input, error)
+                    } else {
+                        None
+                    })
                     .child(photo_links(draft, index, editable, live, input, error))
                     .child(
                         draft

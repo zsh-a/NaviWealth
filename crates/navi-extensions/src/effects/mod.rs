@@ -220,6 +220,13 @@ pub enum Query {
         money: Option<Box<crate::RecordMoneyFilter>>,
         page: PageRequest,
     },
+    RecordChoices {
+        from: String,
+        to: String,
+        field: crate::RecordChoiceField,
+        search: Option<String>,
+        page: PageRequest,
+    },
     RecordDays {
         from: String,
         to: String,
@@ -281,6 +288,7 @@ pub enum QueryKind {
     Health,
     IntegrationStatus,
     Records,
+    RecordChoices,
     RecordDays,
     PendingDrafts,
     Record,
@@ -304,6 +312,11 @@ pub enum AssetQuestion {
         id: String,
     },
     Liquidity {},
+    Forecast {
+        id: String,
+        day: String,
+        days: u8,
+    },
     Allocation {
         dimension: crate::PortfolioDimension,
     },
@@ -390,6 +403,9 @@ pub enum Command {
     },
     PrivateTransaction {
         operations: Vec<PrivateOperation>,
+    },
+    OpenReviewDining {
+        selection: ReviewSelection,
     },
     OpenReviewDay {
         selection: ReviewSelection,

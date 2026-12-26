@@ -102,7 +102,7 @@ fn account((a, flow): (&Account, &AccountFlow)) -> CashAccount {
     }
 }
 
-fn event(e: &Event) -> CashEvent {
+pub(crate) fn event(e: &Event) -> CashEvent {
     let (name, kind, debt) = match &e.source {
         Source::Fixed { name, kind, .. } => (
             name.clone(),
@@ -143,6 +143,26 @@ fn event(e: &Event) -> CashEvent {
             _ => None,
         },
     }
+}
+
+/// Resolve the same snapshot as the chart at tool execution time. An old
+/// conversation selection cannot keep a revoked provider or stale schedule alive.
+pub(crate) fn for_question(days: u8) -> Result<(Arc<Forecast>, CashProvider), String> {
+    if crate::extension_host::registry::providers::available_entry(
+        navi_extensions::EntryPointKind::CashFlow,
+    )
+    .is_none()
+    {
+        return Err("cash_forecast_unavailable".into());
+    }
+    let input = Snapshot::capture(days);
+    let provider = input.fixed.state;
+    if provider == CashProvider::Pending {
+        return Err("cash_forecast_pending".into());
+    }
+    let cache = global::<DerivedCache<Snapshot, Forecast>>().get_untracked();
+    let forecast = cache.resolve(input.clone(), || input.calculate())?;
+    Ok((forecast, provider))
 }
 
 async fn project(input: Snapshot) -> Result<Arc<Forecast>, String> {

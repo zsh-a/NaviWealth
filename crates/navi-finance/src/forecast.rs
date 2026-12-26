@@ -102,7 +102,61 @@ pub struct Forecast {
     pub covered: Vec<String>,
 }
 
+/// A one-occurrence change, not a new payment or a plan revision.
+pub struct ExpenseScenario {
+    pub before: Minor,
+    pub after: Minor,
+    pub projection: AccountFlow,
+}
+
 impl Forecast {
+    /// Change the cost of one uniquely identified fixed expense. A negative
+    /// change lowers spending. No other occurrence, debt or wallet moves.
+    pub fn change_expense(
+        &self,
+        account: &Account,
+        day: Date,
+        name: &str,
+        change: Minor,
+    ) -> Result<ExpenseScenario, &'static str> {
+        let original = self.accounts.get(account).ok_or("account_unavailable")?;
+        let mut matches=original.events.iter().enumerate().filter(|(_,event)| {
+            event.day==day && matches!(&event.source,Source::Fixed{name:label,kind:Kind::Expense,..} if label==name)
+        });
+        let Some((index, event)) = matches.next() else {
+            return Err("expense_not_found");
+        };
+        if matches.next().is_some() {
+            return Err("ambiguous_expense");
+        }
+        let before = event
+            .amount
+            .and_then(i64::checked_neg)
+            .ok_or("expense_amount_unknown")?;
+        let after = before
+            .checked_add(change)
+            .filter(|&n| n >= 0 && n != before)
+            .ok_or("invalid_expense_change")?;
+        let mut projection = AccountFlow {
+            basis: original.basis,
+            opening: original.opening,
+            reserved: original.reserved,
+            events: original.events.clone(),
+            ..Default::default()
+        };
+        if after == 0 {
+            projection.events.remove(index);
+        } else {
+            projection.events[index].amount = Some(-after);
+        }
+        projection.summarize(self.today)?;
+        Ok(ExpenseScenario {
+            before,
+            after,
+            projection,
+        })
+    }
+
     /// One close per calendar day, not one observation per payment.
     pub fn series(&self, account: &Account) -> Vec<Balance> {
         let Some(flow) = self.accounts.get(account) else {
@@ -142,6 +196,16 @@ impl Forecast {
 }
 
 impl AccountFlow {
+    /// Closing balance on a day within the forecast. Unknown changes
+    /// propagate forward, including across days with no events.
+    pub fn close_on(&self, day: Date) -> Option<Minor> {
+        self.changes
+            .iter()
+            .rev()
+            .find(|(date, _)| *date <= day)
+            .map_or(self.opening, |(_, close)| *close)
+    }
+
     fn summarize(&mut self, today: Date) -> Result<(), &'static str> {
         self.events.sort_by_key(|e| e.day);
         let Some(mut amount) = self.opening else {

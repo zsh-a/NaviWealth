@@ -474,6 +474,7 @@ fn query_key(owner: &Extension, scope: &Scope, query: &Query, source: (u64, u64)
     let manifest = owner.manifest();
     let projection = match query {
         Query::Records { .. }
+        | Query::RecordChoices { .. }
         | Query::RecordDays { .. }
         | Query::PendingDrafts { .. }
         | Query::Record { .. } => json!(manifest.inputs.records),

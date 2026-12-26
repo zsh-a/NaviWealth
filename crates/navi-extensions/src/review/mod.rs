@@ -656,6 +656,8 @@ pub struct ReviewHealth {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewDining {
+    /// Unlinked meals with an available same-currency purchase to review.
+    pub pending_meals: u32,
     pub current: ReviewDiningPeriod,
     pub previous: ReviewDiningPeriod,
     pub days: Vec<ReviewDiningDay>,

@@ -110,6 +110,39 @@ fn rent_then_card_before_salary_find_a_real_gap_without_pooling_wallets() {
     let gap = row.first_gap.unwrap();
     assert_eq!((gap.day, gap.minor), (date(2027, 1, 8), -100_000));
     assert_eq!(month.covered, vec!["信用卡还款"]);
+    let scenario = month
+        .change_expense(&bank, rent.due, "房租", -50_000)
+        .unwrap();
+    assert_eq!((scenario.before, scenario.after), (250_000, 200_000));
+    assert_eq!(scenario.projection.close_on(rent.due), Some(100_000));
+    assert_eq!(scenario.projection.first_gap.unwrap().minor, -50_000);
+    assert_eq!(scenario.projection.closing, Some(550_000));
+    assert_eq!(row.close_on(rent.due), Some(50_000));
+    assert_eq!(row.closing, Some(500_000));
+    assert!(
+        month
+            .change_expense(&bank, rent.due, "房租", -250_001)
+            .is_err()
+    );
+    assert!(
+        month
+            .change_expense(&other, rent.due, "房租", -50_000)
+            .is_err()
+    );
+    assert!(
+        month
+            .change_expense(&bank, salary.due, "工资", -50_000)
+            .is_err()
+    );
+    let mut second = rent.clone();
+    second.key = "other-rent".into();
+    let duplicate = calculate(&entries, &[rent.clone(), second], 30);
+    assert_eq!(
+        duplicate
+            .change_expense(&bank, rent.due, "房租", -50_000)
+            .err(),
+        Some("ambiguous_expense")
+    );
     let another = Fixed {
         key: "other".into(),
         debt: None,

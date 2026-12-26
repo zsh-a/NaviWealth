@@ -1,6 +1,7 @@
 {
   "name": "@naviwealth/extension-records-overview",
   "private": true,
+  "type": "module",
   "scripts": {
     "check": "node ../../tool/build-extensions.mjs records-overview --check",
     "build": "node ../../tool/build-extensions.mjs records-overview"

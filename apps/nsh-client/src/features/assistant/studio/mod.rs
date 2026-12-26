@@ -193,7 +193,14 @@ impl Lens {
     }
     pub fn title(&self) -> String {
         let mut out = self.label.clone();
-        if let Some(s) = self.current.filter(|_| !self.whole_history()) {
+        // The forecast uses today's ledger, but the owner picked a future close.
+        let displayed = match self.asset_question() {
+            Some(navi_extensions::AssetQuestion::Forecast { day, .. }) => {
+                day.parse().ok().map(|day| Span { from: day, to: day })
+            }
+            _ => self.current,
+        };
+        if let Some(s) = displayed.filter(|_| !self.whole_history()) {
             let text = crate::i18n::s();
             let years = s.from.0.year() != s.to.0.year()
                 || s.to.0.year() != crate::infrastructure::clock::today().0.year();

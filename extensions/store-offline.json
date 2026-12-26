@@ -104,14 +104,14 @@
       },
       "description_en": "Reserve upcoming charges in your budget and include confirmed income, expenses and repayments in account forecasts.",
       "description_zh": "按扣款日预留预算，把已确认的工资、房租、订阅和还款计入账户现金流预测。",
-      "version": "1.0.32",
+      "version": "1.0.34",
       "api": "4",
       "min_app_version": "1.0.38",
       "dependencies": [],
-      "package": "subs-1.0.32-77f30841154c38100d82a5c74c0338f6d65b1b017ed1726dff4879ac581b40a7.nshpkg",
-      "root": "fx7GXY3F06EXFslHv3v1yE97xoaQL/I5qxqgc9J9duI=",
-      "bytes": 26888,
-      "sha256": "77f30841154c38100d82a5c74c0338f6d65b1b017ed1726dff4879ac581b40a7"
+      "package": "subs-1.0.34-d18ad55b2ce513d95f6fa83dcfb1a0d380d7450ae0e0feb96e6c55cf2a3974c8.nshpkg",
+      "root": "VKq02kJsPaPUeju1WbOYr4iNwGw6zYatGU2A9FF5ouo=",
+      "bytes": 27519,
+      "sha256": "d18ad55b2ce513d95f6fa83dcfb1a0d380d7450ae0e0feb96e6c55cf2a3974c8"
     }
   ]
 }

@@ -70,6 +70,19 @@ pub fn saturate(total: i128) -> Minor {
     i64::try_from(total).unwrap_or(if total < 0 { i64::MIN } else { i64::MAX })
 }
 
+/// Weight in tenths of a gram, rounded once from an integer charge and
+/// the price for a stated number of grams in the same currency.
+pub fn weighed_tenths(amount: Minor, price: Minor, grams: u16) -> Option<u32> {
+    if amount <= 0 || price <= 0 || !(1..=1000).contains(&grams) {
+        return None;
+    }
+    let numerator = i128::from(amount) * i128::from(grams) * 10;
+    let price = i128::from(price);
+    u32::try_from((numerator + price / 2) / price)
+        .ok()
+        .filter(|g| *g > 0)
+}
+
 /// Round a positive bill to the owner's nearest minor unit, then distribute
 /// that share in stable item order. No rounding drift when items span periods.
 pub fn shared_cost(paid: Minor, people: u16, items: usize, index: usize) -> Option<Minor> {
@@ -85,6 +98,14 @@ pub fn shared_cost(paid: Minor, people: u16, items: usize, index: usize) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weight_uses_the_exact_price_and_rounds_to_tenths() {
+        assert_eq!(weighed_tenths(1800, 400, 100), Some(4500));
+        assert_eq!(weighed_tenths(125, 400, 100), Some(313));
+        assert_eq!(weighed_tenths(1800, 0, 100), None);
+        assert_eq!(weighed_tenths(i64::MAX, 1, 1000), None);
+    }
 
     #[test]
     fn sharing_rounds_once_and_keeps_every_cent() {

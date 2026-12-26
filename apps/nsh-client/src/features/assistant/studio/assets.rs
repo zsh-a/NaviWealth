@@ -107,6 +107,22 @@ pub(crate) fn asset_draft(
             );
             (label, text)
         }
+        Question::Forecast { id, day, days } => {
+            let bank = account(id)?;
+            if !bank.is_settlement_cash(currency) || finance::archived_accounts().contains(&bank) {
+                return Err("account_unavailable".into());
+            }
+            let name = bank.name();
+            (
+                name.into(),
+                copy(
+                    &format!(
+                        "Explain {name}’s {day} balance and the first shortfall over {days} days."
+                    ),
+                    &format!("{name} {day} 的余额怎么算？{days} 天内哪天首次有缺口？"),
+                ),
+            )
+        }
         Question::Liquidity {} => (
             copy("Available cash", "可用资金"),
             copy(
@@ -135,7 +151,13 @@ pub(in crate::features::assistant) fn selected_assets(
     args: &Value,
 ) -> Result<Option<Value>, String> {
     let explicit = args.get("use_selection").is_some();
-    if explicit && args != &json!({"use_selection":true}) {
+    let scenario = args.get("expense_change");
+    if (explicit || scenario.is_some())
+        && (args["use_selection"] != true
+            || args
+                .as_object()
+                .is_none_or(|o| o.len() != 1 + usize::from(scenario.is_some())))
+    {
         return Err("invalid_tool_arguments".into());
     }
     if !explicit
@@ -176,6 +198,9 @@ pub(in crate::features::assistant) fn selected_assets(
     {
         return Err("reopen_current_asset_view".into());
     }
+    if scenario.is_some() && !matches!(question, Question::Forecast { .. }) {
+        return Err("select_a_cash_forecast_day".into());
+    }
     let rates = finance::rates_snapshot();
     let report = Reporting {
         unit,
@@ -200,6 +225,17 @@ pub(in crate::features::assistant) fn selected_assets(
         Question::Repayment { id } => repayment(&account(id)?, span.to)?,
         Question::Allocation { dimension } => drift(*dimension, report, span.to)?,
         Question::Liquidity {} => liquidity(report, span.to)?,
+        Question::Forecast { id, day, days } => {
+            if span.from != span.to || span.to != clock::today() {
+                return Err("reopen_current_asset_view".into());
+            }
+            let facts = forecast(&account(id)?, unit, *days, day, scenario)?;
+            return Ok(Some(json!({
+                "selection":question,"as_of":span.to,"currency":unit,
+                "units":"Exact native minor units. Null means unknown, never zero. Projections, not postings or spendable cash.",
+                "facts":facts
+            })));
+        }
     };
     Ok(Some(json!({
         "selection": question,
@@ -209,6 +245,107 @@ pub(in crate::features::assistant) fn selected_assets(
         "units": "exact minor units; null means missing, never zero",
         "facts": facts
     })))
+}
+
+fn forecast(
+    bank: &Account,
+    unit: Currency,
+    days: u8,
+    day: &str,
+    scenario: Option<&Value>,
+) -> Result<Value, String> {
+    use crate::extension_host::cash_flow;
+    use jiff::civil::Date;
+    use navi_finance::{
+        forecast::{AccountFlow, Balance, Kind, Source},
+        money,
+    };
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Change {
+        day: Date,
+        name: String,
+        delta: String,
+    }
+
+    let date = day.parse::<Date>().map_err(|_| "invalid_date")?;
+    let (forecast, provider) = cash_flow::for_question(days)?;
+    let row = forecast.accounts.get(bank).ok_or("account_unavailable")?;
+    if bank.currency() != unit || !(forecast.today..=forecast.through).contains(&date) {
+        return Err("invalid_cash_forecast_selection".into());
+    }
+    let point = |b: Balance| json!({"day":b.day,"minor":b.minor.to_string()});
+    let balances = |flow: &AccountFlow| {
+        let previous = if date == forecast.today {
+            flow.opening
+        } else {
+            date.yesterday().ok().and_then(|d| flow.close_on(d))
+        };
+        json!({
+            "before_selected_day":previous.map(|n|n.to_string()),
+            "selected_day_close":flow.close_on(date).map(|n|n.to_string()),
+            "first_gap":flow.first_gap.map(point),"low":flow.low.map(point),
+            "period_close":flow.closing.map(|n|n.to_string())
+        })
+    };
+    let simulation = if let Some(raw) = scenario {
+        let change: Change =
+            serde_json::from_value(raw.clone()).map_err(|_| "invalid_expense_change")?;
+        if change.day > date || change.day < forecast.today {
+            return Err("expense_outside_selection".into());
+        }
+        let delta = money::parse(&change.delta, true).ok_or("invalid_expense_change")?;
+        let trial = forecast.change_expense(bank, change.day, &change.name, delta)?;
+        Some(json!({
+            "read_only":true,"day":change.day,"expense":change.name,
+            "original_cost":trial.before.to_string(),"simulated_cost":trial.after.to_string(),
+            "balances":balances(&trial.projection)
+        }))
+    } else {
+        None
+    };
+    let mut incoming = 0i128;
+    let mut outgoing = Some(0i128);
+    let mut items = vec![];
+    let mut expenses = vec![];
+    let mut expense_count = 0;
+    for event in row.events.iter().filter(|e| e.day <= date) {
+        if let Source::Fixed {
+            name,
+            kind: Kind::Expense,
+            ..
+        } = &event.source
+        {
+            expense_count += 1;
+            if expenses.len() < 24 {
+                expenses.push(json!({"day":event.day,"name":name,"cost":event.amount.map(|v|v.unsigned_abs().to_string())}));
+            }
+        }
+        if event.day.max(forecast.today) != date {
+            continue;
+        }
+        match event.amount {
+            Some(n) if n >= 0 => incoming += i128::from(n),
+            Some(n) => outgoing = outgoing.map(|sum| sum - i128::from(n)),
+            None => outgoing = None,
+        }
+        let item = cash_flow::event(event);
+        items.push(
+            json!({"name":item.name,"kind":item.kind,"due":item.day,"signed_minor":item.minor}),
+        );
+    }
+    let count = items.len();
+    items.truncate(32);
+    Ok(json!({
+        "account":bank.name(),"through":forecast.through,"selected_day":date,
+        "checked_day":row.basis,"reserved_not_deducted":row.reserved.to_string(),
+        "balances":balances(row),"income":incoming.to_string(),"outflow":outgoing.map(|v|v.to_string()),
+        "selected_day_items":items,"selected_items_omitted":count-items.len(),
+        "fixed_plan_status":provider,"unassigned_events_excluded":forecast.unassigned.len(),
+        "fixed_expenses_through_selection":expenses,"expenses_omitted":expense_count-expenses.len(),
+        "basis":"Only this account. Due debts and confirmed fixed schedules when provider is ready. Overdue amounts count today. No unscheduled purchases. First gap is the first negative close on a net outflow day. Never claim missing amounts are covered.",
+        "simulation":simulation
+    }))
 }
 
 fn holding(id: &str, report: Reporting<'_>, span: Span) -> Result<Value, String> {

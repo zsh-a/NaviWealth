@@ -166,6 +166,50 @@ impl Snapshot {
         (now, prior, daily)
     }
 
+    /// A date alone is not a match. Offer same-day dining purchases or a
+    /// purchase close to a stated meal time, never an already divided bill.
+    /// Cross-currency links count as settled even in another currency's report.
+    pub(super) fn pending(
+        &self,
+        period: (Day, Day),
+        currency: Currency,
+    ) -> Vec<(&Meal, Vec<&Transaction>)> {
+        let settled = self
+            .bills
+            .values()
+            .flat_map(|b| b.meals.iter())
+            .collect::<std::collections::HashSet<_>>();
+        let dining = navi_finance::account::defaults::expense("餐饮").in_currency(currency);
+        let mut result = vec![];
+        for meal in self
+            .meals
+            .iter()
+            .filter(|meal| (period.0..=period.1).contains(&meal.day) && !settled.contains(&meal.id))
+        {
+            // Logged time can be hours after the meal. Use only an explicit occurrence.
+            let at = match meal.occurrence {
+                navi_health::meal::Occurrence::At(t) => Some(t),
+                _ => None,
+            };
+            let distance =
+                |t: &Transaction| super::minutes_from(at, (!t.time_unknown).then(|| t.at.time()));
+            let mut choices: Vec<_> = super::purchases(&self.journal, meal.day)
+                .rev()
+                .filter(|t| {
+                    !self.bills.contains_key(&t.id)
+                        && t.purchase().is_some_and(|(c, _)| c == currency)
+                        && (t.amount_in(&dining) > 0 || distance(t) <= 15)
+                })
+                .collect();
+            if !choices.is_empty() {
+                choices.sort_by_key(|t| distance(t));
+                result.push((meal, choices));
+            }
+        }
+        result.sort_by_key(|(meal, _)| std::cmp::Reverse(meal.day));
+        result
+    }
+
     pub(crate) fn review(
         &self,
         current: (Day, Day),
@@ -173,10 +217,12 @@ impl Snapshot {
         currency: Currency,
     ) -> Option<ReviewDining> {
         let (now, prior, daily) = self.periods(current, previous, currency, true);
-        if now.all.count == 0 && prior.all.count == 0 {
+        let pending_meals = self.pending(current, currency).len() as u32;
+        if now.all.count == 0 && prior.all.count == 0 && pending_meals == 0 {
             return None;
         }
         Some(ReviewDining {
+            pending_meals,
             current: now.finish(),
             previous: prior.finish(),
             days: daily

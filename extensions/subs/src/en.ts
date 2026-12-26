@@ -302,4 +302,18 @@ export const en: Readonly<Record<string, string>> = {
   "11msi4g": "This card already follows its statement schedule.",
   // 确认结束计划
   zi7y7a: "Confirm end of plan",
+  // 已关联账户
+  "13pg175": "Linked account",
+  // 账户已归档，请重新选择。
+  "1ybrc41": "Archived account. Choose another one.",
+  // 今天页
+  "5huxl7": "On Today",
+  // 仅待确认
+  topev9: "Pending only",
+  // 常驻显示
+  "182t9fw": "Always show",
+  // 账户已归档
+  hsv2rb: "Archived account",
+  // %{n} 项需更换账户
+  "1beez18": "Choose another account: %{n}",
 };

@@ -23,6 +23,10 @@ export type Plan = {
 };
 export type Bill = Plan & {
   key: string;
+  /** Present only when a rendered name differs from a persisted reference. */
+  accountKey?: string;
+  debtKey?: string;
+  archived?: boolean;
   status:
     | "candidate"
     | "active"
@@ -290,7 +294,9 @@ export function validPlan(value: unknown): value is Plan {
     validDay(p.due) &&
     (p.end === undefined || validDay(p.end)) &&
     (p.debt === undefined ||
-      (p.kind === "repayment" && typeof p.debt === "string" && p.debt.startsWith("负债:"))) &&
+      (p.kind === "repayment" &&
+        typeof p.debt === "string" &&
+        (p.debt.startsWith("负债:") || /^@[0-9a-f]{32}$/.test(p.debt)))) &&
     (p.once === undefined ||
       (!!p.once &&
         validDay(p.once.day) &&
@@ -303,7 +309,17 @@ export function validPlan(value: unknown): value is Plan {
   );
 }
 
-export function savedPlan(b: Plan): Plan {
+export function accountKey(data: Pick<NativeData, "account_keys">, id: string | null) {
+  return id ? (data.account_keys?.[id] ?? id) : null;
+}
+
+export function keyedRows(rows: readonly Txn[], keys?: Record<string, string>) {
+  if (!keys) {
+    return rows;
+  }
+  return rows.map((t) => (t.account && keys[t.account] ? { ...t, account: keys[t.account] } : t));
+}
+export function savedPlan(b: Plan, data: Pick<NativeData, "account_keys"> = {}): Plan {
   const { name, payee, minor, cycle, due, anchor, account, state } = b;
   return {
     name,
@@ -312,11 +328,11 @@ export function savedPlan(b: Plan): Plan {
     cycle,
     due,
     anchor,
-    account,
+    account: accountKey(data, account),
     state,
     ...(b.kind && b.kind !== "expense" ? { kind: b.kind } : {}),
     ...(isExpense(b) && b.reserve ? { reserve: true } : {}),
-    ...(b.kind === "repayment" && b.debt ? { debt: b.debt } : {}),
+    ...(b.kind === "repayment" && b.debt ? { debt: data.account_keys?.[b.debt] ?? b.debt } : {}),
     ...(b.end ? { end: b.end } : {}),
     ...(b.once && b.once.day >= due && (!b.end || b.once.day <= b.end) && b.once.minor !== minor
       ? { once: b.once }
@@ -378,8 +394,12 @@ export function readPlans(data: NativeData) {
 
 export function snapshot(data: NativeData) {
   const granted = data.permissions.includes("read-finance") && !!data.transactions;
-  const account = data.scope.type === "account" ? data.scope.id : undefined;
-  const rows = granted ? (data.transactions ?? []).filter((t) => t.day <= data.today) : [];
+  // Identity matching (including import moves and undo) happens before
+  // resolving current labels. Never search by a previous display name.
+  const account = data.scope.type === "account" ? accountKey(data, data.scope.id) : undefined;
+  const rows = granted
+    ? keyedRows(data.transactions ?? [], data.account_keys).filter((t) => t.day <= data.today)
+    : [];
   const ledger = groups(rows);
   // Use the same matching window for income, but never advance it on a refund.
   const income = groups(
@@ -477,6 +497,21 @@ export function snapshot(data: NativeData) {
   const inactive = bills.filter(
     (b) => b.status === "paused" || b.status === "ignored" || b.status === "ended",
   );
+  const names = new Map(Object.entries(data.account_keys ?? {}).map(([id, key]) => [key, id]));
+  const archived = new Set(data.archived_accounts);
+  for (const bill of [...bills, ...candidates.values(), ...history]) {
+    if (bill.account && names.has(bill.account)) {
+      bill.accountKey = bill.account;
+      bill.account = names.get(bill.account) ?? bill.account;
+    }
+    if (bill.debt && names.has(bill.debt)) {
+      bill.debtKey = bill.debt;
+      bill.debt = names.get(bill.debt) ?? bill.debt;
+    }
+    if ((bill.account && archived.has(bill.account)) || (bill.debt && archived.has(bill.debt))) {
+      bill.archived = true;
+    }
+  }
   const expenses = active.filter(isExpense);
   // Average actual scheduled amounts, counting a one-off only once.
   const annual = expenses.reduce((sum, b) => {
@@ -531,8 +566,8 @@ export function publishPlans(active: readonly Bill[], today: string): NaviExtens
     .map((bill) => ({
       key: reminderKey(bill.due, bill.account, [bill], false),
       name: bill.name,
-      account: bill.account,
-      ...(bill.debt ? { debt: bill.debt } : {}),
+      account: bill.accountKey ?? bill.account,
+      ...(bill.debt ? { debt: bill.debtKey ?? bill.debt } : {}),
       ...(bill.once?.day === bill.due ? { first_minor: String(bill.once.minor) } : {}),
       ...(bill.end ? { end: bill.end } : {}),
       minor: String(bill.minor),
@@ -548,8 +583,8 @@ export type FundingAccount = NaviExtension.PortfolioSummary["accounts"]["items"]
 // Each plan has an independent cycle. A funding change can escalate a
 // dismissed due reminder, but cannot resurface an acknowledged shortage.
 export function reminderKey(day: string, account: string | null, bills: Bill[], shortage: boolean) {
-  const ids = bills.map((b) => (b.debt ? `${b.key}:${b.debt}` : b.key)).sort();
-  return `${shortage ? "gap" : "due"}-${day}-${hash([account, ids])}`;
+  const ids = bills.map((b) => (b.debt ? `${b.key}:${b.debtKey ?? b.debt}` : b.key)).sort();
+  return `${shortage ? "gap" : "due"}-${day}-${hash([bills[0]?.accountKey ?? account, ids])}`;
 }
 
 /** Resolve against current plans, independent of how many account balances have loaded. */

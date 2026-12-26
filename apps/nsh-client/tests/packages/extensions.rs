@@ -19,7 +19,7 @@ fn confirmed_plans(db: &rusqlite::Connection, items: &[(&str, &str, i64, String)
     }
     db.execute(
         "INSERT OR REPLACE INTO ext_storage(ext,body) VALUES('subs',?1)",
-        [json!({"plans":plans}).to_string()],
+        [json!({"plans":plans,"pinToday":true}).to_string()],
     )
     .unwrap();
 }
@@ -140,7 +140,8 @@ fn the_subscription_extension_contributes_a_today_card() -> Result<(), String> {
     app.wait_for_gone("id:plan-editor", GONE)?;
     app.wait_for("text:¥199.00")?;
     app.press_ready("label:Back")?;
-    app.wait_for("text:¥199.00")?;
+    app.wait_for("text:Pending: 3")?;
+    assert!(!app.shows("text:¥199.00"));
     Ok(())
 }
 
@@ -313,6 +314,87 @@ fn a_shared_shortfall_dismisses_only_its_occurrence_and_revocation_removes_the_p
     app.wait_for("id:forecast-amount >> text:¥50.00")?;
     assert!(!app.shows("id:extension-action-flow-gap"));
     assert!(!app.shows("id:extension-action-flow-event-0"));
+    Ok(())
+}
+
+#[test]
+fn asking_about_a_forecast_previews_one_expense_without_editing_the_plan() -> Result<(), String> {
+    use common::provider::{Provider, Reply};
+    let dir = tempfile::tempdir().unwrap();
+    install_optional_fixtures(dir.path(), &[OptionalFixture::Subscriptions]);
+    let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
+    let bank = Account::parse("资产:Daily").unwrap();
+    let entry = journal::Entry {
+        id: "opening".into(),
+        at: today().plus_days(-1).0.at(12, 0, 0, 0),
+        payee: String::new(),
+        note: String::new(),
+        source: journal::Source::Manual,
+    };
+    repository::save(&db, &journal::opening(entry, &bank, 200_000).unwrap()).unwrap();
+    let day = today().plus_days(3).to_string();
+    confirmed_plans(&db, &[("Rent", bank.as_str(), 250_000, day.clone())]);
+    db.execute(
+        "UPDATE ext_grants SET granted=1 WHERE ext='subs' AND permission='publish-cash-plans'",
+        [],
+    )
+    .unwrap();
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "baseline",
+            "summarize_finances",
+            json!({"use_selection":true}),
+        ),
+        Reply::Tool(
+            "trial",
+            "summarize_finances",
+            json!({"use_selection":true,"expense_change":{"day":day,"name":"Rent","delta":"-500.00"}}),
+        ),
+        Reply::Text("Scenario verified."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Assets")?;
+    common::tab::press(&mut app, "pane-assets", "id:extension-action-liquid-cash")?;
+    common::tab::press(&mut app, "pane-assets", "id:extension-action-open-forecast")?;
+    app.press_ready("id:extension-action-flow-gap")?;
+    app.press_ready("id:extension-action-ask-forecast")?;
+    app.wait_for("label:Message")?;
+    let prompt = app.screen().input_text("label:Message")?.unwrap();
+    assert!(prompt.contains("Daily") && prompt.contains(&day));
+    assert!(provider.requests().is_empty());
+    app.type_ready("label:Message", " What if Rent costs 500 less?")?;
+    app.press_ready("label:Send message")?;
+    app.wait_for("Scenario verified.")?;
+    let requests = provider.requests();
+    let facts = |call: &str| -> Value {
+        let response = requests.last().unwrap()["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["tool_call_id"] == call)
+            .unwrap();
+        serde_json::from_str::<Value>(response["content"].as_str().unwrap()).unwrap()["facts"]
+            .clone()
+    };
+    let base = facts("baseline");
+    assert_eq!(base["selected_day"], day);
+    assert_eq!(base["balances"]["before_selected_day"], "200000");
+    assert_eq!(base["balances"]["first_gap"]["minor"], "-50000");
+    assert_eq!(base["selected_day_items"][0]["name"], "Rent");
+    assert_eq!(base["outflow"], "250000");
+    let result = facts("trial");
+    assert_eq!(result["simulation"]["balances"]["selected_day_close"], "0");
+    assert!(result["simulation"]["balances"]["first_gap"].is_null());
+    assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+    assert_eq!(
+        db.query_row(
+            "SELECT json_extract(body, '$.plans.bill-0.minor') FROM ext_storage WHERE ext='subs'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        250_000
+    );
     Ok(())
 }
 
@@ -761,6 +843,13 @@ fn today_reserves_only_unpaid_dues_and_restores_the_reserve_after_undo() -> Resu
         &journal::spend(entry, &card, &defaults::other_expense(), 160_000).unwrap(),
     )
     .unwrap();
+    check(true)?;
+    // A payment follows the original account through a rename and a reissue.
+    let renamed = Account::parse("资产:Everyday").unwrap();
+    let tx = db.unchecked_transaction().unwrap();
+    repository::rename_account(&tx, &card, &renamed).unwrap();
+    repository::create_account(&tx, &card).unwrap();
+    tx.commit().unwrap();
     check(true)?;
     repository::remove(&db, "rent").unwrap();
     check(false)

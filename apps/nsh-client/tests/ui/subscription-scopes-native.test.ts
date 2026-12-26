@@ -59,6 +59,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.waitFor("id:plan-editor", { state: "gone" });
     await app.waitFor("text:¥44.00");
     await app.back();
+    await app.waitFor("id:extension-action-subscription-page", { state: "gone" });
     // The two prior charges and today's lunch leave -¥95.50 on this card.
     const shortage = "text:Renewal service · ¥127.50 short";
     await app.waitFor(shortage);
@@ -76,7 +77,17 @@ for (const colorScheme of ["light", "dark"] as const) {
     await app.waitFor("text:Renewal service");
     expect(app.shows("text:Other subscription")).toBe(false);
     await snap("reminder");
+    await app.press("id:extension-action-subscription-page");
+    await app.waitFor("text:Plans");
+    await app.press("id:extension-toolbar-settings");
+    await app.waitFor("id:payment-settings");
+    await app.press("id:extension-action-pin-today");
     await app.back();
+    await app.waitFor("id:payment-settings", { state: "gone" });
+    await app.back();
+    await app.waitFor("id:payment-reminder");
+    await app.back();
+    await app.waitFor("text:¥44.00");
     await app.waitFor(shortage);
     await app.press("id:today-attention-more");
     await app.waitFor("id:today-task-list");

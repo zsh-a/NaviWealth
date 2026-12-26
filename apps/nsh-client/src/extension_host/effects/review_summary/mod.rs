@@ -176,6 +176,10 @@ fn selection_days(selection: ReviewSelection, today: Day, week_start: WeekStart)
     )
 }
 
+pub(super) fn selected_period(selection: ReviewSelection) -> (Day, Day) {
+    Periods::new(selection, clock::today(), s().week_start()).current
+}
+
 pub(super) fn selected_days(selection: ReviewSelection) -> Vec<Day> {
     selection_days(selection, clock::today(), s().week_start())
 }

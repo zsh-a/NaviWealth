@@ -106,11 +106,21 @@ pub fn after_commit(receipt: &Receipt, baseline: &[Transaction]) {
                 return None;
             }
             let storage = storage(&id).ok()?;
+            let account_keys = crate::extension_host::inputs::account_keys(
+                manifest,
+                false,
+                transactions
+                    .iter()
+                    .chain(&rows)
+                    .filter_map(|r| r.account.as_deref()),
+            )
+            .ok()?;
             Some((
                 id.clone(),
                 version,
                 revision(&id),
                 HookInput {
+                    account_keys,
                     today: today.to_string(),
                     receipt_id: receipt_id.clone(),
                     rows,

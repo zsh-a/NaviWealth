@@ -14,8 +14,15 @@ import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
 import { useInfiniteQuery, usePageGroup } from "naviwealth-sdk/queries";
 import type { NaviExtension as N } from "naviwealth-sdk/types";
-import { ContinuousList, DesignText, Hairline, QueryContent, TaskSheet } from "naviwealth-sdk/ui";
-import { computed, effect, linkedSignal, type Signal, signal } from "nsh";
+import {
+  Action,
+  ContinuousList,
+  DesignText,
+  Hairline,
+  QueryContent,
+  TaskSheet,
+} from "naviwealth-sdk/ui";
+import { computed, effect, linkedSignal, type Signal, signal, View } from "nsh";
 import { chartAmount } from "./account";
 import type { AssetPages } from "./continuous";
 import { tr } from "./i18n";
@@ -508,9 +515,42 @@ export function CashFlowScreen(props: AssetPageProps & { id: string; day: string
                 <Stack gap={2}>
                   <Hairline />
                   <If when={row().count > 0} else={<Caption text={tr("期间没有预计收付。")} />}>
-                    <DesignText variant="headline">
-                      {selectedDay() ? tr("当日收付") : tr("预计收付")}
-                    </DesignText>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
+                    >
+                      <DesignText variant="headline">
+                        {selectedDay() ? tr("当日收付") : tr("预计收付")}
+                      </DesignText>
+                      <If when={data.data() && selectedDay()}>
+                        {(day) => (
+                          <Action
+                            id="ask-forecast"
+                            variant="inline"
+                            label={tr("问问这一天")}
+                            run={() =>
+                              native.run({
+                                type: "ask-asset",
+                                question: {
+                                  type: "forecast",
+                                  id: row().id,
+                                  day: day(),
+                                  days: Number(days()),
+                                },
+                                from: result().today,
+                                to: result().today,
+                                currency: row().currency,
+                              })
+                            }
+                          />
+                        )}
+                      </If>
+                    </View>
                     <If
                       when={!!remoteDay()}
                       else={
